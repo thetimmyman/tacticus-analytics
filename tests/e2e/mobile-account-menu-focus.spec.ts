@@ -26,12 +26,19 @@ async function diffStats(
   before: Buffer,
   after: Buffer
 ): Promise<{ maxChannelDiff: number; visiblyChangedPixels: number }> {
-  const rawBefore = (
-    await sharp(before).raw().toBuffer({ resolveWithObject: true })
-  ).data
-  const rawAfter = (
-    await sharp(after).raw().toBuffer({ resolveWithObject: true })
-  ).data
+  const beforeRaw = await sharp(before)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const afterRaw = await sharp(after)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const rawBefore = beforeRaw.data
+  const rawAfter = afterRaw.data
+  if (rawBefore.length !== rawAfter.length) {
+    throw new Error('Screenshots differ in size')
+  }
   let maxChannelDiff = 0
   let visiblyChangedPixels = 0
 
