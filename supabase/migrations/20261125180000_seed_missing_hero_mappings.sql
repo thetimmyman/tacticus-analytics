@@ -4,7 +4,9 @@
 -- Preserves existing rows via ON CONFLICT DO NOTHING and backfills game_id on
 -- astarEradicator only when unset.
 
--- Rollback: DELETE FROM public.hero_mappings WHERE unit_id IN ('orksWeirdboy', 'lostaBile', 'lostaFearmonger', 'custoDreadnought'); UPDATE public.hero_mappings SET game_id = NULL WHERE unit_id = 'astarEradicator' AND game_id = 'nubari';
+-- Rollback: never run an unconditional DELETE (player_roster.hero_mapping_id uses
+-- ON DELETE CASCADE and deleting mappings breaks stable IDs). Use the guarded
+-- recovery procedure in supabase/snippets/20261125180000_rollback_seed_missing_hero_mappings.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
