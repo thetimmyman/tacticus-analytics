@@ -5,6 +5,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { BossPerformanceTrends } from '@/app/components/dashboard/BossPerformanceTrends'
 import * as queryHooks from '@/app/lib/hooks/queries'
 import type { BossPerformanceMetric } from '@/app/lib/hooks/queries'
+import { buildBossMlInsight } from '@/app/lib/ml/performance-predictor'
 import type {
   BossDifficultyResult,
   DamageByBossLoopResult,
@@ -281,5 +282,76 @@ describe('BossPerformanceTrends', () => {
     expect(screen.getByText('Total Dmg')).toBeInTheDocument()
     expect(screen.getAllByText('Loop 1')).toHaveLength(2)
     expect(screen.getByText('720s')).toBeInTheDocument()
+  })
+
+  it('suppresses fallback ML metrics so synthetic scores are never displayed', () => {
+    vi.mocked(buildBossMlInsight).mockReturnValueOnce({
+      consistencyScore: {
+        score: 91,
+        rating: 'excellent',
+        description: 'Synthetic fallback consistency'
+      },
+      trendAnalysis: {
+        direction: 'improving',
+        strength: 'strong',
+        confidence: 95,
+        changeRate: 10
+      },
+      performanceStats: {
+        mean: 10000,
+        median: 10000,
+        standardDeviation: 500,
+        variance: 250000,
+        coefficient_of_variation: 5
+      },
+      hasAnomalies: true,
+      riskLevel: 'high',
+      sampleSize: 12,
+      source: 'fallback',
+      prediction: {
+        expectedDamagePerHit: 10000,
+        confidenceInterval: [8000, 12000],
+        confidence: 45,
+        basis: 'fallback',
+        sampleSize: 12
+      }
+    })
+
+    mockedQueries.useBossPerformanceMetrics.mockReturnValue(
+      queryResult<BossPerformanceMetric[]>([
+        {
+          bossName: 'Mortar',
+          Name: null,
+          tier: null,
+          encounterId: 0,
+          rarity: 'Legendary',
+          set: 0,
+          avgDamage: 10000,
+          hitCount: 60,
+          totalDamage: 600000,
+          maxDamage: 20000,
+          maxHp: 0
+        }
+      ])
+    )
+    mockedQueries.useBossDifficultyAnalysis.mockReturnValue(
+      queryResult<BossDifficultyResult[]>([])
+    )
+    mockedQueries.useDamageByBossLoop.mockReturnValue(
+      queryResult<DamageByBossLoopResult>({
+        data: [],
+        bosses: [],
+        detailedData: []
+      })
+    )
+    mockedQueries.useTokenUsageByLoop.mockReturnValue(
+      queryResult<TokenUsageByLoopResult>({})
+    )
+
+    render(<BossPerformanceTrends selectedGuild="TEST" selectedSeason="1" />)
+
+    expect(screen.queryByText('Consistency: 91/100')).not.toBeInTheDocument()
+    expect(screen.queryByText('Trend: improving')).not.toBeInTheDocument()
+    expect(screen.getByText(/Variance:/)).toBeInTheDocument()
   })
 })

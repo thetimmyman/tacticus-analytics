@@ -25,25 +25,29 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
   const guildCode = searchParams.get('guild')?.trim()
   const season = searchParams.get('season')?.trim() || null
   const clusterCode = searchParams.get('cluster')?.trim() || null
-  const minMetaAttacks = parseMlPositiveIntParam(
-    searchParams.get('minMetaAttacks'),
-    25
-  )
-  const minLoopSamples = parseMlPositiveIntParam(
-    searchParams.get('minLoopSamples'),
-    2
-  )
 
   try {
-    const { guildCode: scopedGuildCode, supabase } =
-      await authorizeMlRouteScope(guildCode, clusterCode)
+    const {
+      guildCode: scopedGuildCode,
+      clusterCode: scopedClusterCode,
+      supabase
+    } = await authorizeMlRouteScope(guildCode, clusterCode)
+    const minMetaAttacks = parseMlPositiveIntParam(
+      searchParams.get('minMetaAttacks'),
+      25
+    )
+    const minLoopSamples = parseMlPositiveIntParam(
+      searchParams.get('minLoopSamples'),
+      2
+    )
+
     const { data, error } = await callUntypedMlRpc(
       supabase,
       'get_ml_inference_inputs',
       {
         p_guild_code: scopedGuildCode,
         p_season: season ?? undefined,
-        p_cluster_code: clusterCode ?? undefined,
+        p_cluster_code: scopedClusterCode ?? undefined,
         p_min_meta_attacks: minMetaAttacks,
         p_min_loop_samples: minLoopSamples
       }
@@ -53,7 +57,7 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
       // RPC not deployed: return empty results.
       if (error.code === '42883') {
         logger.info(
-          { guildCode },
+          { guildCode: scopedGuildCode },
           'ML inference inputs RPC not available (function not deployed)'
         )
         const emptyResponse: MlInferenceApiResponse = {
@@ -80,18 +84,18 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
 
       logger.error(
         {
-          guildCode,
+          guildCode: scopedGuildCode,
           season,
-          clusterCode,
+          clusterCode: scopedClusterCode,
           code: error.code,
           message: error.message
         },
         'Failed to fetch ML inference inputs'
       )
       throw Errors.database('Failed to fetch ML inference inputs', {
-        guildCode,
+        guildCode: scopedGuildCode,
         season,
-        clusterCode,
+        clusterCode: scopedClusterCode,
         code: error.code,
         details: error.message
       })
@@ -134,9 +138,9 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     const latencyMs = Date.now() - requestStartedAt
     logger.info(
       {
-        guildCode,
+        guildCode: scopedGuildCode,
         season,
-        clusterCode,
+        clusterCode: scopedClusterCode,
         latencyMs,
         rowCount: rows.length,
         coldStartRows: response.summary.coldStartRows,

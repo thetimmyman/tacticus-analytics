@@ -73,13 +73,19 @@ export interface BuildMlInferenceRowOptions extends NumberOptions {
   setNumFallback?: number
 }
 
+const POSITIVE_INT_PATTERN = /^\d+$/
+
 export function parseMlPositiveIntParam(
   value: string | null,
   fallback: number
 ): number {
-  if (!value) return fallback
-  const parsed = Number.parseInt(value, 10)
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  if (value === null || value === '') return fallback
+  const trimmed = value.trim()
+  if (!POSITIVE_INT_PATTERN.test(trimmed)) {
+    throw Errors.validation(`Invalid positive integer: ${value}`)
+  }
+  const parsed = Number(trimmed)
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
     throw Errors.validation(`Invalid positive integer: ${value}`)
   }
   return parsed
@@ -89,9 +95,13 @@ export function toMlNullableNumber(
   value: unknown,
   options: NumberOptions = {}
 ): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value
-  if (options.coerceNumericStrings && value !== null && value !== undefined) {
-    const parsed = Number(value)
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null
+  }
+  if (options.coerceNumericStrings && typeof value === 'string') {
+    const trimmed = value.trim()
+    if (trimmed.length === 0) return null
+    const parsed = Number(trimmed)
     return Number.isFinite(parsed) ? parsed : null
   }
   return null
@@ -183,13 +193,30 @@ export function buildMlInferenceInputRow(
   const metaDamageAvg = toMlNullableNumber(row.meta_damage_avg, numberOptions)
   const metaDamageP75 = toMlNullableNumber(row.meta_damage_p75, numberOptions)
   const metaDamageP90 = toMlNullableNumber(row.meta_damage_p90, numberOptions)
-  const expectedLow =
+  const rawExpectedLow =
     metaDamageP75 ?? recommendedBaselineDamage ?? latestLoopAvgDamage
-  const expectedHigh =
+  // Never fall back expectedHigh to metaDamageAvg below expectedLow.
+  const validMetaAvgHigh =
+    metaDamageAvg !== null &&
+    (rawExpectedLow === null || metaDamageAvg >= rawExpectedLow)
+      ? metaDamageAvg
+      : null
+  const rawExpectedHigh =
     metaDamageP90 ??
-    metaDamageAvg ??
+    validMetaAvgHigh ??
+    rawExpectedLow ??
     recommendedBaselineDamage ??
     latestLoopAvgDamage
+
+  let expectedLow = rawExpectedLow
+  let expectedHigh = rawExpectedHigh
+  if (
+    expectedLow !== null &&
+    expectedHigh !== null &&
+    expectedLow > expectedHigh
+  ) {
+    ;[expectedLow, expectedHigh] = [expectedHigh, expectedLow]
+  }
 
   const benchmarkDeltaPct =
     latestLoopAvgDamage !== null && metaDamageAvg !== null && metaDamageAvg > 0
@@ -260,43 +287,53 @@ export function buildMlInferenceInputRow(
 }
 
 export function buildMlTrainingFeatureRow(
-  row: MlTrainingRpcRow
+  row: MlTrainingRpcRow,
+  options: NumberOptions = {}
 ): MlTrainingFeatureRow {
-  const setNum = row.set_num
-  const raritySet = buildMlRaritySet(row.rarity_set, row.rarity, setNum)
+  const numberOptions: NumberOptions =
+    options.coerceNumericStrings === undefined
+      ? {}
+      : { coerceNumericStrings: options.coerceNumericStrings }
+  const setNum = toMlNumber(row.set_num, 0, numberOptions)
+  const encounterIndex = toMlNumber(row.encounter_index, 0, numberOptions)
+  const rarity = typeof row.rarity === 'string' ? row.rarity : ''
+  const bossType = typeof row.boss_type === 'string' ? row.boss_type : ''
+  const raritySet = buildMlRaritySet(row.rarity_set, rarity, setNum)
 
   return {
-    segmentKey: buildMlSegmentKey(
-      raritySet,
-      row.boss_type,
-      row.encounter_index
-    ),
-    guildCode: row.guild_code,
-    season: row.season,
-    loopIndex: row.loop_index,
-    bossType: row.boss_type,
-    encounterIndex: row.encounter_index,
-    rarity: row.rarity,
+    segmentKey: buildMlSegmentKey(raritySet, bossType, encounterIndex),
+    guildCode: typeof row.guild_code === 'string' ? row.guild_code : '',
+    season: typeof row.season === 'string' ? row.season : '',
+    loopIndex: toMlNumber(row.loop_index, 0, numberOptions),
+    bossType,
+    encounterIndex,
+    rarity,
     setNum,
     raritySet,
-    guildAttackCount: row.guild_attack_count,
-    uniquePlayers: row.unique_players,
-    totalDamage: row.total_damage,
-    avgDamage: row.avg_damage,
-    maxDamage: row.max_damage,
-    maxHp: toMlNullableNumber(row.max_hp),
-    avgDamagePctHp: toMlNullableNumber(row.avg_damage_pct_hp),
-    previousLoopAvgDamage: toMlNullableNumber(row.previous_loop_avg_damage),
-    rolling3AvgDamage: toMlNullableNumber(row.rolling3_avg_damage),
-    trendVsPrevPct: toMlNullableNumber(row.trend_vs_prev_pct),
-    metaAttackCount: row.meta_attack_count,
-    metaDamageAvg: toMlNullableNumber(row.meta_damage_avg),
-    metaDamageP75: toMlNullableNumber(row.meta_damage_p75),
-    metaDamageP90: toMlNullableNumber(row.meta_damage_p90),
-    metaGapPct: toMlNullableNumber(row.meta_gap_pct),
+    guildAttackCount: toMlNumber(row.guild_attack_count, 0, numberOptions),
+    uniquePlayers: toMlNumber(row.unique_players, 0, numberOptions),
+    totalDamage: toMlNumber(row.total_damage, 0, numberOptions),
+    avgDamage: toMlNumber(row.avg_damage, 0, numberOptions),
+    maxDamage: toMlNumber(row.max_damage, 0, numberOptions),
+    maxHp: toMlNullableNumber(row.max_hp, numberOptions),
+    avgDamagePctHp: toMlNullableNumber(row.avg_damage_pct_hp, numberOptions),
+    previousLoopAvgDamage: toMlNullableNumber(
+      row.previous_loop_avg_damage,
+      numberOptions
+    ),
+    rolling3AvgDamage: toMlNullableNumber(
+      row.rolling3_avg_damage,
+      numberOptions
+    ),
+    trendVsPrevPct: toMlNullableNumber(row.trend_vs_prev_pct, numberOptions),
+    metaAttackCount: toMlNumber(row.meta_attack_count, 0, numberOptions),
+    metaDamageAvg: toMlNullableNumber(row.meta_damage_avg, numberOptions),
+    metaDamageP75: toMlNullableNumber(row.meta_damage_p75, numberOptions),
+    metaDamageP90: toMlNullableNumber(row.meta_damage_p90, numberOptions),
+    metaGapPct: toMlNullableNumber(row.meta_gap_pct, numberOptions),
     dataDensity: toMlDataDensity(row.data_density),
-    isColdStart: row.is_cold_start,
-    hasMetaBaseline: row.has_meta_baseline,
-    generatedAt: row.generated_at
+    isColdStart: row.is_cold_start === true,
+    hasMetaBaseline: row.has_meta_baseline === true,
+    generatedAt: typeof row.generated_at === 'string' ? row.generated_at : ''
   }
 }

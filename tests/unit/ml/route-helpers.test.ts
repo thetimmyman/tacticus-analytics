@@ -25,21 +25,27 @@ describe('ML route helpers', () => {
     vi.clearAllMocks()
   })
 
-  it('rejects a missing guild before opening a database client', async () => {
+  it('rejects a missing or blank guild before opening a database client', async () => {
     await expect(authorizeMlRouteScope(undefined, null)).rejects.toMatchObject({
+      statusCode: 400
+    })
+    await expect(authorizeMlRouteScope('   ', null)).rejects.toMatchObject({
       statusCode: 400
     })
     expect(mocks.db).not.toHaveBeenCalled()
   })
 
-  it('authenticates and authorizes the requested scope once', async () => {
+  it('normalizes guild and cluster identifiers before authorizing scope', async () => {
     const supabase = {} as Database
     mocks.db.mockResolvedValue(supabase)
     mocks.requireSessionUser.mockResolvedValue({ id: 'user-1' })
     mocks.requireMlScope.mockResolvedValue(undefined)
 
-    await expect(authorizeMlRouteScope('EOT', 'CLUSTER')).resolves.toEqual({
-      guildCode: 'EOT',
+    await expect(
+      authorizeMlRouteScope(' syn-guild ', ' syn-cluster ')
+    ).resolves.toEqual({
+      guildCode: 'SYN-GUILD',
+      clusterCode: 'SYN-CLUSTER',
       supabase
     })
     expect(mocks.requireSessionUser).toHaveBeenCalledWith(
@@ -49,8 +55,21 @@ describe('ML route helpers', () => {
     expect(mocks.requireMlScope).toHaveBeenCalledWith(
       supabase,
       'user-1',
-      'EOT',
-      'CLUSTER'
+      'SYN-GUILD',
+      'SYN-CLUSTER'
+    )
+
+    const uuidUpper = '3F2A1B4C-5D6E-4F70-8A9B-0C1D2E3F4A5B'
+    await expect(authorizeMlRouteScope(uuidUpper, '   ')).resolves.toEqual({
+      guildCode: uuidUpper.toLowerCase(),
+      clusterCode: null,
+      supabase
+    })
+    expect(mocks.requireMlScope).toHaveBeenLastCalledWith(
+      supabase,
+      'user-1',
+      uuidUpper.toLowerCase(),
+      null
     )
   })
 

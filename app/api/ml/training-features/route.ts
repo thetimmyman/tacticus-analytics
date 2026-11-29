@@ -16,13 +16,27 @@ import {
 
 export const dynamic = 'force-dynamic'
 
+const compareSeasonLabels = (a: string, b: string): number => {
+  const numA = Number(a)
+  const numB = Number(b)
+  const aIsNumeric = a.trim().length > 0 && Number.isFinite(numA)
+  const bIsNumeric = b.trim().length > 0 && Number.isFinite(numB)
+  if (aIsNumeric && bIsNumeric && numA !== numB) {
+    return numA - numB
+  }
+  return a.localeCompare(b, undefined, { numeric: true })
+}
+
+const sortUniqueSeasons = (seasons: string[]): string[] =>
+  Array.from(new Set(seasons)).sort(compareSeasonLabels)
+
 const parseSeasonList = (value: string | null): string[] | null => {
   if (!value) return null
   const seasons = value
     .split(',')
     .map((season) => season.trim())
     .filter((season) => season.length > 0)
-  return seasons.length > 0 ? seasons : null
+  return seasons.length > 0 ? sortUniqueSeasons(seasons) : null
 }
 
 export const GET = withErrorHandler(async (request: NextRequest) => {
@@ -31,26 +45,30 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
   const guildCode = searchParams.get('guild')?.trim()
   const clusterCode = searchParams.get('cluster')?.trim() || null
   const seasonList = parseSeasonList(searchParams.get('seasons'))
-  const minMetaAttacks = parseMlPositiveIntParam(
-    searchParams.get('minMetaAttacks'),
-    25
-  )
-  const minLoopSamples = parseMlPositiveIntParam(
-    searchParams.get('minLoopSamples'),
-    2
-  )
-  const limit = parseMlPositiveIntParam(searchParams.get('limit'), 5000)
 
   try {
-    const { guildCode: scopedGuildCode, supabase } =
-      await authorizeMlRouteScope(guildCode, clusterCode)
+    const {
+      guildCode: scopedGuildCode,
+      clusterCode: scopedClusterCode,
+      supabase
+    } = await authorizeMlRouteScope(guildCode, clusterCode)
+    const minMetaAttacks = parseMlPositiveIntParam(
+      searchParams.get('minMetaAttacks'),
+      25
+    )
+    const minLoopSamples = parseMlPositiveIntParam(
+      searchParams.get('minLoopSamples'),
+      2
+    )
+    const limit = parseMlPositiveIntParam(searchParams.get('limit'), 5000)
+
     const { data, error } = await callUntypedMlRpc(
       supabase,
       'get_ml_training_features',
       {
         p_guild_code: scopedGuildCode,
         p_seasons: seasonList ?? undefined,
-        p_cluster_code: clusterCode ?? undefined,
+        p_cluster_code: scopedClusterCode ?? undefined,
         p_min_meta_attacks: minMetaAttacks,
         p_min_loop_samples: minLoopSamples,
         p_limit: limit
@@ -61,7 +79,7 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
       // RPC not deployed: return empty results.
       if (error.code === '42883') {
         logger.info(
-          { guildCode },
+          { guildCode: scopedGuildCode },
           'ML training features RPC not available (function not deployed)'
         )
         const emptyResponse: MlTrainingFeaturesApiResponse = {
@@ -84,8 +102,8 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
 
       logger.error(
         {
-          guildCode,
-          clusterCode,
+          guildCode: scopedGuildCode,
+          clusterCode: scopedClusterCode,
           seasons: seasonList,
           code: error.code,
           message: error.message
@@ -93,28 +111,26 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
         'Failed to fetch ML training features'
       )
       throw Errors.database('Failed to fetch ML training features', {
-        guildCode,
-        clusterCode,
+        guildCode: scopedGuildCode,
+        clusterCode: scopedClusterCode,
         seasons: seasonList,
         code: error.code,
         details: error.message
       })
     }
 
-    const rows = ((data ?? []) as MlTrainingRpcRow[]).map(
-      buildMlTrainingFeatureRow
+    const rows = ((data ?? []) as MlTrainingRpcRow[]).map((row) =>
+      buildMlTrainingFeatureRow(row)
     )
     const response: MlTrainingFeaturesApiResponse = {
       success: true,
       source: 'rpc_v1',
       guildCode: scopedGuildCode,
-      seasons:
-        seasonList ?? Array.from(new Set(rows.map((row) => row.season))).sort(),
+      seasons: seasonList ?? sortUniqueSeasons(rows.map((row) => row.season)),
       rows,
       summary: {
         totalRows: rows.length,
-        coldStartRows: rows.filter((row) => row.dataDensity === 'cold_start')
-          .length,
+        coldStartRows: rows.filter((row) => row.isColdStart).length,
         sparseRows: rows.filter((row) => row.dataDensity === 'sparse').length,
         sufficientRows: rows.filter((row) => row.dataDensity === 'sufficient')
           .length
@@ -124,8 +140,8 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     const latencyMs = Date.now() - requestStartedAt
     logger.info(
       {
-        guildCode,
-        clusterCode,
+        guildCode: scopedGuildCode,
+        clusterCode: scopedClusterCode,
         seasons: response.seasons,
         latencyMs,
         rowCount: rows.length,
