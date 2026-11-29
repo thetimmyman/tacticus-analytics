@@ -441,4 +441,38 @@ describe('getClientIp / getClientId header preference', () => {
     expect(a).toBe(b)
     expect(a).toBe('203.0.113.13')
   })
+
+  it('ignores spoofed leftmost x-forwarded-for hops when cf-connecting-ip is absent', async () => {
+    const { getClientIp } = await loadPod()
+    expect(
+      getClientIp(
+        build({
+          'x-forwarded-for': '198.51.100.1, 203.0.113.20, 10.0.0.2'
+        })
+      )
+    ).toBe('203.0.113.20')
+    expect(
+      getClientIp(
+        build({
+          'x-forwarded-for': '198.51.100.1, 203.0.113.21, ::ffff:10.0.0.2'
+        })
+      )
+    ).toBe('203.0.113.21')
+    expect(
+      getClientIp(
+        build({
+          'x-forwarded-for': '2001:db8::99, 2001:db8::22, fd00::1'
+        })
+      )
+    ).toBe('2001:db8::22')
+    expect(
+      getClientIp(
+        build({
+          'cf-connecting-ip': '   ',
+          'x-forwarded-for': '  ,  ',
+          'x-real-ip': ' 172.16.0.9 '
+        })
+      )
+    ).toBe('172.16.0.9')
+  })
 })
