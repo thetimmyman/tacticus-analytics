@@ -132,6 +132,8 @@ DECLARE
   v_preserved_referenced text[] := ARRAY[]::text[];
   v_deleted_unreferenced text[] := ARRAY[]::text[];
   v_reverted_astar integer := 0;
+  v_roster_before bigint;
+  v_roster_after bigint;
 BEGIN
   -- Fail closed until the operator confirms Step 1 applicability findings.
   IF v_raw_inserted IS NULL THEN
@@ -189,6 +191,18 @@ BEGIN
   -- candidate mapping between the reference check and deletion.
   LOCK TABLE public.player_roster IN SHARE MODE;
 
+  -- player_roster forces row level security. The reference checks below must see
+  -- every roster row, otherwise a blinded check would let the ON DELETE CASCADE
+  -- foreign key remove roster rows. Require a role that bypasses RLS.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_roles AS r
+    WHERE r.rolname = current_user AND (r.rolsuper OR r.rolbypassrls)
+  ) THEN
+    RAISE EXCEPTION
+      'Refusing recovery: run as a superuser or BYPASSRLS role so roster references are fully visible';
+  END IF;
+  SELECT count(*) INTO v_roster_before FROM public.player_roster;
+
   -- Lock candidate mappings in deterministic order before inspecting references.
   PERFORM hm.id
   FROM public.hero_mappings AS hm
@@ -235,6 +249,12 @@ BEGIN
     WHERE hm.unit_id = 'astarEradicator'
       AND hm.game_id = 'nubari';
     GET DIAGNOSTICS v_reverted_astar = ROW_COUNT;
+  END IF;
+
+  SELECT count(*) INTO v_roster_after FROM public.player_roster;
+  IF v_roster_after <> v_roster_before THEN
+    RAISE EXCEPTION
+      'player_roster row count changed (% -> %); rolling back', v_roster_before, v_roster_after;
   END IF;
 
   RAISE NOTICE
