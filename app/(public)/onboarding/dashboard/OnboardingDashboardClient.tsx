@@ -225,14 +225,14 @@ export default function OnboardingDashboardClient({
             Refresh
           </Button>
           {profileComplete ? (
-            <StatusLabel type="success" className="text-xs">
+            <StatusLabel key="complete" type="success" className="text-xs">
               <CheckCircle2 className="mr-1 h-4 w-4" />
-              Onboarding complete
+              <span>Onboarding complete</span>
             </StatusLabel>
           ) : (
-            <StatusLabel type="pending" className="text-xs">
+            <StatusLabel key="in-progress" type="pending" className="text-xs">
               <RefreshCw className="h-4 w-4" />
-              In progress
+              <span>In progress</span>
             </StatusLabel>
           )}
         </div>

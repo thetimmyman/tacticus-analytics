@@ -359,7 +359,11 @@ function ClaimPageContent() {
               <div
                 className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${codeInfo?.valid ? 'bg-emerald-500 text-white' : 'bg-blue-500/20 text-blue-300'}`}
               >
-                {codeInfo?.valid ? <CheckCircle2 className="h-4 w-4" /> : '1'}
+                {codeInfo?.valid ? (
+                  <CheckCircle2 key="verified" className="h-4 w-4" />
+                ) : (
+                  <span key="step">1</span>
+                )}
               </div>
               <Shield className="h-4 w-4" />
               Invite Code
@@ -403,7 +407,7 @@ function ClaimPageContent() {
                   generate one for you.
                 </p>
                 {claimCorridor === 'open' ? (
-                  <p className="text-xs text-secondary-wh40k">
+                  <p key="open" className="text-xs text-secondary-wh40k">
                     Lead the guild yourself, or nobody there has set it up?{' '}
                     <Link
                       href="/onboarding/dashboard"
@@ -415,14 +419,14 @@ function ClaimPageContent() {
                   </p>
                 ) : claimCorridor === 'closed' ? (
                   // The direct claim would dead-end for this account, so say which step comes first.
-                  <p className="text-xs text-secondary-wh40k">
+                  <p key="closed" className="text-xs text-secondary-wh40k">
                     Your guild already has a linked leader or officer, so seats
                     are invite-only. If nobody has linked it yet, use
                     &quot;Register New Guild&quot; on the onboarding dashboard
                     to prove you hold its guild key first.
                   </p>
                 ) : (
-                  <p className="text-xs text-secondary-wh40k">
+                  <p key="unknown" className="text-xs text-secondary-wh40k">
                     Lead the guild yourself, or nobody there has set it up?{' '}
                     <Link
                       href="/onboarding/dashboard"
@@ -473,7 +477,11 @@ function ClaimPageContent() {
                 <div
                   className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${apiKeyValidated ? 'bg-emerald-500 text-white' : 'bg-blue-500/20 text-blue-300'}`}
                 >
-                  {apiKeyValidated ? <CheckCircle2 className="h-4 w-4" /> : '2'}
+                  {apiKeyValidated ? (
+                    <CheckCircle2 key="validated" className="h-4 w-4" />
+                  ) : (
+                    <span key="step">2</span>
+                  )}
                 </div>
                 <KeyRound className="h-4 w-4" />
                 Player API Key

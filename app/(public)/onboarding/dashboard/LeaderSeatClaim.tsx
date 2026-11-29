@@ -122,9 +122,9 @@ export function LeaderSeatClaim({
       <div className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
         <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
         {onboardingFinalized ? (
-          <p>Your profile is linked. Loading your dashboard…</p>
+          <p key="finalized">Your profile is linked. Loading your dashboard…</p>
         ) : (
-          <p>
+          <p key="manual">
             Your profile is linked. We could not finish marking onboarding
             complete —{' '}
             <Link href="/home" className="font-medium underline">

@@ -134,9 +134,11 @@ function VerifyEmailContent() {
               </h2>
               <p className="text-secondary-wh40k">
                 {error ? (
-                  <LinkifiedText text={error} />
+                  <LinkifiedText key="error" text={error} />
                 ) : (
-                  'Something went wrong. Please try again.'
+                  <span key="fallback">
+                    Something went wrong. Please try again.
+                  </span>
                 )}
               </p>
               <Link href="/auth" className="btn-wh40k inline-block mt-4">

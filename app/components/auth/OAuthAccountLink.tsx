@@ -319,16 +319,20 @@ export default function OAuthAccountLink({
               {meta.label} Account
             </h3>
             {linked ? (
-              <div role="status" aria-live="polite" className="space-y-1">
+              <div
+                key="linked"
+                role="status"
+                aria-live="polite"
+                className="space-y-1"
+              >
                 <p className="text-xs text-secondary-wh40k">
-                  Connected
                   {connectedName ? (
-                    <>
-                      {' '}
-                      as <span className="font-medium">{connectedName}</span>
-                    </>
+                    <span key="named">
+                      Connected as{' '}
+                      <span className="font-medium">{connectedName}</span>
+                    </span>
                   ) : (
-                    ''
+                    <span key="unnamed">Connected</span>
                   )}
                 </p>
                 <div className="flex items-center space-x-1">
@@ -342,7 +346,12 @@ export default function OAuthAccountLink({
                 </div>
               </div>
             ) : (
-              <div role="status" aria-live="polite" className="space-y-1">
+              <div
+                key="unlinked"
+                role="status"
+                aria-live="polite"
+                className="space-y-1"
+              >
                 <p className="text-xs text-secondary-wh40k">
                   {meta.description}
                 </p>
