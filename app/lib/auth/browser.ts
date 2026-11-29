@@ -5,9 +5,59 @@ import type { Database } from '@tacticus/app-core/types'
 import {
   createClient as createSupabaseDataClient,
   processLock,
-  type SupabaseClient
+  type SupabaseClient,
+  type SupabaseClientOptions
 } from '@supabase/supabase-js'
 import { authConfig } from './config'
+
+/**
+ * Fallback WebSocket constructor passed to RealtimeClient only when
+ * `globalThis.WebSocket` is unavailable (for example, restricted WebViews or
+ * crawlers). Prevents synchronous throws during Supabase client construction
+ * while failing explicitly if Realtime ever attempts to open a socket.
+ */
+class UnavailableWebSocketTransport {
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSING = 2
+  static readonly CLOSED = 3
+
+  readonly CONNECTING = 0
+  readonly OPEN = 1
+  readonly CLOSING = 2
+  readonly CLOSED = 3
+  readonly readyState = 3
+  readonly url = ''
+  readonly protocol = ''
+  onopen = null
+  onmessage = null
+  onclose = null
+  onerror = null
+
+  constructor() {
+    throw new Error('WebSocket is not available in this environment.')
+  }
+
+  close(): void {}
+  send(): void {}
+  addEventListener(): void {}
+  removeEventListener(): void {}
+}
+
+function getRealtimeFallbackOptions(): Pick<
+  SupabaseClientOptions<'public'>,
+  'realtime'
+> {
+  if (typeof globalThis.WebSocket === 'function') {
+    return {}
+  }
+
+  return {
+    realtime: {
+      transport: UnavailableWebSocketTransport
+    }
+  }
+}
 
 // Build-time defaults; real env vars replace them at runtime.
 const desktop = process.env.NEXT_PUBLIC_RUNTIME_PROFILE === 'desktop'
@@ -73,6 +123,7 @@ export function createClient(): SupabaseClient<Database> {
     SUPABASE_URL,
     SUPABASE_ANON_KEY,
     {
+      ...getRealtimeFallbackOptions(),
       global: {
         // No global `Prefer: return=representation`: `RETURNING *` hits column-grant-withheld
         // guild_config columns (42501). Opt in per call with .select('<explicit columns>').
@@ -111,6 +162,7 @@ export function createAuthenticatedDataClient(
   accessToken: () => Promise<string | null>
 ): SupabaseClient<Database> {
   return createSupabaseDataClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    ...getRealtimeFallbackOptions(),
     accessToken,
     global: {
       headers: {
@@ -143,6 +195,7 @@ export function createStorageClient(): SupabaseClient<Database> {
     SUPABASE_URL,
     SUPABASE_ANON_KEY,
     {
+      ...getRealtimeFallbackOptions(),
       auth: {
         storageKey: authConfig.session.storageKey,
         autoRefreshToken: false,
