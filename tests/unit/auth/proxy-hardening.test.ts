@@ -652,4 +652,35 @@ describe('proxy /api/auth/* rate limiting resists spoofed leftmost x-forwarded-f
     expect(__internal.edgeRateLimits.size).toBe(1)
     expect(__internal.edgeRateLimits.has('edge:auth:203.0.113.60')).toBe(true)
   })
+
+  it('collapses ephemeral ports and skips hex-mapped private and malformed XFF hops into one /api/auth/* bucket', async () => {
+    const { default: proxy, __internal } = await import('@/proxy')
+
+    for (let i = 0; i < 10; i++) {
+      const response = await proxy(
+        new NextRequest('https://tacticusanalytics.com/api/auth/login', {
+          method: 'POST',
+          headers: {
+            'user-agent': TEST_UA,
+            'x-forwarded-for': `198.51.100.${i + 1}, 203.0.113.70:${50000 + i}, ::ffff:0a00:0001, not-an-ip`
+          }
+        })
+      )
+      expect(response.status, `request ${i + 1}`).toBe(200)
+    }
+
+    const blocked = await proxy(
+      new NextRequest('https://tacticusanalytics.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'user-agent': TEST_UA,
+          'x-forwarded-for':
+            '198.51.100.250, 203.0.113.70:60000, [::ffff:10.0.0.1]:443, unknown'
+        }
+      })
+    )
+    expect(blocked.status).toBe(429)
+    expect(__internal.edgeRateLimits.size).toBe(1)
+    expect(__internal.edgeRateLimits.has('edge:auth:203.0.113.70')).toBe(true)
+  })
 })

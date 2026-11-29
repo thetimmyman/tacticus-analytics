@@ -400,7 +400,7 @@ describe('getClientIp / getClientId header preference', () => {
     ).toBe('203.0.113.10')
   })
 
-  it('falls back to the first x-forwarded-for hop, then x-real-ip, then unknown', async () => {
+  it('falls back to the rightmost non-private x-forwarded-for hop, then x-real-ip, then unknown', async () => {
     const { getClientIp } = await loadPod()
     expect(
       getClientIp(
@@ -474,5 +474,84 @@ describe('getClientIp / getClientId header preference', () => {
         })
       )
     ).toBe('172.16.0.9')
+  })
+
+  it('ignores non-IP and malformed tokens across cf-connecting-ip, x-forwarded-for, and x-real-ip', async () => {
+    const { getClientIp } = await loadPod()
+    expect(
+      getClientIp(build({ 'x-forwarded-for': '203.0.113.5, unknown' }))
+    ).toBe('203.0.113.5')
+    expect(
+      getClientIp(build({ 'x-forwarded-for': '203.0.113.5, not-an-ip' }))
+    ).toBe('203.0.113.5')
+    expect(
+      getClientIp(build({ 'x-forwarded-for': 'not-an-ip, 10.0.0.2' }))
+    ).toBe('10.0.0.2')
+    expect(
+      getClientIp(
+        build({
+          'x-forwarded-for': 'not-an-ip, 010.0.0.1, 203.0.113.5:99999',
+          'x-real-ip': '203.0.113.9'
+        })
+      )
+    ).toBe('203.0.113.9')
+    expect(
+      getClientIp(
+        build({
+          'cf-connecting-ip': 'not-an-ip',
+          'x-forwarded-for': '203.0.113.5'
+        })
+      )
+    ).toBe('203.0.113.5')
+    expect(getClientIp(build({ 'cf-connecting-ip': 'not-an-ip' }))).toBe(
+      'unknown'
+    )
+    expect(getClientIp(build({ 'x-real-ip': 'not-an-ip' }))).toBe('unknown')
+  })
+
+  it('filters hex-form and expanded IPv4-mapped IPv6 and expanded IPv6 loopback/unspecified hops', async () => {
+    const { getClientIp } = await loadPod()
+    const privateHops = [
+      '::ffff:0a00:0001',
+      '::ffff:a00:1',
+      '::ffff:7f00:1',
+      '0:0:0:0:0:ffff:10.0.0.1',
+      '0:0:0:0:0:0:0:1',
+      '0::1',
+      '::',
+      'fe80::1%eth0'
+    ]
+    for (const hop of privateHops) {
+      expect(
+        getClientIp(build({ 'x-forwarded-for': `203.0.113.5, ${hop}` })),
+        hop
+      ).toBe('203.0.113.5')
+    }
+    expect(
+      getClientIp(build({ 'x-forwarded-for': '::ffff:cb00:7105, 0::1' }))
+    ).toBe('203.0.113.5')
+  })
+
+  it('strips ports from IPv4 and bracketed IPv6 hops and filters private port-suffixed hops', async () => {
+    const { getClientIp } = await loadPod()
+    expect(
+      getClientIp(
+        build({ 'x-forwarded-for': '203.0.113.5:54321, 10.0.0.1:443' })
+      )
+    ).toBe('203.0.113.5')
+    expect(
+      getClientIp(
+        build({
+          'x-forwarded-for':
+            '[2001:0db8::0005]:54321, [::1]:443, [::ffff:10.0.0.1]:443'
+        })
+      )
+    ).toBe('2001:db8::5')
+    expect(
+      getClientIp(build({ 'cf-connecting-ip': '203.0.113.8:12345' }))
+    ).toBe('203.0.113.8')
+    expect(getClientIp(build({ 'x-real-ip': '[2001:db8::8]:443' }))).toBe(
+      '2001:db8::8'
+    )
   })
 })
