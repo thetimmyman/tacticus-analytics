@@ -68,7 +68,11 @@ describe('item-catalog', () => {
       'R_Booster_Block_SyntheticFutureRelic',
       'I_Crit_SyntheticFutureItem',
       'synthetic-unknown-item',
-      'R_Crit'
+      'R_Crit',
+      'R_Crit_',
+      'I_Booster_Block_',
+      'R_Defensive_   ',
+      'R_Block__'
     ])
 
     expect(first.get('R_Crit_SyntheticFutureRelic')).toBe('I_Crit')
@@ -83,12 +87,43 @@ describe('item-catalog', () => {
     expect(first.get('I_Crit_SyntheticFutureItem')).toBe('I_Crit')
     expect(first.has('synthetic-unknown-item')).toBe(false)
     expect(first.has('R_Crit')).toBe(false)
+    expect(first.has('R_Crit_')).toBe(false)
+    expect(first.has('I_Booster_Block_')).toBe(false)
+    expect(first.has('R_Defensive_   ')).toBe(false)
+    expect(first.has('R_Block__')).toBe(false)
     expect(mockLogger.warn).toHaveBeenCalledTimes(6)
 
     mockLogger.warn.mockClear()
     const second = await loadItemTypeMap(['R_Crit_SyntheticFutureRelic'])
     expect(second.get('R_Crit_SyntheticFutureRelic')).toBe('I_Crit')
     expect(mockLogger.warn).not.toHaveBeenCalled()
+  })
+
+  it('prefers explicit bundled catalog itemType over a conflicting prefix', async () => {
+    const readSpy = vi.spyOn(fs, 'readFile').mockResolvedValueOnce(
+      JSON.stringify({
+        R_Crit_SyntheticCatalogOverride: { itemType: 'I_Defensive' },
+        R_Crit_SyntheticEmptyType: { itemType: '' }
+      })
+    )
+    try {
+      const { loadItemTypeMap } = await importFresh()
+      const resolved = await loadItemTypeMap([
+        'R_Crit_SyntheticCatalogOverride',
+        'R_Crit_SyntheticEmptyType'
+      ])
+      expect(resolved.get('R_Crit_SyntheticCatalogOverride')).toBe(
+        'I_Defensive'
+      )
+      expect(resolved.get('R_Crit_SyntheticEmptyType')).toBe('I_Crit')
+      expect(mockLogger.warn).toHaveBeenCalledTimes(1)
+      expect(mockLogger.warn).toHaveBeenCalledWith(
+        { itemId: 'R_Crit_SyntheticEmptyType', inferredType: 'I_Crit' },
+        expect.stringContaining('no usable type in items.json')
+      )
+    } finally {
+      readSpy.mockRestore()
+    }
   })
 
   it('fails closed without prefix fallback when items.json cannot be loaded', async () => {
