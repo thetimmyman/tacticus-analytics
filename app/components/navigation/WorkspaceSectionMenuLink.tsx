@@ -74,10 +74,16 @@ export const WorkspaceSectionMenuLink = forwardRef<
     )
   }
 
+  // The mobile menu item wrapper suppresses outlines (`outline-hidden`) and its
+  // focus background is hidden beneath the opaque active gradient, so restore a
+  // solid theme-text outline around the active link for keyboard focus.
+  const activeFocusClass =
+    'focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-(--text-primary)'
+
   const stateClass = isActive
     ? isAdminLink
-      ? 'bg-linear-to-r from-red-500 to-red-600 text-white'
-      : 'bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) hover:filter-none text-on-cta-wh40k'
+      ? `bg-linear-to-r from-red-500 to-red-600 text-white ${activeFocusClass}`
+      : `bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) hover:filter-none text-on-cta-wh40k ${activeFocusClass}`
     : isAdminLink
       ? 'hover:bg-red-500/10 bg-(--card-bg) border border-red-500/30'
       : 'hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] bg-(--card-bg)'
