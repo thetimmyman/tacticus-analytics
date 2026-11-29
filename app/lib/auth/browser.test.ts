@@ -298,4 +298,56 @@ describe('browser auth client WebSocket unavailability guard', () => {
     expect(client.auth).toBeDefined()
     expect(() => client.realtime.connect()).toThrow(/WebSocket/i)
   })
+
+  it('handles globalThis.WebSocket set to null without throwing', async () => {
+    Object.defineProperty(globalThis, 'WebSocket', {
+      value: null,
+      writable: true,
+      configurable: true
+    })
+
+    const modMain = await loadFreshBrowserModule()
+    const browserClient = modMain.createBrowserClient()
+    expect(browserClient.auth).toBeDefined()
+    expect(() => browserClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    const dataClient = modMain.createAuthenticatedDataClient(
+      async () => 'synthetic-token'
+    )
+    expect(dataClient.from).toBeTypeOf('function')
+    expect(() => dataClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    const modStorage = await loadFreshBrowserModule()
+    const storageClient = modStorage.createStorageClient()
+    expect(storageClient.storage).toBeDefined()
+    expect(() => storageClient.realtime.connect()).toThrow(/WebSocket/i)
+  })
+
+  it('handles a throwing globalThis.WebSocket getter without throwing during client creation', async () => {
+    Object.defineProperty(globalThis, 'WebSocket', {
+      get() {
+        throw new DOMException(
+          'WebSocket access blocked in restricted context',
+          'SecurityError'
+        )
+      },
+      configurable: true
+    })
+
+    const modMain = await loadFreshBrowserModule()
+    const browserClient = modMain.createBrowserClient()
+    expect(browserClient.auth).toBeDefined()
+    expect(() => browserClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    const dataClient = modMain.createAuthenticatedDataClient(
+      async () => 'synthetic-token'
+    )
+    expect(dataClient.from).toBeTypeOf('function')
+    expect(() => dataClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    const modStorage = await loadFreshBrowserModule()
+    const storageClient = modStorage.createStorageClient()
+    expect(storageClient.storage).toBeDefined()
+    expect(() => storageClient.realtime.connect()).toThrow(/WebSocket/i)
+  })
 })

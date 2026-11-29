@@ -48,8 +48,12 @@ function getRealtimeFallbackOptions(): Pick<
   SupabaseClientOptions<'public'>,
   'realtime'
 > {
-  if (typeof globalThis.WebSocket === 'function') {
-    return {}
+  try {
+    if (typeof globalThis.WebSocket === 'function') {
+      return {}
+    }
+  } catch {
+    // Restricted WebViews or sandboxed iframes can throw on WebSocket access.
   }
 
   return {
