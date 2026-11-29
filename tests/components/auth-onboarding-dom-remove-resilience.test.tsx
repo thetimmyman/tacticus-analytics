@@ -98,20 +98,26 @@ function makeProgress(
   overrides: Partial<OnboardingProgress> = {}
 ): OnboardingProgress {
   return {
-    id: 'progress-1',
     user_id: 'user-1',
+    guild_mode: 'new_guild',
     role_intent: 'member',
     guild_code: 'SYNTH',
     guild_name: 'Synthetic Guild',
     guild_status: 'complete',
     guild_error_message: null,
+    guild_can_retry: true,
+    guild_attempt_generation: 0,
+    guild_lock_expires_at: null,
     sync_status: 'pending',
     sync_error_message: null,
+    sync_can_retry: true,
     sync_records_synced: 0,
     sync_progress: 0,
     profile_status: 'not_started',
+    player_id: null,
     player_name: null,
-    current_step: 'sync',
+    profile_error_message: null,
+    profile_can_retry: true,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...overrides
@@ -213,15 +219,21 @@ describe('DOM translation removeChild resilience for auth and onboarding views',
   it('transitions SyncStatusCard job error message to processing copy under translated DOM', () => {
     const failedJob: OnboardingJob = {
       id: 'job-1',
+      user_id: 'user-1',
       guild_code: 'SYNTH',
-      job_type: 'initial_sync',
+      cluster_code: null,
+      job_type: 'guild_initial_sync',
       status: 'failed',
       attempts: 1,
       max_attempts: 3,
+      payload: null,
+      result: null,
       error_message: 'Synthetic upstream timeout',
+      last_error_at: '2026-01-01T00:00:02Z',
       created_at: '2026-01-01T00:00:00Z',
       started_at: '2026-01-01T00:00:01Z',
-      completed_at: null
+      completed_at: null,
+      updated_at: '2026-01-01T00:00:02Z'
     }
     const baseProps = {
       progress: makeProgress({ sync_status: 'failed' }),
