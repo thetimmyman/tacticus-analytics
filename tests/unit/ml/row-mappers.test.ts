@@ -41,19 +41,49 @@ const trainingRow: MlTrainingRpcRow = {
 }
 
 describe('ML row mappers', () => {
-  it('keeps query integer parsing compatible with the existing API routes', () => {
+  it('strictly validates positive integer query parameters', () => {
     expect(parseMlPositiveIntParam(null, 25)).toBe(25)
-    expect(parseMlPositiveIntParam('42abc', 25)).toBe(42)
+    expect(parseMlPositiveIntParam('', 25)).toBe(25)
+    expect(parseMlPositiveIntParam('42', 25)).toBe(42)
+    expect(parseMlPositiveIntParam(' 42 ', 25)).toBe(42)
+    expect(() => parseMlPositiveIntParam('42abc', 25)).toThrow(
+      'Invalid positive integer'
+    )
+    expect(() => parseMlPositiveIntParam('3.5', 25)).toThrow(
+      'Invalid positive integer'
+    )
+    expect(() => parseMlPositiveIntParam('   ', 25)).toThrow(
+      'Invalid positive integer'
+    )
+    expect(() => parseMlPositiveIntParam('-1', 25)).toThrow(
+      'Invalid positive integer'
+    )
     expect(() => parseMlPositiveIntParam('0', 25)).toThrow(
+      'Invalid positive integer'
+    )
+    expect(() => parseMlPositiveIntParam('99999999999999999999', 25)).toThrow(
       'Invalid positive integer'
     )
   })
 
-  it('normalizes common ML scalar fields', () => {
+  it('normalizes common ML scalar fields without coercing booleans, blank strings, or arrays', () => {
     expect(toMlNullableNumber(12)).toBe(12)
     expect(toMlNullableNumber(Number.NaN)).toBeNull()
+    expect(toMlNullableNumber(Number.POSITIVE_INFINITY)).toBeNull()
     expect(toMlNullableNumber('12')).toBeNull()
     expect(toMlNullableNumber('12', { coerceNumericStrings: true })).toBe(12)
+    expect(toMlNullableNumber(' -10.5 ', { coerceNumericStrings: true })).toBe(
+      -10.5
+    )
+    expect(toMlNullableNumber('', { coerceNumericStrings: true })).toBeNull()
+    expect(toMlNullableNumber('   ', { coerceNumericStrings: true })).toBeNull()
+    expect(toMlNullableNumber(true, { coerceNumericStrings: true })).toBeNull()
+    expect(toMlNullableNumber(false, { coerceNumericStrings: true })).toBeNull()
+    expect(toMlNullableNumber([], { coerceNumericStrings: true })).toBeNull()
+    expect(toMlNullableNumber([5], { coerceNumericStrings: true })).toBeNull()
+    expect(
+      toMlNullableNumber('Infinity', { coerceNumericStrings: true })
+    ).toBeNull()
     expect(toMlConfidenceTier('high')).toBe('high')
     expect(toMlConfidenceTier('unknown')).toBe('low')
     expect(toMlDataDensity('cold_start')).toBe('cold_start')
@@ -197,6 +227,91 @@ describe('ML row mappers', () => {
       dataDensity: 'sparse',
       maxHp: null,
       hasMetaBaseline: true
+    })
+  })
+
+  it('enforces expectedLow <= expectedHigh and non-negative uncertaintyPct across fallback combinations', () => {
+    const missingP90 = buildMlInferenceInputRow({
+      season: '50',
+      boss_type: 'Mortarion',
+      encounter_index: 0,
+      rarity: 'Legendary',
+      set_num: 4,
+      meta_damage_avg: 1_000,
+      meta_damage_p75: 1_100,
+      meta_damage_p90: null,
+      recommended_baseline_damage: 1_000
+    })
+
+    expect(missingP90?.expectedRange).toEqual({ low: 1_100, high: 1_100 })
+    expect(missingP90?.uncertaintyPct).toBe(0)
+
+    const invertedPercentiles = buildMlInferenceInputRow({
+      season: '50',
+      boss_type: 'Mortarion',
+      encounter_index: 0,
+      rarity: 'Legendary',
+      set_num: 4,
+      meta_damage_avg: 1_000,
+      meta_damage_p75: 1_300,
+      meta_damage_p90: 1_100,
+      recommended_baseline_damage: 1_000
+    })
+
+    expect(invertedPercentiles?.expectedRange).toEqual({
+      low: 1_100,
+      high: 1_300
+    })
+    expect(invertedPercentiles?.uncertaintyPct).toBe(20)
+
+    const baselineAboveP90 = buildMlInferenceInputRow({
+      season: '50',
+      boss_type: 'Mortarion',
+      encounter_index: 0,
+      rarity: 'Legendary',
+      set_num: 4,
+      meta_damage_avg: 950,
+      meta_damage_p75: null,
+      meta_damage_p90: 900,
+      recommended_baseline_damage: 1_000
+    })
+
+    expect(baselineAboveP90?.expectedRange).toEqual({ low: 900, high: 1_000 })
+    expect(baselineAboveP90?.uncertaintyPct).toBe(10)
+  })
+
+  it('sanitizes training row numeric and boolean fields consistently with inference rows', () => {
+    const dirtyRow = {
+      ...trainingRow,
+      set_num: Number.NaN,
+      loop_index: Number.POSITIVE_INFINITY,
+      encounter_index: Number.NaN,
+      guild_attack_count: Number.NaN,
+      unique_players: Number.NEGATIVE_INFINITY,
+      total_damage: Number.NaN,
+      avg_damage: Number.POSITIVE_INFINITY,
+      max_damage: Number.NaN,
+      meta_attack_count: Number.NaN,
+      is_cold_start: 'true' as unknown as boolean,
+      has_meta_baseline: 1 as unknown as boolean
+    }
+
+    const mapped = buildMlTrainingFeatureRow(dirtyRow)
+
+    expect(mapped).toMatchObject({
+      segmentKey: 'M1 Mortarion',
+      raritySet: 'M1',
+      setNum: 0,
+      loopIndex: 0,
+      encounterIndex: 0,
+      guildAttackCount: 0,
+      uniquePlayers: 0,
+      totalDamage: 0,
+      avgDamage: 0,
+      maxDamage: 0,
+      metaAttackCount: 0,
+      isColdStart: false,
+      hasMetaBaseline: false
     })
   })
 })

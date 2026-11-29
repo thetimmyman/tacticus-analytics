@@ -27,19 +27,76 @@ describe('ML Performance Predictor Service', () => {
     )
   })
 
-  it('produces fallback prediction when historical coverage is not enough', () => {
+  it('withholds sampleBonus and keeps wide uncertainty when historical coverage is insufficient', () => {
     const result = buildBossMlInsight({
-      bossId: 'M1-Fallback-0',
+      bossId: 'M1-Sparse-0',
       averageDamagePerHit: 180_000,
       hitCount: 12,
       averageTimeToKill: 10,
-      historicalSamples: [{ damage: 170_000 }]
+      historicalSamples: [
+        { damage: 170_000 },
+        { damage: 180_000 },
+        { damage: 190_000 }
+      ]
     })
 
-    expect(result.source).toBe('fallback')
-    expect(result.prediction.basis).toBe('fallback')
+    expect(result.source).toBe('insufficient_data')
+    expect(result.sampleSize).toBe(3)
+    expect(result.prediction.basis).toBe('insufficient_data')
+    expect(result.prediction.sampleSize).toBe(3)
     expect(result.prediction.expectedDamagePerHit).toBe(180_000)
-    expect(result.prediction.confidence).toBeGreaterThanOrEqual(45)
+    expect(result.prediction.confidence).toBe(20)
+    expect(result.prediction.confidenceInterval[0]).toBeLessThan(180_000)
+    expect(result.prediction.confidenceInterval[1]).toBeGreaterThan(180_000)
+  })
+
+  it('rejects non-finite averageDamagePerHit inputs cleanly', () => {
+    for (const invalidDamage of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY
+    ]) {
+      const result = buildBossMlInsight({
+        bossId: 'L1-NonFinite-0',
+        averageDamagePerHit: invalidDamage,
+        hitCount: 10,
+        averageTimeToKill: 12,
+        historicalSamples: [
+          { damage: 100_000 },
+          { damage: 100_000 },
+          { damage: 100_000 },
+          { damage: 100_000 },
+          { damage: 100_000 },
+          { damage: 100_000 }
+        ]
+      })
+
+      expect(result.prediction.expectedDamagePerHit).toBe(0)
+      expect(result.prediction.confidenceInterval).toEqual([0, 0])
+      expect(result.prediction.confidence).toBe(0)
+    }
+  })
+
+  it('enforces a non-degenerate minimum uncertainty spread when sample variance is zero', () => {
+    const result = buildBossMlInsight({
+      bossId: 'L4-ZeroVariance-0',
+      averageDamagePerHit: 100_000,
+      hitCount: 18,
+      averageTimeToKill: 12,
+      historicalSamples: [
+        { damage: 100_000, tokenUsage: 3, durationMinutes: 12 },
+        { damage: 100_000, tokenUsage: 3, durationMinutes: 12 },
+        { damage: 100_000, tokenUsage: 3, durationMinutes: 12 },
+        { damage: 100_000, tokenUsage: 3, durationMinutes: 12 },
+        { damage: 100_000, tokenUsage: 3, durationMinutes: 12 },
+        { damage: 100_000, tokenUsage: 3, durationMinutes: 12 }
+      ]
+    })
+
+    expect(result.source).toBe('historical')
+    expect(result.prediction.expectedDamagePerHit).toBe(100_000)
+    expect(result.prediction.confidenceInterval[0]).toBeLessThan(100_000)
+    expect(result.prediction.confidenceInterval[1]).toBeGreaterThan(100_000)
   })
 
   it('returns zeroed prediction when expected damage is unavailable', () => {

@@ -67,37 +67,60 @@ export function analyzeTrend(
     }
   }
 
-  const x = timePoints || values.map((_, i) => i)
+  const x =
+    timePoints && timePoints.length === values.length
+      ? timePoints
+      : values.map((_, i) => i)
   const n = values.length
 
   const sumX = x.reduce((sum, val) => sum + val, 0)
   const sumY = values.reduce((sum, val) => sum + val, 0)
-  const sumXY = x.reduce((sum, val, i) => sum + val * (values[i] ?? 0), 0)
-  const sumX2 = x.reduce((sum, val) => sum + val * val, 0)
-
-  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX)
-  const changeRate = slope
-
   const meanX = sumX / n
   const meanY = sumY / n
 
-  const numerator = x.reduce(
-    (sum, val, i) => sum + (val - meanX) * ((values[i] ?? 0) - meanY),
-    0
-  )
-  const denomX = Math.sqrt(
-    x.reduce((sum, val) => sum + Math.pow(val - meanX, 2), 0)
-  )
-  const denomY = Math.sqrt(
-    values.reduce((sum, val) => sum + Math.pow(val - meanY, 2), 0)
-  )
+  let ssX = 0
+  let ssY = 0
+  let sxy = 0
+  for (let i = 0; i < n; i += 1) {
+    const dx = x[i]! - meanX
+    const dy = values[i]! - meanY
+    ssX += dx * dx
+    ssY += dy * dy
+    sxy += dx * dy
+  }
 
-  const correlation =
-    denomX > 0 && denomY > 0 ? numerator / (denomX * denomY) : 0
-  const confidence = Math.abs(correlation) * 100
+  if (ssX === 0 || !Number.isFinite(ssX) || !Number.isFinite(sxy)) {
+    return {
+      direction: 'stable',
+      strength: 'weak',
+      confidence: 0,
+      changeRate: 0
+    }
+  }
+
+  const slope = sxy / ssX
+  if (!Number.isFinite(slope)) {
+    return {
+      direction: 'stable',
+      strength: 'weak',
+      confidence: 0,
+      changeRate: 0
+    }
+  }
+
+  const changeRate = slope
+  const denomX = Math.sqrt(ssX)
+  const denomY = Math.sqrt(ssY)
+  const correlation = denomX > 0 && denomY > 0 ? sxy / (denomX * denomY) : 0
+  const rawConfidence = Math.min(100, Math.abs(correlation) * 100)
+  // Two points have zero residual degrees of freedom, so cap certainty below moderate/strong.
+  const confidence = n === 2 ? Math.min(rawConfidence, 25) : rawConfidence
+
+  const absMeanY = Math.abs(meanY)
+  const slopeDeadzone = absMeanY > 0 ? absMeanY * 0.01 : 0.1
 
   let direction: 'improving' | 'declining' | 'stable'
-  if (Math.abs(slope) < 0.1) {
+  if (Math.abs(slope) < slopeDeadzone) {
     direction = 'stable'
   } else if (slope > 0) {
     direction = 'improving'
@@ -172,7 +195,7 @@ export function detectAnomalies(
   outlierIndices: number[]
   isCurrentAnomaly: boolean
 } {
-  if (values.length < 3) {
+  if (values.length < 3 || !Number.isFinite(threshold)) {
     return {
       outliers: [],
       outlierIndices: [],
@@ -180,21 +203,66 @@ export function detectAnomalies(
     }
   }
 
-  const stats = calculateStats(values)
   const outliers: number[] = []
   const outlierIndices: number[] = []
+  const baselineCount = values.length - 1
 
-  values.forEach((value, index) => {
-    const zScore = Math.abs(value - stats.mean) / stats.standardDeviation
-    if (zScore > threshold) {
+  for (let index = 0; index < values.length; index += 1) {
+    const value = values[index]!
+    if (!Number.isFinite(value)) continue
+
+    let baselineSum = 0
+    let baselineFirst: number | null = null
+    let allBaselineEqual = true
+    let hasNonFiniteBaseline = false
+
+    for (let j = 0; j < values.length; j += 1) {
+      if (j === index) continue
+      const candidate = values[j]!
+      if (!Number.isFinite(candidate)) {
+        hasNonFiniteBaseline = true
+        break
+      }
+      if (baselineFirst === null) {
+        baselineFirst = candidate
+      } else if (candidate !== baselineFirst) {
+        allBaselineEqual = false
+      }
+      baselineSum += candidate
+    }
+
+    if (hasNonFiniteBaseline || baselineFirst === null) continue
+
+    if (allBaselineEqual) {
+      if (value !== baselineFirst) {
+        outliers.push(value)
+        outlierIndices.push(index)
+      }
+      continue
+    }
+
+    const baselineMean = baselineSum / baselineCount
+    let squaredDiffSum = 0
+    for (let j = 0; j < values.length; j += 1) {
+      if (j === index) continue
+      const diff = values[j]! - baselineMean
+      squaredDiffSum += diff * diff
+    }
+
+    // Bessel-corrected sample standard deviation over the n - 1 baseline points.
+    const baselineStd = Math.sqrt(squaredDiffSum / (baselineCount - 1))
+    const isOutlier =
+      baselineStd === 0
+        ? value !== baselineMean
+        : Math.abs(value - baselineMean) / baselineStd > threshold
+
+    if (isOutlier) {
       outliers.push(value)
       outlierIndices.push(index)
     }
-  })
+  }
 
-  const lastValue = values[values.length - 1] ?? 0
-  const lastZScore = Math.abs(lastValue - stats.mean) / stats.standardDeviation
-  const isCurrentAnomaly = lastZScore > threshold
+  const isCurrentAnomaly = outlierIndices.includes(values.length - 1)
 
   return {
     outliers,
@@ -267,6 +335,7 @@ export function generatePerformanceInsights(data: {
   damageValues: number[]
   tokenUsage: number[]
   timeToKill: number[]
+  anomalyThreshold?: number
 }): {
   insights: string[]
   recommendations: string[]
@@ -286,12 +355,21 @@ export function generatePerformanceInsights(data: {
     )
   }
 
-  const tokenTrend = analyzeTrend(data.tokenUsage)
+  // Lower token count is better, so invert raw slope direction for token efficiency.
+  const rawTokenTrend = analyzeTrend(data.tokenUsage)
+  const tokenTrendDirection: TrendAnalysis['direction'] =
+    rawTokenTrend.direction === 'improving'
+      ? 'declining'
+      : rawTokenTrend.direction === 'declining'
+        ? 'improving'
+        : 'stable'
+  const isTokenUsageIncreasing = rawTokenTrend.direction === 'improving'
+
   insights.push(
-    `Token usage trend: ${tokenTrend.direction} (${tokenTrend.confidence.toFixed(0)}% confidence)`
+    `Token usage trend: ${tokenTrendDirection} (${rawTokenTrend.confidence.toFixed(0)}% confidence)`
   )
 
-  if (tokenTrend.direction === 'declining' && tokenTrend.confidence > 60) {
+  if (isTokenUsageIncreasing && rawTokenTrend.confidence > 60) {
     recommendations.push(
       'Token usage is increasing - review team strength and strategy'
     )
@@ -305,7 +383,7 @@ export function generatePerformanceInsights(data: {
     )
   }
 
-  const anomalies = detectAnomalies(data.damageValues)
+  const anomalies = detectAnomalies(data.damageValues, data.anomalyThreshold)
   if (anomalies.isCurrentAnomaly) {
     insights.push('Recent performance shows unusual pattern')
     recommendations.push(
@@ -315,7 +393,7 @@ export function generatePerformanceInsights(data: {
 
   let riskLevel: 'low' | 'medium' | 'high' = 'low'
 
-  if (tokenTrend.direction === 'declining' && tokenTrend.confidence > 70) {
+  if (isTokenUsageIncreasing && rawTokenTrend.confidence > 70) {
     riskLevel = 'high'
   } else if (damageConsistency.score < 50 || anomalies.isCurrentAnomaly) {
     riskLevel = 'medium'

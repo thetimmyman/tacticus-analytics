@@ -122,6 +122,41 @@ describe('Performance Analytics Utilities', () => {
 
       expect(result.direction).toBe('improving')
     })
+
+    it('returns stable with zero slope and confidence when denominator is zero', () => {
+      const result = analyzeTrend([10, 20, 30], [5, 5, 5])
+
+      expect(result).toEqual({
+        direction: 'stable',
+        strength: 'weak',
+        confidence: 0,
+        changeRate: 0
+      })
+    })
+
+    it('caps confidence for two-point series instead of claiming strong certainty', () => {
+      const result = analyzeTrend([10, 20])
+
+      expect(result.direction).toBe('improving')
+      expect(result.confidence).toBeLessThan(60)
+      expect(result.strength).not.toBe('strong')
+    })
+
+    it('uses a scale-aware slope deadzone relative to mean magnitude', () => {
+      const tinyLargeScaleDrift = analyzeTrend([
+        100_000, 100_001, 100_002, 100_003
+      ])
+      expect(tinyLargeScaleDrift.direction).toBe('stable')
+
+      const fractionalImprovement = analyzeTrend([0.5, 0.55, 0.6, 0.65])
+      expect(fractionalImprovement.direction).toBe('improving')
+
+      const zeroMeanTiny = analyzeTrend([-0.01, 0, 0.01])
+      expect(zeroMeanTiny.direction).toBe('stable')
+
+      const zeroMeanRising = analyzeTrend([-1, 0, 1])
+      expect(zeroMeanRising.direction).toBe('improving')
+    })
   })
 
   describe('calculateConsistencyScore', () => {
@@ -218,6 +253,49 @@ describe('Performance Analytics Utilities', () => {
       const result = detectAnomalies(values)
 
       expect(result.outlierIndices.length).toBe(result.outliers.length)
+    })
+
+    it('detects extreme outliers for small sample sizes n = 3, 4, 5', () => {
+      const n3 = detectAnomalies([100, 100, 500])
+      expect(n3.outliers).toEqual([500])
+      expect(n3.outlierIndices).toEqual([2])
+      expect(n3.isCurrentAnomaly).toBe(true)
+
+      const n3Noisy = detectAnomalies([99, 101, 500])
+      expect(n3Noisy.outliers).toEqual([500])
+      expect(n3Noisy.outlierIndices).toEqual([2])
+      expect(n3Noisy.isCurrentAnomaly).toBe(true)
+
+      const n4 = detectAnomalies([99, 100, 101, 500])
+      expect(n4.outliers).toEqual([500])
+      expect(n4.outlierIndices).toEqual([3])
+      expect(n4.isCurrentAnomaly).toBe(true)
+
+      const n5 = detectAnomalies([1, 1, 1, 1, 1e12])
+      expect(n5.outliers).toEqual([1e12])
+      expect(n5.outlierIndices).toEqual([4])
+      expect(n5.isCurrentAnomaly).toBe(true)
+    })
+
+    it('treats constant series as having no anomalies without NaN division', () => {
+      expect(detectAnomalies([100, 100, 100, 100])).toEqual({
+        outliers: [],
+        outlierIndices: [],
+        isCurrentAnomaly: false
+      })
+      expect(detectAnomalies([0.1, 0.1, 0.1, 0.1])).toEqual({
+        outliers: [],
+        outlierIndices: [],
+        isCurrentAnomaly: false
+      })
+    })
+
+    it('applies custom threshold to leave-one-out z-scores', () => {
+      const values = [98, 100, 102, 99, 101]
+      expect(detectAnomalies(values, 2).outliers).toEqual([])
+      expect(detectAnomalies(values, 1.5).outliers).toEqual([98, 102])
+      expect(detectAnomalies(values, 1.5).outlierIndices).toEqual([0, 2])
+      expect(detectAnomalies(values, 1.5).isCurrentAnomaly).toBe(false)
     })
   })
 
@@ -373,14 +451,39 @@ describe('Performance Analytics Utilities', () => {
       expect(result.insights.some((i) => i.includes('unusual'))).toBe(true)
     })
 
-    it('sets appropriate risk levels', () => {
+    it('sets appropriate risk levels and token usage polarity', () => {
       const highRiskData = {
         damageValues: [100, 90, 80, 70, 60, 50, 40, 30],
-        tokenUsage: [8, 7, 6, 5, 4, 3, 2, 1],
+        tokenUsage: [1, 2, 3, 4, 5, 6, 7, 8],
         timeToKill: [10, 12, 14, 16, 18, 20, 22, 24]
       }
       const highRiskResult = generatePerformanceInsights(highRiskData)
-      expect(['medium', 'high']).toContain(highRiskResult.riskLevel)
+      expect(highRiskResult.riskLevel).toBe('high')
+      expect(highRiskResult.recommendations).toContain(
+        'Token usage is increasing - review team strength and strategy'
+      )
+      expect(
+        highRiskResult.insights.some((i) =>
+          i.includes('Token usage trend: declining')
+        )
+      ).toBe(true)
+
+      const improvingTokensData = {
+        damageValues: [100, 100, 100, 100, 100, 100, 100, 100],
+        tokenUsage: [8, 7, 6, 5, 4, 3, 2, 1],
+        timeToKill: [15, 15, 15, 15, 15, 15, 15, 15]
+      }
+      const improvingTokensResult =
+        generatePerformanceInsights(improvingTokensData)
+      expect(improvingTokensResult.riskLevel).toBe('low')
+      expect(improvingTokensResult.recommendations).not.toContain(
+        'Token usage is increasing - review team strength and strategy'
+      )
+      expect(
+        improvingTokensResult.insights.some((i) =>
+          i.includes('Token usage trend: improving')
+        )
+      ).toBe(true)
 
       const lowRiskData = {
         damageValues: [100, 100, 100, 100],
@@ -389,6 +492,29 @@ describe('Performance Analytics Utilities', () => {
       }
       const lowRiskResult = generatePerformanceInsights(lowRiskData)
       expect(lowRiskResult.riskLevel).toBe('low')
+    })
+
+    it('respects custom anomalyThreshold when evaluating anomaly risk', () => {
+      const baseData = {
+        damageValues: [98, 100, 99, 101, 102],
+        tokenUsage: [3, 3, 3, 3, 3],
+        timeToKill: [15, 15, 15, 15, 15]
+      }
+
+      const defaultThreshold = generatePerformanceInsights(baseData)
+      expect(defaultThreshold.riskLevel).toBe('low')
+      expect(defaultThreshold.insights.some((i) => i.includes('unusual'))).toBe(
+        false
+      )
+
+      const strictThreshold = generatePerformanceInsights({
+        ...baseData,
+        anomalyThreshold: 1.5
+      })
+      expect(strictThreshold.riskLevel).toBe('medium')
+      expect(strictThreshold.insights.some((i) => i.includes('unusual'))).toBe(
+        true
+      )
     })
   })
 })

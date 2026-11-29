@@ -96,11 +96,17 @@ export function BossPerformanceTrends({
     const historicalSamplesByBoss = new Map<string, BossHistoricalSample[]>()
     if (Array.isArray(damageByLoopData?.detailedData)) {
       for (const sample of damageByLoopData.detailedData) {
-        const durationMinutes =
+        const rawDurationMinutes =
           sample.startTime && sample.endTime
             ? (new Date(sample.endTime).getTime() -
                 new Date(sample.startTime).getTime()) /
               (1000 * 60)
+            : null
+        const durationMinutes =
+          rawDurationMinutes !== null &&
+          Number.isFinite(rawDurationMinutes) &&
+          rawDurationMinutes > 0
+            ? rawDurationMinutes
             : null
         const normalizedSample: BossHistoricalSample = {
           damage: sample.avgDamage,
@@ -244,7 +250,8 @@ export function BossPerformanceTrends({
         })
 
         const enhancedMetrics =
-          mlInsight.source === 'insufficient_data'
+          mlInsight.source === 'insufficient_data' ||
+          mlInsight.source === 'fallback'
             ? {}
             : {
                 consistencyScore: mlInsight.consistencyScore,

@@ -1,6 +1,7 @@
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import { db, type Database } from '@/app/lib/db'
 import { Errors } from '@/app/lib/errors/AppError'
+import { normalizeGuildIdentifier } from '@/app/lib/format/guild'
 import { requireMlScope } from './require-ml-scope'
 
 interface MlRpcError {
@@ -21,17 +22,35 @@ type UntypedRpc = (
 export async function authorizeMlRouteScope(
   guildCode: string | undefined,
   clusterCode: string | null
-): Promise<{ guildCode: string; supabase: Database }> {
-  if (!guildCode) {
+): Promise<{
+  guildCode: string
+  clusterCode: string | null
+  supabase: Database
+}> {
+  const normalizedGuildCode = normalizeGuildIdentifier(guildCode)
+  if (!normalizedGuildCode) {
     throw Errors.validation('guild query parameter is required')
   }
+
+  const normalizedClusterCode = clusterCode
+    ? normalizeGuildIdentifier(clusterCode) || null
+    : null
 
   const supabase = await db()
   const user = await requireSessionUser(supabase, () =>
     Errors.unauthorized('Authentication required')
   )
-  await requireMlScope(supabase, user.id, guildCode, clusterCode)
-  return { guildCode, supabase }
+  await requireMlScope(
+    supabase,
+    user.id,
+    normalizedGuildCode,
+    normalizedClusterCode
+  )
+  return {
+    guildCode: normalizedGuildCode,
+    clusterCode: normalizedClusterCode,
+    supabase
+  }
 }
 
 export function callUntypedMlRpc(
