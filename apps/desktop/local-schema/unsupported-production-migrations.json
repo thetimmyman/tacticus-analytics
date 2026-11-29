@@ -655,6 +655,11 @@
       "file": "20261125180000_seed_missing_hero_mappings.sql",
       "reason": "data-backfill",
       "detail": "Seeds newly released playable units into hosted public.hero_mappings; the desktop launcher initializes hero_mappings from bundled data/game-data/heroes/*.json."
+    },
+    {
+      "file": "20261129023000_roster_write_consistent_alert_locking.sql",
+      "reason": "hosted-service-integration",
+      "detail": "Aligns advisory-before-row locking in the hosted roster-write monitor; monitoring.alert_state is absent from the desktop bootstrap."
     }
   ]
 }
