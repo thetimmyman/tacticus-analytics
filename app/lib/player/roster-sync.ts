@@ -125,6 +125,7 @@ async function buildItemTypeMap(units: AnyUnit[]): Promise<{
       if (!item || typeof item.id !== 'string' || !item.id) continue
       if (item.itemType) {
         map.set(item.id, item.itemType)
+        needLookup.delete(item.id)
       } else if (!map.has(item.id)) {
         needLookup.add(item.id)
       }
@@ -135,7 +136,9 @@ async function buildItemTypeMap(units: AnyUnit[]): Promise<{
 
   try {
     const resolved = await loadItemTypeMap(needLookup)
-    for (const [id, itemType] of resolved) map.set(id, itemType)
+    for (const [id, itemType] of resolved) {
+      if (!map.has(id)) map.set(id, itemType)
+    }
   } catch (err) {
     logger.warn(
       { error: err instanceof Error ? err.message : String(err) },
