@@ -356,6 +356,7 @@ describe('DOM translation removeChild resilience for auth and onboarding views',
       />
     )
     await screen.findByText('SyntheticPilot')
+    const statusRegion = screen.getByRole('status')
     expect(simulateBrowserTranslation(container)).toBeGreaterThan(0)
 
     rerender(
@@ -366,6 +367,9 @@ describe('DOM translation removeChild resilience for auth and onboarding views',
       />
     )
     expect(container).toHaveTextContent('Not linked')
+    // The live region must stay mounted across link changes so assistive
+    // technology announces the new state.
+    expect(screen.getByRole('status')).toBe(statusRegion)
     expect(simulateBrowserTranslation(container)).toBeGreaterThan(0)
 
     rerender(
