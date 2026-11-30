@@ -158,10 +158,12 @@ export function SyncStatusCard({
               {jobRelative && <span>Updated {jobRelative}</span>}
             </div>
             {job.error_message ? (
-              <p className="text-red-300">Last error: {job.error_message}</p>
+              <p key="job-error" className="text-red-300">
+                Last error: {job.error_message}
+              </p>
             ) : (
               job.status === 'processing' && (
-                <p className="text-secondary-wh40k">
+                <p key="job-processing" className="text-secondary-wh40k">
                   We&apos;re importing data in the background. Feel free to
                   navigate elsewhere—progress will continue.
                 </p>

@@ -318,42 +318,43 @@ export default function OAuthAccountLink({
             <h3 className="text-sm font-medium text-primary-wh40k">
               {meta.label} Account
             </h3>
-            {linked ? (
-              <div role="status" aria-live="polite" className="space-y-1">
-                <p className="text-xs text-secondary-wh40k">
-                  Connected
-                  {connectedName ? (
-                    <>
-                      {' '}
-                      as <span className="font-medium">{connectedName}</span>
-                    </>
-                  ) : (
-                    ''
-                  )}
-                </p>
-                <div className="flex items-center space-x-1">
-                  <div
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: colors.primary }}
-                  ></div>
-                  <span className="text-xs" style={{ color: colors.primary }}>
-                    Linked
-                  </span>
+            <div role="status" aria-live="polite">
+              {linked ? (
+                <div key="linked" className="space-y-1">
+                  <p className="text-xs text-secondary-wh40k">
+                    {connectedName ? (
+                      <span key="named">
+                        Connected as{' '}
+                        <span className="font-medium">{connectedName}</span>
+                      </span>
+                    ) : (
+                      <span key="unnamed">Connected</span>
+                    )}
+                  </p>
+                  <div className="flex items-center space-x-1">
+                    <div
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: colors.primary }}
+                    ></div>
+                    <span className="text-xs" style={{ color: colors.primary }}>
+                      Linked
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div role="status" aria-live="polite" className="space-y-1">
-                <p className="text-xs text-secondary-wh40k">
-                  {meta.description}
-                </p>
-                <div className="flex items-center space-x-1">
-                  <div className="w-2 h-2 bg-gray-500 rounded-full"></div>
-                  <span className="text-xs text-secondary-wh40k">
-                    Not linked
-                  </span>
+              ) : (
+                <div key="unlinked" className="space-y-1">
+                  <p className="text-xs text-secondary-wh40k">
+                    {meta.description}
+                  </p>
+                  <div className="flex items-center space-x-1">
+                    <div className="w-2 h-2 bg-gray-500 rounded-full"></div>
+                    <span className="text-xs text-secondary-wh40k">
+                      Not linked
+                    </span>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
 
