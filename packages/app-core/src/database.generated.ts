@@ -7384,6 +7384,24 @@ export type Database = {
         }
         Relationships: []
       }
+      war_meta_insights: {
+        Row: {
+          id: number
+          refreshed_at: string
+          snapshot: Json
+        }
+        Insert: {
+          id?: number
+          refreshed_at?: string
+          snapshot: Json
+        }
+        Update: {
+          id?: number
+          refreshed_at?: string
+          snapshot?: Json
+        }
+        Relationships: []
+      }
       war_player_lineups: {
         Row: {
           created_at: string | null
@@ -12308,6 +12326,7 @@ export type Database = {
       refresh_public_guild_snapshots: { Args: never; Returns: undefined }
       refresh_public_stats: { Args: never; Returns: undefined }
       refresh_votlw_winners: { Args: never; Returns: Json }
+      refresh_war_meta_insights: { Args: never; Returns: undefined }
       register_user: {
         Args: { email: string; password: string; username: string }
         Returns: undefined
@@ -12804,6 +12823,7 @@ export type Database = {
         Args: { p_is_valid: boolean; p_player_data?: Json; p_player_id: string }
         Returns: undefined
       }
+      war_meta_team_type: { Args: { units: string[] }; Returns: string }
     }
     Enums: {
       aal_level: "aal1" | "aal2" | "aal3"

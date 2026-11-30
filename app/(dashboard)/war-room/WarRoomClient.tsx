@@ -25,6 +25,7 @@ import MetaTeamTable from './MetaTeamTable'
 import TeamFormDialog from './TeamFormDialog'
 import WarRoomAnalytics from './WarRoomAnalytics'
 import MatchupsPanel from './MatchupsPanel'
+import { useMetaInsights } from './use-meta-insights'
 import { warRoomCatalog } from './catalog'
 import { buildRosterIndex, findRosterHero } from './roster-match'
 import type {
@@ -94,6 +95,8 @@ export default function WarRoomClient({ canEdit }: WarRoomClientProps) {
   const catalog = useMemo(() => warRoomCatalog(baseCatalog), [baseCatalog])
   const roster = usePlayerRoster()
   const queryClient = useQueryClient()
+  const metaInsights = useMetaInsights()
+  const metaSnapshot = metaInsights.data ?? null
   const [side, setSide] = useState<WarSide>('offense')
   const [view, setView] = useState<View>('teams')
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -351,12 +354,34 @@ export default function WarRoomClient({ canEdit }: WarRoomClientProps) {
             roster.isLoading ? 'loading' : roster.error ? 'error' : 'ready'
           }
           minRankIndex={isOwnGuild ? (data?.minRankIndex ?? null) : null}
+          metaSnapshot={metaSnapshot}
           onUseMow={applyMow}
         />
       ) : null}
 
-      {!isLoading && !error && activeView === 'matchups' ? (
+      {!isLoading && !error && activeView === 'matchups' && !metaSnapshot ? (
+        <Card className="border-(--card-border) bg-(--bg-primary)">
+          <CardContent className="py-8">
+            <EmptyState
+              title={
+                metaInsights.isPending
+                  ? 'Loading meta data…'
+                  : metaInsights.isError
+                    ? 'Meta data could not be loaded'
+                    : 'Meta data has not been built yet'
+              }
+            >
+              {metaInsights.isPending
+                ? null
+                : 'It is rebuilt from recorded battles every hour.'}
+            </EmptyState>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {!isLoading && !error && activeView === 'matchups' && metaSnapshot ? (
         <MatchupsPanel
+          snapshot={metaSnapshot}
           offense={teamsBySide.offense}
           defense={teamsBySide.defense}
           readinessById={readinessById}

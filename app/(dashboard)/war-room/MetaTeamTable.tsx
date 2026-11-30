@@ -18,6 +18,7 @@ import type { RosterHero } from '@/app/lib/hooks/shared/types'
 import { RankIcon } from '@/app/(dashboard)/roster/components/RankIcon'
 import HeroCard from './HeroCard'
 import MowHint from './MowHint'
+import type { MetaInsightsSnapshot } from '@/app/lib/war/meta-insights/meta-insights'
 import { statusOf } from './team-status'
 import type { MetaTeam, MetaTeamHero, TeamReadiness, TeamStatus } from './types'
 
@@ -35,6 +36,8 @@ interface MetaTeamTableProps {
   /** Lets cards say "unknown" vs "not owned". */
   rosterStatus: 'loading' | 'error' | 'ready'
   minRankIndex: number | null
+  /** Live meta counts for MoW hints; null while loading or unavailable. */
+  metaSnapshot?: MetaInsightsSnapshot | null
   /** Officers: swap a team's MoW to the suggested one. */
   onUseMow?: (team: MetaTeam, unitId: string) => Promise<void>
 }
@@ -81,6 +84,7 @@ export default function MetaTeamTable({
   readinessAvailable = true,
   rosterStatus,
   minRankIndex,
+  metaSnapshot = null,
   onUseMow
 }: MetaTeamTableProps) {
   const rows = useMemo<TeamRow[]>(() => {
@@ -116,7 +120,11 @@ export default function MetaTeamTable({
         render: ({ team }) => (
           <div className="min-w-40">
             <div className="font-semibold text-primary-wh40k">{team.name}</div>
-            <MowHint team={team} onUseMow={canEdit ? onUseMow : undefined} />
+            <MowHint
+              team={team}
+              snapshot={metaSnapshot}
+              onUseMow={canEdit ? onUseMow : undefined}
+            />
             {team.notes ? (
               <div
                 className="mt-0.5 max-w-sm truncate text-xs text-(--text-tertiary)"
@@ -252,6 +260,7 @@ export default function MetaTeamTable({
     ]
   }, [
     canEdit,
+    metaSnapshot,
     onUseMow,
     catalog,
     getHeroById,

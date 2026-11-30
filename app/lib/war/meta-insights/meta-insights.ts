@@ -1,5 +1,4 @@
 import { formatNumber } from '@/app/lib/utils/number-format'
-import snapshotJson from './meta-insights-snapshot.json'
 import { classifyTeamType, type TeamType } from './team-type'
 
 type WarSide = 'offense' | 'defense'
@@ -11,8 +10,6 @@ interface MetaTeam {
 
 /** [wins, battles]: wins are clears for attack counts and holds for defence counts. */
 type Count = [number, number]
-type Nested = Record<string, Record<string, Count>>
-
 export interface MetaInsightsSnapshot {
   version: number
   generatedAt: string
@@ -24,7 +21,54 @@ export interface MetaInsightsSnapshot {
   levelHolds: Nested
 }
 
-export const META_SNAPSHOT = snapshotJson as unknown as MetaInsightsSnapshot
+type Nested = Record<string, Record<string, Count>>
+
+function isNested(value: unknown): value is Nested {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.values(value).every(
+    (row) =>
+      !!row &&
+      typeof row === 'object' &&
+      !Array.isArray(row) &&
+      Object.values(row).every(
+        (c) =>
+          Array.isArray(c) &&
+          c.length === 2 &&
+          c.every((n) => typeof n === 'number' && Number.isFinite(n))
+      )
+  )
+}
+
+/**
+ * Validate the row the database builds (public.war_meta_insights.snapshot).
+ * Returns null for anything that is not a complete snapshot, so the UI shows
+ * "no data" instead of wrong numbers.
+ */
+export function parseMetaSnapshot(raw: unknown): MetaInsightsSnapshot | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (
+    typeof r.generatedAt !== 'string' ||
+    typeof r.battles !== 'number' ||
+    !Array.isArray(r.seasons) ||
+    !r.seasons.every((n) => typeof n === 'number') ||
+    !isNested(r.attackMow) ||
+    !isNested(r.defenceMow) ||
+    !isNested(r.matchups) ||
+    !isNested(r.levelHolds)
+  )
+    return null
+  return {
+    version: typeof r.version === 'number' ? r.version : 0,
+    generatedAt: r.generatedAt,
+    seasons: r.seasons as number[],
+    battles: r.battles,
+    attackMow: r.attackMow,
+    defenceMow: r.defenceMow,
+    matchups: r.matchups,
+    levelHolds: r.levelHolds
+  }
+}
 
 export interface Rate {
   rate: number
@@ -102,7 +146,7 @@ export const MIN_MOW_GAIN = 0.015
  */
 export function mowAdvice(
   team: Pick<MetaTeam, 'heroes' | 'side'>,
-  snapshot: MetaInsightsSnapshot = META_SNAPSHOT
+  snapshot: MetaInsightsSnapshot
 ): MowAdvice | null {
   const teamType = teamTypeOf(team)
   if (!teamType) return null
@@ -146,16 +190,14 @@ function weightedRate(options: Rate[]) {
 export function matchupRate(
   attack: TeamType,
   defence: string,
-  snapshot: MetaInsightsSnapshot = META_SNAPSHOT
+  snapshot: MetaInsightsSnapshot
 ): Rate | null {
   const c = snapshot.matchups[attack]?.[defence]
   return c ? toRate(c) : null
 }
 
 /** Defence types with matchup data, most battles first. */
-export function defenceTypes(
-  snapshot: MetaInsightsSnapshot = META_SNAPSHOT
-): string[] {
+export function defenceTypes(snapshot: MetaInsightsSnapshot): string[] {
   const totals = new Map<string, number>()
   for (const row of Object.values(snapshot.matchups))
     for (const [defence, [, battles]] of Object.entries(row))
@@ -166,7 +208,7 @@ export function defenceTypes(
 /** How often the defence holds across all attacks in the snapshot. */
 export function defenceHoldRate(
   defence: string,
-  snapshot: MetaInsightsSnapshot = META_SNAPSHOT
+  snapshot: MetaInsightsSnapshot
 ): Rate | null {
   let clears = 0
   let battles = 0
@@ -193,7 +235,7 @@ export interface RankedAttack<T> {
 export function rankAttacksAgainst<T extends Pick<MetaTeam, 'heroes'>>(
   teams: readonly T[],
   defence: string,
-  snapshot: MetaInsightsSnapshot = META_SNAPSHOT
+  snapshot: MetaInsightsSnapshot
 ): RankedAttack<T>[] {
   return teams
     .map((team, index) => {
@@ -215,9 +257,7 @@ export function rankAttacksAgainst<T extends Pick<MetaTeam, 'heroes'>>(
 }
 
 /** Battlefield levels present in the snapshot, ascending. */
-export function battlefieldLevels(
-  snapshot: MetaInsightsSnapshot = META_SNAPSHOT
-): string[] {
+export function battlefieldLevels(snapshot: MetaInsightsSnapshot): string[] {
   const levels = new Set<string>()
   for (const row of Object.values(snapshot.levelHolds))
     for (const level of Object.keys(row)) levels.add(level)
@@ -227,7 +267,7 @@ export function battlefieldLevels(
 /** Hold rate per battlefield level for one defence type (null where too few battles). */
 export function levelHolds(
   defence: TeamType,
-  snapshot: MetaInsightsSnapshot = META_SNAPSHOT
+  snapshot: MetaInsightsSnapshot
 ): Record<string, Rate | null> {
   const row = snapshot.levelHolds[defence] ?? {}
   return Object.fromEntries(

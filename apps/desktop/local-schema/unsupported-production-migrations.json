@@ -668,6 +668,11 @@
     {
       "file": "20261130070000_war_room_use_against_select_grant.sql",
       "reason": "production-app-schema"
+    },
+    {
+      "file": "20261130150000_war_meta_insights.sql",
+      "reason": "hosted-service-integration",
+      "detail": "Hourly pg_cron rebuild of War Room meta counts from hosted guild_war_battles; pg_cron and the battle tables are absent from the desktop bootstrap."
     }
   ]
 }

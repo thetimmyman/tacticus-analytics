@@ -6,25 +6,32 @@ import {
   formatCount,
   mowAdvice,
   mowName,
-  teamTypeOf
+  teamTypeOf,
+  type MetaInsightsSnapshot
 } from '@/app/lib/war/meta-insights/meta-insights'
 import type { MetaTeam } from './types'
 
 const pct = (rate: number) => `${Math.round(rate * 100)}%`
 
 /**
- * Team type plus, when the meta snapshot shows a better MoW for that type,
+ * Team type plus, when the live meta counts show a better MoW for that type,
  * a one-line suggestion. Officers can apply it in one click.
  */
 export default function MowHint({
   team,
+  snapshot,
   onUseMow
 }: {
   team: MetaTeam
+  /** Null while the meta counts load or when none have been built. */
+  snapshot: MetaInsightsSnapshot | null
   onUseMow?: (team: MetaTeam, unitId: string) => Promise<void>
 }) {
   const teamType = useMemo(() => teamTypeOf(team), [team])
-  const advice = useMemo(() => mowAdvice(team), [team])
+  const advice = useMemo(
+    () => (snapshot ? mowAdvice(team, snapshot) : null),
+    [team, snapshot]
+  )
   const [state, setState] = useState<'idle' | 'saving' | 'error'>('idle')
   if (!teamType) return null
 
