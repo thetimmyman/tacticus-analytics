@@ -18,7 +18,6 @@ import {
 } from '@tacticus/ui-kit'
 import {
   BOUNCE_RISK_RATE,
-  META_SNAPSHOT,
   battlefieldLevels,
   defenceHoldRate,
   defenceTypes,
@@ -26,7 +25,8 @@ import {
   levelHolds,
   rankAttacksAgainst,
   teamTypeOf,
-  type RankedAttack
+  type RankedAttack,
+  type MetaInsightsSnapshot
 } from '@/app/lib/war/meta-insights/meta-insights'
 import { statusOf } from './team-status'
 import type { MetaTeam, TeamReadiness, TeamStatus } from './types'
@@ -43,6 +43,7 @@ const STATUS: Record<
 const muted = <span className="text-(--text-tertiary)">—</span>
 
 interface Props {
+  snapshot: MetaInsightsSnapshot
   offense: MetaTeam[]
   defense: MetaTeam[]
   readinessById: Map<string, TeamReadiness>
@@ -50,21 +51,22 @@ interface Props {
 }
 
 export default function MatchupsPanel({
+  snapshot,
   offense,
   defense,
   readinessById,
   usedByUnit
 }: Props) {
-  const types = useMemo(() => defenceTypes(), [])
+  const types = useMemo(() => defenceTypes(snapshot), [snapshot])
   const [enemy, setEnemy] = useState(types[0] ?? '')
   const ranked = useMemo(
-    () => rankAttacksAgainst(offense, enemy),
-    [offense, enemy]
+    () => rankAttacksAgainst(offense, enemy, snapshot),
+    [offense, enemy, snapshot]
   )
-  const hold = enemy ? defenceHoldRate(enemy) : null
-  const levels = battlefieldLevels()
-  const seasons = META_SNAPSHOT.seasons
-  const source = `Seasons ${seasons[0]}–${seasons[seasons.length - 1]} · ${formatCount(META_SNAPSHOT.battles)} battles · updated ${META_SNAPSHOT.generatedAt}`
+  const hold = enemy ? defenceHoldRate(enemy, snapshot) : null
+  const levels = battlefieldLevels(snapshot)
+  const seasons = snapshot.seasons
+  const source = `Seasons ${seasons[0]}–${seasons[seasons.length - 1]} · ${formatCount(snapshot.battles)} battles · updated ${snapshot.generatedAt.slice(0, 10)}`
 
   const attackColumns: DataTableColumn<RankedAttack<MetaTeam>>[] = [
     {
@@ -142,7 +144,7 @@ export default function MatchupsPanel({
       sortable: false,
       render: (team) => {
         const teamType = teamTypeOf(team)
-        const rate = teamType ? levelHolds(teamType)[level] : null
+        const rate = teamType ? levelHolds(teamType, snapshot)[level] : null
         return rate ? pct(rate.rate) : muted
       }
     }))

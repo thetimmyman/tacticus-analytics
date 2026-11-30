@@ -2,11 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import MowHint from './MowHint'
 import MatchupsPanel from './MatchupsPanel'
-import {
-  META_SNAPSHOT,
-  defenceTypes,
-  matchupRate
-} from '@/app/lib/war/meta-insights/meta-insights'
+import { TEST_SNAPSHOT } from '@/app/lib/war/meta-insights/meta-insights.fixture'
 import type { MetaTeam, MetaTeamHero } from './types'
 
 const MECH = [
@@ -57,7 +53,7 @@ describe('MowHint', () => {
   it('suggests the better MoW and applies it for officers', async () => {
     const onUseMow = vi.fn().mockResolvedValue(undefined)
     const mech = team('Mech line', MECH, 'offense', 'necroReanimator')
-    render(<MowHint team={mech} onUseMow={onUseMow} />)
+    render(<MowHint team={mech} snapshot={TEST_SNAPSHOT} onUseMow={onUseMow} />)
     expect(screen.getByText('Mech')).toBeTruthy()
     expect(screen.getByText(/with Reanimator/)).toBeTruthy()
     fireEvent.click(
@@ -71,21 +67,39 @@ describe('MowHint', () => {
 
   it('shows no button without edit rights and nothing for unknown teams', () => {
     const { container, rerender } = render(
-      <MowHint team={team('m', MECH, 'offense', 'necroReanimator')} />
+      <MowHint
+        team={team('m', MECH, 'offense', 'necroReanimator')}
+        snapshot={TEST_SNAPSHOT}
+      />
     )
     expect(screen.queryByRole('button')).toBeNull()
-    rerender(<MowHint team={team('x', ['a', 'b', 'c', 'd', 'e'])} />)
+    rerender(
+      <MowHint
+        team={team('x', ['a', 'b', 'c', 'd', 'e'])}
+        snapshot={TEST_SNAPSHOT}
+      />
+    )
     expect(container.textContent).toBe('')
+  })
+
+  it('shows only the team type until the meta counts load', () => {
+    render(
+      <MowHint
+        team={team('m', MECH, 'offense', 'necroReanimator')}
+        snapshot={null}
+      />
+    )
+    expect(screen.getByText('Mech')).toBeTruthy()
+    expect(screen.queryByText(/Try/)).toBeNull()
   })
 })
 
 describe('MatchupsPanel', () => {
   it('ranks offense teams into the default defence, unknown teams last', () => {
-    const enemy = defenceTypes()[0]!
-    const mechRate = matchupRate('Mech', enemy)!.rate
-    const gscRate = matchupRate('GSC', enemy)!.rate
+    // The default enemy is the fixture's most-fought defence, GSC: GSC 94%, Mech 71%.
     render(
       <MatchupsPanel
+        snapshot={TEST_SNAPSHOT}
         offense={[
           team('Custom line', ['a', 'b', 'c', 'd', 'e']),
           team('Mech line', MECH),
@@ -100,43 +114,9 @@ describe('MatchupsPanel', () => {
     const order = ['GSC line', 'Mech line', 'Custom line'].sort(
       (a, b) => text.indexOf(a) - text.indexOf(b)
     )
-    expect(order).toEqual(
-      gscRate >= mechRate
-        ? ['GSC line', 'Mech line', 'Custom line']
-        : ['Mech line', 'GSC line', 'Custom line']
-    )
+    expect(order).toEqual(['GSC line', 'Mech line', 'Custom line'])
+    expect(screen.getAllByText('94%').length).toBeGreaterThan(0)
     expect(screen.getAllByText('no data').length).toBeGreaterThan(0)
     expect(screen.getAllByText('CRIMJ wall').length).toBeGreaterThan(0)
-  })
-})
-
-describe('snapshot', () => {
-  it('only uses team types the classifier can produce', () => {
-    const known = new Set([
-      'CRIMJ',
-      'Psy bomb',
-      'Death Guard',
-      'GSC',
-      'Terminators',
-      'Psykers',
-      'Blood Angels',
-      'Tyranids',
-      'Orks',
-      'Mech',
-      'Titus wall',
-      'Dark Angels',
-      'Custodes',
-      'Kharn / Howl',
-      "T'au",
-      'Imperial summons'
-    ])
-    const used = [
-      ...Object.keys(META_SNAPSHOT.attackMow),
-      ...Object.keys(META_SNAPSHOT.defenceMow),
-      ...Object.keys(META_SNAPSHOT.matchups),
-      ...Object.values(META_SNAPSHOT.matchups).flatMap(Object.keys),
-      ...Object.keys(META_SNAPSHOT.levelHolds)
-    ]
-    expect(used.filter((t) => !known.has(t))).toEqual([])
   })
 })

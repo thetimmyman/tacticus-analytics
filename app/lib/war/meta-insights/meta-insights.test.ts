@@ -7,9 +7,10 @@ import {
   matchupRate,
   mowAdvice,
   rankAttacksAgainst,
-  wilsonLower,
-  type MetaInsightsSnapshot
+  parseMetaSnapshot,
+  wilsonLower
 } from './meta-insights'
+import { TEST_SNAPSHOT } from './meta-insights.fixture'
 import type { MetaTeamHero, WarSide } from '@/app/(dashboard)/war-room/types'
 
 const MECH = [
@@ -27,28 +28,7 @@ const GSC = [
   'emperLucius'
 ]
 
-const snapshot: MetaInsightsSnapshot = {
-  version: 1,
-  generatedAt: '2026-11-30',
-  seasons: [26],
-  battles: 1000,
-  attackMow: {
-    Mech: {
-      necroReanimator: [810, 1000],
-      tyranBiovore: [440, 500],
-      tauBroadside: [160, 200]
-    },
-    GSC: { tyranBiovore: [970, 1000], astraOrdnanceBattery: [470, 500] }
-  },
-  defenceMow: {
-    GSC: { blackForgefiend: [300, 1000], tyranBiovore: [260, 1000] }
-  },
-  matchups: {
-    Mech: { GSC: [710, 1000], CRIMJ: [67, 100] },
-    GSC: { GSC: [94, 100], CRIMJ: [92, 100] }
-  },
-  levelHolds: { GSC: { '2': [41, 100], '5': [160, 1000] } }
-}
+const snapshot = TEST_SNAPSHOT
 
 const team = (ids: string[], side: WarSide = 'offense', mow?: string) => ({
   side,
@@ -91,8 +71,11 @@ describe('classifyTeamType', () => {
     ).toBe('CRIMJ')
   })
 
-  it('returns null for an unknown mix', () => {
+  it('returns null for an unknown mix and for NPC line-ups', () => {
     expect(classifyTeamType(['a', 'b', 'c', 'd', 'e'])).toBeNull()
+    expect(
+      classifyTeamType([...GSC.slice(0, 4), 'templNpc1Initiate'])
+    ).toBeNull()
   })
 })
 
@@ -158,5 +141,21 @@ describe('wilsonLower', () => {
     expect(wilsonLower(80, 100)).toBeLessThan(0.8)
     expect(wilsonLower(800, 1000)).toBeGreaterThan(wilsonLower(80, 100))
     expect(wilsonLower(0, 0)).toBe(0)
+  })
+})
+
+describe('parseMetaSnapshot', () => {
+  it('accepts the database row shape', () => {
+    expect(parseMetaSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(
+      snapshot
+    )
+  })
+
+  it('rejects missing or malformed snapshots', () => {
+    expect(parseMetaSnapshot(null)).toBeNull()
+    expect(parseMetaSnapshot({ ...snapshot, battles: '9' })).toBeNull()
+    expect(
+      parseMetaSnapshot({ ...snapshot, matchups: { Mech: { GSC: [1] } } })
+    ).toBeNull()
   })
 })

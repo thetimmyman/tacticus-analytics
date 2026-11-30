@@ -1,7 +1,7 @@
 /**
- * Guild-war team types used by the meta-insights snapshot. The snapshot's
- * counts are keyed by the names this returns, so the rules that built it and
- * these rules must match; a test checks every snapshot key is a known type.
+ * Guild-war team types. The War Room's meta counts are built in the database by
+ * public.war_meta_team_type(), which applies these same rules; keep the two in
+ * step (the cases in meta-insights.test.ts mirror the database test).
  */
 export type TeamType =
   | 'CRIMJ'
@@ -72,6 +72,7 @@ export function classifyTeamType(unitIds: readonly string[]): TeamType | null {
     [...s].filter((id) => id.startsWith(prefix)).length
   const deathGuard = has('deathBlightlord', 'deathRotbone')
 
+  if (s.has('templNpc1Initiate')) return null
   if (overlap(CRIMJ) >= 4) return 'CRIMJ'
   if (
     !deathGuard &&
