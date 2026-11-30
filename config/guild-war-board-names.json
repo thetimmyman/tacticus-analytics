@@ -21,7 +21,11 @@
     "PVP_desert_10": { "name": "AFUITM", "aliases": ["PVP_Desert_10"] }
   },
   "preloadedButNeverPooled": {
-    "$comment": "Present in GlobalConfig guildWar.boardsToInclude (asset preload superset) but absent from EVERY season config's mapPool — never playable, hence no community name exists. Verified 2026-08-10 across all 10 season configs.",
-    "boardIds": ["C1_45", "PVP_desert_06"]
+    "$comment": "Present in GlobalConfig guildWar.boardsToInclude (asset preload superset) but absent from EVERY season config's mapPool, and not yet seen in a live war, hence no community name. Preload-only does NOT mean unplayable: C1_18 and LE1_21 were preload-only and were dealt in live wars in 2026-11. Board art ships for every preloaded board regardless.",
+    "boardIds": ["C1_45", "PVP_desert_06", "LE1_15"]
+  },
+  "dealtWithoutCommunityName": {
+    "$comment": "Seen in live wars with no agreed community name yet; the UI shows the board id until one is added under `boards`.",
+    "boardIds": ["C1_18", "LE1_21"]
   }
 }
