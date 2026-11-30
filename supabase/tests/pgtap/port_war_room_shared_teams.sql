@@ -35,9 +35,9 @@ SELECT is(
   ),
   ARRAY[
     'id', 'guild_code', 'name', 'side', 'priority', 'notes', 'heroes',
-    'created_by', 'created_at', 'updated_at'
+    'created_by', 'created_at', 'updated_at', 'use_against'
   ]::text[],
-  'the table has exactly the ten shared-team columns in dependency order'
+  'the table has exactly the eleven shared-team columns in dependency order'
 );
 
 SELECT is(
@@ -51,7 +51,7 @@ SELECT is(
   ),
   ARRAY[
     'uuid', 'text', 'text', 'text', 'integer', 'text', 'jsonb', 'uuid',
-    'timestamp with time zone', 'timestamp with time zone'
+    'timestamp with time zone', 'timestamp with time zone', 'text'
   ]::text[],
   'the shared-team columns retain their SQL types'
 );
@@ -220,7 +220,7 @@ SELECT is(
   ),
   ARRAY[
     'id', 'guild_code', 'name', 'side', 'priority', 'notes', 'heroes',
-    'created_at', 'updated_at'
+    'created_at', 'updated_at', 'use_against'
   ]::text[],
   'authenticated can select every shared-team column except created_by'
 );

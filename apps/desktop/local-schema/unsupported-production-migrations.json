@@ -664,6 +664,10 @@
     {
       "file": "20261130060000_war_room_meta_team_use_against.sql",
       "reason": "production-app-schema"
+    },
+    {
+      "file": "20261130070000_war_room_use_against_select_grant.sql",
+      "reason": "production-app-schema"
     }
   ]
 }
