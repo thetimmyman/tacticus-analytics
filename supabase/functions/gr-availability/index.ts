@@ -2,7 +2,7 @@ import { serve } from 'https://deno.land/std@0.177.0/http/server.ts'
 import { logger } from '../_shared/logger.ts'
 import { sendWebhookMessage } from '../_shared/discord-webhook.ts'
 import { createServiceClient } from '../_shared/supabase-client.ts'
-import { requireAuth } from '../_shared/auth-guard.ts'
+import { requireServiceRole } from '../_shared/auth-guard.ts'
 import {
   jsonResponse,
   corsOptionsResponse
@@ -16,7 +16,7 @@ serve(async (req) => {
     return corsOptionsResponse()
   }
 
-  const authError = requireAuth(req)
+  const authError = requireServiceRole(req)
   if (authError) return authError
 
   try {

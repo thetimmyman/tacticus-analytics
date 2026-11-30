@@ -10,6 +10,7 @@ import {
   loadDuplicateNameLabels,
   relabelForDisplay
 } from '../_shared/duplicate-name-labels.ts'
+import { requireServiceRole } from '../_shared/auth-guard.ts'
 // Port of the frontend token calculation.
 const TWELVE_HOURS_IN_SECONDS = 12 * 60 * 60
 const MAX_TOKENS = 3
@@ -87,6 +88,9 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return corsOptionsResponse()
   }
+  // Machine-to-machine only: the anon key passes Kong, so reject it here.
+  const authError = requireServiceRole(req)
+  if (authError) return authError
   try {
     const supabase = createServiceClient()
     // Labels for display strings only; persisted display_name stays raw.

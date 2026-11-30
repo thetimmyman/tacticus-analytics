@@ -21,6 +21,7 @@ import {
   selectScorableSeasons,
   seasonsWithWrittenWinners
 } from './season-guard.ts'
+import { requireServiceRole } from '../_shared/auth-guard.ts'
 
 // Untyped on purpose: the edge image has only supabase/functions, so an
 // app-core type import fails at boot (scripts/dev/check-edge-imports.mjs).
@@ -131,6 +132,9 @@ Deno.serve(async (req) => {
       headers: corsHeaders
     })
   }
+  // Machine-to-machine only: the anon key passes Kong, so reject it here.
+  const authError = requireServiceRole(req)
+  if (authError) return authError
   try {
     const supabase = createServiceClient()
     const body = req.method === 'POST' ? await req.json() : {}
