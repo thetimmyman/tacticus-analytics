@@ -24,15 +24,22 @@ import { useWarRoom } from './hooks/useWarRoom'
 import MetaTeamTable from './MetaTeamTable'
 import TeamFormDialog from './TeamFormDialog'
 import WarRoomAnalytics from './WarRoomAnalytics'
+import MatchupsPanel from './MatchupsPanel'
 import { warRoomCatalog } from './catalog'
 import { buildRosterIndex, findRosterHero } from './roster-match'
-import type { MetaTeam, TeamPayload, TeamReadiness, WarSide } from './types'
+import type {
+  MetaTeam,
+  MetaTeamHero,
+  TeamPayload,
+  TeamReadiness,
+  WarSide
+} from './types'
 
 interface WarRoomClientProps {
   canEdit: boolean
 }
 
-type View = 'teams' | 'analytics'
+type View = 'teams' | 'matchups' | 'analytics'
 
 const RANK_NAMES: Record<number, string> = {
   0: 'Stone I',
@@ -176,6 +183,23 @@ export default function WarRoomClient({ canEdit }: WarRoomClientProps) {
     }
   }
 
+  /** Replace (or add) the team's MoW; PATCH leaves every other field as saved. */
+  async function applyMow(team: MetaTeam, unitId: string) {
+    const heroes: MetaTeamHero[] = [
+      ...team.heroes.filter((hero) => hero.role !== 'mow'),
+      { unitId, role: 'mow' }
+    ]
+    const response = await fetch('/api/guild-war/war-room', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: team.id, heroes })
+    })
+    if (!response.ok) {
+      throw new Error(await responseError(response, 'Failed to update MoW'))
+    }
+    await queryClient.invalidateQueries({ queryKey: ['war-room'] })
+  }
+
   async function deleteTeam(team: MetaTeam) {
     if (!window.confirm(`Delete the "${team.name}" shared team?`)) return
 
@@ -255,6 +279,7 @@ export default function WarRoomClient({ canEdit }: WarRoomClientProps) {
         <TabSelector
           tabs={[
             { id: 'teams', label: 'Teams' },
+            { id: 'matchups', label: 'Matchups' },
             { id: 'analytics', label: 'Analytics' }
           ]}
           activeTab={view}
@@ -326,6 +351,16 @@ export default function WarRoomClient({ canEdit }: WarRoomClientProps) {
             roster.isLoading ? 'loading' : roster.error ? 'error' : 'ready'
           }
           minRankIndex={isOwnGuild ? (data?.minRankIndex ?? null) : null}
+          onUseMow={applyMow}
+        />
+      ) : null}
+
+      {!isLoading && !error && activeView === 'matchups' ? (
+        <MatchupsPanel
+          offense={teamsBySide.offense}
+          defense={teamsBySide.defense}
+          readinessById={readinessById}
+          usedByUnit={usedByUnit}
         />
       ) : null}
 

@@ -17,6 +17,8 @@ import type { HeroCatalog } from '@/app/lib/catalogs'
 import type { RosterHero } from '@/app/lib/hooks/shared/types'
 import { RankIcon } from '@/app/(dashboard)/roster/components/RankIcon'
 import HeroCard from './HeroCard'
+import MowHint from './MowHint'
+import { statusOf } from './team-status'
 import type { MetaTeam, MetaTeamHero, TeamReadiness, TeamStatus } from './types'
 
 interface MetaTeamTableProps {
@@ -33,6 +35,8 @@ interface MetaTeamTableProps {
   /** Lets cards say "unknown" vs "not owned". */
   rosterStatus: 'loading' | 'error' | 'ready'
   minRankIndex: number | null
+  /** Officers: swap a team's MoW to the suggested one. */
+  onUseMow?: (team: MetaTeam, unitId: string) => Promise<void>
 }
 
 const STATUS: Record<
@@ -49,21 +53,6 @@ interface TeamRow {
   status: TeamStatus
   readiness: TeamReadiness | undefined
   missing: Set<string>
-}
-
-function statusOf(
-  team: MetaTeam,
-  readiness: TeamReadiness | undefined,
-  usedByUnit: Map<string, number>
-): TeamStatus {
-  const cores = team.heroes.filter((hero) => hero.role === 'core')
-  const allCoresUsed =
-    cores.length > 0 &&
-    cores.every((hero) => (usedByUnit.get(hero.unitId) ?? 0) > 0)
-
-  if (allCoresUsed) return 'used'
-  if (readiness && !readiness.ready) return 'not-ready'
-  return 'ready'
 }
 
 const STATUS_ORDER: Record<TeamStatus, number> = {
@@ -91,7 +80,8 @@ export default function MetaTeamTable({
   getHeroById,
   readinessAvailable = true,
   rosterStatus,
-  minRankIndex
+  minRankIndex,
+  onUseMow
 }: MetaTeamTableProps) {
   const rows = useMemo<TeamRow[]>(() => {
     return teams
@@ -126,6 +116,7 @@ export default function MetaTeamTable({
         render: ({ team }) => (
           <div className="min-w-40">
             <div className="font-semibold text-primary-wh40k">{team.name}</div>
+            <MowHint team={team} onUseMow={canEdit ? onUseMow : undefined} />
             {team.notes ? (
               <div
                 className="mt-0.5 max-w-sm truncate text-xs text-(--text-tertiary)"
@@ -261,6 +252,7 @@ export default function MetaTeamTable({
     ]
   }, [
     canEdit,
+    onUseMow,
     catalog,
     getHeroById,
     minRankIndex,

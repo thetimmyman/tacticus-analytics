@@ -1,0 +1,498 @@
+{
+  "version": 1,
+  "generatedAt": "2026-11-30",
+  "seasons": [26, 27, 28, 29],
+  "battles": 93530,
+  "attackMow": {
+    "Blood Angels": {
+      "adeptExorcist": [520, 612],
+      "astraOrdnanceBattery": [613, 724],
+      "blackForgefiend": [481, 571],
+      "darkaStormSpeeder": [300, 384],
+      "orksRukkatrukk": [209, 244],
+      "tauBroadside": [230, 274],
+      "tyranBiovore": [519, 576],
+      "ultraDreadnought": [430, 511]
+    },
+    "Custodes": {
+      "adeptExorcist": [206, 281],
+      "astraOrdnanceBattery": [335, 434],
+      "blackForgefiend": [341, 435],
+      "orksRukkatrukk": [148, 175],
+      "tyranBiovore": [651, 737],
+      "ultraDreadnought": [336, 425]
+    },
+    "Dark Angels": {
+      "astraOrdnanceBattery": [200, 258],
+      "blackForgefiend": [153, 202],
+      "darkaStormSpeeder": [750, 1042],
+      "ultraDreadnought": [132, 185]
+    },
+    "Death Guard": {
+      "astraOrdnanceBattery": [143, 200],
+      "blackForgefiend": [486, 634],
+      "deathCrawler": [3584, 4433],
+      "thousDaemonPrince": [113, 164],
+      "tyranBiovore": [301, 355]
+    },
+    "GSC": {
+      "adeptExorcist": [191, 209],
+      "astraOrdnanceBattery": [1000, 1055],
+      "blackForgefiend": [783, 835],
+      "darkaStormSpeeder": [279, 305],
+      "deathCrawler": [135, 150],
+      "orksRukkatrukk": [237, 262],
+      "tauBroadside": [374, 413],
+      "tyranBiovore": [1719, 1765],
+      "ultraDreadnought": [220, 236]
+    },
+    "Imperial summons": {
+      "adeptExorcist": [503, 695],
+      "astraOrdnanceBattery": [1187, 1494],
+      "blackForgefiend": [316, 437],
+      "darkaStormSpeeder": [169, 261],
+      "deathCrawler": [87, 151],
+      "orksRukkatrukk": [128, 198],
+      "tauBroadside": [135, 231],
+      "thousDaemonPrince": [91, 167],
+      "tyranBiovore": [299, 368],
+      "ultraDreadnought": [218, 356]
+    },
+    "Kharn / Howl": {
+      "adeptExorcist": [455, 541],
+      "astraOrdnanceBattery": [588, 699],
+      "blackForgefiend": [769, 927],
+      "darkaStormSpeeder": [230, 274],
+      "deathCrawler": [194, 252],
+      "orksRukkatrukk": [468, 542],
+      "tauBroadside": [283, 352],
+      "tyranBiovore": [1413, 1535],
+      "ultraDreadnought": [611, 725]
+    },
+    "Mech": {
+      "astraOrdnanceBattery": [155, 212],
+      "blackForgefiend": [346, 440],
+      "darkaStormSpeeder": [156, 209],
+      "deathCrawler": [119, 176],
+      "necroReanimator": [2902, 3573],
+      "tauBroadside": [434, 601],
+      "tyranBiovore": [409, 466],
+      "ultraDreadnought": [2109, 2585]
+    },
+    "Orks": {
+      "blackForgefiend": [142, 171],
+      "orksRukkatrukk": [1837, 2257],
+      "tauBroadside": [233, 274]
+    },
+    "Psy bomb": {
+      "thousDaemonPrince": [913, 1027]
+    },
+    "Psykers": {
+      "adeptExorcist": [163, 221],
+      "astraOrdnanceBattery": [137, 188],
+      "blackForgefiend": [854, 1025],
+      "thousDaemonPrince": [4191, 4985],
+      "tyranBiovore": [320, 371],
+      "ultraDreadnought": [124, 164]
+    },
+    "T'au": {
+      "blackForgefiend": [182, 228],
+      "darkaStormSpeeder": [457, 512],
+      "necroReanimator": [220, 266],
+      "tauBroadside": [1416, 1718],
+      "tyranBiovore": [189, 219],
+      "ultraDreadnought": [136, 163]
+    },
+    "Titus wall": {
+      "astraOrdnanceBattery": [146, 207],
+      "blackForgefiend": [103, 155],
+      "ultraDreadnought": [172, 246]
+    },
+    "Tyranids": {
+      "tyranBiovore": [391, 445]
+    }
+  },
+  "defenceMow": {
+    "Blood Angels": {
+      "astraOrdnanceBattery": [117, 562],
+      "blackForgefiend": [98, 511],
+      "tyranBiovore": [83, 356],
+      "ultraDreadnought": [59, 288]
+    },
+    "CRIMJ": {
+      "astraOrdnanceBattery": [119, 406],
+      "blackForgefiend": [571, 1861],
+      "tyranBiovore": [827, 3116],
+      "ultraDreadnought": [91, 379]
+    },
+    "Custodes": {
+      "astraOrdnanceBattery": [67, 408],
+      "blackForgefiend": [201, 1141],
+      "tyranBiovore": [138, 1138],
+      "ultraDreadnought": [186, 1313]
+    },
+    "Dark Angels": {
+      "astraOrdnanceBattery": [109, 490],
+      "blackForgefiend": [76, 288],
+      "darkaStormSpeeder": [189, 707],
+      "tyranBiovore": [43, 173],
+      "ultraDreadnought": [68, 343]
+    },
+    "Death Guard": {
+      "astraOrdnanceBattery": [54, 229],
+      "blackForgefiend": [727, 2958],
+      "deathCrawler": [2285, 10031],
+      "thousDaemonPrince": [86, 419],
+      "tyranBiovore": [253, 1183],
+      "ultraDreadnought": [84, 443]
+    },
+    "GSC": {
+      "astraOrdnanceBattery": [190, 881],
+      "blackForgefiend": [388, 1290],
+      "thousDaemonPrince": [44, 199],
+      "tyranBiovore": [830, 3170],
+      "ultraDreadnought": [54, 276]
+    },
+    "Imperial summons": {
+      "adeptExorcist": [58, 307],
+      "astraOrdnanceBattery": [469, 2700],
+      "blackForgefiend": [160, 793],
+      "darkaStormSpeeder": [47, 203],
+      "tyranBiovore": [127, 680],
+      "ultraDreadnought": [124, 757]
+    },
+    "Kharn / Howl": {
+      "adeptExorcist": [31, 223],
+      "astraOrdnanceBattery": [153, 984],
+      "blackForgefiend": [529, 2845],
+      "deathCrawler": [35, 227],
+      "tauBroadside": [35, 227],
+      "thousDaemonPrince": [28, 166],
+      "tyranBiovore": [371, 2344],
+      "ultraDreadnought": [268, 1740]
+    },
+    "Mech": {
+      "astraOrdnanceBattery": [72, 452],
+      "blackForgefiend": [133, 676],
+      "deathCrawler": [31, 217],
+      "necroReanimator": [674, 2951],
+      "tauBroadside": [190, 854],
+      "tyranBiovore": [143, 695],
+      "ultraDreadnought": [460, 3553]
+    },
+    "Orks": {
+      "blackForgefiend": [43, 198],
+      "orksRukkatrukk": [161, 859],
+      "tyranBiovore": [68, 285],
+      "ultraDreadnought": [41, 239]
+    },
+    "Psy bomb": {
+      "thousDaemonPrince": [1722, 5510]
+    },
+    "Psykers": {
+      "blackForgefiend": [80, 533],
+      "thousDaemonPrince": [261, 1858],
+      "tyranBiovore": [36, 276],
+      "ultraDreadnought": [22, 157]
+    },
+    "T'au": {
+      "tauBroadside": [73, 440],
+      "ultraDreadnought": [44, 176]
+    },
+    "Terminators": {
+      "astraOrdnanceBattery": [71, 355],
+      "blackForgefiend": [315, 1208],
+      "tyranBiovore": [148, 554],
+      "ultraDreadnought": [98, 482]
+    },
+    "Titus wall": {
+      "astraOrdnanceBattery": [135, 710],
+      "blackForgefiend": [119, 575],
+      "tyranBiovore": [61, 292],
+      "ultraDreadnought": [149, 780]
+    },
+    "Tyranids": {
+      "tyranBiovore": [54, 287]
+    }
+  },
+  "matchups": {
+    "Blood Angels": {
+      "Blood Angels": [78, 96],
+      "CRIMJ": [134, 198],
+      "Custodes": [141, 160],
+      "Dark Angels": [93, 109],
+      "Death Guard": [1561, 1867],
+      "GSC": [140, 198],
+      "Imperial summons": [313, 342],
+      "Kharn / Howl": [250, 306],
+      "Mech": [348, 389],
+      "Orks": [76, 80],
+      "Psy bomb": [394, 486],
+      "Psykers": [111, 119],
+      "T'au": [59, 69],
+      "Terminators": [113, 129],
+      "Titus wall": [106, 122]
+    },
+    "Custodes": {
+      "Blood Angels": [76, 92],
+      "CRIMJ": [103, 166],
+      "Custodes": [322, 367],
+      "Dark Angels": [52, 63],
+      "Death Guard": [389, 547],
+      "GSC": [69, 114],
+      "Imperial summons": [163, 194],
+      "Kharn / Howl": [516, 599],
+      "Mech": [309, 362],
+      "Psy bomb": [178, 258],
+      "Psykers": [224, 243],
+      "Terminators": [58, 75],
+      "Titus wall": [86, 105]
+    },
+    "Dark Angels": {
+      "Blood Angels": [46, 64],
+      "CRIMJ": [125, 177],
+      "Custodes": [118, 138],
+      "Dark Angels": [52, 73],
+      "Death Guard": [248, 378],
+      "GSC": [138, 203],
+      "Imperial summons": [137, 178],
+      "Kharn / Howl": [203, 244],
+      "Mech": [213, 278],
+      "Orks": [56, 68],
+      "Psy bomb": [92, 180],
+      "Psykers": [100, 125],
+      "Terminators": [35, 62],
+      "Titus wall": [87, 107]
+    },
+    "Death Guard": {
+      "Blood Angels": [91, 124],
+      "CRIMJ": [162, 282],
+      "Custodes": [287, 336],
+      "Dark Angels": [152, 181],
+      "Death Guard": [995, 1333],
+      "GSC": [274, 410],
+      "Imperial summons": [449, 516],
+      "Kharn / Howl": [488, 605],
+      "Mech": [514, 660],
+      "Orks": [126, 152],
+      "Psy bomb": [208, 313],
+      "Psykers": [116, 148],
+      "T'au": [89, 112],
+      "Terminators": [268, 338],
+      "Titus wall": [219, 243]
+    },
+    "GSC": {
+      "Blood Angels": [113, 114],
+      "CRIMJ": [807, 881],
+      "Custodes": [133, 138],
+      "Dark Angels": [129, 135],
+      "Death Guard": [774, 807],
+      "GSC": [994, 1063],
+      "Imperial summons": [360, 378],
+      "Kharn / Howl": [342, 354],
+      "Mech": [398, 419],
+      "Orks": [67, 75],
+      "Psy bomb": [379, 412],
+      "Psykers": [128, 132],
+      "Terminators": [139, 154],
+      "Titus wall": [118, 135]
+    },
+    "Imperial summons": {
+      "Blood Angels": [72, 106],
+      "CRIMJ": [246, 360],
+      "Custodes": [123, 168],
+      "Dark Angels": [132, 180],
+      "Death Guard": [473, 695],
+      "GSC": [202, 325],
+      "Imperial summons": [360, 477],
+      "Kharn / Howl": [300, 414],
+      "Mech": [420, 548],
+      "Orks": [105, 133],
+      "Psy bomb": [224, 340],
+      "Psykers": [169, 200],
+      "T'au": [56, 77],
+      "Terminators": [110, 166],
+      "Titus wall": [139, 185]
+    },
+    "Kharn / Howl": {
+      "Blood Angels": [169, 188],
+      "CRIMJ": [262, 379],
+      "Custodes": [790, 852],
+      "Dark Angels": [106, 136],
+      "Death Guard": [873, 1119],
+      "GSC": [152, 223],
+      "Imperial summons": [400, 452],
+      "Kharn / Howl": [1416, 1557],
+      "Mech": [676, 759],
+      "Orks": [129, 142],
+      "Psy bomb": [239, 355],
+      "Psykers": [243, 263],
+      "T'au": [77, 98],
+      "Terminators": [76, 98],
+      "Titus wall": [177, 196]
+    },
+    "Mech": {
+      "Blood Angels": [140, 196],
+      "CRIMJ": [323, 482],
+      "Custodes": [319, 383],
+      "Dark Angels": [182, 247],
+      "Death Guard": [1268, 1576],
+      "GSC": [299, 423],
+      "Imperial summons": [438, 547],
+      "Kharn / Howl": [699, 870],
+      "Mech": [1434, 1677],
+      "Orks": [173, 219],
+      "Psy bomb": [319, 474],
+      "Psykers": [234, 278],
+      "T'au": [146, 171],
+      "Terminators": [268, 354],
+      "Titus wall": [196, 237]
+    },
+    "Orks": {
+      "Blood Angels": [88, 108],
+      "CRIMJ": [239, 345],
+      "Custodes": [98, 116],
+      "Dark Angels": [75, 98],
+      "Death Guard": [198, 267],
+      "GSC": [415, 477],
+      "Imperial summons": [241, 282],
+      "Kharn / Howl": [245, 290],
+      "Mech": [353, 422],
+      "Orks": [83, 108],
+      "Psy bomb": [122, 182],
+      "Psykers": [153, 166],
+      "Titus wall": [74, 98]
+    },
+    "Psy bomb": {
+      "CRIMJ": [81, 96],
+      "Death Guard": [203, 239],
+      "GSC": [52, 67],
+      "Imperial summons": [82, 93],
+      "Kharn / Howl": [83, 91],
+      "Mech": [89, 102],
+      "Psy bomb": [126, 161],
+      "Terminators": [125, 156]
+    },
+    "Psykers": {
+      "Blood Angels": [114, 135],
+      "CRIMJ": [286, 413],
+      "Custodes": [290, 340],
+      "Dark Angels": [92, 118],
+      "Death Guard": [2190, 2594],
+      "GSC": [337, 451],
+      "Imperial summons": [303, 370],
+      "Kharn / Howl": [504, 598],
+      "Mech": [508, 584],
+      "Orks": [68, 96],
+      "Psy bomb": [415, 614],
+      "Psykers": [181, 208],
+      "T'au": [70, 84],
+      "Terminators": [358, 441],
+      "Titus wall": [102, 128]
+    },
+    "T'au": {
+      "Blood Angels": [70, 77],
+      "CRIMJ": [530, 688],
+      "Custodes": [313, 356],
+      "Dark Angels": [47, 60],
+      "Death Guard": [129, 186],
+      "GSC": [380, 458],
+      "Imperial summons": [142, 172],
+      "Kharn / Howl": [648, 723],
+      "Mech": [329, 383],
+      "Orks": [88, 94],
+      "Psy bomb": [57, 97],
+      "Psykers": [80, 90],
+      "T'au": [53, 62],
+      "Titus wall": [93, 112]
+    },
+    "Terminators": {
+      "Imperial summons": [50, 63],
+      "Mech": [73, 95]
+    },
+    "Titus wall": {
+      "CRIMJ": [55, 92],
+      "Death Guard": [90, 148],
+      "GSC": [60, 103],
+      "Imperial summons": [88, 116],
+      "Kharn / Howl": [94, 129],
+      "Mech": [111, 155],
+      "Titus wall": [45, 68]
+    },
+    "Tyranids": {
+      "Death Guard": [141, 182],
+      "Mech": [49, 61],
+      "Psy bomb": [137, 153]
+    }
+  },
+  "levelHolds": {
+    "Blood Angels": {
+      "3": [29, 123],
+      "5": [54, 382]
+    },
+    "CRIMJ": {
+      "3": [40, 100],
+      "4": [36, 100],
+      "5": [775, 2953]
+    },
+    "Custodes": {
+      "3": [25, 146],
+      "5": [210, 1674]
+    },
+    "Dark Angels": {
+      "5": [113, 583]
+    },
+    "Death Guard": {
+      "2": [96, 270],
+      "3": [198, 677],
+      "4": [78, 323],
+      "5": [891, 4788]
+    },
+    "GSC": {
+      "2": [72, 175],
+      "3": [104, 359],
+      "4": [40, 174],
+      "5": [196, 1199]
+    },
+    "Imperial summons": {
+      "2": [39, 168],
+      "3": [82, 271],
+      "4": [20, 134],
+      "5": [221, 1687]
+    },
+    "Kharn / Howl": {
+      "2": [59, 205],
+      "3": [85, 440],
+      "4": [49, 228],
+      "5": [301, 2493]
+    },
+    "Mech": {
+      "2": [61, 271],
+      "3": [116, 486],
+      "4": [28, 182],
+      "5": [314, 2270]
+    },
+    "Orks": {
+      "3": [28, 134],
+      "5": [28, 311]
+    },
+    "Psy bomb": {
+      "5": [906, 2913]
+    },
+    "Psykers": {
+      "2": [26, 125],
+      "3": [35, 176],
+      "5": [60, 749]
+    },
+    "T'au": {
+      "5": [63, 401]
+    },
+    "Terminators": {
+      "5": [302, 1399]
+    },
+    "Titus wall": {
+      "3": [43, 155],
+      "5": [102, 696]
+    }
+  }
+}
