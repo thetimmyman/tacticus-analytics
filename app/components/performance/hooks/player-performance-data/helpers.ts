@@ -34,6 +34,43 @@ export function throwIfAborted(signal?: AbortSignal): void {
   throw error
 }
 
+/**
+ * The seasons behind a five-season average: the five before `currentSeason`,
+ * newest first, matching get_player_five_season_averages.
+ */
+export function fiveSeasonWindow(currentSeason: number): string[] {
+  const seasons: string[] = []
+  for (
+    let season = currentSeason - 1;
+    season >= Math.max(currentSeason - 5, 1);
+    season -= 1
+  ) {
+    seasons.push(String(season))
+  }
+  return seasons
+}
+
+/**
+ * Pools several seasons of target data into one. Boss keys get a season prefix,
+ * so aggregateByPlayer weights every season's bosses by tokens spent, as if the
+ * seasons were one long season. Pass seasons newest first: the first entry
+ * supplies the player's display name.
+ */
+export function mergeSeasonTokenPerformance(
+  perSeason: ReadonlyArray<{ season: string; data: TokenPerformanceData }>
+): TokenPerformanceData {
+  const merged: TokenPerformanceData = {}
+  perSeason.forEach(({ season, data }) => {
+    Object.entries(data).forEach(([playerKey, bosses]) => {
+      const playerBosses = (merged[playerKey] ??= {})
+      Object.entries(bosses).forEach(([bossKey, entry]) => {
+        playerBosses[`S${season}:${bossKey}`] = entry
+      })
+    })
+  })
+  return merged
+}
+
 export function getTargetLoopList(
   tokenPerformance: TokenPerformanceData | null | undefined
 ): number[] {

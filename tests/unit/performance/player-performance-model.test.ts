@@ -1,3 +1,4 @@
+import type { SeasonTokenStats } from '@tacticus/app-core/tokens.types'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -82,6 +83,30 @@ describe('player performance model', () => {
     expect(state.mapsByContext.guild.max.get('player')).toBe(0.7)
     expect(state.mapsByContext.cluster.average.get('player')).toBe(0.5)
     expect(state.hasRpc).toEqual({ guild: false, cluster: false })
+  })
+
+  it('pools token stats across seasons when asked', () => {
+    const empty = { max: new Map<string, number>(), average: new Map() }
+    const season = (spent: number, possible: number) => ({
+      context: 'guild',
+      players: [
+        {
+          player_id: 'player',
+          display_name: 'Player',
+          tokens_spent: spent,
+          tokens_possible: possible
+        }
+      ]
+    })
+    const stats = [season(10, 10), season(0, 30)] as SeasonTokenStats[]
+
+    // Pooled: 10 of 40 tokens. Per season, the later row would win at 0.
+    const pooled = buildTokenRatioState(stats, empty, true)
+    expect(pooled.mapsByContext.guild.max.get('player')).toBe(0.25)
+    expect(pooled.hasRpc).toEqual({ guild: true, cluster: false })
+    expect(
+      buildTokenRatioState(stats, empty).mapsByContext.guild.max.get('player')
+    ).toBe(0)
   })
 
   it('enriches burn rows from live availability by player id before name', () => {

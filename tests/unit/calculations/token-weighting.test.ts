@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildPooledTokenRatioMapsFromStats,
   buildTokenRatioMapsFromStats,
   computeRatio,
   extractTokensSpent
@@ -108,5 +109,140 @@ describe('buildTokenRatioMapsFromStats', () => {
       ['guild', 'cluster']
     )
     expect(allowBoth.max.get('cluster-only')).toBe(1)
+  })
+})
+
+describe('buildPooledTokenRatioMapsFromStats', () => {
+  const season = (
+    seasonNumber: number,
+    players: SeasonTokenStats['players'],
+    context: SeasonTokenStats['context'] = 'guild'
+  ): SeasonTokenStats => ({
+    context,
+    guild_code: 'ABCD',
+    season: seasonNumber,
+    players
+  })
+
+  it('matches the single-season maps when given one season', () => {
+    const pooled = buildPooledTokenRatioMapsFromStats([GUILD_STATS], 'guild')
+    const single = buildTokenRatioMapsFromStats([GUILD_STATS], ['guild'])
+
+    expect([...pooled.max.entries()].sort()).toEqual(
+      [...single.max.entries()].sort()
+    )
+    for (const [key, value] of single.average) {
+      expect(pooled.average.get(key)).toBeCloseTo(value, 10)
+    }
+    expect(pooled.average.size).toBe(single.average.size)
+  })
+
+  it('pools tokens across seasons as one long season', () => {
+    const stats = [
+      season(70, [
+        {
+          player_id: 'p-a',
+          display_name: 'Alpha',
+          tokens_spent: 18,
+          tokens_possible: 18
+        },
+        {
+          player_id: 'p-b',
+          display_name: 'Bravo',
+          tokens_spent: 6,
+          tokens_possible: 18
+        }
+      ]),
+      season(71, [
+        {
+          player_id: 'p-a',
+          display_name: 'Alpha',
+          tokens_spent: 4,
+          tokens_possible: 20
+        },
+        {
+          player_id: 'p-b',
+          display_name: 'Bravo',
+          tokens_spent: 20,
+          tokens_possible: 20
+        }
+      ])
+    ]
+
+    const { max, average } = buildPooledTokenRatioMapsFromStats(stats, 'guild')
+
+    // max = sum(spent) / sum(possible), not the mean of per-season ratios.
+    expect(max.get('p-a')).toBeCloseTo(22 / 38, 10)
+    expect(max.get('p-b')).toBeCloseTo(26 / 38, 10)
+    expect(max.get('alpha')).toBeCloseTo(22 / 38, 10)
+
+    // average = sum(spent) / sum(that season's average spent): 12 + 12.
+    expect(average.get('p-a')).toBeCloseTo(22 / 24, 10)
+    expect(average.get('p-b')).toBe(1) // 26 / 24 clamps to 1
+  })
+
+  it('counts a season only for players with a row in it', () => {
+    const stats = [
+      season(70, [
+        {
+          player_id: 'p-a',
+          display_name: 'Alpha',
+          tokens_spent: 10,
+          tokens_possible: 20
+        }
+      ]),
+      season(71, [
+        {
+          player_id: 'p-a',
+          display_name: 'Alpha',
+          tokens_spent: 20,
+          tokens_possible: 20
+        },
+        {
+          player_id: 'p-new',
+          display_name: 'Newcomer',
+          tokens_spent: 15,
+          tokens_possible: 20
+        }
+      ])
+    ]
+
+    const { max } = buildPooledTokenRatioMapsFromStats(stats, 'guild')
+
+    // The newcomer's absent season does not add 20 possible tokens.
+    expect(max.get('p-new')).toBeCloseTo(15 / 20, 10)
+    expect(max.get('p-a')).toBeCloseTo(30 / 40, 10)
+  })
+
+  it('pools only the requested context', () => {
+    const stats = [
+      season(70, [
+        {
+          player_id: 'p-a',
+          display_name: 'Alpha',
+          tokens_spent: 10,
+          tokens_possible: 20
+        }
+      ]),
+      season(
+        70,
+        [
+          {
+            player_id: 'p-a',
+            display_name: 'Alpha',
+            tokens_spent: 10,
+            tokens_possible: 40
+          }
+        ],
+        'cluster'
+      )
+    ]
+
+    expect(
+      buildPooledTokenRatioMapsFromStats(stats, 'guild').max.get('p-a')
+    ).toBe(0.5)
+    expect(
+      buildPooledTokenRatioMapsFromStats(stats, 'cluster').max.get('p-a')
+    ).toBe(0.25)
   })
 })

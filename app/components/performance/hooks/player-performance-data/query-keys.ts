@@ -2,8 +2,12 @@ export const queryKeys = {
   fiveSeasonAverages: (guild: string, season: number) =>
     ['five-season-averages', guild, season] as const,
   rosterMembership: (guild: string) => ['roster-membership', guild] as const,
-  tokenStats: (guild: string, season: number, includeCluster: boolean) =>
-    ['token-stats', guild, season, includeCluster] as const,
+  tokenStats: (
+    guild: string,
+    season: number,
+    includeCluster: boolean,
+    historySeasons = 1
+  ) => ['token-stats', guild, season, includeCluster, historySeasons] as const,
   tokenBurnStats: (guild: string, season: string) =>
     ['token-burn-stats', guild, season] as const,
   targetWeightedTokenPerformance: (
@@ -12,7 +16,8 @@ export const queryKeys = {
     compareMode: string,
     clusterCode: string,
     rarities: string,
-    includePrimes: boolean
+    includePrimes: boolean,
+    historySeasons = 1
   ) =>
     [
       'target-weighted-token-performance',
@@ -21,6 +26,7 @@ export const queryKeys = {
       compareMode,
       clusterCode,
       rarities,
-      includePrimes
+      includePrimes,
+      historySeasons
     ] as const
 }

@@ -11,6 +11,7 @@ const usePerformanceCalculationsMock = vi.fn()
 const useRecalculatedSummariesMock = vi.fn()
 const useQueryMock = vi.fn()
 const buildTokenRatioMapsFromStatsMock = vi.fn()
+const buildPooledTokenRatioMapsFromStatsMock = vi.fn()
 const deriveParticipationShareRatiosFromSummariesMock = vi.fn()
 const mergeTokenRatioMapMock = vi.fn()
 const dbRpcMock = vi.fn()
@@ -30,6 +31,7 @@ let rosterMembershipData = new Map<string, boolean>()
 let rosterMembershipLoaded = true
 let fiveSeasonData: MockRow[] = []
 let tokenBurnQueryConfig: QueryConfig | null = null
+let tokenStatsQueryConfig: QueryConfig | null = null
 let targetWeightedQueryConfig: QueryConfig | null = null
 let targetWeightedData: TokenPerformanceData | undefined
 
@@ -65,6 +67,8 @@ vi.mock('@/app/lib/db/client', () => ({
 vi.mock('@tacticus/app-core/token-weighting', () => ({
   buildTokenRatioMapsFromStats: (...args: MockArgs) =>
     buildTokenRatioMapsFromStatsMock(...args),
+  buildPooledTokenRatioMapsFromStats: (...args: MockArgs) =>
+    buildPooledTokenRatioMapsFromStatsMock(...args),
   deriveParticipationShareRatiosFromSummaries: (...args: MockArgs) =>
     deriveParticipationShareRatiosFromSummariesMock(...args),
   mergeTokenRatioMap: (...args: MockArgs) => mergeTokenRatioMapMock(...args)
@@ -78,6 +82,7 @@ describe('usePlayerPerformanceData', () => {
     rosterMembershipLoaded = true
     fiveSeasonData = []
     tokenBurnQueryConfig = null
+    tokenStatsQueryConfig = null
     targetWeightedQueryConfig = null
     targetWeightedData = undefined
     dbRpcMock.mockReset()
@@ -115,6 +120,10 @@ describe('usePlayerPerformanceData', () => {
       max: new Map(),
       average: new Map()
     })
+    buildPooledTokenRatioMapsFromStatsMock.mockReturnValue({
+      max: new Map(),
+      average: new Map()
+    })
 
     deriveParticipationShareRatiosFromSummariesMock.mockReturnValue(new Map())
 
@@ -137,6 +146,7 @@ describe('usePlayerPerformanceData', () => {
         return { data: rosterMembershipData, isSuccess: rosterMembershipLoaded }
       }
       if (key === 'token-stats') {
+        tokenStatsQueryConfig = config
         return { data: tokenStatsData, isLoading: false }
       }
       if (key === 'token-burn-stats') {
@@ -886,6 +896,174 @@ describe('usePlayerPerformanceData', () => {
   })
 
   // A compareMode-coercing effect must fail these.
+  describe('five-season average with token and target scoring', () => {
+    const targetEntry = (score: number, tokensSpent: number) => ({
+      playerId: 'player-1',
+      displayName: 'Alpha',
+      score,
+      tier: 'officer_target' as const,
+      tokensSpent,
+      expectedTokens: tokensSpent,
+      actualDamage: 100,
+      expectedDamage: 100
+    })
+
+    const latestCalculationArgs = () =>
+      usePerformanceCalculationsMock.mock.calls.at(-1)?.[0] as
+        | {
+            summaries?: Array<{ displayName: string; playerId?: string }>
+            targetWeightedScoresByPlayer?: Map<string, number>
+            tokenRatiosByMode?: { max: Map<string, number> }
+          }
+        | undefined
+
+    const renderFiveSeason = (mode: 'token-weighted' | 'target-weighted') => {
+      const rendered = renderHook(() =>
+        usePlayerPerformanceData({
+          selectedGuild: 'GUILD',
+          selectedSeason: '10'
+        })
+      )
+      act(() => {
+        rendered.result.current.setShow5SeasonAvg(true)
+      })
+      act(() => {
+        rendered.result.current.setPerformanceMode(mode)
+      })
+      return rendered
+    }
+
+    it('keeps target scoring selected when the five-season average is on', () => {
+      const { result } = renderFiveSeason('target-weighted')
+
+      expect(result.current.performanceMode).toBe('target-weighted')
+      expect(result.current.show5SeasonAvg).toBe(true)
+    })
+
+    it('pools token ratios over the five seasons before the selected one', async () => {
+      tokenStatsData = [{ context: 'guild', season: 9 }]
+      buildPooledTokenRatioMapsFromStatsMock.mockReturnValue({
+        max: new Map([['player-1', 0.5]]),
+        average: new Map([['player-1', 0.75]])
+      })
+      dbRpcMock.mockImplementation(
+        (_name: string, args: { p_season: number }) =>
+          Promise.resolve({
+            data: [{ context: 'guild', season: args.p_season, players: [] }],
+            error: null
+          })
+      )
+
+      const { result } = renderFiveSeason('token-weighted')
+
+      const rows = (await tokenStatsQueryConfig?.queryFn?.()) as Array<{
+        season: number
+      }>
+      expect(rows.map((row) => row.season)).toEqual([9, 8, 7, 6, 5])
+      expect(
+        dbRpcMock.mock.calls.map(([name, args]) => [name, args.p_season])
+      ).toEqual([
+        ['get_season_token_stats', 9],
+        ['get_season_token_stats', 8],
+        ['get_season_token_stats', 7],
+        ['get_season_token_stats', 6],
+        ['get_season_token_stats', 5]
+      ])
+      expect(buildPooledTokenRatioMapsFromStatsMock).toHaveBeenCalledWith(
+        tokenStatsData,
+        'guild'
+      )
+      expect(result.current.performanceMode).toBe('token-weighted')
+      expect(
+        latestCalculationArgs()?.tokenRatiosByMode?.max.get('player-1')
+      ).toBe(0.5)
+    })
+
+    it('scores target weighting over the five seasons before the selected one, weighted by tokens', async () => {
+      const bySeason: Record<string, TokenPerformanceData> = {
+        '9': { 'player-1': { BossA_L1: targetEntry(1.2, 10) } },
+        '8': { 'player-1': { BossA_L1: targetEntry(0.6, 30) } },
+        '7': {},
+        '6': {},
+        '5': {}
+      }
+      const fetchMock = vi.fn((url: string) => {
+        const season = new URL(url, 'http://localhost').searchParams.get(
+          'season'
+        )
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(bySeason[season ?? ''] ?? {})
+        })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const { result, rerender } = renderFiveSeason('target-weighted')
+
+      expect(targetWeightedQueryConfig?.enabled).toBe(true)
+      targetWeightedData = (await targetWeightedQueryConfig?.queryFn?.()) as
+        TokenPerformanceData | undefined
+
+      const requested = fetchMock.mock.calls.map(
+        ([url]) => new URL(url, 'http://localhost').searchParams
+      )
+      expect(requested.map((params) => params.get('season'))).toEqual([
+        '9',
+        '8',
+        '7',
+        '6',
+        '5'
+      ])
+      expect(requested.every((params) => !params.has('include_per_loop'))).toBe(
+        true
+      )
+
+      rerender()
+
+      await waitFor(() => {
+        const args = latestCalculationArgs()
+        const alpha = args?.summaries?.find(
+          (summary) => summary.displayName === 'Alpha'
+        )
+        // (1.2 * 10 + 0.6 * 30) / 40 tokens
+        expect(
+          args?.targetWeightedScoresByPlayer?.get(alpha?.playerId ?? '')
+        ).toBeCloseTo(0.75)
+      })
+      expect(result.current.performanceMode).toBe('target-weighted')
+      expect(result.current.targetLoopRange).toBeNull()
+      // The per-boss heatmap is single-season; it is not fed pooled data.
+      expect(result.current.targetWeightedRaw).toBeNull()
+    })
+
+    it('shows no pooled target score when any of the five seasons fails to load', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          const season = new URL(url, 'http://localhost').searchParams.get(
+            'season'
+          )
+          return Promise.resolve(
+            season === '7'
+              ? { ok: false, status: 500, statusText: 'Server Error' }
+              : {
+                  ok: true,
+                  json: () =>
+                    Promise.resolve({
+                      'player-1': { BossA_L1: targetEntry(1, 10) }
+                    })
+                }
+          )
+        })
+      )
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      renderFiveSeason('target-weighted')
+
+      await expect(targetWeightedQueryConfig?.queryFn?.()).resolves.toEqual({})
+    })
+  })
+
   describe('target-weighted primes scope (derived from compareMode)', () => {
     it('derives targetIncludePrimes from compareMode and preserves the baseline when toggled', () => {
       const { result } = renderHook(() =>

@@ -185,16 +185,19 @@ function PlayerPerformanceClient({
         />
       )}
 
-      {/* The page-level primes scope drives the score, heatmap and this table together. */}
-      {performanceMode === 'target-weighted' && selectedGuild && (
-        <PerformanceTargetTokensTable
-          guildCode={selectedGuild}
-          canManage={canManageTargets}
-          selectedSeason={selectedSeason}
-          showPrimes={targetIncludePrimes}
-          onShowPrimesChange={setTargetIncludePrimes}
-        />
-      )}
+      {/* The page-level primes scope drives the score, heatmap and this table together.
+          Targets are set per season, so the five-season view hides the table. */}
+      {performanceMode === 'target-weighted' &&
+        selectedGuild &&
+        !show5SeasonAvg && (
+          <PerformanceTargetTokensTable
+            guildCode={selectedGuild}
+            canManage={canManageTargets}
+            selectedSeason={selectedSeason}
+            showPrimes={targetIncludePrimes}
+            onShowPrimesChange={setTargetIncludePrimes}
+          />
+        )}
 
       {/* targetWeightedRaw is only populated in target-weighted mode. */}
       {performanceMode === 'target-weighted' &&
