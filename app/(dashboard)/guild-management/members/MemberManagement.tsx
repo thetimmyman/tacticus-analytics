@@ -222,9 +222,10 @@ export default function MemberManagement({
     (a: PlayerMapping, b: PlayerMapping, column: SortColumn) => {
       switch (column) {
         case 'player':
+          // Fixed en-US collation keeps server-rendered and hydrated member order identical across browser locales.
           return (a.display_name || '').localeCompare(
             b.display_name || '',
-            undefined,
+            'en-US',
             { sensitivity: 'base' }
           )
         case 'role':
@@ -239,11 +240,14 @@ export default function MemberManagement({
         case 'performance':
           return getPerformanceScore(a) - getPerformanceScore(b)
         case 'assignment':
-          return getAssignmentScore(a).localeCompare(getAssignmentScore(b))
+          return getAssignmentScore(a).localeCompare(
+            getAssignmentScore(b),
+            'en-US'
+          )
         case 'notes':
           return (a.officer_notes || '').localeCompare(
             b.officer_notes || '',
-            undefined,
+            'en-US',
             { sensitivity: 'base' }
           )
         default:
@@ -291,7 +295,7 @@ export default function MemberManagement({
           return sortConfig.direction === 'asc' ? roleDiff : -roleDiff
         const nameCompare = (a.display_name || '').localeCompare(
           b.display_name || '',
-          undefined,
+          'en-US',
           { sensitivity: 'base' }
         )
         return sortConfig.direction === 'asc' ? nameCompare : -nameCompare

@@ -1,5 +1,8 @@
+'use client'
+
 import type { ReactNode } from 'react'
 import { StatusLabel } from '@tacticus/ui-kit'
+import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import type {
@@ -21,6 +24,7 @@ interface ProfileTabProps {
 }
 
 export function ProfileTab(props: ProfileTabProps) {
+  const hasMounted = useHasMounted()
   const {
     playerMapping,
     assignments,
@@ -110,16 +114,20 @@ export function ProfileTab(props: ProfileTabProps) {
             </InfoBlock>
             <InfoBlock label="Last Updated">
               <span className="text-primary-wh40k">
-                {playerMapping.updated_at
-                  ? new Date(playerMapping.updated_at).toLocaleDateString()
-                  : 'Unknown'}
+                {!playerMapping.updated_at
+                  ? 'Unknown'
+                  : hasMounted
+                    ? new Date(playerMapping.updated_at).toLocaleDateString()
+                    : '—'}
               </span>
             </InfoBlock>
             <InfoBlock label="Joined">
               <span className="text-primary-wh40k">
-                {playerMapping.created_at
-                  ? new Date(playerMapping.created_at).toLocaleDateString()
-                  : 'Unknown'}
+                {!playerMapping.created_at
+                  ? 'Unknown'
+                  : hasMounted
+                    ? new Date(playerMapping.created_at).toLocaleDateString()
+                    : '—'}
               </span>
             </InfoBlock>
           </div>

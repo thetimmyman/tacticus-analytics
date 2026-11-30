@@ -6,11 +6,12 @@ import { Card, CardContent } from '@tacticus/ui-kit'
 import type { Unit } from '../_types'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 
-/** Compact K/M/B at >= COMPACT_K_THRESHOLD; below it locale formatting is invariant. */
+/** Compact K/M/B at >= COMPACT_K_THRESHOLD; below it, fixed en-US grouping keeps SSR and hydration aligned. */
 const BILLION = 1_000_000_000
 const MILLION = 1_000_000
 const COMPACT_K_THRESHOLD = 10_000
 const KILO = 1_000
+const standardNumberFormatter = new Intl.NumberFormat('en-US')
 
 export const formatNumber = (value: number): string => {
   const abs = Math.abs(value)
@@ -20,8 +21,7 @@ export const formatNumber = (value: number): string => {
     return `${(value / MILLION).toFixed(1).replace(/\.0$/, '')}M`
   if (abs >= COMPACT_K_THRESHOLD)
     return `${(value / KILO).toFixed(1).replace(/\.0$/, '')}K`
-  // eslint-disable-next-line no-restricted-syntax -- toLocaleString used only for values < COMPACT_K_THRESHOLD where output is locale-invariant
-  return value.toLocaleString()
+  return standardNumberFormatter.format(value)
 }
 
 export const formatPercent = (value: number): string => `${Math.round(value)}%`

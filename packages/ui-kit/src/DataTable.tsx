@@ -169,9 +169,9 @@ export function DataTable<Row, Key extends string = string>({
     return [...rows].sort((a, b) => {
       const aVal = accessor(a)
       const bVal = accessor(b)
-      // localeCompare: raw code-unit comparison misorders mixed-case/accented names.
+      // Fixed en-US collation keeps SSR and browser hydration row order aligned across locales.
       if (typeof aVal === 'string' && typeof bVal === 'string') {
-        const comparison = aVal.localeCompare(bVal)
+        const comparison = aVal.localeCompare(bVal, 'en-US')
         return direction === 'asc' ? comparison : -comparison
       }
       if (aVal < bVal) return direction === 'asc' ? -1 : 1
