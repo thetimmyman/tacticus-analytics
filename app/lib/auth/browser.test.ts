@@ -1,15 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { authConfig } from './config'
 
 const createBrowserClientMock = vi.fn((..._args: readonly unknown[]) => ({
   mockClient: true
 }))
-vi.mock('@supabase/ssr', () => ({
-  createBrowserClient: (...args: readonly unknown[]) =>
-    createBrowserClientMock(...args)
-}))
 
-type AuthOptions = { auth?: { lock?: unknown } }
+type ClientOptions = {
+  auth?: { lock?: unknown }
+  realtime?: { transport?: unknown }
+}
 type BrowserModule = typeof import('@/app/lib/auth/browser')
 
 const flushRejections = async () => {
@@ -23,17 +22,27 @@ describe('browser auth client lock configuration', () => {
 
   beforeEach(async () => {
     createBrowserClientMock.mockClear()
+    vi.resetModules()
+    vi.doMock('@supabase/ssr', () => ({
+      createBrowserClient: (...args: readonly unknown[]) =>
+        createBrowserClientMock(...args)
+    }))
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co')
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key')
     // tests/setup.vitest.ts mocks this module globally; load the real one.
     mod = await vi.importActual<BrowserModule>('@/app/lib/auth/browser')
   })
 
+  afterEach(() => {
+    vi.doUnmock('@supabase/ssr')
+    vi.unstubAllEnvs()
+  })
+
   it('configures the main browser client with the settled process lock', () => {
     mod.createBrowserClient()
 
     expect(createBrowserClientMock).toHaveBeenCalledTimes(1)
-    const options = createBrowserClientMock.mock.calls[0]![2] as AuthOptions
+    const options = createBrowserClientMock.mock.calls[0]![2] as ClientOptions
     expect(options.auth?.lock).toBe(mod.settledProcessLock)
   })
 
@@ -41,7 +50,7 @@ describe('browser auth client lock configuration', () => {
     mod.createStorageClient()
 
     expect(createBrowserClientMock).toHaveBeenCalledTimes(1)
-    const options = createBrowserClientMock.mock.calls[0]![2] as AuthOptions
+    const options = createBrowserClientMock.mock.calls[0]![2] as ClientOptions
     expect(options.auth?.lock).toBe(mod.settledProcessLock)
   })
 
@@ -138,6 +147,7 @@ describe('browser auth client lock configuration', () => {
         'https://example.supabase.co',
         'anon-key',
         {
+          isSingleton: false,
           auth: {
             storageKey: key,
             lock: mod.settledProcessLock,
@@ -154,5 +164,190 @@ describe('browser auth client lock configuration', () => {
       process.off('unhandledRejection', onUnhandled)
       document.cookie = `${key}=; Max-Age=0; path=/`
     }
+  })
+})
+
+describe('browser auth client WebSocket unavailability guard', () => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'WebSocket'
+  )
+
+  const restoreWebSocket = () => {
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'WebSocket', originalDescriptor)
+    } else {
+      delete (globalThis as { WebSocket?: unknown }).WebSocket
+    }
+  }
+
+  const removeWebSocket = () => {
+    delete (globalThis as { WebSocket?: unknown }).WebSocket
+  }
+
+  const loadFreshBrowserModule = async (): Promise<BrowserModule> => {
+    vi.resetModules()
+    vi.doUnmock('@supabase/ssr')
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co')
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key')
+    return vi.importActual<BrowserModule>('@/app/lib/auth/browser')
+  }
+
+  beforeEach(() => {
+    createBrowserClientMock.mockClear()
+    restoreWebSocket()
+  })
+
+  afterEach(() => {
+    vi.doUnmock('@supabase/ssr')
+    restoreWebSocket()
+    vi.unstubAllEnvs()
+  })
+
+  it('does not override realtime.transport when globalThis.WebSocket is available', async () => {
+    expect(typeof globalThis.WebSocket).toBe('function')
+
+    const createDataClientSpy = vi.fn((..._args: readonly unknown[]) => ({
+      mockDataClient: true
+    }))
+    vi.resetModules()
+    vi.doMock('@supabase/ssr', () => ({
+      createBrowserClient: (...args: readonly unknown[]) =>
+        createBrowserClientMock(...args)
+    }))
+    vi.doMock('@supabase/supabase-js', async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import('@supabase/supabase-js')>()
+      return {
+        ...actual,
+        createClient: (...args: readonly unknown[]) =>
+          createDataClientSpy(...args)
+      }
+    })
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co')
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key')
+    try {
+      const mod = await vi.importActual<BrowserModule>('@/app/lib/auth/browser')
+      mod.createBrowserClient()
+      mod.createStorageClient()
+      mod.createAuthenticatedDataClient(async () => 'token')
+
+      expect(createBrowserClientMock).toHaveBeenCalledTimes(2)
+      const mainOptions = createBrowserClientMock.mock
+        .calls[0]![2] as ClientOptions
+      const storageOptions = createBrowserClientMock.mock
+        .calls[1]![2] as ClientOptions
+      expect(mainOptions.realtime).toBeUndefined()
+      expect(storageOptions.realtime).toBeUndefined()
+
+      expect(createDataClientSpy).toHaveBeenCalledTimes(1)
+      const dataOptions = createDataClientSpy.mock.calls[0]![2] as ClientOptions
+      expect(dataOptions.realtime).toBeUndefined()
+    } finally {
+      vi.doUnmock('@supabase/supabase-js')
+    }
+  })
+
+  it('negative control: unguarded @supabase/ssr throws when globalThis.WebSocket is absent', async () => {
+    removeWebSocket()
+    expect(typeof globalThis.WebSocket).toBe('undefined')
+
+    vi.resetModules()
+    vi.doUnmock('@supabase/ssr')
+    const { createBrowserClient } = await import('@supabase/ssr')
+
+    expect(() =>
+      createBrowserClient('https://example.supabase.co', 'anon-key', {
+        isSingleton: false
+      })
+    ).toThrow(/WebSocket/i)
+  })
+
+  it('creates real browser, authenticated data, and storage clients without throwing when WebSocket is deleted', async () => {
+    removeWebSocket()
+    expect(typeof globalThis.WebSocket).toBe('undefined')
+
+    const modMain = await loadFreshBrowserModule()
+    const browserClient = modMain.createBrowserClient()
+    expect(browserClient.auth).toBeDefined()
+    expect(browserClient.from).toBeTypeOf('function')
+    expect(() => browserClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    const dataClient = modMain.createAuthenticatedDataClient(
+      async () => 'synthetic-token'
+    )
+    expect(dataClient.from).toBeTypeOf('function')
+    expect(() => dataClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    // Fresh module instance so @supabase/ssr does not return the earlier singleton.
+    const modStorage = await loadFreshBrowserModule()
+    const storageClient = modStorage.createStorageClient()
+    expect(storageClient.storage).toBeDefined()
+    expect(() => storageClient.realtime.connect()).toThrow(/WebSocket/i)
+  })
+
+  it('handles globalThis.WebSocket set to undefined without throwing', async () => {
+    Object.defineProperty(globalThis, 'WebSocket', {
+      value: undefined,
+      writable: true,
+      configurable: true
+    })
+
+    const mod = await loadFreshBrowserModule()
+    const client = mod.createBrowserClient()
+    expect(client.auth).toBeDefined()
+    expect(() => client.realtime.connect()).toThrow(/WebSocket/i)
+  })
+
+  it('handles globalThis.WebSocket set to null without throwing', async () => {
+    Object.defineProperty(globalThis, 'WebSocket', {
+      value: null,
+      writable: true,
+      configurable: true
+    })
+
+    const modMain = await loadFreshBrowserModule()
+    const browserClient = modMain.createBrowserClient()
+    expect(browserClient.auth).toBeDefined()
+    expect(() => browserClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    const dataClient = modMain.createAuthenticatedDataClient(
+      async () => 'synthetic-token'
+    )
+    expect(dataClient.from).toBeTypeOf('function')
+    expect(() => dataClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    const modStorage = await loadFreshBrowserModule()
+    const storageClient = modStorage.createStorageClient()
+    expect(storageClient.storage).toBeDefined()
+    expect(() => storageClient.realtime.connect()).toThrow(/WebSocket/i)
+  })
+
+  it('handles a throwing globalThis.WebSocket getter without throwing during client creation', async () => {
+    Object.defineProperty(globalThis, 'WebSocket', {
+      get() {
+        throw new DOMException(
+          'WebSocket access blocked in restricted context',
+          'SecurityError'
+        )
+      },
+      configurable: true
+    })
+
+    const modMain = await loadFreshBrowserModule()
+    const browserClient = modMain.createBrowserClient()
+    expect(browserClient.auth).toBeDefined()
+    expect(() => browserClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    const dataClient = modMain.createAuthenticatedDataClient(
+      async () => 'synthetic-token'
+    )
+    expect(dataClient.from).toBeTypeOf('function')
+    expect(() => dataClient.realtime.connect()).toThrow(/WebSocket/i)
+
+    const modStorage = await loadFreshBrowserModule()
+    const storageClient = modStorage.createStorageClient()
+    expect(storageClient.storage).toBeDefined()
+    expect(() => storageClient.realtime.connect()).toThrow(/WebSocket/i)
   })
 })
