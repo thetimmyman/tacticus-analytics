@@ -66,6 +66,15 @@ function statusOf(
   return 'ready'
 }
 
+const STATUS_ORDER: Record<TeamStatus, number> = {
+  ready: 0,
+  'not-ready': 1,
+  used: 2
+}
+
+/** Unset values sort after every set value in ascending order. */
+const UNSET_LAST = Number.MAX_SAFE_INTEGER
+
 function missingUnitIds(readiness: TeamReadiness | undefined): Set<string> {
   if (!readiness?.missing_units?.length) return new Set()
   return new Set(readiness.missing_units.map((unit) => unit.unitId))
@@ -85,12 +94,6 @@ export default function MetaTeamTable({
   minRankIndex
 }: MetaTeamTableProps) {
   const rows = useMemo<TeamRow[]>(() => {
-    const statusOrder: Record<TeamStatus, number> = {
-      ready: 0,
-      'not-ready': 1,
-      used: 2
-    }
-
     return teams
       .map((team) => {
         const readiness = readinessById.get(team.id)
@@ -103,7 +106,7 @@ export default function MetaTeamTable({
       })
       .sort((a, b) => {
         if (a.status !== b.status) {
-          return statusOrder[a.status] - statusOrder[b.status]
+          return STATUS_ORDER[a.status] - STATUS_ORDER[b.status]
         }
         const priorityA = a.team.priority ?? Number.MAX_SAFE_INTEGER
         const priorityB = b.team.priority ?? Number.MAX_SAFE_INTEGER
@@ -119,7 +122,7 @@ export default function MetaTeamTable({
       {
         key: 'team',
         header: 'Team',
-        sortable: false,
+        sortValue: ({ team }) => team.name,
         render: ({ team }) => (
           <div className="min-w-40">
             <div className="font-semibold text-primary-wh40k">{team.name}</div>
@@ -135,9 +138,25 @@ export default function MetaTeamTable({
         )
       },
       {
+        key: 'useAgainst',
+        header: 'Use against',
+        sortValue: ({ team }) => team.use_against ?? '',
+        render: ({ team }) =>
+          team.use_against ? (
+            <div
+              className="max-w-xs text-sm text-(--text-secondary)"
+              title={team.use_against}
+            >
+              {team.use_against}
+            </div>
+          ) : (
+            <span className="text-(--text-tertiary)">—</span>
+          )
+      },
+      {
         key: 'priority',
         header: 'Priority',
-        sortable: false,
+        sortValue: ({ team }) => team.priority ?? UNSET_LAST,
         align: 'right',
         render: ({ team }) =>
           team.priority == null ? (
@@ -151,7 +170,7 @@ export default function MetaTeamTable({
             {
               key: 'status',
               header: 'Readiness',
-              sortable: false,
+              sortValue: ({ status }) => STATUS_ORDER[status],
               render: ({ status }) => (
                 <Badge variant={STATUS[status].variant}>
                   {STATUS[status].label}
@@ -161,7 +180,8 @@ export default function MetaTeamTable({
             {
               key: 'floor',
               header: 'Gear floor',
-              sortable: false,
+              // A team with no floor (nothing owned) ranks below every rank.
+              sortValue: ({ readiness }) => readiness?.floor_rank_index ?? -1,
               render: ({ readiness }) =>
                 readiness?.floor_rank_index != null ? (
                   <span title={readiness.floor_rank_name ?? undefined}>
@@ -181,7 +201,7 @@ export default function MetaTeamTable({
       {
         key: 'heroes',
         header: 'Heroes',
-        sortable: false,
+        sortValue: ({ team }) => team.heroes.length,
         render: ({ team, missing }) => (
           <div className="flex min-w-48 flex-wrap items-start gap-1.5">
             {team.heroes.map((hero: MetaTeamHero) => (

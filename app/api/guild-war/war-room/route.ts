@@ -17,10 +17,12 @@ const logger = createComponentLogger('api.guild-war.war-room')
 
 const HERO_ROLES = new Set(['core', 'flex', 'mow'])
 const MAX_HEROES = 15
+/** Matches the guild_war_meta_teams_use_against_length check constraint. */
+const MAX_USE_AGAINST = 200
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const TEAM_COLUMNS =
-  'id, guild_code, name, side, priority, notes, heroes, created_at, updated_at'
+  'id, guild_code, name, side, priority, notes, use_against, heroes, created_at, updated_at'
 
 type HeroRole = 'core' | 'flex' | 'mow'
 type WarSide = 'offense' | 'defense'
@@ -36,6 +38,7 @@ interface ValidatedTeamBody {
   side?: WarSide
   priority?: number | null
   notes?: string | null
+  use_against?: string | null
   heroes?: HeroInput[]
 }
 
@@ -160,6 +163,23 @@ function validateTeamBody(
       throw Errors.validation('Notes must be text or null', { field: 'notes' })
     }
     body.notes = value.notes
+    hasUpdate = true
+  }
+
+  if (value.use_against !== undefined) {
+    if (value.use_against !== null && typeof value.use_against !== 'string') {
+      throw Errors.validation('Use against must be text or null', {
+        field: 'use_against'
+      })
+    }
+    const useAgainst = value.use_against?.trim() || null
+    if (useAgainst !== null && useAgainst.length > MAX_USE_AGAINST) {
+      throw Errors.validation(
+        `Use against must be at most ${MAX_USE_AGAINST} characters`,
+        { field: 'use_against' }
+      )
+    }
+    body.use_against = useAgainst
     hasUpdate = true
   }
 
@@ -370,6 +390,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       side: body.side ?? 'offense',
       priority: body.priority ?? null,
       notes: body.notes ?? null,
+      use_against: body.use_against ?? null,
       heroes: body.heroes! as unknown as Json,
       created_by: user.id
     })
@@ -412,6 +433,7 @@ export const PATCH = withErrorHandler(async (request: NextRequest) => {
   if (body.side !== undefined) patch.side = body.side
   if (body.priority !== undefined) patch.priority = body.priority
   if (body.notes !== undefined) patch.notes = body.notes
+  if (body.use_against !== undefined) patch.use_against = body.use_against
   if (body.heroes !== undefined) patch.heroes = body.heroes
 
   const supabase = await db()

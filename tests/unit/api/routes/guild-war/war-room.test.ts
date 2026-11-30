@@ -67,6 +67,7 @@ const teamRow = {
   side: 'offense',
   priority: 2,
   notes: 'Hold the center',
+  use_against: null,
   heroes: [{ unitId: 'alpha', role: 'core' }],
   created_at: '2026-09-25T00:00:00.000Z',
   updated_at: '2026-09-25T00:00:00.000Z'
@@ -209,7 +210,7 @@ describe('/api/guild-war/war-room', () => {
       myUsage: []
     })
     expect(chain.select).toHaveBeenCalledWith(
-      'id, guild_code, name, side, priority, notes, heroes, created_at, updated_at'
+      'id, guild_code, name, side, priority, notes, use_against, heroes, created_at, updated_at'
     )
     expect(chain.eq).toHaveBeenCalledWith('guild_code', 'TEST')
     expect(chain.order).toHaveBeenCalledWith('side', { ascending: true })
@@ -449,7 +450,7 @@ describe('/api/guild-war/war-room', () => {
     expect(response.status).toBe(201)
     expect(await response.json()).toEqual({ team: teamRow })
     expect(chain.select).toHaveBeenCalledWith(
-      'id, guild_code, name, side, priority, notes, heroes, created_at, updated_at'
+      'id, guild_code, name, side, priority, notes, use_against, heroes, created_at, updated_at'
     )
     expect(chain.insert).toHaveBeenCalledWith({
       guild_code: 'TEST',
@@ -457,6 +458,7 @@ describe('/api/guild-war/war-room', () => {
       side: 'offense',
       priority: 2,
       notes: 'Hold the center',
+      use_against: null,
       heroes: body.heroes,
       created_by: '20000000-0000-4000-8000-000000000001'
     })
@@ -521,7 +523,7 @@ describe('/api/guild-war/war-room', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ team: teamRow })
     expect(chain.select).toHaveBeenCalledWith(
-      'id, guild_code, name, side, priority, notes, heroes, created_at, updated_at'
+      'id, guild_code, name, side, priority, notes, use_against, heroes, created_at, updated_at'
     )
     expect(chain.update).toHaveBeenCalledWith({
       notes: 'Updated',
@@ -529,6 +531,33 @@ describe('/api/guild-war/war-room', () => {
     })
     expect(chain.eq).toHaveBeenNthCalledWith(1, 'id', id)
     expect(chain.eq).toHaveBeenNthCalledWith(2, 'guild_code', 'TEST')
+  })
+
+  it('stores a trimmed use against line and clears a blank one', async () => {
+    setQueryResult({ data: teamRow, error: null })
+    await PATCH(
+      request('PATCH', {
+        id: teamRow.id,
+        use_against: '  CRIMJ, Death Guard  '
+      })
+    )
+    expect(queryChains[0]!.update).toHaveBeenCalledWith({
+      use_against: 'CRIMJ, Death Guard'
+    })
+
+    setQueryResult({ data: teamRow, error: null })
+    await PATCH(request('PATCH', { id: teamRow.id, use_against: '   ' }))
+    expect(queryChains[1]!.update).toHaveBeenCalledWith({ use_against: null })
+  })
+
+  it('rejects a use against line over 200 characters', async () => {
+    const response = await PATCH(
+      request('PATCH', { id: teamRow.id, use_against: 'x'.repeat(201) })
+    )
+
+    expect(response.status).toBe(400)
+    expect(await response.text()).toContain('Use against must be at most 200')
+    expect(mockDb).not.toHaveBeenCalled()
   })
 
   it('allows an update to omit heroes', async () => {

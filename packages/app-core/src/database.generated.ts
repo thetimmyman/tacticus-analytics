@@ -3610,6 +3610,7 @@ export type Database = {
           notes: string | null
           priority: number | null
           side: string
+          use_against: string | null
           updated_at: string
         }
         Insert: {
@@ -3622,6 +3623,7 @@ export type Database = {
           notes?: string | null
           priority?: number | null
           side: string
+          use_against?: string | null
           updated_at?: string
         }
         Update: {
@@ -3634,6 +3636,7 @@ export type Database = {
           notes?: string | null
           priority?: number | null
           side?: string
+          use_against?: string | null
           updated_at?: string
         }
         Relationships: [
