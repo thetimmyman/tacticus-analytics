@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Terminal
 } from 'lucide-react'
+import { DEPLOYMENT_RUNBOOK_GUIDANCE } from '@/app/lib/admin/deployment-guidance'
 
 interface VersionInfo {
   tag: string
@@ -395,30 +396,15 @@ export function DeploymentManager() {
         )
       )}
 
-      {/* CLI Instructions */}
+      {/* Release process */}
       <div className="bg-(--card-bg) border border-(--card-border) rounded-lg p-6">
         <h3 className="font-semibold text-white mb-3 flex items-center gap-2">
           <Terminal className="h-4 w-4 text-secondary-wh40k" />
-          CLI Commands (SSH Fallback)
+          Releases and rollback
         </h3>
-        <p className="text-secondary-wh40k text-sm mb-4">
-          If the web UI is unavailable, use these commands via SSH:
+        <p className="text-secondary-wh40k text-sm">
+          {DEPLOYMENT_RUNBOOK_GUIDANCE}
         </p>
-        <div className="scheme-dark bg-black rounded-lg p-4 font-mono text-sm space-y-2">
-          <div className="text-secondary-wh40k"># Current k3s deploy path</div>
-          <div className="text-green-400">
-            ./scripts/deploy/deploy-production-k3s.sh --tag &lt;sha&gt;
-            --skip-build
-          </div>
-          <div className="text-secondary-wh40k mt-3">
-            # Roll back k3s Next.js workloads
-          </div>
-          <div className="text-green-400">
-            kubectl -n tacticus rollout undo deployment/nextjs-web
-            deployment/workers-sync deployment/workers-hooks
-            deployment/workers-batch
-          </div>
-        </div>
       </div>
     </div>
   )

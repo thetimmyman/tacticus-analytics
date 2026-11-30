@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { withAdminGuards } from '@/app/api/admin/_lib/with-admin-guards'
 import { createComponentLogger } from '@/app/lib/logging'
+import {
+  DEPLOYMENT_ACTIONS_DISABLED_MESSAGE,
+  DEPLOYMENT_RUNBOOK_GUIDANCE
+} from '@/app/lib/admin/deployment-guidance'
 import path from 'path'
 import fs from 'fs/promises'
 
@@ -74,8 +78,7 @@ export const GET = withAdminGuards(DEPLOYMENT_ADMIN_GUARD, async () => {
       services: [],
       selfHosted: true,
       managementAvailable: false,
-      guidance:
-        'Deployment management moved to the k3s/GHCR runbook. Use scripts/deploy/deploy-production-k3s.sh with an immutable image tag.',
+      guidance: DEPLOYMENT_RUNBOOK_GUIDANCE,
       timestamp: new Date().toISOString()
     })
   } catch (error) {
@@ -126,8 +129,7 @@ export const POST = withAdminGuards(
         {
           success: false,
           action,
-          message:
-            'Admin deployment actions are disabled. Use the k3s/GHCR deployment runbook and validate all Next.js worker deployments after rollback.',
+          message: DEPLOYMENT_ACTIONS_DISABLED_MESSAGE,
           timestamp: new Date().toISOString()
         },
         { status: 501 }
