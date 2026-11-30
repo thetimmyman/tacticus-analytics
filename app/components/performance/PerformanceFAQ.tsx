@@ -192,6 +192,36 @@ export function PerformanceFAQ() {
         <div className="space-y-2 sm:space-y-3">
           <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center">
             <span className="w-2 h-2 bg-accent-wh40k rounded-full mr-2 shrink-0"></span>
+            5-Season Average
+          </h4>
+          <div className="pl-2 sm:pl-4 text-xs sm:text-sm text-secondary-wh40k space-y-2">
+            <p>
+              Uses the five seasons before the selected one (viewing Season N
+              covers N-5 to N-1) and treats them as one long season. Only
+              battles made for this guild count.
+            </p>
+            <ul className="list-disc pl-4 space-y-1 text-xs">
+              <li>
+                <strong>Battle:</strong> Each boss % is computed within its own
+                season, then weighted by battles across all five seasons.
+              </li>
+              <li>
+                <strong>Token:</strong> The five-season battle % scaled by total
+                tokens spent / total tokens possible (or the summed seasonal
+                averages) over the seasons the player was in the guild.
+              </li>
+              <li>
+                <strong>Target:</strong> Every boss target score from the five
+                seasons, weighted by tokens spent. The per-boss heatmap and
+                targets table stay single-season, so they are hidden.
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="space-y-2 sm:space-y-3">
+          <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center">
+            <span className="w-2 h-2 bg-accent-wh40k rounded-full mr-2 shrink-0"></span>
             Rarity &amp; Filtering Notes
           </h4>
           <div className="pl-2 sm:pl-4 text-xs sm:text-sm text-secondary-wh40k space-y-2">

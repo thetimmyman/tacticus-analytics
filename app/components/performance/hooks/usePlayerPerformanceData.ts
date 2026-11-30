@@ -34,9 +34,11 @@ import {
   buildTargetWeightedCalculationSummaries,
   clampTargetLoopRange,
   filterTokenPerformanceByLoopRange,
+  fiveSeasonWindow,
   getTargetLoopList,
   hasCompleteTargetLoopCoverage,
   isFullTargetLoopRange,
+  mergeSeasonTokenPerformance,
   targetAggregateCalculationId
 } from './player-performance-data/helpers'
 import { queryKeys } from './player-performance-data/query-keys'
@@ -111,6 +113,11 @@ export function usePlayerPerformanceData({
     })
 
   const currentSeasonNum = parseInt(selectedSeason) || 0
+  // Token and Target scoring pool these seasons, like the Battle average.
+  const historySeasons = useMemo(
+    () => (show5SeasonAvg ? fiveSeasonWindow(currentSeasonNum) : []),
+    [currentSeasonNum, show5SeasonAvg]
+  )
 
   const { data: playerFiveSeasonData = [] } = useQuery({
     queryKey: queryKeys.fiveSeasonAverages(selectedGuild, currentSeasonNum),
@@ -197,18 +204,31 @@ export function usePlayerPerformanceData({
   const seasonNumber = parseInt(selectedSeason, 10)
   const includeCluster = hasCluster
   const { data: tokenStats = null } = useQuery({
-    queryKey: queryKeys.tokenStats(selectedGuild, seasonNumber, includeCluster),
+    queryKey: queryKeys.tokenStats(
+      selectedGuild,
+      seasonNumber,
+      includeCluster,
+      show5SeasonAvg ? 5 : 1
+    ),
     queryFn: async () => {
       const supabase = dbClient()
-      const { data, error } = await supabase.rpc('get_season_token_stats', {
-        p_guild_code: selectedGuild,
-        p_season: seasonNumber,
-        p_include_cluster: includeCluster
-      })
+      const fetchSeason = async (
+        season: number
+      ): Promise<SeasonTokenStats[]> => {
+        const { data, error } = await supabase.rpc('get_season_token_stats', {
+          p_guild_code: selectedGuild,
+          p_season: season,
+          p_include_cluster: includeCluster
+        })
 
-      if (error) throw error
+        if (error) throw error
 
-      return Array.isArray(data) ? (data as SeasonTokenStats[]) : []
+        return Array.isArray(data) ? (data as SeasonTokenStats[]) : []
+      }
+      const seasons = show5SeasonAvg
+        ? historySeasons.map(Number)
+        : [seasonNumber]
+      return (await Promise.all(seasons.map(fetchSeason))).flat()
     },
     enabled: !!selectedGuild && !!selectedSeason && !Number.isNaN(seasonNumber),
     staleTime: 5 * 60 * 1000,
@@ -224,8 +244,9 @@ export function usePlayerPerformanceData({
     )
 
   const tokenRatioState = React.useMemo(
-    () => buildTokenRatioState(tokenStats, fallbackTokenRatioMaps),
-    [fallbackTokenRatioMaps, tokenStats]
+    () =>
+      buildTokenRatioState(tokenStats, fallbackTokenRatioMaps, show5SeasonAvg),
+    [fallbackTokenRatioMaps, show5SeasonAvg, tokenStats]
   )
 
   const tokenContext =
@@ -343,42 +364,62 @@ export function usePlayerPerformanceData({
       targetCompareMode,
       targetClusterCode,
       targetRaritiesKey,
-      targetIncludePrimes
+      targetIncludePrimes,
+      show5SeasonAvg ? 5 : 1
     ),
     queryFn: async (): Promise<TokenPerformanceData> => {
-      const params = new URLSearchParams({ guild_code: selectedGuild })
-      if (selectedSeason) params.set('season', selectedSeason)
-      params.set('compare_mode', targetCompareMode)
-      if (targetCompareMode === 'cluster' && targetClusterCode) {
-        params.set('cluster_code', targetClusterCode)
-      }
-      if (targetRaritiesKey) params.set('rarities', targetRaritiesKey)
-      params.set('include_per_loop', 'true')
-      // Historical view: keep players who left the roster. Assignment surfaces leave this off.
-      params.set('include_historical_players', 'true')
-      if (targetIncludePrimes) params.set('include_primes', 'true')
-      const res = await fetch(
-        `/api/upcoming/token-performance?${params.toString()}`
-      )
-      if (!res.ok) {
-        // Empty on failure keeps the heatmap usable; log to tell auth/RLS/500 from no data.
-        console.warn(
-          'usePlayerPerformanceData: target-weighted token-performance fetch failed',
-          {
-            status: res.status,
-            statusText: res.statusText,
-            season: selectedSeason,
-            compareMode: targetCompareMode
-          }
+      const fetchSeason = async (
+        season: string
+      ): Promise<TokenPerformanceData | null> => {
+        const params = new URLSearchParams({ guild_code: selectedGuild })
+        if (season) params.set('season', season)
+        params.set('compare_mode', targetCompareMode)
+        if (targetCompareMode === 'cluster' && targetClusterCode) {
+          params.set('cluster_code', targetClusterCode)
+        }
+        if (targetRaritiesKey) params.set('rarities', targetRaritiesKey)
+        // Loop ranges are single-season, so the pooled view skips per-loop data.
+        if (!show5SeasonAvg) params.set('include_per_loop', 'true')
+        // Historical view: keep players who left the roster. Assignment surfaces leave this off.
+        params.set('include_historical_players', 'true')
+        if (targetIncludePrimes) params.set('include_primes', 'true')
+        const res = await fetch(
+          `/api/upcoming/token-performance?${params.toString()}`
         )
-        return {}
+        if (!res.ok) {
+          // Empty on failure keeps the heatmap usable; log to tell auth/RLS/500 from no data.
+          console.warn(
+            'usePlayerPerformanceData: target-weighted token-performance fetch failed',
+            {
+              status: res.status,
+              statusText: res.statusText,
+              season,
+              compareMode: targetCompareMode
+            }
+          )
+          return null
+        }
+        return (await res.json()) as TokenPerformanceData
       }
-      return (await res.json()) as TokenPerformanceData
+
+      if (!show5SeasonAvg) return (await fetchSeason(selectedSeason)) ?? {}
+
+      // A missing season would skew the pooled score, so show none instead.
+      const perSeason = await Promise.all(
+        historySeasons.map(async (season) => ({
+          season,
+          data: await fetchSeason(season)
+        }))
+      )
+      if (perSeason.some((entry) => entry.data === null)) return {}
+      return mergeSeasonTokenPerformance(
+        perSeason.map(({ season, data }) => ({ season, data: data ?? {} }))
+      )
     },
     enabled:
       !!selectedGuild &&
       performanceMode === 'target-weighted' &&
-      !show5SeasonAvg &&
+      (!show5SeasonAvg || historySeasons.length > 0) &&
       (targetCompareMode === 'guild' || !!targetClusterCode),
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000
@@ -399,6 +440,7 @@ export function usePlayerPerformanceData({
   React.useEffect(() => {
     if (
       performanceMode !== 'target-weighted' ||
+      show5SeasonAvg ||
       !targetLoopCoverageComplete ||
       targetLoopFirst === undefined ||
       targetLoopLast === undefined
@@ -412,6 +454,7 @@ export function usePlayerPerformanceData({
     performanceMode,
     selectedGuild,
     selectedSeason,
+    show5SeasonAvg,
     targetClusterCode,
     targetCompareMode,
     targetLoopCoverageComplete,
@@ -447,13 +490,6 @@ export function usePlayerPerformanceData({
     targetLoopRange,
     targetWeightedRaw
   ])
-
-  // Target Weighting is single-season; with the 5-season average on, use battle-weighted.
-  React.useEffect(() => {
-    if (performanceMode === 'target-weighted' && show5SeasonAvg) {
-      setPerformanceMode('battle-weighted')
-    }
-  }, [performanceMode, show5SeasonAvg])
 
   const targetWeightedAggregateRows = useMemo(
     () =>
@@ -641,6 +677,9 @@ export function usePlayerPerformanceData({
     setTargetLoopRange: setTargetLoopRangeClamped,
     targetIncludePrimes,
     setTargetIncludePrimes,
-    targetWeightedRaw: targetWeightedFilteredRaw ?? null
+    // The heatmap is per season, so the pooled view has none.
+    targetWeightedRaw: show5SeasonAvg
+      ? null
+      : (targetWeightedFilteredRaw ?? null)
   }
 }

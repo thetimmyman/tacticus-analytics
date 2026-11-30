@@ -1,6 +1,7 @@
 import type { PerformanceSummary } from '@tacticus/app-core/performance.types'
 import type { SeasonTokenStats } from '@tacticus/app-core/tokens.types'
 import {
+  buildPooledTokenRatioMapsFromStats,
   buildTokenRatioMapsFromStats,
   mergeTokenRatioMap
 } from '@tacticus/app-core/token-weighting'
@@ -33,16 +34,25 @@ export function buildPlayerMembershipMap(entries: PlayerMappingStatusRow[]) {
   return map
 }
 
+/**
+ * Token ratios per context, filled from the participation-share fallback.
+ * `pooled` treats several seasons of stats as one long season.
+ */
 export function buildTokenRatioState(
   tokenStats: SeasonTokenStats[] | null,
-  fallback: TokenRatioMaps
+  fallback: TokenRatioMaps,
+  pooled = false
 ) {
   const empty: TokenRatioMaps = { max: new Map(), average: new Map() }
   const stats = Array.isArray(tokenStats) ? tokenStats : []
-  const guild =
-    stats.length > 0 ? buildTokenRatioMapsFromStats(stats, ['guild']) : empty
-  const cluster =
-    stats.length > 0 ? buildTokenRatioMapsFromStats(stats, ['cluster']) : empty
+  const ratiosFor = (context: 'guild' | 'cluster'): TokenRatioMaps => {
+    if (stats.length === 0) return empty
+    return pooled
+      ? buildPooledTokenRatioMapsFromStats(stats, context)
+      : buildTokenRatioMapsFromStats(stats, [context])
+  }
+  const guild = ratiosFor('guild')
+  const cluster = ratiosFor('cluster')
   return {
     mapsByContext: {
       guild: {

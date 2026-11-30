@@ -198,6 +198,87 @@ export function buildTokenRatioMapsFromStats(
   return maps
 }
 
+interface PooledTokenTotals {
+  maxSpent: number
+  maxPossible: number
+  spent: number
+  seasonAverages: number
+}
+
+/**
+ * Token ratios over several seasons, pooled per player as one long season:
+ * max = sum(tokens_spent) / sum(tokens_possible), average = sum(spent) / sum(that
+ * season's average spent). A season counts only for players with a row in it,
+ * and only `context` rows are pooled. One season gives buildTokenRatioMapsFromStats.
+ */
+export function buildPooledTokenRatioMapsFromStats(
+  stats: SeasonTokenStats[],
+  context: TokenContext = 'guild'
+): TokenRatioMaps {
+  const wanted = context.toLowerCase()
+  const totals = new Map<string, PooledTokenTotals>()
+
+  stats
+    .filter((entry) => entry?.context?.toLowerCase() === wanted)
+    .forEach((entry) => {
+      const players = entry.players ?? []
+      if (players.length === 0) return
+
+      const totalSpent = players.reduce(
+        (sum, player) => sum + extractTokensSpent(player),
+        0
+      )
+      const averageSpent = totalSpent / players.length
+
+      players.forEach((player) => {
+        const possible =
+          typeof player.tokens_possible === 'number' &&
+          player.tokens_possible > 0
+            ? player.tokens_possible
+            : 0
+        // Mirrors computeRatio: the max ratio reads tokens_spent only.
+        const maxSpent =
+          possible > 0 && typeof player.tokens_spent === 'number'
+            ? player.tokens_spent
+            : 0
+        const spent = extractTokensSpent(player)
+
+        playerRatioKeys(player).forEach((key) => {
+          const current = totals.get(key) ?? {
+            maxSpent: 0,
+            maxPossible: 0,
+            spent: 0,
+            seasonAverages: 0
+          }
+          current.maxSpent += maxSpent
+          current.maxPossible += possible
+          current.spent += spent
+          current.seasonAverages += averageSpent
+          totals.set(key, current)
+        })
+      })
+    })
+
+  const maps: TokenRatioMaps = { max: new Map(), average: new Map() }
+  totals.forEach((total, key) => {
+    maps.max.set(
+      key,
+      total.maxPossible > 0
+        ? clampTokenRatio(total.maxSpent / total.maxPossible, 0)
+        : 0
+    )
+    maps.average.set(
+      key,
+      total.seasonAverages > 0
+        ? clampTokenRatio(total.spent / total.seasonAverages, 0)
+        : total.spent > 0
+          ? 1
+          : 0
+    )
+  })
+  return maps
+}
+
 export function mergeTokenRatioMap(
   primary: Map<string, number>,
   fallback: Map<string, number>
@@ -239,19 +320,19 @@ export function computeRatio(
   return clampTokenRatio(spent / possible, 0)
 }
 
+function playerRatioKeys(player: SeasonTokenPlayer): string[] {
+  const keys: string[] = []
+  const trimmedId = player.player_id?.trim() ?? ''
+  if (trimmedId.length > 0) keys.push(trimmedId)
+  const normalized = normalizeDisplayName(player.display_name)
+  if (normalized) keys.push(normalized)
+  return keys
+}
+
 function applyPlayerRatio(
   map: Map<string, number>,
   player: SeasonTokenPlayer,
   ratio: number
 ) {
-  if (player.player_id) {
-    const trimmed = player.player_id.trim()
-    if (trimmed.length > 0) {
-      map.set(trimmed, ratio)
-    }
-  }
-  const normalized = normalizeDisplayName(player.display_name)
-  if (normalized) {
-    map.set(normalized, ratio)
-  }
+  playerRatioKeys(player).forEach((key) => map.set(key, ratio))
 }
