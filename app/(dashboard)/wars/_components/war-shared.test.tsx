@@ -1,10 +1,11 @@
 // Explicit `remainingHp: 0` is death evidence, matching `summarizeUnits`.
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import type { Unit } from '@/app/(dashboard)/wars/_types'
 import {
   anyUnitHasHpAfter,
   countDefeatedUnits,
+  formatNumber,
   hasHpEvidence,
   isUnitDefeatedByHp,
   UnitRow
@@ -111,5 +112,24 @@ describe('UnitRow skulls', () => {
   it('draws no skulls when no unit carries HP data', () => {
     const { container } = render(<UnitRow units={[unit('a'), unit('b')]} />)
     expect(skullCount(container)).toBe(0)
+  })
+})
+
+describe('formatNumber locale determinism', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('uses en-US grouping below the compact threshold even under a non-en-US default locale', () => {
+    const original = Number.prototype.toLocaleString
+    vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (
+      this: number,
+      locales,
+      options
+    ) {
+      return original.call(this, locales ?? 'de-DE', options)
+    })
+
+    expect(formatNumber(2500)).toBe('2,500')
+    expect(formatNumber(-9999)).toBe('-9,999')
+    expect(formatNumber(10000)).toBe('10K')
   })
 })

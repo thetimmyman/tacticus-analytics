@@ -15,6 +15,7 @@ import type {
 } from '@tacticus/app-core/onboarding.types'
 import { cn } from '@/app/lib/utils/cn'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
+import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { ClusterOnboardingCard } from './ClusterOnboardingCard'
 import type { OnboardingDashboardProps } from './onboarding-dashboard-types'
 import { formatRelativeTime } from './onboarding-dashboard-utils'
@@ -73,6 +74,7 @@ export default function OnboardingDashboardClient({
   guildAwaitingFirstClaim = false,
   canSelfClaimSeat = null
 }: OnboardingDashboardProps) {
+  const hasMounted = useHasMounted()
   const progressState = useOnboardingProgress({
     initialProgress,
     initialSyncStatus,
@@ -172,11 +174,13 @@ export default function OnboardingDashboardClient({
     () => PROFILE_STATUS_LABELS[progress.profile_status],
     [progress.profile_status]
   )
+  // Relative timestamps depend on Date.now(); defer until mounted so SSR and hydration match.
   const lastSyncValue = syncMeta?.last_sync ?? null
   const lastSyncRelative = (() => {
     if (!lastSyncValue) return null
     const parsed = new Date(lastSyncValue)
-    return Number.isNaN(parsed.getTime()) ? null : formatRelativeTime(parsed)
+    if (Number.isNaN(parsed.getTime())) return null
+    return hasMounted ? formatRelativeTime(parsed) : '—'
   })()
   const latestJobStatus = job
     ? (JOB_STATUS_LABELS[job.status] ?? job.status)
@@ -184,7 +188,7 @@ export default function OnboardingDashboardClient({
   const jobTimestamp =
     job?.completed_at ?? job?.started_at ?? job?.created_at ?? null
   const jobRelative = (() => {
-    if (!jobTimestamp) return null
+    if (!jobTimestamp || !hasMounted) return null
     const parsed = new Date(jobTimestamp)
     return Number.isNaN(parsed.getTime()) ? null : formatRelativeTime(parsed)
   })()

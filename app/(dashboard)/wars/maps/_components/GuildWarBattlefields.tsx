@@ -13,6 +13,7 @@ import {
   zoneIconUrl
 } from '@/app/(dashboard)/wars/maps/_data/guild-war-map'
 import { boardDisplayName, zoneDisplayName } from '@/app/lib/war/war-naming'
+import { formatNumber } from '@/app/lib/utils/number-format'
 
 interface GuildWarBattlefieldsProps {
   observedZoneTypes?: readonly string[]
@@ -130,7 +131,7 @@ export default function GuildWarBattlefields({
                   </span>
                   {typeof cfg?.score === 'number' ? (
                     <span className="text-[11px] tabular-nums text-slate-500">
-                      {cfg.score.toLocaleString()} pts
+                      {formatNumber(cfg.score)} pts
                     </span>
                   ) : null}
                 </div>
