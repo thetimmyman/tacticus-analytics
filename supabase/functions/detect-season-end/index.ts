@@ -7,6 +7,7 @@ import {
 import { sendWebhookMessage, EmbedColors } from '../_shared/discord-webhook.ts'
 import { corsOptionsResponse } from '../_shared/response-helpers.ts'
 import { hasSeasonEnded } from './season-end-guard.ts'
+import { requireServiceRole } from '../_shared/auth-guard.ts'
 
 type SupabaseDbClient = SupabaseClient
 
@@ -40,6 +41,9 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return corsOptionsResponse()
   }
+  // Machine-to-machine only: the anon key passes Kong, so reject it here.
+  const authError = requireServiceRole(req)
+  if (authError) return authError
   try {
     const supabase = createServiceClient() as SupabaseDbClient
 

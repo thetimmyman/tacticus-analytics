@@ -36,10 +36,14 @@ import {
   buildClusterWebhookMap,
   buildGuildProcessingPlan
 } from './webhook-config.ts'
+import { requireServiceRole } from '../_shared/auth-guard.ts'
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return corsOptionsResponse()
   }
+  // Machine-to-machine only: the anon key passes Kong, so reject it here.
+  const authError = requireServiceRole(req)
+  if (authError) return authError
   try {
     const supabase = createServiceClient()
     // Deleting a webhook in Discord is a guild's opt-out: disable its config rows, do not retry the URL.
