@@ -660,6 +660,10 @@
       "file": "20261129023000_roster_write_consistent_alert_locking.sql",
       "reason": "hosted-service-integration",
       "detail": "Aligns advisory-before-row locking in the hosted roster-write monitor; monitoring.alert_state is absent from the desktop bootstrap."
+    },
+    {
+      "file": "20261130060000_war_room_meta_team_use_against.sql",
+      "reason": "production-app-schema"
     }
   ]
 }

@@ -13,6 +13,8 @@ export interface MetaTeam {
   side: WarSide
   priority: number | null
   notes: string | null
+  /** Enemy teams this comp is for; shown as the "Use against" column. */
+  use_against: string | null
   heroes: MetaTeamHero[]
   created_at: string
   updated_at: string
@@ -53,6 +55,7 @@ export interface TeamPayload {
   side: WarSide
   priority: number | null
   notes: string | null
+  use_against: string | null
   heroes: MetaTeamHero[]
 }
 

@@ -30,6 +30,7 @@ import type {
 } from './types'
 
 const MAX_HEROES = 15
+const MAX_USE_AGAINST = 200
 const ROLES: HeroRole[] = ['core', 'flex', 'mow']
 
 interface TeamFormDialogProps {
@@ -51,6 +52,7 @@ export default function TeamFormDialog({
     team?.priority != null ? String(team.priority) : ''
   )
   const [notes, setNotes] = useState(team?.notes ?? '')
+  const [useAgainst, setUseAgainst] = useState(team?.use_against ?? '')
   const [heroes, setHeroes] = useState<MetaTeamHero[]>(team?.heroes ?? [])
   const [heroToAdd, setHeroToAdd] = useState('')
   const [saving, setSaving] = useState(false)
@@ -117,6 +119,7 @@ export default function TeamFormDialog({
         side,
         priority: parsedPriority,
         notes: notes.trim() || null,
+        use_against: useAgainst.trim() || null,
         heroes
       })
       onOpenChange(false)
@@ -185,6 +188,17 @@ export default function TeamFormDialog({
                 value={priority}
                 onChange={(event) => setPriority(event.target.value)}
                 placeholder="Not prioritized"
+              />
+            </div>
+
+            <div className="space-y-2 sm:col-span-2">
+              <Label htmlFor="war-room-team-use-against">Use against</Label>
+              <Input
+                id="war-room-team-use-against"
+                value={useAgainst}
+                onChange={(event) => setUseAgainst(event.target.value)}
+                placeholder="CRIMJ, Death Guard, anything Mech"
+                maxLength={MAX_USE_AGAINST}
               />
             </div>
 
