@@ -390,6 +390,12 @@ describe('Hydration determinism across locales and clocks', () => {
     })
 
     expect(onRecoverableError).not.toHaveBeenCalled()
+    // Fixed en-US collation: the accented name sorts with its base letter
+    // ("Åke" before "Zara") even though the client default locale (sv-SE)
+    // would place Å after Z.
+    const text = container.textContent ?? ''
+    expect(text.indexOf('Åke')).toBeGreaterThanOrEqual(0)
+    expect(text.indexOf('Åke')).toBeLessThan(text.indexOf('Zara'))
   })
 
   it('hydrates ProfileTab date fields without a mismatch when client default locale differs', async () => {
