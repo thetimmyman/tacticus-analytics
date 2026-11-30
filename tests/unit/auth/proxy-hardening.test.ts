@@ -356,3 +356,331 @@ describe('session cookie domain derives from the configured apex', () => {
     ).toBeUndefined()
   })
 })
+
+function buildRequestWithCookies(
+  url: string,
+  cookies: Record<string, string>
+): NextRequest {
+  const request = new NextRequest(url)
+  for (const [name, value] of Object.entries(cookies)) {
+    request.cookies.set(name, value)
+  }
+  return request
+}
+
+describe('proxy session cache fingerprinting uses full SHA-256 digest', () => {
+  const getCurrentUser = vi.fn()
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    for (const [key, value] of Object.entries(HOSTED_ENV)) {
+      vi.stubEnv(key, value)
+    }
+    vi.doMock('@/app/lib/auth', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('@/app/lib/auth')>()
+      return { ...actual, getCurrentUser }
+    })
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('produces distinct SHA-256 fingerprints for >128-char tokens differing only in the middle', async () => {
+    const { __internal } = await import('@/proxy')
+    const sharedPrefix = 'a'.repeat(64)
+    const sharedSuffix = 'z'.repeat(64)
+    const tokenA = `${sharedPrefix}middle-payload-alpha${sharedSuffix}`
+    const tokenB = `${sharedPrefix}middle-payload-bravo${sharedSuffix}`
+
+    expect(tokenA.length).toBe(tokenB.length)
+    expect(tokenA.length).toBeGreaterThan(128)
+
+    const fpA = __internal.toTokenCacheFingerprint(tokenA)
+    const fpB = __internal.toTokenCacheFingerprint(tokenB)
+
+    expect(fpA).toMatch(/^[a-f0-9]{64}$/)
+    expect(fpB).toMatch(/^[a-f0-9]{64}$/)
+    expect(fpA).not.toBe(fpB)
+    expect(fpA).not.toContain(sharedPrefix)
+    expect(fpA).not.toContain(sharedSuffix)
+  })
+
+  it('never reuses a cached user when two >128-char tokens share prefix and suffix but differ in the middle', async () => {
+    const { authConfig } = await import('@/app/lib/auth/config')
+    const { default: proxy, __internal } = await import('@/proxy')
+    const sharedPrefix = 'p'.repeat(64)
+    const sharedSuffix = 's'.repeat(64)
+    const officerToken = `${sharedPrefix}officer-claims-0001${sharedSuffix}`
+    const memberToken = `${sharedPrefix}member-claims-0002!${sharedSuffix}`
+
+    expect(officerToken.length).toBe(memberToken.length)
+    expect(officerToken.length).toBeGreaterThan(128)
+
+    getCurrentUser
+      .mockResolvedValueOnce({
+        id: 'officer-user',
+        role: 'officer',
+        profile: { guild_code: 'GUILD1' }
+      })
+      .mockResolvedValueOnce({
+        id: 'member-user',
+        role: 'member',
+        profile: { guild_code: 'GUILD1' }
+      })
+
+    const officerRequest = buildRequestWithCookies(
+      'https://tacticusanalytics.com/guild-management',
+      { [authConfig.session.storageKey]: officerToken }
+    )
+    const officerResponse = await proxy(officerRequest)
+    expect(officerResponse.status).toBe(200)
+    expect(getCurrentUser).toHaveBeenCalledTimes(1)
+
+    // Repeat with the exact same token to confirm caching works on true matches.
+    const officerRepeatResponse = await proxy(
+      buildRequestWithCookies(
+        'https://tacticusanalytics.com/guild-management',
+        { [authConfig.session.storageKey]: officerToken }
+      )
+    )
+    expect(officerRepeatResponse.status).toBe(200)
+    expect(getCurrentUser).toHaveBeenCalledTimes(1)
+
+    const memberRequest = buildRequestWithCookies(
+      'https://tacticusanalytics.com/guild-management',
+      { [authConfig.session.storageKey]: memberToken }
+    )
+    const memberResponse = await proxy(memberRequest)
+    expect(getCurrentUser).toHaveBeenCalledTimes(2)
+    expect(memberResponse.status).toBe(307)
+    expect(memberResponse.headers.get('location')).toContain('/unauthorized')
+    expect(__internal.sessionCache.size).toBe(2)
+  })
+})
+
+describe('proxy chunked cookie resolution matches @supabase/ssr combineChunks', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    for (const [key, value] of Object.entries(HOSTED_ENV)) {
+      vi.stubEnv(key, value)
+    }
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('ignores orphan .1/.2 chunks when .0 is absent and falls back to the unchunked cookie', async () => {
+    const { authConfig } = await import('@/app/lib/auth/config')
+    const { __internal } = await import('@/proxy')
+    const key = authConfig.session.storageKey
+
+    const orphanOnly = buildRequestWithCookies(
+      'https://tacticusanalytics.com/home',
+      {
+        [`${key}.1`]: 'orphan-one',
+        [`${key}.2`]: 'orphan-two'
+      }
+    )
+    expect(__internal.getChunkedCookieValue(orphanOnly, key)).toBeNull()
+    expect(__internal.getSessionCacheKey(orphanOnly)).toBeNull()
+
+    const withUnchunked = buildRequestWithCookies(
+      'https://tacticusanalytics.com/home',
+      {
+        [key]: 'real-session-token',
+        [`${key}.1`]: 'orphan-one',
+        [`${key}.2`]: 'orphan-two'
+      }
+    )
+    expect(__internal.getChunkedCookieValue(withUnchunked, key)).toBeNull()
+    expect(__internal.getSessionCacheKey(withUnchunked)).toBe(
+      `ssr:${__internal.toTokenCacheFingerprint('real-session-token')}`
+    )
+  })
+
+  it('reads sequential .0, .1, ... chunks and stops at the first gap or empty chunk', async () => {
+    const { authConfig } = await import('@/app/lib/auth/config')
+    const { __internal } = await import('@/proxy')
+    const key = authConfig.session.storageKey
+
+    const sequential = buildRequestWithCookies(
+      'https://tacticusanalytics.com/home',
+      {
+        [`${key}.1`]: 'part-one',
+        [`${key}.0`]: 'part-zero',
+        [`${key}.2`]: 'part-two'
+      }
+    )
+    expect(__internal.getChunkedCookieValue(sequential, key)).toBe(
+      'part-zeropart-onepart-two'
+    )
+    expect(__internal.getSessionCacheKey(sequential)).toBe(
+      `ssr-chunk:${__internal.toTokenCacheFingerprint('part-zeropart-onepart-two')}`
+    )
+
+    const withGap = buildRequestWithCookies(
+      'https://tacticusanalytics.com/home',
+      {
+        [`${key}.0`]: 'part-zero',
+        [`${key}.2`]: 'after-gap',
+        [`${key}.3`]: 'more'
+      }
+    )
+    expect(__internal.getChunkedCookieValue(withGap, key)).toBe('part-zero')
+    expect(__internal.getSessionCacheKey(withGap)).toBe(
+      `ssr-chunk:${__internal.toTokenCacheFingerprint('part-zero')}`
+    )
+
+    const withEmptyChunk = buildRequestWithCookies(
+      'https://tacticusanalytics.com/home',
+      {
+        [`${key}.0`]: 'part-zero',
+        [`${key}.1`]: '',
+        [`${key}.2`]: 'after-empty'
+      }
+    )
+    expect(__internal.getChunkedCookieValue(withEmptyChunk, key)).toBe(
+      'part-zero'
+    )
+
+    const leadingZeroSuffix = buildRequestWithCookies(
+      'https://tacticusanalytics.com/home',
+      { [`${key}.00`]: 'bogus' }
+    )
+    expect(__internal.getChunkedCookieValue(leadingZeroSuffix, key)).toBeNull()
+  })
+
+  it('prefers the unchunked cookie over .0/.1 chunks, matching @supabase/ssr', async () => {
+    const { authConfig } = await import('@/app/lib/auth/config')
+    const { __internal } = await import('@/proxy')
+    const key = authConfig.session.storageKey
+
+    const both = buildRequestWithCookies('https://tacticusanalytics.com/home', {
+      [key]: 'unchunked-value',
+      [`${key}.0`]: 'chunk-zero',
+      [`${key}.1`]: 'chunk-one'
+    })
+    expect(__internal.getSessionCacheKey(both)).toBe(
+      `ssr:${__internal.toTokenCacheFingerprint('unchunked-value')}`
+    )
+  })
+})
+
+describe('proxy /api/auth/* rate limiting resists spoofed leftmost x-forwarded-for', () => {
+  const TEST_UA = 'TacticusAnalyticsTestClient/1.0'
+
+  beforeEach(() => {
+    vi.resetModules()
+    for (const [key, value] of Object.entries(HOSTED_ENV)) {
+      vi.stubEnv(key, value)
+    }
+    // Exercise the in-memory proxy limiter deterministically without Redis.
+    vi.doMock('@tacticus/app-core/app-cache', () => ({
+      appCache: {
+        incrFixedWindow: vi.fn().mockResolvedValue(null)
+      }
+    }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('cannot rotate the /api/auth/* rate-limit bucket by spoofing leftmost x-forwarded-for behind Cloudflare', async () => {
+    const { default: proxy, __internal } = await import('@/proxy')
+
+    for (let i = 0; i < 10; i++) {
+      const response = await proxy(
+        new NextRequest('https://tacticusanalytics.com/api/auth/login', {
+          method: 'POST',
+          headers: {
+            'user-agent': TEST_UA,
+            'cf-connecting-ip': '203.0.113.50',
+            'x-forwarded-for': `198.51.100.${i + 1}, 203.0.113.50`
+          }
+        })
+      )
+      expect(response.status, `request ${i + 1}`).toBe(200)
+    }
+
+    const blocked = await proxy(
+      new NextRequest('https://tacticusanalytics.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'user-agent': TEST_UA,
+          'cf-connecting-ip': '203.0.113.50',
+          'x-forwarded-for': '198.51.100.99, 203.0.113.50'
+        }
+      })
+    )
+    expect(blocked.status).toBe(429)
+    expect(__internal.edgeRateLimits.size).toBe(1)
+    expect(__internal.edgeRateLimits.has('edge:auth:203.0.113.50')).toBe(true)
+  })
+
+  it('cannot rotate the /api/auth/* rate-limit bucket by spoofing leftmost x-forwarded-for behind an internal proxy without Cloudflare', async () => {
+    const { default: proxy, __internal } = await import('@/proxy')
+
+    for (let i = 0; i < 10; i++) {
+      const response = await proxy(
+        new NextRequest('https://tacticusanalytics.com/api/auth/login', {
+          method: 'POST',
+          headers: {
+            'user-agent': TEST_UA,
+            'x-forwarded-for': `198.51.100.${i + 1}, 203.0.113.60, 10.0.0.2`
+          }
+        })
+      )
+      expect(response.status, `request ${i + 1}`).toBe(200)
+    }
+
+    const blocked = await proxy(
+      new NextRequest('https://tacticusanalytics.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'user-agent': TEST_UA,
+          'x-forwarded-for': '198.51.100.200, 203.0.113.60, 10.0.0.2'
+        }
+      })
+    )
+    expect(blocked.status).toBe(429)
+    expect(__internal.edgeRateLimits.size).toBe(1)
+    expect(__internal.edgeRateLimits.has('edge:auth:203.0.113.60')).toBe(true)
+  })
+
+  it('collapses ephemeral ports and skips hex-mapped private and malformed XFF hops into one /api/auth/* bucket', async () => {
+    const { default: proxy, __internal } = await import('@/proxy')
+
+    for (let i = 0; i < 10; i++) {
+      const response = await proxy(
+        new NextRequest('https://tacticusanalytics.com/api/auth/login', {
+          method: 'POST',
+          headers: {
+            'user-agent': TEST_UA,
+            'x-forwarded-for': `198.51.100.${i + 1}, 203.0.113.70:${50000 + i}, ::ffff:0a00:0001, not-an-ip`
+          }
+        })
+      )
+      expect(response.status, `request ${i + 1}`).toBe(200)
+    }
+
+    const blocked = await proxy(
+      new NextRequest('https://tacticusanalytics.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'user-agent': TEST_UA,
+          'x-forwarded-for':
+            '198.51.100.250, 203.0.113.70:60000, [::ffff:10.0.0.1]:443, unknown'
+        }
+      })
+    )
+    expect(blocked.status).toBe(429)
+    expect(__internal.edgeRateLimits.size).toBe(1)
+    expect(__internal.edgeRateLimits.has('edge:auth:203.0.113.70')).toBe(true)
+  })
+})

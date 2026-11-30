@@ -3,7 +3,7 @@
  * enforced by API checks and RLS.
  */
 
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 
 import { createServerClient } from '@supabase/ssr'
@@ -18,6 +18,7 @@ import {
   resolveSessionCookieDomain
 } from '@/app/lib/auth/session-cookies'
 import { boundMap } from '@/app/lib/middleware/bounded-map'
+import { getClientIp } from '@/app/lib/middleware/client-ip'
 import {
   AUTH_RESET_COOKIE,
   AUTH_RESET_VERSION
@@ -117,13 +118,6 @@ const PROTECTED_PATHS = [
   '/wars'
 ]
 
-function getClientIp(request: NextRequest): string {
-  const forwarded = request.headers.get('x-forwarded-for')
-  const realIp = request.headers.get('x-real-ip')
-  const cfIp = request.headers.get('cf-connecting-ip')
-  return cfIp || forwarded?.split(',')[0]?.trim() || realIp || 'unknown'
-}
-
 /**
  * Shared edge limiter for /api/auth/*. Fails open to a per-pod Map: locking
  * everyone out of login during a Redis blip is worse than a per-pod ceiling.
@@ -198,52 +192,40 @@ type SessionCacheEntry = {
 const sessionCache = new Map<string, SessionCacheEntry>()
 const MAX_CACHE_SIZE = 1000
 
-const TOKEN_CACHE_PREFIX_LEN = 64
-const TOKEN_CACHE_SUFFIX_LEN = 64
-
 function toTokenCacheFingerprint(token: string): string {
   if (!token) return token
-  if (token.length <= TOKEN_CACHE_PREFIX_LEN + TOKEN_CACHE_SUFFIX_LEN) {
-    return token
-  }
-  return `${token.length}:${token.slice(0, TOKEN_CACHE_PREFIX_LEN)}:${token.slice(-TOKEN_CACHE_SUFFIX_LEN)}`
+  return createHash('sha256').update(token).digest('hex')
 }
 
 function getChunkedCookieValue(
   request: NextRequest,
   baseCookieName: string
 ): string | null {
-  const prefix = `${baseCookieName}.`
-  const chunks = request.cookies
-    .getAll()
-    .map(({ name, value }) => {
-      if (!name.startsWith(prefix)) return null
-      const suffix = name.slice(prefix.length)
-      if (!/^\d+$/.test(suffix)) return null
-      return { index: Number(suffix), value }
-    })
-    .filter(
-      (entry): entry is { index: number; value: string } => entry !== null
-    )
-    .sort((a, b) => a.index - b.index)
-
-  if (chunks.length === 0) {
-    return null
+  // Match @supabase/ssr combineChunks: read sequential .0, .1, ... chunks and
+  // stop at the first missing or empty chunk so orphan suffixes cannot desync.
+  const chunks: string[] = []
+  for (let index = 0; ; index++) {
+    const chunk = request.cookies.get(`${baseCookieName}.${index}`)?.value
+    if (!chunk) {
+      break
+    }
+    chunks.push(chunk)
   }
 
-  return chunks.map((chunk) => chunk.value).join('')
+  return chunks.length > 0 ? chunks.join('') : null
 }
 
 const getSessionCacheKey = (request: NextRequest): string | null => {
-  // Fingerprint the full token: prefix-only keys can collide and leak cached roles.
+  // Hash the entire token and match @supabase/ssr combineChunks precedence:
+  // unchunked cookie first, then sequential .0, .1, ... chunks.
+  const ssrAuthToken = request.cookies.get(authConfig.session.storageKey)?.value
+  if (ssrAuthToken) return 'ssr:' + toTokenCacheFingerprint(ssrAuthToken)
+
   const chunkedToken = getChunkedCookieValue(
     request,
     authConfig.session.storageKey
   )
   if (chunkedToken) return 'ssr-chunk:' + toTokenCacheFingerprint(chunkedToken)
-
-  const ssrAuthToken = request.cookies.get(authConfig.session.storageKey)?.value
-  if (ssrAuthToken) return 'ssr:' + toTokenCacheFingerprint(ssrAuthToken)
 
   const accessToken = request.cookies.get('sb-access-token')?.value
   if (accessToken) return 'access:' + toTokenCacheFingerprint(accessToken)
@@ -252,7 +234,8 @@ const getSessionCacheKey = (request: NextRequest): string | null => {
 
   const authHeader = request.headers.get('authorization')
   if (authHeader?.toLowerCase().startsWith('bearer ')) {
-    return 'auth:' + toTokenCacheFingerprint(authHeader.slice(7))
+    const bearerToken = authHeader.slice(7).trim()
+    if (bearerToken) return 'auth:' + toTokenCacheFingerprint(bearerToken)
   }
   return null
 }
@@ -846,5 +829,8 @@ export const __internal = {
   checkEdgeRateLimitInMemory,
   EDGE_RATE_LIMIT_MAX_ENTRIES,
   STRICT_TRANSPORT_SECURITY,
-  resolveSessionCookieDomain
+  resolveSessionCookieDomain,
+  toTokenCacheFingerprint,
+  getChunkedCookieValue,
+  getSessionCacheKey
 }

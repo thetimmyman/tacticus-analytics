@@ -4,8 +4,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import type { User } from '@supabase/supabase-js'
 import { appCache } from '@tacticus/app-core/app-cache'
 import { RATE_LIMIT_CONFIG } from '@/app/lib/middleware/rate-limit-config'
+import { getClientIp } from '@/app/lib/middleware/client-ip'
 
 export { RATE_LIMIT_CONFIG } from '@/app/lib/middleware/rate-limit-config'
+export { getClientIp } from '@/app/lib/middleware/client-ip'
 export { checkApiSecurity } from '@/app/lib/middleware/api-authz'
 export { performSecurityChecks } from '@/app/lib/middleware/request-filter'
 
@@ -53,15 +55,6 @@ interface RateLimitResult {
   resetTime: number
   reason?: string
   headers: Record<string, string>
-}
-
-/** Canonical client IP; never re-implement inline. `cf-connecting-ip` first: Cloudflare appends to
- * XFF, so XFF hop 0 is caller-controlled and would let an attacker rotate buckets. */
-export function getClientIp(request: Pick<NextRequest, 'headers'>): string {
-  const cfIp = request.headers.get('cf-connecting-ip')
-  const forwarded = request.headers.get('x-forwarded-for')
-  const realIp = request.headers.get('x-real-ip')
-  return cfIp || forwarded?.split(',')[0]?.trim() || realIp || 'unknown'
 }
 
 export function getClientId(
