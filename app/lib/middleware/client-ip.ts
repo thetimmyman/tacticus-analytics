@@ -247,6 +247,13 @@ function resolveForwardedForIp(headerValue: string): string | null {
  * `cf-connecting-ip`, then the rightmost valid non-private `x-forwarded-for`
  * hop (skipping malformed tokens and internal proxy hops), then a valid
  * `x-real-ip`, else `'unknown'`. Always returns a normalized port-free IP.
+ *
+ * Trust assumption: forwarding headers are only meaningful because the app is
+ * reachable solely through the Cloudflare tunnel, which sets
+ * `cf-connecting-ip` and appends to `x-forwarded-for`. If the origin were ever
+ * exposed directly (NodePort, LAN, second ingress), a caller could choose these
+ * headers and rotate or force rate-limit buckets; revisit this resolver (for
+ * example a configured trusted-hop count) before adding any such path.
  */
 export function getClientIp(request: Pick<NextRequest, 'headers'>): string {
   const cfRaw = request.headers.get('cf-connecting-ip')
