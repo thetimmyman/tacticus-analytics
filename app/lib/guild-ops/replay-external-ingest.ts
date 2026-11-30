@@ -17,8 +17,13 @@ import {
   normalizeTerminusReplay,
   type ExternalReplayCandidate
 } from '@/app/lib/guild-ops/replay-external-sources'
+import { cancelResponseBody } from '@/app/lib/utils/async-timeout'
 
 const CHUNK = 100
+/** Deadline for the whole library download: headers and body. */
+const TERMINUS_FETCH_TIMEOUT_MS = 30_000
+/** The library page is well under 1 MiB; anything far larger is not it. */
+const TERMINUS_MAX_HTML_BYTES = 16 * 1024 * 1024
 
 export interface ExternalIngestOptions {
   apply: boolean
@@ -53,9 +58,39 @@ const chunked = <T>(items: T[], size: number): T[][] => {
 const candidateSortKey = (candidate: ExternalReplayCandidate): string =>
   `tm:${candidate.externalVideoId ?? candidate.videoUrl}`
 
+async function readTextWithin(
+  response: Response,
+  maxBytes: number,
+  url: string
+): Promise<string> {
+  const tooLarge = () => new Error(`GET ${url} body exceeds ${maxBytes} bytes`)
+  const declared = Number(response.headers.get('content-length') ?? 0)
+  if (declared > maxBytes) {
+    cancelResponseBody(response)
+    throw tooLarge()
+  }
+  if (!response.body) return ''
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined)
+      throw tooLarge()
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 export async function fetchTerminusCandidates(options?: {
   url?: string
   html?: string
+  timeoutMs?: number
+  maxBytes?: number
 }): Promise<ExternalReplayCandidate[]> {
   const ctx = buildExternalNormalizationContext({
     playbooks: playbooks as {
@@ -68,13 +103,22 @@ export async function fetchTerminusCandidates(options?: {
   let html = options?.html
   if (html === undefined) {
     const url = options?.url ?? TERMINUS_REPLAY_LIBRARY_URL
+    // The signal also aborts the body read, so one deadline covers both.
     const response = await fetch(url, {
-      headers: { 'User-Agent': EXTERNAL_SNAPSHOT_USER_AGENT }
+      headers: { 'User-Agent': EXTERNAL_SNAPSHOT_USER_AGENT },
+      signal: AbortSignal.timeout(
+        options?.timeoutMs ?? TERMINUS_FETCH_TIMEOUT_MS
+      )
     })
     if (!response.ok) {
+      cancelResponseBody(response)
       throw new Error(`GET ${url} failed with HTTP ${response.status}`)
     }
-    html = await response.text()
+    html = await readTextWithin(
+      response,
+      options?.maxBytes ?? TERMINUS_MAX_HTML_BYTES,
+      url
+    )
   }
 
   const library = extractTerminusReplayLibrary(html)
