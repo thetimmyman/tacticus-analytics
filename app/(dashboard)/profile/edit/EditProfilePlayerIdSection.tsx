@@ -1,5 +1,6 @@
 'use client'
 
+import { CopyableId } from '@tacticus/ui-kit'
 import { DesktopCredentialGuide } from '@/app/components/navigation/DesktopCredentialGuide'
 
 // The change needs a Guild-scope API key from the new account as proof; it becomes the stored key.
@@ -48,9 +49,15 @@ export function EditProfilePlayerIdSection({
               <p className="text-sm font-medium text-primary-wh40k">
                 Current Player ID
               </p>
-              <p className="mt-1 text-sm font-mono text-secondary-wh40k">
-                {initialProfile.player_id || 'Not set'}
-              </p>
+              {initialProfile.player_id ? (
+                <CopyableId
+                  className="mt-1"
+                  value={initialProfile.player_id}
+                  label="player ID"
+                />
+              ) : (
+                <p className="mt-1 text-sm text-secondary-wh40k">Not set</p>
+              )}
             </div>
             {!showPlayerIdChange && (
               <button

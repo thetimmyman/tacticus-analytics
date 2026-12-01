@@ -5,7 +5,7 @@ import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { extractErrorMessage } from '@/app/lib/utils/error-message'
 import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
 import { Button } from '@tacticus/ui-kit'
-import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
+import { CopyableId, DataTable, type DataTableColumn } from '@tacticus/ui-kit'
 import {
   KeyRound,
   BuildingComplex,
@@ -237,17 +237,7 @@ export function InviteCodeManager() {
       sortable: false,
       render: (code) =>
         code.code ? (
-          <button
-            onClick={() => copyCode(code.code!)}
-            className="font-mono text-primary-wh40k hover:text-(--primary) flex items-center gap-1"
-          >
-            {code.code}
-            {copiedCode === code.code ? (
-              <Check className="h-3 w-3 text-green-400" />
-            ) : (
-              <Copy className="h-3 w-3 text-(--text-tertiary)" />
-            )}
-          </button>
+          <CopyableId value={code.code} label="invite code" />
         ) : (
           <span className="text-xs text-(--text-tertiary)">Redacted</span>
         )
