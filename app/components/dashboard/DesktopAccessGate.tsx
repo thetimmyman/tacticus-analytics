@@ -36,7 +36,11 @@ export default function DesktopAccessGate({
       })
     return () => controller.abort()
   }, [])
-  const controls = pathname === '/profile' || pathname.startsWith('/profile/')
+  const controls =
+    pathname === '/profile' ||
+    pathname.startsWith('/profile/') ||
+    // Goals live in this browser and read nothing from the game API.
+    pathname === '/goals'
   const savedContent =
     pathname === '/guild-teams' ||
     pathname === '/roster' ||
