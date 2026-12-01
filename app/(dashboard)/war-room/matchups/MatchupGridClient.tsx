@@ -343,7 +343,7 @@ export default function MatchupGridClient() {
     <PageHeader
       kicker="War Room"
       title="Matchup Grid"
-      description="How often each attack team type clears each defence team type. Counts come from guild war battles your guild's officers have imported."
+      description="How often each attack team type clears each defence team type. Counts cover every guild war battle recorded here from officer imports, across all guilds."
       meta={
         snapshot ? (
           <>
