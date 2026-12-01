@@ -80,13 +80,13 @@ describe('WarNav mobile reachability', () => {
       expect(trigger.textContent).toContain('War Reports')
     })
 
-    it('renders all 8 global links in mobile dropdown', () => {
+    it('renders all 9 global links in mobile dropdown', () => {
       setNavigationContext('/wars', null)
       render(<WarSubnav mode={{ kind: 'global' }} />)
 
       const content = screen.getByTestId('dropdown-content')
       const links = within(content).getAllByRole('link')
-      expect(links.length).toBe(8)
+      expect(links.length).toBe(9)
     })
 
     it('preserves season in mobile dropdown links', () => {

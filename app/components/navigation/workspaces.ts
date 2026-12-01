@@ -181,6 +181,7 @@ export const workspaces: Workspace[] = [
     sections: [
       { href: '/wars', label: 'War Reports' },
       { href: '/war-room', label: 'War Room' },
+      { href: '/wars/my-war', label: 'My War' },
       { href: '/wars/metrics', label: 'Guild Metrics' },
       {
         href: '/wars/lineups/offense',

@@ -3,10 +3,11 @@ import { warGlobalLinks } from '@/app/components/navigation/config'
 
 /** Every war section stays navigable, and the retired chips and /war-tracking cannot return. */
 describe('Consolidated Guild War nav reachability', () => {
-  it('exposes exactly the 8 canonical war sections in canonical order', () => {
+  it('exposes exactly the 9 canonical war sections in canonical order', () => {
     expect(warGlobalLinks.map((link) => link.href)).toEqual([
       '/wars',
       '/war-room',
+      '/wars/my-war',
       '/wars/metrics',
       '/wars/lineups/offense',
       '/wars/maps',
@@ -17,6 +18,7 @@ describe('Consolidated Guild War nav reachability', () => {
     expect(warGlobalLinks.map((link) => link.label)).toEqual([
       'War Reports',
       'War Room',
+      'My War',
       'Guild Metrics',
       'Lineups',
       'Maps',
