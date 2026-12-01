@@ -69,6 +69,7 @@ interface MemberListTableProps {
   members: ExtendedMember[]
   tokenData: Record<string, TokenUsageData>
   tokenDataError?: string | null
+  tokenDataLoading?: boolean
   bossPerformanceData: Record<string, BossPerformanceData[]>
   metaTeams: MetaTeam[]
   selectedSeason: string
@@ -134,6 +135,7 @@ export function MemberListTable({
   members,
   tokenData,
   tokenDataError = null,
+  tokenDataLoading = false,
   bossPerformanceData,
   metaTeams,
   selectedSeason,
@@ -240,6 +242,13 @@ export function MemberListTable({
                 {(() => {
                   const usage = getTokenUsageSummary(member, tokenData)
                   if (!usage) {
+                    if (tokenDataLoading) {
+                      return (
+                        <span className="text-secondary-wh40k">
+                          Checking availability…
+                        </span>
+                      )
+                    }
                     if (tokenDataError) {
                       return (
                         <div className="text-amber-200 flex flex-col gap-0.5">
@@ -488,6 +497,7 @@ export function MemberListTable({
         members={members}
         tokenData={tokenData}
         tokenDataError={tokenDataError}
+        tokenDataLoading={tokenDataLoading}
         bossPerformanceData={bossPerformanceData}
         metaTeams={metaTeams}
         selectedSeason={selectedSeason}
