@@ -7402,6 +7402,45 @@ export type Database = {
         }
         Relationships: []
       }
+      war_personal_teams: {
+        Row: {
+          created_at: string
+          heroes: Json
+          id: string
+          line_position: number | null
+          name: string
+          notes: string | null
+          priority: number | null
+          side: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          heroes: Json
+          id?: string
+          line_position?: number | null
+          name: string
+          notes?: string | null
+          priority?: number | null
+          side: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          heroes?: Json
+          id?: string
+          line_position?: number | null
+          name?: string
+          notes?: string | null
+          priority?: number | null
+          side?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       war_player_lineups: {
         Row: {
           created_at: string | null
@@ -8423,6 +8462,10 @@ export type Database = {
           p_complete: boolean
         }
         Returns: Json
+      }
+      set_war_personal_defence_line: {
+        Args: { p_team_ids: string[] }
+        Returns: undefined
       }
       try_begin_player_roster_refresh: {
         Args: {

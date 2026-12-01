@@ -130,6 +130,7 @@ SELECT relname, 'keep-policy-governed' FROM unnest(ARRAY[ -- census_kept_policy
     'upcoming_season_bosses',
     'user_briefing_state',
     'user_token_alert_prefs',
+    'war_personal_teams',
     'war_player_lineups',
     'webhook_config',
     'webhook_cron_jobs'
