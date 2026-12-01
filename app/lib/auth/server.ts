@@ -4,6 +4,7 @@ import type { Database } from '@tacticus/app-core/types'
 import { serverEnv } from '@tacticus/app-core/server-env'
 import { authConfig } from './config'
 import { hardenSessionCookieOptions } from './session-cookies'
+import { guardAuthClientWithMfa } from './mfa-guard'
 import { getSharedFetch } from '@/app/lib/network/undici-agent'
 
 /** Use only getAll/setAll: per-cookie get/set/remove break auth. */
@@ -18,7 +19,7 @@ export async function createClient(): Promise<
       siteUrl.includes('localhost') || siteUrl.includes('127.0.0.1')
     const cookieDomain = isLocalhost ? undefined : '.tacticusanalytics.com'
 
-    return createServerClient<Database>(
+    const sessionClient = createServerClient<Database>(
       serverEnv.SUPABASE_INTERNAL_URL,
       serverEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
       {
@@ -52,6 +53,7 @@ export async function createClient(): Promise<
         }
       }
     )
+    return guardAuthClientWithMfa(sessionClient)
   } catch (_error) {
     return createServerClient<Database>(
       serverEnv.SUPABASE_INTERNAL_URL,

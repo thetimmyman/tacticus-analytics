@@ -178,6 +178,41 @@ describe('POST /api/auth/login', () => {
     })
   })
 
+  describe('accounts with two-factor authentication', () => {
+    it('answers a correct password with the next step only, never profile data', async () => {
+      signInWithPassword.mockResolvedValue({
+        user: { id: 'user-123', email: 'test@example.com', role: 'officer' },
+        session: {},
+        error: null,
+        mfaRequired: true
+      })
+
+      const response = await POST(
+        createRequest({ email: 'test@example.com', password: 'password123' })
+      )
+      const body = await response.json()
+
+      expect(response.status).toBe(200)
+      expect(body).toEqual({ success: true, mfaRequired: true })
+    })
+
+    it('does not reveal two-factor status for a wrong password', async () => {
+      signInWithPassword.mockResolvedValue({
+        user: null,
+        session: {},
+        error: { message: 'Invalid login credentials' }
+      })
+
+      const response = await POST(
+        createRequest({ email: 'test@example.com', password: 'wrong-password' })
+      )
+      const body = await response.json()
+
+      expect(response.status).toBe(401)
+      expect(JSON.stringify(body)).not.toMatch(/mfa|two-factor|authenticator/i)
+    })
+  })
+
   describe('authentication errors', () => {
     it('returns 401 for invalid credentials', async () => {
       signInWithPassword.mockResolvedValue({

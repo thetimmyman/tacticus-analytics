@@ -161,6 +161,21 @@ export const POST = withErrorHandler(
       'Auth login succeeded'
     )
 
+    if (result.mfaRequired) {
+      // The password was right but the session is not usable until a code is accepted: send no
+      // profile data, only the next step. Failed passwords never reveal whether two-factor is on.
+      telemetryLogger.info(
+        { event: 'login_mfa_required', requestId },
+        'Auth login needs a two-factor code'
+      )
+      const challengeResponse = NextResponse.json({
+        success: true,
+        mfaRequired: true
+      })
+      challengeResponse.headers.set('x-request-id', requestId)
+      return challengeResponse
+    }
+
     // Tokens in the body would leak into logs and captures.
     const response = NextResponse.json({
       success: true,

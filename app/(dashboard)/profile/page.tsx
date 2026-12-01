@@ -20,6 +20,7 @@ import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
 import { MetaTeamMembership } from './MetaTeamMembership'
 import ThemePreviewPanel from '@/app/components/ThemePreviewPanel'
 import OAuthAccountLink from '@/app/components/auth/OAuthAccountLink'
+import MfaEnrollment from '@/app/components/auth/MfaEnrollment'
 import { featureFlags } from '@/app/lib/utils/feature-flags'
 import LinkRequiredNudge from '@/app/components/auth/LinkRequiredNudge'
 import { WinterThemeSection } from './WinterThemeSection'
@@ -498,6 +499,13 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
               />
             )}
           </div>
+        </div>
+      )}
+
+      {/* Two-factor sign-in; the local desktop workspace has no hosted sign-in to protect. */}
+      {!desktopMode && (
+        <div className="mt-8">
+          <MfaEnrollment />
         </div>
       )}
 

@@ -164,7 +164,15 @@ describe('unauthenticated dashboard requests redirect to login', () => {
     }
     vi.doMock('@/app/lib/auth', async (importOriginal) => {
       const actual = await importOriginal<typeof import('@/app/lib/auth')>()
-      return { ...actual, getCurrentUser }
+      return {
+        ...actual,
+        getCurrentUser,
+        getCurrentUserWithAssurance: async (...args: unknown[]) => ({
+          user: await getCurrentUser(...args),
+          mfaRequired: false,
+          aal: null
+        })
+      }
     })
   })
 
@@ -379,7 +387,15 @@ describe('proxy session cache fingerprinting uses full SHA-256 digest', () => {
     }
     vi.doMock('@/app/lib/auth', async (importOriginal) => {
       const actual = await importOriginal<typeof import('@/app/lib/auth')>()
-      return { ...actual, getCurrentUser }
+      return {
+        ...actual,
+        getCurrentUser,
+        getCurrentUserWithAssurance: async (...args: unknown[]) => ({
+          user: await getCurrentUser(...args),
+          mfaRequired: false,
+          aal: null
+        })
+      }
     })
   })
 

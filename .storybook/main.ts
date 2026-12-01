@@ -5,7 +5,8 @@ import { mergeConfig } from 'vite'
 const config: StorybookConfig = {
   stories: [
     '../app/components/ui/**/*.stories.@(ts|tsx|mdx)',
-    '../app/components/navigation/**/*.stories.@(ts|tsx|mdx)'
+    '../app/components/navigation/**/*.stories.@(ts|tsx|mdx)',
+    '../app/components/auth/**/*.stories.@(ts|tsx|mdx)'
   ],
   addons: [
     '@storybook/addon-docs',

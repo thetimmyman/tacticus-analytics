@@ -190,6 +190,28 @@ describe('LoginForm', () => {
     })
   })
 
+  it('goes to the code step, keeping the destination, when the account has two-factor', async () => {
+    searchParams.current = new URLSearchParams({ redirectTo: '/wars' })
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ success: true, mfaRequired: true })
+    })
+    render(<LoginForm />)
+
+    fireEvent.change(screen.getByLabelText(/email address/i), {
+      target: { value: 'test@example.com' }
+    })
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: 'password123' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+
+    await waitFor(() => {
+      expect(window.location.href).toBe('/auth/mfa?redirectTo=%2Fwars')
+    })
+  })
+
   it('displays error on login failure', async () => {
     mockFetch.mockResolvedValue({
       ok: false,

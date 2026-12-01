@@ -13,7 +13,16 @@ vi.mock('@supabase/ssr', () => ({
   createServerClient: mocks.createServerClient
 }))
 vi.mock('@/app/lib/auth', () => ({
-  getCurrentUser: mocks.getCurrentUser
+  getCurrentUser: mocks.getCurrentUser,
+  getCurrentUserWithAssurance: async (...args: unknown[]) => ({
+    user: await (mocks.getCurrentUser as (...a: unknown[]) => unknown)(...args),
+    mfaRequired: false,
+    aal: null
+  }),
+  checkSessionAssurance: async () => ({
+    authenticated: true,
+    mfaRequired: false
+  })
 }))
 vi.mock('@tacticus/app-core/logger', () => ({
   legacyConsoleLogger: mocks.logger

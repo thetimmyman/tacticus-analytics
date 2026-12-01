@@ -53,7 +53,7 @@ describe('server-side session cookie writers enforce Secure and SameSite', () =>
     vi.mocked(ssr.createServerClient).mockImplementation(
       (_url, _key, config) => {
         captured = config as unknown as CookieWriterConfig
-        return { auth: {} } as never
+        return { auth: { getUser: vi.fn(), getSession: vi.fn() } } as never
       }
     )
 

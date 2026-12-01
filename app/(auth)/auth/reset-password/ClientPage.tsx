@@ -16,6 +16,10 @@ import {
   TRANSIENT_AUTH_USER_MESSAGE
 } from '@/app/lib/auth/retry-transient'
 import { ValidationError } from '@/app/components/ui/ValidationError'
+import {
+  buildChallengePath,
+  MFA_INSUFFICIENT_AAL_CODE
+} from '@/app/lib/auth/mfa'
 import { UI_CONFIG } from '@/app/lib/config/constants'
 import {
   validatePassword,
@@ -147,6 +151,14 @@ export default function ResetPasswordPage() {
       )
 
       if (updateError) {
+        // An account with an authenticator must pass the code step before a password change;
+        // the reset session is kept and the challenge returns here.
+        if (
+          (updateError as { code?: string }).code === MFA_INSUFFICIENT_AAL_CODE
+        ) {
+          window.location.assign(buildChallengePath('/auth/reset-password'))
+          return
+        }
         throw updateError
       }
 
