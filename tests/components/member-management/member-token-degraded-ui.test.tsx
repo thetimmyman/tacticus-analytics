@@ -214,4 +214,58 @@ describe('member token degraded UI', () => {
     ).toBeGreaterThan(0)
     expect(screen.queryByText('No battles this season')).not.toBeInTheDocument()
   })
+  it('reports the first availability fetch as loading until it settles', async () => {
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.startsWith('/api/members/token-usage?')) {
+          await gate
+          return { ok: true, json: async () => ({}) }
+        }
+        if (url.startsWith('/api/members/boss-performance?')) {
+          return { ok: true, json: async () => ({}) }
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      })
+    )
+
+    const { result } = renderHook(
+      () => useMemberData({ userGuildCode: 'TEST', selectedSeason: '45' }),
+      { wrapper: createWrapper() }
+    )
+
+    await waitFor(() => expect(result.current.tokenDataLoading).toBe(true))
+    release?.()
+    await waitFor(() => expect(result.current.tokenDataLoading).toBe(false))
+  })
+
+  it('shows a checking state, not missing data, while availability loads', () => {
+    render(
+      <MemberListTable
+        members={[member]}
+        tokenData={{}}
+        tokenDataLoading
+        bossPerformanceData={{}}
+        metaTeams={[]}
+        selectedSeason="45"
+        sortConfig={{ column: 'player', direction: 'asc' }}
+        onSort={vi.fn()}
+        onOpenAction={vi.fn()}
+        canEditMember={() => false}
+      />
+    )
+
+    expect(
+      screen.getAllByText('Checking availability…').length
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText('No availability data')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/^No availability data - /)
+    ).not.toBeInTheDocument()
+  })
 })

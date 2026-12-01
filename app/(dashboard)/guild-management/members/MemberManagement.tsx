@@ -85,6 +85,7 @@ export default function MemberManagement({
   const {
     tokenData,
     tokenDataError,
+    tokenDataLoading,
     refetchTokenData,
     bossPerformanceData,
     availableBosses
@@ -379,6 +380,7 @@ export default function MemberManagement({
           members={sortedMembers}
           tokenData={tokenData}
           tokenDataError={tokenDataError}
+          tokenDataLoading={tokenDataLoading}
           bossPerformanceData={bossPerformanceData}
           metaTeams={metaTeams}
           selectedSeason={selectedSeason}

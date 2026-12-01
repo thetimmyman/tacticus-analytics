@@ -21,6 +21,8 @@ interface UseMemberDataOptions {
 interface UseMemberDataReturn {
   tokenData: Record<string, TokenUsageData>
   tokenDataError: string | null
+  /** True while the first availability fetch is in flight; an empty map then means loading, not missing data. */
+  tokenDataLoading: boolean
   refetchTokenData: () => void
   bossPerformanceData: Record<string, BossPerformanceData[]>
   availableBosses: Boss[]
@@ -147,6 +149,7 @@ export function useMemberData({
   return {
     tokenData,
     tokenDataError,
+    tokenDataLoading: tokenUsageQuery.isLoading,
     refetchTokenData: () => {
       void tokenUsageQuery.refetch()
     },

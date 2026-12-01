@@ -45,6 +45,7 @@ interface MemberMobileCardsProps {
   members: ExtendedMember[]
   tokenData: Record<string, TokenUsageData>
   tokenDataError?: string | null
+  tokenDataLoading?: boolean
   bossPerformanceData: Record<string, BossPerformanceData[]>
   metaTeams: MetaTeam[]
   selectedSeason: string
@@ -65,6 +66,7 @@ export function MemberMobileCards({
   members,
   tokenData,
   tokenDataError = null,
+  tokenDataLoading = false,
   bossPerformanceData,
   metaTeams,
   selectedSeason,
@@ -207,9 +209,11 @@ export function MemberMobileCards({
                       </div>
                     ) : (
                       <div className="text-secondary-wh40k">
-                        {tokenDataError
-                          ? `Availability unavailable - ${getAvailabilityMissingReason(member, tokenDataError)}`
-                          : `No availability data - ${getAvailabilityMissingReason(member)}`}
+                        {tokenDataLoading
+                          ? 'Checking availability…'
+                          : tokenDataError
+                            ? `Availability unavailable - ${getAvailabilityMissingReason(member, tokenDataError)}`
+                            : `No availability data - ${getAvailabilityMissingReason(member)}`}
                       </div>
                     )}
                     {bombStatus && (
