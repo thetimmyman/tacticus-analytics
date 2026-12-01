@@ -32,7 +32,7 @@ function ToastContainer() {
   }
 
   const containerClass =
-    'fixed top-24 sm:top-24 lg:top-20 right-4 left-4 sm:left-auto z-50 space-y-2 pointer-events-none'
+    'fixed top-24 sm:top-24 lg:top-16 right-4 left-4 sm:left-auto z-50 space-y-2 pointer-events-none'
   const toastClass =
     'max-w-sm w-full pointer-events-auto border rounded-lg p-4 shadow-lg backdrop-blur-xs font-mono text-sm animate-in fade-in slide-in-from-right duration-200'
   const contentGap = 'gap-3'

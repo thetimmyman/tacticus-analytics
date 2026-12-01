@@ -2,6 +2,7 @@ import { forwardRef, type ComponentPropsWithoutRef } from 'react'
 import { ChromeLink as Link } from './ChromeLink'
 import { DiscordIcon } from '@/app/components/icons/DiscordIcon'
 import { getHrefWithSeason } from '@/app/lib/utils/navigation'
+import { isSectionActive } from './section-active'
 import type { WorkspaceSection } from './workspaces'
 
 interface WorkspaceSectionMenuLinkProps extends Omit<
@@ -30,9 +31,7 @@ export const WorkspaceSectionMenuLink = forwardRef<
   const href = isExternal
     ? section.href
     : getHrefWithSeason(section.href, currentSeason)
-  const matchPath = section.activePrefix ?? section.href
-  const isActive =
-    pathname === matchPath || pathname.startsWith(`${matchPath}/`)
+  const isActive = isSectionActive(pathname, section)
   const isAdminLink = section.href === '/admin/feature-releases'
   const isDiscord = section.label === 'Discord'
   const spacingClass = variant === 'mobile' ? 'space-x-1.5' : 'gap-2'

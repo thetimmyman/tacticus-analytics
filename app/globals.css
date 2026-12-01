@@ -558,6 +558,7 @@
   /* Default theme variables (Dark) - fallback for when ThemeProvider hasn't loaded */
   :root {
     --mobile-navigation-height: 4rem;
+    --desktop-sidebar-width: 15rem;
     --mobile-navigation-offset: env(safe-area-inset-bottom);
     --primary: #60a5fa;
     --secondary: #3b82f6;
@@ -683,6 +684,15 @@
       --mobile-navigation-offset: calc(
         var(--mobile-navigation-height) + env(safe-area-inset-bottom)
       );
+    }
+  }
+
+  /* Desktop sidebar: the page column starts beside it. The sidebar is fixed, so the
+   document is offset rather than wrapped; fixed and portalled layers are unaffected.
+   The offset sits on the root so a host page cannot override it with body rules. */
+  @media (min-width: 1024px) {
+    :root:has([data-desktop-sidebar]) {
+      padding-left: var(--desktop-sidebar-width);
     }
   }
 

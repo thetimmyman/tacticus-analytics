@@ -30,7 +30,7 @@ describe('WarSubnavWrapper', () => {
 
   describe('global mode derivation', () => {
     it.each([null, 'maps', 'metrics', 'lineups', 'cores', 'analyze', 'config'])(
-      'lets AlphaChromeBar own global war navigation for segment %s',
+      'lets the desktop sidebar own global war navigation for segment %s',
       (segment) => {
         mockSegment.mockReturnValue(segment)
         render(<WarSubnavWrapper />)

@@ -1,0 +1,79 @@
+'use client'
+
+import { usePathname } from 'next/navigation'
+import { ChevronRight } from 'lucide-react'
+import SeasonSelector from '@/app/components/SeasonSelector'
+import { resolveActiveSection } from './section-active'
+import { UserMenu } from './UserMenu'
+import type { AccountNavigationPolicyInput } from './account-navigation'
+import { resolveActiveWorkspace, type Workspace } from './workspaces'
+
+interface DesktopTopStripProps extends AccountNavigationPolicyInput {
+  user: { id: string; email?: string }
+  /** Visibility-filtered workspaces; the page name is read from this list. */
+  workspaces: Workspace[]
+  currentSeason: string
+  inactiveNavigation: boolean
+  onLogout: () => void
+}
+
+/**
+ * Slim desktop strip: where the user is, the season in force and the account
+ * menu. Destinations live in the sidebar. Sticky, and the single
+ * `data-app-chrome` element on desktop, so sticky page headers measure it.
+ */
+export function DesktopTopStrip({
+  workspaces,
+  currentSeason,
+  inactiveNavigation,
+  onLogout,
+  ...account
+}: DesktopTopStripProps) {
+  const pathname = usePathname() ?? '/'
+  const workspace = workspaces.find(
+    (candidate) => candidate.id === resolveActiveWorkspace(pathname).id
+  )
+  const section = workspace
+    ? resolveActiveSection(pathname, workspace.sections)
+    : null
+
+  return (
+    <div
+      data-app-chrome
+      data-testid="desktop-top-strip"
+      className="sticky top-0 z-50 hidden h-12 items-center justify-between gap-3 border-b border-(--card-border) bg-(--dropdown-bg-solid) px-4 lg:flex xl:px-6"
+    >
+      <p
+        data-testid="desktop-page-identity"
+        className="flex min-w-0 items-center gap-1.5 text-sm"
+      >
+        {workspace && (
+          <span className="shrink-0 text-(--text-primary)">
+            {workspace.label}
+          </span>
+        )}
+        {workspace && section && (
+          <ChevronRight
+            className="h-4 w-4 shrink-0 text-(--text-primary)"
+            aria-hidden="true"
+          />
+        )}
+        {section && (
+          <span className="truncate font-semibold text-(--text-primary)">
+            {section.label}
+          </span>
+        )}
+      </p>
+      <div className="flex shrink-0 items-center gap-2">
+        {!inactiveNavigation && (
+          <SeasonSelector currentSeason={currentSeason} compact />
+        )}
+        <UserMenu
+          {...account}
+          currentSeason={currentSeason}
+          onLogout={onLogout}
+        />
+      </div>
+    </div>
+  )
+}

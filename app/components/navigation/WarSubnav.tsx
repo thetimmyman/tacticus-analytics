@@ -63,7 +63,7 @@ export function WarSubnav({ mode, className }: WarSubnavProps) {
         href={href}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          // Matches SectionSubnav's accent pill.
+          // Accent pill for the active tab.
           'inline-flex min-h-11 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors',
           active
             ? 'border-[color-mix(in_srgb,var(--accent)_70%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-(--accent)'

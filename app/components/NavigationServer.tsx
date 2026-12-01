@@ -17,7 +17,7 @@ import {
   resolveAvatarFrameMap,
   resolveAvatarIconUrl
 } from '@/app/lib/utils/avatar'
-import { AlphaChromeBar } from '@/app/components/navigation/AlphaChromeBar'
+import { DesktopChrome } from '@/app/components/navigation/DesktopChrome'
 import { resolveServerNavigationRole } from '@/app/components/navigation/server-role-authority'
 import type { UserRole } from '@tacticus/app-core/types'
 import { createComponentLogger } from '@/app/lib/logging/client'
@@ -149,20 +149,14 @@ export async function NavigationServer({
   const effectiveRole = isInactiveMembership
     ? 'member'
     : resolveServerNavigationRole(enrichedProfile, user)
-  const isAppAdmin = !!(
-    enrichedProfile &&
-    'is_app_admin' in enrichedProfile &&
-    (enrichedProfile as { is_app_admin?: boolean | null }).is_app_admin
-  )
   const hasProfile = !!enrichedProfile
   const showWorkspaceChrome = !!user && effectiveRole !== 'onboarding'
 
   return (
     <>
       {showWorkspaceChrome && (
-        <AlphaChromeBar
+        <DesktopChrome
           effectiveRole={effectiveRole}
-          isAppAdmin={isAppAdmin}
           hideAnalytics={navigationHideAnalytics}
           hasProfile={hasProfile}
           userAccessLevels={userAccessLevels}

@@ -1,6 +1,6 @@
 'use client'
 
-// No in-page tabs: AlphaChromeBar's SectionSubnav already shows this section's nav.
+// No in-page tabs: the desktop sidebar already lists this section's nav.
 
 export default function GuildManagementLayoutClient({
   children
