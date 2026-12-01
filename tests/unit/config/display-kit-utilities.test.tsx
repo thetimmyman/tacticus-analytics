@@ -61,7 +61,7 @@ const page = [
     delta: { value: '1', direction: 'down', tone: 'bad' }
   }),
   ...(['neutral', 'accent', 'good', 'warn', 'bad'] as const).map((tone) =>
-    createElement(Chip, { tone }, 'C')
+    createElement(Chip, { tone, children: 'C' })
   ),
   createElement(SegmentedToggle, {
     label: 'L',
@@ -78,10 +78,10 @@ const page = [
     target: 60,
     stats: [{ key: 'a', label: 'A', value: '1' }]
   }),
-  createElement(DataTable, {
+  createElement(DataTable<{ id: string }>, {
     rows: [{ id: 'a' }],
     columns: [{ key: 'a', header: 'A', render: () => 'x' }],
-    rowKey: (row: { id: string }) => row.id,
+    rowKey: (row) => row.id,
     stickyHeader: true
   })
 ]
