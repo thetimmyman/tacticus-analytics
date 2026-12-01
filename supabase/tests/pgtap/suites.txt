@@ -56,6 +56,7 @@ port_war_room_shared_teams.sql # 40
 port_war_room_readiness.sql # 27
 war_personal_teams.sql # 25
 saved_custom_teams.sql # 18
+season_start_claims.sql # 22
 pgnet_failure_snapshots.sql # 13
 authenticated_write_grants.sql # 11
 anon_definer_maintenance_revokes.sql # 7

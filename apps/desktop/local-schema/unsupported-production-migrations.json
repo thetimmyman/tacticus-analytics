@@ -685,6 +685,10 @@
     {
       "file": "20261201130000_saved_custom_teams.sql",
       "reason": "production-app-schema"
+    },
+    {
+      "file": "20261201140000_season_start_claims.sql",
+      "reason": "production-app-schema"
     }
   ]
 }

@@ -6338,6 +6338,42 @@ export type Database = {
         }
         Relationships: []
       }
+      season_start_claims: {
+        Row: {
+          claimed_by: string
+          created_at: string
+          encounter_index: number
+          guild_code: string
+          id: string
+          player_id: string
+          season: number
+          set_index: number
+          tier: number
+        }
+        Insert: {
+          claimed_by?: string
+          created_at?: string
+          encounter_index?: number
+          guild_code: string
+          id?: string
+          player_id: string
+          season: number
+          set_index: number
+          tier: number
+        }
+        Update: {
+          claimed_by?: string
+          created_at?: string
+          encounter_index?: number
+          guild_code?: string
+          id?: string
+          player_id?: string
+          season?: number
+          set_index?: number
+          tier?: number
+        }
+        Relationships: []
+      }
       season_summary_tracking: {
         Row: {
           cluster_code: string
