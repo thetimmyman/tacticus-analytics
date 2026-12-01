@@ -46,6 +46,8 @@ export function WarSubnav({ mode, className }: WarSubnavProps) {
     }
     // Global mode: /wars matches exactly only for War Reports.
     if (matchPath === '/wars') return pathname === '/wars'
+    // /war-room/matchups has its own tab.
+    if (matchPath === '/war-room') return pathname === '/war-room'
     return pathname.startsWith(matchPath)
   }
 

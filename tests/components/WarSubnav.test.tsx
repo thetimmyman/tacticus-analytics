@@ -66,7 +66,7 @@ describe('WarSubnav', () => {
       const desktopNav = screen.getByLabelText('Wars navigation')
       const links = within(desktopNav).getAllByRole('link')
 
-      expect(links.length).toBe(9)
+      expect(links.length).toBe(10)
       expect(links.map((l) => l.getAttribute('href'))).toContain(
         '/war-room?season=5'
       )
@@ -243,7 +243,7 @@ describe('WarSubnav', () => {
 
       const content = screen.getByTestId('dropdown-content')
       const links = within(content).getAllByRole('link')
-      expect(links.length).toBe(9)
+      expect(links.length).toBe(10)
     })
   })
 })
