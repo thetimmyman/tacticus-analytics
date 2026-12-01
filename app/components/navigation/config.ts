@@ -31,6 +31,7 @@ export type WarSubnavMode =
 export const warGlobalLinks: NavItem[] = [
   { href: '/wars', label: 'War Reports', icon: Swords },
   { href: '/war-room', label: 'War Room', icon: Shield },
+  { href: '/wars/my-war', label: 'My War', icon: Swords },
   { href: '/wars/metrics', label: 'Guild Metrics', icon: BarChart3 },
   {
     href: '/wars/lineups/offense',
