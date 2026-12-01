@@ -116,6 +116,31 @@
   }
 }
 
+/* Compact display kit (packages/ui-kit Panel, Stat, Chip, PageHeader, ...).
+   Rhythm tokens: the kit's primitives read these, so the phone tier lives here
+   once instead of in page CSS. Below 640px the section gap is 8px and a card's
+   padding 10px. */
+:root {
+  --kit-gap: 0.75rem;
+  --kit-pad: 0.875rem;
+  --kit-row-y: 0.375rem;
+}
+
+@media (max-width: 639.98px) {
+  :root {
+    --kit-gap: 0.5rem;
+    --kit-pad: 0.625rem;
+    --kit-row-y: 0.25rem;
+  }
+}
+
+/* Vertical flow of kit panels: one gap, 12px, 8px on phones. */
+@utility kit-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kit-gap);
+}
+
 @utility card-compact {
   @apply p-3 space-y-2;
 }

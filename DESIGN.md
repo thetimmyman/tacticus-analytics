@@ -144,17 +144,62 @@ row is 64px high before the safe-area inset.
 
 ## Components
 
-| Concern                            | Runtime owner                                                      |
-| ---------------------------------- | ------------------------------------------------------------------ |
-| Theme values and global scrollbars | `app/globals.css`, `app/lib/theme-system.ts`                       |
-| Workspace visibility               | `app/components/navigation/account-navigation.ts`, `workspaces.ts` |
-| Phone chrome                       | `MobileNav`, `MobileTabBar`                                        |
-| Desktop chrome                     | `DesktopChrome`, `DesktopSidebar`, `DesktopTopStrip`               |
-| Record cards and page actions      | `MobileCardList`, `MobileActionBar`                                |
-| Sorting and responsive table rows  | `packages/ui-kit/src/DataTable.tsx`                                |
-| Auxiliary sync/status geometry     | `app/components/ui/corner-stack.ts`                                |
-| Filter disclosure                  | `app/components/ui/FilterBar.tsx`                                  |
-| Dialog confirmation                | Existing shared `ConfirmDialog` and page action owner              |
+| Concern                            | Runtime owner                                                          |
+| ---------------------------------- | ---------------------------------------------------------------------- |
+| Theme values and global scrollbars | `app/globals.css`, `app/lib/theme-system.ts`                           |
+| Workspace visibility               | `app/components/navigation/account-navigation.ts`, `workspaces.ts`     |
+| Phone chrome                       | `MobileNav`, `MobileTabBar`                                            |
+| Desktop chrome                     | `DesktopChrome`, `DesktopSidebar`, `DesktopTopStrip`                   |
+| Record cards and page actions      | `MobileCardList`, `MobileActionBar`                                    |
+| Sorting and responsive table rows  | `packages/ui-kit/src/DataTable.tsx`                                    |
+| Auxiliary sync/status geometry     | `app/components/ui/corner-stack.ts`                                    |
+| Filter disclosure                  | `app/components/ui/FilterBar.tsx`                                      |
+| Dialog confirmation                | Existing shared `ConfirmDialog` and page action owner                  |
+| Card container for new displays    | `Panel` (`packages/ui-kit/src/Panel.tsx`)                              |
+| Label and value, with change       | `Stat` (`packages/ui-kit/src/Stat.tsx`)                                |
+| Status and scope pills             | `Chip`, a compact `Badge` (`packages/ui-kit/src/Chip.tsx`)             |
+| View or mode switch                | `SegmentedToggle` (`packages/ui-kit/src/SegmentedToggle.tsx`)          |
+| Page title block                   | `PageHeader` (`packages/ui-kit/src/PageHeader.tsx`)                    |
+| Bar, target tick and stat cluster  | `MetricBar` over `BarMeter` (`app/components/ui`)                      |
+| Compact rhythm and type floor      | `--kit-*` tokens in `app/globals.css`, `micro` in `tailwind.config.ts` |
+
+### Display kit
+
+`Panel`, `Stat`, `Chip`, `SegmentedToggle`, `PageHeader` and `MetricBar` are the
+foundation for compact report displays; [ADR 0004](docs/decisions/0004-compact-display-kit.md)
+records why and where they live. They read only the runtime theme tokens and the
+status and on-fill tokens, never a fixed colour. Where they overlap an older
+component, the new one is canonical for new work:
+
+| Need                             | Canonical                         | Existing component, kept for current call sites |
+| -------------------------------- | --------------------------------- | ----------------------------------------------- |
+| Container with header and footer | `Panel`                           | `Card` family, `card-wh40k`                     |
+| Small status pill                | `Chip` (wraps `Badge`)            | `Badge` stays the base                          |
+| Boxed single figure              | `MetricCard`                      | `Stat` is the unboxed figure inside a `Panel`   |
+| Progress bar                     | `BarMeter`; `MetricBar` for a row | none                                            |
+| Mode or view switch              | `SegmentedToggle`                 | `ModeTogglePillGroup`                           |
+| Title block                      | `PageHeader`                      | per-page headings                               |
+| Table                            | `DataTable`, always               | none; no second table is added                  |
+
+`DataTable` also takes `stickyHeader` (with `maxHeight`) and always shows an edge
+shadow on a side that has more columns beyond it.
+
+### Compact phone tier
+
+Below 640px the kit tightens through two tokens, `--kit-gap` (section rhythm,
+12px, 8px on phones) and `--kit-pad` (panel padding, 14px, 10px on phones), and by
+stepping type down one size (`text-xs sm:text-sm`). Pages do not carry their own
+phone overrides for kit parts; use `kit-stack` for a column of panels. Panel and
+page-header actions stack under the title on phones. Touch targets stay 44px:
+`SegmentedToggle` segments are 44px high below 640px.
+
+### Text floor
+
+The smallest text a kit primitive may use is `micro`, 10.5px
+(`text-micro`, `tailwind.config.ts`). `text-2xs` (10px) and smaller arbitrary
+sizes stay out of the kit files; `tests/unit/design/display-kit-text-floor.test.ts`
+fails if a kit file or the kit's stylesheet block goes below it. Phone does not
+lower the floor.
 
 The finite sort-column picker uses a native select: operating-system-owned popup
 geometry and keyboard interaction are intentional. It cannot offer a sort-reset
