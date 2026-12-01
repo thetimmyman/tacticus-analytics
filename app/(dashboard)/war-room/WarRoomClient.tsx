@@ -25,6 +25,7 @@ import MetaTeamTable from './MetaTeamTable'
 import TeamFormDialog from './TeamFormDialog'
 import WarRoomAnalytics from './WarRoomAnalytics'
 import MatchupsPanel from './MatchupsPanel'
+import MyTeamsPanel from './MyTeamsPanel'
 import { useMetaInsights } from './use-meta-insights'
 import { warRoomCatalog } from './catalog'
 import { buildRosterIndex, findRosterHero } from './roster-match'
@@ -40,7 +41,7 @@ interface WarRoomClientProps {
   canEdit: boolean
 }
 
-type View = 'teams' | 'matchups' | 'analytics'
+type View = 'teams' | 'mine' | 'matchups' | 'analytics'
 
 const RANK_NAMES: Record<number, string> = {
   0: 'Stone I',
@@ -282,6 +283,7 @@ export default function WarRoomClient({ canEdit }: WarRoomClientProps) {
         <TabSelector
           tabs={[
             { id: 'teams', label: 'Teams' },
+            { id: 'mine', label: 'My teams' },
             { id: 'matchups', label: 'Matchups' },
             { id: 'analytics', label: 'Analytics' }
           ]}
@@ -356,6 +358,16 @@ export default function WarRoomClient({ canEdit }: WarRoomClientProps) {
           minRankIndex={isOwnGuild ? (data?.minRankIndex ?? null) : null}
           metaSnapshot={metaSnapshot}
           onUseMow={applyMow}
+        />
+      ) : null}
+
+      {!isLoading && !error && activeView === 'mine' ? (
+        <MyTeamsPanel
+          catalog={catalog}
+          getHeroById={getRosterHero}
+          rosterStatus={
+            roster.isLoading ? 'loading' : roster.error ? 'error' : 'ready'
+          }
         />
       ) : null}
 
