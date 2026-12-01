@@ -2,7 +2,7 @@
 
 /** Member Command Briefing (/home). */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import type { UserRole } from '@tacticus/app-core/types'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
@@ -31,6 +31,8 @@ import BossPerformanceTable from './BossPerformanceTable'
 import AnnouncementSlot from './AnnouncementSlot'
 import SinceLastVisitStrip from './SinceLastVisitStrip'
 import OfficerBriefing from './officer/OfficerBriefing'
+import ReadinessStrip from './ReadinessStrip'
+import { buildReadinessFigures } from '@/app/lib/briefing/readiness-figures'
 
 interface BriefingPageProps {
   profile: {
@@ -67,6 +69,8 @@ interface BriefingPageProps {
   seasonOutlook?: SeasonOutlookProjection | null
   /** Seeds TokenAvailability, which self-fetches the full set. */
   hasPlayerApiKey?: boolean
+  /** Ranks from the home summary; `undefined` when the summary did not load. */
+  standing?: { guildRank: number | null; playerRank: number | null }
 }
 
 const DISMISSIBLE_ANNOUNCEMENT_IDS: readonly string[] = [TOKEN_ALERT_NUDGE_ID]
@@ -101,7 +105,8 @@ export default function BriefingPage({
   canSeeOfficerView = false,
   bossPerformance,
   seasonOutlook,
-  hasPlayerApiKey
+  hasPlayerApiKey,
+  standing
 }: BriefingPageProps) {
   const hasMounted = useHasMounted()
   const season = seasonNumber ?? null
@@ -234,6 +239,44 @@ export default function BriefingPage({
     [dismissTokenAlertNudge]
   )
 
+  // The live token read has no failure signal here; give up on "loading" after a while.
+  const [liveTokensTimedOut, setLiveTokensTimedOut] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setLiveTokensTimedOut(true), 12_000)
+    return () => clearTimeout(timer)
+  }, [])
+
+  const readinessFigures = useMemo(
+    () =>
+      buildReadinessFigures({
+        liveGuildRaid,
+        liveBombs,
+        liveTokensTimedOut,
+        snapshotGuildRaid: tokenData?.guildRaid,
+        snapshotBombs: tokenData?.bombs,
+        hasPlayerApiKey: Boolean(hasPlayerApiKey),
+        summaryLoaded: standing !== undefined,
+        boss: currentBoss
+          ? {
+              displayName: currentBoss.displayName,
+              hpPercentage: currentBoss.hpPercentage,
+              loop: currentBoss.loop
+            }
+          : undefined,
+        guildRank: standing?.guildRank,
+        playerRank: standing?.playerRank
+      }),
+    [
+      liveGuildRaid,
+      liveBombs,
+      liveTokensTimedOut,
+      tokenData,
+      hasPlayerApiKey,
+      standing,
+      currentBoss
+    ]
+  )
+
   const seasonEnds =
     hasMounted && forecast?.season
       ? formatTimeRemaining(forecast.season.seconds_remaining)
@@ -327,6 +370,8 @@ export default function BriefingPage({
         <OfficerBriefing season={season} guildCode={profile.guild_code} />
       ) : (
         <>
+          <ReadinessStrip figures={readinessFigures} season={season} />
+
           {/* Token availability and announcements first; mobile drops the carousel. */}
           <TokenAvailabilityWithBoundary
             guildRaidTokens={tokenData?.guildRaid}
