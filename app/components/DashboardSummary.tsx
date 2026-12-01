@@ -25,6 +25,7 @@ import type { DashboardSummaryProps } from '@/app/components/dashboard-summary/t
 import {
   buildBossPerformanceSummaries,
   buildDashboardLoopAggregates,
+  buildLapLedger,
   buildDamageLoopModel,
   buildLoopTokenData,
   buildLoopTokenDataBySet,
@@ -34,6 +35,10 @@ import { CommandCenterHeader } from '@/app/components/dashboard-summary/CommandC
 import { PerformanceColumns } from '@/app/components/dashboard-summary/PerformanceColumns'
 import { ChartsRow } from '@/app/components/dashboard-summary/ChartsRow'
 import { LoopAnalysisSection } from '@/app/components/dashboard-summary/LoopAnalysisSection'
+import {
+  LapLedger,
+  type LapLedgerState
+} from '@/app/components/dashboard-summary/LapLedger'
 import { TokensPerLapStackedChart } from '@/app/components/dashboard-summary/TokensPerLapStackedChart'
 
 function DashboardSummary({
@@ -42,7 +47,8 @@ function DashboardSummary({
   hasCluster = true,
   isAlpha = false,
   initialForecast = null,
-  initialOutlook = null
+  initialOutlook = null,
+  isLatestSeason = true
 }: DashboardSummaryProps) {
   const guildDisplayLabel = useGuildDisplayLabel(selectedGuild)
 
@@ -97,7 +103,7 @@ function DashboardSummary({
     }
   }, [totalDamageData, maxLoopData, startCalculations, endCalculations])
 
-  const { data: tokenUsageByLoop } = useTokenUsageByLoop(
+  const { data: tokenUsageByLoop, ...tokenUsageQuery } = useTokenUsageByLoop(
     debouncedGuild || '',
     debouncedSeason || '',
     {
@@ -131,11 +137,10 @@ function DashboardSummary({
     debouncedSeason || '',
     { enabled: loadPieChart && !!debouncedGuild && !!debouncedSeason }
   )
-  const { data: damageByBossLoop } = useDamageByBossLoop(
-    debouncedGuild || '',
-    debouncedSeason || '',
-    { enabled: loadLineChart && !!debouncedGuild && !!debouncedSeason }
-  )
+  const { data: damageByBossLoop, ...damageByBossLoopQuery } =
+    useDamageByBossLoop(debouncedGuild || '', debouncedSeason || '', {
+      enabled: loadLineChart && !!debouncedGuild && !!debouncedSeason
+    })
 
   const bossPerformance = useMemo(
     () => buildBossPerformanceSummaries(bossPerformanceData, clusterComparison),
@@ -181,6 +186,20 @@ function DashboardSummary({
       loopTokenData
     ]
   )
+
+  const lapLedgerRows = useMemo(
+    () => buildLapLedger(damageByBossLoop, tokenUsageByLoop),
+    [damageByBossLoop, tokenUsageByLoop]
+  )
+  let lapLedgerState: LapLedgerState = 'ready'
+  if (damageByBossLoopQuery.isError) {
+    lapLedgerState = 'unavailable'
+  } else if (
+    damageByBossLoopQuery.isPending ||
+    (tokenUsageQuery.isPending && !tokenUsageQuery.isError)
+  ) {
+    lapLedgerState = 'loading'
+  }
 
   const toggleDashboardLoopExpanded = useCallback((loopIndex: number) => {
     setExpandedDashboardLoops((prev) => {
@@ -242,6 +261,14 @@ function DashboardSummary({
 
         {/* System health: shown on an issue or to leaders */}
         <SystemHealthWidget />
+
+        <LapLedger
+          state={lapLedgerState}
+          rows={lapLedgerRows}
+          season={selectedSeason}
+          isLatestSeason={isLatestSeason}
+          rarities={selectedRarities}
+        />
 
         <PerformanceColumns
           loadPieChart={loadPieChart}

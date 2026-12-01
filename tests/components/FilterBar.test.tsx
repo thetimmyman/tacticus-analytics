@@ -68,4 +68,25 @@ describe('FilterBar', () => {
     expect(panel.className).toContain('hidden')
     expect(panel.className).toContain('sm:flex')
   })
+
+  it('places the secondary controls in the primary row from sm up when asked', async () => {
+    render(
+      <FilterBar
+        secondaryInlineOnWide
+        primaryFilters={<span>primary</span>}
+        secondaryFilters={<span>chips</span>}
+      />
+    )
+    const toggle = screen.getByRole('button', { name: /more filters/i })
+    expect(toggle.className).toContain('sm:hidden')
+    const group = screen.getByText('chips').parentElement!
+    // Same flex row as the primary controls, with no box of its own on wide screens.
+    expect(group.parentElement).toBe(screen.getByText('primary').parentElement)
+    expect(group.className).toContain('sm:contents')
+    expect(group.className).toContain('hidden')
+    await userEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(group.className).toContain('flex')
+    expect(group.className).toContain('order-last')
+  })
 })

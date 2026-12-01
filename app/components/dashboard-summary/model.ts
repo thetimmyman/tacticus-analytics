@@ -373,3 +373,111 @@ export function buildLoopTokenDataBySet(
   }
   return { chartData, levelKeys: sortedKeys }
 }
+
+export interface LapLedgerRow {
+  /** Display lap number, numbered like the loop charts. */
+  lap: number
+  /** Bosses with a recorded result in this lap. */
+  bossesHit: number
+  /** Bosses in a full lap: the most any lap of the season recorded. */
+  bossesInLap: number
+  /** Null when the lap has no recorded damage figure. */
+  totalDamage: number | null
+  /** Null when no token figure was recorded; never zero. */
+  tokens: number | null
+  /** Damage per token; null unless both figures were recorded. */
+  damagePerToken: number | null
+  /** The highest recorded lap of the season. */
+  isCurrent: boolean
+}
+
+/**
+ * One row per lap from payloads the dashboard already holds: the damage-by-boss-loop
+ * result and the token-usage-by-loop result. A figure that was not recorded stays
+ * null so the page can say so rather than show a zero.
+ */
+export function buildLapLedger(
+  damageByBossLoop: unknown,
+  tokenUsageByLoop: unknown
+): LapLedgerRow[] {
+  if (!damageByBossLoop || typeof damageByBossLoop !== 'object') return []
+  const payload = damageByBossLoop as {
+    data?: unknown
+    bosses?: unknown
+    detailedData?: unknown
+  }
+  const data = Array.isArray(payload.data) ? payload.data : []
+  const rawLoops = data
+    .map((entry) => toNumber(toRecord(entry)?.loop, Number.NaN))
+    .filter(Number.isFinite)
+  if (rawLoops.length === 0) return []
+  const numbering = loopNumbering([...rawLoops].sort((a, b) => a - b))
+  const display = (raw: number) =>
+    numbering.skipping
+      ? Math.floor(raw / 2) + 1
+      : numbering.zeroBased
+        ? raw + 1
+        : raw
+
+  const bossNames = (Array.isArray(payload.bosses) ? payload.bosses : [])
+    .map((boss) => toStringSafe(boss, ''))
+    .filter((name) => name && name !== 'All Primes')
+  const detailed = Array.isArray(payload.detailedData)
+    ? payload.detailedData
+    : []
+  const damageByRawLoop = new Map<number, number | null>()
+  for (const sample of detailed) {
+    const record = toRecord(sample)
+    if (!record) continue
+    const raw = toNumber(record.loop, Number.NaN)
+    const total = Number(record.totalDamage)
+    if (!Number.isFinite(raw)) continue
+    const previous = damageByRawLoop.get(raw) ?? null
+    damageByRawLoop.set(
+      raw,
+      Number.isFinite(total) ? (previous ?? 0) + total : previous
+    )
+  }
+
+  const tokens = loopSource(tokenUsageByLoop)
+  const byLap = new Map<
+    number,
+    Omit<LapLedgerRow, 'bossesInLap' | 'isCurrent'>
+  >()
+  for (const entry of data) {
+    const record = toRecord(entry)
+    if (!record) continue
+    const raw = toNumber(record.loop, Number.NaN)
+    if (!Number.isFinite(raw)) continue
+    const bossesHit = bossNames.filter((name) => {
+      const value = record[name]
+      return typeof value === 'number' && Number.isFinite(value)
+    }).length
+    const tokenRecord = tokens.record(raw)
+    const tokenTotal = tokenRecord
+      ? toNumber(readRecordValue(tokenRecord, 'bosses')) +
+        toNumber(readRecordValue(tokenRecord, 'primes'))
+      : 0
+    // A lap that was played used tokens, so a zero total is a missing figure.
+    const lapTokens = tokenTotal > 0 ? tokenTotal : null
+    const totalDamage = damageByRawLoop.get(raw) ?? null
+    byLap.set(display(raw), {
+      lap: display(raw),
+      bossesHit,
+      totalDamage,
+      tokens: lapTokens,
+      damagePerToken:
+        totalDamage !== null && lapTokens !== null
+          ? totalDamage / lapTokens
+          : null
+    })
+  }
+  const laps = [...byLap.values()].sort((a, b) => a.lap - b.lap)
+  const bossesInLap = Math.max(...laps.map((lap) => lap.bossesHit), 0)
+  const current = laps[laps.length - 1]?.lap
+  return laps.map((lap) => ({
+    ...lap,
+    bossesInLap,
+    isCurrent: lap.lap === current
+  }))
+}

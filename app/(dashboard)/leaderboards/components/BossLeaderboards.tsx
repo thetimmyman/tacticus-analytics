@@ -5,7 +5,6 @@ import { normalizeRarity, type Rarity } from '@tacticus/app-core/rarity-utils'
 
 import { useMemoryMonitor, usePerformance } from '@/app/hooks/usePerformance'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
-import { SinglePassStageFilter } from '@/app/components/filters/SinglePassStageFilter'
 import { BossLeaderboardResults } from './boss-leaderboards/BossLeaderboardResults'
 import { BossLeaderboardsCalculationsFAQ } from './boss-leaderboards/BossLeaderboardsCalculationsFAQ'
 import { BossSelectionControls } from './boss-leaderboards/BossSelectionControls'
@@ -100,6 +99,11 @@ export default function BossLeaderboards({
         rarityCounts={rarityCounts}
         onRaritiesChange={setSelectedRarities}
         onRaritiesReset={resetSelectedRarities}
+        singlePassStages={singlePassStages}
+        includeSinglePass={includeSinglePass}
+        onIncludeSinglePassChange={setIncludeSinglePass}
+        rankBy={rankBy}
+        onRankByChange={setRankBy}
         levels={levels}
         activeLevel={activeLevel}
         bossesByLevel={bossesByLevel}
@@ -107,18 +111,10 @@ export default function BossLeaderboards({
         onBossSelect={setSelectedBossId}
       />
 
-      <SinglePassStageFilter
-        singlePassStages={singlePassStages}
-        included={includeSinglePass}
-        onChange={setIncludeSinglePass}
-        className="-mt-4"
-      />
-
       <BossLeaderboardResults
         activeLevel={activeLevel}
         selectedBoss={selectedBoss}
         rankBy={rankBy}
-        onRankByChange={setRankBy}
         loading={loading}
         entries={displayedData}
         heroMappings={heroMappings}
