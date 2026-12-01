@@ -877,9 +877,14 @@ export default async function FAQ() {
                   authentication, scan the QR code with an authenticator app
                   (any app that supports time-based one-time codes), and enter
                   the 6-digit code it shows. From then on, signing in with a
-                  password, Discord or Google also asks for a code before you
-                  reach any signed-in page. Turning it on signs out your other
-                  devices.
+                  password, Discord or Google also asks for a code before the
+                  Tacticus Analytics website treats you as signed in. Turning it
+                  on signs out your other devices.
+                </p>
+                <p className="text-secondary-wh40k text-sm mt-2">
+                  Two-factor adds a second step to signing in on the website. It
+                  is an extra layer, not a complete lock: keep a strong, unique
+                  password too.
                 </p>
               </div>
 
@@ -898,8 +903,8 @@ export default async function FAQ() {
                   If you cannot sign in anywhere, contact your guild leaders or
                   mention @TimmyMan in guild Discord channels. An administrator
                   can remove the authenticator from your account once they are
-                  satisfied the account is yours; resetting your password does
-                  not bypass two-factor.
+                  satisfied the account is yours. Resetting your password does
+                  not remove two-factor.
                 </p>
               </div>
 

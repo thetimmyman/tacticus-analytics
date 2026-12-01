@@ -1,10 +1,11 @@
 'use client'
 
 /**
- * Browser-side two-factor calls. The auth server owns the rules: it enforces the
- * rate limit on wrong codes, requires a challenged session before a verified factor
- * can be removed, and issues the upgraded session. This module only sequences calls
- * and maps results to the shapes the forms render.
+ * Browser-side two-factor calls. The auth server owns the rules: it requires a challenged
+ * session before a verified factor can be removed, and issues the upgraded session. It does
+ * not lock an account after wrong codes (a self-hosted server was observed accepting
+ * unlimited attempts), so throttling wrong codes belongs to the gateway in front of it.
+ * This module only sequences calls and maps results to the shapes the forms render.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'

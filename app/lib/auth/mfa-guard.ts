@@ -2,7 +2,9 @@
  * Server-side two-factor gate. Every server path that decides who is signed in calls
  * `auth.getUser()` on the client from `createClient()`; wrapping that one method treats a
  * verified-factor account on an aal1 session as signed out. It guards TA's own server code
- * only: row-level security still owns direct data access with an aal1 token.
+ * only: row-level policies do not check the assurance level, so an aal1 access token can
+ * still call the database API directly until it expires. It costs no extra auth-server call:
+ * the factors come from the `getUser()` response the caller already needed.
  */
 
 import {

@@ -119,6 +119,44 @@ describe('error mapping', () => {
     expect(classifyMfaError(null)).toBe('unavailable')
   })
 
+  it('maps the errors a real auth server returns (captured from GoTrue v2.198)', () => {
+    const wrongCode = {
+      status: 422,
+      code: 'mfa_verification_failed',
+      message: 'Invalid TOTP code entered'
+    }
+    const staleChallenge = {
+      status: 422,
+      code: 'mfa_ip_address_mismatch',
+      message: 'Challenge and verify IP addresses mismatch.'
+    }
+    const passwordAtAal1 = {
+      status: 401,
+      code: 'insufficient_aal',
+      message:
+        'AAL2 session is required to update email or password when MFA is enabled.'
+    }
+    const removeAtAal1 = {
+      status: 422,
+      code: 'insufficient_aal',
+      message: 'AAL2 required to unenroll verified factor'
+    }
+    const unknownChallenge = {
+      status: 422,
+      code: 'mfa_factor_not_found',
+      message: 'MFA factor with the provided challenge ID not found'
+    }
+    expect(classifyMfaError(wrongCode)).toBe('invalid_code')
+    expect(classifyMfaError(passwordAtAal1)).toBe('session')
+    expect(classifyMfaError(removeAtAal1)).toBe('session')
+    // A consumed or mismatched challenge is retried with a fresh one: generic copy, never a code.
+    expect(classifyMfaError(staleChallenge)).toBe('unavailable')
+    expect(classifyMfaError(unknownChallenge)).toBe('unavailable')
+    for (const error of [staleChallenge, unknownChallenge, removeAtAal1]) {
+      expect(userFacingMfaError(error)).not.toMatch(/IP|AAL|factor|challenge/i)
+    }
+  })
+
   it('never shows a provider message, code or id to the user', () => {
     const text = userFacingMfaError({
       message: 'factor 8f2c-secret-id is bad',
