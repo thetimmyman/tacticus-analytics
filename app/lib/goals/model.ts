@@ -248,19 +248,19 @@ export function moveGoal(
   direction: MoveDirection
 ): Goal[] {
   const index = goals.findIndex((goal) => goal.id === id)
-  if (index === -1) return [...goals]
+  const moving = goals[index]
+  if (!moving) return [...goals]
   const step = direction === 'up' ? -1 : 1
   let swap = index + step
-  while (
-    swap >= 0 &&
-    swap < goals.length &&
-    goals[swap].done !== goals[index].done
-  ) {
+  let other = goals[swap]
+  while (other && other.done !== moving.done) {
     swap += step
+    other = goals[swap]
   }
-  if (swap < 0 || swap >= goals.length) return [...goals]
+  if (!other) return [...goals]
   const next = [...goals]
-  ;[next[index], next[swap]] = [next[swap], next[index]]
+  next[index] = other
+  next[swap] = moving
   return next
 }
 
@@ -270,10 +270,11 @@ export function canMoveGoal(
   direction: MoveDirection
 ): boolean {
   const index = goals.findIndex((goal) => goal.id === id)
-  if (index === -1) return false
+  const moving = goals[index]
+  if (!moving) return false
   const step = direction === 'up' ? -1 : 1
   for (let i = index + step; i >= 0 && i < goals.length; i += step) {
-    if (goals[i].done === goals[index].done) return true
+    if (goals[i]?.done === moving.done) return true
   }
   return false
 }
@@ -327,7 +328,7 @@ export function localDateKey(date: Date): string {
 }
 
 function dayNumber(key: string): number {
-  const [year, month, day] = key.split('-').map(Number)
+  const [year = 0, month = 1, day = 1] = key.split('-').map(Number)
   return Math.round(Date.UTC(year, month - 1, day) / 86_400_000)
 }
 

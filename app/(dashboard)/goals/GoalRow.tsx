@@ -40,8 +40,8 @@ const MONTHS = [
 
 /** A date key as "Mon D, YYYY", built without locale APIs so server and client agree. */
 function formatDateKey(key: string, withYear = true): string {
-  const [year, month, day] = key.split('-').map(Number)
-  const text = `${MONTHS[month - 1]} ${day}`
+  const [year = 0, month = 1, day = 1] = key.split('-').map(Number)
+  const text = `${MONTHS[month - 1] ?? ''} ${day}`
   return withYear ? `${text}, ${year}` : text
 }
 
