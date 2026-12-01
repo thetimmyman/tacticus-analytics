@@ -17,7 +17,8 @@ const EXPECTED_CREDENTIAL_FORM_FILES = [
   'app/(dashboard)/profile/edit/EditProfileClient.tsx',
   'app/(dashboard)/profile/change-password/ChangePasswordClient.tsx',
   'app/(public)/onboarding/dashboard/OnboardingDashboardClient.tsx',
-  'app/components/auth/LoginForm.tsx'
+  'app/components/auth/LoginForm.tsx',
+  'app/components/auth/MfaChallenge.tsx'
 ] as const
 
 const sourceCache = new Map<string, ts.SourceFile>()

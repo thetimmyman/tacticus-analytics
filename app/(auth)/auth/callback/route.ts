@@ -18,6 +18,7 @@ import { DISCORD_RELINK_STATE_COOKIE } from '@/app/lib/auth/discord-relink-state
 import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
 import { findActiveBanForAuthUser } from '@/app/lib/auth/user-bans'
 import { RESET_LINK_UNUSABLE_REASON } from '@/app/lib/auth/reset-link-reasons'
+import { buildChallengePath, isMfaChallengeRequired } from '@/app/lib/auth/mfa'
 
 const logger = createComponentLogger('auth.callback')
 
@@ -42,6 +43,28 @@ async function suspendedRedirect(
     '[Auth Callback] Banned authentication rejected'
   )
   return NextResponse.redirect(`${origin}/auth/suspended`)
+}
+
+/**
+ * Where a freshly signed-in user lands. A verified factor means the session is only half
+ * signed in, so it goes to the code challenge first and continues to `target` afterwards.
+ * The proxy and server guards enforce the same rule; this just saves a redirect hop.
+ */
+async function postSignInRedirect(
+  supabase: SupabaseClient,
+  user: User | null,
+  origin: string,
+  target: string
+): Promise<NextResponse> {
+  if (user) {
+    const {
+      data: { session }
+    } = await supabase.auth.getSession()
+    if (isMfaChallengeRequired(user, session?.access_token)) {
+      return NextResponse.redirect(`${origin}${buildChallengePath(target)}`)
+    }
+  }
+  return NextResponse.redirect(`${origin}${target}`)
 }
 
 /** Syncs display fields only; the DB trigger verifies the identity and nothing auto-binds. */
@@ -304,7 +327,7 @@ async function handleCallback(request: Request) {
           freshDiscordOAuth: Boolean(code && provider === 'discord'),
           cookieStore
         })
-        return NextResponse.redirect(`${origin}${finalNext}`)
+        return postSignInRedirect(supabase, user, origin, finalNext)
       }
 
       // Stale cookie: fall through and exchange the new code.
@@ -389,7 +412,7 @@ async function handleCallback(request: Request) {
             cookieStore
           })
         }
-        return NextResponse.redirect(`${origin}${finalNext}`)
+        return postSignInRedirect(supabase, user, origin, finalNext)
       }
 
       if (
@@ -447,7 +470,7 @@ async function handleCallback(request: Request) {
               cookieStore
             })
           }
-          return NextResponse.redirect(`${origin}${finalNext}`)
+          return postSignInRedirect(supabase, user, origin, finalNext)
         }
 
         telemetryLogger.warn(
@@ -511,7 +534,7 @@ async function handleCallback(request: Request) {
       })
     }
 
-    return NextResponse.redirect(`${origin}${finalNext}`)
+    return postSignInRedirect(supabase, user, origin, finalNext)
   } catch (error) {
     // Clear only a session this callback minted (a relink starts with a valid one); rejected
     // new sessions are cleared too.

@@ -858,6 +858,64 @@ export default async function FAQ() {
             </div>
           </section>
 
+          {/* Account security */}
+          <section
+            id="two-factor"
+            className="bg-(--card) border border-(--card-border) rounded-lg p-4 sm:p-6 scroll-mt-24"
+          >
+            <h2 className="text-xl font-bold text-(--primary) mb-4 flex items-center gap-2">
+              Account Security
+            </h2>
+
+            <div className="space-y-4">
+              <div>
+                <h3 className="font-semibold text-primary-wh40k mb-2">
+                  Can I add two-factor authentication?
+                </h3>
+                <p className="text-secondary-wh40k text-sm">
+                  Yes, it is optional. Open your profile, find Two-factor
+                  authentication, scan the QR code with an authenticator app
+                  (any app that supports time-based one-time codes), and enter
+                  the 6-digit code it shows. From then on, signing in with a
+                  password, Discord or Google also asks for a code before you
+                  reach any signed-in page. Turning it on signs out your other
+                  devices.
+                </p>
+              </div>
+
+              <div>
+                <h3 className="font-semibold text-primary-wh40k mb-2">
+                  What if I lose my authenticator app or phone?
+                </h3>
+                <p className="text-secondary-wh40k text-sm mb-2">
+                  Tacticus Analytics does not issue backup codes, so keep your
+                  authenticator app&apos;s own backup or transfer feature on. If
+                  you can still sign in on another device, open your profile,
+                  enter a code from that session and remove the authenticator,
+                  then set it up again on your new phone.
+                </p>
+                <p className="text-secondary-wh40k text-sm">
+                  If you cannot sign in anywhere, contact your guild leaders or
+                  mention @TimmyMan in guild Discord channels. An administrator
+                  can remove the authenticator from your account once they are
+                  satisfied the account is yours; resetting your password does
+                  not bypass two-factor.
+                </p>
+              </div>
+
+              <div>
+                <h3 className="font-semibold text-primary-wh40k mb-2">
+                  Does two-factor affect the desktop app or API keys?
+                </h3>
+                <p className="text-secondary-wh40k text-sm">
+                  No. The desktop app uses its own local workspace, and game API
+                  keys are separate from your sign-in. Two-factor applies to
+                  signing in to the website.
+                </p>
+              </div>
+            </div>
+          </section>
+
           {/* Detailed Calculation FAQs */}
           <section className="bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_10%,transparent)] to-[color-mix(in_srgb,var(--primary)_10%,transparent)] border border-(--card-border) rounded-lg p-6">
             <h2 className="text-xl font-bold text-(--primary) mb-4 flex items-center gap-2">

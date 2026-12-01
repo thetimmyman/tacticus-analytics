@@ -24,6 +24,7 @@ import {
 } from '@sentry/nextjs'
 import { withTimeout, TimeoutError } from '@/app/lib/utils/async-timeout'
 import { validateRedirectPath } from '@/app/lib/auth/redirect'
+import { buildChallengePath } from '@/app/lib/auth/mfa'
 
 // Every awaited auth call races this deadline so a stalled response cannot stick the button.
 const DEFAULT_LOGIN_TIMEOUT_MS = 20_000
@@ -248,6 +249,13 @@ export default function LoginForm({
             status: response.status,
             code: payload?.error?.metadata?.code || payload?.error?.code
           }
+      // The password was right and the account has an authenticator: the session exists but only
+      // counts after the code step, which is the next page.
+      if (response.ok && payload?.mfaRequired === true) {
+        window.location.href = buildChallengePath(redirectTo)
+        return
+      }
+
       const data = response.ok
         ? { user: payload.user, session: { serverPersisted: true } }
         : { user: null, session: null }

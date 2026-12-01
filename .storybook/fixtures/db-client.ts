@@ -22,6 +22,76 @@ function scene() {
   }
 }
 
+/** Synthetic two-factor scenes for the sign-in stories; the story id picks the outcome. */
+function mfaScene(): string | null {
+  const id = new URLSearchParams(window.location.search).get('id') ?? ''
+  return id.startsWith('auth-two-factor--')
+    ? id.slice('auth-two-factor--'.length)
+    : null
+}
+
+const exampleFactor = {
+  id: 'example-factor',
+  status: 'verified',
+  friendly_name: 'Authenticator app',
+  created_at: '2030-01-02T00:00:00Z'
+}
+
+function mfaVerifyResult() {
+  const scene = mfaScene() ?? ''
+  if (scene.includes('wrong-code'))
+    return {
+      data: null,
+      error: { code: 'mfa_verification_failed', message: 'invalid' }
+    }
+  if (scene.includes('expired-code'))
+    return {
+      data: null,
+      error: { code: 'mfa_challenge_expired', message: 'expired' }
+    }
+  if (scene.includes('locked'))
+    return {
+      data: null,
+      error: {
+        status: 429,
+        code: 'over_request_rate_limit',
+        message: 'rate limit'
+      }
+    }
+  return { data: {}, error: null }
+}
+
+const mfaApi = {
+  getAuthenticatorAssuranceLevel: async () => ({
+    data: { currentLevel: 'aal1', nextLevel: 'aal2' },
+    error: null
+  }),
+  listFactors: async () => {
+    const scene = mfaScene() ?? ''
+    const enrolled =
+      scene.startsWith('enrolled') || scene.startsWith('challenge')
+    return {
+      data: { all: [], totp: enrolled ? [exampleFactor] : [] },
+      error: null
+    }
+  },
+  enroll: async () => ({
+    data: {
+      id: 'example-pending',
+      totp: {
+        qr_code:
+          "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='176' height='176' viewBox='0 0 8 8' shape-rendering='crispEdges'><rect width='8' height='8' fill='white'/><path d='M0 0h3v3H0zM5 0h3v3H5zM0 5h3v3H0zM4 4h1v1H4zM6 5h2v1H6zM5 7h1v1H5z'/></svg>",
+        secret: 'JBSWY3DPEHPK3PXP',
+        uri: ''
+      }
+    },
+    error: null
+  }),
+  challenge: async () => ({ data: { id: 'example-challenge' }, error: null }),
+  verify: async () => mfaVerifyResult(),
+  unenroll: async () => ({ data: {}, error: null })
+}
+
 function unsupported(): never {
   throw new Error('This Storybook data fixture does not admit that operation.')
 }
@@ -39,8 +109,13 @@ const client = {
       data: { user: scene() ? { id: scene()!.userId } : null },
       error: null
     }),
+    getSession: async () => ({
+      data: { session: mfaScene() ? { access_token: 'example' } : null },
+      error: null
+    }),
+    mfa: mfaApi,
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
-    signOut: unsupported
+    signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
     if (table !== 'player_with_cluster') return unsupported()
