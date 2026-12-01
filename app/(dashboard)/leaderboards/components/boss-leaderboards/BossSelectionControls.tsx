@@ -1,14 +1,22 @@
 'use client'
 
-import {
-  RadixTabs,
-  RadixTabsList,
-  RadixTabsTrigger
-} from '@tacticus/ui-kit/radix-tabs'
+import { Chip, PageHeader, Panel, SegmentedToggle } from '@tacticus/ui-kit'
 import type { Rarity } from '@tacticus/app-core/rarity-utils'
 import { BossLevelBadge } from '@/app/components/ui/BossLevelWrapper'
+import { FilterBar } from '@/app/components/ui/FilterBar'
 import { RarityFilterControls } from '@/app/components/filters/RarityFilterControls'
-import { getBossId, getEncounterDisplayName, type BossSummary } from './model'
+import { SinglePassStageFilter } from '@/app/components/filters/SinglePassStageFilter'
+import {
+  getBossId,
+  getEncounterDisplayName,
+  type BossSummary,
+  type RankBy
+} from './model'
+
+const RANK_OPTIONS: Array<{ value: RankBy; label: string }> = [
+  { value: 'max', label: 'Max Damage' },
+  { value: 'avg', label: 'Avg Damage' }
+]
 
 interface BossSelectionControlsProps {
   contextLabel: string
@@ -20,6 +28,11 @@ interface BossSelectionControlsProps {
   rarityCounts: Partial<Record<Rarity, number>>
   onRaritiesChange: (rarities: Rarity[]) => void
   onRaritiesReset: () => void
+  singlePassStages: readonly string[]
+  includeSinglePass: boolean
+  onIncludeSinglePassChange: (included: boolean) => void
+  rankBy: RankBy
+  onRankByChange: (rankBy: RankBy) => void
   levels: string[]
   activeLevel: string
   bossesByLevel: Record<string, BossSummary[]>
@@ -27,6 +40,23 @@ interface BossSelectionControlsProps {
   onBossSelect: (bossId: string) => void
 }
 
+function sameSet(a: readonly Rarity[], b: readonly Rarity[]) {
+  return a.length === b.length && a.every((value) => b.includes(value))
+}
+
+function ControlLabel({ children }: { children: string }) {
+  return (
+    <span className="hidden text-micro font-semibold uppercase tracking-wide text-(--text-tertiary) sm:inline">
+      {children}
+    </span>
+  )
+}
+
+/**
+ * Title block plus one compact toolbar: boss level and rank basis stay visible;
+ * rarity and single-pass stages share the row from `sm` up and collapse behind
+ * the filter disclosure on phones.
+ */
 export function BossSelectionControls({
   contextLabel,
   season,
@@ -37,34 +67,64 @@ export function BossSelectionControls({
   rarityCounts,
   onRaritiesChange,
   onRaritiesReset,
+  singlePassStages,
+  includeSinglePass,
+  onIncludeSinglePassChange,
+  rankBy,
+  onRankByChange,
   levels,
   activeLevel,
   bossesByLevel,
   selectedBossId,
   onBossSelect
 }: BossSelectionControlsProps) {
-  const activeBosses = bossesByLevel[activeLevel] ?? []
+  const activeBosses = [...(bossesByLevel[activeLevel] ?? [])].sort((a, b) => {
+    if (a.encounterId !== b.encounterId) return a.encounterId - b.encounterId
+    return a.Name.localeCompare(b.Name)
+  })
+  const hasRarityControl = availableRarities.length > 0
+  const hasStageControl = singlePassStages.length > 0
+  const rarityActive =
+    hasRarityControl &&
+    selectedRarities.length > 0 &&
+    !sameSet(selectedRarities, defaultRarities)
+  const activeSecondaryCount =
+    (rarityActive ? 1 : 0) + (hasStageControl && includeSinglePass ? 1 : 0)
 
-  return (
+  const primary = (
     <>
-      <div className="bg-(--card-bg) border border-(--card-border) rounded-lg p-3 sm:p-4 space-y-3 sm:space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 sm:gap-4">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-primary-wh40k">
-              Boss Leaderboards
-            </h2>
-            <p className="text-xs sm:text-sm text-secondary-wh40k mt-1">
-              {contextLabel} | Season: {season} | Bosses Found: {bossCount}
-            </p>
-          </div>
+      {levels.length > 0 && activeLevel && (
+        <div className="flex min-w-0 max-w-full items-center gap-2">
+          <ControlLabel>Level</ControlLabel>
+          <SegmentedToggle
+            label="Boss level"
+            options={levels.map((level) => ({ value: level, label: level }))}
+            value={activeLevel}
+            onChange={(level) => {
+              const firstBoss = bossesByLevel[level]?.[0]
+              if (firstBoss) onBossSelect(getBossId(firstBoss))
+            }}
+            className="min-w-0 [&_button]:whitespace-nowrap"
+          />
         </div>
+      )}
+      <div className="flex min-w-0 max-w-full items-center gap-2">
+        <ControlLabel>Rank by</ControlLabel>
+        <SegmentedToggle
+          label="Rank by"
+          options={RANK_OPTIONS}
+          value={rankBy}
+          onChange={onRankByChange}
+          className="[&_button]:whitespace-nowrap"
+        />
       </div>
+    </>
+  )
 
-      {availableRarities.length > 0 && (
-        <div className="bg-(--card-bg) border border-(--card-border) rounded-lg p-3 sm:p-4 space-y-2 sm:space-y-3">
-          <h3 className="text-xs sm:text-sm font-medium text-secondary-wh40k">
-            Filters
-          </h3>
+  const secondary =
+    hasRarityControl || hasStageControl ? (
+      <>
+        {hasRarityControl && (
           <RarityFilterControls
             availableRarities={availableRarities}
             selectedRarities={selectedRarities}
@@ -74,96 +134,66 @@ export function BossSelectionControls({
             counts={rarityCounts}
             hideIfSingle={false}
           />
-        </div>
-      )}
+        )}
+        <SinglePassStageFilter
+          singlePassStages={singlePassStages}
+          included={includeSinglePass}
+          onChange={onIncludeSinglePassChange}
+        />
+      </>
+    ) : undefined
 
-      {levels.length > 0 && activeLevel && (
-        <div className="space-y-4">
-          <h3 className="text-sm font-medium text-secondary-wh40k">
-            Select Boss Level:
-          </h3>
-          <RadixTabs
-            value={activeLevel}
-            onValueChange={(level) => {
-              const firstBoss = bossesByLevel[level]?.[0]
-              if (firstBoss) onBossSelect(getBossId(firstBoss))
-            }}
-          >
-            <RadixTabsList className="grid w-full grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-10 gap-1 h-auto p-2 bg-[color-mix(in_srgb,var(--bg-tertiary)_50%,transparent)]">
-              {levels.map((level) => {
-                const isMythic = level.startsWith('M')
-                return (
-                  <RadixTabsTrigger
-                    key={level}
-                    value={level}
-                    className={`
-                      px-3 py-2 text-sm font-semibold min-h-11 relative overflow-hidden transition-all
-                      bg-transparent! hover:bg-transparent! data-[state=active]:bg-transparent!
-                      ${
-                        isMythic
-                          ? `text-orange-200 hover:text-orange-100
-                         border border-transparent
-                         hover:border-orange-600/40
-                         data-[state=active]:bg-linear-to-br! data-[state=active]:from-[rgba(30,15,10,0.9)]! data-[state=active]:to-[rgba(40,20,15,0.8)]!
-                         data-[state=active]:border-2 data-[state=active]:border-orange-500
-                         data-[state=active]:shadow-[0_0_20px_rgba(255,140,0,0.5),inset_0_0_12px_rgba(255,195,0,0.2)]
-                         data-[state=active]:text-orange-100!`
-                          : `text-cyan-200 hover:text-cyan-100
-                         border border-transparent
-                         hover:border-cyan-600/40
-                         data-[state=active]:bg-linear-to-br! data-[state=active]:from-[rgba(20,20,25,0.9)]! data-[state=active]:to-[rgba(30,30,35,0.8)]!
-                         data-[state=active]:border-2 data-[state=active]:border-cyan-400
-                         data-[state=active]:shadow-[0_0_20px_rgba(196,181,253,0.4),inset_0_0_10px_rgba(255,255,255,0.15)]
-                         data-[state=active]:text-cyan-100!`
-                      }
-                    `}
-                  >
-                    <span className="relative z-10 font-bold tracking-wider">
-                      {level}
-                    </span>
-                  </RadixTabsTrigger>
-                )
-              })}
-            </RadixTabsList>
-          </RadixTabs>
-        </div>
-      )}
+  return (
+    <div>
+      <PageHeader
+        headingLevel={2}
+        title="Boss Leaderboards"
+        meta={
+          <>
+            <Chip>{contextLabel}</Chip>
+            <Chip>Season {season}</Chip>
+            <Chip>
+              {bossCount} {bossCount === 1 ? 'boss' : 'bosses'} found
+            </Chip>
+          </>
+        }
+      />
 
-      {activeLevel && activeBosses.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-medium text-secondary-wh40k">
-            Select Boss:
-          </h3>
-          <div className="flex flex-wrap gap-2">
-            {[...activeBosses]
-              .sort((a, b) => {
-                if (a.encounterId !== b.encounterId) {
-                  return a.encounterId - b.encounterId
-                }
-                return a.Name.localeCompare(b.Name)
-              })
-              .map((boss) => {
-                const bossId = getBossId(boss)
-                return (
-                  <button
-                    key={bossId}
-                    onClick={() => onBossSelect(bossId)}
-                    className={`px-4 py-2 rounded-lg border transition-colors ${
-                      selectedBossId === bossId
-                        ? 'bg-primary-wh40k text-on-primary-wh40k border-primary-wh40k font-semibold'
-                        : 'bg-(--card-bg) border-(--card-border) text-primary-wh40k hover:bg-card/80'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <BossLevelBadge level={activeLevel} />
-                      {getEncounterDisplayName(boss.Name, boss.encounterId)}
-                    </span>
-                  </button>
-                )
-              })}
+      <Panel aria-label="Boss leaderboard filters">
+        <FilterBar
+          primaryFilters={primary}
+          secondaryFilters={secondary}
+          secondaryLabel="Filters"
+          secondaryInlineOnWide
+          activeSecondaryCount={activeSecondaryCount}
+        />
+        {activeLevel && activeBosses.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-(--card-border) pt-2">
+            <ControlLabel>Boss</ControlLabel>
+            {activeBosses.map((boss) => {
+              const bossId = getBossId(boss)
+              return (
+                <button
+                  key={bossId}
+                  type="button"
+                  aria-pressed={selectedBossId === bossId}
+                  onClick={() => onBossSelect(bossId)}
+                  className={`min-h-11 rounded-md border px-2.5 text-xs transition-colors sm:min-h-8 sm:pointer-coarse:min-h-11 ${
+                    selectedBossId === bossId
+                      ? 'border-primary-wh40k bg-primary-wh40k font-semibold text-on-primary-wh40k'
+                      : 'border-(--card-border) bg-(--card-bg) text-primary-wh40k hover:bg-card/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <BossLevelBadge level={activeLevel} />
+                    {getEncounterDisplayName(boss.Name, boss.encounterId)}
+                  </span>
+                </button>
+              )
+            })}
           </div>
-        </div>
-      )}
-    </>
+        )}
+      </Panel>
+    </div>
   )
 }
