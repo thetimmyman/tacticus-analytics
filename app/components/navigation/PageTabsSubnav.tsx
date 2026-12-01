@@ -1,6 +1,6 @@
 'use client'
 
-// Tier-3 page tab rail below WorkspaceBar and SectionSubnav. Controlled; a tab
+// Tier-3 page tab rail below the desktop sidebar and top strip. Controlled; a tab
 // with `href` renders as a Link and does not fire `onValueChange`.
 
 import { ChromeLink as Link } from './ChromeLink'

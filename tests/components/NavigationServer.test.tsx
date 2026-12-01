@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   getServerClusterContext: vi.fn(),
   getUserAccessLevels: vi.fn(),
   getAllFeatureReleaseStages: vi.fn(),
-  alphaChromeBar: vi.fn(),
+  desktopChrome: vi.fn(),
   navigation: vi.fn()
 }))
 
@@ -32,9 +32,9 @@ vi.mock('@/app/lib/services/feature-release-service', () => ({
   getAllFeatureReleaseStages: mocks.getAllFeatureReleaseStages
 }))
 
-vi.mock('@/app/components/navigation/AlphaChromeBar', () => ({
-  AlphaChromeBar: (props: Record<string, unknown>) => {
-    mocks.alphaChromeBar(props)
+vi.mock('@/app/components/navigation/DesktopChrome', () => ({
+  DesktopChrome: (props: Record<string, unknown>) => {
+    mocks.desktopChrome(props)
     return <div data-testid="desktop-chrome" />
   }
 }))
@@ -81,7 +81,7 @@ describe('NavigationServer membership authority', () => {
     expect(screen.getByTestId('desktop-chrome')).toBeInTheDocument()
     expect(screen.getByTestId('public-mobile-chrome')).toBeInTheDocument()
 
-    expect(mocks.alphaChromeBar).toHaveBeenCalledWith(
+    expect(mocks.desktopChrome).toHaveBeenCalledWith(
       expect.objectContaining({
         effectiveRole: 'member',
         profile: null,
@@ -89,7 +89,6 @@ describe('NavigationServer membership authority', () => {
         hasCluster: false,
         hasProfile: false,
         hideAnalytics: true,
-        isAppAdmin: false,
         userAccessLevels: null
       })
     )
@@ -152,7 +151,7 @@ describe('NavigationServer membership authority', () => {
       })
     )
 
-    expect(mocks.alphaChromeBar).toHaveBeenCalledWith(
+    expect(mocks.desktopChrome).toHaveBeenCalledWith(
       expect.objectContaining({
         effectiveRole: 'leader',
         profile: activeProfile,

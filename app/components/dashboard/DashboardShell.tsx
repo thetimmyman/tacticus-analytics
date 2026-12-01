@@ -45,7 +45,7 @@ export default function DashboardShell({
             {!hosted && <DesktopWorkspaceBar />}
             <main
               id="main-content"
-              className="max-w-[1440px] mx-auto px-4 py-8"
+              className="mx-auto w-full max-w-[1680px] px-4 py-8 lg:px-6 xl:px-8"
             >
               <ErrorBoundary>{children}</ErrorBoundary>
             </main>

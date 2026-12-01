@@ -19,6 +19,9 @@ rounded:
   md: '0.375rem'
 spacing:
   phone-navigation: '4rem'
+  desktop-sidebar: '15rem'
+  desktop-top-strip: '3rem'
+  content-column: '1680px'
   card-padding: '0.75rem'
 components:
   card:
@@ -29,6 +32,11 @@ components:
     textColor: '{colors.primary}'
   phone-navigation-light:
     textColor: '{colors.light-primary}'
+  desktop-sidebar:
+    width: '{spacing.desktop-sidebar}'
+    textColor: '{colors.dark-text}'
+  desktop-top-strip:
+    height: '{spacing.desktop-top-strip}'
   action:
     height: '44px'
   page-dark:
@@ -59,7 +67,8 @@ readable. This change introduces no new language or market-specific workflow.
 
 Keep the existing theme system, game imagery, Lucide icons and compact utility
 type. Avoid a marketing hero, decorative statistics, a second navigation taxonomy
-or a new palette for phone screens.
+or a new palette for phone screens. Desktop and phone present one set of workspace
+definitions; neither owns a destination the other cannot reach.
 
 Runtime tokens are authoritative. This document records their use; it does not
 generate a competing token set. `app/globals.css` supplies fallbacks and
@@ -72,8 +81,12 @@ change the meaning of a status or permission.
 The frontmatter records default dark and light values. Shared surfaces use
 `--card-bg`, `--card-border`, `--dropdown-bg-solid`, `--text-primary`,
 `--text-secondary`, `--primary` and `--hover-bg`, allowing the selected theme to
-override them. Phone chrome uses the solid dropdown surface so inactive labels
-remain readable in both light and dark themes.
+override them. Phone chrome and the desktop sidebar use the solid dropdown surface so labels
+remain readable in both light and dark themes. The sidebar and its top strip draw
+every label, icon, focus ring and current-row edge bar in `--text-primary`: the
+secondary text and primary accent tokens do not clear contrast on every
+user-selectable theme surface, so they are not relied on there. The accent only
+tints the current row's fill.
 
 Color reinforces text and icons. It never supplies the only status, sort
 direction, selected destination or failure indication. Focus uses the theme's
@@ -89,7 +102,16 @@ workspace labels; report titles wrap rather than being ellipsized.
 
 ## Layout
 
-The shared `lg` breakpoint separates phone chrome from desktop chrome. Phone
+The shared `lg` breakpoint separates phone chrome from desktop chrome. From `lg`
+up, the desktop sidebar is a fixed, full-height 15rem rail listing each visible
+workspace with its section links as labelled rows. The workspace holding the
+current page is open and the others fold behind a toggle; one row carries the
+current-page state, the most specific match. A 3rem top strip beside it names the
+current workspace and section and carries the season selector and the account
+menu. The page offsets itself by `--desktop-sidebar-width` on the root element,
+and main content sits in a centered column up to 1680px wide, so wide screens
+gain margins rather than empty space on one side. The sidebar and the phone
+navigation read the same filtered workspace definitions. Phone
 navigation exposes at most five configured workspaces and leaves every other
 visible destination in the account/navigation menu. Both read the same filtered
 workspace definitions.
@@ -116,7 +138,8 @@ phone navigation and page actions remain below modal interaction layers.
 ## Shapes
 
 Keep the existing rounded card and control families. Compact spacing must not
-reduce an action's touch area below its shared 44px minimum. The phone navigation
+reduce an action's touch area below its shared 44px minimum; sidebar rows and group
+toggles are 44px high. The phone navigation
 row is 64px high before the safe-area inset.
 
 ## Components
@@ -126,6 +149,7 @@ row is 64px high before the safe-area inset.
 | Theme values and global scrollbars | `app/globals.css`, `app/lib/theme-system.ts`                       |
 | Workspace visibility               | `app/components/navigation/account-navigation.ts`, `workspaces.ts` |
 | Phone chrome                       | `MobileNav`, `MobileTabBar`                                        |
+| Desktop chrome                     | `DesktopChrome`, `DesktopSidebar`, `DesktopTopStrip`               |
 | Record cards and page actions      | `MobileCardList`, `MobileActionBar`                                |
 | Sorting and responsive table rows  | `packages/ui-kit/src/DataTable.tsx`                                |
 | Auxiliary sync/status geometry     | `app/components/ui/corner-stack.ts`                                |
@@ -144,4 +168,5 @@ operation that the shared sort contract does not support.
 - Use the existing native dialog and confirmation owner for deliberate actions.
 - Keep wide tables contained and make sideways scrolling discoverable.
 - Verify light and dark themes, narrow widths, keyboard input and the last record.
-- Follow [UX-CONTRACT.md](UX-CONTRACT.md) for the phone presentation contract.
+- Offset sticky page headers by the 3rem top strip, not by a fixed constant of their own.
+- Follow [UX-CONTRACT.md](UX-CONTRACT.md) for the responsive presentation contract.

@@ -15,7 +15,7 @@ import {
 
 /**
  * Unified workspace IA: each workspace owns section routes and `match` prefixes.
- * Single source for `WorkspaceBar` and `SectionSubnav`.
+ * Single source for the desktop sidebar, the phone menu and the phone tab bar.
  */
 
 export type WorkspaceId =

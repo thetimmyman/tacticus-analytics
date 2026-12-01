@@ -28,16 +28,6 @@ const CONTROLS: Control[] = [
     rings: ['hover:inset-ring-2']
   },
   {
-    name: 'SectionSubnav',
-    file: 'app/components/navigation/SectionSubnav.tsx',
-    rings: ['hover:inset-ring-2']
-  },
-  {
-    name: 'WorkspaceBar',
-    file: 'app/components/navigation/WorkspaceBar.tsx',
-    rings: ['hover:inset-ring-2']
-  },
-  {
     name: 'ModeTogglePillGroup',
     file: 'app/components/ui/ModeTogglePillGroup.tsx',
     rings: ['enabled:hover:inset-ring-1', 'enabled:hover:inset-ring-2']

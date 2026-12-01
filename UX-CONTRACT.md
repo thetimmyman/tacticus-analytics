@@ -1,15 +1,16 @@
-# Phone presentation contract
+# Responsive presentation contract
 
-This contract covers the responsive navigation, filters and record presentations.
+This contract covers the desktop and phone navigation, filters and record presentations.
 Existing page services, authorization, data collection and mutation rules remain
 with their owners. [DESIGN.md](DESIGN.md) records visual conventions.
 
 ## Source and behavior ownership
 
 Workspace visibility comes from `account-navigation.ts` and `workspaces.ts`.
-Role, profile, cluster and release-stage filtering precede both phone navigation
-representations. A bottom tab is not an additional permission or a second route
-registry. Page action callbacks retain the existing server authorization and
+Role, profile, cluster and release-stage filtering precede every navigation
+representation: the desktop sidebar and both phone representations. The sidebar
+and a bottom tab are presentations of that list, not additional permissions or a
+second route registry. Page action callbacks retain the existing server authorization and
 confirmation paths.
 
 ## Canonical UI Map
@@ -39,6 +40,23 @@ controls keep their existing owners and are outside this change.
 
 ## Navigation and actions
 
+- From the `lg` breakpoint up, the desktop sidebar lists every visible
+  workspace with its section links as labelled rows, and the slim top strip names
+  the current page and carries the season selector and account menu. Below `lg`,
+  neither renders and the phone bar and menu apply.
+- Sidebar links carry the current season like the existing menu links; external
+  destinations open in a new tab and say so to assistive technology.
+- Exactly one sidebar row carries `aria-current="page"`: the most specific
+  section for the current path. The current row is also marked by weight, fill
+  and an edge bar, never by colour alone.
+- Each workspace group is a toggle with an accurate expanded state; the group
+  holding the current page is open, and it opens again on arrival in a workspace.
+- Group toggles and rows are at least 44px high with a visible keyboard focus
+  ring. The skip link remains the first focusable element.
+- Labels, icons, focus rings and the current-row edge bar use the theme's primary
+  text token, which clears 4.5:1 against the sidebar surface on every supported
+  theme.
+
 - Bottom tabs carry the current season like the existing menu links.
 - The current workspace has a text label and `aria-current` state.
 - An unavailable destination is removed by the shared visibility owner.
@@ -60,7 +78,9 @@ a real button, visible focus and an accurate expanded state.
 
 ## Responsive verification
 
-Verify representative record cards, a comparison table, filter disclosure and
+Verify the shell at a wide desktop width, the `lg` boundary and a phone width in
+a light and a dark theme, including keyboard traversal of the sidebar. Verify
+representative record cards, a comparison table, filter disclosure and
 page actions at narrow phone widths and a desktop width. Exercise keyboard
 sorting, navigation targets, long titles, empty/unavailable states and both
 supported theme modes with synthetic data. Native component fixtures qualify

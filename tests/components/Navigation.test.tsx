@@ -62,7 +62,7 @@ describe('Navigation', () => {
     expect(screen.queryByTestId('mobile-nav')).not.toBeInTheDocument()
   })
 
-  it('renders only the mobile nav for authenticated users (desktop chrome is WorkspaceBar)', () => {
+  it('renders only the mobile nav for authenticated users (desktop chrome is the sidebar)', () => {
     render(
       <Navigation
         user={{ id: 'user-123', email: 'test@example.com' }}

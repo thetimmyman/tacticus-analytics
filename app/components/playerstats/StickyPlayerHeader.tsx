@@ -15,7 +15,7 @@ interface StickyPlayerHeaderProps {
 
 // Observer fallback only: CSS supplies first-paint offsets; the inline offset
 // applies once [data-app-chrome] is measured.
-const FALLBACK_CHROME_OFFSET_PX = 88
+const FALLBACK_CHROME_OFFSET_PX = 48
 
 const measureChromeOffset = (): number | null => {
   const chromes = document.querySelectorAll<HTMLElement>('[data-app-chrome]')
@@ -96,7 +96,7 @@ export function StickyPlayerHeader({
         data-condensed={condensed || undefined}
         style={chromeOffset === null ? undefined : { top: chromeOffset }}
         className={cn(
-          'sticky top-12 z-40 border-b border-(--card-border) backdrop-blur-sm transition-shadow duration-200 motion-reduce:transition-none lg:top-[88px]',
+          'sticky top-12 z-40 border-b border-(--card-border) backdrop-blur-sm transition-shadow duration-200 motion-reduce:transition-none',
           condensed
             ? 'bg-[color-mix(in_srgb,var(--bg-primary)_88%,transparent)] shadow-lg shadow-black/30'
             : 'bg-[color-mix(in_srgb,var(--bg-primary)_95%,transparent)]'

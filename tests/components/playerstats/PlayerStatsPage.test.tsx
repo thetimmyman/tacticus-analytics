@@ -135,9 +135,9 @@ describe('PlayerStatsPage selected-player mobile flow', () => {
     expect(window.innerWidth).toBe(412)
     expect(header).toHaveAttribute('data-player-identity', 'Other Officer')
     expect(within(header).getByText('Other Officer')).toBeInTheDocument()
-    // Before chrome measurement, CSS keeps the mobile 48px offset, not the 88px desktop fallback.
+    // Before chrome measurement, CSS keeps the 48px offset shared by the phone bar and desktop strip.
     expect(header).toHaveClass('sticky')
-    expect(header).toHaveClass('top-12', 'lg:top-[88px]')
+    expect(header).toHaveClass('top-12')
     expect(header.style.top).toBe('')
 
     const content = header.nextElementSibling

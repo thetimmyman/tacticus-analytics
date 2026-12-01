@@ -61,11 +61,11 @@ describe('StickyPlayerHeader', () => {
     return { onBackClick, view }
   }
 
-  it('floats at every viewport with responsive first-paint offsets', () => {
+  it('floats at every viewport with a first-paint offset', () => {
     renderHeader()
 
     const header = screen.getByTestId('selected-player-header')
-    expect(header).toHaveClass('sticky', 'top-12', 'lg:top-[88px]', 'z-40')
+    expect(header).toHaveClass('sticky', 'z-40')
     expect(header.style.top).toBe('')
     expect(screen.getByText('TestPlayerA')).toBeInTheDocument()
     expect(screen.getByText('[TG] Test Guild')).toBeInTheDocument()

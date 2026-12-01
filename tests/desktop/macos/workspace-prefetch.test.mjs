@@ -147,19 +147,30 @@ function load(file) {
   mod._compile(built.outputText, file)
   return mod.exports
 }
-const componentFile = resolve(
-  sourceRoot,
-  'app/components/navigation/WorkspaceBar.tsx'
+const { DesktopSidebar } = load(
+  resolve(sourceRoot, 'app/components/navigation/DesktopSidebar.tsx')
 )
-const { WorkspaceBar } = load(componentFile)
-const { SectionSubnav } = load(
-  resolve(sourceRoot, 'app/components/navigation/SectionSubnav.tsx')
+const { resolveAccountNavigationState } = load(
+  resolve(sourceRoot, 'app/components/navigation/account-navigation.ts')
 )
+// The sidebar presents the list it is given; build it the way the chrome does.
+function Sidebar(props) {
+  const { visibleWorkspaces } = resolveAccountNavigationState({
+    effectiveRole: props.effectiveRole,
+    hasProfile: props.hasProfile,
+    hideAnalytics: props.hideAnalytics,
+    profile: null
+  })
+  return React.createElement(DesktopSidebar, {
+    workspaces: visibleWorkspaces,
+    currentSeason: '9999'
+  })
+}
 async function rendered(
   profile,
   props,
   check,
-  { Component = WorkspaceBar, pathname = '/player-performance' } = {}
+  { Component = Sidebar, pathname = '/player-performance' } = {}
 ) {
   const previous = process.env.NEXT_PUBLIC_RUNTIME_PROFILE
   if (profile === undefined) delete process.env.NEXT_PUBLIC_RUNTIME_PROFILE
@@ -170,7 +181,6 @@ async function rendered(
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  let previews = []
   try {
     await React.act(async () =>
       root.render(
@@ -186,7 +196,6 @@ async function rendered(
               React.createElement(Component, {
                 effectiveRole: 'officer',
                 hasProfile: true,
-                onPreviewWorkspace: (value) => previews.push(value),
                 ...props
               })
             )
@@ -194,7 +203,7 @@ async function rendered(
         )
       )
     )
-    await check(host, previews)
+    await check(host)
     assert.equal(fetches, 0, 'inert host control must never use network')
     assert.equal(dataReads, 0, 'chrome policy test must never read member data')
     assert.equal(
@@ -209,150 +218,147 @@ async function rendered(
     else process.env.NEXT_PUBLIC_RUNTIME_PROFILE = previous
   }
 }
-function raid(host) {
+function link(host, label) {
   return [...host.querySelectorAll('a')].find(
-    (a) => a.textContent.trim() === 'Raid'
+    (a) => a.textContent.trim() === label
   )
 }
-function observedRaid() {
+function observedDashboard() {
   return [...observed].some(
     (a) => a.getAttribute('href') === '/dashboard?season=9999'
   )
 }
 
 test('desktop actual Next Link does not register speculative dashboard work', async () => {
-  await rendered('desktop', {}, async (host) => {
-    assert.equal(raid(host)?.getAttribute('href'), '/dashboard?season=9999')
-    assert.equal(observedRaid(), false)
-    assert.equal(observed.size, 0)
-  })
+  await rendered(
+    'desktop',
+    {},
+    async (host) => {
+      assert.equal(
+        link(host, 'Dashboard')?.getAttribute('href'),
+        '/dashboard?season=9999'
+      )
+      assert.equal(observedDashboard(), false)
+      assert.equal(observed.size, 0)
+    },
+    { pathname: '/dashboard' }
+  )
 })
 test('hosted retains actual Next Link default prefetch registration', async () => {
-  await rendered('hosted', {}, async (host) => {
-    assert.equal(raid(host)?.getAttribute('href'), '/dashboard?season=9999')
-    assert.equal(observedRaid(), true)
-    assert.ok(observed.size > 0)
-  })
+  await rendered(
+    'hosted',
+    {},
+    async (host) => {
+      assert.equal(
+        link(host, 'Dashboard')?.getAttribute('href'),
+        '/dashboard?season=9999'
+      )
+      assert.equal(observedDashboard(), true)
+      assert.ok(observed.size > 0)
+    },
+    { pathname: '/dashboard' }
+  )
 })
 test('unset profile retains hosted default registration', async () => {
-  await rendered(undefined, {}, async () => assert.equal(observedRaid(), true))
+  await rendered(
+    undefined,
+    {},
+    async () => assert.equal(observedDashboard(), true),
+    {
+      pathname: '/dashboard'
+    }
+  )
 })
-test('desktop keeps ordinary href, preview handler, and modified-click default', async () => {
-  await rendered('desktop', {}, async (host, previews) => {
-    const anchor = raid(host)
-    await React.act(async () =>
-      anchor.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
-    )
-    assert.deepEqual(previews, ['raid'])
-    const event = new MouseEvent('click', {
-      bubbles: true,
-      cancelable: true,
-      ctrlKey: true
-    })
-    anchor.dispatchEvent(event)
-    assert.equal(event.defaultPrevented, false)
-    assert.equal(anchor.getAttribute('href'), '/dashboard?season=9999')
-    assert.equal(observedRaid(), false)
-  })
+test('desktop keeps ordinary href and modified-click default', async () => {
+  await rendered(
+    'desktop',
+    {},
+    async (host) => {
+      const anchor = link(host, 'Dashboard')
+      const event = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true
+      })
+      anchor.dispatchEvent(event)
+      assert.equal(event.defaultPrevented, false)
+      assert.equal(anchor.getAttribute('href'), '/dashboard?season=9999')
+      assert.equal(observedDashboard(), false)
+    },
+    { pathname: '/dashboard' }
+  )
 })
 test('desktop preserves inactive navigation omission', async () => {
   await rendered(
     'desktop',
     { hideAnalytics: true, hasProfile: false },
     async (host) => {
-      assert.equal(raid(host), undefined)
-      assert.equal(observed.size, 0)
-    }
-  )
-})
-test('desktop previewed Raid subnav does not register dashboard prefetch', async () => {
-  await rendered(
-    'desktop',
-    { workspaceId: 'raid' },
-    async (host) => {
-      assert.equal(
-        [...host.querySelectorAll('a')]
-          .find((a) => a.textContent.trim() === 'Dashboard')
-          ?.getAttribute('href'),
-        '/dashboard?season=9999'
-      )
-      assert.equal(observedRaid(), false)
+      assert.equal(link(host, 'Dashboard'), undefined)
       assert.equal(observed.size, 0)
     },
-    { Component: SectionSubnav }
+    { pathname: '/dashboard' }
   )
 })
-test('hosted previewed Raid subnav keeps default dashboard registration', async () => {
-  await rendered(
-    'hosted',
-    { workspaceId: 'raid' },
-    async () => {
-      assert.equal(observedRaid(), true)
-      assert.ok(observed.size > 0)
-    },
-    { Component: SectionSubnav }
-  )
+test('desktop active Guild Ops group keeps selected-season links without prefetch', async () => {
+  await rendered('desktop', {}, async (host) => {
+    assert.equal(
+      link(host, 'Performance')?.getAttribute('href'),
+      '/player-performance?season=9999'
+    )
+    assert.equal(observed.size, 0)
+  })
 })
-test('desktop active Guild Ops subnav keeps selected-season links without prefetch', async () => {
+test('desktop war detail keeps the War group open with explicit links', async () => {
   await rendered(
     'desktop',
     {},
     async (host) => {
-      const link = [...host.querySelectorAll('a')].find(
-        (a) => a.textContent.trim() === 'Performance'
-      )
       assert.equal(
-        link?.getAttribute('href'),
-        '/player-performance?season=9999'
-      )
-      assert.equal(observed.size, 0)
-    },
-    { Component: SectionSubnav }
-  )
-})
-test('desktop war detail exit remains an explicit link without prefetch', async () => {
-  await rendered(
-    'desktop',
-    {},
-    async (host) => {
-      const link = host.querySelector('a')
-      assert.equal(link?.getAttribute('href'), '/wars?season=9999')
-      assert.equal(link?.textContent.includes('All War Tools'), true)
-      assert.equal(observed.size, 0)
-    },
-    { Component: SectionSubnav, pathname: '/wars/synthetic-detail' }
-  )
-})
-test('hosted war detail exit retains default registration', async () => {
-  await rendered(
-    'hosted',
-    {},
-    async (host) => {
-      assert.equal(
-        host.querySelector('a')?.getAttribute('href'),
+        link(host, 'War Reports')?.getAttribute('href'),
         '/wars?season=9999'
       )
-      assert.equal(observed.size, 1)
-    },
-    { Component: SectionSubnav, pathname: '/wars/synthetic-detail' }
-  )
-})
-test('external workspace subnav links keep safe external anchor behavior', async () => {
-  await rendered(
-    'desktop',
-    { workspaceId: 'tools' },
-    async (host) => {
-      const links = [...host.querySelectorAll('a')]
-      assert.ok(links.length > 0)
-      for (const link of links) {
-        assert.equal(link.getAttribute('target'), '_blank')
-        assert.equal(link.getAttribute('rel'), 'noopener noreferrer')
-        assert.equal(link.hasAttribute('prefetch'), false)
-      }
       assert.equal(observed.size, 0)
     },
-    { Component: SectionSubnav }
+    { pathname: '/wars/synthetic-detail' }
   )
+})
+test('hosted war detail retains default registration', async () => {
+  await rendered(
+    'hosted',
+    {},
+    async (host) => {
+      assert.equal(
+        link(host, 'War Reports')?.getAttribute('href'),
+        '/wars?season=9999'
+      )
+      assert.ok(observed.size > 0)
+    },
+    { pathname: '/wars/synthetic-detail' }
+  )
+})
+test('external workspace links keep safe external anchor behavior', async () => {
+  await rendered('desktop', {}, async (host) => {
+    const toggle = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Tools'
+    )
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+    await React.act(async () =>
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    )
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+    const links = [
+      ...host
+        .querySelector('#' + toggle.getAttribute('aria-controls'))
+        .querySelectorAll('a')
+    ]
+    assert.ok(links.length > 0)
+    for (const anchor of links) {
+      assert.equal(anchor.getAttribute('target'), '_blank')
+      assert.equal(anchor.getAttribute('rel'), 'noopener noreferrer')
+      assert.equal(anchor.hasAttribute('prefetch'), false)
+    }
+    assert.equal(observed.size, 0)
+  })
 })
 test('strict existing request failure oracle keeps ERR_FAILED and recovered 401 fatal', () => {
   const diagnostics = createRequire(sourceRoot + '/package.json')(
@@ -395,8 +401,8 @@ const surfaces = [
   },
   {
     name: 'authenticated chrome brand',
-    file: 'app/components/navigation/AlphaChromeBar.tsx',
-    exported: 'AlphaChromeBar',
+    file: 'app/components/navigation/DesktopChrome.tsx',
+    exported: 'DesktopChrome',
     props: {
       user: { id: 'synthetic' },
       hideAnalytics: true,
