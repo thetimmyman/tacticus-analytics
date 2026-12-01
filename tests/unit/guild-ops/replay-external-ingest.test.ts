@@ -385,4 +385,52 @@ describe('fetchTerminusCandidates', () => {
     await expect(fetchTerminusCandidates()).rejects.toThrow('HTTP 503')
     spy.mockRestore()
   })
+
+  it('gives up when the upstream never answers', async () => {
+    const { fetchTerminusCandidates } =
+      await import('@/app/lib/guild-ops/replay-external-ingest')
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal
+          if (!signal) return
+          signal.addEventListener('abort', () => reject(signal.reason))
+        })
+    )
+
+    await expect(fetchTerminusCandidates({ timeoutMs: 20 })).rejects.toThrow(
+      /timeout|timed out|aborted/i
+    )
+    expect(spy.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal)
+    spy.mockRestore()
+  })
+
+  it('refuses a body larger than the cap', async () => {
+    const { fetchTerminusCandidates } =
+      await import('@/app/lib/guild-ops/replay-external-ingest')
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('x'.repeat(4096)))
+
+    await expect(fetchTerminusCandidates({ maxBytes: 1024 })).rejects.toThrow(
+      'body exceeds 1024 bytes'
+    )
+    spy.mockRestore()
+  })
+
+  it('refuses a declared content-length larger than the cap', async () => {
+    const { fetchTerminusCandidates } =
+      await import('@/app/lib/guild-ops/replay-external-ingest')
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response('small', {
+          headers: { 'content-length': String(1024 * 1024) }
+        })
+    )
+
+    await expect(fetchTerminusCandidates({ maxBytes: 1024 })).rejects.toThrow(
+      'body exceeds 1024 bytes'
+    )
+    spy.mockRestore()
+  })
 })
