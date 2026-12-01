@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, fireEvent } from '@testing-library/react'
 import { MemberListTable } from './MemberListTable'
 import type { ExtendedMember, SortColumn } from './types'
 
@@ -172,5 +172,98 @@ describe('MemberListTable — DataTable migration smoke tests', () => {
         'No members match your current filters.'
       ).length
     ).toBeGreaterThan(0)
+  })
+})
+
+describe('MemberListTable — phone collapsed rows', () => {
+  function renderPhone(
+    props: Partial<React.ComponentProps<typeof MemberListTable>> = {}
+  ) {
+    return render(
+      <MemberListTable
+        members={[bob, alice]}
+        tokenData={{}}
+        bossPerformanceData={{}}
+        metaTeams={[]}
+        selectedSeason="140"
+        sortConfig={{ column: 'player' as SortColumn, direction: 'asc' }}
+        onSort={vi.fn()}
+        onOpenAction={vi.fn()}
+        canEditMember={() => false}
+        {...props}
+      />
+    )
+  }
+
+  function phoneList(): HTMLElement {
+    return screen.getByTestId('mobile-card-list')
+  }
+
+  it('lists the same members in the same order as the table, collapsed', () => {
+    renderPhone()
+    const toggles = within(phoneList()).getAllByRole('button')
+    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual([
+      'false',
+      'false'
+    ])
+    expect(toggles[0]?.textContent).toContain('Bob')
+    expect(toggles[1]?.textContent).toContain('Alice')
+    expect(within(phoneList()).queryByText('No edit access')).toBeNull()
+  })
+
+  it('reveals the actions and remaining fields when a row is opened', () => {
+    renderPhone()
+    const toggle = within(phoneList()).getAllByRole('button')[0]!
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(within(phoneList()).getByText('No edit access')).toBeTruthy()
+    expect(within(phoneList()).getByText('Boss Assignments')).toBeTruthy()
+    expect(
+      within(phoneList()).getByRole('link', { name: 'View player stats' })
+    ).toBeTruthy()
+  })
+
+  it('keeps a member open across a refetch that returns new objects', () => {
+    const { rerender } = renderPhone()
+    fireEvent.click(within(phoneList()).getAllByRole('button')[1]!)
+    rerender(
+      <MemberListTable
+        members={[{ ...bob }, { ...alice, player_level: 50 }]}
+        tokenData={{}}
+        bossPerformanceData={{}}
+        metaTeams={[]}
+        selectedSeason="140"
+        sortConfig={{ column: 'player' as SortColumn, direction: 'asc' }}
+        onSort={vi.fn()}
+        onOpenAction={vi.fn()}
+        canEditMember={() => false}
+      />
+    )
+    const toggles = within(phoneList()).getAllByRole('button')
+    expect(toggles[0]?.getAttribute('aria-expanded')).toBe('false')
+    expect(toggles[1]?.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('tells loading, degraded and empty availability apart in the row', () => {
+    const { unmount } = renderPhone({ tokenDataLoading: true })
+    expect(
+      within(phoneList()).getAllByText('Checking availability…').length
+    ).toBe(2)
+    unmount()
+
+    const degraded = renderPhone({ tokenDataError: 'service down' })
+    expect(within(phoneList()).getAllByText('Unavailable').length).toBe(2)
+    degraded.unmount()
+
+    renderPhone()
+    expect(within(phoneList()).getAllByText('No data').length).toBe(2)
+  })
+
+  it('shows the empty message when there are no members', () => {
+    renderPhone({ members: [] })
+    expect(screen.queryByTestId('mobile-card-list')).toBeNull()
+    expect(
+      screen.getAllByText('No members match your current filters.').length
+    ).toBe(2)
   })
 })
