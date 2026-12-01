@@ -19,6 +19,7 @@ export { InlineAlert } from './InlineAlert'
 export { SeasonForecastStrip } from './SeasonForecastStrip'
 export { LapProjectionOverlay } from './LapProjectionOverlay'
 export { BarMeter } from './BarMeter'
+export { MetricBar, type MetricBarProps } from './MetricBar'
 
 export { DataTable, type DataTableColumn } from './DataTable'
 export { EmptyState, type EmptyStateProps } from './EmptyState'

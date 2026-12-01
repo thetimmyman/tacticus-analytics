@@ -16,7 +16,9 @@ const config: Config = {
           'conic-gradient(from 180deg at 50% 50%, var(--tw-gradient-stops))'
       },
       fontSize: {
-        '2xs': ['0.625rem', { lineHeight: '0.75rem' }] // 10px
+        '2xs': ['0.625rem', { lineHeight: '0.75rem' }], // 10px, legacy
+        // The smallest text the display kit may use (see DESIGN.md "Text floor").
+        micro: ['0.65625rem', { lineHeight: '0.875rem' }] // 10.5px
       },
       animation: {
         'bounce-slow': 'bounce 3s infinite'
