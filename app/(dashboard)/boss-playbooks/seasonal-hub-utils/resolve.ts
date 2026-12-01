@@ -1,4 +1,5 @@
 import { difficultyCodeFromOneBasedSet } from '@/app/lib/boss-ops/identity'
+import { resolveBossAssetPath } from '@/app/lib/resolvers/boss-assets'
 import { getBossDisplayName, normalizeBossKey } from '@/app/lib/utils/bossNames'
 import type { Boss } from '../types'
 import type { SeasonalHubBossMappingRow, SeasonalHubRarity } from './types'
@@ -80,13 +81,33 @@ const portraitLookupNameForEncounter = ({
   mappedName?: string | null
   fallbackLookupName?: string | null
 }) => {
-  const mapped = mappedAssetSlug?.trim()
-  if (mapped) return mapped
-  if (encounterIndex === 0) {
-    const fallback = FALLBACK_MAIN_BOSS_IDENTITY[normalizeKey(bossType)]
-    if (fallback) return fallback.portraitLookupName
+  const mappedSlug = mappedAssetSlug?.trim()
+  const mainFallback =
+    encounterIndex === 0
+      ? FALLBACK_MAIN_BOSS_IDENTITY[normalizeKey(bossType)]?.portraitLookupName
+      : undefined
+  // Most specific first; the playbook id is last so a prime encounter falls
+  // back to its parent boss portrait. Take the first name the portrait
+  // manifest can resolve, so a stale mapped slug cannot blank the portrait.
+  const candidates = [
+    mappedSlug,
+    mainFallback,
+    mappedName?.trim(),
+    bossType,
+    fallbackLookupName ?? undefined
+  ].filter((candidate): candidate is string => Boolean(candidate))
+  for (const candidate of candidates) {
+    if (resolveBossAssetPath(candidate, 'portrait')) return candidate
   }
-  return fallbackLookupName || mappedName?.trim() || bossType
+  // Nothing resolves: keep the previous preference order and let the portrait
+  // component show its initials fallback.
+  return (
+    mappedSlug ||
+    mainFallback ||
+    fallbackLookupName ||
+    mappedName?.trim() ||
+    bossType
+  )
 }
 
 const resolvePlaybook = (
