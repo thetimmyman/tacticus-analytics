@@ -35,6 +35,29 @@ describe('BossAssignmentsSubnav tab contract', () => {
     )
   })
 
+  it('adds Season Start before Season Planner only when it is offered', () => {
+    expect(
+      buildBossAssignmentsTabs(false, false).some(
+        (t) => t.value === 'season-start'
+      )
+    ).toBe(false)
+    const tabs = buildBossAssignmentsTabs(true, true)
+    expect(tabs.map((t) => t.value)).toEqual([
+      'assignments',
+      'performance',
+      'targets',
+      'season-start',
+      'season'
+    ])
+    expect(tabs.find((t) => t.value === 'season-start')?.href).toBe(
+      '/boss-assignments/season-start'
+    )
+    expect(activeBossAssignmentsTab('/boss-assignments/season-start')).toBe(
+      'season-start'
+    )
+    expect(activeBossAssignmentsTab('/boss-assignments/season')).toBe('season')
+  })
+
   it('maps the current landing and the surface root to the Assignments tab', () => {
     expect(activeBossAssignmentsTab('/boss-assignments/current')).toBe(
       'assignments'

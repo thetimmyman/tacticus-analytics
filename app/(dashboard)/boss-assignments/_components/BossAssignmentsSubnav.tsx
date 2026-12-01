@@ -8,10 +8,15 @@ import {
 
 export interface BossAssignmentsSubnavProps {
   hasSeasonAccess?: boolean
+  /** The claim board needs the hosted database, so the desktop app omits it. */
+  hasSeasonStart?: boolean
 }
 
 /** Season Planner needs season-planner access. */
-export function buildBossAssignmentsTabs(hasSeasonAccess: boolean): PageTab[] {
+export function buildBossAssignmentsTabs(
+  hasSeasonAccess: boolean,
+  hasSeasonStart = false
+): PageTab[] {
   const tabs: PageTab[] = [
     {
       value: 'assignments',
@@ -25,6 +30,13 @@ export function buildBossAssignmentsTabs(hasSeasonAccess: boolean): PageTab[] {
     },
     { value: 'targets', label: 'Targets', href: '/boss-assignments/targets' }
   ]
+  if (hasSeasonStart) {
+    tabs.push({
+      value: 'season-start',
+      label: 'Season Start',
+      href: '/boss-assignments/season-start'
+    })
+  }
   if (hasSeasonAccess) {
     tabs.push({
       value: 'season',
@@ -45,6 +57,8 @@ export function activeBossAssignmentsTab(
     if (pathname.startsWith('/boss-assignments/performance'))
       return 'performance'
     if (pathname.startsWith('/boss-assignments/targets')) return 'targets'
+    if (pathname.startsWith('/boss-assignments/season-start'))
+      return 'season-start'
     if (pathname.startsWith('/boss-assignments/season')) return 'season'
     return 'assignments'
   })()
@@ -55,10 +69,11 @@ export function activeBossAssignmentsTab(
 }
 
 export function BossAssignmentsSubnav({
-  hasSeasonAccess = false
+  hasSeasonAccess = false,
+  hasSeasonStart = false
 }: BossAssignmentsSubnavProps) {
   const pathname = usePathname()
-  const tabs = buildBossAssignmentsTabs(hasSeasonAccess)
+  const tabs = buildBossAssignmentsTabs(hasSeasonAccess, hasSeasonStart)
   const active = activeBossAssignmentsTab(
     pathname,
     tabs.map((t) => t.value)

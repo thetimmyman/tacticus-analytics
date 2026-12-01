@@ -6,7 +6,7 @@
     "production_database_read": false,
     "migration_head": "20260925060000_port_war_room_shared_teams.sql",
     "repo_head": "origin/main@3f5e2b0e",
-    "tables_carrying_the_grant": 124,
+    "tables_carrying_the_grant": 125,
     "known_unapplicable_migrations": [
       "20260901220000_wi7290_storage_objects_rls_authorization.sql",
       "20260903160000_retire_ta_captured_replay_surface.sql",
@@ -33,8 +33,8 @@
     "measured_on": "2026-09-25",
     "previous_measurement": {
       "migration_head": "20260919012000_ps669_retain_departed_player_mappings.sql",
-      "tables_carrying_the_grant": 124,
-      "delta": "guild_war_raw_events (was revoke) dropped by 20260925030000_ps516_drop_guild_war_sync_machinery.sql; no table gained the grant, no decision changed; re-measured again after the war-room shared-teams port: guild_war_meta_teams (new, leader write policy, written by app/api/guild-war/war-room/route.ts on the request client) added as keep-policy-governed; swept set unchanged; on review, role_reconciliation_events moved revoke -> keep-undecided (app/api/guild-roles/reconcile/route.ts casts its db() client to ServiceSupabaseClient and role-reconciler.ts inserts into it), and stored query-builder writes are now followed; later, the Discord dispatcher's command-handler writes were attributed to service-role (SERVICE(discord-dispatch)), so discord_channel_guilds, discord_server_guilds, discord_token_reminders and discord_user_guild_defaults moved keep-undecided -> revoke, swept by 20261006120000_revoke_discord_dispatch_write_grants.sql; later still, the guild-war import ingestor's writes were attributed to service-role (SERVICE(guild-war-import)) for the three tables this rule covers, so guild_war_zones, guild_war_matches and guild_war_player_attempts moved keep-undecided -> revoke, swept by 20261006130000_revoke_guild_war_import_write_grants.sql; guild_war_battles, guild_war_lineups, guild_war_participation and guild_themes were reviewed in the same pass and intentionally left out (see that migration's header and the guild_themes entry's write site, whose only caller is also service-role but was left for a separate, narrower change); later again, five keep-undecided tables whose writers trace to service-role were swept: guild_war_battles and guild_war_participation by widening SERVICE(guild-war-import), and execution_locks, guild_themes and sync_health by declaring their traced receivers ServiceSupabaseClient (execution_locks' configured-table writers are now scanned too), so all five moved keep-undecided -> revoke, swept by 20261007230000_revoke_service_traced_write_grants.sql; discord_webhook_logs was reviewed in the same pass and stays keep-undecided (see writer_scan.service_param_annotations); later, ServiceSupabaseClient became a unique-symbol brand minted only by serviceDb(), the Herald write chain was typed with it, and the guild Role Reconciler config and manual-resync routes were moved to write with serviceDb() after authorizing (both had written through the request client, which no write policy admits), so discord_webhook_logs, guild_roster_scoring_config, herald_boss_availability, herald_posted_events and role_reconciliation_events moved keep-undecided -> revoke, swept by 20261008020000_revoke_service_typed_write_grants.sql; committed_write_sites were re-measured for every table in the same pass; later, war_personal_teams (new, own-row policies, written by app/api/guild-war/war-room/personal/route.ts on the request client) was added as keep-policy-governed with the swept set unchanged; later, saved_custom_teams (new, own-row policies, written by app/api/guild-teams/saved/route.ts on the request client) was added the same way"
+      "tables_carrying_the_grant": 125,
+      "delta": "guild_war_raw_events (was revoke) dropped by 20260925030000_ps516_drop_guild_war_sync_machinery.sql; no table gained the grant, no decision changed; re-measured again after the war-room shared-teams port: guild_war_meta_teams (new, leader write policy, written by app/api/guild-war/war-room/route.ts on the request client) added as keep-policy-governed; swept set unchanged; on review, role_reconciliation_events moved revoke -> keep-undecided (app/api/guild-roles/reconcile/route.ts casts its db() client to ServiceSupabaseClient and role-reconciler.ts inserts into it), and stored query-builder writes are now followed; later, the Discord dispatcher's command-handler writes were attributed to service-role (SERVICE(discord-dispatch)), so discord_channel_guilds, discord_server_guilds, discord_token_reminders and discord_user_guild_defaults moved keep-undecided -> revoke, swept by 20261006120000_revoke_discord_dispatch_write_grants.sql; later still, the guild-war import ingestor's writes were attributed to service-role (SERVICE(guild-war-import)) for the three tables this rule covers, so guild_war_zones, guild_war_matches and guild_war_player_attempts moved keep-undecided -> revoke, swept by 20261006130000_revoke_guild_war_import_write_grants.sql; guild_war_battles, guild_war_lineups, guild_war_participation and guild_themes were reviewed in the same pass and intentionally left out (see that migration's header and the guild_themes entry's write site, whose only caller is also service-role but was left for a separate, narrower change); later again, five keep-undecided tables whose writers trace to service-role were swept: guild_war_battles and guild_war_participation by widening SERVICE(guild-war-import), and execution_locks, guild_themes and sync_health by declaring their traced receivers ServiceSupabaseClient (execution_locks' configured-table writers are now scanned too), so all five moved keep-undecided -> revoke, swept by 20261007230000_revoke_service_traced_write_grants.sql; discord_webhook_logs was reviewed in the same pass and stays keep-undecided (see writer_scan.service_param_annotations); later, ServiceSupabaseClient became a unique-symbol brand minted only by serviceDb(), the Herald write chain was typed with it, and the guild Role Reconciler config and manual-resync routes were moved to write with serviceDb() after authorizing (both had written through the request client, which no write policy admits), so discord_webhook_logs, guild_roster_scoring_config, herald_boss_availability, herald_posted_events and role_reconciliation_events moved keep-undecided -> revoke, swept by 20261008020000_revoke_service_typed_write_grants.sql; committed_write_sites were re-measured for every table in the same pass; later, war_personal_teams (new, own-row policies, written by app/api/guild-war/war-room/personal/route.ts on the request client) was added as keep-policy-governed with the swept set unchanged; later, saved_custom_teams (new, own-row policies, written by app/api/guild-teams/saved/route.ts on the request client) was added the same way; later, season_start_claims (new, guild-scoped read and member-or-officer write policies, written by app/api/guild-raid/season-start/route.ts on the request client) was added as keep-policy-governed the same way"
     },
     "unapplicable_migrations_assessment": "none of the unapplicable migrations grants or revokes INSERT/UPDATE/DELETE for authenticated on a public table or creates a write policy on one (checked 2026-09-25); they can only hide tables the replay never creates, and the migration re-checks every premise (existence, RLS, arming policy, service_role write) against the database it runs on"
   },
@@ -45,7 +45,7 @@
     "dry_run_result": "refused by the service_role precondition before the drift-tolerance amendment",
     "drift": "13 swept tables grant neither authenticated nor service_role INSERT/UPDATE/DELETE on production (already hardened): cluster_rankings_refresh_state, guild_raid_boss_difficulty, guild_war_visibility_audit, player_identity_attestation_revocations, player_identity_attestations, player_identity_discord_generation_activations, player_identity_discord_invalidation_events, player_identity_discord_unlink_pending, player_identity_quarantine_events, player_identity_quarantine_evidence, player_identity_quarantine_pii, player_identity_subject_authority_blocks, player_invite_codes",
     "production_tables_with_authenticated_write": 87,
-    "replay_tables_with_authenticated_write": 124,
+    "replay_tables_with_authenticated_write": 125,
     "production_ledger_head": "20260925140000_authenticator_memberships_noinherit (20260925080000 not applied)",
     "consequence": "the migration skips (and NOTICEs) swept tables where authenticated already holds no write; the replay-derived keep sets are an upper bound on production"
   },
@@ -63,7 +63,7 @@
   "counts": {
     "keep-undecided": 5,
     "revoke": 72,
-    "keep-policy-governed": 47
+    "keep-policy-governed": 48
   },
   "tables": {
     "EOT_GR_data": {
@@ -2652,6 +2652,32 @@
         }
       ],
       "undecided_write_sites": 0,
+      "decision": "keep-policy-governed"
+    },
+    "season_start_claims": {
+      "authenticated_grants": ["DELETE", "INSERT"],
+      "authenticated_select": true,
+      "rls_enabled": true,
+      "authenticated_write_policies": [
+        "season_start_claims_delete",
+        "season_start_claims_insert"
+      ],
+      "service_role_retains_write": true,
+      "committed_write_sites": [
+        {
+          "file": "app/api/guild-raid/season-start/route.ts",
+          "line": 124,
+          "verb": "insert",
+          "client": "REQUEST"
+        },
+        {
+          "file": "app/api/guild-raid/season-start/route.ts",
+          "line": 170,
+          "verb": "delete",
+          "client": "REQUEST"
+        }
+      ],
+      "undecided_write_sites": 2,
       "decision": "keep-policy-governed"
     },
     "season_summary_tracking": {
