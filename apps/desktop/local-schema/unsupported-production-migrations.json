@@ -681,6 +681,10 @@
     {
       "file": "20261201120000_war_personal_teams.sql",
       "reason": "production-app-schema"
+    },
+    {
+      "file": "20261201130000_saved_custom_teams.sql",
+      "reason": "production-app-schema"
     }
   ]
 }
