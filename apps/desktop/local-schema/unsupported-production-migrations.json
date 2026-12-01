@@ -673,6 +673,10 @@
       "file": "20261130150000_war_meta_insights.sql",
       "reason": "hosted-service-integration",
       "detail": "Hourly pg_cron rebuild of War Room meta counts from hosted guild_war_battles; pg_cron and the battle tables are absent from the desktop bootstrap."
+    },
+    {
+      "file": "20261201010000_global_war_archive_defense_holds.sql",
+      "reason": "production-app-schema"
     }
   ]
 }

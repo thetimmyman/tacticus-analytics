@@ -3,7 +3,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path TO extensions, public, pg_catalog;
 
-SELECT plan(17);
+SELECT plan(24);
 
 SELECT is(
   (
@@ -208,6 +208,85 @@ SELECT throws_ok(
   '22023',
   'core size must be between 2 and 5',
   'global core analytics reject sizes outside 2-5'
+);
+
+-- The archive's `wins` count attacker captures on its defense pages too, so a
+-- defense row's holds are uses - wins.
+SELECT lives_ok(
+  $$
+    SELECT public.import_external_war_meta_slice(
+      'pgtap', 'lineups', 'defense', 999, 5, now(),
+      'https://example.invalid/defense-lineups', 1, repeat('d', 64),
+      '[{"lineup_key":"a|b|c|d|e","unit_ids":["a","b","c","d","e"],"uses":20,"wins":15,"losses":5,"win_rate":75,"avg_score":900}]'::jsonb
+    )
+  $$,
+  'defense lineup aggregate imports atomically'
+);
+
+SELECT lives_ok(
+  $$
+    SELECT public.import_external_war_meta_slice(
+      'pgtap', 'cores', 'defense', 999, 5, now(),
+      'https://example.invalid/defense-cores', 1, repeat('e', 64),
+      '[{"core_key":"a|b|c","unit_ids":["a","b","c"],"uses":20,"wins":15,"win_rate":75,"flex_options":[{"heroKey":"d","uses":10,"wins":8,"winRate":80}]}]'::jsonb
+    )
+  $$,
+  'defense core aggregate imports atomically'
+);
+
+SELECT is(
+  (
+    SELECT wins
+    FROM public.get_global_war_lineup_stats(
+      'defense', ARRAY[999], ARRAY[5], 10, 1, 4
+    )
+  ),
+  5::bigint,
+  'archive defense lineup wins are the attacks it held (uses - wins)'
+);
+
+SELECT is(
+  (
+    SELECT win_rate
+    FROM public.get_global_war_lineup_stats(
+      'defense', ARRAY[999], ARRAY[5], 10, 1, 4
+    )
+  ),
+  25.0::numeric,
+  'archive defense lineup reports a hold rate, not the capture rate'
+);
+
+SELECT is(
+  (
+    SELECT wins
+    FROM public.get_global_war_lineup_stats(
+      'offense', ARRAY[999], ARRAY[5], 10, 1, 4
+    )
+  ),
+  15::bigint,
+  'archive offense lineup wins stay attacker captures'
+);
+
+SELECT is(
+  (
+    SELECT wins
+    FROM public.get_global_war_core_compositions(
+      'defense', ARRAY[999], ARRAY[5], 10, 1, 4, 3
+    )
+  ),
+  5::bigint,
+  'archive defense core wins are holds (uses - wins)'
+);
+
+SELECT is(
+  (
+    SELECT (flex_options->0->>'winRate')::numeric
+    FROM public.get_global_war_core_compositions(
+      'defense', ARRAY[999], ARRAY[5], 10, 1, 4, 3
+    )
+  ),
+  20.0::numeric,
+  'archive defense core flex options report hold rates'
 );
 
 SELECT is(
