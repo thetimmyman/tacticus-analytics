@@ -43,18 +43,19 @@ export function AbilityBadges({
   if (!shown.some(hasLevel)) return null
   return (
     <span className={`inline-flex items-center gap-1 ${className ?? ''}`}>
-      {shown.map((ability, index) =>
-        hasLevel(ability) ? (
+      {shown.map((ability, index) => {
+        const kind = ABILITY_KINDS[index]
+        return kind && hasLevel(ability) ? (
           <Chip key={ability.id}>
             <span aria-hidden="true">
-              {ABILITY_KINDS[index].short} {ability.level}
+              {kind.short} {ability.level}
             </span>
             <span className="sr-only">
-              {ABILITY_KINDS[index].spoken} ability level {ability.level}
+              {kind.spoken} ability level {ability.level}
             </span>
           </Chip>
         ) : null
-      )}
+      })}
     </span>
   )
 }
