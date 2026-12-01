@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 
 // Rows arrive pre-ordered, so every column is sortable:false.
@@ -60,10 +60,15 @@ const ZONE_ROW = {
   raw_loki_data: { attempts: [{ scoreEarned: 4500 }] }
 }
 
-type MockRow = typeof MATCH_ROW | typeof ATTEMPT_ROW | typeof ZONE_ROW
+type MatchRow = Omit<typeof MATCH_ROW, 'opponent_guild_code'> & {
+  opponent_guild_code: string | null
+}
+type MockRow = MatchRow | typeof ATTEMPT_ROW | typeof ZONE_ROW
+
+let matchRows: MatchRow[] = [MATCH_ROW]
 
 function tableFor(table: string): MockRow[] {
-  if (table === 'guild_war_matches') return [MATCH_ROW]
+  if (table === 'guild_war_matches') return matchRows
   if (table === 'guild_war_player_attempts') return [ATTEMPT_ROW]
   if (table === 'guild_war_zones') return [ZONE_ROW]
   throw new Error(`Unexpected table: ${table}`)
@@ -118,6 +123,23 @@ vi.mock('@/app/lib/db/client', () => ({
 import GuildWarExplorerClient from '@/app/(dashboard)/war-explorer/GuildWarExplorerClient'
 
 describe('GuildWarExplorerClient', () => {
+  beforeEach(() => {
+    matchRows = [MATCH_ROW]
+  })
+
+  it('names an opponent that has a guild name but no guild code', async () => {
+    currentSearchParams = {}
+    matchRows = [{ ...MATCH_ROW, opponent_guild_code: null }]
+    render(<GuildWarExplorerClient />)
+
+    const table = await screen.findByRole('table')
+    const firstRow = within(table).getAllByRole('row')[1]!
+    const cells = within(firstRow)
+      .getAllByRole('cell')
+      .map((c) => c.textContent)
+    expect(cells[1]).toBe('Blood Ravens')
+  })
+
   it('renders the War Results table (default tab) with header labels in order and the first row', async () => {
     currentSearchParams = {}
     render(<GuildWarExplorerClient />)

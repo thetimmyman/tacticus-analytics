@@ -258,7 +258,7 @@ export default function GuildWarExplorerClient({
       sortable: false,
       render: (match) => (
         <span className="text-primary-wh40k">
-          {match.opponent_guild_code
+          {match.opponent_guild_code || match.opponent_guild_name?.trim()
             ? formatWarGuildLabel(
                 match.opponent_guild_code,
                 match.opponent_guild_name
