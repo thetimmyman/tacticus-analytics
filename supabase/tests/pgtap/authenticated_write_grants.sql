@@ -123,6 +123,7 @@ SELECT relname, 'keep-policy-governed' FROM unnest(ARRAY[ -- census_kept_policy
     'player_meta_roles',
     'player_roster',
     'raid_progression_config',
+    'saved_custom_teams',
     'season_calendar',
     'season_tracking',
     'token_cap_notifications',

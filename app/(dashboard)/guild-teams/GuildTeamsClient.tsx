@@ -13,6 +13,7 @@ import {
 import { Crown, RefreshCw } from 'lucide-react'
 import { HeroRosterCell } from './components/HeroRosterCell'
 import { CustomTeamBuilder } from './components/CustomTeamBuilder'
+import { SavedCustomTeamsBar } from './components/SavedCustomTeamsBar'
 import { castRpcResult } from '@tacticus/app-core/database-extensions'
 import { Card, CardContent } from '@tacticus/ui-kit'
 import { getRankIndexFromName } from '@/app/(dashboard)/roster/utils/roster-helpers'
@@ -705,11 +706,18 @@ export function GuildTeamsClient({
 
       {/* Custom team builder */}
       {selectedTeamId === 'custom' && (
-        <CustomTeamBuilder
-          customHeroes={customHeroes}
-          onHeroesChange={setCustomHeroes}
-          heroMappings={heroMappings}
-        />
+        <>
+          <SavedCustomTeamsBar
+            customHeroes={customHeroes}
+            onLoad={setCustomHeroes}
+            heroMappings={heroMappings}
+          />
+          <CustomTeamBuilder
+            customHeroes={customHeroes}
+            onHeroesChange={setCustomHeroes}
+            heroMappings={heroMappings}
+          />
+        </>
       )}
 
       {/* Sort & Filter toolbar */}
