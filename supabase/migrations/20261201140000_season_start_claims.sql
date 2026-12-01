@@ -1,13 +1,8 @@
 -- target-db: general
--- Season start claims: at the start of a Guild Raid season each member picks
--- one of the opening (Uncommon, Rare, Epic) bosses so the guild does not
--- double up. One row is one claimed boss slot. Guild members read their own
--- guild's claims; a member adds and removes their own claim; officers and
--- leaders also assign and clear any current member of their guild.
--- Membership comes from public._pm_caller_policy_rows(), the same helper the
--- shared War Room team policies use.
+-- Season start claims: one row is one opening Guild Raid boss a member holds.
+-- Members read their guild's claims and add or remove their own; officers and
+-- leaders assign and clear. Membership: public._pm_caller_policy_rows().
 -- Rollback: supabase/snippets/20261201140000_rollback_season_start_claims.sql
--- (additive; safe to leave applied if the application change is reverted).
 
 BEGIN;
 
