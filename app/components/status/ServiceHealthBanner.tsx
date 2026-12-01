@@ -1,169 +1,142 @@
 'use client'
 
 import { useState } from 'react'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import {
-  AlertTriangle,
-  X,
-  RefreshCw,
-  ChevronDown,
-  ChevronUp
-} from 'lucide-react'
+import { RefreshCw, X } from 'lucide-react'
 import {
   useServiceHealth,
-  SERVICE_DISPLAY_NAMES,
   type ServiceName
 } from '@/app/contexts/ServiceHealthContext'
+import { InlineAlert } from '@/app/components/ui/InlineAlert'
 
-interface ServiceHealthBannerProps {
-  dismissible?: boolean
-  defaultExpanded?: boolean
-  className?: string
+type Severity = 'degraded' | 'unavailable'
+
+const DISMISSED_KEY = 'service-health-banner-dismissed'
+
+/** What a user loses when each dependency is unhealthy, in everyday words. */
+const AFFECTED_AREA: Record<ServiceName, string> = {
+  database: 'saved data',
+  auth: 'sign-in',
+  calculations: 'metrics and reports',
+  docker: 'background updates',
+  circuits: 'live game data'
 }
 
-export function ServiceHealthBanner({
-  dismissible = true,
-  defaultExpanded = false,
-  className = ''
-}: ServiceHealthBannerProps) {
-  const hasMounted = useHasMounted()
+const SEVERITY_RANK: Record<Severity, number> = { degraded: 1, unavailable: 2 }
+
+function readDismissed(): Severity | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const value = window.sessionStorage.getItem(DISMISSED_KEY)
+    return value === 'degraded' || value === 'unavailable' ? value : null
+  } catch {
+    return null
+  }
+}
+
+function writeDismissed(severity: Severity | null) {
+  try {
+    if (severity) window.sessionStorage.setItem(DISMISSED_KEY, severity)
+    else window.sessionStorage.removeItem(DISMISSED_KEY)
+  } catch {
+    // Storage can be blocked; the banner still hides for this page view.
+  }
+}
+
+function joinAreas(areas: string[]): string {
+  if (areas.length <= 1) return areas.join('')
+  return `${areas.slice(0, -1).join(', ')} and ${areas[areas.length - 1]}`
+}
+
+/**
+ * Compact notice shown while a dependency is degraded or unavailable. It never
+ * blocks the page, is announced by role, names the cause in words, can be
+ * dismissed for the session (it returns if things get worse), and disappears
+ * on its own once health recovers.
+ */
+export function ServiceHealthBanner() {
   const {
     overall,
-    getDegradedServices,
-    getUnavailableServices,
-    refresh,
     isLoading,
-    lastChecked
+    refresh,
+    getDegradedServices,
+    getUnavailableServices
   } = useServiceHealth()
-  const [isDismissed, setIsDismissed] = useState(false)
-  const [isExpanded, setIsExpanded] = useState(defaultExpanded)
-  const [prevOverall, setPrevOverall] = useState(overall)
+  // The first client render is always loading, so reading storage here cannot
+  // disagree with the server render.
+  const [dismissed, setDismissed] = useState<Severity | null>(readDismissed)
 
-  // Healthy → unhealthy resets dismissal.
-  if (overall !== prevOverall) {
-    setPrevOverall(overall)
-    if (prevOverall === 'healthy' && overall !== 'healthy' && isDismissed) {
-      setIsDismissed(false)
+  if (isLoading) return null
+
+  if (overall === 'healthy') {
+    // Recovery ends the incident, so the next one is announced again.
+    if (dismissed !== null) {
+      setDismissed(null)
+      writeDismissed(null)
     }
+    return null
   }
 
+  const unavailable = getUnavailableServices()
+  const degraded = getDegradedServices()
+  if (unavailable.length + degraded.length === 0) return null
+
+  const severity: Severity =
+    overall === 'unavailable' ? 'unavailable' : 'degraded'
   if (
-    typeof window === 'undefined' ||
-    overall === 'healthy' ||
-    isDismissed ||
-    isLoading
+    dismissed !== null &&
+    SEVERITY_RANK[dismissed] >= SEVERITY_RANK[severity]
   ) {
     return null
   }
 
-  const degradedServices = getDegradedServices()
-  const unavailableServices = getUnavailableServices()
-  const allAffectedServices = [...unavailableServices, ...degradedServices]
+  const areas = joinAreas([
+    ...new Set([...unavailable, ...degraded].map((s) => AFFECTED_AREA[s]))
+  ])
+  const isUnavailable = severity === 'unavailable'
+  const onlyLiveData = !isUnavailable && degraded.every((s) => s === 'circuits')
+  const title = isUnavailable
+    ? 'Some features are unavailable'
+    : onlyLiveData
+      ? 'Live data is delayed'
+      : 'Some data may be delayed'
 
-  if (allAffectedServices.length === 0) {
-    return null
-  }
-
-  const isUnavailable = overall === 'unavailable'
-  const bannerBg = isUnavailable
-    ? 'bg-red-500/90'
-    : 'bg-linear-to-r from-amber-500 to-orange-500'
-  const textColor = isUnavailable ? 'text-white' : 'text-black'
-
-  const formatServiceList = (services: ServiceName[]): string => {
-    return services.map((s) => SERVICE_DISPLAY_NAMES[s]).join(', ')
+  const dismiss = () => {
+    setDismissed(severity)
+    writeDismissed(severity)
   }
 
   return (
-    <div
-      className={`${bannerBg} ${textColor} px-4 py-2 shadow-lg z-40 ${className}`}
-    >
-      <div className="container mx-auto">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-2 flex-1 min-w-0">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              {isUnavailable ? 'Service Disruption' : 'Limited Service'}
-              {' – '}
-              {unavailableServices.length > 0 && (
-                <>
-                  {formatServiceList(unavailableServices)}
-                  {unavailableServices.length === 1 ? ' is' : ' are'}{' '}
-                  unavailable
-                </>
-              )}
-              {unavailableServices.length > 0 &&
-                degradedServices.length > 0 &&
-                ', '}
-              {degradedServices.length > 0 && (
-                <>
-                  {formatServiceList(degradedServices)}
-                  {degradedServices.length === 1 ? ' is' : ' are'} degraded
-                </>
-              )}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
+    <div className="px-4 pt-2">
+      <InlineAlert
+        tone={isUnavailable ? 'danger' : 'warning'}
+        role={isUnavailable ? 'alert' : 'status'}
+        title={title}
+      >
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <p>
+            Affected: {areas}. You can keep using the rest of the app; this
+            clears when the service recovers.
+          </p>
+          <div className="-mb-1 flex shrink-0 items-center sm:-my-2">
             <button
-              onClick={() => setIsExpanded(!isExpanded)}
-              className={`p-1 rounded-sm hover:bg-black/10 transition-colors ${textColor}`}
-              aria-label={isExpanded ? 'Hide details' : 'Show details'}
+              type="button"
+              onClick={() => void refresh()}
+              className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-xs font-medium text-primary-wh40k underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary)"
             >
-              {isExpanded ? (
-                <ChevronUp className="h-4 w-4" />
-              ) : (
-                <ChevronDown className="h-4 w-4" />
-              )}
+              <RefreshCw className="h-3 w-3" aria-hidden="true" />
+              Check again
             </button>
-
             <button
-              onClick={() => refresh()}
-              disabled={isLoading}
-              className={`p-1 rounded-sm hover:bg-black/10 transition-colors ${textColor} disabled:opacity-50`}
-              aria-label="Refresh status"
+              type="button"
+              onClick={dismiss}
+              aria-label="Dismiss"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-secondary-wh40k hover:text-primary-wh40k focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary)"
             >
-              <RefreshCw
-                className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
-              />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
-
-            {dismissible && (
-              <button
-                onClick={() => setIsDismissed(true)}
-                className={`p-1 rounded-sm hover:bg-black/10 transition-colors ${textColor}`}
-                aria-label="Dismiss banner"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
           </div>
         </div>
-
-        {isExpanded && (
-          <div
-            className={`mt-2 pt-2 border-t ${isUnavailable ? 'border-white/20' : 'border-black/10'} text-sm`}
-          >
-            <p className="opacity-90">
-              {isUnavailable
-                ? '++ Grave machine-fault ++ Several cogitators are unresponsive. Some features may not work correctly. The Tech-Priests are conducting the rites of repair.'
-                : '++ Reduced rites ++ Some features are operating with limited functionality. The Tech-Priests are restoring full service.'}
-            </p>
-            {lastChecked && hasMounted && (
-              <p className="mt-1 opacity-75 text-xs">
-                Last checked:{' '}
-                {
-                  // eslint-disable-next-line no-restricted-syntax
-                  lastChecked.toLocaleTimeString()
-                }
-              </p>
-            )}
-            {lastChecked && !hasMounted && (
-              <p className="mt-1 opacity-75 text-xs">Last checked: —</p>
-            )}
-          </div>
-        )}
-      </div>
+      </InlineAlert>
     </div>
   )
 }
