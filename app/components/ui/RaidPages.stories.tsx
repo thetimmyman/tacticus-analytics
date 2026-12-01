@@ -6,10 +6,12 @@ import type {
   BossSummary,
   RankBy
 } from '@/app/(dashboard)/leaderboards/components/boss-leaderboards/model'
+import { LapLedger } from '@/app/components/dashboard-summary/LapLedger'
+import type { LapLedgerRow } from '@/app/components/dashboard-summary/model'
 
 /**
  * Visual qualification fixtures for the compact raid pages: the Boss
- * Leaderboards toolbar. Every name and figure is
+ * Leaderboards toolbar and the dashboard lap ledger. Every name and figure is
  * invented. The column wrappers match the desktop shell: the content area is
  * the viewport minus the 240px sidebar at 1024px and above.
  */
@@ -133,4 +135,75 @@ export const ToolbarPhone: Story = {
       <Toolbar rarities={['Mythic']} includeSinglePass />
     </Column>
   )
+}
+
+const rows: LapLedgerRow[] = [
+  {
+    lap: 1,
+    bossesHit: 6,
+    bossesInLap: 6,
+    totalDamage: 412_600_000,
+    tokens: 83,
+    damagePerToken: 4_971_084,
+    isCurrent: false
+  },
+  {
+    lap: 2,
+    bossesHit: 6,
+    bossesInLap: 6,
+    totalDamage: 398_100_000,
+    tokens: 81,
+    damagePerToken: 4_914_815,
+    isCurrent: false
+  },
+  {
+    lap: 3,
+    bossesHit: 6,
+    bossesInLap: 6,
+    totalDamage: 430_900_000,
+    tokens: null,
+    damagePerToken: null,
+    isCurrent: false
+  },
+  {
+    lap: 4,
+    bossesHit: 2,
+    bossesInLap: 6,
+    totalDamage: null,
+    tokens: null,
+    damagePerToken: null,
+    isCurrent: true
+  }
+]
+
+const ledger = (props: Partial<React.ComponentProps<typeof LapLedger>>) => (
+  <LapLedger
+    state="ready"
+    rows={rows}
+    season="104"
+    rarities={['Legendary', 'Mythic']}
+    {...props}
+  />
+)
+
+export const LedgerPopulated: Story = {
+  render: () => <Column width={1200}>{ledger({})}</Column>
+}
+export const LedgerPopulated1024: Story = {
+  render: () => <Column width={784}>{ledger({})}</Column>
+}
+export const LedgerPhone: Story = {
+  render: () => <Column>{ledger({})}</Column>
+}
+export const LedgerEmpty: Story = {
+  render: () => <Column>{ledger({ rows: [] })}</Column>
+}
+export const LedgerUnavailable: Story = {
+  render: () => <Column>{ledger({ state: 'unavailable' })}</Column>
+}
+export const LedgerLoading: Story = {
+  render: () => <Column>{ledger({ state: 'loading', rows: [] })}</Column>
+}
+export const LedgerPastSeason: Story = {
+  render: () => <Column>{ledger({ isLatestSeason: false })}</Column>
 }

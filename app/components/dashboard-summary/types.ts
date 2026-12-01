@@ -5,6 +5,8 @@ export interface DashboardSummaryProps {
   selectedGuild: string
   selectedSeason: string
   hasCluster?: boolean
+  /** The season shown is the newest, so its last lap is still being played. */
+  isLatestSeason?: boolean
   /** Resolved server-side; never read DEPLOYMENT_ENV in a client component. */
   isAlpha?: boolean
   /** Null when the gate is off or the RPC errored. */

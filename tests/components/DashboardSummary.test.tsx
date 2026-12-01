@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, act } from '@testing-library/react'
+import { render, screen, waitFor, act, within } from '@testing-library/react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import DashboardSummary from '@/app/components/DashboardSummary'
 import * as queryHooks from '@/app/lib/hooks/queries'
@@ -339,5 +339,58 @@ describe('DashboardSummary', () => {
     expect(screen.getByTestId('composed-chart')).toBeInTheDocument()
     expect(screen.getByText('Total: 4')).toBeInTheDocument()
     expect(screen.getByText('1.0M')).toBeInTheDocument()
+  })
+
+  it('shows the lap ledger empty state, then an unavailable state on a failed read', () => {
+    const { unmount } = render(
+      <DashboardSummary selectedGuild="TESTGUILD" selectedSeason="81" />
+    )
+    expect(screen.getByText('No laps recorded yet')).toBeInTheDocument()
+    unmount()
+
+    mockedQueries.useDamageByBossLoop.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isPending: false,
+      isError: true
+    } as unknown as UseQueryResult<never, Error>)
+    render(<DashboardSummary selectedGuild="TESTGUILD" selectedSeason="81" />)
+    expect(screen.getByText('Lap ledger unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('No laps recorded yet')).toBeNull()
+  })
+
+  it('lists recorded laps with tokens and marks the newest lap', () => {
+    mockedQueries.useDamageByBossLoop.mockReturnValue(
+      queryResult({
+        data: [
+          { loop: 0, 'Boss Alpha': 1000 },
+          { loop: 1, 'Boss Alpha': 1200 }
+        ],
+        bosses: ['Boss Alpha'],
+        detailedData: [0, 1].map((loop) => ({
+          loop,
+          bossName: 'Boss Alpha',
+          avgDamage: 1000,
+          maxDamage: 2000,
+          totalDamage: loop === 0 ? 4000 : 6000,
+          hitCount: 4,
+          startTime: null,
+          endTime: null,
+          isPrime: false
+        }))
+      })
+    )
+    mockedQueries.useTokenUsageByLoop.mockReturnValue(
+      queryResult({
+        0: { bosses: 4, primes: 0, rarities: [], displayLoop: 0 }
+      })
+    )
+    render(<DashboardSummary selectedGuild="TESTGUILD" selectedSeason="81" />)
+    const ledger = screen.getByTestId('lap-ledger')
+    expect(within(ledger).getAllByText('Current').length).toBeGreaterThan(0)
+    // Lap 2 has no token record, so it says so instead of showing zero.
+    expect(
+      within(ledger).getAllByText('Not recorded').length
+    ).toBeGreaterThanOrEqual(2)
   })
 })

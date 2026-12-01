@@ -115,6 +115,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
         selectedSeason={selectedSeason}
         hasCluster={hasValidCluster}
         isAlpha={isAlpha}
+        isLatestSeason={selectedSeason === latestSeason}
         initialForecast={initialForecast}
         initialOutlook={initialOutlook}
       />
