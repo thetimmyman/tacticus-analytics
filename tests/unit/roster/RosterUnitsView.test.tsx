@@ -107,3 +107,68 @@ describe('RosterUnitsView table', () => {
     expect(tableRowNames()).toEqual(['Alpha', 'Beta', 'Gamma'])
   })
 })
+
+describe('roster level and ability badges', () => {
+  afterEach(() => cleanup())
+
+  const withAbilities: ProcessedRosterUnit[] = [
+    {
+      ...baseUnit,
+      id: 'u1',
+      name: 'Alpha',
+      xpLevel: 60,
+      abilities: [
+        { id: 'active', level: 35 },
+        { id: 'passive', level: 32 }
+      ]
+    },
+    { ...baseUnit, id: 'u2', name: 'Beta', xpLevel: 8, abilities: [] }
+  ]
+
+  it('shows Lv chip and A/P badges with spoken ability levels in the table', () => {
+    render(
+      <RosterUnitsView
+        units={withAbilities}
+        totalFilteredCount={2}
+        viewMode="table"
+        rf={makeRf()}
+      />
+    )
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
+    const alpha = within(rows[0])
+    expect(alpha.getByText('Lv 60')).toBeTruthy()
+    expect(alpha.getByText('A 35')).toBeTruthy()
+    expect(alpha.getByText('P 32')).toBeTruthy()
+    expect(alpha.getByText('Active ability level 35')).toBeTruthy()
+    expect(alpha.getByText('Passive ability level 32')).toBeTruthy()
+  })
+
+  it('renders no ability badges when a unit has no recorded abilities', () => {
+    render(
+      <RosterUnitsView
+        units={[withAbilities[1]]}
+        totalFilteredCount={1}
+        viewMode="table"
+        rf={makeRf()}
+      />
+    )
+    const row = within(screen.getByRole('table')).getAllByRole('row')[1]
+    expect(within(row).queryByText(/ability level/)).toBeNull()
+    expect(within(row).getByText('Lv 8')).toBeTruthy()
+  })
+
+  it('labels the tile ability levels for assistive technology', () => {
+    render(
+      <RosterUnitsView
+        units={[withAbilities[0]]}
+        totalFilteredCount={1}
+        viewMode="grid"
+        rf={makeRf()}
+      />
+    )
+    const tile = screen.getByRole('button', { name: 'Alpha details' })
+    expect(within(tile).getByText('Active ability level 35')).toBeTruthy()
+    expect(within(tile).getByText('Passive ability level 32')).toBeTruthy()
+    expect(within(tile).getByText('Lv 60')).toBeTruthy()
+  })
+})

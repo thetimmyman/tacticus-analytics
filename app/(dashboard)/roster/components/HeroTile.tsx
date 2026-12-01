@@ -1,4 +1,5 @@
 import { TileStars } from './TileStars'
+import { LevelChip } from './AbilityBadges'
 import {
   getRankColor,
   getRankIconUrl,
@@ -126,9 +127,10 @@ export function HeroTile({
           )}
 
           {/* Level chip, bottom-right — the game's own placement. */}
-          <span className="absolute bottom-[3%] right-[4%] rounded-sm bg-black/75 px-1 text-[10px] font-semibold leading-4 text-white">
-            {xpLevel}
-          </span>
+          <LevelChip
+            level={xpLevel}
+            className="absolute bottom-[3%] right-[4%] rounded-sm px-1 py-0 leading-4"
+          />
 
           {/* Stars straddle the frame's top edge. */}
           <TileStars
@@ -145,9 +147,15 @@ export function HeroTile({
             <span
               key={ability.id}
               className="min-w-0 flex-1 rounded-xs bg-black/60 text-center text-[10px] font-bold leading-4 text-white ring-1 ring-white/20"
-              title={`${index === 0 ? 'Active' : 'Passive'} ability level`}
+              title={`${index === 0 ? 'Active' : 'Passive'} ability level ${ability.level}`}
             >
-              {ability.level}
+              <span aria-hidden="true">
+                {index === 0 ? 'A' : 'P'} {ability.level}
+              </span>
+              <span className="sr-only">
+                {index === 0 ? 'Active' : 'Passive'} ability level{' '}
+                {ability.level}
+              </span>
             </span>
           ))}
         </div>

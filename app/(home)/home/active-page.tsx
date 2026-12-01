@@ -321,6 +321,14 @@ export default async function ActiveHomePage({
       hasPlayerApiKey={
         landingData?.credentialHealth?.playerApiKey === 'healthy'
       }
+      standing={
+        landingData
+          ? {
+              guildRank: landingData.guildStats.currentRank,
+              playerRank: landingData.personalStats.guildRank
+            }
+          : undefined
+      }
     />
   )
 }

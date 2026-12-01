@@ -2,7 +2,7 @@
 
 import { useState, useId } from 'react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import { Button, Input } from '@tacticus/ui-kit'
+import { Button, CopyableId, Input } from '@tacticus/ui-kit'
 import { ModalShell } from '@/app/components/ui/ModalShell'
 import { MemberName } from '@/app/components/ui/MemberName'
 import type { BaseModalProps } from './types'
@@ -121,9 +121,12 @@ export function InviteCodeModal({ member, onClose }: InviteCodeModalProps) {
                 Invite Code
               </p>
               <div className="flex items-center gap-3">
-                <code className="text-2xl font-mono font-bold text-emerald-200 tracking-wider">
-                  {generatedCode}
-                </code>
+                <CopyableId
+                  value={generatedCode}
+                  label="invite code"
+                  maxChars={32}
+                  className="text-emerald-200 [&_code]:text-2xl [&_code]:font-bold [&_code]:tracking-wider [&_code]:text-emerald-200"
+                />
               </div>
               {expiresAt && (
                 <p className="text-xs text-emerald-300/70 mt-2">

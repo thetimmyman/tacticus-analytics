@@ -8,6 +8,7 @@ import { FactionIcon } from './FactionIcon'
 import { AllianceIcon } from './AllianceIcon'
 import { RankIcon } from './RankIcon'
 import { HeroTile } from './HeroTile'
+import { AbilityBadges, LevelChip } from './AbilityBadges'
 import { HeroDetailSheet } from './HeroDetailSheet'
 import { getRarityBorderColor, type UnitRarity } from '../utils/roster-helpers'
 import { getPortraitUrl } from '../utils/tile-art'
@@ -128,10 +129,7 @@ export function RosterUnitsView({
       key: 'xpLevel',
       header: 'Level',
       align: 'center',
-      // DataTable's <td> forces text-secondary; the level cell needs text-primary.
-      render: (unit) => (
-        <span className="text-primary-wh40k">{unit.xpLevel}</span>
-      )
+      render: (unit) => <LevelChip level={unit.xpLevel} />
     },
     {
       key: 'rarity',
@@ -163,11 +161,7 @@ export function RosterUnitsView({
       header: 'Abilities',
       align: 'center',
       sortable: false,
-      render: (unit) => (
-        <span className="text-xs">
-          {(unit.abilities ?? []).map((a) => a.level).join(' / ')}
-        </span>
-      )
+      render: (unit) => <AbilityBadges abilities={unit.abilities ?? []} />
     }
   ]
 
