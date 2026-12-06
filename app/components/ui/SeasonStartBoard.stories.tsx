@@ -19,12 +19,12 @@ type Story = StoryObj
 
 const slots: ClaimSlot[] = [
   { tier: 1, set: 0, bossName: 'Sample Brood Lord' },
-  { tier: 1, set: 1, bossName: 'Sample Warden' },
+  { tier: 1, set: 1, bossName: 'Sample Gate Sentinel' },
   { tier: 1, set: 2, bossName: 'Sample Hive Tyrant With A Long Name' },
   { tier: 2, set: 0, bossName: 'Sample Plague Walker' },
   { tier: 2, set: 1, bossName: 'Sample Daemon Prince' },
-  { tier: 3, set: 0, bossName: 'Sample Bio Titan' },
-  { tier: 3, set: 1, bossName: 'Sample Ancient Reaper' }
+  { tier: 3, set: 0, bossName: 'Sample Bio Colossus' },
+  { tier: 3, set: 1, bossName: 'Sample Ancient Harvester' }
 ]
 
 const roster = [
