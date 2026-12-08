@@ -13,7 +13,8 @@ name: Dependabot automerge
 
 # No third-party action: this repository allows only GitHub-owned actions. The
 # update types come from the metadata block ending Dependabot's commit message
-# (each dependency must be a semver patch or minor bump), the ecosystem from the
+# (each dependency must be a semver patch or minor bump; for indirect ones, which
+# carry no update type, from the versions in the message), the ecosystem from the
 # branch name, and the directory from the files the PR changes. Commits by anyone
 # other than Dependabot leave the PR for review.
 
@@ -67,10 +68,46 @@ jobs:
           foreign="$(gh api --paginate "$commits" --jq '.[] | select(.author.login != "dependabot[bot]") | .sha')"
 
           # The metadata block is the last `---` ... `...` section of the first commit.
-          metadata="$(gh api "$commits" --jq '.[0].commit.message' |
+          message="$(gh api "$commits" --jq '.[0].commit.message')"
+          metadata="$(printf '%s\n' "$message" |
             awk '/^---$/ { block = ""; on = 1; next } /^\.\.\.$/ { on = 0 } on { block = block $0 "\n" } END { printf "%s", block }')"
-          deps="$(printf '%s' "$metadata" | grep -c '^- dependency-name: ' || true)"
-          semver="$(printf '%s' "$metadata" | grep -cE '^  update-type: version-update:semver-(patch|minor)$' || true)"
+
+          # Dependabot omits update-type for indirect dependencies, so derive it from the
+          # message's "from OLD to NEW" line: same major (same minor below 1.0) and NEW > OLD.
+          derive_update_type() {
+            local old new
+            old="$(printf '%s\n' "$message" | awk -v n="$1" -v to="$2" '
+              (index($0, "[" n "](") || index($0, "`" n "`")) && match($0, / from [^ ]+ to [^ ]+/) {
+                split(substr($0, RSTART + 6, RLENGTH - 6), p, " to "); sub(/\.$/, "", p[2])
+                if (p[2] == to) { print p[1]; exit }
+              }')"
+            old="${old#v}"; new="${2#v}"
+            local re='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
+            [[ "$old" =~ $re ]] || return 0
+            local omaj="${BASH_REMATCH[1]}" omin="${BASH_REMATCH[2]}"
+            [[ "$new" =~ $re ]] || return 0
+            local nmaj="${BASH_REMATCH[1]}" nmin="${BASH_REMATCH[2]}"
+            [ "$old" != "$new" ] && [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n1)" = "$new" ] || return 0
+            [ "$omaj" = "$nmaj" ] || return 0
+            if [ "$omin" = "$nmin" ]; then echo version-update:semver-patch
+            elif [ "$omaj" != 0 ]; then echo version-update:semver-minor
+            fi
+          }
+
+          deps=0
+          semver=0
+          while IFS=$'\t' read -r name version type; do
+            [ -n "$name" ] || continue
+            deps=$((deps + 1))
+            [ -n "$type" ] || type="$(derive_update_type "$name" "$version")"
+            case "$type" in
+              version-update:semver-patch | version-update:semver-minor) semver=$((semver + 1)) ;;
+            esac
+          done < <(printf '%s' "$metadata" | awk '
+            /^- dependency-name: / { if (n != "") print n "\t" v "\t" t; n = $3; v = ""; t = ""; next }
+            /^  dependency-version: / { v = $2 }
+            /^  update-type: / { t = $2 }
+            END { if (n != "") print n "\t" v "\t" t }')
           kind=other
           if [ -z "$foreign" ] && [ "$deps" -gt 0 ] && [ "$semver" -eq "$deps" ]; then
             kind=semver
@@ -96,7 +133,7 @@ jobs:
             if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
               gh pr merge --disable-auto "$PR_URL"
             fi
-            echo "::notice::not eligible for auto-merge ($semver of $deps dependencies semver patch or minor, ${foreign:+commits not by Dependabot, }$ecosystem, files: $(printf '%s' "$files" | tr '\n' ' ')); left for manual review"
+            echo "::notice::not eligible for auto-merge ($semver of $deps dependencies semver patch or minor,${foreign:+commits not by Dependabot, }$ecosystem, files: $(printf '%s' "$files" | tr '\n' ' ')); left for manual review"
             exit 0
           fi
 
