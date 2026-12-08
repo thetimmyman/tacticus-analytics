@@ -19,7 +19,7 @@ export function requirePartnerWarMetaKey(
   endpoint: string
 ): void {
   requireBearerSecret(request, {
-    secret: process.env[PARTNER_WAR_META_KEY_ENV],
+    secret: process.env.PARTNER_WAR_META_API_KEY,
     envVarName: PARTNER_WAR_META_KEY_ENV,
     endpoint
   })
