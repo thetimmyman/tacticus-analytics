@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import MfaChallenge from '@/app/components/auth/MfaChallenge'
+import { installMfaVerifyRouteFake } from '@/tests/helpers/mfa-verify-route-fake'
 
 const auth = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -66,7 +67,7 @@ describe('MfaChallenge', () => {
     vi.clearAllMocks()
     signedInWithAuthenticator()
     vi.stubGlobal('location', { assign, replace, href: '' })
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
+    installMfaVerifyRouteFake(auth)
   })
 
   afterEach(() => {
@@ -166,6 +167,27 @@ describe('MfaChallenge', () => {
       screen.getByRole('button', { name: /try again in \d+s/i })
     ).toBeDisabled()
     expect(screen.getByText(/verification is paused/i)).toBeInTheDocument()
+  })
+
+  it('pauses for the route Retry-After when the account budget is spent', async () => {
+    auth.verify.mockResolvedValue({
+      data: null,
+      error: {
+        status: 429,
+        code: 'over_request_rate_limit',
+        message: 'Too many attempts',
+        retryAfterSeconds: 240
+      }
+    })
+    render(<MfaChallenge redirectTo="/wars" />)
+    const input = await ready()
+
+    fireEvent.change(input, { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: /verify and sign in/i }))
+
+    expect(
+      await screen.findByRole('button', { name: /try again in 240s/i })
+    ).toBeDisabled()
   })
 
   it('does not call the auth server for an incomplete code', async () => {

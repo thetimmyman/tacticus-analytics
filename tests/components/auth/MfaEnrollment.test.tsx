@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import MfaEnrollment from '@/app/components/auth/MfaEnrollment'
+import { installMfaVerifyRouteFake } from '@/tests/helpers/mfa-verify-route-fake'
 
 const auth = vi.hoisted(() => ({
   listFactors: vi.fn(),
@@ -68,6 +69,11 @@ describe('MfaEnrollment', () => {
     })
     auth.verify.mockResolvedValue({ data: {}, error: null })
     auth.signOut.mockResolvedValue({ error: null })
+    installMfaVerifyRouteFake(auth)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('reports the off state with an action to set up', async () => {
