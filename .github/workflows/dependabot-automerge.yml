@@ -104,8 +104,9 @@ jobs:
               version-update:semver-patch | version-update:semver-minor) semver=$((semver + 1)) ;;
             esac
           done < <(printf '%s' "$metadata" | awk '
-            /^- dependency-name: / { if (n != "") print n "\t" v "\t" t; n = $3; v = ""; t = ""; next }
-            /^  dependency-version: / { v = $2 }
+            function unquote(s) { if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2); return s }
+            /^- dependency-name: / { if (n != "") print n "\t" v "\t" t; n = unquote($3); v = ""; t = ""; next }
+            /^  dependency-version: / { v = unquote($2) }
             /^  update-type: / { t = $2 }
             END { if (n != "") print n "\t" v "\t" t }')
           kind=other
