@@ -11,6 +11,22 @@ import { getSharedFetch } from '@/app/lib/network/undici-agent'
 export async function createClient(): Promise<
   ReturnType<typeof createServerClient<Database>>
 > {
+  return createSessionClient(true)
+}
+
+/**
+ * Session client that still sees an account waiting for its two-factor code as signed in.
+ * Only the code-check route may use it: everything else must use `createClient()`.
+ */
+export async function createPendingMfaClient(): Promise<
+  ReturnType<typeof createServerClient<Database>>
+> {
+  return createSessionClient(false)
+}
+
+async function createSessionClient(
+  guardMfa: boolean
+): Promise<ReturnType<typeof createServerClient<Database>>> {
   try {
     const cookieStore = await cookies()
     const siteUrl =
@@ -53,7 +69,7 @@ export async function createClient(): Promise<
         }
       }
     )
-    return guardAuthClientWithMfa(sessionClient)
+    return guardMfa ? guardAuthClientWithMfa(sessionClient) : sessionClient
   } catch (_error) {
     return createServerClient<Database>(
       serverEnv.SUPABASE_INTERNAL_URL,

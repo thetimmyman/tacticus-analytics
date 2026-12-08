@@ -20,6 +20,8 @@ import {
 } from '@/app/lib/auth/mfa-client'
 
 const RATE_LIMIT_PAUSE_SECONDS = 60
+// Longer waits (the daily cap) keep the message but not a countdown measured in hours.
+const MAX_PAUSE_SECONDS = 5 * 60
 
 type Phase = 'checking' | 'ready' | 'unavailable'
 
@@ -117,14 +119,15 @@ export default function MfaChallenge({ redirectTo }: MfaChallengeProps) {
     setSubmitting(true)
     setError(null)
     try {
-      const result = await verifyAuthenticatorCode(dbClient(), factorId, code)
+      const result = await verifyAuthenticatorCode(factorId, code)
       if (result.ok) {
         finish()
         return
       }
       setError(userFacingMfaError(result.error))
       if (classifyMfaError(result.error) === 'rate_limited') {
-        setPauseSeconds(RATE_LIMIT_PAUSE_SECONDS)
+        const wait = result.error.retryAfterSeconds ?? RATE_LIMIT_PAUSE_SECONDS
+        setPauseSeconds(Math.min(MAX_PAUSE_SECONDS, wait))
       }
       setCode('')
     } catch {

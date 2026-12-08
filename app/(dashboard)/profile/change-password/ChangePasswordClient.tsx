@@ -179,7 +179,6 @@ export default function ChangePasswordClient({
       if (codeStep) {
         // Password already verified in the first step; a second login would drop the code check.
         const verified = await verifyAuthenticatorCode(
-          supabase,
           codeStep.factorId,
           mfaCode
         )

@@ -164,11 +164,7 @@ export default function MfaEnrollment() {
     setBusy(true)
     setError(null)
     try {
-      const result = await verifyAuthenticatorCode(
-        dbClient(),
-        enrollment.factorId,
-        code
-      )
+      const result = await verifyAuthenticatorCode(enrollment.factorId, code)
       if (!result.ok) {
         setError(userFacingMfaError(result.error))
         setCode('')
@@ -209,7 +205,7 @@ export default function MfaEnrollment() {
     setError(null)
     try {
       // A fresh code first, so an unattended signed-in browser cannot switch protection off.
-      const check = await verifyAuthenticatorCode(dbClient(), factor.id, code)
+      const check = await verifyAuthenticatorCode(factor.id, code)
       if (!check.ok) {
         setError(userFacingMfaError(check.error))
         setCode('')

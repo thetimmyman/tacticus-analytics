@@ -2,9 +2,8 @@
 
 /**
  * Browser-side two-factor calls. The auth server owns the rules: it requires a challenged
- * session before a verified factor can be removed, and issues the upgraded session. It does
- * not lock an account after wrong codes (a self-hosted server was observed accepting
- * unlimited attempts), so throttling wrong codes belongs to the gateway in front of it.
+ * session before a verified factor can be removed, and issues the upgraded session. Code
+ * checks go through `/api/auth/mfa/verify`, which holds the per-account attempt budget.
  * This module only sequences calls and maps results to the shapes the forms render.
  */
 
@@ -19,6 +18,8 @@ import {
 
 type AuthClient = Pick<SupabaseClient, 'auth'>
 
+export const MFA_VERIFY_ENDPOINT = '/api/auth/mfa/verify'
+
 export interface MfaFactorList {
   all: MfaFactorSummary[]
   verified: MfaFactorSummary[]
@@ -29,7 +30,12 @@ export type MfaCallResult<T> =
   | { ok: true; data: T }
   | {
       ok: false
-      error: { message?: string | null; code?: string | null; status?: number }
+      error: {
+        message?: string | null
+        code?: string | null
+        status?: number
+        retryAfterSeconds?: number
+      }
     }
 
 export async function listAuthenticatorFactors(
@@ -48,9 +54,11 @@ export async function listAuthenticatorFactors(
   }
 }
 
-/** Challenge and verify in one step; success upgrades the session to aal2 and rewrites its cookies. */
+/**
+ * Checks a code through the app's verify route. Success upgrades the session to aal2; the
+ * route rewrites the session cookies, which the browser client reads on its next call.
+ */
 export async function verifyAuthenticatorCode(
-  client: AuthClient,
   factorId: string,
   rawCode: string
 ): Promise<MfaCallResult<null>> {
@@ -58,15 +66,22 @@ export async function verifyAuthenticatorCode(
   if (code.length !== MFA_CODE_LENGTH) {
     return { ok: false, error: { code: 'mfa_verification_failed' } }
   }
-  const challenge = await client.auth.mfa.challenge({ factorId })
-  if (challenge.error || !challenge.data) {
-    return { ok: false, error: challenge.error ?? {} }
-  }
-  const verify = await client.auth.mfa.verify({
-    factorId,
-    challengeId: challenge.data.id,
-    code
+  const response = await fetch(MFA_VERIFY_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ factorId, code })
   })
-  if (verify.error) return { ok: false, error: verify.error }
-  return { ok: true, data: null }
+  if (response.ok) return { ok: true, data: null }
+  const payload = (await response.json().catch(() => null)) as {
+    error?: {
+      message?: string | null
+      code?: string | null
+      retryAfterSeconds?: number
+    }
+  } | null
+  return {
+    ok: false,
+    error: { ...(payload?.error ?? {}), status: response.status }
+  }
 }

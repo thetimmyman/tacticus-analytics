@@ -163,7 +163,7 @@ export function userFacingMfaError(
 ): string {
   switch (classifyMfaError(error)) {
     case 'rate_limited':
-      return 'Too many attempts. Wait a minute, then try again.'
+      return 'Too many attempts. Wait a few minutes, then try again.'
     case 'expired':
       return 'That code has expired. Enter the latest code from your authenticator app.'
     case 'invalid_code':
