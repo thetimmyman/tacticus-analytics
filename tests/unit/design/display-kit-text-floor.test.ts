@@ -18,6 +18,7 @@ const KIT_FILES = [
   'packages/ui-kit/src/Chip.tsx',
   'packages/ui-kit/src/SegmentedToggle.tsx',
   'packages/ui-kit/src/PageHeader.tsx',
+  'packages/ui-kit/src/CopyableId.tsx',
   'app/components/ui/MetricBar.tsx',
   'app/components/ui/BarMeter.tsx'
 ]

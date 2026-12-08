@@ -677,6 +677,18 @@
     {
       "file": "20261201010000_global_war_archive_defense_holds.sql",
       "reason": "production-app-schema"
+    },
+    {
+      "file": "20261201120000_war_personal_teams.sql",
+      "reason": "production-app-schema"
+    },
+    {
+      "file": "20261201130000_saved_custom_teams.sql",
+      "reason": "production-app-schema"
+    },
+    {
+      "file": "20261201140000_season_start_claims.sql",
+      "reason": "production-app-schema"
     }
   ]
 }

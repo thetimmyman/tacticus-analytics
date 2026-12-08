@@ -68,31 +68,6 @@ vi.mock('@tacticus/ui-kit', async (importOriginal) => ({
   ClientDate: ({ date }: { date: string }) => <span>{date}</span>
 }))
 
-vi.mock('@tacticus/ui-kit/radix-tabs', () => ({
-  RadixTabs: ({
-    children,
-    onValueChange
-  }: PropsWithChildren<{ onValueChange: (value: string) => void }>) => (
-    <div
-      onClick={(event) => {
-        const button = (event.target as Element).closest<HTMLElement>(
-          'button[data-value]'
-        )
-        if (button?.dataset.value) onValueChange(button.dataset.value)
-      }}
-    >
-      {children}
-    </div>
-  ),
-  RadixTabsList: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  RadixTabsTrigger: ({
-    children,
-    value
-  }: PropsWithChildren<{ value: string }>) => (
-    <button data-value={value}>{children}</button>
-  )
-}))
-
 vi.mock('@/app/components/filters/RarityFilterControls', () => ({
   RarityFilterControls: () => null
 }))
@@ -388,7 +363,7 @@ describe('BossLeaderboards request lifecycle', () => {
     await user.click(
       screen.getByRole('button', { name: /Show single-pass stages L1/i })
     )
-    await user.click(screen.getByRole('button', { name: 'L1' }))
+    await user.click(screen.getByRole('radio', { name: 'L1' }))
     await user.click(screen.getByRole('button', { name: /SinglePassBoss/ }))
 
     await waitFor(() => expect(leaderboardRequests).toContain('SinglePassBoss'))

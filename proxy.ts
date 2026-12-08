@@ -104,6 +104,7 @@ const PROTECTED_PATHS = [
   '/dashboard',
   '/error-codes',
   '/error-monitoring',
+  '/goals',
   '/guild-management',
   '/guild-ops',
   '/guild-settings',

@@ -33,8 +33,15 @@ const MAX_HEROES = 15
 const MAX_USE_AGAINST = 200
 const ROLES: HeroRole[] = ['core', 'flex', 'mow']
 
+type EditableTeam = Pick<
+  MetaTeam,
+  'name' | 'side' | 'priority' | 'notes' | 'use_against' | 'heroes'
+>
+
 interface TeamFormDialogProps {
-  team: MetaTeam | null
+  team: EditableTeam | null
+  /** A member's own team: no "use against" field, and the side is fixed once saved. */
+  personal?: boolean
   catalog: HeroCatalog | undefined
   onOpenChange: (open: boolean) => void
   onSave: (payload: TeamPayload) => Promise<void>
@@ -42,6 +49,7 @@ interface TeamFormDialogProps {
 
 export default function TeamFormDialog({
   team,
+  personal = false,
   catalog,
   onOpenChange,
   onSave
@@ -125,7 +133,11 @@ export default function TeamFormDialog({
       onOpenChange(false)
     } catch (error) {
       setSaveError(
-        error instanceof Error ? error.message : 'Failed to save shared team'
+        error instanceof Error
+          ? error.message
+          : personal
+            ? 'Failed to save team'
+            : 'Failed to save shared team'
       )
     } finally {
       setSaving(false)
@@ -138,12 +150,20 @@ export default function TeamFormDialog({
         <form onSubmit={handleSubmit} className="space-y-5">
           <RadixDialogHeader>
             <RadixDialogTitle>
-              {team ? 'Edit shared team' : 'New shared team'}
+              {personal
+                ? team
+                  ? 'Edit my team'
+                  : 'New personal team'
+                : team
+                  ? 'Edit shared team'
+                  : 'New shared team'}
             </RadixDialogTitle>
             <RadixDialogDescription className="sr-only">
-              {team
-                ? 'Update a guild War Room team.'
-                : 'Create a guild War Room team.'}
+              {personal
+                ? 'Only you can see this team.'
+                : team
+                  ? 'Update a guild War Room team.'
+                  : 'Create a guild War Room team.'}
             </RadixDialogDescription>
           </RadixDialogHeader>
 
@@ -166,6 +186,7 @@ export default function TeamFormDialog({
               <RadixSelect
                 value={side}
                 onValueChange={(value) => setSide(value as WarSide)}
+                disabled={personal && team !== null}
               >
                 <RadixSelectTrigger aria-label="Team side">
                   <RadixSelectValue />
@@ -191,16 +212,18 @@ export default function TeamFormDialog({
               />
             </div>
 
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="war-room-team-use-against">Use against</Label>
-              <Input
-                id="war-room-team-use-against"
-                value={useAgainst}
-                onChange={(event) => setUseAgainst(event.target.value)}
-                placeholder="CRIMJ, Death Guard, anything Mech"
-                maxLength={MAX_USE_AGAINST}
-              />
-            </div>
+            {personal ? null : (
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="war-room-team-use-against">Use against</Label>
+                <Input
+                  id="war-room-team-use-against"
+                  value={useAgainst}
+                  onChange={(event) => setUseAgainst(event.target.value)}
+                  placeholder="CRIMJ, Death Guard, anything Mech"
+                  maxLength={MAX_USE_AGAINST}
+                />
+              </div>
+            )}
 
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="war-room-team-notes">Notes</Label>
@@ -209,6 +232,7 @@ export default function TeamFormDialog({
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
                 placeholder="Optional"
+                maxLength={personal ? 500 : undefined}
                 rows={3}
               />
             </div>

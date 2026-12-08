@@ -6,6 +6,7 @@ import { StarDisplay } from '@/app/components/StarDisplay'
 import { FactionIcon } from './FactionIcon'
 import { AllianceIcon } from './AllianceIcon'
 import { RankIcon } from './RankIcon'
+import { AbilityBadges } from './AbilityBadges'
 import { getRankName, getRarityBorderColor } from '../utils/roster-helpers'
 import {
   getFrameUrl,
@@ -132,9 +133,11 @@ export function HeroDetailSheet({ unit, onClose }: HeroDetailSheetProps) {
           </div>
           <div className="col-span-2">
             <span className="text-secondary-wh40k">Abilities </span>
-            <span className="text-primary-wh40k">
-              {(unit.abilities ?? []).map((a) => a.level).join(' / ') || '—'}
-            </span>
+            {(unit.abilities ?? []).length > 0 ? (
+              <AbilityBadges abilities={unit.abilities ?? []} />
+            ) : (
+              <span className="text-primary-wh40k">—</span>
+            )}
           </div>
         </div>
       </div>

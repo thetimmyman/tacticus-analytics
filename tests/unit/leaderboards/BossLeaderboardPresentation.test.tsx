@@ -1,5 +1,5 @@
 import type { PropsWithChildren, ReactNode } from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Rarity } from '@tacticus/app-core/rarity-utils'
@@ -10,7 +10,8 @@ import type {
   BossSummary
 } from '@/app/(dashboard)/leaderboards/components/boss-leaderboards/model'
 
-vi.mock('@tacticus/ui-kit', () => ({
+vi.mock('@tacticus/ui-kit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tacticus/ui-kit')>()),
   ClientDate: ({ date }: { date: string }) => <span>{date}</span>,
   DataTable: ({
     rows,
@@ -49,25 +50,6 @@ vi.mock('@tacticus/ui-kit', () => ({
         ))}
       </tbody>
     </table>
-  )
-}))
-
-vi.mock('@tacticus/ui-kit/radix-tabs', () => ({
-  RadixTabs: ({
-    children,
-    onValueChange
-  }: PropsWithChildren<{ onValueChange: (value: string) => void }>) => (
-    <div>
-      <button onClick={() => onValueChange('M2')}>Choose M2</button>
-      {children}
-    </div>
-  ),
-  RadixTabsList: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  RadixTabsTrigger: ({
-    children,
-    value
-  }: PropsWithChildren<{ value: string }>) => (
-    <button data-level={value}>{children}</button>
   )
 }))
 
@@ -186,6 +168,11 @@ describe('boss leaderboard presentation boundaries', () => {
         rarityCounts={{ Mythic: 1, Legendary: 2 }}
         onRaritiesChange={onRaritiesChange}
         onRaritiesReset={onRaritiesReset}
+        singlePassStages={[]}
+        includeSinglePass={false}
+        onIncludeSinglePassChange={vi.fn()}
+        rankBy="max"
+        onRankByChange={vi.fn()}
         levels={['M2', 'L1']}
         activeLevel="L1"
         bossesByLevel={{ M2: [mythicBoss], L1: [selectedBoss, leftPrime] }}
@@ -195,13 +182,16 @@ describe('boss leaderboard presentation boundaries', () => {
     )
 
     expect(
-      screen.getByText('Cluster: TEST | Season: 106 | Bosses Found: 3')
+      screen.getByRole('heading', { level: 2, name: 'Boss Leaderboards' })
     ).toBeInTheDocument()
+    expect(screen.getByText('Cluster: TEST')).toBeInTheDocument()
+    expect(screen.getByText('Season 106')).toBeInTheDocument()
+    expect(screen.getByText('3 bosses found')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Only Mythic' }))
     expect(onRaritiesChange).toHaveBeenCalledWith(['Mythic'])
     await user.click(screen.getByRole('button', { name: 'Reset rarities' }))
     expect(onRaritiesReset).toHaveBeenCalledOnce()
-    await user.click(screen.getByRole('button', { name: 'Choose M2' }))
+    await user.click(screen.getByRole('radio', { name: 'M2' }))
     expect(onBossSelect).toHaveBeenCalledWith('Mythic-1-0-MythicBoss')
     await user.click(screen.getByRole('button', { name: /PrimeBoss/ }))
     expect(onBossSelect).toHaveBeenCalledWith('Legendary-0-1-PrimeBoss')
@@ -209,7 +199,6 @@ describe('boss leaderboard presentation boundaries', () => {
 
   it('renders mobile and desktop results and forwards rank mode changes', async () => {
     const user = userEvent.setup()
-    const onRankByChange = vi.fn()
     const heroMappings = new Map<string, HeroMapping>([
       [
         'hero-1',
@@ -226,7 +215,6 @@ describe('boss leaderboard presentation boundaries', () => {
         activeLevel="L1"
         selectedBoss={selectedBoss}
         rankBy="max"
-        onRankByChange={onRankByChange}
         loading={false}
         entries={[entry]}
         heroMappings={heroMappings}
@@ -259,9 +247,85 @@ describe('boss leaderboard presentation boundaries', () => {
     expect(headers.every((header) => header.dataset.sortable === 'false')).toBe(
       true
     )
+  })
 
-    await user.click(screen.getByRole('button', { name: 'Avg Damage' }))
+  it('keeps level and rank basis as named radio groups and reports changes', async () => {
+    const user = userEvent.setup()
+    const onRankByChange = vi.fn()
+    const onBossSelect = vi.fn()
+    render(
+      <BossSelectionControls
+        contextLabel="Guild: Alpha"
+        season="106"
+        bossCount={1}
+        availableRarities={['Legendary']}
+        selectedRarities={['Legendary']}
+        defaultRarities={['Legendary']}
+        rarityCounts={{}}
+        onRaritiesChange={vi.fn()}
+        onRaritiesReset={vi.fn()}
+        singlePassStages={[]}
+        includeSinglePass={false}
+        onIncludeSinglePassChange={vi.fn()}
+        rankBy="max"
+        onRankByChange={onRankByChange}
+        levels={['L2', 'L1']}
+        activeLevel="L1"
+        bossesByLevel={{ L1: [selectedBoss], L2: [selectedBoss] }}
+        selectedBossId="Legendary-0-0-MainBoss"
+        onBossSelect={onBossSelect}
+      />
+    )
+
+    const rank = screen.getByRole('radiogroup', { name: 'Rank by' })
+    expect(screen.getByRole('radiogroup', { name: 'Boss level' })).toBeVisible()
+    expect(
+      within(rank).getByRole('radio', { name: 'Max Damage' })
+    ).toBeChecked()
+    await user.click(within(rank).getByRole('radio', { name: 'Avg Damage' }))
     expect(onRankByChange).toHaveBeenCalledWith('avg')
+    // Arrow keys move and select, as in the old pill group.
+    within(rank).getByRole('radio', { name: 'Max Damage' }).focus()
+    await user.keyboard('{ArrowRight}')
+    expect(onRankByChange).toHaveBeenLastCalledWith('avg')
+  })
+
+  it('counts active secondary filters on the disclosure and keeps stages reachable', async () => {
+    const user = userEvent.setup()
+    const onIncludeSinglePassChange = vi.fn()
+    render(
+      <BossSelectionControls
+        contextLabel="Guild: Alpha"
+        season="106"
+        bossCount={1}
+        availableRarities={['Mythic', 'Legendary']}
+        selectedRarities={['Mythic']}
+        defaultRarities={['Legendary']}
+        rarityCounts={{}}
+        onRaritiesChange={vi.fn()}
+        onRaritiesReset={vi.fn()}
+        singlePassStages={['L1', 'L2']}
+        includeSinglePass
+        onIncludeSinglePassChange={onIncludeSinglePassChange}
+        rankBy="max"
+        onRankByChange={vi.fn()}
+        levels={['L1']}
+        activeLevel="L1"
+        bossesByLevel={{ L1: [selectedBoss] }}
+        selectedBossId="Legendary-0-0-MainBoss"
+        onBossSelect={vi.fn()}
+      />
+    )
+
+    const disclosure = screen.getByRole('button', { name: /Filters/ })
+    expect(disclosure).toHaveTextContent('(2 active)')
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    await user.click(disclosure)
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    await user.click(
+      screen.getByRole('button', { name: /Show single-pass stages L1/ })
+    )
+    expect(onIncludeSinglePassChange).toHaveBeenCalledWith(false)
   })
 
   it('keeps the five-row loading skeleton boundary', () => {
@@ -270,7 +334,6 @@ describe('boss leaderboard presentation boundaries', () => {
         activeLevel="M1"
         selectedBoss={null}
         rankBy="max"
-        onRankByChange={vi.fn()}
         loading
         entries={[]}
         heroMappings={new Map()}

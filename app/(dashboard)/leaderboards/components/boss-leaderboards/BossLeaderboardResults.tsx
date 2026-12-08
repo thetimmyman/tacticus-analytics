@@ -28,7 +28,6 @@ interface BossLeaderboardResultsProps {
   activeLevel: string
   selectedBoss: BossSummary | null
   rankBy: RankBy
-  onRankByChange: (rankBy: RankBy) => void
   loading: boolean
   entries: BossLeaderboardEntry[]
   heroMappings: Map<string, HeroMapping>
@@ -40,7 +39,6 @@ export function BossLeaderboardResults({
   activeLevel,
   selectedBoss,
   rankBy,
-  onRankByChange,
   loading,
   entries,
   heroMappings,
@@ -310,29 +308,6 @@ export function BossLeaderboardResults({
               </>
             )}
           </h3>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-secondary-wh40k">Rank by:</span>
-            <div className="flex rounded-lg border border-(--card-border) overflow-hidden">
-              {(
-                [
-                  { value: 'max', label: 'Max Damage' },
-                  { value: 'avg', label: 'Avg Damage' }
-                ] as const
-              ).map((option) => (
-                <button
-                  key={option.value}
-                  onClick={() => onRankByChange(option.value)}
-                  className={`px-3 py-1.5 text-sm transition-colors ${
-                    rankBy === option.value
-                      ? 'bg-primary-wh40k text-on-primary-wh40k font-semibold'
-                      : 'bg-(--card-bg) text-primary-wh40k hover:bg-card/80'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
 
         {loading ? (

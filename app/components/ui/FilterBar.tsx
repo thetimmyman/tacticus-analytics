@@ -26,6 +26,12 @@ export interface FilterBarProps {
    * room for it, and hides its toggle there. Phones still collapse it.
    */
   secondaryOpenOnWide?: boolean
+  /**
+   * From the `sm` breakpoint up, places the secondary controls inline in the
+   * same row as the primary ones (no box, no toggle) so a toolbar stays on one
+   * row. Phones still collapse them behind the toggle.
+   */
+  secondaryInlineOnWide?: boolean
   /** How many secondary filters are currently applied. Drives the closed-state label. */
   activeSecondaryCount?: number
   /** How many filters are applied across every group. Drives reset visibility. */
@@ -45,6 +51,7 @@ export function FilterBar({
   secondaryFilters,
   secondaryLabel = 'More filters',
   secondaryOpenOnWide = false,
+  secondaryInlineOnWide = false,
   activeSecondaryCount = 0,
   activeCount,
   onReset,
@@ -56,6 +63,24 @@ export function FilterBar({
   const secondaryId = useId()
   // Reset shows whenever anything is active, not only when the collapsed group is.
   const hasActive = (activeCount ?? activeSecondaryCount) > 0
+  const wideOpen = secondaryOpenOnWide || secondaryInlineOnWide
+  const inline = secondaryInlineOnWide && Boolean(secondaryFilters)
+  const secondaryGroup = secondaryFilters && (open || wideOpen) && (
+    <div
+      id={secondaryId}
+      className={
+        inline
+          ? open
+            ? 'order-last flex basis-full flex-wrap items-center gap-2 rounded-lg border border-(--card-border) p-2 sm:contents'
+            : 'hidden sm:contents'
+          : `flex-wrap items-center gap-2 rounded-lg border border-(--card-border) p-2 ${
+              open ? 'flex' : 'hidden sm:flex'
+            }`
+      }
+    >
+      {secondaryFilters}
+    </div>
+  )
 
   return (
     <div className="space-y-2" data-testid="filter-bar">
@@ -63,12 +88,14 @@ export function FilterBar({
         <div className="flex flex-wrap items-center gap-2">{search}</div>
       )}
       {(primaryFilters || secondaryFilters || onReset || actions) && (
-        <div className="flex flex-wrap items-end gap-2">
+        <div
+          className={`flex flex-wrap gap-2 ${inline ? 'items-center' : 'items-end'}`}
+        >
           {primaryFilters}
           {secondaryFilters && (
             <button
               type="button"
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-(--card-border) px-3 text-sm ${secondaryOpenOnWide ? 'sm:hidden' : ''}`}
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-(--card-border) px-3 text-sm ${wideOpen ? 'sm:hidden' : ''}`}
               aria-expanded={open}
               aria-controls={secondaryId}
               onClick={() => setOpen((previous) => !previous)}
@@ -93,6 +120,7 @@ export function FilterBar({
               />
             </button>
           )}
+          {inline && secondaryGroup}
           {hasActive && onReset && (
             <button
               type="button"
@@ -106,16 +134,7 @@ export function FilterBar({
           {actions && <div className="ml-auto">{actions}</div>}
         </div>
       )}
-      {secondaryFilters && (open || secondaryOpenOnWide) && (
-        <div
-          id={secondaryId}
-          className={`flex-wrap items-center gap-2 rounded-lg border border-(--card-border) p-2 ${
-            open ? 'flex' : 'hidden sm:flex'
-          }`}
-        >
-          {secondaryFilters}
-        </div>
-      )}
+      {!inline && secondaryGroup}
       {resultCount && (
         <p
           className="text-sm text-secondary-wh40k"

@@ -72,11 +72,12 @@ export const workspaces: Workspace[] = [
     icon: Home,
     primaryHref: '/home',
     // /profile lives in Settings; /token-usage lives in Guild Ops.
-    match: ['/home', '/explore', '/roster', '/achievements'],
+    match: ['/home', '/explore', '/roster', '/achievements', '/goals'],
     sections: [
       { href: '/home', label: 'Home' },
       { href: '/roster', label: 'Roster' },
       { href: '/achievements', label: 'Achievements' },
+      { href: '/goals', label: 'Goals' },
       { href: '/explore', label: 'Explore' }
     ]
   },
@@ -181,6 +182,7 @@ export const workspaces: Workspace[] = [
     sections: [
       { href: '/wars', label: 'War Reports' },
       { href: '/war-room', label: 'War Room' },
+      { href: '/war-room/matchups', label: 'Matchups' },
       { href: '/wars/my-war', label: 'My War' },
       { href: '/wars/metrics', label: 'Guild Metrics' },
       {

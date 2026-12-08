@@ -4,5 +4,5 @@
 # roster without editing this file makes the runner refuse to start rather
 # than quietly re-baseline itself. `suites` is the number of ROSTER lines;
 # `assertions` is the sum of their `# <count>` values.
-suites 76
-assertions 1356
+suites 79
+assertions 1421

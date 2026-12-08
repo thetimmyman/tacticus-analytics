@@ -66,6 +66,7 @@ export default async function BossAssignmentsLayout({
 
       <BossAssignmentsSubnav
         hasSeasonAccess={canUseSeasonPlanner && seasonAccess.has_access}
+        hasSeasonStart
       />
 
       <div>{children}</div>
