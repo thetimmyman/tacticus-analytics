@@ -42,7 +42,7 @@ export const DYNAMIC_ROUTE_PARENTS: ReadonlyMap<
   ['api/gdpr/my-data', new Set<string>()],
   ['api/officer/coaching-tasks', new Set<string>()],
   ['api/playbooks', new Set(['seasonal-hub'])],
-  ['api/wars', new Set(['analytics', 'my-attacks'])]
+  ['api/wars', new Set(['analytics', 'my-attacks', 'partner'])]
 ])
 
 // Tag values must never carry request data: only known methods and static route words survive.
