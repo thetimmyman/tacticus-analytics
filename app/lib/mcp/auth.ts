@@ -23,7 +23,7 @@ const BEARER = /^Bearer\s+([A-Za-z0-9\-_.]+)$/
 export function readBearerToken(header: string | null): string | null {
   if (!header) return null
   const match = BEARER.exec(header.trim())
-  return match ? match[1] : null
+  return match?.[1] ?? null
 }
 
 /** Payload of a JWT whose signature the auth server has already accepted. */
