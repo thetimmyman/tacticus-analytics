@@ -36,6 +36,11 @@ describe('OAuth consent helpers', () => {
     )
     expect(safeRedirectTarget('javascript:alert(1)')).toBeNull()
     expect(safeRedirectTarget('data:text/html,hi')).toBeNull()
+    expect(safeRedirectTarget('VBScript:msgbox(1)')).toBeNull()
+    expect(safeRedirectTarget('file:///etc/passwd')).toBeNull()
+    expect(safeRedirectTarget('example-app://callback?code=1')).toBe(
+      'example-app://callback?code=1'
+    )
     expect(safeRedirectTarget(undefined)).toBeNull()
   })
 })

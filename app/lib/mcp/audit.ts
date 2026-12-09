@@ -14,18 +14,18 @@ export type AdminReadEvent = {
 /** True only when the row was written; callers refuse the read otherwise. */
 export async function recordAdminRead(event: AdminReadEvent): Promise<boolean> {
   try {
-    const { error } = await serviceDb()
-      .from('audit_logs')
-      .insert({
-        user_id: event.userId,
-        action: 'ai_connector.admin_read',
-        details: {
-          tool: event.tool,
-          guild: event.guild,
-          client_id: event.clientId
-        },
-        user_agent: event.userAgent?.slice(0, 512) ?? null
-      })
+    // audit_logs has no authenticated INSERT grant: this must stay a service-role write.
+    const service = serviceDb()
+    const { error } = await service.from('audit_logs').insert({
+      user_id: event.userId,
+      action: 'ai_connector.admin_read',
+      details: {
+        tool: event.tool,
+        guild: event.guild,
+        client_id: event.clientId
+      },
+      user_agent: event.userAgent?.slice(0, 512) ?? null
+    })
     if (error) {
       logger.error(
         { err: error, tool: event.tool },

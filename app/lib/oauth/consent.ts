@@ -40,12 +40,24 @@ export function displayHost(uri: string): string {
   }
 }
 
-/** The auth server builds these; still refuse anything that is not a URL with a scheme. */
+// Schemes that run or embed content instead of handing a code to an app.
+// Native AI apps may return to their own custom schemes, so this is a blocklist.
+const UNSAFE_REDIRECT_SCHEMES = new Set([
+  'javascript:',
+  'vbscript:',
+  'data:',
+  'blob:',
+  'file:',
+  'about:',
+  'filesystem:'
+])
+
+/** The auth server builds these; still refuse anything that could run script or is not a URL. */
 export function safeRedirectTarget(value: string | undefined): string | null {
   if (!value) return null
   try {
     const url = new URL(value)
-    return url.protocol === 'javascript:' || url.protocol === 'data:'
+    return UNSAFE_REDIRECT_SCHEMES.has(url.protocol.toLowerCase())
       ? null
       : url.toString()
   } catch {
