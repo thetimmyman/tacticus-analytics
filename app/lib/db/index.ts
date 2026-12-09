@@ -1,6 +1,10 @@
 /** All database access goes through `db()` (user session) or `serviceDb()` (service role). */
 
-import { createClient, createServiceClient } from '@/app/lib/auth/server'
+import {
+  createAccessTokenClient,
+  createClient,
+  createServiceClient
+} from '@/app/lib/auth/server'
 
 import { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { createComponentLogger, logError } from '@/app/lib/logging'
@@ -16,6 +20,11 @@ export async function db(): Promise<TypedSupabaseClient> {
     logError(logger, error, 'Database connection error')
     throw new Error('Failed to connect to database')
   }
+}
+
+/** RLS as the holder of a bearer access token (no cookies, no refresh). */
+export function dbForAccessToken(accessToken: string): TypedSupabaseClient {
+  return createAccessTokenClient(accessToken) as TypedSupabaseClient
 }
 
 declare const serviceRole: unique symbol

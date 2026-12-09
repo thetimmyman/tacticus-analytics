@@ -31,6 +31,7 @@ import { LifetimeStats } from './LifetimeStats'
 import { MentionsReceivedChart } from './MentionsReceivedChart'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import { createPageMetadata } from '@/app/lib/metadata'
+import { isMcpEnabled } from '@/app/lib/mcp/config'
 import { DesktopCredentialGuide } from '@/app/components/navigation/DesktopCredentialGuide'
 
 export const metadata = createPageMetadata({
@@ -550,6 +551,17 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
           )}
         </p>
         <RequestMyDataButton />
+        {!desktopMode && isMcpEnabled() ? (
+          <p className="mt-4 text-sm text-secondary-wh40k">
+            <Link
+              href="/oauth/connected-apps"
+              className="text-(--accent) underline"
+            >
+              Connected AI apps
+            </Link>
+            : see and disconnect apps that can read your data.
+          </p>
+        ) : null}
       </div>
 
       {/* Danger Zone */}

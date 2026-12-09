@@ -25,6 +25,9 @@ export const RATE_LIMIT_CONFIG = {
     '/api/guild/': { limit: 50, window: 60 * 1000 },
     '/api/discord-webhooks/new-member': { limit: 12, window: 60 * 1000 },
     '/api/admin/': { limit: 10, window: 60 * 1000 },
+    // AI connector: per OAuth client (all of its users) before per user.
+    '/api/mcp/client': { limit: 500, window: 60 * 1000 },
+    '/api/mcp': { limit: 60, window: 60 * 1000 },
     default: { limit: 60, window: 60 * 1000 }
   },
   userLimits: {
