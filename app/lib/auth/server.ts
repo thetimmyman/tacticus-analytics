@@ -101,6 +101,35 @@ export function createServiceClient(
   )
 }
 
+/**
+ * RLS-scoped client for a caller-presented access token (no cookies, no
+ * refresh). Postgres sees the token's own `sub` and role on every query.
+ */
+export function createAccessTokenClient(
+  accessToken: string
+): ReturnType<typeof createServerClient<Database>> {
+  return createServerClient<Database>(
+    serverEnv.SUPABASE_INTERNAL_URL,
+    serverEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    {
+      global: {
+        fetch: getSharedFetch(),
+        headers: { Authorization: `Bearer ${accessToken}` }
+      },
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false
+      },
+      cookies: {
+        getAll() {
+          return []
+        },
+        setAll() {}
+      }
+    }
+  )
+}
+
 /** Signed URLs carry the internal host; rewrite before returning to clients. */
 export function toPublicSignedUrl(
   signedUrl: string | null | undefined
