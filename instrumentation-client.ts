@@ -63,7 +63,7 @@ export function isExtensionInpageEvent(event: {
 }
 
 const BROWSER_NETWORK_FETCH_ERROR_MESSAGE_PATTERN =
-  /^(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)$/iu
+  /^(?:Failed to fetch(?:\s*\([^)]*\))?\.?|Load failed(?:\s*\([^)]*\))?\.?|NetworkError when attempting to fetch resource\.?|cancell?ed(?:\s*\([^)]*\))?\.?|Network request failed(?:\s*\([^)]*\))?\.?)$/iu
 
 function isChunkLoadErrorEvent(
   event: {
@@ -175,6 +175,13 @@ init({
         return null
       }
 
+      if (chunkResolution === 'unreloaded') {
+        // Global handler saw a chunk failure when no reload guard was set (for
+        // example, a nested chunk cause that handleChunkLoadError ignores).
+        // Preserve it instead of dropping an unrecovered failure.
+        return sanitizeSentryEvent(event)
+      }
+
       const resolvedChunkReloadTag =
         chunkResolution ??
         (typeof existingChunkReloadTag === 'string'
@@ -189,9 +196,10 @@ init({
       }
 
       if (resolvedChunkReloadTag === 'attempted') {
-        event.level = 'warning'
-        event.fingerprint = ['client-chunk-reload-attempted']
-        return sanitizeSentryEvent(event)
+        // Auto-recovered stale-tab reloads are routine deploy churn; Sentry's built-in
+        // ChunkLoadError fingerprint overrides client fingerprints, so drop them here
+        // and only report suppressed failures where recovery could not run.
+        return null
       }
 
       if (resolvedChunkReloadTag === 'suppressed') {

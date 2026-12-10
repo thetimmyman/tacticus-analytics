@@ -2,6 +2,7 @@ import vm from 'node:vm'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { captureSentryException } from '@/app/lib/monitoring/sentry'
 import {
+  cancelUnrecoveredReloadFallback,
   handleChunkLoadError,
   isChunkLoadError,
   initChunkReloadListeners,
@@ -34,6 +35,7 @@ describe('chunk-reload', () => {
   })
 
   afterEach(() => {
+    cancelUnrecoveredReloadFallback()
     vi.unstubAllEnvs()
     Object.defineProperty(window, 'location', {
       configurable: true,
@@ -517,7 +519,7 @@ describe('chunk-reload', () => {
 
       const msg = 'Failed to load chunk /_next/static/chunks/global-first.js'
       expect(resolveChunkTelemetryEvent(msg, { isGlobalHandler: true })).toBe(
-        'attempted'
+        'unreloaded'
       )
       expect(resolveChunkTelemetryEvent(msg, { isGlobalHandler: true })).toBe(
         'suppressed'
@@ -548,7 +550,7 @@ describe('chunk-reload', () => {
       const first = 'Failed to load chunk /_next/static/chunks/first.js'
       const second = 'Failed to load chunk /_next/static/chunks/second.js'
       expect(resolveChunkTelemetryEvent(first, { isGlobalHandler: true })).toBe(
-        'attempted'
+        'unreloaded'
       )
       expect(
         resolveChunkTelemetryEvent(second, { isGlobalHandler: true })

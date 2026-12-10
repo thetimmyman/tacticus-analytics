@@ -160,7 +160,7 @@ describe('client beforeSend', () => {
     ).not.toBeNull()
   })
 
-  it('preserves and classifies uncaptured global-handler ChunkLoadError events while downgrading attempted reloads to warning and keeping suppressed reloads as error', () => {
+  it('drops auto-recovered attempted ChunkLoadError events while keeping suppressed reloads as error', () => {
     sessionStorage.clear()
     const chunkError = new Error(
       'Failed to load chunk /_next/static/chunks/main.js'
@@ -190,18 +190,12 @@ describe('client beforeSend', () => {
         ]
       }
     }
-    const preservedGlobalAttempted = beforeSend(
+    const preservedGlobalUnreloaded = beforeSend(
       structuredClone(unhandledGlobalEvent),
       { originalException: chunkError }
     )
-    expect(preservedGlobalAttempted).not.toBeNull()
-    expect(preservedGlobalAttempted?.level).toBe('warning')
-    expect(preservedGlobalAttempted?.fingerprint).toEqual([
-      'client-chunk-reload-attempted'
-    ])
-    expect(
-      (preservedGlobalAttempted?.tags as Record<string, string>)?.chunk_reload
-    ).toBe('attempted')
+    expect(preservedGlobalUnreloaded).not.toBeNull()
+    expect(preservedGlobalUnreloaded?.level).toBe('error')
 
     const attemptedEvent = {
       level: 'error',
@@ -216,17 +210,10 @@ describe('client beforeSend', () => {
         ]
       }
     }
-    const sentAttempted = beforeSend(attemptedEvent, {
+    const droppedAttempted = beforeSend(attemptedEvent, {
       originalException: chunkError
     })
-    expect(sentAttempted).not.toBeNull()
-    expect(sentAttempted?.level).toBe('warning')
-    expect(sentAttempted?.fingerprint).toEqual([
-      'client-chunk-reload-attempted'
-    ])
-    expect((sentAttempted?.tags as Record<string, string>)?.chunk_reload).toBe(
-      'attempted'
-    )
+    expect(droppedAttempted).toBeNull()
 
     const suppressedEvent = {
       level: 'error',
@@ -254,8 +241,13 @@ describe('client beforeSend', () => {
   it('drops browser native fetch network-rejection TypeErrors while retaining ordinary runtime TypeErrors', () => {
     for (const message of [
       'Failed to fetch',
+      'Failed to fetch (net::ERR_ABORTED)',
       'Load failed',
-      'NetworkError when attempting to fetch resource.'
+      'Load failed (network error)',
+      'NetworkError when attempting to fetch resource.',
+      'cancelled',
+      'canceled',
+      'Network request failed'
     ]) {
       const fetchError = new TypeError(message)
       const fetchEvent = {
