@@ -26,6 +26,7 @@ import LinkRequiredNudge from '@/app/components/auth/LinkRequiredNudge'
 import { WinterThemeSection } from './WinterThemeSection'
 import { BossEasterEggSection } from './BossEasterEggSection'
 import { TokenAlertSettings } from './TokenAlertSettings'
+import { ConnectedAppsPanel } from './ConnectedAppsPanel'
 import { ClientDate } from '@tacticus/ui-kit'
 import { ReweaveLink } from './ReweaveLink'
 import { LifetimeStats } from './LifetimeStats'
@@ -448,6 +449,9 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
 
       {/* Boss Easter Egg Settings */}
       <BossEasterEggSection />
+
+      {/* Connected OAuth apps (AI connectors); web only. */}
+      {!desktopMode && <ConnectedAppsPanel />}
 
       {/* Connected Accounts */}
       {isOAuthEnabled && (
