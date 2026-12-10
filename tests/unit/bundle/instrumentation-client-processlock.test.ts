@@ -18,25 +18,26 @@ const LOCK_TIMEOUT_MESSAGE =
   'Acquiring process lock with name "lock:tacticus-auth-token" timed out'
 
 describe('cause-wrapped chunk telemetry', () => {
+  type SentEvent = Record<string, unknown> | null
   const beforeSend = vi.mocked(init).mock.calls[0][0]
     ?.beforeSend as unknown as (
     event: Record<string, unknown>,
     hint: { originalException: unknown }
-  ) => Record<string, unknown> | null
+  ) => SentEvent | PromiseLike<SentEvent>
 
   it.each([
-    ['auto.browser.global_handlers.onunhandledrejection', 'unreloaded'],
-    ['auto.browser.global_handlers.onerror', 'suppressed']
+    'auto.browser.global_handlers.onunhandledrejection',
+    'auto.browser.global_handlers.onerror'
   ])(
-    'classifies the outer global handler %s as %s',
-    (mechanismType, outcome) => {
+    'preserves an outer global handler %s capture no chunk handler decided',
+    async (mechanismType) => {
       sessionStorage.clear()
       const cause = new Error(
         'Failed to load chunk /_next/static/chunks/page.js'
       )
       cause.name = 'ChunkLoadError'
       const error = new Error('Application failed', { cause })
-      const sent = beforeSend(
+      const sent = await beforeSend(
         {
           level: 'error',
           exception: {
@@ -55,9 +56,10 @@ describe('cause-wrapped chunk telemetry', () => {
 
       expect(sent).not.toBeNull()
       expect(sent?.level).toBe('error')
-      if (outcome === 'suppressed') {
-        expect(sent?.tags).toMatchObject({ chunk_reload: 'suppressed' })
-      }
+      // No reload ran, so the capture is not classified as a reload outcome.
+      expect(
+        (sent?.tags as Record<string, unknown> | undefined)?.chunk_reload
+      ).toBeUndefined()
     }
   )
 })
