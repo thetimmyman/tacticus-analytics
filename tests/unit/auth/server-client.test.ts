@@ -51,6 +51,41 @@ describe('Auth Server Client', () => {
   })
 
   describe('createClient', () => {
+    it('hides an aal1 session behind a verified factor from every getUser caller', async () => {
+      cookies.mockResolvedValue({
+        getAll: vi.fn().mockReturnValue([]),
+        set: vi.fn()
+      })
+      const encode = (value: unknown) =>
+        Buffer.from(JSON.stringify(value)).toString('base64url')
+      const aal1Token = `${encode({ alg: 'HS256' })}.${encode({ aal: 'aal1' })}.sig`
+      const rawClient = {
+        auth: {
+          getUser: vi.fn().mockResolvedValue({
+            data: {
+              user: {
+                id: 'user-1',
+                factors: [{ factor_type: 'totp', status: 'verified' }]
+              }
+            },
+            error: null
+          }),
+          getSession: vi.fn().mockResolvedValue({
+            data: { session: { access_token: aal1Token } },
+            error: null
+          })
+        }
+      }
+      createServerClient.mockReturnValue(rawClient)
+
+      const { createClient } = await import('@/app/lib/auth/server')
+      const client = await createClient()
+      const result = await client.auth.getUser()
+
+      expect(result.data.user).toBeNull()
+      expect(result.error).toMatchObject({ code: 'insufficient_aal' })
+    })
+
     it('creates client with cookie handlers when cookies are available', async () => {
       const mockCookieStore = {
         getAll: vi
@@ -60,7 +95,9 @@ describe('Auth Server Client', () => {
       }
 
       cookies.mockResolvedValue(mockCookieStore)
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createClient } = await import('@/app/lib/auth/server')
       const client = await createClient()
@@ -85,7 +122,9 @@ describe('Auth Server Client', () => {
       }
 
       cookies.mockResolvedValue(mockCookieStore)
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createClient } = await import('@/app/lib/auth/server')
       await createClient()
@@ -116,7 +155,7 @@ describe('Auth Server Client', () => {
       } | null = null
       createServerClient.mockImplementation((_url, _key, config) => {
         capturedCookieConfig = config.cookies
-        return { auth: {} }
+        return { auth: { getUser: vi.fn(), getSession: vi.fn() } }
       })
 
       const { createClient } = await import('@/app/lib/auth/server')
@@ -143,7 +182,7 @@ describe('Auth Server Client', () => {
       } | null = null
       createServerClient.mockImplementation((_url, _key, config) => {
         capturedCookieConfig = config.cookies
-        return { auth: {} }
+        return { auth: { getUser: vi.fn(), getSession: vi.fn() } }
       })
 
       const { createClient } = await import('@/app/lib/auth/server')
@@ -190,7 +229,7 @@ describe('Auth Server Client', () => {
       } | null = null
       createServerClient.mockImplementation((_url, _key, config) => {
         capturedCookieConfig = config.cookies
-        return { auth: {} }
+        return { auth: { getUser: vi.fn(), getSession: vi.fn() } }
       })
 
       const { createClient } = await import('@/app/lib/auth/server')
@@ -203,7 +242,9 @@ describe('Auth Server Client', () => {
 
     it('falls back to stateless client when cookies throws', async () => {
       cookies.mockRejectedValue(new Error('Cookies not available during build'))
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createClient } = await import('@/app/lib/auth/server')
       const client = await createClient()
@@ -227,7 +268,7 @@ describe('Auth Server Client', () => {
       let capturedCookieConfig: { getAll: () => unknown[] } | null = null
       createServerClient.mockImplementation((_url, _key, config) => {
         capturedCookieConfig = config.cookies
-        return { auth: {} }
+        return { auth: { getUser: vi.fn(), getSession: vi.fn() } }
       })
 
       const { createClient } = await import('@/app/lib/auth/server')
@@ -248,7 +289,7 @@ describe('Auth Server Client', () => {
       } | null = null
       createServerClient.mockImplementation((_url, _key, config) => {
         capturedCookieConfig = config.cookies
-        return { auth: {} }
+        return { auth: { getUser: vi.fn(), getSession: vi.fn() } }
       })
 
       const { createClient } = await import('@/app/lib/auth/server')
@@ -266,7 +307,9 @@ describe('Auth Server Client', () => {
 
   describe('createServiceClient', () => {
     it('creates client with service role key', async () => {
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createServiceClient } = await import('@/app/lib/auth/server')
       const client = createServiceClient()
@@ -289,7 +332,9 @@ describe('Auth Server Client', () => {
     })
 
     it('disables auto refresh for service client', async () => {
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createServiceClient } = await import('@/app/lib/auth/server')
       createServiceClient()
@@ -301,7 +346,9 @@ describe('Auth Server Client', () => {
     })
 
     it('disables session persistence for service client', async () => {
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createServiceClient } = await import('@/app/lib/auth/server')
       createServiceClient()
@@ -313,7 +360,9 @@ describe('Auth Server Client', () => {
     })
 
     it('service client getAll returns empty array', async () => {
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createServiceClient } = await import('@/app/lib/auth/server')
       createServiceClient()
@@ -325,7 +374,9 @@ describe('Auth Server Client', () => {
     })
 
     it('service client setAll is no-op', async () => {
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createServiceClient } = await import('@/app/lib/auth/server')
       createServiceClient()
@@ -339,7 +390,9 @@ describe('Auth Server Client', () => {
     })
 
     it('is synchronous (does not return a promise)', async () => {
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createServiceClient } = await import('@/app/lib/auth/server')
       const result = createServiceClient()
@@ -348,7 +401,9 @@ describe('Auth Server Client', () => {
     })
 
     it('pins the supplied AbortSignal onto every service fetch', async () => {
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
       const controller = new AbortController()
 
       const { createServiceClient } = await import('@/app/lib/auth/server')
@@ -379,7 +434,9 @@ describe('Auth Server Client', () => {
         getAll: vi.fn().mockReturnValue([]),
         set: vi.fn()
       })
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createClient } = await import('@/app/lib/auth/server')
       await createClient()
@@ -396,7 +453,9 @@ describe('Auth Server Client', () => {
         getAll: vi.fn().mockReturnValue([]),
         set: vi.fn()
       })
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createClient } = await import('@/app/lib/auth/server')
       await createClient()
@@ -409,7 +468,9 @@ describe('Auth Server Client', () => {
     })
 
     it('uses service role key for service client', async () => {
-      createServerClient.mockReturnValue({ auth: {} })
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
+      })
 
       const { createServiceClient } = await import('@/app/lib/auth/server')
       createServiceClient()

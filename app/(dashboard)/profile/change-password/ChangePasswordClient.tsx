@@ -18,6 +18,16 @@ import {
   withTransientAuthRetry,
   TRANSIENT_AUTH_USER_MESSAGE
 } from '@/app/lib/auth/retry-transient'
+import {
+  listAuthenticatorFactors,
+  verifyAuthenticatorCode
+} from '@/app/lib/auth/mfa-client'
+import {
+  MFA_CODE_LENGTH,
+  MFA_INSUFFICIENT_AAL_CODE,
+  normalizeTotpCode,
+  userFacingMfaError
+} from '@/app/lib/auth/mfa'
 import { LinkifiedText } from '@/app/components/ui/LinkifiedText'
 import { SITE_CONFIG } from '@/app/lib/config/constants'
 
@@ -36,6 +46,9 @@ export default function ChangePasswordClient({
   const [resetSending, setResetSending] = useState(false)
   const [resetSent, setResetSent] = useState(false)
 
+  // Accounts with an authenticator must pass a code before the auth server allows a password change.
+  const [codeStep, setCodeStep] = useState<{ factorId: string } | null>(null)
+  const [mfaCode, setMfaCode] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -131,7 +144,7 @@ export default function ChangePasswordClient({
       return
     }
 
-    const verifyCurrentPassword = async () => {
+    const verifyCurrentPassword = async (): Promise<boolean> => {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: {
@@ -146,6 +159,7 @@ export default function ChangePasswordClient({
 
       const payload = (await response.json().catch(() => null)) as {
         success?: boolean
+        mfaRequired?: boolean
         error?: { message?: string }
       } | null
 
@@ -154,21 +168,58 @@ export default function ChangePasswordClient({
           payload?.error?.message || 'Current password is incorrect'
         )
       }
+      return payload.mfaRequired === true
     }
 
     try {
       setSaving(true)
 
-      // Each verify is a real login POST against the 5/min limit; cap retries.
-      await withTransientAuthRetry(verifyCurrentPassword, { retries: 1 })
       const supabase = dbClient()
+
+      if (codeStep) {
+        // Password already verified in the first step; a second login would drop the code check.
+        const verified = await verifyAuthenticatorCode(
+          codeStep.factorId,
+          mfaCode
+        )
+        if (!verified.ok) {
+          setError(userFacingMfaError(verified.error))
+          setMfaCode('')
+          return
+        }
+      } else {
+        // Each verify is a real login POST against the 5/min limit; cap retries.
+        const mfaRequired = await withTransientAuthRetry(
+          verifyCurrentPassword,
+          { retries: 1 }
+        )
+        if (mfaRequired) {
+          const factors = await listAuthenticatorFactors(supabase)
+          const factor = factors.ok ? factors.data.verified[0] : undefined
+          if (!factor) {
+            setError(userFacingMfaError(factors.ok ? null : factors.error))
+            return
+          }
+          setCodeStep({ factorId: factor.id })
+          setError(null)
+          return
+        }
+      }
 
       const { error: updateError } = await withTransientAuthRetry(
         () => supabase.auth.updateUser({ password: newPassword }),
         { isRetryableResult: isTransientSupabaseResult }
       )
 
-      if (updateError) throw updateError
+      if (updateError) {
+        if (
+          (updateError as { code?: string }).code === MFA_INSUFFICIENT_AAL_CODE
+        ) {
+          setError(userFacingMfaError(updateError))
+          return
+        }
+        throw updateError
+      }
 
       setSuccess(true)
       setTimeout(() => {
@@ -313,6 +364,36 @@ export default function ChangePasswordClient({
               disabled={saving}
             />
           </div>
+
+          {codeStep && (
+            <div>
+              <label
+                htmlFor="mfaCode"
+                className="block text-sm font-medium text-secondary-wh40k"
+              >
+                Authentication code
+              </label>
+              <input
+                id="mfaCode"
+                name="code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                autoFocus
+                value={mfaCode}
+                onChange={(e) => setMfaCode(normalizeTotpCode(e.target.value))}
+                className="input-wh40k w-full mt-1 max-w-xs font-mono tracking-[0.35em]"
+                required
+                disabled={saving}
+                aria-describedby="mfaCodeHelp"
+              />
+              <p id="mfaCodeHelp" className="mt-1 text-xs text-secondary-wh40k">
+                Your password is correct. Enter the {MFA_CODE_LENGTH}-digit code
+                from your authenticator app to finish changing it.
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="pt-4 border-t border-(--card-border)">

@@ -4,12 +4,29 @@ import type { Database } from '@tacticus/app-core/types'
 import { serverEnv } from '@tacticus/app-core/server-env'
 import { authConfig } from './config'
 import { hardenSessionCookieOptions } from './session-cookies'
+import { guardAuthClientWithMfa } from './mfa-guard'
 import { getSharedFetch } from '@/app/lib/network/undici-agent'
 
 /** Use only getAll/setAll: per-cookie get/set/remove break auth. */
 export async function createClient(): Promise<
   ReturnType<typeof createServerClient<Database>>
 > {
+  return createSessionClient(true)
+}
+
+/**
+ * Session client that still sees an account waiting for its two-factor code as signed in.
+ * Only the code-check route may use it: everything else must use `createClient()`.
+ */
+export async function createPendingMfaClient(): Promise<
+  ReturnType<typeof createServerClient<Database>>
+> {
+  return createSessionClient(false)
+}
+
+async function createSessionClient(
+  guardMfa: boolean
+): Promise<ReturnType<typeof createServerClient<Database>>> {
   try {
     const cookieStore = await cookies()
     const siteUrl =
@@ -18,7 +35,7 @@ export async function createClient(): Promise<
       siteUrl.includes('localhost') || siteUrl.includes('127.0.0.1')
     const cookieDomain = isLocalhost ? undefined : '.tacticusanalytics.com'
 
-    return createServerClient<Database>(
+    const sessionClient = createServerClient<Database>(
       serverEnv.SUPABASE_INTERNAL_URL,
       serverEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
       {
@@ -52,6 +69,7 @@ export async function createClient(): Promise<
         }
       }
     )
+    return guardMfa ? guardAuthClientWithMfa(sessionClient) : sessionClient
   } catch (_error) {
     return createServerClient<Database>(
       serverEnv.SUPABASE_INTERNAL_URL,

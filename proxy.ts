@@ -8,7 +8,15 @@ import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
-import { getCurrentUser } from '@/app/lib/auth'
+import {
+  checkSessionAssurance,
+  getCurrentUserWithAssurance
+} from '@/app/lib/auth'
+import {
+  buildChallengePath,
+  MFA_AAL1_RECHECK_MS,
+  MFA_CHALLENGE_PATH
+} from '@/app/lib/auth/mfa'
 import { appCache } from '@tacticus/app-core/app-cache'
 import { createComponentLogger } from '@/app/lib/logging'
 import { API_URLS } from '@tacticus/app-core/api-constants'
@@ -187,8 +195,16 @@ function checkEdgeRateLimitInMemory(clientId: string): {
 
 type SessionCacheEntry = {
   user: AppUser | null
+  /** The account has a verified factor and this session has not passed the code challenge. */
+  mfaRequired: boolean
+  /** Set only for a token whose assurance level is aal2; such a decision cannot get stricter. */
+  mfaPassed: boolean
+  /** When the auth server last confirmed this decision. */
+  checkedAt: number
   expiry: number
 }
+
+type SessionState = Pick<SessionCacheEntry, 'user' | 'mfaRequired'>
 
 const sessionCache = new Map<string, SessionCacheEntry>()
 const MAX_CACHE_SIZE = 1000
@@ -248,7 +264,9 @@ const hasLegacyAuthCookies = (request: NextRequest): boolean => {
   )
 }
 
-const getCachedUser = (key: string | null): AppUser | null | undefined => {
+const getCachedSession = (
+  key: string | null
+): SessionCacheEntry | undefined => {
   if (!key) return undefined
   const entry = sessionCache.get(key)
   if (!entry) return undefined
@@ -256,10 +274,14 @@ const getCachedUser = (key: string | null): AppUser | null | undefined => {
     sessionCache.delete(key)
     return undefined
   }
-  return entry.user
+  return entry
 }
 
-const setCachedUser = (key: string | null, user: AppUser | null): void => {
+const setCachedUser = (
+  key: string | null,
+  user: AppUser | null,
+  state: { mfaRequired?: boolean; mfaPassed?: boolean } = {}
+): void => {
   if (!key) return
 
   if (sessionCache.size >= MAX_CACHE_SIZE) {
@@ -282,9 +304,13 @@ const setCachedUser = (key: string | null, user: AppUser | null): void => {
     }
   }
 
+  const now = Date.now()
   sessionCache.set(key, {
     user,
-    expiry: Date.now() + PROXY_TIMING.ROLE_CACHE_TTL
+    mfaRequired: state.mfaRequired ?? false,
+    mfaPassed: state.mfaPassed ?? false,
+    checkedAt: now,
+    expiry: now + PROXY_TIMING.ROLE_CACHE_TTL
   })
 }
 
@@ -389,6 +415,7 @@ async function handleProxyRequest(request: NextRequest) {
         '/auth/signup',
         '/auth/forgot-password',
         '/auth/reset-password',
+        MFA_CHALLENGE_PATH,
         '/login'
       ].includes(path)
     )
@@ -610,7 +637,40 @@ async function handleProxyRequest(request: NextRequest) {
     )
 
     const sessionCacheKey = getSessionCacheKey(request)
-    const cachedUser = getCachedUser(sessionCacheKey)
+
+    // One decision per request: the role cache for aal2 and unauthenticated tokens, and a
+    // cheap auth-server re-check every MFA_AAL1_RECHECK_MS for aal1 tokens, so turning
+    // two-factor on in another session cannot be outlived by a cached "signed in".
+    const loadSession = async (): Promise<SessionState> => {
+      const cached = getCachedSession(sessionCacheKey)
+      if (cached) {
+        const needsRecheck =
+          !cached.mfaPassed &&
+          (cached.user !== null || cached.mfaRequired) &&
+          Date.now() - cached.checkedAt >= MFA_AAL1_RECHECK_MS
+        if (!needsRecheck) return cached
+
+        const check = await runWithTimeout(
+          (signal) => checkSessionAssurance(instantiateSupabase(signal)),
+          PROXY_TIMING.AUTH_TIMEOUT
+        )
+        if (check.authenticated && check.mfaRequired === cached.mfaRequired) {
+          cached.checkedAt = Date.now()
+          return cached
+        }
+        if (sessionCacheKey) sessionCache.delete(sessionCacheKey)
+      }
+
+      const result = await runWithTimeout(
+        (signal) => getCurrentUserWithAssurance(instantiateSupabase(signal)),
+        PROXY_TIMING.AUTH_TIMEOUT
+      )
+      setCachedUser(sessionCacheKey, result.user, {
+        mfaRequired: result.mfaRequired,
+        mfaPassed: result.aal === 'aal2'
+      })
+      return { user: result.user, mfaRequired: result.mfaRequired }
+    }
 
     const maybeHandleOnboardingRedirect = (
       currentUser: AppUser | null
@@ -633,17 +693,14 @@ async function handleProxyRequest(request: NextRequest) {
 
     if (!isProtectedRoute) {
       if (!isAuthRoute) {
-        let userForOnboarding = cachedUser
+        let userForOnboarding: AppUser | null | undefined
+        let challengePending = false
 
-        if (userForOnboarding === undefined && sessionCacheKey) {
+        if (sessionCacheKey) {
           try {
-            const fetchedUser = await runWithTimeout(
-              (signal) => getCurrentUser(instantiateSupabase(signal)),
-              PROXY_TIMING.AUTH_TIMEOUT
-            )
-
-            userForOnboarding = fetchedUser ?? null
-            setCachedUser(sessionCacheKey, userForOnboarding ?? null)
+            const session = await loadSession()
+            userForOnboarding = session.user
+            challengePending = session.mfaRequired
           } catch (error) {
             logger.warn(
               { err: error },
@@ -651,6 +708,16 @@ async function handleProxyRequest(request: NextRequest) {
             )
             userForOnboarding = null
           }
+        }
+
+        // The onboarding page needs a signed-in session; a session still owing a code goes to the challenge.
+        if (challengePending && isOnboardingRoute) {
+          return NextResponse.redirect(
+            new URL(
+              buildChallengePath(`${pathname}${request.nextUrl.search}`),
+              request.url
+            )
+          )
         }
 
         // Off protected routes, only bounce completed users off /onboarding; profileless users need public pages.
@@ -670,47 +737,49 @@ async function handleProxyRequest(request: NextRequest) {
 
     let user: AppUser | null = null
 
-    if (cachedUser !== undefined) {
-      user = cachedUser ?? null
-    } else {
-      try {
-        const fetchedUser = await runWithTimeout(
-          (signal) => getCurrentUser(instantiateSupabase(signal)),
-          PROXY_TIMING.AUTH_TIMEOUT
-        )
+    try {
+      const session = await loadSession()
+      user = session.user
 
-        user = fetchedUser ?? null
-        setCachedUser(sessionCacheKey, user ?? null)
-      } catch (authError) {
-        const errorMessage =
-          authError instanceof Error ? authError.message : 'Unknown error'
-
-        if (
-          isAbortError(authError) ||
-          errorMessage.includes('fetch failed') ||
-          errorMessage.includes('socket') ||
-          errorMessage.includes('timeout')
-        ) {
-          // Availability tradeoff: if auth is briefly unreachable, pass with
-          // X-Auth-Retry=true instead of redirect-looping. Safe because session-scoped
-          // db() fails closed: a degraded page, not leaked data.
-          logger.warn(
-            { error: errorMessage },
-            'Network error during auth check, allowing retry'
+      if (session.mfaRequired) {
+        // Password or OAuth got this far; a verified factor still needs its code before any
+        // signed-in page. The challenge page is an /auth route, so this cannot loop.
+        return NextResponse.redirect(
+          new URL(
+            buildChallengePath(`${pathname}${request.nextUrl.search}`),
+            request.url
           )
-          response.headers.set('X-Auth-Retry', 'true')
-          return finalize(response)
-        }
-
-        logger.error({ err: authError }, 'Auth check failed')
-        const redirectUrl = new URL('/auth/login', request.url)
-        redirectUrl.searchParams.set(
-          'redirectTo',
-          `${pathname}${request.nextUrl.search}`
         )
-        redirectUrl.searchParams.set('error', 'auth_failed')
-        return NextResponse.redirect(redirectUrl)
       }
+    } catch (authError) {
+      const errorMessage =
+        authError instanceof Error ? authError.message : 'Unknown error'
+
+      if (
+        isAbortError(authError) ||
+        errorMessage.includes('fetch failed') ||
+        errorMessage.includes('socket') ||
+        errorMessage.includes('timeout')
+      ) {
+        // Availability tradeoff: if auth is briefly unreachable, pass with
+        // X-Auth-Retry=true instead of redirect-looping. Safe because session-scoped
+        // db() fails closed: a degraded page, not leaked data.
+        logger.warn(
+          { error: errorMessage },
+          'Network error during auth check, allowing retry'
+        )
+        response.headers.set('X-Auth-Retry', 'true')
+        return finalize(response)
+      }
+
+      logger.error({ err: authError }, 'Auth check failed')
+      const redirectUrl = new URL('/auth/login', request.url)
+      redirectUrl.searchParams.set(
+        'redirectTo',
+        `${pathname}${request.nextUrl.search}`
+      )
+      redirectUrl.searchParams.set('error', 'auth_failed')
+      return NextResponse.redirect(redirectUrl)
     }
 
     if (!user) {

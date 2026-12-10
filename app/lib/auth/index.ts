@@ -22,6 +22,13 @@ import {
 import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
 import { buildDiscordAvatarUrl } from '@/app/lib/discord/avatar'
 import {
+  hasVerifiedFactor,
+  isMfaChallengeRequired,
+  MFA_INSUFFICIENT_AAL_CODE,
+  readAssuranceLevel,
+  type AuthenticatorAssuranceLevel
+} from '@/app/lib/auth/mfa'
+import {
   findActiveBanForAuthUser,
   findActiveBanForUser
 } from '@/app/lib/auth/user-bans'
@@ -109,6 +116,8 @@ export interface SignInResult {
   user: AppUser | null
   session: AuthSession
   error: AuthErrorPayload | null
+  /** Password was right, but the account needs a two-factor code before the session counts. */
+  mfaRequired?: boolean
 }
 
 const ROLE_HIERARCHY: Record<NonNullable<UserRole>, number> = {
@@ -407,6 +416,93 @@ function normaliseSession(
   }
 }
 
+export interface SessionAssurance {
+  user: AppUser | null
+  /** The account has a verified factor and this session has not passed a code challenge. */
+  mfaRequired: boolean
+  aal: AuthenticatorAssuranceLevel | null
+}
+
+interface VerifiedAuthSession {
+  supabaseUser: User | null
+  mfaRequired: boolean
+  aal: AuthenticatorAssuranceLevel | null
+}
+
+/**
+ * Asks the auth server who the session belongs to, then applies the two-factor rule.
+ * Clients from `db()` already hide an aal1 session behind a verified factor; this also
+ * covers clients built elsewhere (the proxy) and reports why the session was refused.
+ */
+async function verifyAuthSession(
+  client: SupabaseAuthClient
+): Promise<VerifiedAuthSession> {
+  const { data, error } = await client.auth.getUser()
+
+  if (error) {
+    logger.warn(
+      { error: error.message },
+      '[AuthService] Supabase getUser failed'
+    )
+    const code = (error as { code?: string }).code
+    return {
+      supabaseUser: null,
+      mfaRequired: code === MFA_INSUFFICIENT_AAL_CODE,
+      aal: null
+    }
+  }
+
+  const supabaseUser = data.user
+  if (!supabaseUser)
+    return { supabaseUser: null, mfaRequired: false, aal: null }
+
+  if (!hasVerifiedFactor(supabaseUser)) {
+    return { supabaseUser, mfaRequired: false, aal: null }
+  }
+
+  const { data: sessionData } = await client.auth.getSession()
+  const accessToken = sessionData.session?.access_token ?? null
+  return {
+    supabaseUser,
+    mfaRequired: isMfaChallengeRequired(supabaseUser, accessToken),
+    aal: readAssuranceLevel(accessToken)
+  }
+}
+
+/**
+ * Cheap re-check for a cached decision: asks the auth server again but skips the profile
+ * lookup. `authenticated` is false when the session is gone or rejected.
+ */
+export async function checkSessionAssurance(
+  client: SupabaseAuthClient
+): Promise<{ authenticated: boolean; mfaRequired: boolean }> {
+  try {
+    const { supabaseUser, mfaRequired } = await verifyAuthSession(client)
+    return { authenticated: Boolean(supabaseUser), mfaRequired }
+  } catch (error) {
+    logger.error({ err: error }, '[AuthService] checkSessionAssurance threw')
+    return { authenticated: false, mfaRequired: false }
+  }
+}
+
+/**
+ * Like getCurrentUser, but a session that still owes a two-factor challenge is reported
+ * instead of being folded into "signed out", so the proxy can send it to the challenge.
+ */
+export async function getCurrentUserWithAssurance(
+  client: SupabaseAuthClient
+): Promise<SessionAssurance> {
+  try {
+    const { supabaseUser, mfaRequired, aal } = await verifyAuthSession(client)
+    if (mfaRequired) return { user: null, mfaRequired: true, aal }
+    if (!supabaseUser) return { user: null, mfaRequired: false, aal: null }
+    return { user: await buildAppUser(supabaseUser), mfaRequired: false, aal }
+  } catch (error) {
+    logger.error({ err: error }, '[AuthService] getCurrentUser threw')
+    return { user: null, mfaRequired: false, aal: null }
+  }
+}
+
 export async function getCurrentUser(
   client?: SupabaseAuthClient
 ): Promise<AppUser | null> {
@@ -414,29 +510,7 @@ export async function getCurrentUser(
     return getCurrentUserCached()
   }
 
-  try {
-    const { data, error } = await client.auth.getUser()
-
-    if (error) {
-      logger.warn(
-        {
-          error: error.message
-        },
-        '[AuthService] Supabase getUser failed'
-      )
-      return null
-    }
-
-    const supabaseUser = data.user
-    if (!supabaseUser) {
-      return null
-    }
-
-    return buildAppUser(supabaseUser)
-  } catch (error) {
-    logger.error({ err: error }, '[AuthService] getCurrentUser threw')
-    return null
-  }
+  return (await getCurrentUserWithAssurance(client)).user
 }
 
 export async function getSession(
@@ -453,6 +527,11 @@ export async function getSession(
 
     const session = data.session
     if (!session) {
+      return { ...EMPTY_SESSION }
+    }
+
+    // The cookie is not proof of a completed challenge; ask the auth server.
+    if ((await verifyAuthSession(supabase)).mfaRequired) {
       return { ...EMPTY_SESSION }
     }
 
@@ -508,11 +587,16 @@ export async function signInWithPassword(
       }
     }
     const appUser = supabaseUser ? await buildAppUser(supabaseUser) : null
+    const mfaRequired = isMfaChallengeRequired(
+      supabaseUser,
+      data.session?.access_token
+    )
 
     return {
       user: appUser,
       session: normaliseSession(data.session ?? null, appUser),
-      error: null
+      error: null,
+      mfaRequired
     }
   } catch (error) {
     if (sessionEstablished) {

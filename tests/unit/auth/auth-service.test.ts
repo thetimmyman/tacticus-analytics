@@ -320,6 +320,10 @@ describe('Auth Service', () => {
         data: { session: mockSession },
         error: null
       })
+      mockSupabaseClient.auth.getUser.mockResolvedValue({
+        data: { user: mockSession.user },
+        error: null
+      })
 
       mockServiceProfile(mockProfile)
 
@@ -339,6 +343,10 @@ describe('Auth Service', () => {
 
       mockSupabaseClient.auth.getSession.mockResolvedValue({
         data: { session: mockSession },
+        error: null
+      })
+      mockSupabaseClient.auth.getUser.mockResolvedValue({
+        data: { user: mockSession.user },
         error: null
       })
 
@@ -1422,6 +1430,226 @@ describe('Auth Service', () => {
       const result = await getCurrentUser()
 
       expect(result?.displayName).toBe('fallback@example.com')
+    })
+  })
+
+  describe('two-factor assurance', () => {
+    const jwt = (aal: string) => {
+      const encode = (value: unknown) =>
+        Buffer.from(JSON.stringify(value)).toString('base64url')
+      return `${encode({ alg: 'HS256' })}.${encode({ aal })}.sig`
+    }
+    const factorUser = (status: 'verified' | 'unverified' = 'verified') =>
+      createMockUser({
+        factors: [
+          {
+            id: 'factor-1',
+            factor_type: 'totp',
+            status,
+            created_at: '2024-01-01T00:00:00Z',
+            updated_at: '2024-01-01T00:00:00Z'
+          }
+        ] as User['factors']
+      })
+
+    function signedInAs(user: User, aal: string) {
+      mockSupabaseClient.auth.getUser.mockResolvedValue({
+        data: { user },
+        error: null
+      })
+      mockSupabaseClient.auth.getSession.mockResolvedValue({
+        data: { session: createMockSession({ access_token: jwt(aal), user }) },
+        error: null
+      })
+      mockServiceProfile(createMockProfile())
+    }
+
+    it('reports a verified-factor account on aal1 as needing the challenge, without a user', async () => {
+      signedInAs(factorUser(), 'aal1')
+      const { getCurrentUserWithAssurance, getCurrentUser } =
+        await import('@/app/lib/auth')
+
+      const assurance = await getCurrentUserWithAssurance(
+        mockSupabaseClient as never
+      )
+      const user = await getCurrentUser(mockSupabaseClient as never)
+
+      expect(assurance).toMatchObject({
+        user: null,
+        mfaRequired: true,
+        aal: 'aal1'
+      })
+      expect(user).toBeNull()
+    })
+
+    it('returns the user once the session is aal2', async () => {
+      signedInAs(factorUser(), 'aal2')
+      const { getCurrentUserWithAssurance } = await import('@/app/lib/auth')
+
+      const assurance = await getCurrentUserWithAssurance(
+        mockSupabaseClient as never
+      )
+
+      expect(assurance.mfaRequired).toBe(false)
+      expect(assurance.aal).toBe('aal2')
+      expect(assurance.user?.id).toBe('user-123')
+    })
+
+    it('does not touch accounts with no verified factor', async () => {
+      signedInAs(createMockUser(), 'aal1')
+      const { getCurrentUserWithAssurance } = await import('@/app/lib/auth')
+
+      const assurance = await getCurrentUserWithAssurance(
+        mockSupabaseClient as never
+      )
+
+      expect(assurance.mfaRequired).toBe(false)
+      expect(assurance.user?.id).toBe('user-123')
+      expect(mockSupabaseClient.auth.getSession).not.toHaveBeenCalled()
+    })
+
+    it('does not lock out an account whose enrolment was never finished', async () => {
+      signedInAs(factorUser('unverified'), 'aal1')
+      const { getCurrentUser } = await import('@/app/lib/auth')
+
+      expect((await getCurrentUser(mockSupabaseClient as never))?.id).toBe(
+        'user-123'
+      )
+    })
+
+    it('reads the refusal from a guarded session client as a pending challenge', async () => {
+      mockSupabaseClient.auth.getUser.mockResolvedValue({
+        data: { user: null },
+        error: {
+          message: 'Two-factor verification required',
+          code: 'insufficient_aal'
+        }
+      })
+      const { getCurrentUserWithAssurance } = await import('@/app/lib/auth')
+
+      const assurance = await getCurrentUserWithAssurance(
+        mockSupabaseClient as never
+      )
+
+      expect(assurance).toMatchObject({ user: null, mfaRequired: true })
+    })
+
+    it('checkSessionAssurance re-asks the auth server without loading a profile', async () => {
+      signedInAs(factorUser(), 'aal1')
+      const { checkSessionAssurance } = await import('@/app/lib/auth')
+
+      expect(await checkSessionAssurance(mockSupabaseClient as never)).toEqual({
+        authenticated: true,
+        mfaRequired: true
+      })
+      expect(mockServiceClient.from).not.toHaveBeenCalled()
+    })
+
+    it('signInWithPassword flags a password-only session for a verified-factor account', async () => {
+      const user = factorUser()
+      mockSupabaseClient.auth.signInWithPassword.mockResolvedValue({
+        data: {
+          user,
+          session: createMockSession({ access_token: jwt('aal1'), user })
+        },
+        error: null
+      })
+      mockServiceProfile(createMockProfile())
+      const { signInWithPassword } = await import('@/app/lib/auth')
+
+      const result = await signInWithPassword({
+        email: 'test@example.com',
+        password: 'pw'
+      })
+
+      expect(result.error).toBeNull()
+      expect(result.mfaRequired).toBe(true)
+    })
+
+    it('signInWithPassword does not flag accounts without a factor', async () => {
+      const user = createMockUser()
+      mockSupabaseClient.auth.signInWithPassword.mockResolvedValue({
+        data: {
+          user,
+          session: createMockSession({ access_token: jwt('aal1'), user })
+        },
+        error: null
+      })
+      mockServiceProfile(createMockProfile())
+      const { signInWithPassword } = await import('@/app/lib/auth')
+
+      const result = await signInWithPassword({
+        email: 'test@example.com',
+        password: 'pw'
+      })
+
+      expect(result.mfaRequired).toBe(false)
+    })
+
+    describe('through the guarded session client used by pages and API routes', () => {
+      async function guardedClient(aal: string) {
+        const user = factorUser()
+        signedInAs(user, aal)
+        const { guardAuthClientWithMfa } =
+          await import('@/app/lib/auth/mfa-guard')
+        return guardAuthClientWithMfa(mockSupabaseClient as never)
+      }
+
+      it('requireAuthForApi refuses an aal1 session as unauthenticated', async () => {
+        const client = await guardedClient('aal1')
+        const { requireAuthForApi } = await import('@/app/lib/auth')
+
+        await expect(requireAuthForApi(client as never)).rejects.toMatchObject({
+          code: 'UNAUTHENTICATED'
+        })
+      })
+
+      it('requireActiveMembershipForApi refuses an aal1 session', async () => {
+        const client = await guardedClient('aal1')
+        const { requireActiveMembershipForApi } = await import('@/app/lib/auth')
+
+        await expect(
+          requireActiveMembershipForApi(client as never)
+        ).rejects.toMatchObject({ code: 'UNAUTHENTICATED' })
+      })
+
+      it('requireRoleForApi refuses an aal1 session', async () => {
+        const client = await guardedClient('aal1')
+        const { requireRoleForApi } = await import('@/app/lib/auth')
+
+        await expect(
+          requireRoleForApi('member', client as never)
+        ).rejects.toMatchObject({ code: 'UNAUTHENTICATED' })
+      })
+
+      it('requireAuth sends an aal1 page request to sign-in instead of rendering', async () => {
+        const client = await guardedClient('aal1')
+        const { requireAuth } = await import('@/app/lib/auth')
+
+        await expect(requireAuth(client as never)).rejects.toThrow(
+          'REDIRECT:/auth/login'
+        )
+      })
+
+      it('requireAuthForApi accepts the same account at aal2', async () => {
+        const client = await guardedClient('aal2')
+        const { requireAuthForApi } = await import('@/app/lib/auth')
+
+        const result = await requireAuthForApi(client as never)
+
+        expect(result.user.id).toBe('user-123')
+      })
+    })
+
+    it('getSession hides an aal1 session behind a verified factor', async () => {
+      const user = factorUser()
+      signedInAs(user, 'aal1')
+      const { getSession } = await import('@/app/lib/auth')
+
+      const result = await getSession()
+
+      expect(result.user).toBeNull()
+      expect(result.accessToken).toBeNull()
     })
   })
 })
