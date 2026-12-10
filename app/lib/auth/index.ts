@@ -21,6 +21,7 @@ import {
 } from '@/app/lib/auth/verified-player-authority'
 import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
 import { buildDiscordAvatarUrl } from '@/app/lib/discord/avatar'
+import { isAuthServerUnavailable } from '@/app/lib/auth/availability'
 import {
   hasVerifiedFactor,
   isMfaChallengeRequired,
@@ -421,12 +422,25 @@ export interface SessionAssurance {
   /** The account has a verified factor and this session has not passed a code challenge. */
   mfaRequired: boolean
   aal: AuthenticatorAssuranceLevel | null
+  /**
+   * The auth server could not answer (network, timeout, 5xx, 429). `user` is null but the
+   * session may well be valid, so callers must retry rather than record "signed out".
+   */
+  unavailable: boolean
 }
 
 interface VerifiedAuthSession {
   supabaseUser: User | null
   mfaRequired: boolean
   aal: AuthenticatorAssuranceLevel | null
+  unavailable: boolean
+}
+
+const UNAVAILABLE_SESSION: VerifiedAuthSession = {
+  supabaseUser: null,
+  mfaRequired: false,
+  aal: null,
+  unavailable: true
 }
 
 /**
@@ -444,20 +458,27 @@ async function verifyAuthSession(
       { error: error.message },
       '[AuthService] Supabase getUser failed'
     )
+    if (isAuthServerUnavailable(error)) return UNAVAILABLE_SESSION
     const code = (error as { code?: string }).code
     return {
       supabaseUser: null,
       mfaRequired: code === MFA_INSUFFICIENT_AAL_CODE,
-      aal: null
+      aal: null,
+      unavailable: false
     }
   }
 
   const supabaseUser = data.user
   if (!supabaseUser)
-    return { supabaseUser: null, mfaRequired: false, aal: null }
+    return {
+      supabaseUser: null,
+      mfaRequired: false,
+      aal: null,
+      unavailable: false
+    }
 
   if (!hasVerifiedFactor(supabaseUser)) {
-    return { supabaseUser, mfaRequired: false, aal: null }
+    return { supabaseUser, mfaRequired: false, aal: null, unavailable: false }
   }
 
   const { data: sessionData } = await client.auth.getSession()
@@ -465,41 +486,59 @@ async function verifyAuthSession(
   return {
     supabaseUser,
     mfaRequired: isMfaChallengeRequired(supabaseUser, accessToken),
-    aal: readAssuranceLevel(accessToken)
+    aal: readAssuranceLevel(accessToken),
+    unavailable: false
   }
 }
 
 /**
  * Cheap re-check for a cached decision: asks the auth server again but skips the profile
- * lookup. `authenticated` is false when the session is gone or rejected.
+ * lookup. `authenticated` is false when the session is gone or rejected; `unavailable` is
+ * true when the auth server could not answer, which says nothing about the session.
  */
 export async function checkSessionAssurance(
   client: SupabaseAuthClient
-): Promise<{ authenticated: boolean; mfaRequired: boolean }> {
+): Promise<{
+  authenticated: boolean
+  mfaRequired: boolean
+  unavailable: boolean
+}> {
   try {
-    const { supabaseUser, mfaRequired } = await verifyAuthSession(client)
-    return { authenticated: Boolean(supabaseUser), mfaRequired }
+    const { supabaseUser, mfaRequired, unavailable } =
+      await verifyAuthSession(client)
+    return { authenticated: Boolean(supabaseUser), mfaRequired, unavailable }
   } catch (error) {
     logger.error({ err: error }, '[AuthService] checkSessionAssurance threw')
-    return { authenticated: false, mfaRequired: false }
+    return { authenticated: false, mfaRequired: false, unavailable: true }
   }
 }
 
 /**
  * Like getCurrentUser, but a session that still owes a two-factor challenge is reported
- * instead of being folded into "signed out", so the proxy can send it to the challenge.
+ * instead of being folded into "signed out", so the proxy can send it to the challenge,
+ * and an auth server that could not answer is reported as `unavailable`.
  */
 export async function getCurrentUserWithAssurance(
   client: SupabaseAuthClient
 ): Promise<SessionAssurance> {
   try {
-    const { supabaseUser, mfaRequired, aal } = await verifyAuthSession(client)
-    if (mfaRequired) return { user: null, mfaRequired: true, aal }
-    if (!supabaseUser) return { user: null, mfaRequired: false, aal: null }
-    return { user: await buildAppUser(supabaseUser), mfaRequired: false, aal }
+    const { supabaseUser, mfaRequired, aal, unavailable } =
+      await verifyAuthSession(client)
+    if (unavailable)
+      return { user: null, mfaRequired: false, aal: null, unavailable: true }
+    if (mfaRequired)
+      return { user: null, mfaRequired: true, aal, unavailable: false }
+    if (!supabaseUser)
+      return { user: null, mfaRequired: false, aal: null, unavailable: false }
+    return {
+      user: await buildAppUser(supabaseUser),
+      mfaRequired: false,
+      aal,
+      unavailable: false
+    }
   } catch (error) {
     logger.error({ err: error }, '[AuthService] getCurrentUser threw')
-    return { user: null, mfaRequired: false, aal: null }
+    return { user: null, mfaRequired: false, aal: null, unavailable: true }
   }
 }
 

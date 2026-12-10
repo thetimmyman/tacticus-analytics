@@ -5,6 +5,7 @@ import { MFA_CODE_LENGTH, normalizeTotpCode } from '@/app/lib/auth/mfa'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { createComponentLogger } from '@/app/lib/logging'
 import { assertUnbannedAuthUser } from '@/app/lib/api/session-user'
+import { isAuthServerUnavailable } from '@/app/lib/auth/availability'
 
 const logger = createComponentLogger('api.auth.mfa.verify')
 
@@ -18,6 +19,21 @@ type VerifyFailure = {
   message: string
   status: number
   retryAfterSeconds?: number
+}
+
+const RETRY_AFTER_SECONDS = 5
+
+/** The auth server could not answer: retryable, and neither a missing session nor a wrong code. */
+function unavailable(): NextResponse {
+  return fail(
+    {
+      code: 'auth_unavailable',
+      message: 'Authentication service temporarily unavailable',
+      status: 503,
+      retryAfterSeconds: RETRY_AFTER_SECONDS
+    },
+    { 'Retry-After': String(RETRY_AFTER_SECONDS) }
+  )
 }
 
 function fail(
@@ -53,8 +69,13 @@ export const POST = withErrorHandler(
 
     const supabase = await createPendingMfaClient()
     const {
-      data: { user }
+      data: { user },
+      error: userError
     } = await supabase.auth.getUser()
+    if (isAuthServerUnavailable(userError)) {
+      logger.warn({ status: userError?.status }, 'Auth server unavailable')
+      return unavailable()
+    }
     if (!user) {
       return fail({
         code: 'session_not_found',
@@ -95,6 +116,11 @@ export const POST = withErrorHandler(
       factorId,
       code
     })
+    // A 429 is the auth server's own limiter and stays a 429 for the challenge's pause.
+    if (error && error.status !== 429 && isAuthServerUnavailable(error)) {
+      logger.warn({ status: error.status }, 'Auth server unavailable')
+      return unavailable()
+    }
     if (error) {
       return fail({
         code: error.code ?? 'mfa_verification_failed',

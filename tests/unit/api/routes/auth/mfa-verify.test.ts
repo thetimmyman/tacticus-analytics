@@ -151,4 +151,93 @@ describe('POST /api/auth/mfa/verify', () => {
     expect(response.status).toBe(422)
     expect((await response.json()).error.code).toBe('mfa_verification_failed')
   })
+
+  describe('a temporarily unavailable auth server', () => {
+    const retryable = (status: number) =>
+      Object.assign(new Error('Service Unavailable'), {
+        name: 'AuthRetryableFetchError',
+        status
+      })
+
+    it.each([[0], [503]])(
+      'answers 503, not 401, when the session lookup fails with status %i',
+      async (status) => {
+        mocks.getUser.mockResolvedValue({
+          data: { user: null },
+          error: retryable(status)
+        })
+        const response = await POST(
+          request({ factorId: FACTOR_ID, code: '123456' })
+        )
+        expect(response.status).toBe(503)
+        expect(response.headers.get('Retry-After')).toBeTruthy()
+        const body = await response.json()
+        expect(body.error.code).toBe('auth_unavailable')
+        expect(body.error.message).not.toMatch(/session|invalid|expired/i)
+        expect(mocks.consumeMfaAttempt).not.toHaveBeenCalled()
+        expect(mocks.challengeAndVerify).not.toHaveBeenCalled()
+      }
+    )
+
+    it('still answers 401 for a genuinely missing session error', async () => {
+      mocks.getUser.mockResolvedValue({
+        data: { user: null },
+        error: Object.assign(new Error('Auth session missing!'), {
+          name: 'AuthSessionMissingError',
+          status: 400
+        })
+      })
+      const response = await POST(
+        request({ factorId: FACTOR_ID, code: '123456' })
+      )
+      expect(response.status).toBe(401)
+      expect((await response.json()).error.code).toBe('session_not_found')
+    })
+
+    it.each([[0], [502], [500]])(
+      'answers 503, not a failed code check, when the code check fails with status %i',
+      async (status) => {
+        mocks.challengeAndVerify.mockResolvedValue({
+          data: null,
+          error: retryable(status)
+        })
+        const response = await POST(
+          request({ factorId: FACTOR_ID, code: '123456' })
+        )
+        expect(response.status).toBe(503)
+        expect((await response.json()).error.code).toBe('auth_unavailable')
+      }
+    )
+
+    it('keeps a wrong code a 4xx code failure', async () => {
+      mocks.challengeAndVerify.mockResolvedValue({
+        data: null,
+        error: Object.assign(new Error('Invalid TOTP code entered'), {
+          name: 'AuthApiError',
+          code: 'mfa_verification_failed',
+          status: 422
+        })
+      })
+      const response = await POST(
+        request({ factorId: FACTOR_ID, code: '123456' })
+      )
+      expect(response.status).toBe(422)
+      expect((await response.json()).error.code).toBe('mfa_verification_failed')
+    })
+
+    it('keeps the auth server limiter a 429', async () => {
+      mocks.challengeAndVerify.mockResolvedValue({
+        data: null,
+        error: Object.assign(new Error('Too many requests'), {
+          name: 'AuthApiError',
+          code: 'over_request_rate_limit',
+          status: 429
+        })
+      })
+      const response = await POST(
+        request({ factorId: FACTOR_ID, code: '123456' })
+      )
+      expect(response.status).toBe(429)
+    })
+  })
 })

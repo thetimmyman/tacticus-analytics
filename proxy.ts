@@ -195,8 +195,6 @@ function checkEdgeRateLimitInMemory(clientId: string): {
 
 type SessionCacheEntry = {
   user: AppUser | null
-  /** The account has a verified factor and this session has not passed the code challenge. */
-  mfaRequired: boolean
   /** Set only for a token whose assurance level is aal2; such a decision cannot get stricter. */
   mfaPassed: boolean
   /** When the auth server last confirmed this decision. */
@@ -204,7 +202,11 @@ type SessionCacheEntry = {
   expiry: number
 }
 
-type SessionState = Pick<SessionCacheEntry, 'user' | 'mfaRequired'>
+type SessionState = {
+  user: AppUser | null
+  /** The account has a verified factor and this session has not passed the code challenge. */
+  mfaRequired: boolean
+}
 
 const sessionCache = new Map<string, SessionCacheEntry>()
 const MAX_CACHE_SIZE = 1000
@@ -280,7 +282,7 @@ const getCachedSession = (
 const setCachedUser = (
   key: string | null,
   user: AppUser | null,
-  state: { mfaRequired?: boolean; mfaPassed?: boolean } = {}
+  state: { mfaPassed?: boolean } = {}
 ): void => {
   if (!key) return
 
@@ -307,7 +309,6 @@ const setCachedUser = (
   const now = Date.now()
   sessionCache.set(key, {
     user,
-    mfaRequired: state.mfaRequired ?? false,
     mfaPassed: state.mfaPassed ?? false,
     checkedAt: now,
     expiry: now + PROXY_TIMING.ROLE_CACHE_TTL
@@ -321,6 +322,14 @@ const isAbortError = (error: unknown): boolean => {
     error.message.toLowerCase().includes('aborted') ||
     error.message.includes('The operation was aborted')
   )
+}
+
+/** The auth server could not answer; the session is unknown, not signed out. */
+class AuthUnavailableError extends Error {
+  constructor() {
+    super('Auth service unavailable')
+    this.name = 'AuthUnavailableError'
+  }
 }
 
 const runWithTimeout = async <T>(
@@ -638,25 +647,28 @@ async function handleProxyRequest(request: NextRequest) {
 
     const sessionCacheKey = getSessionCacheKey(request)
 
-    // One decision per request: the role cache for aal2 and unauthenticated tokens, and a
-    // cheap auth-server re-check every MFA_AAL1_RECHECK_MS for aal1 tokens, so turning
-    // two-factor on in another session cannot be outlived by a cached "signed in".
+    // One decision per request: the role cache for aal2 and signed-out tokens, re-checked
+    // every MFA_AAL1_RECHECK_MS for signed-in aal1 tokens so enrolling elsewhere is noticed.
+    // Never cached: an auth outage (caching "signed out" would strand a valid session after
+    // recovery) and a pending challenge (a removed factor must release the session at once).
     const loadSession = async (): Promise<SessionState> => {
       const cached = getCachedSession(sessionCacheKey)
       if (cached) {
         const needsRecheck =
           !cached.mfaPassed &&
-          (cached.user !== null || cached.mfaRequired) &&
+          cached.user !== null &&
           Date.now() - cached.checkedAt >= MFA_AAL1_RECHECK_MS
-        if (!needsRecheck) return cached
+        if (!needsRecheck) return { user: cached.user, mfaRequired: false }
 
         const check = await runWithTimeout(
           (signal) => checkSessionAssurance(instantiateSupabase(signal)),
           PROXY_TIMING.AUTH_TIMEOUT
         )
-        if (check.authenticated && check.mfaRequired === cached.mfaRequired) {
+        // Keep the entry unconfirmed, so the first request after recovery checks again.
+        if (check.unavailable) throw new AuthUnavailableError()
+        if (check.authenticated && !check.mfaRequired) {
           cached.checkedAt = Date.now()
-          return cached
+          return { user: cached.user, mfaRequired: false }
         }
         if (sessionCacheKey) sessionCache.delete(sessionCacheKey)
       }
@@ -665,10 +677,12 @@ async function handleProxyRequest(request: NextRequest) {
         (signal) => getCurrentUserWithAssurance(instantiateSupabase(signal)),
         PROXY_TIMING.AUTH_TIMEOUT
       )
-      setCachedUser(sessionCacheKey, result.user, {
-        mfaRequired: result.mfaRequired,
-        mfaPassed: result.aal === 'aal2'
-      })
+      if (result.unavailable) throw new AuthUnavailableError()
+      if (!result.mfaRequired) {
+        setCachedUser(sessionCacheKey, result.user, {
+          mfaPassed: result.aal === 'aal2'
+        })
+      }
       return { user: result.user, mfaRequired: result.mfaRequired }
     }
 
@@ -756,6 +770,7 @@ async function handleProxyRequest(request: NextRequest) {
         authError instanceof Error ? authError.message : 'Unknown error'
 
       if (
+        authError instanceof AuthUnavailableError ||
         isAbortError(authError) ||
         errorMessage.includes('fetch failed') ||
         errorMessage.includes('socket') ||

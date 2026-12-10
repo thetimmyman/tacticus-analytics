@@ -26,9 +26,27 @@ const member = { id: 'user-1', role: 'member', profile: { guild_code: 'G1' } }
 const signedIn = (aal: 'aal1' | 'aal2' | null) => ({
   user: member,
   mfaRequired: false,
-  aal
+  aal,
+  unavailable: false
 })
-const owesCode = { user: null, mfaRequired: true, aal: 'aal1' as const }
+const owesCode = {
+  user: null,
+  mfaRequired: true,
+  aal: 'aal1' as const,
+  unavailable: false
+}
+const signedOut = {
+  user: null,
+  mfaRequired: false,
+  aal: null,
+  unavailable: false
+}
+const authDown = {
+  user: null,
+  mfaRequired: false,
+  aal: null,
+  unavailable: true
+}
 
 async function load() {
   const { authConfig } = await import('@/app/lib/auth/config')
@@ -53,7 +71,8 @@ describe('proxy two-factor enforcement', () => {
     vi.stubEnv('NEXT_PUBLIC_RUNTIME_PROFILE', 'hosted')
     mocks.checkSessionAssurance.mockResolvedValue({
       authenticated: true,
-      mfaRequired: false
+      mfaRequired: false,
+      unavailable: false
     })
   })
 
@@ -227,6 +246,115 @@ describe('proxy two-factor enforcement', () => {
 
       expect(response.status).toBe(307)
       expect(response.headers.get('location')).toContain('/auth/login')
+    })
+  })
+
+  describe('auth server outages', () => {
+    it('does not turn an outage into a cached "signed out": the same browser gets in once auth recovers', async () => {
+      mocks.getCurrentUserWithAssurance.mockResolvedValueOnce(authDown)
+      const { proxy, request, __internal } = await load()
+
+      const during = await proxy(request('/wars'))
+
+      expect(during.headers.get('location') ?? '').not.toContain('/auth/login')
+      expect(during.headers.get('X-Auth-Retry')).toBe('true')
+      expect(__internal.sessionCache.size).toBe(0)
+
+      // Recovery, same cookies, no time passes.
+      mocks.getCurrentUserWithAssurance.mockResolvedValueOnce(signedIn('aal2'))
+      const after = await proxy(request('/wars'))
+
+      expect(after.status).toBe(200)
+      expect(after.headers.get('location')).toBeNull()
+      expect(after.headers.get('X-Auth-Retry')).toBeNull()
+      expect(mocks.getCurrentUserWithAssurance).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps a signed-in decision through a failed recheck and confirms it again after recovery', async () => {
+      mocks.getCurrentUserWithAssurance.mockResolvedValueOnce(signedIn(null))
+      const { proxy, request, __internal } = await load()
+      expect((await proxy(request('/wars'))).status).toBe(200)
+
+      mocks.checkSessionAssurance.mockResolvedValueOnce({
+        authenticated: false,
+        mfaRequired: false,
+        unavailable: true
+      })
+      vi.setSystemTime(Date.now() + 61 * 1000)
+      const during = await proxy(request('/wars'))
+
+      expect(during.headers.get('location') ?? '').not.toContain('/auth/login')
+      expect(during.headers.get('X-Auth-Retry')).toBe('true')
+      const [entry] = [...__internal.sessionCache.values()]
+      expect(entry?.user).toEqual(member)
+
+      // The failed recheck did not count as a confirmation: the next request asks again.
+      const after = await proxy(request('/wars'))
+      expect(after.status).toBe(200)
+      expect(mocks.checkSessionAssurance).toHaveBeenCalledTimes(2)
+      expect(mocks.getCurrentUserWithAssurance).toHaveBeenCalledTimes(1)
+    })
+
+    it('still clears a positive cached decision when the session is genuinely gone', async () => {
+      mocks.getCurrentUserWithAssurance.mockResolvedValueOnce(signedIn(null))
+      const { proxy, request, __internal } = await load()
+      await proxy(request('/wars'))
+
+      mocks.checkSessionAssurance.mockResolvedValueOnce({
+        authenticated: false,
+        mfaRequired: false,
+        unavailable: false
+      })
+      mocks.getCurrentUserWithAssurance.mockResolvedValueOnce(signedOut)
+      vi.setSystemTime(Date.now() + 61 * 1000)
+      const response = await proxy(request('/wars'))
+
+      expect(response.status).toBe(307)
+      expect(response.headers.get('location')).toContain('/auth/login')
+      const entries = [...__internal.sessionCache.values()]
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.user).toBeNull()
+    })
+
+    it('redirects a genuinely absent session to sign in, from the cache on repeat visits', async () => {
+      mocks.getCurrentUserWithAssurance.mockResolvedValue(signedOut)
+      const { proxy, request } = await load()
+
+      for (let i = 0; i < 2; i++) {
+        const response = await proxy(request('/wars'))
+        expect(response.status).toBe(307)
+        expect(response.headers.get('location')).toContain('/auth/login')
+        expect(response.headers.get('location')).not.toContain('/auth/mfa')
+        expect(response.headers.get('X-Auth-Retry')).toBeNull()
+      }
+      expect(mocks.getCurrentUserWithAssurance).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('a removed authenticator', () => {
+    it('lets the same session through as soon as the factor is gone, without waiting out a cache', async () => {
+      mocks.getCurrentUserWithAssurance.mockResolvedValueOnce(owesCode)
+      const { proxy, request } = await load()
+      expect((await proxy(request('/wars'))).status).toBe(307)
+
+      // The factor is removed elsewhere; the challenge page sends the browser back at once.
+      mocks.getCurrentUserWithAssurance.mockResolvedValueOnce(signedIn(null))
+      const response = await proxy(request('/wars'))
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get('location')).toBeNull()
+    })
+
+    it('keeps challenging a session whose factor is still verified', async () => {
+      mocks.getCurrentUserWithAssurance.mockResolvedValue(owesCode)
+      const { proxy, request } = await load()
+
+      for (let i = 0; i < 3; i++) {
+        const response = await proxy(request('/wars'))
+        expect(response.status).toBe(307)
+        expect(response.headers.get('location')).toContain('/auth/mfa')
+      }
+      expect(mocks.getCurrentUserWithAssurance).toHaveBeenCalledTimes(3)
     })
   })
 

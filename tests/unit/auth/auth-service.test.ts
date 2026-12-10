@@ -1540,9 +1540,90 @@ describe('Auth Service', () => {
 
       expect(await checkSessionAssurance(mockSupabaseClient as never)).toEqual({
         authenticated: true,
-        mfaRequired: true
+        mfaRequired: true,
+        unavailable: false
       })
       expect(mockServiceClient.from).not.toHaveBeenCalled()
+    })
+
+    describe('an auth server that cannot answer', () => {
+      const retryable = (status: number) =>
+        Object.assign(new Error('fetch failed'), {
+          name: 'AuthRetryableFetchError',
+          status
+        })
+
+      it.each([[0], [503]])(
+        'reports status %i as unavailable, not signed out',
+        async (status) => {
+          mockSupabaseClient.auth.getUser.mockResolvedValue({
+            data: { user: null },
+            error: retryable(status)
+          })
+          const { getCurrentUserWithAssurance, checkSessionAssurance } =
+            await import('@/app/lib/auth')
+
+          expect(
+            await getCurrentUserWithAssurance(mockSupabaseClient as never)
+          ).toEqual({
+            user: null,
+            mfaRequired: false,
+            aal: null,
+            unavailable: true
+          })
+          expect(
+            await checkSessionAssurance(mockSupabaseClient as never)
+          ).toEqual({
+            authenticated: false,
+            mfaRequired: false,
+            unavailable: true
+          })
+        }
+      )
+
+      it('reports a thrown lookup as unavailable', async () => {
+        mockSupabaseClient.auth.getUser.mockRejectedValue(
+          new TypeError('fetch failed')
+        )
+        const { getCurrentUserWithAssurance, checkSessionAssurance } =
+          await import('@/app/lib/auth')
+
+        expect(
+          (await getCurrentUserWithAssurance(mockSupabaseClient as never))
+            .unavailable
+        ).toBe(true)
+        expect(
+          (await checkSessionAssurance(mockSupabaseClient as never)).unavailable
+        ).toBe(true)
+      })
+
+      it('still reports a missing or rejected session as signed out', async () => {
+        mockSupabaseClient.auth.getUser.mockResolvedValue({
+          data: { user: null },
+          error: Object.assign(new Error('Auth session missing!'), {
+            name: 'AuthSessionMissingError',
+            status: 400
+          })
+        })
+        const { getCurrentUserWithAssurance, checkSessionAssurance } =
+          await import('@/app/lib/auth')
+
+        expect(
+          await getCurrentUserWithAssurance(mockSupabaseClient as never)
+        ).toEqual({
+          user: null,
+          mfaRequired: false,
+          aal: null,
+          unavailable: false
+        })
+        expect(
+          await checkSessionAssurance(mockSupabaseClient as never)
+        ).toEqual({
+          authenticated: false,
+          mfaRequired: false,
+          unavailable: false
+        })
+      })
     })
 
     it('signInWithPassword flags a password-only session for a verified-factor account', async () => {

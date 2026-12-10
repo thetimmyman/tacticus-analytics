@@ -81,7 +81,9 @@ export default function MfaChallenge({ redirectTo }: MfaChallengeProps) {
         }
         const first = factors.data.verified[0]
         if (!first) {
-          // No authenticator on the account: nothing to challenge.
+          // No verified authenticator left (removed elsewhere, or only an unfinished setup):
+          // nothing to challenge. The proxy never reuses a cached "owes a code" decision, so
+          // it asks the auth server again on arrival and lets this session through.
           finish()
           return
         }

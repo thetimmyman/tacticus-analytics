@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ShieldCheck, ShieldOff } from 'lucide-react'
+import { ShieldCheck, ShieldOff, ShieldQuestionMark } from 'lucide-react'
 import { dbClient } from '@/app/lib/db/client'
 import { FormField } from '@/app/components/ui/FormField'
 import { ValidationError } from '@/app/components/ui/ValidationError'
@@ -36,6 +36,8 @@ const FACTOR_NAME = 'Authenticator app'
  */
 export default function MfaEnrollment() {
   const [factors, setFactors] = useState<MfaFactorSummary[]>([])
+  /** False when the factor list could not be read: the state is unknown, not "off". */
+  const [factorsKnown, setFactorsKnown] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState<Mode>('idle')
@@ -54,11 +56,14 @@ export default function MfaEnrollment() {
       const result = await listAuthenticatorFactors(dbClient())
       if (!result.ok) {
         setError(userFacingMfaError(result.error))
+        setFactorsKnown(false)
         return
       }
       setFactors(result.data.all)
+      setFactorsKnown(true)
     } catch {
       setError(userFacingMfaError(null))
+      setFactorsKnown(false)
     }
   }, [])
 
@@ -84,10 +89,14 @@ export default function MfaEnrollment() {
     setError(null)
   }, [])
 
-  /** An abandoned setup leaves an unverified factor; clear it so a new setup starts clean. */
+  /**
+   * An abandoned setup leaves an unverified authenticator-app factor, and the auth server
+   * refuses a second factor with the same name while it exists; clear only those, so a
+   * new setup starts clean. Verified factors and other factor types are never touched.
+   */
   const clearPending = useCallback(
-    async (list: MfaFactorSummary[]): Promise<boolean> => {
-      for (const factor of list.filter((f) => f.status === 'unverified')) {
+    async (pendingFactors: MfaFactorSummary[]): Promise<boolean> => {
+      for (const factor of pendingFactors) {
         const { error: unenrollError } = await dbClient().auth.mfa.unenroll({
           factorId: factor.id
         })
@@ -101,13 +110,33 @@ export default function MfaEnrollment() {
     []
   )
 
+  async function retryLoad() {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      await loadFactors()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function beginEnrollment() {
     if (busy) return
     setBusy(true)
     setError(null)
     setNotice(null)
     try {
-      if (!(await clearPending(factors))) return
+      // Read the list again rather than trusting the rendered one, which may be stale or
+      // missing after a failed load.
+      const current = await listAuthenticatorFactors(dbClient())
+      if (!current.ok) {
+        setError(userFacingMfaError(current.error))
+        return
+      }
+      if (current.data.verified.length > 0) return
+      if (!(await clearPending(current.data.pending))) return
       const { data, error: enrollError } = await dbClient().auth.mfa.enroll({
         factorType: 'totp',
         friendlyName: FACTOR_NAME
@@ -172,17 +201,24 @@ export default function MfaEnrollment() {
         return
       }
       // This session is now at the higher level. Other sessions opened with the password
-      // alone must not outlive turning two-factor on, so end them (best effort).
+      // alone must not outlive turning two-factor on, so end them (best effort; the server
+      // rule refuses their signed-in pages either way). Only claim it when it worked.
+      let othersSignedOut = false
       try {
-        await dbClient().auth.signOut({ scope: 'others' })
+        const { error: signOutError } = await dbClient().auth.signOut({
+          scope: 'others'
+        })
+        othersSignedOut = !signOutError
       } catch {
-        // Their next request is refused by the server rule either way.
+        othersSignedOut = false
       }
       setEnrollment(null)
       setCode('')
       setMode('idle')
       setNotice(
-        'Two-factor authentication is on. Other devices were signed out and will ask for a code when you sign in again.'
+        othersSignedOut
+          ? 'Two-factor authentication is on. Other devices were signed out and will ask for a code when you sign in again.'
+          : "Two-factor authentication is on. We couldn't sign out your other devices just now; they will ask for a code before they can continue."
       )
       await loadFactors()
     } catch {
@@ -269,13 +305,18 @@ export default function MfaEnrollment() {
           Two-factor authentication
         </h2>
         {!loading && (
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-(--card-border) px-2.5 py-1 text-xs font-medium text-primary-wh40k">
-            {enabled ? (
+          <span
+            data-testid="mfa-status"
+            className="inline-flex items-center gap-1.5 rounded-md border border-(--card-border) px-2.5 py-1 text-xs font-medium text-primary-wh40k"
+          >
+            {!factorsKnown ? (
+              <ShieldQuestionMark className="h-4 w-4" aria-hidden="true" />
+            ) : enabled ? (
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             ) : (
               <ShieldOff className="h-4 w-4" aria-hidden="true" />
             )}
-            {enabled ? 'On' : 'Off'}
+            {!factorsKnown ? 'Unknown' : enabled ? 'On' : 'Off'}
           </span>
         )}
       </div>
@@ -352,6 +393,20 @@ export default function MfaEnrollment() {
             </div>
           </div>
         </form>
+      ) : !factorsKnown ? (
+        <div className="space-y-3">
+          <p className="text-sm text-secondary-wh40k">
+            We couldn&apos;t check whether two-factor is on for this account.
+          </p>
+          <button
+            type="button"
+            className="btn-wh40k min-h-11"
+            onClick={() => void retryLoad()}
+            disabled={busy}
+          >
+            {busy ? 'Checking…' : 'Check again'}
+          </button>
+        </div>
       ) : mode === 'removing' && enabled ? (
         <form
           method="post"
