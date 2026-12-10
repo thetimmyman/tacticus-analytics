@@ -306,6 +306,57 @@ describe('browserRenderErrorTags', () => {
     ).toBe('CHUNK_LOAD_FAILURE')
   })
 
+  it('classifies TypeError subclasses and stackless TypeErrors into static closed-enum codes', () => {
+    expect(
+      tagsFor(
+        '/guild-management',
+        new TypeError("Cannot read properties of undefined (reading 'members')")
+      ).error_code
+    ).toBe('TYPE_ERROR_NULL_PROPERTY')
+    expect(
+      tagsFor(
+        '/guild-management',
+        new TypeError("undefined is not an object (evaluating 'row.name')")
+      ).error_code
+    ).toBe('TYPE_ERROR_NULL_PROPERTY')
+    expect(
+      tagsFor(
+        '/boss-assignments',
+        new TypeError('items.map is not a function')
+      ).error_code
+    ).toBe('TYPE_ERROR_NOT_A_FUNCTION')
+    expect(
+      tagsFor('/home', new TypeError('rows is not iterable')).error_code
+    ).toBe('TYPE_ERROR_NOT_ITERABLE')
+
+    const stacklessTypeError = {
+      name: 'TypeError',
+      message: 'Unrecognized native browser error',
+      stack: ''
+    }
+    expect(tagsFor('/guild-management', stacklessTypeError).error_code).toBe(
+      'TYPE_ERROR_STACKLESS'
+    )
+
+    const unknownWithStack = new TypeError('Some other runtime type error')
+    expect(tagsFor('/guild-management', unknownWithStack).error_code).toBe(
+      'REACT_RENDER_FAILURE'
+    )
+
+    // Privacy check: every new TypeError code passes sanitizeSentryEvent intact.
+    for (const code of [
+      'TYPE_ERROR_NULL_PROPERTY',
+      'TYPE_ERROR_NOT_A_FUNCTION',
+      'TYPE_ERROR_NOT_ITERABLE',
+      'TYPE_ERROR_STACKLESS'
+    ]) {
+      const sanitized = sanitizeSentryEvent({
+        tags: { error_code: code }
+      })
+      expect(sanitized.tags).toEqual({ error_code: code })
+    }
+  })
+
   it('falls back safely when reading error fields throws', () => {
     const throwingMessage = Object.defineProperty({}, 'message', {
       get() {

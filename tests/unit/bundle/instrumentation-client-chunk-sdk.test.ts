@@ -76,7 +76,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     return { instrumentation, chunkReload, sentry }
   }
 
-  it('delivers 1 warning on attempted reload and 1 error on suppressed reload when global handler captures before handleChunkLoadError', async () => {
+  it('drops attempted reload telemetry and delivers 1 error on suppressed reload when global handler captures before handleChunkLoadError', async () => {
     const { chunkReload, sentry } = await loadClientModules()
 
     const firstChunkError = new Error(
@@ -102,14 +102,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     await sentry.flush(1000)
 
     expect(reloadMock).toHaveBeenCalledTimes(1)
-    expect(sentEvents).toHaveLength(1)
-    expect(sentEvents[0]?.level).toBe('warning')
-    expect(sentEvents[0]?.fingerprint).toEqual([
-      'client-chunk-reload-attempted'
-    ])
-    expect((sentEvents[0]?.tags as Record<string, string>)?.chunk_reload).toBe(
-      'attempted'
-    )
+    expect(sentEvents).toHaveLength(0)
 
     // Repeat failure in the same session is suppressed and must still report 1 error event.
     sentEvents.length = 0
@@ -144,7 +137,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     )
   })
 
-  it('delivers 1 tagged event without duplicates on window error dispatch through the real SDK client', async () => {
+  it('drops attempted window error reloads and delivers 1 suppressed error on repeat failure through the real SDK client', async () => {
     const { sentry } = await loadClientModules()
 
     const firstError = new TypeError('Importing a module script failed.')
@@ -152,11 +145,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     await sentry.flush(1000)
 
     expect(reloadMock).toHaveBeenCalledTimes(1)
-    expect(sentEvents).toHaveLength(1)
-    expect(sentEvents[0]?.level).toBe('warning')
-    expect((sentEvents[0]?.tags as Record<string, string>)?.chunk_reload).toBe(
-      'attempted'
-    )
+    expect(sentEvents).toHaveLength(0)
 
     sentEvents.length = 0
     const secondError = new TypeError('Importing a module script failed.')
@@ -193,14 +182,10 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
 
     await sentry.flush(1000)
 
-    expect(sentEvents).toHaveLength(1)
-    expect(sentEvents[0]?.level).toBe('warning')
-    expect((sentEvents[0]?.tags as Record<string, string>)?.chunk_reload).toBe(
-      'attempted'
-    )
+    expect(sentEvents).toHaveLength(0)
   })
 
-  it('preserves 1 warning on attempted reload and 1 error on suppressed reload when an async event processor defers global-handler beforeSend past handleChunkLoadError', async () => {
+  it('drops attempted reload telemetry and preserves 1 error on suppressed reload when an async event processor defers global-handler beforeSend past handleChunkLoadError', async () => {
     const { chunkReload, sentry } = await loadClientModules()
     sentry.addEventProcessor((event) => Promise.resolve(event))
 
@@ -226,14 +211,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     await sentry.flush(1000)
 
     expect(reloadMock).toHaveBeenCalledTimes(1)
-    expect(sentEvents).toHaveLength(1)
-    expect(sentEvents[0]?.level).toBe('warning')
-    expect(sentEvents[0]?.fingerprint).toEqual([
-      'client-chunk-reload-attempted'
-    ])
-    expect((sentEvents[0]?.tags as Record<string, string>)?.chunk_reload).toBe(
-      'attempted'
-    )
+    expect(sentEvents).toHaveLength(0)
 
     sentEvents.length = 0
     const secondChunkError = new Error(
@@ -290,11 +268,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     expect(chunkReload.handleChunkLoadError(rejection)).toBe('attempted')
     await sentry.flush(1000)
 
-    expect(sentEvents).toHaveLength(1)
-    expect(sentEvents[0]?.level).toBe('warning')
-    expect((sentEvents[0]?.tags as Record<string, string>)?.chunk_reload).toBe(
-      'attempted'
-    )
+    expect(sentEvents).toHaveLength(0)
   })
 
   it('deduplicates a global string rejection delayed beyond the handler capture', async () => {
@@ -317,11 +291,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     expect(chunkReload.handleChunkLoadError(rejection)).toBe('attempted')
     await sentry.flush(1000)
 
-    expect(sentEvents).toHaveLength(1)
-    expect(sentEvents[0]?.level).toBe('warning')
-    expect((sentEvents[0]?.tags as Record<string, string>)?.chunk_reload).toBe(
-      'attempted'
-    )
+    expect(sentEvents).toHaveLength(0)
   })
 
   it('deduplicates global-handler captures after handleChunkLoadError even for non-Error string rejections under async event processors', async () => {
@@ -348,17 +318,10 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
 
     await sentry.flush(1000)
 
-    expect(sentEvents).toHaveLength(1)
-    expect(sentEvents[0]?.level).toBe('warning')
-    expect(sentEvents[0]?.fingerprint).toEqual([
-      'client-chunk-reload-attempted'
-    ])
-    expect((sentEvents[0]?.tags as Record<string, string>)?.chunk_reload).toBe(
-      'attempted'
-    )
+    expect(sentEvents).toHaveLength(0)
   })
 
-  it('preserves 1 attempted warning and 1 suppressed error across concurrent same-text string failures when global processing finishes before delayed tagged processing', async () => {
+  it('drops attempted telemetry and preserves 1 suppressed error across concurrent same-text string failures when global processing finishes before delayed tagged processing', async () => {
     const { chunkReload, sentry } = await loadClientModules()
     sentry.addEventProcessor(async (event) => {
       if ((event.tags as Record<string, unknown> | undefined)?.chunk_reload) {
@@ -393,16 +356,9 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     await sentry.flush(1000)
 
     expect(reloadMock).toHaveBeenCalledTimes(1)
-    expect(sentEvents).toHaveLength(2)
-    expect(sentEvents[0]?.level).toBe('warning')
-    expect(sentEvents[0]?.fingerprint).toEqual([
-      'client-chunk-reload-attempted'
-    ])
+    expect(sentEvents).toHaveLength(1)
+    expect(sentEvents[0]?.level).toBe('error')
     expect((sentEvents[0]?.tags as Record<string, string>)?.chunk_reload).toBe(
-      'attempted'
-    )
-    expect(sentEvents[1]?.level).toBe('error')
-    expect((sentEvents[1]?.tags as Record<string, string>)?.chunk_reload).toBe(
       'suppressed'
     )
   })
@@ -453,11 +409,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
       chunk_reload: (ev.tags as Record<string, string> | undefined)
         ?.chunk_reload
     }))
-    expect(summary).toHaveLength(2)
-    expect(summary).toContainEqual({
-      level: 'warning',
-      chunk_reload: 'attempted'
-    })
+    expect(summary).toHaveLength(1)
     expect(summary).toContainEqual({
       level: 'error',
       chunk_reload: 'suppressed'
@@ -487,18 +439,14 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
       chunk_reload: (ev.tags as Record<string, string> | undefined)
         ?.chunk_reload
     }))
-    expect(objSummary).toHaveLength(2)
-    expect(objSummary).toContainEqual({
-      level: 'warning',
-      chunk_reload: 'attempted'
-    })
+    expect(objSummary).toHaveLength(1)
     expect(objSummary).toContainEqual({
       level: 'error',
       chunk_reload: 'suppressed'
     })
   })
 
-  it('preserves 1 attempted warning and 1 suppressed error when two same-text global captures are processed before either handler runs', async () => {
+  it('drops attempted telemetry and preserves 1 suppressed error when two same-text global captures are processed before either handler runs', async () => {
     const { chunkReload, sentry } = await loadClientModules()
     const repeatedMessage =
       'Failed to load chunk /_next/static/chunks/global-first-shared.js'
@@ -532,11 +480,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
       chunk_reload: (ev.tags as Record<string, string> | undefined)
         ?.chunk_reload
     }))
-    expect(summary).toHaveLength(2)
-    expect(summary).toContainEqual({
-      level: 'warning',
-      chunk_reload: 'attempted'
-    })
+    expect(summary).toHaveLength(1)
     expect(summary).toContainEqual({
       level: 'error',
       chunk_reload: 'suppressed'

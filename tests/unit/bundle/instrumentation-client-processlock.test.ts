@@ -53,10 +53,11 @@ describe('cause-wrapped chunk telemetry', () => {
         { originalException: error }
       )
 
-      expect(sent?.tags).toMatchObject({ chunk_reload: outcome })
-      expect(sent?.level).toBe(outcome === 'attempted' ? 'warning' : 'error')
       if (outcome === 'attempted') {
-        expect(sent?.fingerprint).toEqual(['client-chunk-reload-attempted'])
+        expect(sent).toBeNull()
+      } else {
+        expect(sent?.tags).toMatchObject({ chunk_reload: 'suppressed' })
+        expect(sent?.level).toBe('error')
       }
     }
   )

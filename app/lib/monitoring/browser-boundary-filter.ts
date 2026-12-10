@@ -5,6 +5,8 @@ const BROWSER_NETWORK_TYPE_ERROR_PATTERNS: readonly RegExp[] = [
   /^Failed to fetch(?:\s*\([^)]*\))?\.?$/iu,
   /^Load failed(?:\s*\([^)]*\))?\.?$/iu,
   /^NetworkError when attempting to fetch resource\.?$/iu,
+  /^cancell?ed(?:\s*\([^)]*\))?\.?$/iu,
+  /^Network request failed(?:\s*\([^)]*\))?\.?$/iu,
   /^fetch failed$/iu
 ]
 

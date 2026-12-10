@@ -22,6 +22,12 @@ describe('isTransientBrowserBoundaryError', () => {
       new TypeError('Failed to fetch (example.test)')
     ],
     ['WebKit fetch network TypeError', new TypeError('Load failed')],
+    ['WebKit fetch cancelled TypeError', new TypeError('cancelled')],
+    ['WebKit fetch canceled TypeError', new TypeError('canceled')],
+    [
+      'WebView fetch network request failed TypeError',
+      new TypeError('Network request failed')
+    ],
     [
       'Firefox fetch network TypeError',
       new TypeError('NetworkError when attempting to fetch resource.')

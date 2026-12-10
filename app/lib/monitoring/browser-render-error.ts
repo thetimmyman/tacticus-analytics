@@ -32,6 +32,10 @@ export type BrowserRenderErrorCode =
   | 'DOM_REMOVE_TARGET_MISSING'
   | 'DOM_NOT_FOUND'
   | 'CHUNK_LOAD_FAILURE'
+  | 'TYPE_ERROR_NULL_PROPERTY'
+  | 'TYPE_ERROR_NOT_A_FUNCTION'
+  | 'TYPE_ERROR_NOT_ITERABLE'
+  | 'TYPE_ERROR_STACKLESS'
   | 'REACT_RENDER_FAILURE'
 
 export interface BrowserRenderErrorTags {
@@ -80,6 +84,17 @@ const INVALID_CHILD_MESSAGE = 'Objects are not valid as a React child'
 const MINIFIED_INVALID_CHILD = /^Minified React error #31(?:;|$)/u
 const MAX_UPDATE_DEPTH_MESSAGE = 'Maximum update depth exceeded'
 const MINIFIED_MAX_UPDATE_DEPTH = /^Minified React error #185(?:;|$)/u
+const TYPE_ERROR_NULL_PROPERTY_PATTERN =
+  /cannot (?:read|set) properties of (?:null|undefined)|(?:null|undefined) is not an object|can't access property|is (?:null|undefined)\b/iu
+const TYPE_ERROR_NOT_A_FUNCTION_PATTERN = /is not a function\b/iu
+const TYPE_ERROR_NOT_ITERABLE_PATTERN = /is not iterable\b/iu
+
+const hasStackFrames = (stack: string | undefined): boolean => {
+  if (!stack) return false
+  return stack
+    .split(/\r?\n/u)
+    .some((line) => /^\s*(?:at\s+.+|[^@\s]*@.+)/u.test(line))
+}
 
 const resolveFamily = (pathname: unknown): BrowserRenderFamily => {
   if (typeof pathname !== 'string' || pathname.length === 0) return 'other'
@@ -165,6 +180,23 @@ const resolveErrorCode = (error: unknown): BrowserRenderErrorCode => {
       return 'DOM_REMOVE_TARGET_MISSING'
     }
     return 'DOM_NOT_FOUND'
+  }
+
+  if (name === 'TypeError') {
+    if (message) {
+      if (TYPE_ERROR_NULL_PROPERTY_PATTERN.test(message)) {
+        return 'TYPE_ERROR_NULL_PROPERTY'
+      }
+      if (TYPE_ERROR_NOT_A_FUNCTION_PATTERN.test(message)) {
+        return 'TYPE_ERROR_NOT_A_FUNCTION'
+      }
+      if (TYPE_ERROR_NOT_ITERABLE_PATTERN.test(message)) {
+        return 'TYPE_ERROR_NOT_ITERABLE'
+      }
+    }
+    if (!hasStackFrames(stack)) {
+      return 'TYPE_ERROR_STACKLESS'
+    }
   }
 
   return 'REACT_RENDER_FAILURE'
