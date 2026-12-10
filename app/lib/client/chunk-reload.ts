@@ -361,9 +361,11 @@ export function cancelUnrecoveredReloadFallback(): void {
 
 /**
  * True while this document's reload is in flight and its unrecovered-reload
- * fallback has not yet fired or been cancelled. Further chunk failures on the
- * same stale page (for example sibling chunks of one route) are then covered by
- * that reload: silent if it succeeds, reported once by the fallback if not.
+ * fallback has not yet fired or been cancelled. Further chunk failures the
+ * reload handler recognized on the same stale page (for example sibling chunks
+ * of one route) are then covered by that reload: silent if it succeeds,
+ * reported once by the fallback if not. A capture no handler decided is never
+ * covered: the fallback reports only the failure that started the reload.
  */
 export function isChunkReloadInFlight(): boolean {
   return cancelPendingReloadFallback !== null
@@ -631,11 +633,30 @@ function readFallbackSessionOutcome(): ResolvedChunkOutcome {
 }
 
 // A global capture no handler decided must never be dropped as 'attempted':
-// for example a nested chunk cause that handleChunkLoadError ignores.
+// for example a nested chunk cause that handleChunkLoadError ignores. The
+// recorded outcome follows the guard so a handler that decides the same
+// occurrence later is recognised as a duplicate.
 function readUnhandledGlobalOutcome(): RecordedChunkOutcome {
   return readFallbackSessionOutcome() === 'suppressed'
     ? 'suppressed'
     : 'unreloaded'
+}
+
+/**
+ * Resolution of a global capture that no chunk handler decided. With the guard
+ * set it is reported as 'suppressed' but, unlike a failure the handler
+ * recognized, it is not covered by an in-flight reload's fallback, which
+ * reports only the failure that started the reload.
+ */
+export const UNRECOGNIZED_SUPPRESSED = 'unrecognized-suppressed'
+
+export type ChunkTelemetryResolution =
+  RecordedChunkOutcome | typeof UNRECOGNIZED_SUPPRESSED
+
+function toUnrecognizedResolution(
+  outcome: RecordedChunkOutcome
+): ChunkTelemetryResolution {
+  return outcome === 'suppressed' ? UNRECOGNIZED_SUPPRESSED : outcome
 }
 
 function registerHandlerChunkOccurrence(
@@ -680,7 +701,7 @@ function registerHandlerChunkOccurrence(
 export function resolveChunkTelemetryEvent(
   value: unknown,
   options: { existingTag?: string; isGlobalHandler: boolean }
-): 'duplicate' | 'deferred' | RecordedChunkOutcome | undefined {
+): 'duplicate' | 'deferred' | ChunkTelemetryResolution | undefined {
   const { existingTag, isGlobalHandler } = options
 
   if (existingTag === 'attempted' || existingTag === 'suppressed') {
@@ -756,7 +777,7 @@ export function resolveChunkTelemetryEvent(
     // reload that is about to succeed; wait for the handler's decision.
     const createdQueue = getOrCreateOccurrenceQueue(value)
     if (!createdQueue) {
-      return readUnhandledGlobalOutcome()
+      return toUnrecognizedResolution(readUnhandledGlobalOutcome())
     }
     pushBoundedOccurrence(createdQueue, {
       outcome: 'unreloaded',
@@ -780,12 +801,12 @@ export function resolveChunkTelemetryEvent(
  */
 export function settleDeferredGlobalChunkEvent(
   value: unknown
-): RecordedChunkOutcome {
+): ChunkTelemetryResolution {
   const record = getExistingOccurrenceQueue(value)?.find(
     (entry) => entry.globalDeferred
   )
   if (!record) {
-    return readUnhandledGlobalOutcome()
+    return toUnrecognizedResolution(readUnhandledGlobalOutcome())
   }
   record.globalDeferred = false
   record.globalProcessed = true
@@ -801,7 +822,7 @@ export function settleDeferredGlobalChunkEvent(
   // Keep the record so a handler that runs later binds to it and its
   // attempted capture is recognised as a duplicate of this report.
   record.outcome = readUnhandledGlobalOutcome()
-  return record.outcome
+  return toUnrecognizedResolution(record.outcome)
 }
 
 export function handleChunkLoadError(

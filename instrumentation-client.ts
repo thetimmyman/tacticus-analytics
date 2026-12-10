@@ -6,7 +6,8 @@ import {
   isChunkLoadError,
   resolveChunkTelemetryEvent,
   isChunkReloadInFlight,
-  settleDeferredGlobalChunkEvent
+  settleDeferredGlobalChunkEvent,
+  UNRECOGNIZED_SUPPRESSED
 } from './app/lib/client/chunk-reload'
 import { unwrapCapturedOriginalException } from './app/lib/monitoring/sentry'
 
@@ -113,6 +114,13 @@ function applyChunkResolution<T extends { tags?: { [key: string]: unknown } }>(
     return sanitizeSentryEvent(event)
   }
 
+  if (resolution === UNRECOGNIZED_SUPPRESSED) {
+    // No chunk handler decided this capture (for example a separate nested
+    // chunk failure), so an in-flight reload's fallback does not cover it.
+    event.tags = { ...event.tags, chunk_reload: 'suppressed' }
+    return sanitizeSentryEvent(event)
+  }
+
   if (resolution !== undefined) {
     event.tags = { ...event.tags, chunk_reload: resolution }
   }
@@ -125,9 +133,10 @@ function applyChunkResolution<T extends { tags?: { [key: string]: unknown } }>(
   }
 
   if (resolution === 'suppressed') {
-    // A further chunk failure while this page's reload is still in flight is
-    // covered by that reload's own fallback report; the fallback clears the
-    // in-flight state before it captures, so its report is still sent.
+    // A further chunk failure the reload handler recognized while this page's
+    // reload is still in flight is covered by that reload's own fallback
+    // report; the fallback clears the in-flight state before it captures, so
+    // its report is still sent.
     return isChunkReloadInFlight() ? null : sanitizeSentryEvent(event)
   }
 

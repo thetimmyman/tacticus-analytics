@@ -432,6 +432,84 @@ describe('chunk reload telemetry at the window event boundary', () => {
         expect(exceptions).toHaveLength(2)
       })
 
+      function independentNestedChunkError() {
+        const inner = staleChunkError('independent-nested')
+        inner.name = 'ChunkLoadError'
+        return new Error('Independent outer failure', {
+          cause: new Error('Independent middle wrapper', { cause: inner })
+        })
+      }
+
+      function reportedEvents() {
+        return sentEvents.map((event) => {
+          const values =
+            (
+              event.exception as
+                { values?: Array<{ type?: string }> } | undefined
+            )?.values ?? []
+          // Messages are scrubbed, so the cause chain's types identify the event.
+          return {
+            chunk_reload: (event.tags as Record<string, string> | undefined)
+              ?.chunk_reload,
+            types: values.map((value) => value.type)
+          }
+        })
+      }
+
+      for (const timing of ['with', 'after'] as const) {
+        it(`reports an independent nested failure raised ${timing} the first failure while a reload that succeeds is pending`, async () => {
+          installReloadBehaviour('navigation-started')
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          const { sentry, chunkReload } = await loadClient(order)
+          dispatchRejection(staleChunkError('first-of-page'))
+          if (timing === 'after') await settle(300)
+          // A recognized sibling chunk failure stays covered by the reload.
+          dispatchRejection(staleChunkError('recognized-sibling'))
+          dispatchRejection(independentNestedChunkError())
+          expect(chunkReload.isChunkReloadInFlight()).toBe(true)
+          await settle(2350)
+          window.dispatchEvent(new Event('pagehide'))
+          await settle(chunkReload.STARTED_RELOAD_FALLBACK_MS * 2)
+          await flushReal(sentry)
+
+          expect(reloadMock).toHaveBeenCalledTimes(1)
+          expect(reportedEvents()).toEqual([
+            {
+              chunk_reload: 'suppressed',
+              types: ['ChunkLoadError', 'Error', 'Error']
+            }
+          ])
+        })
+
+        it(`reports an independent nested failure raised ${timing} the first failure and the stopped reload's fallback once each`, async () => {
+          installReloadBehaviour('navigation-started')
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          const { sentry, chunkReload } = await loadClient(order)
+          dispatchRejection(staleChunkError('first-of-page'))
+          if (timing === 'after') await settle(300)
+          dispatchRejection(staleChunkError('recognized-sibling'))
+          dispatchRejection(independentNestedChunkError())
+          await settle(10)
+          // window.stop() aborts the in-flight reload; the page stays.
+          navigateController?.abort()
+          await settle(chunkReload.UNRECOVERED_RELOAD_FALLBACK_MS)
+          await settle(chunkReload.STARTED_RELOAD_FALLBACK_MS * 2)
+          await flushReal(sentry)
+
+          expect(reloadMock).toHaveBeenCalledTimes(1)
+          expect(
+            reportedEvents().sort((a, b) => a.types.length - b.types.length)
+          ).toEqual([
+            // The stopped reload's fallback for the failure that started it.
+            { chunk_reload: 'suppressed', types: ['TypeError'] },
+            {
+              chunk_reload: 'suppressed',
+              types: ['ChunkLoadError', 'Error', 'Error']
+            }
+          ])
+        })
+      }
+
       it('reloads once per build and reports the repeat failure once', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
         const { sentry } = await loadClient(order)

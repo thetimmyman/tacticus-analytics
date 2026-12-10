@@ -714,11 +714,14 @@ describe('chunk-reload', () => {
         'Failed to load chunk /_next/static/chunks/disabled.js'
       expect(handleChunkLoadError(disabledMsg)).toBe('attempted')
       // No occurrence was retained, so a global capture waits for a handler and,
-      // with none arriving, settles from the guard that is now set.
+      // with none arriving, settles from the guard that is now set as a capture
+      // no handler decided.
       expect(
         resolveChunkTelemetryEvent(disabledMsg, { isGlobalHandler: true })
       ).toBe('deferred')
-      expect(settleDeferredGlobalChunkEvent(disabledMsg)).toBe('suppressed')
+      expect(settleDeferredGlobalChunkEvent(disabledMsg)).toBe(
+        'unrecognized-suppressed'
+      )
     })
 
     it('defers global captures that precede the handler and settles them with the handler outcomes', () => {
@@ -790,6 +793,60 @@ describe('chunk-reload', () => {
       expect(handleChunkLoadError(nested)).toBe('ignored')
       expect(settleDeferredGlobalChunkEvent(nested)).toBe('unreloaded')
       expect(reloadMock).not.toHaveBeenCalled()
+    })
+
+    it('marks a capture no handler decided during an in-flight reload as unrecognized, not as a covered sibling', () => {
+      vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-in-flight-unrecognized')
+      vi.mocked(captureSentryException).mockReturnValue(true)
+
+      expect(handleChunkLoadError(makeChunkLoadError())).toBe('attempted')
+      expect(isChunkReloadInFlight()).toBe(true)
+
+      // A separate nested failure: deferred, ignored by the handler.
+      const nested = new Error('Outer', {
+        cause: new Error('Middle', {
+          cause: makeChunkLoadError('Loading chunk 9 failed')
+        })
+      })
+      expect(
+        resolveChunkTelemetryEvent(nested, { isGlobalHandler: true })
+      ).toBe('deferred')
+      expect(handleChunkLoadError(nested)).toBe('ignored')
+      expect(settleDeferredGlobalChunkEvent(nested)).toBe(
+        'unrecognized-suppressed'
+      )
+
+      // A recognized sibling captured globally first settles as a covered sibling.
+      const sibling = 'Failed to load chunk /_next/static/chunks/sibling.js'
+      expect(
+        resolveChunkTelemetryEvent(sibling, { isGlobalHandler: true })
+      ).toBe('deferred')
+      expect(handleChunkLoadError(sibling)).toBe('suppressed')
+      expect(settleDeferredGlobalChunkEvent(sibling)).toBe('suppressed')
+
+      // A non-trackable value no handler decided is unrecognized too.
+      expect(resolveChunkTelemetryEvent(42, { isGlobalHandler: true })).toBe(
+        'unrecognized-suppressed'
+      )
+
+      // A settle that finds no deferred record (evicted) is unrecognized too.
+      expect(
+        settleDeferredGlobalChunkEvent(
+          'Failed to load chunk /_next/static/chunks/evicted.js'
+        )
+      ).toBe('unrecognized-suppressed')
+
+      // A tagged handler capture keeps its recognized outcome.
+      const tagged = 'Failed to load chunk /_next/static/chunks/tagged.js'
+      expect(handleChunkLoadError(tagged)).toBe('suppressed')
+      expect(
+        resolveChunkTelemetryEvent(tagged, {
+          existingTag: 'suppressed',
+          isGlobalHandler: false
+        })
+      ).toBe('suppressed')
+      expect(reloadMock).toHaveBeenCalledTimes(1)
+      expect(isChunkReloadInFlight()).toBe(true)
     })
   })
 })

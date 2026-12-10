@@ -18,7 +18,8 @@ const SLOW_RELOAD_MS = 2600
 const SETTLE_MS = 5000
 
 type ListenerOrder = 'chunk-first' | 'global-first'
-type Failure = 'direct' | 'wrapped' | 'nested' | 'siblings'
+type Failure =
+  'direct' | 'wrapped' | 'nested' | 'siblings' | 'independent-nested'
 
 interface Scenario {
   order: ListenerOrder
@@ -65,6 +66,15 @@ function failureScript(failure: Failure): string {
     case 'siblings':
       // One route needs several chunks of the same stale build.
       return `${load}; ${sibling('a')}; ${sibling('b')}.catch((cause) => { throw new Error('Lazy route failed to load', { cause }) })`
+    case 'independent-nested':
+      // A stale chunk starts the reload and a recognized sibling follows; while
+      // the reload is pending, a separate lazy import fails behind two wrappers.
+      return `${load}; ${sibling('a')}; setTimeout(() => {
+        import('/_next/static/chunks/independent-' + Date.now() + '.js').catch((inner) => {
+          inner.name = 'ChunkLoadError'
+          throw new Error('Independent outer failure', { cause: new Error('Independent middle wrapper', { cause: inner }) })
+        })
+      }, 100)`
   }
 }
 
@@ -230,6 +240,20 @@ function summary() {
   }))
 }
 
+// Messages are scrubbed, so the cause chain's types identify each event.
+function typedSummary() {
+  return state.events
+    .map((event) => ({
+      chunk_reload: (event.tags as Record<string, string> | undefined)
+        ?.chunk_reload,
+      types: (
+        (event.exception as { values?: Array<{ type?: string }> } | undefined)
+          ?.values ?? []
+      ).map((value) => value.type)
+    }))
+    .sort((a, b) => a.types.length - b.types.length)
+}
+
 async function readGuard(page: Page): Promise<string | null> {
   return page.evaluate((key) => sessionStorage.getItem(key), GUARD_KEY)
 }
@@ -347,6 +371,48 @@ for (const order of ['chunk-first', 'global-first'] as const) {
       expect(await readGuard(page)).toBe('1')
       expect(summary()).toEqual([
         { level: 'error', chunk_reload: 'suppressed' }
+      ])
+    })
+
+    test('an independent nested failure during a slow reload that succeeds sends only that error', async ({
+      page
+    }) => {
+      await runScenario(page, {
+        order,
+        failure: 'independent-nested',
+        reloadDelayMs: SLOW_RELOAD_MS
+      })
+      await expect.poll(() => state.pageHits).toBe(2)
+      await page.waitForTimeout(SLOW_RELOAD_MS + SETTLE_MS)
+
+      expect(await readGuard(page)).toBe('1')
+      expect(typedSummary()).toEqual([
+        {
+          chunk_reload: 'suppressed',
+          types: ['ChunkLoadError', 'Error', 'Error']
+        }
+      ])
+    })
+
+    test('an independent nested failure during a stopped reload sends it and the fallback once each', async ({
+      page
+    }) => {
+      await runScenario(page, {
+        order,
+        failure: 'independent-nested',
+        reloadDelayMs: SLOW_RELOAD_MS * 2,
+        stopAfterMs: 300
+      })
+      await page.waitForTimeout(SETTLE_MS)
+
+      expect(await readGuard(page)).toBe('1')
+      expect(typedSummary()).toEqual([
+        // The fallback for the failure that started the reload.
+        { chunk_reload: 'suppressed', types: ['TypeError'] },
+        {
+          chunk_reload: 'suppressed',
+          types: ['ChunkLoadError', 'Error', 'Error']
+        }
       ])
     })
 
