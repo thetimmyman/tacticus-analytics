@@ -320,10 +320,8 @@ describe('browserRenderErrorTags', () => {
       ).error_code
     ).toBe('TYPE_ERROR_NULL_PROPERTY')
     expect(
-      tagsFor(
-        '/boss-assignments',
-        new TypeError('items.map is not a function')
-      ).error_code
+      tagsFor('/boss-assignments', new TypeError('items.map is not a function'))
+        .error_code
     ).toBe('TYPE_ERROR_NOT_A_FUNCTION')
     expect(
       tagsFor('/home', new TypeError('rows is not iterable')).error_code

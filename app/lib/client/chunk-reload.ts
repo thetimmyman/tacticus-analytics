@@ -296,6 +296,67 @@ function getSessionStorage(): Storage | null {
   }
 }
 
+export const UNRECOVERED_RELOAD_FALLBACK_MS = 1500
+
+let cancelPendingReloadFallback: (() => void) | null = null
+
+function cloneChunkErrorForRecapture(value: unknown): unknown {
+  // Append a static suffix so Sentry's Dedupe integration (which runs before
+  // beforeSend) does not suppress the fallback report as a duplicate of the
+  // dropped 'attempted' capture or the global handler's capture.
+  if (value instanceof Error) {
+    const cloned = new Error(
+      `${value.message} (reload unrecovered)`,
+      value.cause !== undefined ? { cause: value.cause } : undefined
+    )
+    cloned.name = value.name
+    if (typeof value.stack === 'string') {
+      cloned.stack = value.stack
+    }
+    return cloned
+  }
+  if (typeof value === 'string') {
+    return `${value} (reload unrecovered)`
+  }
+  if (value && typeof value === 'object') {
+    const copy = { ...(value as Record<string, unknown>) }
+    delete copy.__sentry_captured__
+    if (typeof copy.message === 'string') {
+      copy.message = `${copy.message} (reload unrecovered)`
+    }
+    return copy
+  }
+  return value
+}
+
+/** Cancel any pending unrecovered-reload fallback timer (e.g. on pagehide or teardown). */
+export function cancelUnrecoveredReloadFallback(): void {
+  const cancel = cancelPendingReloadFallback
+  cancelPendingReloadFallback = null
+  cancel?.()
+}
+
+function scheduleUnrecoveredReloadFallback(value: unknown): void {
+  if (typeof window === 'undefined') {
+    return
+  }
+  cancelUnrecoveredReloadFallback()
+  const onPageHide = () => {
+    cancelUnrecoveredReloadFallback()
+  }
+  const timer = window.setTimeout(() => {
+    cancelUnrecoveredReloadFallback()
+    captureSentryException(cloneChunkErrorForRecapture(value), {
+      tags: { chunk_reload: 'suppressed' }
+    })
+  }, UNRECOVERED_RELOAD_FALLBACK_MS)
+  window.addEventListener('pagehide', onPageHide, { once: true })
+  cancelPendingReloadFallback = () => {
+    window.clearTimeout(timer)
+    window.removeEventListener('pagehide', onPageHide)
+  }
+}
+
 /** 'suppressed' = already tried this build/session or storage unusable: show normal error UI. */
 export function resolveChunkReloadOutcome(
   value: unknown,
@@ -332,13 +393,15 @@ export function resolveChunkReloadOutcome(
   }
 
   window.location.reload()
+  scheduleUnrecoveredReloadFallback(value)
   return 'attempted'
 }
 
 type ResolvedChunkOutcome = 'attempted' | 'suppressed'
+type RecordedChunkOutcome = ResolvedChunkOutcome | 'unreloaded'
 
 interface ChunkOccurrenceRecord {
-  outcome: ResolvedChunkOutcome
+  outcome: RecordedChunkOutcome
   taggedTag?: ResolvedChunkOutcome
   handlerBound: boolean
   globalBound: boolean
@@ -490,7 +553,7 @@ function registerHandlerChunkOccurrence(
 export function resolveChunkTelemetryEvent(
   value: unknown,
   options: { existingTag?: string; isGlobalHandler: boolean }
-): 'duplicate' | ResolvedChunkOutcome | undefined {
+): 'duplicate' | RecordedChunkOutcome | undefined {
   const { existingTag, isGlobalHandler } = options
 
   if (existingTag === 'attempted' || existingTag === 'suppressed') {
@@ -505,10 +568,14 @@ export function resolveChunkTelemetryEvent(
 
     if (matched) {
       matched.taggedBound = true
-      // Drop the tagged capture only when the global capture already reported
-      // this same outcome; a provisional global outcome that disagrees with
-      // the handler's real outcome must not swallow the real one.
-      if (matched.globalProcessed && matched.outcome === existingTag) {
+      // Drop the tagged capture when the global capture already reported this
+      // same outcome, or when an attempted reload was already preserved as
+      // unreloaded before the handler ran.
+      if (
+        matched.globalProcessed &&
+        (matched.outcome === existingTag ||
+          (matched.outcome === 'unreloaded' && existingTag === 'attempted'))
+      ) {
         matched.taggedProcessed = true
         removeOccurrenceFromQueue(value, matched)
         return 'duplicate'
@@ -553,21 +620,25 @@ export function resolveChunkTelemetryEvent(
       return matched.outcome
     }
 
+    // No handler has attempted a reload for this occurrence yet. Never classify
+    // a provisional global capture as 'attempted' (which drops telemetry) when
+    // the reload guard has not been set — e.g. nested chunk causes that
+    // handleChunkLoadError ignores.
     const fallbackOutcome = readProvisionalGlobalOutcome()
-    if (!(value instanceof Error)) {
-      const createdQueue = getOrCreateOccurrenceQueue(value)
-      if (createdQueue) {
-        pushBoundedOccurrence(createdQueue, {
-          outcome: fallbackOutcome,
-          handlerBound: false,
-          globalBound: true,
-          taggedBound: false,
-          taggedProcessed: false,
-          globalProcessed: true
-        })
-      }
+    const resolvedOutcome: RecordedChunkOutcome =
+      fallbackOutcome === 'attempted' ? 'unreloaded' : fallbackOutcome
+    const createdQueue = getOrCreateOccurrenceQueue(value)
+    if (createdQueue) {
+      pushBoundedOccurrence(createdQueue, {
+        outcome: resolvedOutcome,
+        handlerBound: false,
+        globalBound: true,
+        taggedBound: false,
+        taggedProcessed: false,
+        globalProcessed: true
+      })
     }
-    return fallbackOutcome
+    return resolvedOutcome
   }
 
   return undefined
@@ -661,7 +732,7 @@ export function peekChunkReloadOutcome(
 ): 'attempted' | 'suppressed' {
   const queue = getExistingOccurrenceQueue(value)
   const pending = queue?.find((entry) => !entry.globalBound)
-  if (pending) {
+  if (pending && pending.outcome !== 'unreloaded') {
     return pending.outcome
   }
   return readFallbackSessionOutcome()
@@ -676,6 +747,11 @@ export function handleChunkLoadError(
     // The handler has made the real decision; session storage is authoritative now.
     provisionalAttemptClaimKey = null
     const registered = registerHandlerChunkOccurrence(value, outcome)
+    if (outcome === 'attempted' && registered?.globalProcessed) {
+      // A provisional global capture already preserved this failure before the
+      // handler ran; cancel the unrecovered fallback to avoid a duplicate event.
+      cancelUnrecoveredReloadFallback()
+    }
     const captured = captureSentryException(value, {
       tags: { chunk_reload: outcome }
     })
@@ -710,6 +786,7 @@ export function initChunkReloadListeners(): () => void {
   window.addEventListener('unhandledrejection', handleUnhandledRejection)
 
   return () => {
+    cancelUnrecoveredReloadFallback()
     window.removeEventListener('error', handleWindowError)
     window.removeEventListener('unhandledrejection', handleUnhandledRejection)
     listenersInstalled = false

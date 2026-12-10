@@ -190,11 +190,12 @@ describe('client beforeSend', () => {
         ]
       }
     }
-    const droppedGlobalAttempted = beforeSend(
+    const preservedGlobalUnreloaded = beforeSend(
       structuredClone(unhandledGlobalEvent),
       { originalException: chunkError }
     )
-    expect(droppedGlobalAttempted).toBeNull()
+    expect(preservedGlobalUnreloaded).not.toBeNull()
+    expect(preservedGlobalUnreloaded?.level).toBe('error')
 
     const attemptedEvent = {
       level: 'error',

@@ -175,6 +175,13 @@ init({
         return null
       }
 
+      if (chunkResolution === 'unreloaded') {
+        // Global handler saw a chunk failure when no reload guard was set (for
+        // example, a nested chunk cause that handleChunkLoadError ignores).
+        // Preserve it instead of dropping an unrecovered failure.
+        return sanitizeSentryEvent(event)
+      }
+
       const resolvedChunkReloadTag =
         chunkResolution ??
         (typeof existingChunkReloadTag === 'string'

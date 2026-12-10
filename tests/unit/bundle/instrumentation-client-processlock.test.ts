@@ -25,7 +25,7 @@ describe('cause-wrapped chunk telemetry', () => {
   ) => Record<string, unknown> | null
 
   it.each([
-    ['auto.browser.global_handlers.onunhandledrejection', 'attempted'],
+    ['auto.browser.global_handlers.onunhandledrejection', 'unreloaded'],
     ['auto.browser.global_handlers.onerror', 'suppressed']
   ])(
     'classifies the outer global handler %s as %s',
@@ -53,11 +53,10 @@ describe('cause-wrapped chunk telemetry', () => {
         { originalException: error }
       )
 
-      if (outcome === 'attempted') {
-        expect(sent).toBeNull()
-      } else {
+      expect(sent).not.toBeNull()
+      expect(sent?.level).toBe('error')
+      if (outcome === 'suppressed') {
         expect(sent?.tags).toMatchObject({ chunk_reload: 'suppressed' })
-        expect(sent?.level).toBe('error')
       }
     }
   )
