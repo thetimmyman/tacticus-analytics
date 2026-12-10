@@ -32,6 +32,7 @@ export interface MfaFactorSummary {
 
 interface RawFactor {
   id: string
+  factor_type?: string | null
   friendly_name?: string | null
   status: string
   created_at?: string | null
@@ -96,6 +97,18 @@ export function toFactorSummaries(
     status: factor.status === 'verified' ? 'verified' : 'unverified',
     createdAt: factor.created_at ?? null
   }))
+}
+
+/**
+ * Authenticator-app factors from the SDK's full factor list. The SDK's `totp` bucket holds
+ * verified factors only, so an unfinished setup is visible only in `all`.
+ */
+export function totpFactorSummaries(
+  factors: ReadonlyArray<RawFactor> | null | undefined
+): MfaFactorSummary[] {
+  return toFactorSummaries(
+    (factors ?? []).filter((factor) => factor.factor_type === 'totp')
+  )
 }
 
 export function verifiedMfaFactors(

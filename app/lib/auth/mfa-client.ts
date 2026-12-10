@@ -11,7 +11,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   normalizeTotpCode,
   MFA_CODE_LENGTH,
-  toFactorSummaries,
+  pendingMfaFactors,
+  totpFactorSummaries,
   verifiedMfaFactors,
   type MfaFactorSummary
 } from './mfa'
@@ -21,6 +22,7 @@ type AuthClient = Pick<SupabaseClient, 'auth'>
 export const MFA_VERIFY_ENDPOINT = '/api/auth/mfa/verify'
 
 export interface MfaFactorList {
+  /** Every authenticator-app factor, finished or not. Other factor types are left out. */
   all: MfaFactorSummary[]
   verified: MfaFactorSummary[]
   pending: MfaFactorSummary[]
@@ -43,13 +45,13 @@ export async function listAuthenticatorFactors(
 ): Promise<MfaCallResult<MfaFactorList>> {
   const { data, error } = await client.auth.mfa.listFactors()
   if (error || !data) return { ok: false, error: error ?? {} }
-  const all = toFactorSummaries(data.totp)
+  const all = totpFactorSummaries(data.all)
   return {
     ok: true,
     data: {
       all,
       verified: verifiedMfaFactors(all),
-      pending: all.filter((factor) => factor.status === 'unverified')
+      pending: pendingMfaFactors(all)
     }
   }
 }

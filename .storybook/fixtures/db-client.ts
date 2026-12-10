@@ -30,37 +30,22 @@ function mfaScene(): string | null {
     : null
 }
 
+/** Factor ids are UUIDs, as the code-check route requires; invented, never real. */
+const EXAMPLE_FACTOR_ID = '00000000-0000-4000-8000-00000000f001'
+const EXAMPLE_PENDING_FACTOR_ID = '00000000-0000-4000-8000-00000000f002'
+
 const exampleFactor = {
-  id: 'example-factor',
+  id: EXAMPLE_FACTOR_ID,
+  factor_type: 'totp',
   status: 'verified',
   friendly_name: 'Authenticator app',
   created_at: '2030-01-02T00:00:00Z'
 }
 
-function mfaVerifyResult() {
-  const scene = mfaScene() ?? ''
-  if (scene.includes('wrong-code'))
-    return {
-      data: null,
-      error: { code: 'mfa_verification_failed', message: 'invalid' }
-    }
-  if (scene.includes('expired-code'))
-    return {
-      data: null,
-      error: { code: 'mfa_challenge_expired', message: 'expired' }
-    }
-  if (scene.includes('locked'))
-    return {
-      data: null,
-      error: {
-        status: 429,
-        code: 'over_request_rate_limit',
-        message: 'rate limit'
-      }
-    }
-  return { data: {}, error: null }
-}
-
+/**
+ * Same shape as the pinned SDK: `all` holds every factor, the `totp` bucket only the
+ * verified ones. Code checks go through the app's HTTP route, which the stories stub.
+ */
 const mfaApi = {
   getAuthenticatorAssuranceLevel: async () => ({
     data: { currentLevel: 'aal1', nextLevel: 'aal2' },
@@ -70,14 +55,16 @@ const mfaApi = {
     const scene = mfaScene() ?? ''
     const enrolled =
       scene.startsWith('enrolled') || scene.startsWith('challenge')
+    const factors = enrolled ? [exampleFactor] : []
     return {
-      data: { all: [], totp: enrolled ? [exampleFactor] : [] },
+      data: { all: factors, totp: factors, phone: [], webauthn: [] },
       error: null
     }
   },
   enroll: async () => ({
     data: {
-      id: 'example-pending',
+      id: EXAMPLE_PENDING_FACTOR_ID,
+      type: 'totp',
       totp: {
         qr_code:
           "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='176' height='176' viewBox='0 0 8 8' shape-rendering='crispEdges'><rect width='8' height='8' fill='white'/><path d='M0 0h3v3H0zM5 0h3v3H5zM0 5h3v3H0zM4 4h1v1H4zM6 5h2v1H6zM5 7h1v1H5z'/></svg>",
@@ -87,8 +74,6 @@ const mfaApi = {
     },
     error: null
   }),
-  challenge: async () => ({ data: { id: 'example-challenge' }, error: null }),
-  verify: async () => mfaVerifyResult(),
   unenroll: async () => ({ data: {}, error: null })
 }
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import MfaChallenge from '@/app/components/auth/MfaChallenge'
 import { installMfaVerifyRouteFake } from '@/tests/helpers/mfa-verify-route-fake'
+import { sdkFactorList } from '@/tests/helpers/mfa-factor-list'
 
 const auth = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -49,10 +50,9 @@ function signedInWithAuthenticator() {
   auth.getAuthenticatorAssuranceLevel.mockResolvedValue({
     data: { currentLevel: 'aal1', nextLevel: 'aal2' }
   })
-  auth.listFactors.mockResolvedValue({
-    data: { totp: [{ id: 'factor-1', status: 'verified' }] },
-    error: null
-  })
+  auth.listFactors.mockResolvedValue(
+    sdkFactorList([{ id: 'factor-1', factor_type: 'totp', status: 'verified' }])
+  )
   auth.challenge.mockResolvedValue({ data: { id: 'challenge-1' }, error: null })
   auth.verify.mockResolvedValue({ data: {}, error: null })
 }
@@ -217,6 +217,58 @@ describe('MfaChallenge', () => {
     render(<MfaChallenge redirectTo="/wars" />)
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/wars'))
+  })
+
+  it('continues to the destination once the authenticator was removed, keeping other factors out of it', async () => {
+    auth.listFactors.mockResolvedValue(
+      sdkFactorList([
+        { id: 'factor-unfinished', factor_type: 'totp', status: 'unverified' },
+        { id: 'factor-phone', factor_type: 'phone', status: 'verified' }
+      ])
+    )
+    render(<MfaChallenge redirectTo="/wars" />)
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/wars'))
+    expect(screen.queryByLabelText('Authentication code')).toBeNull()
+    expect(auth.challenge).not.toHaveBeenCalled()
+  })
+
+  it('still challenges an account whose authenticator remains verified', async () => {
+    auth.listFactors.mockResolvedValue(
+      sdkFactorList([
+        { id: 'factor-unfinished', factor_type: 'totp', status: 'unverified' },
+        { id: 'factor-1', factor_type: 'totp', status: 'verified' }
+      ])
+    )
+    render(<MfaChallenge redirectTo="/wars" />)
+
+    await ready()
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('reports a temporary verify-route outage as retryable, not a wrong code or lost session', async () => {
+    auth.verify.mockResolvedValue({
+      data: null,
+      error: {
+        status: 503,
+        code: 'auth_unavailable',
+        message: 'Authentication service temporarily unavailable',
+        retryAfterSeconds: 5
+      }
+    })
+    render(<MfaChallenge redirectTo="/wars" />)
+    const input = await ready()
+
+    fireEvent.change(input, { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: /verify and sign in/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/please try again/i)
+    expect(alert).not.toHaveTextContent(/didn't match|sign in again/i)
+    expect(
+      screen.getByRole('button', { name: /verify and sign in/i })
+    ).toBeEnabled()
+    expect(assign).not.toHaveBeenCalled()
   })
 
   it('signs out from the challenge screen', async () => {

@@ -7,8 +7,10 @@ import {
   normalizeTotpCode,
   readAssuranceLevel,
   toFactorSummaries,
+  totpFactorSummaries,
   userFacingMfaError
 } from '@/app/lib/auth/mfa'
+import { isAuthServerUnavailable } from '@/app/lib/auth/availability'
 
 function tokenWith(claims: Record<string, unknown>): string {
   const encode = (value: unknown) =>
@@ -183,5 +185,47 @@ describe('toFactorSummaries', () => {
       },
       { id: 'f2', friendlyName: null, status: 'unverified', createdAt: null }
     ])
+  })
+})
+
+describe('totpFactorSummaries', () => {
+  it('keeps every authenticator-app factor, finished or not, and nothing else', () => {
+    expect(
+      totpFactorSummaries([
+        { id: 't1', factor_type: 'totp', status: 'verified' },
+        { id: 't2', factor_type: 'totp', status: 'unverified' },
+        { id: 'p1', factor_type: 'phone', status: 'verified' },
+        { id: 'w1', factor_type: 'webauthn', status: 'unverified' }
+      ]).map((f) => [f.id, f.status])
+    ).toEqual([
+      ['t1', 'verified'],
+      ['t2', 'unverified']
+    ])
+    expect(totpFactorSummaries(undefined)).toEqual([])
+  })
+})
+
+describe('isAuthServerUnavailable', () => {
+  it.each([
+    [{ name: 'AuthRetryableFetchError', status: 0 }],
+    [{ name: 'AuthRetryableFetchError', status: 504 }],
+    [{ name: 'AuthApiError', status: 500 }],
+    [{ status: 503 }],
+    [{ status: 429 }]
+  ])('treats %j as temporary', (error) => {
+    expect(isAuthServerUnavailable(error)).toBe(true)
+  })
+
+  it.each([
+    [null],
+    [undefined],
+    ['boom'],
+    [{ name: 'AuthSessionMissingError', status: 400 }],
+    [{ name: 'AuthApiError', status: 401, code: 'session_not_found' }],
+    [{ name: 'AuthApiError', status: 403, code: 'bad_jwt' }],
+    [{ name: 'AuthApiError', status: 422 }],
+    [{ code: 'insufficient_aal', status: 401 }]
+  ])('treats %j as a definite answer', (error) => {
+    expect(isAuthServerUnavailable(error)).toBe(false)
   })
 })
