@@ -15,7 +15,7 @@ const UUID_RE =
 
 type VerifyFailure = {
   code: string
-  message?: string
+  message: string
   status: number
   retryAfterSeconds?: number
 }
@@ -44,14 +44,24 @@ export const POST = withErrorHandler(
     const code =
       typeof body?.code === 'string' ? normalizeTotpCode(body.code) : ''
     if (!UUID_RE.test(factorId) || code.length !== MFA_CODE_LENGTH) {
-      return fail({ code: 'mfa_verification_failed', status: 400 })
+      return fail({
+        code: 'mfa_verification_failed',
+        message: 'Invalid verification request',
+        status: 400
+      })
     }
 
     const supabase = await createPendingMfaClient()
     const {
       data: { user }
     } = await supabase.auth.getUser()
-    if (!user) return fail({ code: 'session_not_found', status: 401 })
+    if (!user) {
+      return fail({
+        code: 'session_not_found',
+        message: 'Sign-in session required',
+        status: 401
+      })
+    }
     await assertUnbannedAuthUser(user)
 
     // Only this account's own factors; checked before spending budget so bad ids cost nothing.
@@ -59,7 +69,13 @@ export const POST = withErrorHandler(
       (candidate) =>
         candidate.id === factorId && candidate.factor_type === 'totp'
     )
-    if (!factor) return fail({ code: 'mfa_factor_not_found', status: 404 })
+    if (!factor) {
+      return fail({
+        code: 'mfa_factor_not_found',
+        message: 'Authenticator factor not found',
+        status: 404
+      })
+    }
 
     const attempt = await consumeMfaAttempt(user.id)
     if (!attempt.allowed) {
@@ -82,7 +98,7 @@ export const POST = withErrorHandler(
     if (error) {
       return fail({
         code: error.code ?? 'mfa_verification_failed',
-        message: error.message,
+        message: error.message || 'Verification failed',
         status: error.status && error.status >= 400 ? error.status : 400
       })
     }

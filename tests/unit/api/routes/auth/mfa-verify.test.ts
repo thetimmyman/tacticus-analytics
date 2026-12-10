@@ -83,6 +83,7 @@ describe('POST /api/auth/mfa/verify', () => {
   ])('rejects a malformed body %j without spending budget', async (body) => {
     const response = await POST(request(body))
     expect(response.status).toBe(400)
+    expect((await response.json()).error.code).toBe('mfa_verification_failed')
     expect(mocks.consumeMfaAttempt).not.toHaveBeenCalled()
     expect(mocks.challengeAndVerify).not.toHaveBeenCalled()
   })
@@ -93,6 +94,7 @@ describe('POST /api/auth/mfa/verify', () => {
       request({ factorId: FACTOR_ID, code: '123456' })
     )
     expect(response.status).toBe(401)
+    expect((await response.json()).error.code).toBe('session_not_found')
     expect(mocks.challengeAndVerify).not.toHaveBeenCalled()
   })
 
@@ -113,6 +115,7 @@ describe('POST /api/auth/mfa/verify', () => {
       request({ factorId: OTHER_FACTOR_ID, code: '123456' })
     )
     expect(response.status).toBe(404)
+    expect((await response.json()).error.code).toBe('mfa_factor_not_found')
     expect(mocks.consumeMfaAttempt).not.toHaveBeenCalled()
     expect(mocks.challengeAndVerify).not.toHaveBeenCalled()
   })
