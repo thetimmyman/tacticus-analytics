@@ -3,8 +3,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { captureSentryException } from '@/app/lib/monitoring/sentry'
 import {
   cancelUnrecoveredReloadFallback,
+  settleDeferredGlobalChunkEvent,
   handleChunkLoadError,
   isChunkLoadError,
+  isChunkReloadInFlight,
+  UNRECOVERED_RELOAD_FALLBACK_MS,
   initChunkReloadListeners,
   resolveBuildId,
   resolveChunkTelemetryEvent
@@ -266,6 +269,209 @@ describe('chunk-reload', () => {
       expect(reloadMock).toHaveBeenCalledTimes(1)
     })
 
+    it('returns "suppressed" with the guard set when the reload is cancelled before it starts', () => {
+      vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-cancelled')
+      const navigation = new EventTarget()
+      Object.defineProperty(window, 'navigation', {
+        configurable: true,
+        value: navigation
+      })
+      try {
+        reloadMock.mockImplementation(() => {
+          const controller = new AbortController()
+          const event = new Event('navigate')
+          Object.assign(event, {
+            navigationType: 'reload',
+            signal: controller.signal
+          })
+          navigation.dispatchEvent(event)
+          // A dismissed beforeunload prompt aborts the reload before it returns.
+          controller.abort()
+        })
+        const error = makeChunkLoadError()
+        expect(handleChunkLoadError(error)).toBe('suppressed')
+        expect(reloadMock).toHaveBeenCalledTimes(1)
+        expect(
+          sessionStorage.getItem('tacticus_chunk_reload_build-cancelled')
+        ).toBe('1')
+        expect(captureSentryException).toHaveBeenCalledWith(error, {
+          tags: { chunk_reload: 'suppressed' }
+        })
+      } finally {
+        delete (window as { navigation?: unknown }).navigation
+      }
+    })
+
+    it('ignores a navigate event that is not the reload it started', () => {
+      vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-other-navigation')
+      const navigation = new EventTarget()
+      Object.defineProperty(window, 'navigation', {
+        configurable: true,
+        value: navigation
+      })
+      try {
+        reloadMock.mockImplementation(() => {
+          const controller = new AbortController()
+          controller.abort()
+          const event = new Event('navigate')
+          Object.assign(event, {
+            navigationType: 'push',
+            signal: controller.signal
+          })
+          navigation.dispatchEvent(event)
+        })
+        expect(handleChunkLoadError(makeChunkLoadError())).toBe('attempted')
+      } finally {
+        delete (window as { navigation?: unknown }).navigation
+      }
+    })
+
+    describe('unrecovered-reload fallback report', () => {
+      const SUFFIX = ' (reload unrecovered)'
+
+      function chain(depth: number): Error[] {
+        const errors: Error[] = []
+        let current: Error | undefined = makeChunkLoadError()
+        errors.unshift(current)
+        for (let level = 1; level < depth; level += 1) {
+          current = new Error(`Wrapper ${level}`, { cause: current })
+          errors.unshift(current)
+        }
+        return errors
+      }
+
+      function causesOf(error: unknown): unknown[] {
+        const seen: unknown[] = []
+        let current = error
+        while (current instanceof Error && seen.length < 20) {
+          seen.push(current)
+          current = current.cause
+        }
+        return seen
+      }
+
+      function fireFallback(value: unknown): unknown {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+          expect(handleChunkLoadError(value)).toBe('attempted')
+          vi.mocked(captureSentryException).mockClear()
+          vi.advanceTimersByTime(UNRECOVERED_RELOAD_FALLBACK_MS)
+          expect(captureSentryException).toHaveBeenCalledTimes(1)
+          const [reported, options] = vi.mocked(captureSentryException).mock
+            .calls[0]!
+          expect(options).toEqual({ tags: { chunk_reload: 'suppressed' } })
+          return reported
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+
+      it('keeps the cause chain and suffixes every level so Dedupe never matches the original', () => {
+        vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-clone-wrapped')
+        const [outer, inner] = chain(2)
+        const reported = fireFallback(outer)
+
+        const levels = causesOf(reported) as Error[]
+        expect(levels).toHaveLength(2)
+        expect(levels[0]).not.toBe(outer)
+        expect(levels[1]).not.toBe(inner)
+        expect(levels.map((level) => level.message)).toEqual([
+          `${outer!.message}${SUFFIX}`,
+          `${inner!.message}${SUFFIX}`
+        ])
+        expect(levels[1]!.name).toBe('ChunkLoadError')
+        // Each linked exception keeps the original failure's own frames.
+        expect(levels.map((level) => level.stack)).toEqual([
+          outer!.stack,
+          inner!.stack
+        ])
+      })
+
+      it('stops cloning past the linked-errors depth and keeps the rest of the chain as is', () => {
+        vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-clone-deep')
+        const original = chain(9)
+        // Only the outer error must be a chunk failure for the handler; make it one.
+        original[0]!.name = 'ChunkLoadError'
+        const reported = fireFallback(original[0])
+
+        const levels = causesOf(reported) as Error[]
+        expect(levels).toHaveLength(9)
+        // Levels 0..6 are suffixed clones; from level 7 on the originals are kept.
+        for (let level = 0; level <= 6; level += 1) {
+          expect(levels[level]).not.toBe(original[level])
+          expect(levels[level]!.message.endsWith(SUFFIX)).toBe(true)
+          expect(levels[level]!.stack).toBe(original[level]!.stack)
+        }
+        expect(levels[7]).toBe(original[7])
+        expect(levels[8]).toBe(original[8])
+      })
+
+      it('suffixes a string chunk rejection so Dedupe never matches the original', () => {
+        vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-clone-string')
+        const rejection =
+          'Failed to fetch dynamically imported module: https://app.example.test/_next/static/chunks/string.js'
+        expect(fireFallback(rejection)).toBe(`${rejection}${SUFFIX}`)
+      })
+
+      it('reports a suffixed copy of a plain-object chunk rejection without the captured marker', () => {
+        vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-clone-object')
+        const rejection = {
+          name: 'ChunkLoadError',
+          message: 'Failed to load chunk /_next/static/chunks/object.js',
+          __sentry_captured__: true
+        }
+        const reported = fireFallback(rejection) as Record<string, unknown>
+
+        expect(reported).not.toBe(rejection)
+        expect(reported).toEqual({
+          name: 'ChunkLoadError',
+          message: `${rejection.message}${SUFFIX}`
+        })
+        expect('__sentry_captured__' in reported).toBe(false)
+        expect(rejection.__sentry_captured__).toBe(true)
+      })
+
+      it('reports a chunk failure whose cause refers back to itself once without recursing forever', () => {
+        vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-clone-cyclic')
+        const cyclic = makeChunkLoadError()
+        Object.defineProperty(cyclic, 'cause', { value: cyclic })
+        const reported = fireFallback(cyclic)
+
+        expect(reported).toBeInstanceOf(Error)
+        expect((reported as Error).message).toBe(`${cyclic.message}${SUFFIX}`)
+      })
+
+      it('is in flight until the fallback fires, and no longer in flight when the fallback captures', () => {
+        vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-in-flight')
+        expect(isChunkReloadInFlight()).toBe(false)
+        const inFlightAtCapture: boolean[] = []
+        vi.mocked(captureSentryException).mockImplementation(() => {
+          inFlightAtCapture.push(isChunkReloadInFlight())
+          return true
+        })
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+          handleChunkLoadError(makeChunkLoadError())
+          expect(isChunkReloadInFlight()).toBe(true)
+          inFlightAtCapture.length = 0
+          vi.advanceTimersByTime(UNRECOVERED_RELOAD_FALLBACK_MS)
+          expect(inFlightAtCapture).toEqual([false])
+          expect(isChunkReloadInFlight()).toBe(false)
+        } finally {
+          vi.useRealTimers()
+          vi.mocked(captureSentryException).mockReset()
+        }
+      })
+
+      it('is no longer in flight once the page is hidden', () => {
+        vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-in-flight-hidden')
+        handleChunkLoadError(makeChunkLoadError())
+        expect(isChunkReloadInFlight()).toBe(true)
+        window.dispatchEvent(new Event('pagehide'))
+        expect(isChunkReloadInFlight()).toBe(false)
+      })
+    })
+
     it('does nothing for an unrelated error', () => {
       const outcome = handleChunkLoadError(new Error('Network request failed'))
 
@@ -507,28 +713,34 @@ describe('chunk-reload', () => {
       const disabledMsg =
         'Failed to load chunk /_next/static/chunks/disabled.js'
       expect(handleChunkLoadError(disabledMsg)).toBe('attempted')
-      // Because sessionStorage now has '1' and no pending occurrence was retained, fallback is 'suppressed'.
+      // No occurrence was retained, so a global capture waits for a handler and,
+      // with none arriving, settles from the guard that is now set as a capture
+      // no handler decided.
       expect(
         resolveChunkTelemetryEvent(disabledMsg, { isGlobalHandler: true })
-      ).toBe('suppressed')
+      ).toBe('deferred')
+      expect(settleDeferredGlobalChunkEvent(disabledMsg)).toBe(
+        'unrecognized-suppressed'
+      )
     })
 
-    it('resolves the second provisional global capture as suppressed and drops only matching tagged duplicates when globals precede handlers', () => {
+    it('defers global captures that precede the handler and settles them with the handler outcomes', () => {
       vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-global-first')
       vi.mocked(captureSentryException).mockReturnValue(true)
 
       const msg = 'Failed to load chunk /_next/static/chunks/global-first.js'
       expect(resolveChunkTelemetryEvent(msg, { isGlobalHandler: true })).toBe(
-        'unreloaded'
+        'deferred'
       )
       expect(resolveChunkTelemetryEvent(msg, { isGlobalHandler: true })).toBe(
-        'suppressed'
+        'deferred'
       )
 
       expect(handleChunkLoadError(msg)).toBe('attempted')
       expect(handleChunkLoadError(msg)).toBe('suppressed')
       expect(reloadMock).toHaveBeenCalledTimes(1)
 
+      // The handlers' own tagged captures defer to the waiting global captures.
       expect(
         resolveChunkTelemetryEvent(msg, {
           existingTag: 'attempted',
@@ -541,37 +753,100 @@ describe('chunk-reload', () => {
           isGlobalHandler: false
         })
       ).toBe('duplicate')
+
+      expect(settleDeferredGlobalChunkEvent(msg)).toBe('attempted')
+      expect(settleDeferredGlobalChunkEvent(msg)).toBe('suppressed')
     })
 
-    it('keeps a tagged capture whose real outcome disagrees with the provisional global outcome', () => {
+    it('settles each deferred global capture with its own handler outcome when handlers run in another order', () => {
       vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-mismatch')
       vi.mocked(captureSentryException).mockReturnValue(true)
 
       const first = 'Failed to load chunk /_next/static/chunks/first.js'
       const second = 'Failed to load chunk /_next/static/chunks/second.js'
       expect(resolveChunkTelemetryEvent(first, { isGlobalHandler: true })).toBe(
-        'unreloaded'
+        'deferred'
       )
       expect(
         resolveChunkTelemetryEvent(second, { isGlobalHandler: true })
-      ).toBe('suppressed')
+      ).toBe('deferred')
 
-      // Handlers run in the opposite order, so real outcomes swap.
       expect(handleChunkLoadError(second)).toBe('attempted')
       expect(handleChunkLoadError(first)).toBe('suppressed')
 
-      expect(
-        resolveChunkTelemetryEvent(second, {
-          existingTag: 'attempted',
-          isGlobalHandler: false
+      expect(settleDeferredGlobalChunkEvent(first)).toBe('suppressed')
+      expect(settleDeferredGlobalChunkEvent(second)).toBe('attempted')
+    })
+
+    it('preserves a deferred global capture that no handler decided', () => {
+      vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-unhandled')
+      const nested = new Error('Outer', {
+        cause: new Error('Middle', {
+          cause: Object.assign(new Error('Failed to load chunk x'), {
+            name: 'ChunkLoadError'
+          })
         })
-      ).toBe('attempted')
+      })
       expect(
-        resolveChunkTelemetryEvent(first, {
+        resolveChunkTelemetryEvent(nested, { isGlobalHandler: true })
+      ).toBe('deferred')
+      expect(handleChunkLoadError(nested)).toBe('ignored')
+      expect(settleDeferredGlobalChunkEvent(nested)).toBe('unreloaded')
+      expect(reloadMock).not.toHaveBeenCalled()
+    })
+
+    it('marks a capture no handler decided during an in-flight reload as unrecognized, not as a covered sibling', () => {
+      vi.stubEnv('NEXT_PUBLIC_BUILD_SHA', 'build-in-flight-unrecognized')
+      vi.mocked(captureSentryException).mockReturnValue(true)
+
+      expect(handleChunkLoadError(makeChunkLoadError())).toBe('attempted')
+      expect(isChunkReloadInFlight()).toBe(true)
+
+      // A separate nested failure: deferred, ignored by the handler.
+      const nested = new Error('Outer', {
+        cause: new Error('Middle', {
+          cause: makeChunkLoadError('Loading chunk 9 failed')
+        })
+      })
+      expect(
+        resolveChunkTelemetryEvent(nested, { isGlobalHandler: true })
+      ).toBe('deferred')
+      expect(handleChunkLoadError(nested)).toBe('ignored')
+      expect(settleDeferredGlobalChunkEvent(nested)).toBe(
+        'unrecognized-suppressed'
+      )
+
+      // A recognized sibling captured globally first settles as a covered sibling.
+      const sibling = 'Failed to load chunk /_next/static/chunks/sibling.js'
+      expect(
+        resolveChunkTelemetryEvent(sibling, { isGlobalHandler: true })
+      ).toBe('deferred')
+      expect(handleChunkLoadError(sibling)).toBe('suppressed')
+      expect(settleDeferredGlobalChunkEvent(sibling)).toBe('suppressed')
+
+      // A non-trackable value no handler decided is unrecognized too.
+      expect(resolveChunkTelemetryEvent(42, { isGlobalHandler: true })).toBe(
+        'unrecognized-suppressed'
+      )
+
+      // A settle that finds no deferred record (evicted) is unrecognized too.
+      expect(
+        settleDeferredGlobalChunkEvent(
+          'Failed to load chunk /_next/static/chunks/evicted.js'
+        )
+      ).toBe('unrecognized-suppressed')
+
+      // A tagged handler capture keeps its recognized outcome.
+      const tagged = 'Failed to load chunk /_next/static/chunks/tagged.js'
+      expect(handleChunkLoadError(tagged)).toBe('suppressed')
+      expect(
+        resolveChunkTelemetryEvent(tagged, {
           existingTag: 'suppressed',
           isGlobalHandler: false
         })
       ).toBe('suppressed')
+      expect(reloadMock).toHaveBeenCalledTimes(1)
+      expect(isChunkReloadInFlight()).toBe(true)
     })
   })
 })

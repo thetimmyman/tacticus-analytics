@@ -39,6 +39,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
   const originalLocation = window.location
   let reloadMock: ReturnType<typeof vi.fn>
   let cleanupListeners: (() => void) | undefined
+  let cancelPendingFallback: (() => void) | undefined
 
   beforeEach(() => {
     vi.resetModules()
@@ -57,6 +58,12 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
   })
 
   afterEach(async () => {
+    // Each test loads a fresh module instance whose import-time listeners stay
+    // on window, so a dispatched event can schedule fallbacks in several
+    // instances. pagehide cancels all of them before the next test's client.
+    cancelPendingFallback?.()
+    cancelPendingFallback = undefined
+    window.dispatchEvent(new Event('pagehide'))
     cleanupListeners?.()
     cleanupListeners = undefined
     const sentry = await import('@sentry/nextjs')
@@ -73,10 +80,18 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     const chunkReload = await import('@/app/lib/client/chunk-reload')
     const sentry = await import('@sentry/nextjs')
     cleanupListeners = chunkReload.initChunkReloadListeners()
+    cancelPendingFallback = chunkReload.cancelUnrecoveredReloadFallback
     return { instrumentation, chunkReload, sentry }
   }
 
-  it('preserves a provisional global capture before handleChunkLoadError and delivers 1 error on suppressed reload', async () => {
+  // A repeat failure is reported once the first reload's document is gone: in
+  // the reloaded page no fallback is pending. While a reload is still in flight,
+  // further failures are covered by its fallback (see the window-order tests).
+  function endReloadInFlight() {
+    window.dispatchEvent(new Event('pagehide'))
+  }
+
+  it('stays silent when a global capture precedes a successful reload and delivers 1 error on suppressed reload', async () => {
     const { chunkReload, sentry } = await loadClientModules()
 
     const firstChunkError = new Error(
@@ -102,11 +117,10 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     await sentry.flush(1000)
 
     expect(reloadMock).toHaveBeenCalledTimes(1)
-    // Because no reload guard was set when the global handler ran, the first
-    // failure is preserved rather than dropped; handleChunkLoadError does not duplicate it.
-    expect(sentEvents).toHaveLength(1)
-    expect(sentEvents[0]?.level).toBe('error')
+    // The global capture waits for the handler's decision; a reload is not an error.
+    expect(sentEvents).toHaveLength(0)
 
+    endReloadInFlight()
     // Repeat failure in the same session is suppressed and must still report 1 error event.
     sentEvents.length = 0
     const secondChunkError = new Error(
@@ -150,6 +164,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     expect(reloadMock).toHaveBeenCalledTimes(1)
     expect(sentEvents).toHaveLength(0)
 
+    endReloadInFlight()
     sentEvents.length = 0
     const secondError = new TypeError('Importing a module script failed.')
     window.dispatchEvent(new ErrorEvent('error', { error: secondError }))
@@ -216,6 +231,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     expect(reloadMock).toHaveBeenCalledTimes(1)
     expect(sentEvents).toHaveLength(0)
 
+    endReloadInFlight()
     sentEvents.length = 0
     const secondChunkError = new Error(
       'Failed to load chunk /_next/static/chunks/async-page.js'
@@ -248,13 +264,56 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     )
   })
 
-  it('preserves a plain-object rejection processed globally before the handler capture without duplicating it', async () => {
+  it('stays silent for a plain-object rejection captured globally before the handler in the same task and reports 1 error on repeat', async () => {
     const { chunkReload, sentry } = await loadClientModules()
+    sentry.addEventProcessor((event) => Promise.resolve(event))
+    const captureGlobal = (rejection: unknown) => {
+      sentry.withScope((scope) => {
+        scope.addEventProcessor((event) => {
+          if (event.exception?.values?.[0]) {
+            event.exception.values[0].mechanism = {
+              type: 'auto.browser.global_handlers.onunhandledrejection',
+              handled: false
+            }
+          }
+          return event
+        })
+        sentry.captureException(rejection)
+      })
+    }
+
     const rejection = {
       name: 'ChunkLoadError',
       message: 'Failed to load chunk /_next/static/chunks/object.js'
     }
-    sentry.addEventProcessor((event) => Promise.resolve(event))
+    captureGlobal(rejection)
+    expect(chunkReload.handleChunkLoadError(rejection)).toBe('attempted')
+    await sentry.flush(1000)
+
+    expect(sentEvents).toHaveLength(0)
+
+    endReloadInFlight()
+    const repeat = {
+      name: 'ChunkLoadError',
+      message: 'Failed to load chunk /_next/static/chunks/object.js'
+    }
+    captureGlobal(repeat)
+    expect(chunkReload.handleChunkLoadError(repeat)).toBe('suppressed')
+    await sentry.flush(1000)
+
+    expect(sentEvents).toHaveLength(1)
+    expect(sentEvents[0]?.level).toBe('error')
+    expect((sentEvents[0]?.tags as Record<string, string>)?.chunk_reload).toBe(
+      'suppressed'
+    )
+  })
+
+  it('preserves a global capture once when no handler decided it within the task, without a duplicate from a late handler', async () => {
+    const { chunkReload, sentry } = await loadClientModules()
+    const rejection = {
+      name: 'ChunkLoadError',
+      message: 'Failed to load chunk /_next/static/chunks/late.js'
+    }
     sentry.withScope((scope) => {
       scope.addEventProcessor((event) => {
         if (event.exception?.values?.[0]) {
@@ -268,11 +327,16 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
       sentry.captureException(rejection)
     })
     await sentry.flush(1000)
-    expect(chunkReload.handleChunkLoadError(rejection)).toBe('attempted')
-    await sentry.flush(1000)
-
     expect(sentEvents).toHaveLength(1)
     expect(sentEvents[0]?.level).toBe('error')
+
+    expect(chunkReload.handleChunkLoadError(rejection)).toBe('attempted')
+    // The failure is already reported, so the unrecovered fallback must not add one.
+    await new Promise((resolve) =>
+      setTimeout(resolve, chunkReload.UNRECOVERED_RELOAD_FALLBACK_MS + 100)
+    )
+    await sentry.flush(1000)
+    expect(sentEvents).toHaveLength(1)
   })
 
   it('deduplicates a global string rejection delayed beyond the handler capture', async () => {
@@ -301,6 +365,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
 
     expect(sentEvents).toHaveLength(0)
 
+    endReloadInFlight()
     // A second delayed occurrence is suppressed and must deliver exactly 1 error (not 2).
     captureDelayedGlobal()
     expect(chunkReload.handleChunkLoadError(rejection)).toBe('suppressed')
@@ -341,6 +406,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
 
     expect(sentEvents).toHaveLength(0)
 
+    endReloadInFlight()
     // Repeat suppressed occurrence must deduplicate to exactly 1 error event.
     expect(chunkReload.handleChunkLoadError(rawRejection)).toBe('suppressed')
     captureGlobal()
@@ -381,6 +447,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     }
 
     expect(chunkReload.handleChunkLoadError(repeatedMessage)).toBe('attempted')
+    endReloadInFlight()
     expect(chunkReload.handleChunkLoadError(repeatedMessage)).toBe('suppressed')
     captureGlobalRejection(repeatedMessage)
     captureGlobalRejection(repeatedMessage)
@@ -428,6 +495,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     const message =
       'Failed to load chunk /_next/static/chunks/interleaved-shared.js'
     expect(chunkReload.handleChunkLoadError(message)).toBe('attempted')
+    endReloadInFlight()
     expect(chunkReload.handleChunkLoadError(message)).toBe('suppressed')
     // Global #1 finishes first (5ms), Tagged #2 ('suppressed') finishes second (25ms),
     // Tagged #1 ('attempted') finishes third (60ms), Global #2 finishes last (95ms).
@@ -458,6 +526,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     expect(chunkReload.handleChunkLoadError(sharedObjectRejection)).toBe(
       'attempted'
     )
+    endReloadInFlight()
     expect(chunkReload.handleChunkLoadError(sharedObjectRejection)).toBe(
       'suppressed'
     )
@@ -478,7 +547,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
     })
   })
 
-  it('preserves unreloaded provisional global captures and deduplicates subsequent handler captures', async () => {
+  it('resolves deferred global captures from the handler outcomes: silent reload, 1 suppressed error', async () => {
     const { chunkReload, sentry } = await loadClientModules()
     const repeatedMessage =
       'Failed to load chunk /_next/static/chunks/global-first-shared.js'
@@ -498,10 +567,11 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
       })
     }
 
-    // global1 (unreloaded), global2 (suppressed) -> handler1 attempted, handler2 suppressed
+    // global1, global2 (both deferred) -> handler1 attempted, handler2 suppressed
     captureGlobalRejection(repeatedMessage)
     captureGlobalRejection(repeatedMessage)
     expect(chunkReload.handleChunkLoadError(repeatedMessage)).toBe('attempted')
+    endReloadInFlight()
     expect(chunkReload.handleChunkLoadError(repeatedMessage)).toBe('suppressed')
 
     await sentry.flush(1000)
@@ -512,15 +582,7 @@ describe('instrumentation-client + Sentry SDK chunk telemetry integration', () =
       chunk_reload: (ev.tags as Record<string, string> | undefined)
         ?.chunk_reload
     }))
-    expect(summary).toHaveLength(2)
-    expect(summary).toContainEqual({
-      level: 'error',
-      chunk_reload: undefined
-    })
-    expect(summary).toContainEqual({
-      level: 'error',
-      chunk_reload: 'suppressed'
-    })
+    expect(summary).toEqual([{ level: 'error', chunk_reload: 'suppressed' }])
   })
 
   it('reports the first chunk failure if the browser never unloads (e.g. cancelled beforeunload prompt), and stays silent when pagehide fires', async () => {

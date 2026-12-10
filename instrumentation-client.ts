@@ -4,7 +4,10 @@ import { hasTransientCause } from './app/lib/monitoring/transient-error'
 import {
   initChunkReloadListeners,
   isChunkLoadError,
-  resolveChunkTelemetryEvent
+  resolveChunkTelemetryEvent,
+  isChunkReloadInFlight,
+  settleDeferredGlobalChunkEvent,
+  UNRECOGNIZED_SUPPRESSED
 } from './app/lib/client/chunk-reload'
 import { unwrapCapturedOriginalException } from './app/lib/monitoring/sentry'
 
@@ -93,6 +96,53 @@ function isBrowserNetworkFetchTypeError(error: Error): boolean {
   return BROWSER_NETWORK_FETCH_ERROR_MESSAGE_PATTERN.test(error.message.trim())
 }
 
+const CONTINUE_FILTERING = Symbol('continue-filtering')
+
+/** Apply a resolved chunk_reload outcome; CONTINUE_FILTERING leaves the event to the generic filters. */
+function applyChunkResolution<T extends { tags?: { [key: string]: unknown } }>(
+  event: T,
+  resolution: string | undefined
+): T | null | typeof CONTINUE_FILTERING {
+  if (resolution === 'duplicate') {
+    return null
+  }
+
+  if (resolution === 'unreloaded') {
+    // A global handler saw a chunk failure that no handler reloaded (for
+    // example, a nested chunk cause that handleChunkLoadError ignores).
+    // Preserve it instead of dropping an unrecovered failure.
+    return sanitizeSentryEvent(event)
+  }
+
+  if (resolution === UNRECOGNIZED_SUPPRESSED) {
+    // No chunk handler decided this capture (for example a separate nested
+    // chunk failure), so an in-flight reload's fallback does not cover it.
+    event.tags = { ...event.tags, chunk_reload: 'suppressed' }
+    return sanitizeSentryEvent(event)
+  }
+
+  if (resolution !== undefined) {
+    event.tags = { ...event.tags, chunk_reload: resolution }
+  }
+
+  if (resolution === 'attempted') {
+    // Auto-recovered stale-tab reloads are routine deploy churn; Sentry's built-in
+    // ChunkLoadError fingerprint overrides client fingerprints, so drop them here
+    // and only report suppressed failures where recovery could not run.
+    return null
+  }
+
+  if (resolution === 'suppressed') {
+    // A further chunk failure the reload handler recognized while this page's
+    // reload is still in flight is covered by that reload's own fallback
+    // report; the fallback clears the in-flight state before it captures, so
+    // its report is still sent.
+    return isChunkReloadInFlight() ? null : sanitizeSentryEvent(event)
+  }
+
+  return CONTINUE_FILTERING
+}
+
 // Register chunk listeners before init() so tagged captures run ahead of Sentry global handlers.
 initChunkReloadListeners()
 
@@ -171,39 +221,34 @@ init({
         isGlobalHandler
       })
 
-      if (chunkResolution === 'duplicate') {
-        return null
+      if (chunkResolution === 'deferred') {
+        // A global handler ran before the chunk listeners decided this failure.
+        // They run later in the same event dispatch, so one task is enough to
+        // learn whether the page is reloading (drop) or not (report once).
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            const settled = applyChunkResolution(
+              event,
+              settleDeferredGlobalChunkEvent(chunkErrorKey)
+            )
+            resolve(
+              settled === CONTINUE_FILTERING
+                ? sanitizeSentryEvent(event)
+                : settled
+            )
+          }, 0)
+        })
       }
 
-      if (chunkResolution === 'unreloaded') {
-        // Global handler saw a chunk failure when no reload guard was set (for
-        // example, a nested chunk cause that handleChunkLoadError ignores).
-        // Preserve it instead of dropping an unrecovered failure.
-        return sanitizeSentryEvent(event)
-      }
-
-      const resolvedChunkReloadTag =
+      const applied = applyChunkResolution(
+        event,
         chunkResolution ??
-        (typeof existingChunkReloadTag === 'string'
-          ? existingChunkReloadTag
-          : undefined)
-
-      if (resolvedChunkReloadTag !== undefined) {
-        event.tags = {
-          ...(event.tags as Record<string, unknown> | undefined),
-          chunk_reload: resolvedChunkReloadTag
-        }
-      }
-
-      if (resolvedChunkReloadTag === 'attempted') {
-        // Auto-recovered stale-tab reloads are routine deploy churn; Sentry's built-in
-        // ChunkLoadError fingerprint overrides client fingerprints, so drop them here
-        // and only report suppressed failures where recovery could not run.
-        return null
-      }
-
-      if (resolvedChunkReloadTag === 'suppressed') {
-        return sanitizeSentryEvent(event)
+          (typeof existingChunkReloadTag === 'string'
+            ? existingChunkReloadTag
+            : undefined)
+      )
+      if (applied !== CONTINUE_FILTERING) {
+        return applied
       }
     }
 

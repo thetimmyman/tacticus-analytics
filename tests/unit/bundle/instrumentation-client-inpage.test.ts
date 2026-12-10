@@ -110,10 +110,23 @@ describe('isExtensionInpageEvent', () => {
 })
 
 describe('client beforeSend', () => {
-  const beforeSend = init.mock.calls[0]?.[0]?.beforeSend as (
+  type SentEvent = Record<string, unknown> | null
+  // beforeSend answers synchronously except for a global-handler chunk capture
+  // that no chunk handler has decided yet, which it settles one task later.
+  const beforeSendMaybeDeferred = init.mock.calls[0]?.[0]?.beforeSend as (
     event: Record<string, unknown>,
     hint: { originalException?: unknown }
-  ) => Record<string, unknown> | null
+  ) => SentEvent | PromiseLike<SentEvent>
+  const beforeSend = (
+    event: Record<string, unknown>,
+    hint: { originalException?: unknown }
+  ): SentEvent => {
+    const result = beforeSendMaybeDeferred(event, hint)
+    if (result instanceof Promise) {
+      throw new Error('expected a synchronous beforeSend result')
+    }
+    return result as SentEvent
+  }
 
   const eventWith = (filename: string) => ({
     level: 'error',
@@ -129,7 +142,7 @@ describe('client beforeSend', () => {
   })
 
   it('is the filter the client registers at import', () => {
-    expect(typeof beforeSend).toBe('function')
+    expect(typeof beforeSendMaybeDeferred).toBe('function')
   })
 
   it('drops an event raised entirely inside an extension inpage script', () => {
@@ -160,7 +173,7 @@ describe('client beforeSend', () => {
     ).not.toBeNull()
   })
 
-  it('drops auto-recovered attempted ChunkLoadError events while keeping suppressed reloads as error', () => {
+  it('drops auto-recovered attempted ChunkLoadError events while keeping suppressed reloads as error', async () => {
     sessionStorage.clear()
     const chunkError = new Error(
       'Failed to load chunk /_next/static/chunks/main.js'
@@ -190,10 +203,14 @@ describe('client beforeSend', () => {
         ]
       }
     }
-    const preservedGlobalUnreloaded = beforeSend(
+    // No chunk handler decides this occurrence, so the deferred global capture
+    // is preserved once the handler's turn has passed.
+    const deferredGlobal = beforeSendMaybeDeferred(
       structuredClone(unhandledGlobalEvent),
       { originalException: chunkError }
     )
+    expect(deferredGlobal).toBeInstanceOf(Promise)
+    const preservedGlobalUnreloaded = await deferredGlobal
     expect(preservedGlobalUnreloaded).not.toBeNull()
     expect(preservedGlobalUnreloaded?.level).toBe('error')
 
@@ -239,11 +256,21 @@ describe('client beforeSend', () => {
   })
 
   it('drops browser native fetch network-rejection TypeErrors while retaining ordinary runtime TypeErrors', () => {
+    const nonAbortParentheticals = [
+      'Failed to fetch (net::ERR_NAME_NOT_RESOLVED)',
+      'Load failed (network error)',
+      'cancelled (request superseded)',
+      'Network request failed (timeout)'
+    ]
+    // These must reach the parenthetical matcher, not the earlier abort check.
+    for (const message of nonAbortParentheticals) {
+      expect(message.toLowerCase()).not.toContain('abort')
+    }
     for (const message of [
       'Failed to fetch',
       'Failed to fetch (net::ERR_ABORTED)',
+      ...nonAbortParentheticals,
       'Load failed',
-      'Load failed (network error)',
       'NetworkError when attempting to fetch resource.',
       'cancelled',
       'canceled',
@@ -275,29 +302,40 @@ describe('client beforeSend', () => {
       ).toBeNull()
     }
 
-    const runtimeTypeError = new TypeError(
-      "Cannot read properties of undefined (reading 'id')"
-    )
-    const runtimeEvent = {
-      level: 'error',
-      tags: {
-        component: 'ErrorBoundary',
-        operation: 'browser.render.home',
-        error_code: 'REACT_RENDER_FAILURE',
-        source: 'react.error-boundary'
-      },
-      exception: {
-        values: [
-          {
-            type: 'TypeError',
-            value: 'Application error',
-            mechanism: { type: 'generic', handled: true }
-          }
-        ]
+    // Runtime TypeErrors, including near misses that start or end like a
+    // browser fetch failure, must still be reported.
+    for (const message of [
+      "Cannot read properties of undefined (reading 'id')",
+      'Failed to fetch user profile: bad shape',
+      'Failed to fetch (x) trailing',
+      'Load failed to render widget',
+      'cancelled the order twice',
+      'Network request failed for an unknown reason',
+      'Unexpected: Failed to fetch'
+    ]) {
+      const runtimeTypeError = new TypeError(message)
+      const runtimeEvent = {
+        level: 'error',
+        tags: {
+          component: 'ErrorBoundary',
+          operation: 'browser.render.home',
+          error_code: 'REACT_RENDER_FAILURE',
+          source: 'react.error-boundary'
+        },
+        exception: {
+          values: [
+            {
+              type: 'TypeError',
+              value: 'Application error',
+              mechanism: { type: 'generic', handled: true }
+            }
+          ]
+        }
       }
+      expect(
+        beforeSend(runtimeEvent, { originalException: runtimeTypeError }),
+        `should keep runtime TypeError: ${message}`
+      ).not.toBeNull()
     }
-    expect(
-      beforeSend(runtimeEvent, { originalException: runtimeTypeError })
-    ).not.toBeNull()
   })
 })
