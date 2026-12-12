@@ -99,3 +99,5 @@ export const Empty: Story = {}
 export const Gaps: Story = {}
 export const FirstSeason: Story = {}
 export const Restricted: Story = {}
+
+export const Preferences: Story = {}

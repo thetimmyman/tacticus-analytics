@@ -1,187 +1,249 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import Image from 'next/image'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
-import { dbClient } from '@/app/lib/db/client'
-import { RAID_TEAMS } from '@/app/lib/constants/guild-raid-teams'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { ArrowUpRight, ChevronRight, RefreshCw, Users } from 'lucide-react'
 import { castRpcResult } from '@tacticus/app-core/database-extensions'
-import { HeroRosterCell } from '@/app/(dashboard)/guild-teams/components/HeroRosterCell'
-import { getRankIndexFromName } from '@/app/(dashboard)/roster/utils/roster-helpers'
+import { dbClient } from '@/app/lib/db/client'
+import { useMediaQuery } from '@/app/lib/hooks/useMediaQuery'
 import type { GuildTeamRosterEntry } from '@/app/(dashboard)/guild-teams/types'
+import { TeamPortrait } from '@/app/(dashboard)/guild-teams/components/TeamPortrait'
+import { playerTeams, teamUnitIds, type PlayerTeam } from './player-teams'
+import { TeamLineup } from './TeamLineup'
+import { precise } from './report-values'
 
 interface RaidTeamsTabProps {
   playerName: string
   guildCode: string
+  guildLink?: boolean
 }
 
-const TIER_WEIGHTS: Record<string, number> = {
-  core: 1,
-  secondary: 0.5,
-  tertiary: 1 / 3
+const surface =
+  'min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)'
+type Result =
+  { kind: 'loading' | 'failed' } | { kind: 'ready'; teams: PlayerTeam[] }
+
+export function RaidTeamsTab(props: RaidTeamsTabProps) {
+  return (
+    <TeamReport
+      key={JSON.stringify([props.guildCode, props.playerName])}
+      {...props}
+    />
+  )
 }
 
-const TIER_DOT: Record<string, string> = {
-  core: 'bg-yellow-500',
-  secondary: 'bg-blue-500',
-  tertiary: 'bg-gray-500'
-}
-
-function heroScore(entry: GuildTeamRosterEntry | undefined | null): number {
-  if (!entry || entry.stars == null) return -1
-  const prog = entry.progression_index ?? entry.stars ?? 0
-  const rank = entry.rank_name ? getRankIndexFromName(entry.rank_name) : 0
-  const activeAbility = entry.active_ability_level ?? 0
-  const passiveAbility = entry.passive_ability_level ?? 0
-  return prog * 1000 + rank * 40 + activeAbility + passiveAbility
-}
-
-function weightedHeroScore(
-  entry: GuildTeamRosterEntry | undefined | null,
-  tier: string
-): number {
-  const raw = heroScore(entry)
-  if (raw < 0) return raw
-  return Math.round(raw * (TIER_WEIGHTS[tier] ?? 1))
-}
-
-export function RaidTeamsTab({ playerName, guildCode }: RaidTeamsTabProps) {
-  const [loading, setLoading] = useState(true)
-  const [rosterData, setRosterData] = useState<GuildTeamRosterEntry[]>([])
-  const hasMounted = useHasMounted()
-
-  const allUnitIds = useMemo(() => {
-    const ids = new Set<string>()
-    for (const team of RAID_TEAMS) {
-      for (const hero of team.heroes) {
-        ids.add(hero.unitId)
-      }
-    }
-    return [...ids]
-  }, [])
-
+function TeamReport({ playerName, guildCode, guildLink }: RaidTeamsTabProps) {
+  const [result, setResult] = useState<Result>({ kind: 'loading' })
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    let cancelled = false
-    async function fetchData() {
-      setLoading(true)
-      const supabase = dbClient()
-      const { data } = await supabase.rpc('get_guild_team_roster', {
+    let active = true
+    async function read() {
+      const { data, error } = await dbClient().rpc('get_guild_team_roster', {
         p_guild_code: guildCode,
-        p_unit_ids: allUnitIds
+        p_unit_ids: teamUnitIds
       })
-      if (cancelled) return
-      const rows = castRpcResult<GuildTeamRosterEntry[]>(data) ?? []
-      setRosterData(rows.filter((r) => r.player_display_name === playerName))
-      setLoading(false)
+      if (error) throw error
+      const rows = castRpcResult<GuildTeamRosterEntry[]>(data)
+      return playerTeams(rows ?? [], playerName)
     }
-    fetchData()
-    return () => {
-      cancelled = true
-    }
-  }, [guildCode, playerName, allUnitIds])
-
-  const heroMap = useMemo(() => {
-    const map = new Map<string, GuildTeamRosterEntry>()
-    for (const row of rosterData) {
-      if (row.unit_id) map.set(row.unit_id, row)
-    }
-    return map
-  }, [rosterData])
-
-  const rankedTeams = useMemo(() => {
-    return RAID_TEAMS.map((team) => {
-      let totalScore = 0
-      for (const hero of team.heroes) {
-        const entry = heroMap.get(hero.unitId)
-        const ws = weightedHeroScore(entry, hero.tier)
-        if (ws > 0) totalScore += ws
+    void read().then(
+      (teams) => {
+        if (active) setResult({ kind: 'ready', teams })
+      },
+      () => {
+        if (active) setResult({ kind: 'failed' })
       }
-      return { team, totalScore }
-    }).sort((a, b) => b.totalScore - a.totalScore)
-  }, [heroMap])
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <LoadingSpinner />
-      </div>
     )
-  }
+    return () => {
+      active = false
+    }
+  }, [guildCode, playerName, attempt])
 
-  if (rosterData.length === 0) {
+  if (result.kind === 'loading')
     return (
-      <div className="text-center py-12 text-secondary-wh40k">
-        No roster data synced for this player yet.
-      </div>
+      <p role="status" className={surface + ' text-sm text-secondary-wh40k'}>
+        Loading raid teams…
+      </p>
     )
+  if (result.kind === 'ready' && result.teams.length)
+    return <TeamBrowser teams={result.teams} guildLink={guildLink} />
+  return (
+    <section className={surface + ' flex items-start gap-3'}>
+      <Users
+        className="mt-1 size-5 shrink-0 text-secondary-wh40k"
+        aria-hidden
+      />
+      <div>
+        <h3 className="text-base font-semibold">
+          {result.kind === 'failed'
+            ? 'Team report unavailable'
+            : 'No team data yet'}
+        </h3>
+        <p
+          role={result.kind === 'failed' ? 'alert' : 'status'}
+          className="mt-1 text-sm text-secondary-wh40k"
+        >
+          {result.kind === 'failed'
+            ? 'We couldn’t read this player’s roster. You can retry without leaving the report.'
+            : 'No synced characters match these raid teams. A score needs at least one reported character.'}
+        </p>
+        {result.kind === 'failed' && (
+          <button
+            type="button"
+            className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-(--card-border) px-3 text-sm font-semibold hover:bg-(--hover-bg)"
+            onClick={() => {
+              setResult({ kind: 'loading' })
+              setAttempt((n) => n + 1)
+            }}
+          >
+            <RefreshCw className="size-4" aria-hidden />
+            Retry teams
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function TeamBrowser({
+  teams,
+  guildLink
+}: {
+  teams: PlayerTeam[]
+  guildLink?: boolean
+}) {
+  const wide = useMediaQuery('(min-width: 1024px)')
+  const [selection, choose] = useState(0)
+  const [opened, setOpened] = useState(false)
+  const selected = teams[selection]
+  const destination = useRef<HTMLElement>(null)
+  const selectedButton = useRef<HTMLButtonElement>(null)
+  const moving = useRef(false)
+  const group = useId()
+  const showDetails = wide || opened
+  function back() {
+    moving.current = true
+    setOpened(false)
   }
+  function select(index: number) {
+    choose(index)
+    if (!wide) {
+      moving.current = true
+      setOpened(true)
+    }
+  }
+  useLayoutEffect(() => {
+    if (!moving.current) return
+    moving.current = false
+    const item = showDetails ? destination.current : selectedButton.current
+    item?.focus({ preventScroll: true })
+    item?.scrollIntoView?.({ block: showDetails ? 'start' : 'center' })
+  }, [showDetails])
 
   return (
-    <div className="space-y-4">
-      {rankedTeams.map(({ team, totalScore }, idx) => (
-        <div
-          key={team.id}
-          className="bg-(--card-bg) border border-(--card-border) rounded-lg overflow-hidden"
-        >
-          {/* Team header */}
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-(--card-border) bg-card/30">
-            <div className="flex items-center gap-3">
-              <span className="text-sm font-medium text-secondary-wh40k tabular-nums w-5">
-                #{idx + 1}
-              </span>
-              <span className="text-sm font-semibold text-primary-wh40k">
-                {team.name}
-              </span>
-            </div>
-            <span className="text-sm font-medium text-(--accent) tabular-nums">
-              {hasMounted ? totalScore.toLocaleString() : String(totalScore)}
-            </span>
+    <div className="grid min-w-0 items-start gap-(--kit-gap) text-primary-wh40k lg:grid-cols-[minmax(316px,0.9fr)_1.75fr]">
+      {(wide || !opened) && (
+        <section className={surface} aria-label="Raid teams">
+          <div className="flex flex-wrap items-center justify-between gap-x-1">
+            <h3 className="text-base font-semibold">Raid teams</h3>
+            {guildLink && (
+              <Link
+                href="/guild-teams"
+                className="inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-xs font-semibold hover:underline"
+              >
+                Guild Meta Tracker
+                <ArrowUpRight className="size-3.5" aria-hidden />
+              </Link>
+            )}
           </div>
-
-          {/* All heroes in a single row */}
-          <div className="flex flex-wrap gap-px px-3 py-2">
-            {team.heroes.map((hero) => {
-              const entry = heroMap.get(hero.unitId)
+          <p className="mb-2 text-xs text-secondary-wh40k">
+            Ranked by roster score. Core counts show characters with data.
+          </p>
+          <ol className="space-y-1.5">
+            {teams.map((team, index) => {
+              const chosen = index === selection
               return (
-                <div
-                  key={hero.unitId}
-                  className="flex flex-col items-center w-[72px] min-w-[72px]"
-                >
-                  {/* Tier dot + icon + name */}
-                  <div className="flex flex-col items-center gap-0.5 mb-0.5">
-                    <div className="relative">
-                      {entry?.web_icon_url ? (
-                        <Image
-                          src={entry.web_icon_url}
-                          alt=""
-                          width={24}
-                          height={24}
-                          className="rounded-xs"
-                          unoptimized
+                <li key={team.id}>
+                  <button
+                    type="button"
+                    className="group flex min-h-16 w-full min-w-0 items-center gap-2 rounded-lg border border-(--card-border) px-2 py-2.5 text-left hover:bg-(--hover-bg) aria-pressed:border-(--accent) aria-pressed:bg-[color-mix(in_srgb,var(--accent)_9%,transparent)]"
+                    ref={chosen ? selectedButton : undefined}
+                    aria-pressed={wide ? chosen : undefined}
+                    aria-controls={wide ? group : undefined}
+                    onClick={() => select(index)}
+                  >
+                    <span className="flex shrink-0 -space-x-3" aria-hidden>
+                      {team.core.slice(0, 3).map((hero, i) => (
+                        <TeamPortrait
+                          key={hero.unitId}
+                          unitId={hero.unitId}
+                          name={hero.displayName}
+                          icon={hero.entry?.web_icon_url}
+                          className={
+                            'size-9 rounded-full! ring-2 ring-(--dropdown-bg-solid) ' +
+                            (!hero.entry ? 'grayscale ' : '') +
+                            (i === 2 ? 'max-[365px]:hidden' : '')
+                          }
                         />
-                      ) : (
-                        <div className="w-6 h-6 rounded-xs bg-gray-700" />
-                      )}
-                      <span
-                        className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ${TIER_DOT[hero.tier]}`}
-                      />
-                    </div>
-                    <span className="text-[11px] text-secondary-wh40k leading-tight text-center truncate w-full px-0.5">
-                      {hero.displayName}
+                      ))}
                     </span>
-                  </div>
-                  {/* Roster data */}
-                  <HeroRosterCell
-                    data={entry ?? null}
-                    isMow={entry?.category?.toLowerCase() === 'mow'}
-                  />
-                </div>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold wrap-anywhere">
+                        {team.name}
+                      </span>
+                      <span className="block text-xs tabular-nums text-secondary-wh40k">
+                        {team.coreCount}/{team.core.length} core
+                      </span>
+                    </span>
+                    <span className="text-right text-sm font-semibold tabular-nums">
+                      {team.count ? precise(team.score) : '—'}
+                      <span className="block text-xs font-normal text-secondary-wh40k">
+                        {team.count ? 'Score' : 'No data'}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="size-4 shrink-0 text-secondary-wh40k group-aria-pressed:text-primary-wh40k"
+                      aria-hidden
+                    />
+                  </button>
+                </li>
               )
             })}
-          </div>
-        </div>
-      ))}
+          </ol>
+          <details className="mt-1 text-sm">
+            <summary className="cursor-pointer rounded-lg py-3 font-medium">
+              How scores work
+            </summary>
+            <p className="text-xs leading-relaxed text-secondary-wh40k">
+              Progression, rank and ability levels contribute to each score.
+              Core characters count in full, secondary characters count half and
+              tertiary characters count one third. Unreported characters add no
+              points. Scores reflect the synced roster and don’t predict damage.
+            </p>
+          </details>
+        </section>
+      )}
+      {showDetails && selected && (
+        <section
+          ref={destination}
+          id={group}
+          tabIndex={-1}
+          aria-label={selected.name + ' roster'}
+          className={surface + ' @container scroll-mt-24'}
+          onKeyDown={(event) => {
+            if (!wide && event.key === 'Escape') {
+              event.preventDefault()
+              back()
+            }
+          }}
+        >
+          <TeamLineup
+            key={selected.id}
+            team={selected}
+            back={wide ? undefined : back}
+          />
+        </section>
+      )}
     </div>
   )
 }

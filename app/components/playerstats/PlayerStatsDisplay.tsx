@@ -15,6 +15,7 @@ import { PlayerOverview, HistoricalPerformanceSection } from './OverviewTab'
 import type { HistoricalPerformanceData } from './HistoricalPerformanceSection'
 import { ProfileTab } from './ProfileTab'
 import { RaidTeamsTab } from './RaidTeamsTab'
+import { canManageHeraldRole } from '@/app/lib/auth/role-predicates'
 import { DamageTrendsChart } from './DamageTrendsChart'
 import type {
   PlayerStats,
@@ -106,19 +107,24 @@ export function PlayerStatsDisplay({
         )
       case 'teams':
         return (
-          <RaidTeamsTab playerName={playerName} guildCode={resolvedGuildCode} />
+          <RaidTeamsTab
+            playerName={playerName}
+            guildCode={resolvedGuildCode}
+            guildLink={
+              canManageHeraldRole(userRole) &&
+              !!userGuildCode &&
+              userGuildCode === resolvedGuildCode
+            }
+          />
         )
       case 'profile':
         return (
           <ProfileTab
             playerMapping={playerMapping}
             assignments={assignments}
-            tokenAvailability={tokenAvailability}
-            playerStats={playerStats}
+            selectedSeason={selectedSeason}
             resolvedGuildCode={resolvedGuildCode}
             resolvedGuildName={guildName}
-            userRole={userRole}
-            hasValidCluster={hasValidCluster}
           />
         )
       case 'damage':

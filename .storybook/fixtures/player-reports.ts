@@ -153,10 +153,21 @@ export async function fetchPlayerStats(name: string) {
         user_id: 'example-player-' + index,
         guild_code: 'EXAMPLE',
         display_name: name,
-        role: 'member',
-        primary_boss: 'Magnus',
-        secondary_boss: 'Ghazghkull',
-        boss_preferences: { main_Magnus: 'preferred', main_Mortarion: 'avoid' },
+        role: id.endsWith('--empty') ? null : 'member',
+        is_active: id.endsWith('--empty') ? null : true,
+        created_at: '2025-12-08T12:00:00.000Z',
+        updated_at: '2026-06-25T12:00:00.000Z',
+        primary_boss: id.endsWith('--empty') ? null : 'Magnus',
+        secondary_boss: id.endsWith('--empty') ? null : 'Ghazghkull',
+        ...(id.endsWith('--preferences')
+          ? {
+              boss_preferences: {
+                main_Magnus: 'preferred',
+                main_Mortarion: 'avoid',
+                side_Overseer: 'neutral'
+              }
+            }
+          : {}),
         tacticus_share_url: null
       }
     }
@@ -273,7 +284,15 @@ export function reportRpc(
         ids.slice(0, 25).map((unit_id, index) => ({
           unit_id,
           player_display_name,
-          stars: 4,
+          stars: 8,
+          category: [
+            'tyranBiovore',
+            'deathCrawler',
+            'ultraDreadnought',
+            'blackForgefiend'
+          ].includes(unit_id)
+            ? 'mow'
+            : 'hero',
           rank_name: index < 4 ? 'Diamond I' : 'Gold II',
           progression_index: 12,
           rarity: 'Legendary',
