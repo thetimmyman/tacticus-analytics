@@ -1,14 +1,12 @@
+import type { Palette } from './identity'
 import {
   bodyY,
   label,
   fill,
-  gold,
-  ice,
   muted,
   white,
   green,
   red,
-  rule,
   type Paint
 } from './canvas'
 import { portrait, type Art } from './art'
@@ -29,8 +27,10 @@ function cells(
   x: number,
   w: number,
   i: number,
-  base: number
+  base: number,
+  p: Palette
 ) {
+  const { rule, trim: gold } = p
   const { raid } = page
   const loop = raid.loops[i]!
   const mid = x + w / 2
@@ -48,7 +48,7 @@ function cells(
   raid.stages.forEach((stage, j) => {
     const y = top + rowH * j
     const value = stage.tokens[i]
-    fill(c, '#10203a', x + 3, y, w - 6, rowH - 5)
+    fill(c, p.stripe, x + 3, y, w - 6, rowH - 5)
     if (loop.complete && value != null && stage.average != null) {
       const d = value - stage.average
       c.globalAlpha = Math.min(0.74, Math.abs(d) * 0.32)
@@ -65,7 +65,7 @@ function cells(
         c.moveTo(x + k, y + rowH)
         c.lineTo(x + k + rowH, y)
       }
-      c.strokeStyle = '#dfb57340'
+      c.strokeStyle = p.trim + '40'
       c.lineWidth = 2
       c.stroke()
       c.restore()
@@ -112,7 +112,8 @@ function cells(
   label(c, delta, mid, base + 117, w - 10, 23, color, 'center')
 }
 
-export function loopMap(c: Paint, page: LoopPage, art: Art) {
+export function loopMap(c: Paint, page: LoopPage, art: Art, p: Palette) {
+  const { rule, trim: gold, light: ice } = p
   const { raid, indices } = page
   const base = top + raid.stages.length * rowH
   const w = (1034 - left) / indices.length
@@ -121,9 +122,9 @@ export function loopMap(c: Paint, page: LoopPage, art: Art) {
   raid.stages.forEach((s, j) => {
     const y = top + j * rowH
     const mid = y + rowH / 2 - 2
-    const color = s.level.startsWith('M') ? red : gold
-    fill(c, '#13223b', 30, y, left - 30, rowH - 5)
-    fill(c, '#302a23', 1042, y, 125, rowH - 5)
+    const color = s.level.startsWith('M') ? p.light : gold
+    fill(c, p.panel, 30, y, left - 30, rowH - 5)
+    fill(c, p.inset, 1042, y, 125, rowH - 5)
     portrait(c, art.get(s.level), 82, mid, 37, color, s.level)
     label(c, s.level, 136, mid - 18, 176, 22, color)
     label(c, s.name || 'Boss', 136, mid + 14, 185, 27)
@@ -143,5 +144,5 @@ export function loopMap(c: Paint, page: LoopPage, art: Art) {
     gold,
     'center'
   )
-  indices.forEach((index, j) => cells(c, page, left + w * j, w, index, base))
+  indices.forEach((index, j) => cells(c, page, left + w * j, w, index, base, p))
 }

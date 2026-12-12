@@ -1,17 +1,6 @@
+import type { Palette } from './identity'
 import { amount, duration } from './board'
-import {
-  bodyY,
-  label,
-  fill,
-  white,
-  muted,
-  gold,
-  ice,
-  red,
-  rule,
-  fade,
-  type Paint
-} from './canvas'
+import { bodyY, label, fill, white, muted, fade, type Paint } from './canvas'
 import { portrait, type Art } from './art'
 import type { BossPage } from './pages'
 
@@ -28,19 +17,20 @@ export function bossesHeight(page: BossPage) {
   )
 }
 
-function background(
+export function background(
   c: Paint,
   y: number,
   image: HTMLImageElement | undefined,
   accent: string,
   level: string,
-  rowH: number
+  rowH: number,
+  p: Palette
 ) {
   c.save()
   c.beginPath()
   c.rect(34, y, 1132, rowH - 15)
   c.clip()
-  fill(c, fade(c, 34, 1166, '#122742', '#101c33', '#101c33'), 34, y, 1132, rowH)
+  fill(c, fade(c, 34, 1166, p.wash, p.panel, p.stripe), 34, y, 1132, rowH)
   if (image) {
     const h = (317 * image.height) / image.width
     c.drawImage(image, 851, y - Math.max(0, h - rowH + 15) * 0.45, 317, h)
@@ -49,29 +39,30 @@ function background(
   }
   fill(
     c,
-    fade(c, 852, 1015, '#101c33', '#101c33a3', '#101c3300'),
+    fade(c, 852, 1015, p.stripe, p.stripe + 'ad', p.stripe + '00'),
     851,
     y,
     165,
     rowH
   )
   fill(c, fade(c, 34, 440, accent + '40', accent + '00'), 34, y, 416, 65)
-  fill(c, fade(c, 34, 1166, accent, '#487198', accent), 34, y, 1132, 3)
+  fill(c, fade(c, 34, 1166, accent, p.rule, accent), 34, y, 1132, 3)
   fill(c, accent, 34, y, 5, rowH)
   fill(c, accent, 1159, y + rowH - 67, 7, 52)
   fill(c, accent, 1108, y + rowH - 20, 58, 5)
   c.restore()
 }
 
-export function bosses(c: Paint, page: BossPage, art: Art) {
+export function bosses(c: Paint, page: BossPage, art: Art, p: Palette) {
+  const { rule, trim: gold } = p
   const { raid, index, stages } = page
   const loop = raid.loops[index]!
   let y = bodyY + 9
   stages.forEach((s) => {
     const row = s.clears[index]!
     const rowH = rowHeight(row.sides.length)
-    const accent = s.level.startsWith('M') ? red : ice
-    background(c, y, art.get(s.level), accent, s.level, rowH)
+    const accent = s.level.startsWith('M') ? p.trim : p.light
+    background(c, y, art.get(s.level), accent, s.level, rowH, p)
     label(c, s.level, 60, y + 36, 58, 30, accent)
     label(c, s.name || 'Boss', 128, y + 36, 309, 34)
     label(

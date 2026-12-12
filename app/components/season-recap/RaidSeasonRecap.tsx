@@ -48,7 +48,11 @@ function RaidSelection({ guild, guildLabel, season, levels = [] }: Props) {
       </p>
     )
   return (
-    <RecapPreview board={seasonBoard(guildLabel, season, data)} raid={data} />
+    <RecapPreview
+      guildCode={guild}
+      board={seasonBoard(guildLabel, season, data)}
+      raid={{ season, data }}
+    />
   )
 }
 

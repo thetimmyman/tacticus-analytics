@@ -236,6 +236,7 @@ function TokenUsage({
         actions={
           !forecastView ? (
             <SeasonRecap
+              guildCode={normalizedGuild}
               disabled={
                 Boolean(error) ||
                 !players.length ||

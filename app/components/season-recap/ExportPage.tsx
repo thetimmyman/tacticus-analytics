@@ -8,42 +8,51 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-react'
+import type { GuildStyle } from './identity'
 import { discordText, type RecapPage } from './pages'
 
 const brand = 'tacticusanalytics.com'
 
 type ImageState =
-  | { page: RecapPage; file: Blob; url: string }
-  | { page: RecapPage; error: true }
+  | { style: GuildStyle; page: RecapPage; file: Blob; url: string }
+  | { style: GuildStyle; page: RecapPage; error: true }
 
-function usePoster(page: RecapPage) {
+function usePoster(page: RecapPage, style: GuildStyle) {
   const [image, setImage] = useState<ImageState>()
   useEffect(() => {
     let active = true
     let url: string | undefined
     import('./render')
-      .then(({ renderPoster }) => renderPoster(page, brand))
+      .then(({ renderPoster }) => renderPoster(page, brand, style))
       .then((file) => {
         if (!active) return
         url = URL.createObjectURL(file)
-        setImage({ page, file, url })
+        setImage({ style, page, file, url })
       })
       .catch(() => {
-        if (active) setImage({ page, error: true })
+        if (active) setImage({ style, page, error: true })
       })
     return () => {
       active = false
       if (url) URL.revokeObjectURL(url)
     }
-  }, [page])
+  }, [page, style])
   // Do not expose pixels from a previous scope during a render.
-  return image?.page === page ? image : undefined
+  return image?.page === page && image.style === style ? image : undefined
 }
 
-export function ExportPage({ page, part }: { page: RecapPage; part: number }) {
-  const image = usePoster(page)
+export function ExportPage({
+  page,
+  part,
+  style
+}: {
+  style: GuildStyle
+  page: RecapPage
+  part: number
+}) {
+  const image = usePoster(page, style)
   const ready = image && 'file' in image ? image : undefined
-  const text = discordText(page)
+  const text = discordText(page, style.emblem)
   const [showText, setShowText] = useState(false)
   const [zoom, setZoom] = useState(false)
   const [status, setStatus] = useState('')
@@ -83,7 +92,7 @@ export function ExportPage({ page, part }: { page: RecapPage; part: number }) {
     a.href = ready.url
     const b = page.board
     a.download =
-      [b.mode, b.title, b.period, part]
+      [b.guild, b.mode, b.title, b.period, part]
         .join('-')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-') + '.png'

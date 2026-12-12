@@ -200,6 +200,7 @@ function PlayerPerformanceClient({
             {jump}
             {ready && (
               <SeasonRecap
+                guildCode={selectedGuild}
                 disabled={
                   performanceMode === 'target-weighted' && !recapTargets?.size
                 }

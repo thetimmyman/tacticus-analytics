@@ -179,7 +179,12 @@ const client = {
         return { select: () => ({ order: () => resolved([]) }) }
       if (table === 'guild_config')
         return {
-          select: () => ({ eq: () => ({ single: () => resolved(null) }) })
+          select: () => ({
+            eq: () => ({
+              single: () => resolved(null),
+              abortSignal: () => ({ maybeSingle: () => resolved(null) })
+            })
+          })
         }
       if (table === 'player_mapping')
         return {
