@@ -26,6 +26,13 @@ const config: StorybookConfig = {
       resolve: {
         alias: [
           {
+            find: '@/app/(dashboard)/player-stats/search/[searchName]/actions',
+            replacement: resolve(
+              process.cwd(),
+              '.storybook/fixtures/player-reports.ts'
+            )
+          },
+          {
             find: '@tacticus/app-core/image-optimization',
             replacement: resolve(
               process.cwd(),

@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
 
+import { reportStory, reportTable, reportRpc } from './player-reports'
 import { exampleTeam } from './officer-review'
 import { standingRpc, standingTable } from './standings'
 import { raidLog } from './raid-log'
@@ -27,6 +28,7 @@ function scene() {
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
     !standingsStory() &&
+    !reportStory() &&
     id !== 'ui-mobile-primitives--corner-stack'
   )
     return null
@@ -34,6 +36,8 @@ function scene() {
   const role =
     id.startsWith('ui-guild-briefing--officer') ||
     id.endsWith('--officer') ||
+    (Boolean(standingsStory()) && !id.endsWith('--member')) ||
+    id === 'ui-player-reports--lookup' ||
     id === 'ui-guild-briefing--daily' ||
     id === 'ui-roster-collection--member'
       ? 'officer'
@@ -126,6 +130,11 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    const report = reportStory()
+    if (report) {
+      const fixture = reportTable(report, table)
+      if (fixture) return fixture
+    }
     const standings = standingsStory()
     if (standings) {
       const fixture = standingTable(standings, table)
@@ -190,7 +199,7 @@ const client = {
             ? null
             : {
                 guild_code: 'EXAMPLE',
-                cluster_code: standings ? 'EX' : null,
+                cluster_code: standings || report ? 'EX' : null,
                 role: current.role,
                 display_name: 'Example Vanguard with a long display name',
                 theme_preference: 'dark'
@@ -202,6 +211,11 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    const report = reportStory()
+    if (report) {
+      const fixture = reportRpc(report, name, args)
+      if (fixture) return fixture
+    }
     const standings = standingsStory()
     if (standings) {
       const fixture = standingRpc(standings, name)
@@ -234,5 +248,5 @@ export function dbClient(): SupabaseClient<Database> {
 export const storageClient = unsupported
 export const authenticatedDbClient = unsupported
 export async function assertClientSession() {
-  if (!raidStory()) return unsupported()
+  if (!raidStory() && !reportStory()) return unsupported()
 }
