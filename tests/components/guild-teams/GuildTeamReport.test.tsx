@@ -85,9 +85,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 it('can order the phone view by a character and filters by named progression and role', async () => {
+  const messages = vi.spyOn(console, 'error')
   const user = userEvent.setup()
   renderWithProviders(<GuildTeamsClient {...base} />)
   await screen.findByText('Example Atlas')
+  expect(messages.mock.calls.flat().join(' ')).not.toContain(
+    'two children with the same key'
+  )
+  messages.mockRestore()
   expect(screen.queryByText(/bomb used/i)).toBeNull()
   const sort = screen.getByRole('combobox', { name: 'Sort members by' })
   await user.selectOptions(sort, 'admecRuststalker')

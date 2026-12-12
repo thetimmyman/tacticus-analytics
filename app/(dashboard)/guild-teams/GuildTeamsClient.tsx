@@ -292,7 +292,7 @@ export function GuildTeamsClient({
                       </span>
                     </div>
                     <GuildTeamsToolbar
-                      key={teamId}
+                      key={'controls-' + teamId}
                       heroes={heroes}
                       catalog={heroMappings}
                       selected={selected}
@@ -306,7 +306,7 @@ export function GuildTeamsClient({
                     />
                     {visible.length ? (
                       <GuildTeamsRoster
-                        key={teamId}
+                        key={'roster-' + teamId}
                         wide={wide}
                         guild={guildCode}
                         local={desktopMode}

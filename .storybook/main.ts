@@ -18,11 +18,11 @@ const config: StorybookConfig = {
     options: {}
   },
   staticDirs: ['../public'],
-  docs: {
-    autodocs: 'tag'
-  },
   viteFinal: async (viteConfig) =>
     mergeConfig(viteConfig, {
+      // staticDirs owns the asset copy. A second writer can race Storybook
+      // to create the same image directories in a production preview build.
+      build: { copyPublicDir: false },
       resolve: {
         alias: [
           {
