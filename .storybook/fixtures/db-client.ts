@@ -10,11 +10,15 @@ function scene() {
   const id = new URLSearchParams(window.location.search).get('id') ?? ''
   if (
     !id.startsWith('navigation-mobile-nav--') &&
+    !id.startsWith('ui-guild-briefing--') &&
     id !== 'ui-mobile-primitives--corner-stack'
   )
     return null
   const inactive = id.endsWith('--inactive-account')
-  const role = id.endsWith('--officer') ? 'officer' : 'member'
+  const role =
+    id.endsWith('--officer') || id === 'ui-guild-briefing--daily'
+      ? 'officer'
+      : 'member'
   return {
     inactive,
     role,

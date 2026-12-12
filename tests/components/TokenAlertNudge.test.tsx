@@ -687,6 +687,49 @@ describe('AnnouncementSlot index bookkeeping on a dynamic slide list', () => {
 })
 
 describe('BriefingPage carousel wiring (real call site)', () => {
+  it('switches to the officer briefing by keyboard without losing the season', async () => {
+    nav.params = new URLSearchParams('season=112&scope=all')
+    stubGet({ available: false })
+    render(
+      <BriefingPage
+        profile={{ role: 'officer', guild_code: 'EXAMPLE' }}
+        forecast={null}
+        guildName="Example guild"
+        canSeeOfficerView
+      />
+    )
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: /Daily briefing.*Example guild/i
+      })
+    ).toBeVisible()
+    const member = screen.getByRole('tab', { name: 'My briefing' })
+    const officer = screen.getByRole('tab', { name: 'Officer view' })
+    expect(screen.getByRole('tabpanel', { name: 'My briefing' }).id).toBe(
+      member.getAttribute('aria-controls')
+    )
+    expect(officer).toHaveAttribute('tabindex', '-1')
+    member.focus()
+    fireEvent.keyDown(member, { key: 'ArrowRight' })
+    expect(officer).toHaveFocus()
+    expect(nav.push).toHaveBeenCalledWith(
+      '/home?season=112&scope=all&view=officer'
+    )
+  })
+
+  it('keeps member content visible and the officer switch absent without access', () => {
+    nav.params = new URLSearchParams('view=officer')
+    stubGet({ available: false })
+    render(<BriefingPage {...BRIEFING_PROPS} />)
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'Where you stand now' })
+    ).toBeVisible()
+    expect(screen.queryByText('Officer briefing body')).not.toBeInTheDocument()
+  })
+
   it('appends the nudge after the admin announcement', async () => {
     stubGet(ELIGIBLE_LINKED)
 

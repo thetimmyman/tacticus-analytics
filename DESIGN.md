@@ -246,3 +246,15 @@ Guild setup leads with linking a roster entry. The invite code, leadership and
 roadmap routes are whole links. Account management sits outside that list and
 retains its separate confirmation. A short or rejected code keeps the invite
 field and its error together.
+
+### Daily briefing
+
+The five linked figures lead into the personal recommendation and season
+outlook. Keep the action, confidence and underlying checks together. The ring
+around the target portrait repeats the numeric HP value. A solid lap bar shows
+completed progress, stripes show the estimate and the text distinguishes a
+projection being updated. Token details, announcements, recent changes and
+personal performance follow without changing their data sources.
+
+The officer view uses the same heading and query state. A member without
+officer access has a single view. No officer panel is mounted for that member.

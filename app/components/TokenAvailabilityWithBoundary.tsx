@@ -2,7 +2,7 @@
 import { ErrorBoundary } from '@/app/components/error/ErrorBoundary'
 import TokenAvailability from '@/app/components/TokenAvailability'
 import { AlertCircle } from 'lucide-react'
-import { Button } from '@tacticus/ui-kit'
+import { Button, Panel } from '@tacticus/ui-kit'
 import { useRouter } from 'next/navigation'
 
 interface TokenAvailabilityErrorFallbackProps {
@@ -14,43 +14,36 @@ function TokenAvailabilityErrorFallback({
 }: TokenAvailabilityErrorFallbackProps) {
   const router = useRouter()
   return (
-    <div className="border border-(--card-border) bg-black/30">
-      <div className="flex items-center justify-between border-b border-(--card-border) bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_10%,transparent)] to-transparent px-4 py-2">
-        <div className="flex items-center gap-2">
-          <div className="text-(--accent)">
-            <AlertCircle className="h-4 w-4" />
-          </div>
-          <h3 className="text-xs font-bold uppercase tracking-wider text-primary-wh40k">
-            Token Availability - Error
-          </h3>
-        </div>
-      </div>
-
-      <div className="p-4">
-        <div className="text-center">
-          <AlertCircle className="w-8 h-8 text-yellow-600 mx-auto mb-3" />
-          <h4 className="font-medium text-yellow-800 mb-2">
-            Token Data Unavailable
-          </h4>
-          <p className="text-yellow-700 text-sm mb-4">
-            Unable to load token information. This might be due to API key
-            configuration or a temporary connection issue.
-          </p>
-          <div className="flex gap-2 justify-center">
-            <Button size="sm" variant="outline" onClick={resetErrorBoundary}>
-              Retry
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => router.push('/api-keys')}
-            >
-              Check API Key
-            </Button>
+    <Panel title="Token Availability" headingLevel={2}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="alert" className="flex gap-2">
+          <AlertCircle
+            className="size-5 shrink-0 text-(--danger)"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-semibold text-primary-wh40k">
+              Token Data Unavailable
+            </p>
+            <p className="text-sm text-secondary-wh40k">
+              Try again or check your Player API key.
+            </p>
           </div>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <Button className="min-h-11" onClick={resetErrorBoundary}>
+            Retry
+          </Button>
+          <Button
+            className="min-h-11"
+            variant="outline"
+            onClick={() => router.push('/api-keys')}
+          >
+            Check API Key
+          </Button>
+        </div>
       </div>
-    </div>
+    </Panel>
   )
 }
 

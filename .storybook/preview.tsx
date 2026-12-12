@@ -1,6 +1,11 @@
 import type { Preview } from '@storybook/react-vite'
 import React from 'react'
 import '../app/globals.css'
+import '../app/styles/form-autofill.css'
+import '../app/styles/particle-effects.css'
+import '../app/performance-optimizations.css'
+import '../app/styles/interactions.css'
+import '../app/styles/boss-portrait.css'
 import { PublicThemeProvider } from '@/app/components/PublicThemeProvider'
 
 const preview: Preview = {

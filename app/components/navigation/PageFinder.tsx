@@ -65,7 +65,7 @@ export function PageFinder({
     <RadixDialog open={open} onOpenChange={setOpen}>
       <RadixDialogTrigger
         ref={trigger}
-        aria-label="Find a page"
+        aria-label={compact ? 'Find a page' : undefined}
         aria-keyshortcuts="Control+k Meta+k"
         className={
           compact
@@ -84,10 +84,7 @@ export function PageFinder({
           {!compact && (
             <>
               <span>Find a page</span>
-              <kbd
-                aria-hidden="true"
-                className="ml-auto rounded border border-(--card-border) px-1.5 text-xs"
-              >
+              <kbd className="ml-auto rounded border border-(--card-border) px-1.5 text-xs">
                 Ctrl K
               </kbd>
             </>

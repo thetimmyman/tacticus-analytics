@@ -103,12 +103,55 @@ function PrimeBadge({ target }: { target: PrimeTarget }) {
       ? `↓${target.thresholdHpPct}%`
       : 'Kill'
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-(--card-border) px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-(--text-tertiary)">
+    <span className="inline-flex items-center gap-1 rounded-full border border-(--card-border) px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-secondary-wh40k">
       <span className="inline-flex shrink-0" aria-hidden="true">
         <Icon className="h-3 w-3" aria-hidden />
       </span>
       <span>{label}</span>
     </span>
+  )
+}
+
+/** A second, textual reading keeps HP clear without colour or motion. */
+function TargetPortrait({
+  target
+}: {
+  target: NonNullable<NextMove['target']>
+}) {
+  const hp = Math.max(0, Math.min(100, target.hpPercentage))
+  return (
+    <div className="relative isolate grid size-[5.5rem] shrink-0 place-items-center sm:size-[7.5rem]">
+      <svg
+        className="absolute inset-0 size-full -rotate-90"
+        viewBox="0 0 100 100"
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle
+          cx="50"
+          cy="50"
+          r="47"
+          stroke="var(--card-border)"
+          strokeWidth="4"
+        />
+        <circle
+          cx="50"
+          cy="50"
+          r="47"
+          pathLength="100"
+          stroke="var(--primary)"
+          strokeWidth="4"
+          strokeDasharray={`${hp} 100`}
+        />
+      </svg>
+      <BossPortrait
+        bossName={target.name}
+        variant="portrait"
+        size="large"
+        lazy={false}
+        className="size-[82%]! rounded-full!"
+      />
+    </div>
   )
 }
 
@@ -126,22 +169,20 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
 
   return (
     <section
-      className="rounded-xl border border-(--card-border) bg-card/30 overflow-hidden"
+      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-(--card-border) bg-card-bg"
       data-testid="your-next-move-card"
       aria-label="Your next move"
     >
-      <header className="flex items-center justify-between border-b border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-primary-wh40k">
-            Your next move
-          </h2>
-          <span className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
-            Personal priority
-          </span>
-        </div>
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-(--card-border) px-(--kit-pad) py-2.5">
+        <h2 className="text-base font-semibold tracking-tight text-primary-wh40k">
+          Your next move
+        </h2>
         <span
-          className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide"
-          style={{ color: style.color, borderColor: style.color }}
+          className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold text-primary-wh40k"
+          style={{
+            borderColor: `color-mix(in srgb,${style.color} 50%,var(--card-border))`,
+            backgroundColor: `color-mix(in srgb,${style.color} 9%,transparent)`
+          }}
         >
           <span className="inline-flex shrink-0" aria-hidden="true">
             {style.icon}
@@ -150,144 +191,115 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
         </span>
       </header>
 
-      <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-[140px_1fr]">
-        {/* Boss column */}
-        <div className="flex flex-col items-center text-center sm:border-r sm:border-[color-mix(in_srgb,var(--card-border)_40%,transparent)] sm:pr-4">
-          {move.target ? (
-            <>
-              <BossPortrait
-                bossName={move.target.name}
-                variant="portrait"
-                size="large"
-                className="rounded-2xl border-2 border-[color-mix(in_srgb,var(--accent)_70%,transparent)]"
-              />
-              <p className="mt-3 text-sm font-semibold text-primary-wh40k">
-                {move.target.displayName}
-              </p>
-              <p className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
-                {`${move.target.levelCode}${
-                  move.target.encounterId === 0
-                    ? ' · Main'
-                    : ` · Prime ${move.target.encounterId}`
-                }`}
-              </p>
-              <div className="mt-3 w-full">
-                <div className="flex justify-between text-[11px] text-(--text-tertiary)">
-                  <span>HP remaining</span>
-                  <span className="font-semibold text-secondary-wh40k">
-                    {`${Math.round(move.target.hpPercentage)}%`}
-                  </span>
-                </div>
-                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--card-border)_60%,transparent)]">
-                  <div
-                    className="h-full rounded-full bg-accent-wh40k"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, move.target.hpPercentage))}%`
-                    }}
-                  />
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="flex h-full items-center justify-center text-xs text-(--text-tertiary)">
-              No active boss
-            </div>
-          )}
-        </div>
-
-        {/* Recommendation column */}
-        <div className="min-w-0">
-          <p
-            className="text-[11px] font-bold uppercase tracking-widest"
-            style={{ color: style.color }}
-          >
-            Recommended now
-          </p>
-          <h3 className="mt-1 text-xl font-bold leading-tight text-primary-wh40k sm:text-2xl">
-            {move.headline}
-          </h3>
-          <p className="mt-2 max-w-prose text-sm text-secondary-wh40k">
-            {move.detail}
-          </p>
-
-          {move.primeTargets && move.primeTargets.length > 0 && (
-            <ul className="mt-3 space-y-1.5" aria-label="Live primes to clear">
-              {move.primeTargets.map((p) => (
-                <li
-                  key={p.encounterId}
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary-wh40k"
-                >
-                  <span className="font-semibold text-primary-wh40k">
-                    {p.displayName}
-                  </span>
-                  <span className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
-                    {`Prime ${p.encounterId}`}
-                  </span>
-                  <span className="text-(--text-tertiary)" aria-hidden>
-                    ·
-                  </span>
-                  <span>{`HP ${Math.round(p.hpPercentage)}%`}</span>
-                  <PrimeBadge target={p} />
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {move.economy?.waitFor && (
-            <div className="mt-3 inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--warning)_5%,transparent)] px-3 py-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-(--warning)">
-                Wait for
-              </span>
-              <span className="text-sm font-semibold text-primary-wh40k">
-                {move.economy.waitFor.displayName}
-              </span>
-              <span className="text-xs text-secondary-wh40k">
-                {`${move.economy.waitFor.levelCode} · +${Math.round(move.economy.waitFor.upliftPct)}% · ${move.economy.waitFor.etaLabel}`}
-              </span>
-            </div>
-          )}
-
-          {checks.length > 0 && (
-            <ul className="mt-3 space-y-1.5" aria-label="Decision check">
-              {checks.map((check) => (
-                <li
-                  key={check.code}
-                  className="flex items-center gap-2 text-xs text-secondary-wh40k"
-                >
-                  <span
-                    className="inline-block h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: TONE_COLOR[check.tone] }}
-                    aria-hidden
-                  />
-                  <span>{check.label}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            {move.primaryAction && (
-              <Link
-                href={move.primaryAction.href}
-                className="inline-flex items-center gap-1.5 rounded-md bg-accent-wh40k px-3.5 py-2 text-sm font-semibold text-on-accent-wh40k transition hover:-translate-y-px hover:shadow-md hover:filter-none"
-              >
-                <span>{move.primaryAction.label}</span>
-                <span className="inline-flex shrink-0" aria-hidden="true">
-                  <ArrowRight className="h-4 w-4" aria-hidden />
+      <div className="flex grow flex-col gap-2.5 p-(--kit-pad) sm:gap-3">
+        <div className="flex items-center gap-3 sm:gap-5">
+          {move.target && <TargetPortrait target={move.target} />}
+          <div className="min-w-0 space-y-1 wrap-anywhere">
+            {move.target && (
+              <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-secondary-wh40k sm:text-sm">
+                <span className="font-semibold text-primary-wh40k">
+                  {move.target.displayName}
                 </span>
-              </Link>
+                <span>{`${move.target.levelCode} · ${move.target.encounterId === 0 ? 'Main' : `Prime ${move.target.encounterId}`}`}</span>
+              </p>
             )}
-            <span className="text-[11px] uppercase tracking-wide text-(--text-tertiary)">
-              {CONFIDENCE_LABEL[move.confidence]}
+            <h3 className="text-xl font-bold tracking-tight leading-tight text-primary-wh40k sm:text-2xl">
+              {move.headline}
+            </h3>
+            {move.target && (
+              <p className="text-xs tabular-nums text-secondary-wh40k sm:text-sm">
+                <span className="font-bold text-primary-wh40k">{`${Math.round(move.target.hpPercentage)}%`}</span>{' '}
+                HP remaining
+              </p>
+            )}
+          </div>
+        </div>
+        <p className="max-w-prose text-sm leading-5 text-secondary-wh40k sm:leading-relaxed">
+          {move.detail}
+        </p>
+        {move.primeTargets && move.primeTargets.length > 0 && (
+          <ul className="space-y-1.5" aria-label="Live primes to clear">
+            {move.primeTargets.map((p) => (
+              <li
+                key={p.encounterId}
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary-wh40k"
+              >
+                <span className="font-semibold text-primary-wh40k">
+                  {p.displayName}
+                </span>
+                <span className="text-xs uppercase tracking-wider text-secondary-wh40k">
+                  {`Prime ${p.encounterId}`}
+                </span>
+                <span className="text-secondary-wh40k" aria-hidden>
+                  ·
+                </span>
+                <span>{`HP ${Math.round(p.hpPercentage)}%`}</span>
+                <PrimeBadge target={p} />
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {move.economy?.waitFor && (
+          <div className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--warning)_5%,transparent)] px-3 py-1.5">
+            <span className="text-xs font-bold uppercase tracking-wide text-primary-wh40k">
+              Wait for
+            </span>
+            <span className="text-sm font-semibold text-primary-wh40k">
+              {move.economy.waitFor.displayName}
+            </span>
+            <span className="text-xs text-secondary-wh40k">
+              {`${move.economy.waitFor.levelCode} · +${Math.round(move.economy.waitFor.upliftPct)}% · ${move.economy.waitFor.etaLabel}`}
             </span>
           </div>
+        )}
 
-          {move.basis.length > 0 && (
-            <p className="mt-3 text-[11px] text-(--text-tertiary)">
-              {move.basis.join(' · ')}
-            </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {move.primaryAction && (
+            <Link
+              href={move.primaryAction.href}
+              className="inline-flex min-h-11 items-center justify-between gap-3 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-4 py-2 text-sm font-semibold text-on-cta-wh40k hover:filter-none hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              <span>{move.primaryAction.label}</span>
+              <span className="inline-flex shrink-0" aria-hidden="true">
+                <ArrowRight className="h-4 w-4" aria-hidden />
+              </span>
+            </Link>
           )}
+          <span className="text-xs font-medium text-secondary-wh40k">
+            {CONFIDENCE_LABEL[move.confidence]}
+          </span>
         </div>
+
+        {(checks.length > 0 || move.basis.length > 0) && (
+          <div className="mt-auto space-y-2 border-t border-(--card-border) pt-3">
+            {checks.length > 0 && (
+              <ul
+                className="grid gap-x-3 gap-y-1.5 sm:grid-cols-2"
+                aria-label="Decision check"
+              >
+                {checks.map((check) => (
+                  <li
+                    key={check.code}
+                    className="flex items-baseline gap-2 text-xs text-secondary-wh40k"
+                  >
+                    <span
+                      className="inline-block size-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: TONE_COLOR[check.tone] }}
+                      aria-hidden="true"
+                    />
+                    <span>{check.label}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {move.basis.length > 0 && (
+              <p className="text-xs tabular-nums text-secondary-wh40k">
+                {move.basis.join(' · ')}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </section>
   )

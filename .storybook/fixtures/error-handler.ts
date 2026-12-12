@@ -7,3 +7,7 @@ export function createError(code: string, message: string) {
 export function formatErrorForUser(error: ReturnType<typeof createError>) {
   return { ...error, displayMessage: error.message }
 }
+
+export function getVersionInfo() {
+  return { version: 'preview' }
+}

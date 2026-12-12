@@ -108,3 +108,12 @@ that also works with Tab. Clear restores the list, and Escape restores focus.
   the account flow.
 - Enter in the invite field checks that code once. Claiming a roster entry
   requires the existing validation steps and a separate action.
+
+## Daily briefing
+
+- Both briefing tabs preserve the selected season and unrelated query options.
+  Switching tabs never grants access to the officer view.
+- Each readiness figure keeps its own destination and missing-data state.
+  Full token balances, refill times and sync failures have text labels.
+- A missing target comparison is distinct from meeting or exceeding the
+  target. Target source and guild average stay visible on small screens.

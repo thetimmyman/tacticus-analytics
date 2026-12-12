@@ -38,11 +38,11 @@ export default function SinceLastVisitStrip({
 
   return (
     <div
-      className="relative flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_5%,transparent)] py-2 pl-3 pr-9"
+      className="relative flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_5%,transparent)] py-2 pl-3 pr-14"
       aria-label="Since your last visit"
     >
       <Sparkles className="h-4 w-4 shrink-0 text-(--accent)" aria-hidden />
-      <span className="shrink-0 whitespace-nowrap text-[11px] font-bold uppercase tracking-wider text-(--accent)">
+      <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-primary-wh40k">
         Since your last visit
       </span>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary-wh40k">
@@ -51,7 +51,7 @@ export default function SinceLastVisitStrip({
             <Link
               key={d.kind}
               href={d.href}
-              className="hover:text-primary-wh40k hover:underline"
+              className="inline-flex min-h-11 items-center font-medium text-primary-wh40k underline underline-offset-4"
             >
               {d.label}
             </Link>
@@ -63,7 +63,7 @@ export default function SinceLastVisitStrip({
       <button
         type="button"
         onClick={() => setDismissed(true)}
-        className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-(--text-tertiary) hover:text-primary-wh40k"
+        className="absolute right-1 top-1/2 -translate-y-1/2 grid size-11 place-items-center rounded-lg text-secondary-wh40k hover:text-primary-wh40k"
         aria-label="Dismiss"
       >
         <X className="h-3.5 w-3.5" aria-hidden />

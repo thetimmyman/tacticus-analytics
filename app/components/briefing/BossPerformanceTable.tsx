@@ -34,10 +34,16 @@ function pct(n: number | null): string {
   return `${r >= 0 ? '+' : ''}${r}%`
 }
 
+function comparisonLabel(pct: number | null) {
+  if (pct == null) return 'No target comparison yet'
+  if (pct === 0) return 'At target'
+  return pct > 0 ? 'Above target' : 'Below target'
+}
+
 function deltaColor(n: number | null): string {
-  if (n == null) return 'var(--text-tertiary)'
-  if (n >= 1) return 'var(--success)'
-  if (n <= -1) return 'var(--danger)'
+  if (n == null) return 'var(--text-secondary)'
+  if (n >= 1) return 'color-mix(in srgb,var(--success) 40%,var(--text-primary))'
+  if (n <= -1) return 'color-mix(in srgb,var(--danger) 40%,var(--text-primary))'
   return 'var(--text-secondary)'
 }
 
@@ -51,9 +57,9 @@ function SourceChip({ source }: { source: MemberBossPerfRow['targetSource'] }) {
   const isPlaybook = source === 'playbook'
   return (
     <span
-      className="rounded-sm border px-1.5 py-px text-[8.5px] font-bold uppercase tracking-wider"
+      className="inline-block max-w-full rounded-sm border px-1 py-px text-xs font-medium"
       style={{
-        color: isPlaybook ? 'var(--accent)' : 'var(--text-tertiary)',
+        color: 'var(--text-primary)',
         borderColor: isPlaybook
           ? 'color-mix(in srgb, var(--accent) 55%, transparent)'
           : 'var(--card-border)',
@@ -79,10 +85,10 @@ function BossIdentity({ row }: { row: MemberBossPerfRow }) {
         className="shrink-0 rounded-md border border-(--card-border)"
       />
       <div className="min-w-0">
-        <div className="truncate font-medium text-primary-wh40k group-hover:underline">
+        <div className="wrap-anywhere font-medium text-primary-wh40k group-hover:underline">
           {prettyBossName(row.bossName)}
         </div>
-        <div className="text-[11px] uppercase tracking-wide text-(--text-tertiary)">
+        <div className="text-xs font-medium text-secondary-wh40k">
           {`${row.isCurrentTarget ? 'Current target · ' : ''}${formatEncounterLabel(row.encounterId)}`}
         </div>
       </div>
@@ -106,26 +112,22 @@ function MetricTile({
   chip?: React.ReactNode
 }) {
   return (
-    <div className="rounded-lg border border-[color-mix(in_srgb,var(--card-border)_40%,transparent)] bg-card/20 px-2.5 py-1.5">
-      <div className="flex items-center gap-1 text-[11px] uppercase tracking-wider text-(--text-tertiary)">
-        <span className="truncate">{label}</span>
-        {chip && <span className="shrink-0">{chip}</span>}
-      </div>
+    <div className="min-w-0 space-y-0.5 px-1">
+      <div className="text-xs font-medium text-secondary-wh40k">{label}</div>
       <div
-        className={`mt-0.5 font-mono tabular-nums ${
-          emphasis ? 'font-semibold text-primary-wh40k' : 'text-secondary-wh40k'
-        }`}
+        className={`wrap-anywhere text-sm tabular-nums ${emphasis ? 'font-bold text-primary-wh40k' : 'font-semibold text-secondary-wh40k'}`}
       >
         {value}
-        {delta && (
-          <span
-            className="ml-1 text-[11px] font-semibold"
-            style={{ color: deltaTextColor }}
-          >
-            {delta}
-          </span>
-        )}
       </div>
+      {chip}
+      {delta && (
+        <span
+          className="block text-xs font-semibold"
+          style={{ color: deltaTextColor }}
+        >
+          {delta}
+        </span>
+      )}
     </div>
   )
 }
@@ -187,7 +189,7 @@ function playbookHref(
 
 // Hover tint and focus ring via properties that do not fight the inline background.
 const ROW_LINK_CHROME =
-  'group transition-shadow hover:shadow-[inset_0_0_0_999px_rgba(128,128,128,0.09)] ' +
+  'group hover:filter-none transition-shadow hover:shadow-[inset_0_0_0_999px_rgba(128,128,128,0.09)] ' +
   'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-(--accent) ' +
   'focus-visible:-outline-offset-2'
 
@@ -213,7 +215,7 @@ function BulletRow({
   return (
     <Link
       href={playbookHref(row, seasonNumber)}
-      className={`${ROW_LINK_CHROME} grid grid-cols-[minmax(150px,200px)_1fr_minmax(172px,auto)] items-center gap-4 px-4 py-2.5`}
+      className={`${ROW_LINK_CHROME} grid grid-cols-[minmax(9rem,1fr)_minmax(5rem,2fr)_14rem] items-center gap-4 px-4 py-2.5`}
       style={
         row.isCurrentTarget
           ? { backgroundColor: 'rgba(var(--card-bg-rgb), 0.5)' }
@@ -285,15 +287,15 @@ function BulletRow({
               aria-hidden="true"
             />
           )}
-          <span className="w-9 text-left text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+          <span className="w-12 text-left text-xs font-medium text-secondary-wh40k">
             You
           </span>
-          <span className="font-mono tabular-nums text-[14px] font-bold text-primary-wh40k">
+          <span className="font-mono tabular-nums text-sm font-bold text-primary-wh40k">
             {dmg(row.yourAvg)}
           </span>
           {row.vsTargetPct != null && (
             <span
-              className="w-11 font-mono tabular-nums text-[11px] font-bold"
+              className="w-20 font-mono tabular-nums text-xs font-bold"
               style={{ color: deltaColor(row.vsTargetPct) }}
             >
               {pct(row.vsTargetPct)}
@@ -302,25 +304,25 @@ function BulletRow({
         </div>
         <div className="flex items-center justify-end gap-1.5">
           <MarkSwatch kind="target" />
-          <span className="w-9 text-left text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+          <span className="w-12 text-left text-xs font-medium text-secondary-wh40k">
             Target
           </span>
-          <span className="font-mono tabular-nums text-[12px] font-semibold text-(--accent)">
+          <span className="font-mono tabular-nums text-xs font-semibold text-primary-wh40k">
             {dmg(row.yourTarget)}
           </span>
-          <span className="w-11 text-left">
+          <span className="w-20 text-right">
             <SourceChip source={row.targetSource} />
           </span>
         </div>
         <div className="flex items-center justify-end gap-1.5">
           <MarkSwatch kind="guild" />
-          <span className="w-9 text-left text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+          <span className="w-12 text-left text-xs font-medium text-secondary-wh40k">
             Guild
           </span>
-          <span className="font-mono tabular-nums text-[12px] text-secondary-wh40k">
+          <span className="font-mono tabular-nums text-xs text-secondary-wh40k">
             {dmg(row.guildAvg)}
           </span>
-          <span className="w-11" />
+          <span className="w-20" />
         </div>
       </div>
       <span className="sr-only"> — open playbook</span>
@@ -338,21 +340,21 @@ export default function BossPerformanceTable({
 
   return (
     <section
-      className="rounded-xl border border-(--card-border) bg-card/30 overflow-hidden"
+      className="rounded-xl border border-(--card-border) bg-card-bg overflow-hidden"
       aria-label="Boss performance"
       data-testid="boss-performance-table"
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-primary-wh40k">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-base font-semibold tracking-tight text-primary-wh40k">
             Boss performance
           </h2>
-          <span className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+          <span className="text-xs font-medium text-secondary-wh40k">
             {`Damage per token${seasonNumber ? ` · Season ${seasonNumber}` : ''}`}
           </span>
           {data.overallVsGuildPct != null && (
             <span
-              className="rounded-full border px-2 py-0.5 text-[11px] font-bold"
+              className="rounded-full border px-2 py-0.5 text-xs font-bold"
               style={{
                 color: deltaColor(data.overallVsGuildPct),
                 borderColor: deltaColor(data.overallVsGuildPct)
@@ -364,14 +366,14 @@ export default function BossPerformanceTable({
         </div>
         <Link
           href={getHrefWithSeason('/player-stats', seasonNumber)}
-          className="text-xs text-(--accent) hover:underline"
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-wh40k hover:underline"
         >
           View all performance →
         </Link>
       </header>
 
       {/* Legend for the bar marks (desktop only). */}
-      <div className="hidden flex-wrap items-center gap-4 border-b border-[color-mix(in_srgb,var(--card-border)_30%,transparent)] px-4 py-2 text-[11px] text-secondary-wh40k sm:flex">
+      <div className="hidden flex-wrap items-center gap-4 border-b border-[color-mix(in_srgb,var(--card-border)_30%,transparent)] px-4 py-2 text-xs text-secondary-wh40k sm:flex">
         <span className="inline-flex items-center gap-2">
           <span
             className="inline-block h-2.5 w-5 rounded-xs"
@@ -385,7 +387,7 @@ export default function BossPerformanceTable({
             style={{ backgroundColor: 'var(--accent)' }}
           />
           Clear target{' '}
-          <span className="text-(--text-tertiary)">
+          <span className="text-secondary-wh40k">
             (playbook HP ÷ tokens, or coaching)
           </span>
         </span>
@@ -415,7 +417,7 @@ export default function BossPerformanceTable({
             }
           >
             <BossIdentity row={r} />
-            <div className="mt-3 grid grid-cols-3 gap-2">
+            <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-(--bg-secondary) py-2 text-center">
               <MetricTile label="Guild avg" value={dmg(r.guildAvg)} />
               <MetricTile
                 label="Target"
@@ -453,7 +455,7 @@ export default function BossPerformanceTable({
               {`Current target: ${prettyBossName(currentTarget.bossName)}`}
             </span>
             <span>
-              {` — you are ${(currentTarget.vsTargetPct ?? 0) >= 0 ? 'above' : 'below'} target here.${
+              {` · ${comparisonLabel(currentTarget.vsTargetPct)}.${
                 data.strongestAlternate
                   ? ` If the directive changes, ${prettyBossName(data.strongestAlternate)} is your strongest proven alternate.`
                   : ''
@@ -462,7 +464,7 @@ export default function BossPerformanceTable({
           </span>
           <Link
             href={getHrefWithSeason('/boss-playbooks', seasonNumber)}
-            className="text-(--accent) hover:underline"
+            className="inline-flex items-center min-h-11 text-sm font-semibold text-primary-wh40k hover:underline"
           >
             All bosses →
           </Link>

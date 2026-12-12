@@ -156,7 +156,7 @@ describe('MobileNav', () => {
     )
 
     const trigger = screen.getByRole('button', {
-      name: 'Open account and navigation menu'
+      name: /^Open account and navigation menu/
     })
     const playerLabel = screen.getByTestId('mobile-account-player-label')
     const guildLabel = screen.getByTestId('mobile-account-guild-label')

@@ -100,7 +100,7 @@ describe('desktop navigation', () => {
     navigation.season = '83'
     renderChrome()
 
-    const trigger = screen.getByRole('button', { name: 'Find a page' })
+    const trigger = screen.getByRole('button', { name: 'Find a page Ctrl K' })
     await keyboard.click(trigger)
     const finder = within(screen.getByRole('dialog', { name: 'Find a page' }))
     const search = finder.getByRole('searchbox')
@@ -121,7 +121,9 @@ describe('desktop navigation', () => {
   it('leads with War Reports for war, ahead of substring matches such as Awards', async () => {
     const keyboard = userEvent.setup()
     renderChrome()
-    await keyboard.click(screen.getByRole('button', { name: 'Find a page' }))
+    await keyboard.click(
+      screen.getByRole('button', { name: 'Find a page Ctrl K' })
+    )
     const finder = within(screen.getByRole('dialog'))
     await keyboard.type(finder.getByRole('searchbox'), 'war')
     expect(finder.getAllByRole('link')[0]).toHaveAccessibleName(

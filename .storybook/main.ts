@@ -26,6 +26,13 @@ const config: StorybookConfig = {
       resolve: {
         alias: [
           {
+            find: '@tacticus/app-core/image-optimization',
+            replacement: resolve(
+              process.cwd(),
+              '.storybook/fixtures/image-optimization.ts'
+            )
+          },
+          {
             find: '@tacticus/app-core/error-handler',
             replacement: resolve(
               process.cwd(),

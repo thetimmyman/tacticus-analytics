@@ -110,9 +110,11 @@ export function MobileNav({
               <RadixDropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  aria-label="Open account and navigation menu"
                   className="flex min-h-[44px] min-w-[44px] max-w-56 items-center justify-center gap-1.5 overflow-hidden rounded-lg px-2 py-1 transition-colors hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]"
                 >
+                  <span className="sr-only">
+                    Open account and navigation menu
+                  </span>
                   <div className="hidden min-w-0 max-w-40 text-right sm:block">
                     <div
                       data-testid="mobile-account-player-label"
