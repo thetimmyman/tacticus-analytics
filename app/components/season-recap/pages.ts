@@ -129,7 +129,7 @@ export function withNames(
 }
 
 // Balance pages so an oversized roster doesn't leave one member on their own.
-export function pagesFor(board: Board): RecapPage[] {
+export function pagesFor(board: Board): TablePage[] {
   const total = board.rows.length
   const count = Math.ceil(total / 36)
   const size = Math.ceil(total / count)
