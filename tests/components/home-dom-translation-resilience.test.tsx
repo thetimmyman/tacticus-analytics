@@ -332,7 +332,9 @@ describe('DOM translation resilience for home and dashboard components', () => {
     const { container, rerender } = render(
       <LoopAnalysisSection {...baseProps} />
     )
-    expect(screen.getByRole('button', { name: /show details/i })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /show lap table/i, expanded: false })
+    ).toBeTruthy()
     expect(simulateBrowserTranslation(container)).toBeGreaterThan(0)
 
     rerender(
@@ -342,7 +344,9 @@ describe('DOM translation resilience for home and dashboard components', () => {
         showPrimesOnly={true}
       />
     )
-    expect(screen.getByRole('button', { name: /hide details/i })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /hide lap table/i, expanded: true })
+    ).toBeTruthy()
 
     expect(simulateBrowserTranslation(container)).toBeGreaterThan(0)
 
@@ -353,7 +357,9 @@ describe('DOM translation resilience for home and dashboard components', () => {
         selectedDashboardBoss="L5 Mortarion"
       />
     )
-    expect(screen.getByRole('button', { name: /show details/i })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /show lap table/i, expanded: false })
+    ).toBeTruthy()
   })
 
   it('updates SeasonOutlookCard pluralization and finish details under translated DOM', () => {
