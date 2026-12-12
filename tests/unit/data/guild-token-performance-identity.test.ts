@@ -107,3 +107,30 @@ describe('current-roster token performance uses stable player identity', () => {
     })
   })
 })
+
+describe('Assignment report completeness', () => {
+  const supplied = {
+    bossHpData: { byBossName: { Riptide_L1: 5000000 } },
+    mostRecentSeasonPerBoss: {},
+    activeCurrentPlayers: new Set(['synthetic twin']),
+    officerTargetsByBossKey: { Riptide_L1_0: 4 }
+  }
+  it('keeps an interrupted battle read separate from a season with no rows', async () => {
+    const read = (damageData: DamageRow[] | null) =>
+      getGuildTokenPerformance('SYN-PERF', {
+        seasonOverride: '101',
+        throwOnReadFailure: true,
+        prefetched: { ...supplied, damageData }
+      })
+    await expect(read([])).resolves.toEqual({})
+    await expect(read(null)).rejects.toThrow(/battles/i)
+  })
+  it('preserves the fallback for the queue', async () => {
+    await expect(
+      getGuildTokenPerformance('SYN-PERF', {
+        seasonOverride: '101',
+        prefetched: { ...supplied, damageData: null }
+      })
+    ).resolves.toEqual({})
+  })
+})

@@ -122,54 +122,16 @@ type DamageRow = Pick<
   | 'loopIndex'
 >
 
-export async function BossAssignments({
-  profile,
-  mode,
-  canEdit,
-  seasonOverride = null
-}: BossAssignmentsProps) {
-  if (mode === 'season') {
-    const {
-      index: currentSeasonIndex,
-      seasonNumber: globalCurrentSeasonNumber
-    } = getSeasonPosition()
-    const liveConfigId = getSeasonConfigIdForOffset(0).id
-    const seasonConfigResolutions = buildSeasonConfigResolutions(
-      Array.from(
-        { length: 121 },
-        (_, index) => globalCurrentSeasonNumber + index - 60
-      )
-    )
-    const requested = parseSeasonParam(seasonOverride)
-    const initialConfigId = requested
-      ? resolveSeasonConfigId(seasonConfigResolutions, requested)
-      : null
-    return (
-      <SeasonPlannerClient
-        key={requested ?? 'live'}
-        initialSeason={initialConfigId && requested ? requested : undefined}
-        initialConfigId={initialConfigId}
-        canEdit={canEdit}
-        currentSeasonIndex={currentSeasonIndex}
-        allSeasons={buildAllSeasonConfigInfo()}
-        liveConfigId={liveConfigId}
-        seasonConfigResolutions={seasonConfigResolutions}
-      />
-    )
-  }
-
-  const guildCode = profile.guild_code ?? ''
-  const supabase = await db()
-
+async function loadQueueInputs(
+  supabase: Awaited<ReturnType<typeof db>>,
+  guildCode: string
+) {
   const [
-    latestSeason,
     bossHpData,
     rotationSnapshot,
     heraldBossConfigsRaw,
-    guildConfigResult,
-    clusterLatestSeasonResult
+    guildConfigResult
   ] = await Promise.all([
-    getLatestSeason(),
     getAllBossHp(guildCode),
     ensureRotationSnapshot(),
     // Herald per-prime config; on error every prime defaults to 'kill'.
@@ -218,14 +180,62 @@ export async function BossAssignments({
       .from('guild_config')
       .select('primary_assignment_tokens, secondary_assignment_tokens')
       .eq('guild_code', guildCode)
-      .single(),
-    // Anchor on the cluster's latest season, not the global one: a lagging cluster would
-    // otherwise get a queue for a season it has no data in.
-    supabase.rpc('get_cluster_latest_season')
+      .single()
   ])
-  const initialHeraldBossConfigs: HeraldCascadeConfigEntry[] =
-    heraldBossConfigsRaw
-  const guildConfig = guildConfigResult.data
+  return {
+    bossHpData,
+    rotationSnapshot,
+    initialHeraldBossConfigs: heraldBossConfigsRaw,
+    guildConfig: guildConfigResult.data
+  }
+}
+
+export async function BossAssignments({
+  profile,
+  mode,
+  canEdit,
+  seasonOverride = null
+}: BossAssignmentsProps) {
+  if (mode === 'season') {
+    const {
+      index: currentSeasonIndex,
+      seasonNumber: globalCurrentSeasonNumber
+    } = getSeasonPosition()
+    const liveConfigId = getSeasonConfigIdForOffset(0).id
+    const seasonConfigResolutions = buildSeasonConfigResolutions(
+      Array.from(
+        { length: 121 },
+        (_, index) => globalCurrentSeasonNumber + index - 60
+      )
+    )
+    const requested = parseSeasonParam(seasonOverride)
+    const initialConfigId = requested
+      ? resolveSeasonConfigId(seasonConfigResolutions, requested)
+      : null
+    return (
+      <SeasonPlannerClient
+        key={requested ?? 'live'}
+        initialSeason={initialConfigId && requested ? requested : undefined}
+        initialConfigId={initialConfigId}
+        canEdit={canEdit}
+        currentSeasonIndex={currentSeasonIndex}
+        allSeasons={buildAllSeasonConfigInfo()}
+        liveConfigId={liveConfigId}
+        seasonConfigResolutions={seasonConfigResolutions}
+      />
+    )
+  }
+
+  const guildCode = profile.guild_code ?? ''
+  const supabase = await db()
+
+  const [latestSeason, clusterLatestSeasonResult, queueInputs] =
+    await Promise.all([
+      getLatestSeason(),
+      // Anchor on the cluster's live season, even when it lags the global rotation.
+      supabase.rpc('get_cluster_latest_season'),
+      mode === 'performance' ? null : loadQueueInputs(supabase, guildCode)
+    ])
 
   // Downstream props need a string, so show an explicit unavailable state.
   if (latestSeason === null) {
@@ -252,6 +262,31 @@ export async function BossAssignments({
     seasonOverride,
     clusterLatestSeason
   )
+
+  // The results report only needs the selected season. Avoid constructing the queue
+  // and its unbounded history, prime, rotation and assignment configuration reads.
+  if (!queueInputs) {
+    const results = await getGuildTokenPerformance(guildCode, {
+      seasonOverride: selectedSeason,
+      includePerLoop: true,
+      throwOnReadFailure: true
+    }).catch(() => null)
+    return (
+      <PerformanceLeaderboardClient
+        key={JSON.stringify([guildCode, selectedSeason])}
+        tokenPerformance={results}
+        latestSeason={clusterLatestSeason}
+        selectedSeason={selectedSeason}
+        guildCode={guildCode}
+      />
+    )
+  }
+  const {
+    bossHpData,
+    rotationSnapshot,
+    initialHeraldBossConfigs,
+    guildConfig
+  } = queueInputs
 
   // Includes the selected season so an out-of-window pill still highlights.
   const windowSeasonNumbers = buildSeasonWindowNumbers(
@@ -290,7 +325,7 @@ export async function BossAssignments({
     />
   )
 
-  if (mode !== 'performance' && !isLiveSeason) {
+  if (!isLiveSeason) {
     const { index: currentSeasonIndex } = getSeasonPosition()
 
     // Planning APIs are officer+flag-gated, so mount the same way (EmptyState, not a 403).
@@ -549,17 +584,6 @@ export async function BossAssignments({
       bossHpData
     }
   })
-
-  if (mode === 'performance') {
-    return (
-      <PerformanceLeaderboardClient
-        tokenPerformance={tokenPerformanceData}
-        latestSeason={clusterLatestSeason}
-        selectedSeason={selectedSeason}
-        guildCode={guildCode}
-      />
-    )
-  }
 
   // A failure only disables synthetic stage advancement; the loader logs it.
   const progressionConfig = await getActiveProgressionConfig(

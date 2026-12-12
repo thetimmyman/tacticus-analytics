@@ -7,15 +7,7 @@ import { ModalShell } from '@/app/components/ui/ModalShell'
 import type { TokenPerformanceEntry } from '@/app/lib/boss-assignments/token-performance-types'
 import { scoreLoss, type HeatBoss, type HeatRow } from './target-heatmap'
 
-const sources: Record<TokenPerformanceEntry['tier'], string> = {
-  officer_target: 'Officer target',
-  per_boss: 'Boss history',
-  rarity_set_guild: 'Guild average at this level',
-  rarity_set_cluster: 'Cluster average at this level',
-  rarity_set_global: 'Global average at this level',
-  skipped: 'Skipped encounter',
-  insufficient: 'No reliable target'
-}
+import { targetSources } from './target-encounter'
 
 function heat(score: number | null) {
   if (score == null) return 'var(--hover-bg)'
@@ -165,7 +157,7 @@ export function TargetInspection({
       </dl>
       <div className="space-y-1 border-t border-(--card-border) pt-3 text-sm text-secondary-wh40k">
         <p className="font-semibold text-primary-wh40k">
-          {sources[entry.tier]}
+          {targetSources[entry.tier]}
           {entry.expectedTokens != null
             ? ' · ' + decimal(entry.expectedTokens) + ' tokens'
             : ''}

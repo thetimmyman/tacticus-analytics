@@ -164,7 +164,9 @@ export function performanceRpc(
   return null
 }
 
-function targets(params: URLSearchParams): TokenPerformanceData {
+export function exampleTokenResults(
+  params: URLSearchParams
+): TokenPerformanceData {
   const rarities = params.get('rarities')?.split(',')
   const selected = slots.filter(
     (s) =>
@@ -238,7 +240,7 @@ export function performanceRead(url: URL) {
   if (path.endsWith('/token-performance'))
     return id.endsWith('--target-error')
       ? new Response(null, { status: 503 })
-      : Response.json(id.endsWith('--empty') ? {} : targets(params))
+      : Response.json(id.endsWith('--empty') ? {} : exampleTokenResults(params))
   if (path.endsWith('/guild-tokens'))
     return Response.json({
       players: members.map((m, i) => ({

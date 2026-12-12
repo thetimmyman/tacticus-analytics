@@ -3,7 +3,7 @@ import type {
   TokenPerformanceEntry
 } from '@/app/lib/boss-assignments/token-performance-types'
 import { aggregateByPlayer } from '@/app/lib/boss-assignments/performance-leaderboard-aggregate'
-import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
+import { targetEncounter } from './target-encounter'
 import {
   filterTokenPerformanceByLoopRange,
   getTargetLoopList
@@ -36,31 +36,7 @@ export function scoreLoss(entry: TokenPerformanceEntry | undefined) {
   return entry.tokensSpent * Math.max(0, 1 - entry.score)
 }
 
-// Guild reports use the boss name. Single-boss reports use Main, Prime1 and Prime2.
-function column(key: string, encounter: number) {
-  const match = /^(.+)_([ML])(\d+)$/.exec(key)
-  const raw = match?.[1] ?? key
-  const level = match ? String(match[2]) + match[3] : ''
-  const prime = /^Prime([12])$/.exec(raw)
-  const name = prime ? 'Prime ' + prime[1] : getBossDisplayName(raw)
-  const label =
-    (level ? level + ' ' : '') +
-    name +
-    (!prime && encounter > 0 ? ' · Prime ' + encounter : '')
-  const order = match
-    ? (match[2] === 'M' ? 100 : 0) + Number(match[3])
-    : Infinity
-  return {
-    key,
-    name,
-    level,
-    encounter,
-    order,
-    label,
-    portrait: raw !== 'Main' && !prime ? raw : null
-  }
-}
-export type HeatBoss = ReturnType<typeof column>
+export type HeatBoss = ReturnType<typeof targetEncounter>
 
 function scores(data: TokenPerformanceData, loop: number | null): HeatRow[] {
   return aggregateByPlayer(data).map((player) => {
@@ -98,7 +74,8 @@ export function buildHeatmap(data: TokenPerformanceData) {
   const byId = new Map(rows.map((row) => [row.id, row]))
   for (const row of rows) {
     for (const [key, entry] of Object.entries(row.entries)) {
-      if (!all.has(key)) all.set(key, column(key, entry.encounterId ?? 0))
+      if (!all.has(key))
+        all.set(key, targetEncounter(key, entry.encounterId ?? 0))
     }
   }
   const bosses = [...all.values()].sort(
