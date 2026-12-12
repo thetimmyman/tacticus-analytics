@@ -109,8 +109,8 @@ export function exampleHub(
             ? null
             : {
                 averageDamage: damage - 170000,
-                totalDamage: (damage - 170000) * 19,
-                sampleCount: 19,
+                totalDamage: (damage - 170000) * 22,
+                sampleCount: 22,
                 totalTokens: 22,
                 tokensByLoop: [
                   { loopIndex: 0, tokens: 8 },
@@ -185,6 +185,8 @@ export function exampleHub(
 }
 export function playbookApi(mode: string) {
   let retry = mode === 'retry'
+  let retryTarget = mode === 'retry-save'
+  let retryHerald = mode === 'retry-save'
   return async (url: URL, method: string) => {
     if (url.pathname === '/api/playbooks/seasonal-hub' && method === 'GET') {
       if (retry) {
@@ -194,6 +196,39 @@ export function playbookApi(mode: string) {
       return Response.json({
         hub: exampleHub(mode, Number(url.searchParams.get('season')))
       })
+    }
+    if (mode !== 'member' && mode !== 'unavailable') {
+      if (
+        url.pathname === '/api/boss-assignments/target-tokens' &&
+        method === 'PUT'
+      ) {
+        if (retryTarget) {
+          retryTarget = false
+          return Response.json({ error: 'Offline' }, { status: 503 })
+        }
+        return Response.json({ success: true })
+      }
+      if (mode !== 'targets-only') {
+        if (url.pathname === '/api/herald/boss-config') {
+          if (method === 'GET') return Response.json({ config: null })
+          if (method === 'POST') {
+            if (retryHerald) {
+              retryHerald = false
+              return Response.json({ error: 'Offline' }, { status: 503 })
+            }
+            return Response.json({ success: true })
+          }
+        }
+        if (
+          method === 'POST' &&
+          [
+            '/api/season-config/skip-prime',
+            '/api/season-config/kill-threshold',
+            '/api/season-config/notes-mode'
+          ].includes(url.pathname)
+        )
+          return Response.json({ success: true })
+      }
     }
     return Response.json({ error: 'No example available' }, { status: 405 })
   }

@@ -60,45 +60,45 @@ function PlaybooksWorkspace({
   const [dirty, setDirty] = useState(false)
   return (
     <div className="min-w-0 space-y-(--kit-gap)">
-      <div className="flex flex-wrap items-center gap-2">
-        <SegmentedToggle<'season' | 'library'>
-          semantics="tab"
-          idPrefix={id}
-          label="Playbook view"
-          className="w-full sm:w-auto [&>button]:min-h-11 [&>button]:px-4 [&>button]:text-sm"
-          value={view}
-          onChange={setView}
-          options={[
-            { label: 'Season', value: 'season', controls: id + '-season-view' },
-            {
-              label: 'All playbooks',
-              value: 'library',
-              controls: id + '-library-view'
-            }
-          ]}
-        />
-        {dirty && (
-          <span
-            role="status"
-            className="flex items-center gap-1.5 text-xs font-semibold text-primary-wh40k"
-          >
-            <span className="size-2 rounded-full bg-(--warning)" />
-            Unsaved season edits
-          </span>
-        )}
-      </div>
-      <div
-        role="tabpanel"
-        id={id + '-season-view'}
-        aria-labelledby={id + '-season'}
-        hidden={view !== 'season'}
-      >
-        <SeasonalBossHub
-          data={data}
-          active={view === 'season'}
-          onDirtyChange={setDirty}
-        />
-      </div>
+      <SeasonalBossHub
+        data={data}
+        active={view === 'season'}
+        onDirtyChange={setDirty}
+        id={id}
+        tabs={
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <SegmentedToggle<'season' | 'library'>
+              semantics="tab"
+              idPrefix={id}
+              label="Playbook view"
+              className="w-full sm:w-auto [&>button]:min-h-11 [&>button]:px-4 [&>button]:text-sm"
+              value={view}
+              onChange={setView}
+              options={[
+                {
+                  label: 'Season',
+                  value: 'season',
+                  controls: id + '-season-view'
+                },
+                {
+                  label: 'All playbooks',
+                  value: 'library',
+                  controls: id + '-library-view'
+                }
+              ]}
+            />
+            {dirty && (
+              <span
+                role="status"
+                className="flex items-center gap-1.5 text-xs font-semibold text-primary-wh40k"
+              >
+                <span className="size-2 rounded-full bg-(--warning)" />
+                Unsaved season edits
+              </span>
+            )}
+          </div>
+        }
+      />
       <div
         role="tabpanel"
         id={id + '-library-view'}

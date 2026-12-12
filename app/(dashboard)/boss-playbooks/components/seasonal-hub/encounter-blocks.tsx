@@ -1,14 +1,15 @@
 'use client'
 
+import { formatNumber } from '../../utils/playbook-helpers'
+
 import { useMemo, type ReactNode } from 'react'
-import Link from 'next/link'
-import Image from 'next/image'
+import { Stat } from '@tacticus/ui-kit'
+import { BarMeter } from '@/app/components/ui/BarMeter'
 import {
   AlertTriangle,
   Ban,
   Check,
   Crosshair,
-  Map as MapIcon,
   Percent,
   Skull,
   Users,
@@ -22,7 +23,6 @@ import { sortTeamUnitNamesForDisplay } from '@/app/lib/team-display-order'
 import type {
   SeasonalBossCardData,
   SeasonalEncounterData,
-  SeasonalHubBattleMetrics,
   SeasonalHubMetaAtlasTeam
 } from '../../seasonal-hub-utils'
 import { formatDamage } from './message-state'
@@ -50,7 +50,7 @@ export function MiniTeam({
           : 'flex min-w-0 flex-wrap items-center gap-1.5'
       }
     >
-      {displayUnits.slice(0, 6).map((unit) => (
+      {[...new Set(displayUnits)].slice(0, 6).map((unit) => (
         <HeroUnitPortrait
           key={unit}
           unitName={unit}
@@ -63,177 +63,110 @@ export function MiniTeam({
   )
 }
 
-// next/image serves variants sized to the painted box; keep in step with the classNames below.
-const ENCOUNTER_MEDIA_SIZES =
-  '(min-width: 1536px) 820px, (min-width: 1280px) calc(100vw - 560px), 100vw'
-
-// Fixed h-16 w-16, h-20 w-20 at sm.
-const SMALL_ENCOUNTER_MAP_SIZES = '80px'
-
-export function EncounterMedia({
-  encounter
-}: {
-  encounter: SeasonalEncounterData
-}) {
-  return (
-    <div className="relative aspect-square w-full min-h-[156px] overflow-hidden rounded-md border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-tertiary)_45%,transparent)]">
-      {encounter.mapImageUrl ? (
-        <Image
-          src={encounter.mapImageUrl}
-          alt={`${encounter.bossName} ${encounter.boardId}`}
-          fill
-          sizes={ENCOUNTER_MEDIA_SIZES}
-          className="object-contain"
-        />
-      ) : (
-        <div className="flex h-full min-h-[156px] flex-col items-center justify-center gap-1 text-(--text-tertiary)">
-          <MapIcon className="h-5 w-5" />
-          <span className="text-xs">{encounter.boardId}</span>
-        </div>
-      )}
-      <div className="absolute inset-x-0 bottom-0 bg-black/65 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-white/80">
-        {encounter.boardId}
-      </div>
-    </div>
-  )
-}
-
-export function SmallEncounterMap({
-  encounter
-}: {
-  encounter: SeasonalEncounterData
-}) {
-  return (
-    <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-md border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-tertiary)_45%,transparent)] sm:h-20 sm:w-20 xl:hidden">
-      {encounter.mapImageUrl ? (
-        <Image
-          src={encounter.mapImageUrl}
-          alt={`${encounter.bossName} ${encounter.boardId}`}
-          fill
-          sizes={SMALL_ENCOUNTER_MAP_SIZES}
-          className="object-cover"
-        />
-      ) : (
-        <div className="flex h-full w-full items-center justify-center text-(--text-tertiary)">
-          <MapIcon className="h-5 w-5" />
-        </div>
-      )}
-    </div>
-  )
-}
-
 export function EncounterTitle({
   encounter,
-  title,
-  subtitle,
-  href,
   children
 }: {
   encounter: SeasonalEncounterData
-  title: string
-  subtitle?: ReactNode
-  href?: string
   children?: ReactNode
 }) {
-  const portrait = (
-    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-tertiary)_45%,transparent)]">
-      <BossPortrait
-        bossName={encounter.bossName}
-        lookupName={encounter.portraitLookupName}
-        size="medium"
-        variant="portrait"
-        priority={encounter.encounterIndex === 0}
-        lazy={encounter.encounterIndex !== 0}
-      />
-    </div>
-  )
-  const heading = (
-    <h3 className="text-base leading-tight font-bold wrap-anywhere text-primary-wh40k sm:text-xl">
-      {title}
-    </h3>
-  )
   return (
-    <div className="flex min-w-0 items-center gap-3">
-      <div className="shrink-0" aria-hidden>
-        {portrait}
-      </div>
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <span aria-hidden className="shrink-0">
+        <BossPortrait
+          bossName={encounter.bossName}
+          lookupName={encounter.portraitLookupName}
+          size="medium"
+          variant="portrait"
+          priority={encounter.encounterIndex === 0}
+          lazy={encounter.encounterIndex !== 0}
+        />
+      </span>
       <div className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {href ? (
-            <Link href={href} className="min-w-0 hover:text-(--accent)">
-              {heading}
-            </Link>
-          ) : (
-            heading
-          )}
+        <div className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-secondary-wh40k">
           {children}
+          <span className="wrap-anywhere" title={encounter.boardId}>
+            {encounter.boardLabel}
+          </span>
         </div>
-        {subtitle && <div className="mt-1">{subtitle}</div>}
+        <h2 className="text-lg leading-tight font-bold wrap-anywhere text-primary-wh40k sm:text-xl">
+          {encounter.bossName}
+        </h2>
       </div>
     </div>
   )
 }
 
 export function MetricsStrip({
-  encounter
+  encounter,
+  lap
 }: {
   encounter: SeasonalEncounterData
+  lap: (index: number) => number
 }) {
-  const avgDamage = formatDamage(encounter.battleMetrics?.averageDamage)
-  return (
-    <div className="grid grid-cols-3 gap-2 text-xs">
-      <Metric label="Avg damage" value={avgDamage ?? 'No history'} />
-      <Metric
-        label="Total tokens"
-        value={
-          encounter.battleMetrics
-            ? String(encounter.battleMetrics.totalTokens)
-            : 'No history'
-        }
-      />
-      <LoopTokenMetric metrics={encounter.battleMetrics} />
-    </div>
-  )
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-md border border-(--card-border) bg-black/20 px-3 py-2">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-        {label}
+  const metrics = encounter.battleMetrics
+  if (!metrics) {
+    return (
+      <div className="self-center text-sm font-medium text-secondary-wh40k">
+        No attacks recorded
       </div>
-      <div className="mt-1 truncate font-semibold text-primary-wh40k">
-        {value}
-      </div>
-    </div>
-  )
-}
-
-function LoopTokenMetric({
-  metrics
-}: {
-  metrics: SeasonalHubBattleMetrics | null
-}) {
+    )
+  }
+  const { averageDamage, totalTokens, tokensByLoop } = metrics
   return (
-    <div className="rounded-md border border-(--card-border) bg-black/20 px-3 py-2">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-        Loop tokens
-      </div>
-      {metrics && metrics.tokensByLoop.length > 0 ? (
-        <div className="mt-1 flex flex-wrap gap-1">
-          {metrics.tokensByLoop.slice(0, 5).map((loop) => (
+    <div className="flex min-w-0 flex-col justify-center gap-2 @lg/guide:gap-3">
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-1 @lg/guide:justify-between">
+        <Stat
+          label="Avg damage"
+          value={
             <span
-              key={loop.loopIndex}
-              className="rounded-sm border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-primary)_60%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary-wh40k"
+              title={
+                averageDamage == null ? undefined : formatNumber(averageDamage)
+              }
             >
-              L{loop.loopIndex}: {loop.tokens}
+              {formatDamage(averageDamage) ?? '—'}
             </span>
-          ))}
-        </div>
-      ) : (
-        <div className="mt-1 font-semibold text-primary-wh40k">
-          No loop history
-        </div>
+          }
+          size="lg"
+        />
+        <Stat
+          label="Total damage"
+          value={
+            <span title={formatNumber(metrics.totalDamage)}>
+              {formatDamage(metrics.totalDamage) ?? '—'}
+            </span>
+          }
+          size="lg"
+          className="hidden @lg/guide:flex"
+        />
+        <Stat label="Tokens" value={formatNumber(totalTokens)} size="lg" />
+      </div>
+      {tokensByLoop.length > 0 && (
+        <ul aria-label="Tokens by lap" className="min-w-0 space-y-1">
+          {tokensByLoop.map((loop) => {
+            const n = lap(loop.loopIndex)
+            return (
+              <li
+                key={loop.loopIndex}
+                className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 text-xs tabular-nums text-secondary-wh40k"
+              >
+                <span>Lap {n}</span>
+                <BarMeter
+                  size="xs"
+                  value={
+                    totalTokens > 0 ? (100 * loop.tokens) / totalTokens : 0
+                  }
+                  ariaLabel={'Share of tokens for lap ' + n}
+                  animate={false}
+                  showPercentage={false}
+                />
+                <strong className="text-primary-wh40k">
+                  {formatNumber(loop.tokens)}
+                </strong>
+              </li>
+            )
+          })}
+        </ul>
       )}
     </div>
   )
@@ -242,8 +175,8 @@ function LoopTokenMetric({
 export function MetaTeamBadge({ team }: { team: SeasonalHubMetaAtlasTeam }) {
   if (!team.metaTeam) return null
   return (
-    <span className="inline-flex max-w-full items-center rounded-sm border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-(--accent)">
-      <span className="truncate">{team.metaTeam}</span>
+    <span className="inline-flex max-w-full items-center rounded-md border border-(--card-border) bg-(--bg-secondary) px-2 py-1 text-xs font-semibold text-primary-wh40k">
+      <span className="wrap-anywhere">{team.metaTeam}</span>
     </span>
   )
 }
@@ -261,10 +194,11 @@ function OpsIndicatorBadge({
   return (
     <span
       title={`${label}: ${value}`}
-      className="inline-flex items-center gap-1 rounded-md border border-(--card-border) bg-black/20 px-2 py-1 text-xs font-semibold text-secondary-wh40k"
+      className="inline-flex items-center gap-1 rounded-md border border-(--card-border) bg-(--bg-secondary) px-2 py-1 text-xs font-semibold text-secondary-wh40k"
     >
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      {value}
+      <span className="sr-only">{label} </span>
+      <span>{value}</span>
     </span>
   )
 }
@@ -284,7 +218,7 @@ function OpsBehaviourIndicator({
       <OpsIndicatorBadge
         icon={Percent}
         label="Behaviour"
-        value={`${threshold ?? 0}%`}
+        value={`${threshold ?? 0}% HP`}
       />
     )
   }
@@ -298,24 +232,30 @@ export function OpsSummaryRow({
   threshold
 }: {
   targetTokens: number | null
-  roleSet: boolean
+  roleSet?: boolean
   behaviour: 'kill' | 'threshold' | 'skip'
   threshold?: number
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <span className="flex flex-wrap items-center gap-1.5">
       <OpsIndicatorBadge
         icon={Crosshair}
-        label="Target tokens"
-        value={targetTokens != null ? String(targetTokens) : '—'}
+        label="Target"
+        value={
+          targetTokens != null
+            ? targetTokens + (targetTokens === 1 ? ' token' : ' tokens')
+            : 'No target'
+        }
       />
-      <OpsIndicatorBadge
-        icon={Users}
-        label="Role set"
-        value={roleSet ? 'Yes' : 'No'}
-      />
+      {roleSet !== undefined && (
+        <OpsIndicatorBadge
+          icon={Users}
+          label="Herald"
+          value={roleSet ? 'Role set' : 'No role'}
+        />
+      )}
       <OpsBehaviourIndicator behaviour={behaviour} threshold={threshold} />
-    </div>
+    </span>
   )
 }
 

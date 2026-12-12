@@ -77,3 +77,4 @@ export const Blank: Story = {}
 export const BrokenArt: Story = {}
 export const TargetsOnly: Story = {}
 export const Unavailable: Story = {}
+export const RetrySave: Story = {}

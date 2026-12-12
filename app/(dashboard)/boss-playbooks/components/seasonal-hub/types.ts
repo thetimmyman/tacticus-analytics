@@ -1,4 +1,4 @@
-import { BookOpen, ExternalLink, Globe2, Link2, Table2 } from 'lucide-react'
+import { ExternalLink, Globe2, Link2, Table2 } from 'lucide-react'
 import type { ReusableRole } from '@/app/components/boss-ops'
 import type { BossState } from '@/app/lib/boss-ops/encounter-ops-types'
 import type {
@@ -49,9 +49,8 @@ export type EncounterLinkTargets = {
 export const MESSAGE_INCLUDE_OPTIONS: Array<{
   value: MessageIncludeOption
   label: string
-  Icon: typeof BookOpen
+  Icon: typeof Link2
 }> = [
-  { value: 'narrative', label: 'Tactics narrative', Icon: BookOpen },
   { value: 'playbook', label: 'Playbook link', Icon: Link2 },
   { value: 'wiki', label: 'Wiki link', Icon: Globe2 },
   { value: 'tacticusTable', label: 'Tacticus Table', Icon: Table2 },

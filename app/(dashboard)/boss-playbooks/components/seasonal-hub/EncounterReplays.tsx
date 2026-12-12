@@ -1,8 +1,9 @@
 'use client'
 
+import { formatNumber } from '../../utils/playbook-helpers'
+
 import Link from 'next/link'
-import { Film, Pin, Play, Star } from 'lucide-react'
-import clsx from 'clsx'
+import { ArrowUpRight, Film, Pin, Play, Star } from 'lucide-react'
 import type {
   SeasonalEncounterData,
   SeasonalHubReplay
@@ -10,55 +11,59 @@ import type {
 import { MiniTeam } from './encounter-blocks'
 import { formatDamage } from './message-state'
 
-/** Shared so header and footer agree. */
 export function encounterCatalogHref(encounter: SeasonalEncounterData) {
   const params = new URLSearchParams({ boss: encounter.bossType })
   if (encounter.boardId) params.set('board', encounter.boardId)
   return `/replays?${params.toString()}`
 }
 
-function ReplayRow({ replay }: { replay: SeasonalHubReplay }) {
+function ReplayRow({
+  replay,
+  separateWindow
+}: {
+  replay: SeasonalHubReplay
+  separateWindow: boolean
+}) {
+  const Mark = replay.isPinnedByGuild ? Pin : replay.isFeatured ? Star : Film
+  const note = replay.isPinnedByGuild
+    ? 'Pinned by your guild'
+    : replay.isFeatured
+      ? 'Featured replay'
+      : ''
   const body = (
     <>
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        {replay.isPinnedByGuild ? (
-          <Pin
-            className="h-3.5 w-3.5 shrink-0 text-(--accent)"
-            aria-label="Pinned by your guild"
-          />
-        ) : replay.isFeatured ? (
-          <Star
-            className="h-3.5 w-3.5 shrink-0 text-amber-300"
-            aria-label="Featured"
-          />
-        ) : (
-          <Film className="h-3.5 w-3.5 shrink-0 text-(--text-tertiary)" />
-        )}
-        <span className="truncate text-xs font-semibold text-primary-wh40k">
+      <span className="flex min-w-0 flex-1 items-start gap-2">
+        <span title={note} className="mt-0.5 shrink-0 text-primary-wh40k">
+          <Mark aria-hidden className="size-4" />
+          {note && <span className="sr-only">{note} </span>}
+        </span>
+        <span className="min-w-0 text-sm font-medium leading-snug wrap-anywhere text-primary-wh40k">
           {replay.title}
         </span>
-      </div>
-      {replay.units.length > 0 && <MiniTeam units={replay.units} compact />}
-      {replay.damage !== null && (
-        <span className="shrink-0 font-mono text-xs font-semibold text-emerald-300">
-          {formatDamage(replay.damage)}
+      </span>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pl-6 @lg/guide:justify-end @lg/guide:pl-0">
+        {replay.units.length > 0 && <MiniTeam units={replay.units} compact />}
+        <span className="inline-flex items-center gap-1.5 text-sm font-bold tabular-nums text-primary-wh40k">
+          {replay.damage !== null && (
+            <span title={formatNumber(replay.damage)}>
+              {formatDamage(replay.damage)}
+              <span className="sr-only"> damage</span>
+            </span>
+          )}
+          {replay.mediaHref ? (
+            <>
+              <Play aria-hidden className="size-4" />
+              <span className="sr-only">Video opens in a new tab</span>
+            </>
+          ) : (
+            <ArrowUpRight aria-hidden className="size-4" />
+          )}
         </span>
-      )}
-      {replay.mediaHref && (
-        <Play
-          className="h-3.5 w-3.5 shrink-0 text-(--accent)"
-          aria-label="Has video"
-        />
-      )}
+      </div>
     </>
   )
-
-  const rowClassName = clsx(
-    'flex items-center gap-2 rounded-md border px-2 py-1.5',
-    'border-(--card-border) bg-black/20',
-    'hover:border-[color-mix(in_srgb,var(--accent)_55%,transparent)]'
-  )
-
+  const className =
+    'flex min-h-11 min-w-0 flex-col justify-between gap-2 rounded-lg border border-(--card-border) bg-(--bg-secondary) px-2.5 py-2 hover:border-accent-wh40k hover:bg-(--hover-bg) @lg/guide:flex-row @lg/guide:items-center'
   return (
     <li>
       {replay.mediaHref ? (
@@ -66,12 +71,17 @@ function ReplayRow({ replay }: { replay: SeasonalHubReplay }) {
           href={replay.mediaHref}
           target="_blank"
           rel="noopener noreferrer"
-          className={rowClassName}
+          className={className}
         >
           {body}
         </a>
       ) : (
-        <Link href={replay.href} className={rowClassName}>
+        <Link
+          href={replay.href}
+          target={separateWindow ? '_blank' : undefined}
+          rel={separateWindow ? 'noopener noreferrer' : undefined}
+          className={className}
+        >
           {body}
         </Link>
       )}
@@ -80,44 +90,46 @@ function ReplayRow({ replay }: { replay: SeasonalHubReplay }) {
 }
 
 export function EncounterReplays({
-  encounter
+  encounter,
+  separateWindow
 }: {
   encounter: SeasonalEncounterData
+  separateWindow: boolean
 }) {
   const { topReplays, availableReplayCount } = encounter
-  const hasAny = topReplays.length > 0
-
   return (
-    <section className="rounded-md border border-(--card-border) bg-black/15 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-          Community replays
-        </div>
+    <section>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2">
+        <h3 className="text-sm font-semibold text-primary-wh40k">Replays</h3>
         {availableReplayCount > 0 && (
           <Link
             href={encounterCatalogHref(encounter)}
-            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-wh40k hover:underline"
+            target={separateWindow ? '_blank' : undefined}
+            rel={separateWindow ? 'noopener noreferrer' : undefined}
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg) hover:underline"
           >
             {availableReplayCount === 1
               ? 'View 1 replay'
-              : `View all ${availableReplayCount} replays`}
+              : `All ${availableReplayCount} replays`}
+            <ArrowUpRight aria-hidden className="size-4" />
           </Link>
         )}
       </div>
-
-      {hasAny ? (
-        <div className="mt-2 space-y-2">
-          {topReplays.length > 0 && (
-            <ul className="space-y-1">
-              {topReplays.map((replay) => (
-                <ReplayRow key={replay.id} replay={replay} />
-              ))}
-            </ul>
-          )}
-        </div>
+      {topReplays.length > 0 ? (
+        <ul className="space-y-1.5">
+          {topReplays.map((replay) => (
+            <ReplayRow
+              key={replay.id}
+              replay={replay}
+              separateWindow={separateWindow}
+            />
+          ))}
+        </ul>
       ) : (
-        <p className="mt-2 text-xs italic text-(--text-tertiary)">
-          No community replays are available for this encounter yet.
+        <p className="mt-1 text-sm text-secondary-wh40k">
+          {availableReplayCount > 0
+            ? 'Open the catalog to see available replays.'
+            : 'No replays for this encounter yet.'}
         </p>
       )}
     </section>
