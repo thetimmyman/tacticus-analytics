@@ -19,6 +19,11 @@ import { guildTeamsScene, rosterResult } from './guild-teams'
 import { reportStory, reportTable, reportRpc } from './player-reports'
 import { exampleTeam } from './officer-review'
 import { standingRpc, standingTable } from './standings'
+import {
+  clusterScene,
+  clusterReportTable,
+  clusterReportRpc
+} from './cluster-analytics'
 import { guideTeams } from './boss-guide'
 import { raidLog } from './raid-log'
 
@@ -38,6 +43,7 @@ function scene() {
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
+    !clusterScene() &&
     !standingsStory() &&
     !performanceStory() &&
     !usageStory() &&
@@ -51,7 +57,7 @@ function scene() {
     return null
   const inactive = id.endsWith('--inactive-account')
   const role =
-    settingsScene() && !id.endsWith('--officer')
+    clusterScene() || (settingsScene() && !id.endsWith('--officer'))
       ? 'leader'
       : id.startsWith('ui-guild-briefing--officer') ||
           id.endsWith('--officer') ||
@@ -155,6 +161,10 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (clusterScene()) {
+      const result = clusterReportTable(clusterScene(), table)
+      if (result) return result
+    }
     if (
       table === 'meta_teams' &&
       new URLSearchParams(window.location.search)
@@ -242,7 +252,7 @@ const client = {
           fields !==
             'guild_code, cluster_code, role, display_name, theme_preference' &&
           !(
-            (standings || performanceStory()) &&
+            (standings || performanceStory() || clusterScene()) &&
             fields === 'cluster_code, guild_code'
           )
         )
@@ -261,6 +271,7 @@ const client = {
             : {
                 guild_code: 'EXAMPLE',
                 cluster_code:
+                  clusterScene() ||
                   standings ||
                   report ||
                   (performanceStory() &&
@@ -278,6 +289,10 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    if (clusterScene()) {
+      const result = clusterReportRpc(clusterScene(), name)
+      if (result) return result
+    }
     if (memberScene()) {
       const fixture = memberRpc(memberScene(), name, args)
       if (fixture) return fixture
@@ -336,6 +351,12 @@ export function authenticatedDbClient() {
   return unsupported()
 }
 export async function assertClientSession() {
-  if (!raidStory() && !reportStory() && !performanceStory() && !trendsScene())
+  if (
+    !clusterScene() &&
+    !raidStory() &&
+    !reportStory() &&
+    !performanceStory() &&
+    !trendsScene()
+  )
     return unsupported()
 }
