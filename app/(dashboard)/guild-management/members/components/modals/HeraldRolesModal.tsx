@@ -17,6 +17,7 @@ interface HeraldRolesModalProps {
   onClose: () => void
   metaTeamOptions: MetaTeamOption[]
   rows: PlayerMetaRoleRow[]
+  roleNotice?: React.ReactNode
   canEdit: boolean
   onChange: (newRows: PlayerMetaRoleRow[]) => void
 }
@@ -27,23 +28,29 @@ export function HeraldRolesModal({
   metaTeamOptions,
   rows,
   canEdit,
+  roleNotice,
   onChange
 }: HeraldRolesModalProps) {
   const { labelFor } = useMemberLabels()
   const titleId = useId()
 
   return (
-    <ModalShell onClose={onClose} titleId={titleId}>
+    <ModalShell
+      size="md"
+      contentClassName="wrap-anywhere [&_button]:min-h-11"
+      onClose={onClose}
+      titleId={titleId}
+    >
       <h3
         id={titleId}
         className="text-lg font-semibold text-primary-wh40k mb-2"
       >
-        Herald Roles - <MemberName value={member.display_name} />
+        Herald Roles · <MemberName value={member.display_name} />
       </h3>
-      <p className="text-xs text-secondary-wh40k mb-4">
-        Assign meta team roles for Herald ping routing. Officer assignments
-        appear with the &apos;leader&apos; source badge and take precedence over
-        player-set roles.
+      <p className="text-sm text-secondary-wh40k">
+        Choose which teams can notify this member through Herald. Changes save
+        immediately. A leader assignment takes priority over the player’s
+        choice.
       </p>
 
       {!member.user_id ? (
@@ -52,16 +59,18 @@ export function HeraldRolesModal({
           assigned after they claim their profile via invite code.
         </p>
       ) : (
-        <LeaderRoleOverrideCell
-          targetUserId={member.user_id}
-          targetDisplayName={
-            member.display_name ? labelFor(member.display_name) : null
-          }
-          metaTeamOptions={metaTeamOptions}
-          rows={rows}
-          canEdit={canEdit}
-          onChange={onChange}
-        />
+        (roleNotice ?? (
+          <LeaderRoleOverrideCell
+            targetUserId={member.user_id}
+            targetDisplayName={
+              member.display_name ? labelFor(member.display_name) : null
+            }
+            metaTeamOptions={metaTeamOptions}
+            rows={rows}
+            canEdit={canEdit}
+            onChange={onChange}
+          />
+        ))
       )}
 
       <div className="flex justify-end gap-3 mt-4">

@@ -1,0 +1,256 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { officerExample } from '../../../.storybook/fixtures/officer-review'
+import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
+import type { SeasonForecastEnvelope } from '@/app/lib/season-forecast/forecast-service'
+import type { SeasonOutlookProjection } from '@/app/lib/season-forecast/season-outlook-reduce'
+import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
+import BriefingPage from '@/app/components/briefing/BriefingPage'
+
+const meta: Meta = {
+  title: 'UI/Guild briefing',
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: { navigation: { pathname: '/home', query: { season: '112' } } }
+  },
+  beforeEach: ({ id }) => {
+    const original = window.fetch
+    window.fetch = async (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        window.location.origin
+      )
+      const path = url.pathname
+      if (path.startsWith('/api/officer/'))
+        return officerExample(
+          url,
+          init?.method ?? (input instanceof Request ? input.method : 'GET'),
+          id
+        )
+      if (path === '/api/user/token-alerts')
+        return Response.json({ available: false })
+      if (path === '/api/player-api-key/sync')
+        return Response.json({
+          tokenInfo: {
+            tokensAvailable: 2,
+            nextTokenSeconds: 7320,
+            arenaTokens: 12,
+            nextArenaTokenSeconds: 1380,
+            onslaughtTokens: 3,
+            salvageTokens: 1,
+            nextSalvageTokenSeconds: 3600,
+            bombsAvailable: 0,
+            nextBombSeconds: 16200
+          }
+        })
+      if (path === '/api/briefing/seen') return Response.json({ ok: true })
+      if (path.startsWith('/api/'))
+        return Response.json(
+          { error: 'Unavailable in this example' },
+          { status: 503 }
+        )
+      return original(input, init)
+    }
+    return () => {
+      window.fetch = original
+    }
+  },
+  decorators: [
+    (Story) => (
+      <RadixTooltipProvider>
+        <Story />
+      </RadixTooltipProvider>
+    )
+  ]
+}
+
+export default meta
+type Story = StoryObj
+
+const forecast: SeasonForecastEnvelope = {
+  season: {
+    number: 112,
+    starts_at: '2026-01-01T00:00:00Z',
+    ends_at: '2026-01-15T00:00:00Z',
+    seconds_remaining: 224400
+  },
+  tokens: {
+    available_now: 20,
+    yet_to_regen: 60,
+    capacity: 80,
+    cap_bound_players: 1,
+    estimated_cap_waste: 2
+  },
+  bombs: { available_now: 5, yet_to_regen: 10, capacity: 15 },
+  lap_projection: {
+    current_lap: 3,
+    tokens_into_current_lap: 15,
+    projected_lap_cost: 40,
+    projected_finish_lap: 4,
+    projected_finish_pct: 0.5,
+    basis: 'last_n_laps',
+    confidence: 'medium',
+    n: 3
+  },
+  per_player: []
+}
+
+const outlook: SeasonOutlookProjection = {
+  guildCode: 'EXAMPLE',
+  season: 112,
+  generatedAt: '2026-01-12T09:40:00Z',
+  memberCount: 20,
+  seasonMaxTokensPerPlayer: 20,
+  projectedForwardSpend: 78,
+  confidence: 'medium',
+  secondsRemaining: 224400,
+  tokensUsed: 320,
+  tokensRemaining: 80,
+  seasonBudget: 400,
+  projectedWaste: 2,
+  playersAtCapRisk: 1,
+  finish: {
+    stageCode: 'L5',
+    loopIndex: 4,
+    bossName: 'Mortarion',
+    pctIntoFinalStage: 0.4,
+    bossesDefeatedForward: 5
+  }
+}
+
+export const Daily: Story = {
+  render: () => (
+    <ExampleShell role="officer">
+      <BriefingPage
+        profile={{
+          role: 'officer',
+          guild_code: 'EXAMPLE',
+          display_name: 'Example Vanguard',
+          player_id: 'example-member'
+        }}
+        guildName="Example Alliance"
+        seasonNumber="112"
+        canSeeOfficerView
+        hasPlayerApiKey
+        currentBoss={{
+          name: 'Magnus',
+          displayName: 'Magnus',
+          rarity: 'Legendary',
+          levelCode: 'L4',
+          loop: 3,
+          maxHp: 10000000,
+          remainingHp: 6100000,
+          hpPercentage: 61,
+          formattedMaxHp: '10M',
+          formattedRemainingHp: '6.1M',
+          encounterId: 0
+        }}
+        standing={{ guildRank: 28, playerRank: 4 }}
+        forecast={forecast}
+        seasonOutlook={outlook}
+        nextMoveSignals={{ mainWarded: false }}
+        nextMoveEconomy={{
+          currentBossValue: 440000,
+          alternatives: [
+            {
+              name: 'Mortarion',
+              displayName: 'Mortarion',
+              levelCode: 'L5',
+              encounterId: 0,
+              value: 350000,
+              etaSeconds: 14000,
+              etaSource: 'history'
+            }
+          ]
+        }}
+        sinceLastVisit={{
+          isFirstVisit: false,
+          snapshotAtIso: '2026-01-12T09:40:00Z',
+          deltas: [
+            {
+              kind: 'raid_advanced',
+              label: 'Your guild reached Magnus',
+              href: '/boss?season=112'
+            }
+          ]
+        }}
+        primeTargets={[]}
+        tokenData={{
+          guildRaid: { current: 2, max: 3, nextInSeconds: 7320 },
+          bombs: { current: 0, max: 1, nextInSeconds: 16200 }
+        }}
+        bossPerformance={{
+          overallVsGuildPct: 8,
+          strongestAlternate: 'Mortarion',
+          rows: [
+            {
+              bossName: 'Magnus',
+              encounterId: 0,
+              guildAvg: 358000,
+              yourTarget: 400000,
+              targetSource: 'playbook',
+              yourAvg: 428000,
+              vsTargetPct: 7,
+              vsGuildPct: 19.55,
+              battleCount: 11,
+              isCurrentTarget: true
+            },
+            {
+              bossName: 'Mortarion',
+              encounterId: 0,
+              guildAvg: 337000,
+              yourTarget: 337000,
+              targetSource: 'guild',
+              yourAvg: 350000,
+              vsTargetPct: 3.86,
+              vsGuildPct: 3.86,
+              battleCount: 9,
+              isCurrentTarget: false
+            },
+            {
+              bossName: 'Ghazghkull',
+              encounterId: 0,
+              guildAvg: 410000,
+              yourTarget: 420000,
+              targetSource: 'coaching',
+              yourAvg: 398000,
+              vsTargetPct: -5.24,
+              vsGuildPct: -2.93,
+              battleCount: 6,
+              isCurrentTarget: false
+            }
+          ]
+        }}
+      />
+    </ExampleShell>
+  )
+}
+export const FirstVisit: Story = {
+  render: () => (
+    <ExampleShell role="member">
+      <BriefingPage
+        profile={{
+          role: 'member',
+          guild_code: 'EXAMPLE',
+          display_name: 'Example member with a very long name'
+        }}
+        guildName="Example guild with a long display name"
+        seasonNumber="112"
+        forecast={null}
+      />
+    </ExampleShell>
+  )
+}
+
+export const Officer: Story = {
+  ...Daily,
+  parameters: {
+    nextjs: {
+      navigation: {
+        pathname: '/home',
+        query: { season: '112', view: 'officer' }
+      }
+    }
+  }
+}
+export const OfficerForbidden: Story = { ...Officer }
+export const OfficerUnavailable: Story = { ...Officer }

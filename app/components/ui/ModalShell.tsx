@@ -8,6 +8,8 @@ import {
   type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent
 } from 'react'
+import { createPortal } from 'react-dom'
+import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import clsx from 'clsx'
 import { ScreenReaderOnly } from './ScreenReaderOnly'
 
@@ -46,7 +48,14 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])'
 ].join(',')
 
-export function ModalShell({
+// A transformed tab panel or card becomes the containing block for fixed children.
+// Keep every backdrop anchored to the viewport, including in long reports.
+export function ModalShell(props: ModalShellProps) {
+  const mounted = useHasMounted()
+  return mounted ? createPortal(<ModalFrame {...props} />, document.body) : null
+}
+
+function ModalFrame({
   children,
   size = 'lg',
   onClose,
@@ -71,7 +80,7 @@ export function ModalShell({
   useEffect(() => {
     if (!onClose) return undefined
     const handler = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
         event.stopPropagation()
         onClose()
       }
@@ -83,6 +92,8 @@ export function ModalShell({
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const focusTimer = window.setTimeout(() => {
       const focusable = dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
       if (focusable) {
@@ -93,6 +104,7 @@ export function ModalShell({
     }, 0)
     return () => {
       window.clearTimeout(focusTimer)
+      document.body.style.overflow = previousOverflow
       if (previouslyFocused && document.body.contains(previouslyFocused)) {
         previouslyFocused.focus()
       }
@@ -111,12 +123,17 @@ export function ModalShell({
         !el.hasAttribute('disabled') &&
         el.getAttribute('aria-hidden') !== 'true'
     )
-    if (focusables.length === 0) return
+    if (focusables.length === 0) {
+      // A busy confirmation can temporarily disable every button.
+      event.preventDefault()
+      dialog.focus()
+      return
+    }
     const first = focusables[0]!
     const last = focusables[focusables.length - 1]!
     const active = document.activeElement as HTMLElement | null
     if (event.shiftKey) {
-      if (active === first || !dialog.contains(active)) {
+      if (active === first || active === dialog || !dialog.contains(active)) {
         event.preventDefault()
         last.focus()
       }
@@ -146,7 +163,7 @@ export function ModalShell({
   return (
     <div
       className={clsx(
-        'fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4',
+        'fixed inset-0 z-60 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4',
         className
       )}
       onMouseDown={handleBackdropMouseDown}
@@ -161,7 +178,8 @@ export function ModalShell({
         {...labelledProps}
         aria-describedby={descriptionId}
         className={clsx(
-          'card-wh40k w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 relative outline-hidden',
+          'card-wh40k relative max-h-[calc(100dvh_-_2rem)] w-full min-w-0 space-y-4 overflow-y-auto overscroll-contain p-4 text-primary-wh40k shadow-xl outline-hidden sm:p-6',
+          renderClose && onClose && '[&>button:first-child+*]:pr-11',
           sizeClass[size],
           contentClassName
         )}
@@ -171,7 +189,7 @@ export function ModalShell({
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="absolute top-3 right-3 inline-flex h-11 w-11 items-center justify-center rounded-sm text-secondary-wh40k hover:text-primary-wh40k hover:bg-(--bg-secondary) transition-colors duration-fast focus:outline-hidden focus:ring-2 focus:ring-(--accent)"
+            className="absolute top-1.5 right-1.5 inline-flex h-11 w-11 items-center justify-center rounded-lg sm:top-3 sm:right-3 text-secondary-wh40k hover:text-primary-wh40k hover:bg-(--bg-secondary) transition-colors duration-fast focus:outline-hidden focus:ring-2 focus:ring-(--accent)"
           >
             <span aria-hidden="true" className="text-2xl leading-none">
               ×

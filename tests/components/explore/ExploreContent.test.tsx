@@ -55,7 +55,9 @@ describe('Explore page filters', () => {
       'C1'
     )
     await user.click(screen.getByRole('button', { name: /^rarity/i }))
-    await user.click(screen.getByRole('button', { name: /^E\s*Epic/ }))
+    await user.click(
+      screen.getByRole('button', { name: 'Epic', pressed: false })
+    )
     expect(
       screen.getByRole('button', { name: /^rarity \(1 active\)/i })
     ).toBeTruthy()

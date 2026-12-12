@@ -75,7 +75,7 @@ describe('BossDetailSection', () => {
       <QueryClientProvider client={queryClient}>
         <BossDetailSection
           bossStats={{ AlphaBoss_L: statDetail() }}
-          primeStats={{ PrimusPrime_L: statDetail() }}
+          primeStats={{ ExampleSupport_L: statDetail() }}
           hasValidCluster={true}
           playerName="TestPlayer"
         />
@@ -95,15 +95,17 @@ describe('BossDetailSection', () => {
 
     const bossSection = sectionFor('Boss Performance')
     expect(
-      within(bossSection).getAllByText('AlphaBoss').length
+      within(bossSection).getAllByText('Alpha Boss').length
     ).toBeGreaterThan(0)
-    expect(within(bossSection).queryAllByText('PrimusPrime')).toHaveLength(0)
+    expect(within(bossSection).queryAllByText('Example Support')).toHaveLength(
+      0
+    )
 
     const primeSection = sectionFor('Prime Performance')
     expect(
-      within(primeSection).getAllByText('PrimusPrime').length
+      within(primeSection).getAllByText('Example Support').length
     ).toBeGreaterThan(0)
-    expect(within(primeSection).queryAllByText('AlphaBoss')).toHaveLength(0)
+    expect(within(primeSection).queryAllByText('Alpha Boss')).toHaveLength(0)
   })
 
   it('expands a boss row on click', () => {
@@ -115,7 +117,7 @@ describe('BossDetailSection', () => {
     ).not.toBeInTheDocument()
 
     const row = within(bossSection)
-      .getAllByText('AlphaBoss')
+      .getAllByText('Alpha Boss')
       .map((el) => el.closest('tr'))
       .find((tr) => tr !== null)
     expect(row).toBeTruthy()

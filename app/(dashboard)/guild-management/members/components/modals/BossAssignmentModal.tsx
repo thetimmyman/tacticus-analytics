@@ -1,11 +1,9 @@
 'use client'
 
-import { useState, useEffect, useId } from 'react'
-import { Button } from '@tacticus/ui-kit'
+import { useState, useEffect } from 'react'
+import { MemberEditor } from './MemberEditor'
 import type { AdminActionResult } from '@tacticus/app-core/types'
 import { useToast } from '@/app/hooks/useToast'
-import { ModalShell } from '@/app/components/ui/ModalShell'
-import { MemberName } from '@/app/components/ui/MemberName'
 import type { BossAssignmentModalProps } from './types'
 
 export function BossAssignmentModal({
@@ -20,7 +18,8 @@ export function BossAssignmentModal({
   const [assignmentNotes, setAssignmentNotes] = useState('')
   const [saving, setSaving] = useState(false)
   const { toast } = useToast()
-  const titleId = useId()
+  const [failed, setFailed] = useState(false)
+  const [moved, setMoved] = useState(false)
 
   useEffect(() => {
     setPrimaryBoss(member.primary_boss ?? '')
@@ -29,6 +28,8 @@ export function BossAssignmentModal({
   }, [member])
 
   const handleSave = async () => {
+    if (saving) return
+    setFailed(false)
     setSaving(true)
 
     try {
@@ -57,82 +58,104 @@ export function BossAssignmentModal({
       })
       toast.success('Boss assignment saved')
       onClose()
-    } catch (error) {
-      console.error('Failed to save token assignment:', error)
-      toast.error('Failed to save token assignment')
+    } catch {
+      setFailed(true)
     } finally {
       setSaving(false)
     }
   }
 
+  const options = (current: string, secondary = false) => {
+    const existing =
+      current && !availableBosses.some((b) => b.boss_type === current)
+    return (
+      <>
+        <option value="">Unassigned</option>
+        {existing && <option value={current}>{current} (saved)</option>}
+        {availableBosses.map((b) => (
+          <option
+            key={b.boss_type}
+            value={b.boss_type}
+            disabled={secondary && b.boss_type === primaryBoss}
+          >
+            {b.display_name}
+          </option>
+        ))}
+      </>
+    )
+  }
   return (
-    <ModalShell onClose={onClose} titleId={titleId}>
-      <h3
-        id={titleId}
-        className="text-lg font-semibold text-primary-wh40k mb-4"
-      >
-        Boss Assignments - <MemberName value={member.display_name} />
-      </h3>
-      <div className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-            Primary Boss Assignment (2 tokens)
-          </label>
+    <MemberEditor
+      member={member}
+      onClose={onClose}
+      onSave={handleSave}
+      busy={saving}
+      failed={failed}
+      title="Boss Assignments"
+      saveLabel="Save assignments"
+      disabled={
+        availableBosses.length === 0 ||
+        (!!primaryBoss && secondaryBoss === primaryBoss) ||
+        (primaryBoss === (member.primary_boss ?? '') &&
+          secondaryBoss === (member.secondary_boss ?? '') &&
+          assignmentNotes === (member.assignment_notes ?? ''))
+      }
+    >
+      {availableBosses.length === 0 && (
+        <p role="status">
+          No boss choices available. You can review the saved assignments here.
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block min-w-0 font-medium">
+          Primary boss · 2 tokens
           <select
             value={primaryBoss}
-            onChange={(e) => setPrimaryBoss(e.target.value)}
-            className="input-wh40k w-full"
+            disabled={!availableBosses.length}
+            className="input-wh40k mt-1 block w-full"
+            onChange={(event) => {
+              const value = event.target.value
+              const conflict = !!value && value === secondaryBoss
+              setMoved(conflict)
+              if (conflict) setSecondaryBoss('')
+              setPrimaryBoss(value)
+            }}
           >
-            <option value="">Select Primary Boss</option>
-            {availableBosses.map((boss) => (
-              <option key={boss.boss_type} value={boss.boss_type}>
-                {boss.display_name}
-              </option>
-            ))}
+            {options(primaryBoss)}
           </select>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-            Secondary Boss Assignment (1 token)
-          </label>
+        </label>
+        <label className="block min-w-0 font-medium">
+          Secondary boss · 1 token
           <select
             value={secondaryBoss}
-            onChange={(e) => setSecondaryBoss(e.target.value)}
-            className="input-wh40k w-full"
+            disabled={!availableBosses.length}
+            className="input-wh40k mt-1 block w-full"
+            onChange={(e) => {
+              setMoved(false)
+              setSecondaryBoss(e.target.value)
+            }}
           >
-            <option value="">Select Secondary Boss</option>
-            {availableBosses
-              .filter((boss) => boss.boss_type !== primaryBoss)
-              .map((boss) => (
-                <option key={boss.boss_type} value={boss.boss_type}>
-                  {boss.display_name}
-                </option>
-              ))}
+            {options(secondaryBoss, true)}
           </select>
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-            Assignment Notes
-          </label>
-          <textarea
-            value={assignmentNotes}
-            onChange={(e) => setAssignmentNotes(e.target.value)}
-            className="input-wh40k w-full"
-            rows={3}
-            placeholder="Add notes about this assignment..."
-          />
-        </div>
+        </label>
       </div>
-      <div className="flex justify-end gap-3">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={handleSave} disabled={saving}>
-          {saving ? 'Saving...' : 'Save Assignment'}
-        </Button>
-      </div>
-    </ModalShell>
+      {moved && (
+        <p role="status">
+          That boss moved to primary. Choose another secondary boss or leave it
+          unassigned.
+        </p>
+      )}
+      <label className="block font-medium">
+        Assignment notes{' '}
+        <span className="font-normal text-secondary-wh40k">· Optional</span>
+        <textarea
+          value={assignmentNotes}
+          rows={3}
+          onChange={(e) => setAssignmentNotes(e.target.value)}
+          className="input-wh40k mt-1 block w-full"
+          placeholder="Add a timing or target reminder"
+        />
+      </label>
+    </MemberEditor>
   )
 }

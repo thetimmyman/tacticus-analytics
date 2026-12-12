@@ -81,11 +81,11 @@
   /* Cards */
   background: var(--card-bg);
   border: 1px solid var(--card-border);
-  @apply backdrop-blur-md rounded-lg shadow-2xl transition-all duration-300;
+  @apply rounded-xl shadow-sm;
 
-  &:hover {
-    @apply shadow-2xl transform -translate-y-0.5;
+  &:is(a, button, [role='button']):is(:hover, :focus-visible) {
     border-color: var(--accent);
+    @apply shadow-md;
   }
   @media (max-width: 640px) {
     @apply p-3;
@@ -328,7 +328,7 @@
 
 @utility btn-wh40k {
   /* Buttons */
-  @apply px-4 py-2 rounded-sm font-semibold uppercase tracking-wider text-sm;
+  @apply px-4 py-2 rounded-lg font-semibold text-sm max-sm:min-h-11 pointer-coarse:min-h-11;
   /* Hover swaps the fill to the accent, so the label follows through a
      variable: a tinted variant that sets its own text-* keeps that label on
      hover instead of a rule here overriding it. The global anchor brightening
@@ -350,7 +350,7 @@
     background: var(--accent);
     border-color: var(--accent);
     filter: none;
-    @apply transform -translate-y-0.5 shadow-lg;
+    @apply shadow-sm;
   }
 }
 
@@ -365,10 +365,9 @@
 }
 
 @utility input-wh40k {
-  /* Inputs */
-  @apply px-3 py-2 rounded-sm text-sm transition-all duration-300;
-  background: var(--card-bg);
-  backdrop-filter: blur(8px);
+  /* Preserve the native select indicator and its position. */
+  @apply px-3 py-2 rounded-lg text-base sm:text-sm max-sm:min-h-11 pointer-coarse:min-h-11;
+  background-color: var(--card-bg);
   border: 1px solid var(--card-border);
   color: var(--text-primary);
 
@@ -1184,7 +1183,7 @@
     background-position: right 0.5rem center;
     background-repeat: no-repeat;
     background-size: 1.5em 1.5em;
-    padding-right: 2.5rem !important;
+    padding-right: var(--select-arrow-space, 2.5rem) !important;
     text-overflow: ellipsis;
   }
 
@@ -1429,4 +1428,45 @@
   @media (min-width: 1024px) {
     padding-bottom: 2rem;
   }
+}
+
+/* Keep the finder pinned near the top as results narrow or the keyboard opens. */
+.page-finder[role='dialog'] {
+  inset: max(env(safe-area-inset-top), 5dvh) 0 auto;
+  margin: 0 auto;
+  width: min(36rem, calc(100% - 1rem));
+  max-height: min(38rem, 85dvh);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  border-radius: 1rem;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+}
+.page-finder[role='dialog'] > button {
+  top: 0.375rem;
+  right: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.page-finder:has(input:focus-visible) li:first-child a {
+  background: var(--hover-bg);
+  box-shadow: inset 3px 0 var(--primary);
+}
+
+.page-finder [type='search']:focus-visible {
+  box-shadow: 0 2px var(--primary);
+}
+
+/* Keep links and keyboard targets clear of the sticky public navigation. */
+html:has(nav[data-public-navigation]) {
+  scroll-padding-top: 4.5rem;
+}
+
+/* Keep keyboard focus and report links clear of both fixed navigation rows. */
+html:has([data-app-chrome]) {
+  scroll-padding-top: calc(3.5rem + env(safe-area-inset-top));
+  scroll-padding-bottom: calc(var(--mobile-navigation-offset) + 0.5rem);
 }

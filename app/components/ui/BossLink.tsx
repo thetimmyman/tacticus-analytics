@@ -7,6 +7,7 @@ import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 
 interface BossLinkProps {
   bossName: string
+  season?: string
   className?: string
   children?: React.ReactNode
   showPortrait?: boolean
@@ -16,6 +17,7 @@ interface BossLinkProps {
 
 export function BossLink({
   bossName,
+  season,
   className = '',
   children,
   showPortrait = false,
@@ -30,12 +32,14 @@ export function BossLink({
   const content = (
     <span className={`flex items-center gap-2 ${className}`}>
       {showPortrait && (
-        <BossPortrait
-          bossName={bossName}
-          size={portraitSize}
-          variant={portraitVariant}
-          showFallback={true}
-        />
+        <span aria-hidden="true" className="shrink-0">
+          <BossPortrait
+            bossName={bossName}
+            size={portraitSize}
+            variant={portraitVariant}
+            showFallback={true}
+          />
+        </span>
       )}
       <span>{children || displayName}</span>
     </span>
@@ -47,7 +51,7 @@ export function BossLink({
 
   return (
     <Link
-      href={`/boss?boss=${encodeURIComponent(bossName)}`}
+      href={`/boss?boss=${encodeURIComponent(bossName)}${season ? '&season=' + encodeURIComponent(season) : ''}`}
       className={`hover:underline hover:text-(--accent) transition-colors ${className}`}
       title={`View stats for ${displayName}`}
     >

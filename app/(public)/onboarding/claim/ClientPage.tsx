@@ -297,7 +297,7 @@ function ClaimPageContent() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="min-h-[50svh] flex items-center justify-center">
         <div className="animate-pulse text-secondary-wh40k">Loading...</div>
       </div>
     )
@@ -305,9 +305,9 @@ function ClaimPageContent() {
 
   if (claimSuccess) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="min-h-[50svh] flex items-center justify-center p-4">
         <div className="card-wh40k p-8 max-w-md w-full text-center space-y-4">
-          <CheckCircle2 className="h-16 w-16 text-emerald-400 mx-auto" />
+          <CheckCircle2 className="h-16 w-16 text-primary-wh40k mx-auto" />
           <h1 className="text-2xl font-bold text-primary-wh40k">
             Profile Claimed!
           </h1>
@@ -324,27 +324,27 @@ function ClaimPageContent() {
   }
 
   return (
-    <div className="min-h-screen py-12 px-4">
-      <div className="max-w-lg mx-auto space-y-8">
+    <div className="py-3 sm:py-6">
+      <div className="max-w-lg mx-auto space-y-4">
         <div className="text-center space-y-2">
-          <h1 className="text-3xl font-bold text-primary-wh40k">
+          <h1 className="text-2xl tracking-tight font-bold text-primary-wh40k sm:text-3xl">
             Claim Your Profile
           </h1>
           <p className="text-secondary-wh40k">
-            Use the invite code from your guild officer to claim your player
-            profile
+            Verify your invite code and Player API key, then confirm the profile
+            you want to link.
           </p>
         </div>
 
         {!currentUser && (
-          <div className="card-wh40k p-4 border-amber-500/40 bg-amber-500/10">
+          <div className="rounded-xl border border-(--card-border) bg-(--bg-secondary) p-4">
             <div className="flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
+              <AlertCircle className="h-5 w-5 text-primary-wh40k shrink-0 mt-0.5" />
               <div>
-                <p className="text-sm text-amber-200 font-medium">
+                <p className="text-sm text-primary-wh40k font-medium">
                   Sign in required
                 </p>
-                <p className="text-xs text-amber-200/70 mt-1">
+                <p className="text-sm text-secondary-wh40k mt-1">
                   You&apos;ll need to sign in or create an account to claim your
                   profile.
                 </p>
@@ -353,11 +353,11 @@ function ClaimPageContent() {
           </div>
         )}
 
-        <div className="card-wh40k p-6 space-y-6">
+        <div className="rounded-xl border border-(--card-border) bg-card-bg p-4 space-y-5 sm:p-5">
           <div className="space-y-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-primary-wh40k">
               <div
-                className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${codeInfo?.valid ? 'bg-emerald-500 text-white' : 'bg-blue-500/20 text-blue-300'}`}
+                className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${codeInfo?.valid ? 'bg-(--bg-secondary) text-primary-wh40k' : 'bg-accent-wh40k text-on-accent-wh40k'}`}
               >
                 {codeInfo?.valid ? (
                   <CheckCircle2 key="verified" className="h-4 w-4" />
@@ -371,9 +371,18 @@ function ClaimPageContent() {
 
             {!codeInfo?.valid ? (
               <div className="space-y-3">
-                <div className="flex flex-col gap-3 sm:flex-row">
+                <form
+                  method="post"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    if (!codeLoading) void validateCode(inviteCode)
+                  }}
+                  className="flex flex-col gap-3 sm:flex-row"
+                >
                   <Input
                     id="invite-code"
+                    autoCapitalize="characters"
+                    spellCheck={false}
                     aria-label="Invite code"
                     value={inviteCode}
                     onChange={(e) => {
@@ -384,34 +393,34 @@ function ClaimPageContent() {
                     aria-errormessage={
                       codeError ? 'invite-code-error' : undefined
                     }
-                    placeholder="Enter your invite code (e.g., A1B2C3D4E5F6)"
-                    className="min-h-[44px] flex-1 font-mono uppercase tracking-wider"
+                    placeholder="A1B2C3D4E5F6"
+                    className="min-h-11 min-w-0 flex-1 font-mono uppercase tracking-wider"
                     // maxLength applies before whitespace is stripped.
                     maxLength={32}
                   />
                   <Button
-                    onClick={() => validateCode(inviteCode)}
+                    type="submit"
                     loading={codeLoading}
                     loadingText="Checking..."
                     className="min-h-[44px] w-full sm:w-auto"
                   >
                     Verify
                   </Button>
-                </div>
+                </form>
                 {codeError && (
                   <ValidationError id="invite-code-error" message={codeError} />
                 )}
                 {/* Leaders of an unregistered guild land here too. */}
-                <p className="text-xs text-secondary-wh40k">
+                <p className="text-sm text-secondary-wh40k">
                   Don&apos;t have a code? Ask your guild leader or officer to
                   generate one for you.
                 </p>
                 {claimCorridor === 'open' ? (
-                  <p key="open" className="text-xs text-secondary-wh40k">
+                  <p key="open" className="text-sm text-secondary-wh40k">
                     Lead the guild yourself, or nobody there has set it up?{' '}
                     <Link
                       href="/onboarding/dashboard"
-                      className="text-(--accent) hover:underline"
+                      className="text-primary-wh40k underline underline-offset-4"
                     >
                       Claim your seat with your API key
                     </Link>{' '}
@@ -419,18 +428,18 @@ function ClaimPageContent() {
                   </p>
                 ) : claimCorridor === 'closed' ? (
                   // The direct claim would dead-end for this account, so say which step comes first.
-                  <p key="closed" className="text-xs text-secondary-wh40k">
+                  <p key="closed" className="text-sm text-secondary-wh40k">
                     Your guild already has a linked leader or officer, so seats
                     are invite-only. If nobody has linked it yet, use
                     &quot;Register New Guild&quot; on the onboarding dashboard
                     to prove you hold its guild key first.
                   </p>
                 ) : (
-                  <p key="unknown" className="text-xs text-secondary-wh40k">
+                  <p key="unknown" className="text-sm text-secondary-wh40k">
                     Lead the guild yourself, or nobody there has set it up?{' '}
                     <Link
                       href="/onboarding/dashboard"
-                      className="text-(--accent) hover:underline"
+                      className="text-primary-wh40k underline underline-offset-4"
                     >
                       Open the onboarding dashboard
                     </Link>{' '}
@@ -441,19 +450,19 @@ function ClaimPageContent() {
               </div>
             ) : (
               <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4">
-                <div className="flex items-center gap-3">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                <div className="flex items-center gap-3 wrap-anywhere">
+                  <CheckCircle2 className="h-5 w-5 text-primary-wh40k" />
                   <div>
-                    <p className="font-semibold text-emerald-200">
+                    <p className="font-semibold text-primary-wh40k">
                       Code Verified
                     </p>
-                    <p className="text-sm text-emerald-100/80">
+                    <p className="text-sm text-secondary-wh40k">
                       Player:{' '}
                       <span className="font-medium">
                         {codeInfo.display_name}
                       </span>
                     </p>
-                    <p className="text-sm text-emerald-100/60">
+                    <p className="text-sm text-secondary-wh40k">
                       Guild:{' '}
                       <span className="font-medium">
                         {formatGuildDisplayLabel(
@@ -475,7 +484,7 @@ function ClaimPageContent() {
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-primary-wh40k">
                 <div
-                  className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${apiKeyValidated ? 'bg-emerald-500 text-white' : 'bg-blue-500/20 text-blue-300'}`}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${apiKeyValidated ? 'bg-(--bg-secondary) text-primary-wh40k' : 'bg-accent-wh40k text-on-accent-wh40k'}`}
                 >
                   {apiKeyValidated ? (
                     <CheckCircle2 key="validated" className="h-4 w-4" />
@@ -504,7 +513,7 @@ function ClaimPageContent() {
                         apiKeyError ? 'player-api-key-error' : undefined
                       }
                       placeholder="Paste your Player API key"
-                      className="min-h-[44px] flex-1"
+                      className="min-h-11 min-w-0 flex-1"
                     />
                     <Button
                       onClick={validateApiKey}
@@ -521,8 +530,8 @@ function ClaimPageContent() {
                       message={apiKeyError}
                     />
                   )}
-                  <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 p-3 text-xs text-secondary-wh40k">
-                    <p className="font-medium text-blue-200 mb-2">
+                  <div className="rounded-lg border border-blue-500/30 bg-blue-500/5 p-3 text-sm text-secondary-wh40k">
+                    <p className="font-medium text-primary-wh40k mb-2">
                       How to get your API key:
                     </p>
                     <ol className="list-decimal list-inside space-y-1">
@@ -532,7 +541,7 @@ function ClaimPageContent() {
                           href="https://api.tacticusgame.com/"
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-blue-300 underline hover:text-blue-200"
+                          className="text-primary-wh40k underline underline-offset-2"
                         >
                           api.tacticusgame.com
                         </a>
@@ -550,13 +559,13 @@ function ClaimPageContent() {
                 </div>
               ) : (
                 <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4">
-                  <div className="flex items-center gap-3">
-                    <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                  <div className="flex items-center gap-3 wrap-anywhere">
+                    <CheckCircle2 className="h-5 w-5 text-primary-wh40k" />
                     <div className="flex-1">
-                      <p className="font-semibold text-emerald-200">
+                      <p className="font-semibold text-primary-wh40k">
                         API Key Validated
                       </p>
-                      <p className="text-sm text-emerald-100/80">
+                      <p className="text-sm text-secondary-wh40k">
                         Player:{' '}
                         <span className="font-medium">{playerName}</span>
                       </p>
@@ -582,7 +591,7 @@ function ClaimPageContent() {
           {codeInfo?.valid && apiKeyValidated && (
             <div className="space-y-4 pt-4 border-t border-(--card-border)">
               <div className="flex items-center gap-2 text-sm font-semibold text-primary-wh40k">
-                <div className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold bg-blue-500/20 text-blue-300">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold bg-accent-wh40k text-on-accent-wh40k">
                   3
                 </div>
                 <UserIcon className="h-4 w-4" />
@@ -640,7 +649,7 @@ function ClaimPageContent() {
         <div className="text-center">
           <Link
             href="/onboarding"
-            className="text-sm text-secondary-wh40k hover:text-(--accent)"
+            className="inline-flex min-h-11 items-center text-sm text-primary-wh40k underline underline-offset-4"
           >
             ← Back to onboarding options
           </Link>
@@ -654,7 +663,7 @@ export default function ClaimPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center">
+        <div className="min-h-[50svh] flex items-center justify-center">
           <div className="animate-pulse text-secondary-wh40k">Loading...</div>
         </div>
       }

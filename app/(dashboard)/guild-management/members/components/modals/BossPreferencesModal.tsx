@@ -1,11 +1,10 @@
 'use client'
 
-import { useState, useEffect, useId } from 'react'
-import { Button } from '@tacticus/ui-kit'
+import { useState, useEffect } from 'react'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { MemberEditor } from './MemberEditor'
 import type { AdminActionResult } from '@tacticus/app-core/types'
 import { useToast } from '@/app/hooks/useToast'
-import { ModalShell } from '@/app/components/ui/ModalShell'
-import { MemberName } from '@/app/components/ui/MemberName'
 import type { BossPreferencesModalProps } from './types'
 
 const BOSS_PREFERENCE_OPTIONS: Array<{
@@ -27,7 +26,8 @@ export function BossPreferencesModal({
   const [draft, setDraft] = useState<Record<string, 'preferred' | 'avoid'>>({})
   const [saving, setSaving] = useState(false)
   const { toast } = useToast()
-  const titleId = useId()
+  const [failed, setFailed] = useState(false)
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     const cleaned = member.boss_preferences
@@ -56,6 +56,8 @@ export function BossPreferencesModal({
   }
 
   const handleSave = async () => {
+    if (saving) return
+    setFailed(false)
     setSaving(true)
 
     try {
@@ -80,60 +82,92 @@ export function BossPreferencesModal({
       })
       toast.success('Boss preferences saved')
       onClose()
-    } catch (error) {
-      console.error('Failed to update boss preferences:', error)
-      toast.error('Failed to update boss preferences')
+    } catch {
+      setFailed(true)
     } finally {
       setSaving(false)
     }
   }
 
-  const bossEntries = Object.entries(bossDisplayNames)
-
+  // Keep the stored key when editing a preference. Player-set main bosses
+  // use a prefix, while existing assignments can also have bare keys.
+  const source = member.boss_preferences ?? {}
+  const entries = Object.entries(bossDisplayNames).flatMap(([key, label]) => {
+    const main = 'main_' + key
+    if (source[main] && source[key])
+      return [
+        { key: main, label: label + ' · Player' },
+        { key, label: label + ' · Assignment' }
+      ]
+    return [{ key: source[key] ? key : main, label }]
+  })
+  const changed = entries.some(
+    ({ key }) => (draft[key] || 'neutral') !== (source[key] || 'neutral')
+  )
+  const visible = entries.filter(({ label }) =>
+    label.toLowerCase().includes(query.trim().toLowerCase())
+  )
   return (
-    <ModalShell onClose={onClose} titleId={titleId}>
-      <h3
-        id={titleId}
-        className="text-lg font-semibold text-primary-wh40k mb-4"
-      >
-        Boss Preferences - <MemberName value={member.display_name} />
-      </h3>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {bossEntries.map(([key, label]) => (
+    <MemberEditor
+      member={member}
+      onClose={onClose}
+      onSave={handleSave}
+      busy={saving}
+      failed={failed}
+      title="Boss Preferences"
+      saveLabel="Save preferences"
+      wide
+      disabled={!changed}
+    >
+      <label className="block text-sm font-semibold">
+        Find a boss
+        <input
+          type="search"
+          className="input-wh40k mt-1 block w-full font-normal"
+          placeholder="Search by name"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </label>
+      {!visible.length && (
+        <p role="status">
+          No matching bosses. Clear your search to see every boss.
+        </p>
+      )}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {visible.map(({ key, label }) => (
           <div
             key={key}
-            className="rounded-lg border border-card-border/60 p-3"
+            role="group"
+            aria-label={label}
+            className="min-w-0 space-y-1 rounded-lg border border-(--card-border) p-2"
           >
-            <div className="text-sm font-medium text-primary-wh40k mb-2">
+            <div className="flex items-center gap-2 text-sm font-semibold wrap-anywhere">
+              <div aria-hidden="true" className="shrink-0">
+                <BossPortrait
+                  bossName={key.replace(/^main_/, '')}
+                  size="small"
+                  variant="thumbnail"
+                />
+              </div>
               {label}
             </div>
-            <div className="flex gap-2">
-              {BOSS_PREFERENCE_OPTIONS.map((option) => (
+            <div className="flex gap-1">
+              {BOSS_PREFERENCE_OPTIONS.map(({ value, label: choice }) => (
                 <button
-                  key={option.value}
-                  onClick={() => handlePreferenceChange(key, option.value)}
-                  className={`flex-1 rounded border px-2 py-1 text-xs ${
-                    draft[key] === option.value ||
-                    (!draft[key] && option.value === 'neutral')
-                      ? 'border-accent-wh40k text-(--accent) bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]'
-                      : 'border-(--card-border) text-secondary-wh40k hover:border-[color-mix(in_srgb,var(--accent)_50%,transparent)]'
-                  }`}
+                  type="button"
+                  key={value}
+                  aria-pressed={(draft[key] || 'neutral') === value}
+                  onClick={() => handlePreferenceChange(key, value)}
+                  className="no-transition min-w-0 flex-auto rounded-md border border-(--card-border) px-1 text-xs font-semibold text-secondary-wh40k hover:bg-(--hover-bg) aria-pressed:border-(--primary) aria-pressed:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] aria-pressed:text-primary-wh40k"
                 >
-                  {option.label}
+                  {choice}
                 </button>
               ))}
             </div>
           </div>
         ))}
       </div>
-      <div className="flex justify-end gap-3 mt-4">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={handleSave} disabled={saving}>
-          {saving ? 'Saving...' : 'Save Preferences'}
-        </Button>
-      </div>
-    </ModalShell>
+    </MemberEditor>
   )
 }

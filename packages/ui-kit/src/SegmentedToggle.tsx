@@ -6,6 +6,8 @@ import { cn } from './cn'
 export interface SegmentedOption<T extends string> {
   value: T
   label: string
+  /** Optional context appended after the visible label for assistive technology. */
+  description?: string
   disabled?: boolean
   /** Tab semantics only: id of the panel this tab controls. */
   controls?: string
@@ -109,12 +111,17 @@ export function SegmentedToggle<T extends string>({
             aria-checked={isTab ? undefined : selected}
             aria-selected={isTab ? selected : undefined}
             aria-controls={isTab ? option.controls : undefined}
+            aria-label={
+              option.description
+                ? `${option.label} — ${option.description}`
+                : undefined
+            }
             tabIndex={selected && !off ? 0 : -1}
             disabled={off}
             onClick={() => onChange(option.value)}
             className={cn(
-              'min-h-11 min-w-0 flex-1 rounded-md px-2.5 text-micro sm:min-h-8 sm:px-3 sm:text-xs sm:pointer-coarse:min-h-11',
-              'transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--primary)',
+              'min-h-11 min-w-0 flex-auto rounded-md px-2 py-1 text-xs wrap-break-word sm:min-h-9 sm:px-3 sm:pointer-coarse:min-h-11',
+              'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--primary)',
               selected
                 ? 'bg-accent-wh40k font-bold text-on-accent-wh40k'
                 : 'font-medium text-secondary-wh40k enabled:hover:text-primary-wh40k enabled:hover:inset-ring-1',

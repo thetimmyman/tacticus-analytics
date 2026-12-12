@@ -6,15 +6,62 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
 
+import {
+  performanceStory,
+  performanceTable,
+  performanceRpc
+} from './performance'
+import { memberScene, memberTable, memberRpc } from './guild-members'
+import { trendsScene, trendsTable, trendsRpc } from './guild-trends'
+import { usageStory, usageRpc } from './token-usage'
+import { guildTeamsScene, rosterResult } from './guild-teams'
+import { reportStory, reportTable, reportRpc } from './player-reports'
+import { exampleTeam } from './officer-review'
+import { standingRpc, standingTable } from './standings'
+import { raidLog } from './raid-log'
+
+function standingsStory() {
+  const id = new URLSearchParams(window.location.search).get('id')
+  return id?.startsWith('ui-season-standings--') ? id : null
+}
+const raidStory = () => {
+  const id = new URLSearchParams(window.location.search).get('id')
+  return id?.startsWith('ui-raid-command--') ? id : null
+}
+
 function scene() {
   const id = new URLSearchParams(window.location.search).get('id') ?? ''
   if (
     !id.startsWith('navigation-mobile-nav--') &&
+    !id.startsWith('ui-guild-briefing--') &&
+    !id.startsWith('ui-roster-collection--') &&
+    !id.startsWith('ui-raid-command--') &&
+    !standingsStory() &&
+    !performanceStory() &&
+    !usageStory() &&
+    !memberScene() &&
+    !trendsScene() &&
+    !guildTeamsScene() &&
+    !reportStory() &&
     id !== 'ui-mobile-primitives--corner-stack'
   )
     return null
   const inactive = id.endsWith('--inactive-account')
-  const role = id.endsWith('--officer') ? 'officer' : 'member'
+  const role =
+    id.startsWith('ui-guild-briefing--officer') ||
+    id.endsWith('--officer') ||
+    (Boolean(standingsStory()) && !id.endsWith('--member')) ||
+    Boolean(usageStory()) ||
+    Boolean(memberScene()) ||
+    (Boolean(trendsScene()) && !id.endsWith('--member')) ||
+    (Boolean(performanceStory()) && !id.endsWith('--member')) ||
+    (Boolean(guildTeamsScene()) && !id.endsWith('--local')) ||
+    id === 'ui-player-reports--lookup' ||
+    id === 'ui-player-reports--comparison' ||
+    id === 'ui-guild-briefing--daily' ||
+    id === 'ui-roster-collection--member'
+      ? 'officer'
+      : 'member'
   return {
     inactive,
     role,
@@ -103,12 +150,80 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (memberScene()) {
+      const fixture = memberTable(table)
+      if (fixture) return fixture
+    }
+    if (trendsScene()) {
+      const fixture = trendsTable(table)
+      if (fixture) return fixture
+    }
+    if (performanceStory()) {
+      const fixture = performanceTable(table)
+      if (fixture) return fixture
+    }
+    const report = reportStory()
+    if (report) {
+      const fixture = reportTable(report, table)
+      if (fixture) return fixture
+    }
+    const standings = standingsStory()
+    if (standings) {
+      const fixture = standingTable(standings, table)
+      if (fixture) return fixture
+    }
+    if (
+      table === 'hero_mappings' &&
+      new URLSearchParams(window.location.search)
+        .get('id')
+        ?.startsWith('ui-guild-briefing--officer')
+    )
+      return { select: () => ({ not: () => resolved(exampleTeam) }) }
+    const raid = raidStory()
+    if (raid) {
+      if (table === 'EOT_GR_data') return raidLog(raid)
+      if (table === 'meta_teams')
+        return { select: () => ({ order: () => resolved([]) }) }
+      if (table === 'guild_config')
+        return {
+          select: () => ({
+            eq: () => ({
+              single: () => resolved(null),
+              abortSignal: () => ({ maybeSingle: () => resolved(null) })
+            })
+          })
+        }
+      if (table === 'player_mapping')
+        return {
+          select: () => ({
+            eq: () => ({ eq: () => ({ in: () => resolved([]) }) })
+          })
+        }
+      if (table === 'player_avatar_frames')
+        return { select: () => resolved([]) }
+    }
+    if (
+      new URLSearchParams(window.location.search)
+        .get('id')
+        ?.startsWith('ui-roster-collection--')
+    ) {
+      if (table === 'hero_mappings')
+        return { select: () => ({ order: () => resolved([]) }) }
+      if (table === 'meta_teams') {
+        const ordered = { eq: () => resolved([]) }
+        return { select: () => ({ order: () => ({ order: () => ordered }) }) }
+      }
+    }
     if (table !== 'player_with_cluster') return unsupported()
     const chain = {
       select(fields: string) {
         if (
           fields !==
-          'guild_code, cluster_code, role, display_name, theme_preference'
+            'guild_code, cluster_code, role, display_name, theme_preference' &&
+          !(
+            (standings || performanceStory()) &&
+            fields === 'cluster_code, guild_code'
+          )
         )
           return unsupported()
         return chain
@@ -120,11 +235,17 @@ const client = {
       single() {
         const current = scene()
         return resolved(
-          !current || current.inactive
+          !current || current.inactive || standings?.endsWith('--no-guild')
             ? null
             : {
                 guild_code: 'EXAMPLE',
-                cluster_code: null,
+                cluster_code:
+                  standings ||
+                  report ||
+                  (performanceStory() &&
+                    !performanceStory().endsWith('--member'))
+                    ? 'EX'
+                    : null,
                 role: current.role,
                 display_name: 'Example Vanguard with a long display name',
                 theme_preference: 'dark'
@@ -136,6 +257,39 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    if (memberScene()) {
+      const fixture = memberRpc(memberScene(), name, args)
+      if (fixture) return fixture
+    }
+    if (trendsScene()) {
+      const fixture = trendsRpc(trendsScene(), name, args)
+      if (fixture) return fixture
+    }
+    if (usageStory()) {
+      const fixture = usageRpc(name)
+      if (fixture) return fixture
+    }
+    if (performanceStory()) {
+      const fixture = performanceRpc(performanceStory(), name, args)
+      if (fixture) return fixture
+    }
+    if (guildTeamsScene() && name === 'get_guild_team_roster')
+      return rosterResult(guildTeamsScene(), args)
+    const report = reportStory()
+    if (report) {
+      const fixture = reportRpc(report, name, args)
+      if (fixture) return fixture
+    }
+    const standings = standingsStory()
+    if (standings) {
+      const fixture = standingRpc(standings, name)
+      if (fixture) return fixture
+    }
+    if (raidStory() && name === 'get_player_performance_summary') {
+      return { abortSignal: () => resolved([]) }
+    }
+    if (raidStory() && name === 'get_player_boss_performance')
+      return resolved([])
     if (
       name === 'get_duplicate_display_labels' &&
       Object.keys(args).length === 0
@@ -156,5 +310,11 @@ export function dbClient(): SupabaseClient<Database> {
 }
 
 export const storageClient = unsupported
-export const authenticatedDbClient = unsupported
-export const assertClientSession = unsupported
+export function authenticatedDbClient() {
+  if (reportStory().endsWith('--lap-failure')) return dbClient()
+  return unsupported()
+}
+export async function assertClientSession() {
+  if (!raidStory() && !reportStory() && !performanceStory() && !trendsScene())
+    return unsupported()
+}

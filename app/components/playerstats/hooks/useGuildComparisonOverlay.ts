@@ -3,7 +3,11 @@ import type {
   PlayerStats,
   BossStatDetail
 } from '@/app/components/playerstats/types'
-import { useGuildBossAverages } from './useGuildBossAverages'
+import {
+  useGuildBossAverages,
+  guildEncounterKey,
+  type GuildBossAveragesMap
+} from './useGuildBossAverages'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 
 /** The guild has not fought this boss. */
@@ -14,54 +18,30 @@ export interface GuildComparisonOverlay {
   setCompareToUserGuild: (value: boolean) => void
   canCompare: boolean
   isLoadingUserGuildAverages: boolean
+  comparisonFailed: boolean
+  retryComparison: () => void
   effectiveStats: PlayerStats
   comparisonGuildLabel: string
 }
 
-function buildBossKey(
-  bossName: string,
-  rarity: string,
-  setNum?: number
-): string {
-  return `${bossName}_${rarity}_${setNum ?? 0}`
-}
-
-function parseBossStatsKey(
-  key: string
-): { bossName: string; rarity: string; set: number } | null {
-  const parts = key.split('_')
-  if (parts.length < 2) return null
-  const bossName = parts[0]
-  const rarity = parts[1]
-  if (!bossName || !rarity) return null
-  return {
-    bossName,
-    rarity,
-    set: parseInt(parts[2] ?? '0', 10) || 0
-  }
-}
-
 function overlayBossStats(
   original: Record<string, BossStatDetail>,
-  guildAverages: Map<string, { avg_damage: number }>
+  guildAverages?: GuildBossAveragesMap
 ): Record<string, BossStatDetail> {
   const result: Record<string, BossStatDetail> = {}
   for (const [key, stats] of Object.entries(original)) {
-    const parsed = parseBossStatsKey(key)
-    if (!parsed) {
-      result[key] = stats
-      continue
-    }
-    const lookupKey = buildBossKey(parsed.bossName, parsed.rarity, parsed.set)
-    const guildAvg = guildAverages.get(lookupKey)
-
-    if (guildAvg && guildAvg.avg_damage > 0 && stats.avgDamage > 0) {
-      result[key] = {
-        ...stats,
-        vsGuildAvg: (stats.avgDamage / guildAvg.avg_damage - 1) * 100
-      }
-    } else {
-      result[key] = { ...stats, vsGuildAvg: VS_GUILD_NA }
+    const avg = guildAverages?.get(
+      guildEncounterKey(key, stats.encounterId ?? 0)
+    )?.avg_damage
+    // Rank describes membership. There is no rank in another guild.
+    result[key] = {
+      ...stats,
+      guildRank: undefined,
+      totalPlayersOnBossGuild: undefined,
+      vsGuildAvg:
+        avg && avg > 0 && stats.avgDamage > 0
+          ? (stats.avgDamage / avg - 1) * 100
+          : VS_GUILD_NA
     }
   }
   return result
@@ -74,18 +54,16 @@ function computeWeightedOverall(
   let weightedSum = 0
   let totalTokens = 0
 
-  for (const stats of Object.values(bossStats)) {
-    if (stats.vsGuildAvg === VS_GUILD_NA || !stats.tokens) continue
-    weightedSum += stats.vsGuildAvg * stats.tokens
-    totalTokens += stats.tokens
-  }
-  for (const stats of Object.values(primeStats)) {
+  for (const stats of [
+    ...Object.values(bossStats),
+    ...Object.values(primeStats)
+  ]) {
     if (stats.vsGuildAvg === VS_GUILD_NA || !stats.tokens) continue
     weightedSum += stats.vsGuildAvg * stats.tokens
     totalTokens += stats.tokens
   }
 
-  return totalTokens > 0 ? weightedSum / totalTokens : 0
+  return totalTokens > 0 ? weightedSum / totalTokens : VS_GUILD_NA
 }
 
 export function useGuildComparisonOverlay(options: {
@@ -112,13 +90,17 @@ export function useGuildComparisonOverlay(options: {
     !!playerGuildCode &&
     userGuildCode.toLowerCase() !== playerGuildCode.toLowerCase()
 
-  const { data: userGuildAverages, isLoading: isLoadingUserGuildAverages } =
-    useGuildBossAverages(userGuildCode, season, {
-      enabled: canCompare && isCompareToUserGuild
-    })
+  const {
+    data: userGuildAverages,
+    isLoading: isLoadingUserGuildAverages,
+    isError,
+    refetch
+  } = useGuildBossAverages(userGuildCode, season, {
+    enabled: canCompare && isCompareToUserGuild
+  })
 
   const effectiveStats = useMemo(() => {
-    if (!canCompare || !isCompareToUserGuild || !userGuildAverages) {
+    if (!canCompare || !isCompareToUserGuild) {
       return playerStats
     }
 
@@ -134,6 +116,8 @@ export function useGuildComparisonOverlay(options: {
 
     return {
       ...playerStats,
+      guildRanking: undefined,
+      totalPlayersInGuild: undefined,
       vsGuildAvg: overallVsGuild,
       bossStats: overlaidBoss,
       primeStats: overlaidPrime
@@ -161,7 +145,11 @@ export function useGuildComparisonOverlay(options: {
   ])
 
   return {
-    isCompareToUserGuild,
+    isCompareToUserGuild: canCompare && isCompareToUserGuild,
+    comparisonFailed: canCompare && isCompareToUserGuild && isError,
+    retryComparison: () => {
+      void refetch()
+    },
     setCompareToUserGuild,
     canCompare,
     isLoadingUserGuildAverages:

@@ -55,15 +55,15 @@ export function UserMenu({
   return (
     <RadixDropdownMenu>
       <RadixDropdownMenuTrigger asChild>
-        <button className="flex items-center space-x-3 p-2 rounded-lg hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] transition-colors relative">
-          <div className="text-right hidden lg:block">
-            <div className="text-sm font-medium text-primary-wh40k">
+        <button className="flex h-11 items-center gap-2 px-2 rounded-lg focus-visible:outline-2 hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] transition-colors relative">
+          <div className="max-w-32 text-right hidden lg:block xl:max-w-48">
+            <div className="truncate text-sm font-medium text-primary-wh40k">
               <MemberName
                 value={profile?.display_name || user.email}
                 fallback="User"
               />
             </div>
-            <div className="text-xs text-secondary-wh40k">
+            <div className="truncate text-xs text-secondary-wh40k">
               {guildDisplayLabel}
             </div>
           </div>

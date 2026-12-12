@@ -6,7 +6,8 @@
  * figure links to its detail page and carries its own loading/unavailable state.
  */
 
-import { Panel, Stat, cn } from '@tacticus/ui-kit'
+import { ArrowUpRight } from 'lucide-react'
+import { Panel, cn } from '@tacticus/ui-kit'
 import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
 import { getHrefWithSeason } from '@/app/lib/utils/navigation'
 import type {
@@ -49,36 +50,44 @@ export default function ReadinessStrip({
   figures: ReadinessFigure[]
   season: string | null
 }) {
+  // A numeric rank can give the boss name some space. A status needs the whole third.
+  const compactRank =
+    figures.find((figure) => figure.id === 'your-rank')?.state === 'ready'
   return (
     <Panel
       as="section"
       aria-label="Where you stand now"
       data-testid="readiness-strip"
+      flush
     >
-      <ul className="grid grid-cols-2 gap-x-(--kit-gap) gap-y-1 sm:grid-cols-3 lg:grid-cols-5">
+      <ul className="grid grid-cols-12 gap-px bg-(--card-border) sm:grid-cols-5">
         {figures.map((figure, index) => (
           <li
             key={figure.id}
             className={cn(
-              'min-w-0',
-              // An odd last tile spans the row on phones instead of leaving a hole.
-              index === figures.length - 1 &&
-                figures.length % 2 === 1 &&
-                'col-span-2 sm:col-span-1'
+              'min-w-0 bg-(--dropdown-bg-solid) sm:col-span-1',
+              index < 2 || figures.length !== 5 ? 'col-span-6' : 'col-span-4',
+              compactRank && figure.id === 'boss' && 'col-span-5',
+              compactRank && figure.id === 'your-rank' && 'col-span-3'
             )}
           >
             <Link
               href={getHrefWithSeason(figure.href, season)}
               aria-busy={figure.state === 'loading' || undefined}
-              className="block min-h-11 rounded-md px-1 py-1 hover:bg-(--hover-bg) focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
+              className="group block min-h-11 h-full px-2 py-2 hover:filter-none hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) sm:px-3 sm:py-3"
             >
-              <Stat
-                label={figure.label}
-                size="lg"
-                value={<FigureValue figure={figure} />}
-              />
+              <span className="flex items-center justify-between gap-1 text-xs font-medium text-secondary-wh40k">
+                {figure.label}
+                <ArrowUpRight
+                  aria-hidden="true"
+                  className="hidden size-3.5 shrink-0 group-hover:text-primary-wh40k min-[425px]:block"
+                />
+              </span>
+              <span className="mt-0.5 block wrap-anywhere text-lg font-bold leading-tight tracking-tight tabular-nums text-primary-wh40k sm:text-xl">
+                <FigureValue figure={figure} />
+              </span>
               {figure.detail && (
-                <span className="block truncate text-micro text-secondary-wh40k sm:text-xs">
+                <span className="mt-0.5 block wrap-anywhere text-xs leading-tight text-secondary-wh40k">
                   {figure.detail}
                 </span>
               )}

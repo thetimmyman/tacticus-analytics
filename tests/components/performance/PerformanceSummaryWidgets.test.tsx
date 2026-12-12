@@ -80,19 +80,53 @@ describe('PerformanceSummaryWidgets', () => {
     ).toBeInTheDocument()
 
     expect(
-      screen.getByText('Baseline: Cluster average tokens spent.')
+      screen.getByText('Baseline uses Cluster average tokens spent.')
     ).toBeInTheDocument()
     expect(
-      screen.getByText(
-        'Token weighting currently uses participation share until season token stats land.'
-      )
+      screen.getByText('Estimated from battle participation.')
     ).toBeInTheDocument()
-    expect(screen.getByText('Qualified Players: 2')).toBeInTheDocument()
+    expect(screen.getByText('2 qualified players')).toBeInTheDocument()
 
     const topLine = screen.getByText(/Top Performer/)
-    expect(topLine).toHaveTextContent('Token Weighting (Cluster Average)')
+    expect(topLine).toHaveTextContent('+12%')
     expect(topLine).toHaveTextContent('Alpha')
     expect(topLine).toHaveTextContent('raw +10%')
+  })
+
+  it('uses 1.00 for target parity and distinguishes a known zero from missing data', () => {
+    const playerSummaries = [1.06, 0.996, 0.7, 0, 0].map(
+      (performanceValue, i) =>
+        buildSummary({ performanceValue, playerId: 'example-' + i })
+    )
+    render(
+      <PerformanceSummaryWidgets
+        playerSummaries={playerSummaries}
+        topPlayer={playerSummaries[0]}
+        compareMode="guild"
+        performanceMode="target-weighted"
+        tokenModeActive={false}
+        tokenModeUsesApproximation={false}
+        tokenWeightingMode="max"
+        targets={
+          new Map(
+            playerSummaries.map((p, i) => [
+              p.playerId!,
+              { weightedScore: i === 4 ? null : p.performanceValue }
+            ])
+          )
+        }
+      />
+    )
+    for (const [label, count] of [
+      ['Above target', '1'],
+      ['On target', '1'],
+      ['Below target', '2'],
+      ['Unscored', '1']
+    ]) {
+      const parent = screen.getByText(label!).parentElement!
+      expect(within(parent).getByText(count!)).toBeInTheDocument()
+    }
+    expect(screen.queryByText(/Battle Weighting/)).toBeNull()
   })
 
   it('warns when token mode is inactive', () => {

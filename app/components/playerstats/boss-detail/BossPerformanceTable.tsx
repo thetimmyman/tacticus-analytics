@@ -1,487 +1,298 @@
 'use client'
 
-import { VS_GUILD_NA } from '@/app/components/playerstats/hooks/useGuildComparisonOverlay'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { Fragment, useId, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import {
   formatDamage,
-  formatNumber,
   formatPercentageDiff
 } from '@tacticus/app-core/formatters'
 import { getBossLevelFromSetAndRarity } from '@/app/lib/catalogs/rarity-set'
-import type { PlayerDamageByBossLoopResult } from '@/app/lib/data/dashboard-calculations'
-import type { BossStatDetail } from '@/app/components/playerstats/types'
-import { TrendBadge } from '@/app/components/ui/TrendBadge'
-import { formatDuration } from './format-duration'
-
-type BossLoopDetail = PlayerDamageByBossLoopResult['detailedData'][number] & {
-  trend: 'improving' | 'declining' | 'stable'
-  durationMinutes: number | null
-}
+import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
+import { BossLink } from '@/app/components/ui/BossLink'
+import type { BossStatDetail } from '../types'
+import { VS_GUILD_NA } from '../hooks/useGuildComparisonOverlay'
+import { type PlayerLaps, targetName } from './report-laps'
+import { precise } from '../report-values'
+import { LapBreakdown } from './LapBreakdown'
 
 interface BossPerformanceTableProps {
   title: string
   entries: [string, BossStatDetail][]
-  expandedBosses: Set<string>
-  toggleBossExpanded: (bossKey: string) => void
-  getLoopDetailsForBoss: (bossName: string, level: string) => BossLoopDetail[]
+  laps: PlayerLaps
   hasValidCluster: boolean
   guildLabel: string
+  season?: string
+  primes?: boolean
+  failed: boolean
+  pending: boolean
+}
+
+function Standing({
+  value,
+  rank,
+  total,
+  label
+}: {
+  value: number
+  rank?: number
+  total?: number
+  label: string
+}) {
+  const known = Number.isFinite(value) && value !== VS_GUILD_NA
+  return (
+    <div className="min-w-0">
+      <div className="text-xs text-secondary-wh40k wrap-anywhere lg:hidden">
+        {label}
+      </div>
+      <div className="flex flex-wrap items-baseline gap-x-2 group-[.text-right]:justify-end lg:block">
+        <span
+          className={
+            !known || !value
+              ? 'text-secondary-wh40k'
+              : value > 0
+                ? 'text-(--success)'
+                : 'text-(--danger)'
+          }
+        >
+          {known ? formatPercentageDiff(value, 1) : '—'}
+        </span>
+        {!!rank && rank > 0 && !!total && (
+          <span className="text-xs text-secondary-wh40k lg:block">
+            #{rank} of {total}
+          </span>
+        )}
+      </div>
+    </div>
+  )
 }
 
 export function BossPerformanceTable({
   title,
   entries,
-  expandedBosses,
-  toggleBossExpanded,
-  getLoopDetailsForBoss,
+  laps,
   hasValidCluster,
-  guildLabel
+  guildLabel,
+  season,
+  primes = false,
+  failed,
+  pending
 }: BossPerformanceTableProps) {
-  if (entries.length === 0) return null
-
-  const sortedEntries = [...entries].sort(
-    (a, b) => (b[1].damage ?? 0) - (a[1].damage ?? 0)
-  )
-
-  const guildRankLabel = (stats: BossStatDetail) =>
-    stats.guildRank && stats.guildRank > 0 && stats.totalPlayersOnBossGuild
-      ? `#${stats.guildRank}/${stats.totalPlayersOnBossGuild}`
-      : '--'
-
-  const clusterRankLabel = (stats: BossStatDetail) =>
-    stats.clusterRank && stats.clusterRank > 0 && stats.totalPlayersOnBoss
-      ? `#${stats.clusterRank}/${stats.totalPlayersOnBoss}`
-      : '--'
-
-  const renderCards = (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:hidden">
-      {sortedEntries.map(([name, stats]) => {
-        const displayName = name.split('_')[0]
-        const guildRank = guildRankLabel(stats)
-        const clusterRank = clusterRankLabel(stats)
-        return (
-          <div
-            key={name}
-            className="bg-(--card-bg) border border-(--card-border) rounded-lg p-3 space-y-2"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="text-xs text-secondary-wh40k">
-                  {getBossLevelFromSetAndRarity(
-                    stats.set || 0,
-                    stats.rarity || 'Legendary'
-                  )}
-                </div>
-                <div className="text-sm font-semibold text-primary-wh40k">
-                  {displayName}
-                </div>
-              </div>
-              {guildRank !== '--' || clusterRank !== '--' ? (
-                <div className="text-right">
-                  <div className="text-xs text-secondary-wh40k uppercase tracking-wide">
-                    Rank
-                  </div>
-                  <div className="text-sm font-semibold text-(--primary)">
-                    {clusterRank !== '--' ? clusterRank : guildRank}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-sm">
-              <div>
-                <div className="text-xs text-secondary-wh40k">Damage</div>
-                <div className="text-primary-wh40k">
-                  {formatDamage(stats.damage ?? 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-secondary-wh40k">Avg Damage</div>
-                <div className="text-primary-wh40k">
-                  {formatNumber(stats.avgDamage ?? 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-secondary-wh40k">Tokens</div>
-                <div className="text-primary-wh40k">
-                  {formatNumber(stats.tokens ?? stats.totalTokens ?? 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-secondary-wh40k">Sweeps</div>
-                <div className="text-primary-wh40k">
-                  {formatNumber(stats.sweeps ?? 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-secondary-wh40k">Score</div>
-                <div
-                  className={
-                    stats.vsGuildAvg === VS_GUILD_NA
-                      ? 'text-secondary-wh40k'
-                      : (stats.vsGuildAvg ?? 0) >= 0
-                        ? 'text-green-400'
-                        : 'text-red-400'
-                  }
-                >
-                  {stats.vsGuildAvg === VS_GUILD_NA
-                    ? '—'
-                    : (1 + (stats.vsGuildAvg ?? 0) / 100).toFixed(2)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-secondary-wh40k">{guildLabel}</div>
-                <div
-                  className={
-                    stats.vsGuildAvg === VS_GUILD_NA
-                      ? 'text-secondary-wh40k'
-                      : stats.vsGuildAvg >= 0
-                        ? 'text-green-400'
-                        : 'text-red-400'
-                  }
-                >
-                  {stats.vsGuildAvg === VS_GUILD_NA
-                    ? 'N/A'
-                    : formatPercentageDiff(stats.vsGuildAvg ?? 0, 0)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-secondary-wh40k">Guild Rank</div>
-                <div className="text-primary-wh40k">{guildRank}</div>
-              </div>
-              {hasValidCluster && (
-                <div>
-                  <div className="text-xs text-secondary-wh40k">vs Cluster</div>
-                  <div
-                    className={
-                      stats.vsClusterAvg >= 0
-                        ? 'text-green-400'
-                        : 'text-red-400'
-                    }
-                  >
-                    {formatPercentageDiff(stats.vsClusterAvg ?? 0, 0)}
-                  </div>
-                </div>
-              )}
-              {hasValidCluster && (
-                <div>
-                  <div className="text-xs text-secondary-wh40k">
-                    Cluster Rank
-                  </div>
-                  <div className="text-primary-wh40k">{clusterRank}</div>
-                </div>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-xs text-secondary-wh40k">
-              <div>
-                One-Shots:{' '}
-                <span className="text-primary-wh40k">
-                  {formatNumber(stats.oneShots ?? 0)}
-                </span>
-              </div>
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-
-  const colSpan = 10 + (hasValidCluster ? 2 : 0) + 1 // base cols (incl Score) + cluster cols + expand col
-
+  const uid = useId()
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  if (!entries.length) return null
+  function toggle(key: string) {
+    setExpanded((previous) => {
+      const next = new Set(previous)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+  const ordered = [...entries].sort((a, b) => b[1].damage - a[1].damage)
+  const header = [
+    'Target',
+    'Score',
+    'Damage',
+    'Avg hit',
+    'Tokens',
+    guildLabel,
+    ...(hasValidCluster ? ['vs Cluster'] : []),
+    'Laps'
+  ]
   return (
-    <div className="space-y-3">
-      <h3 className="text-lg font-semibold text-primary-wh40k">{title}</h3>
-      <div className="hidden lg:block">
-        <div className="overflow-x-auto border border-(--card-border) rounded-lg">
-          <table className="min-w-full text-sm">
-            <thead className="bg-(--card-bg)">
-              <tr className="text-left text-xs uppercase tracking-wide text-secondary-wh40k">
-                <th className="px-2 py-2 w-8"></th>
-                <th className="px-4 py-2">Boss</th>
-                <th className="px-4 py-2">Level</th>
-                <th className="px-4 py-2 text-right">Damage</th>
-                <th className="px-4 py-2 text-right">Avg Damage</th>
-                <th className="px-4 py-2 text-right">Tokens</th>
-                <th className="px-4 py-2 text-right">Sweeps</th>
-                <th className="px-4 py-2 text-right">One-Shots</th>
+    <section className="min-w-0 space-y-2">
+      <h3 className="text-base font-semibold text-primary-wh40k">{title}</h3>
+      <div className="min-w-0 lg:rounded-xl lg:border lg:border-(--card-border) lg:bg-(--card-bg)">
+        <table
+          aria-label={title + ' results'}
+          className="block w-full text-left text-sm tabular-nums lg:table lg:table-fixed"
+        >
+          <thead className="sr-only lg:not-sr-only">
+            <tr className="text-right text-xs text-secondary-wh40k">
+              {header.map((name, index) => (
                 <th
-                  className="px-4 py-2 text-right"
-                  title={`Token-equivalent score. 1.00 = ${guildLabel.replace('vs ', '')} average; >1 over-, <1 under-performing.`}
+                  key={name}
+                  scope="col"
+                  className="px-2 py-2 font-medium wrap-anywhere first:w-[24%] first:pl-3 first:text-left last:w-16 last:text-center"
                 >
-                  Score
+                  {index === 0 && primes ? 'Prime' : name}
                 </th>
-                <th className="px-4 py-2 text-right">{guildLabel}</th>
-                <th className="px-4 py-2 text-right">Guild Rank</th>
-                {hasValidCluster && (
-                  <th className="px-4 py-2 text-right">vs Cluster</th>
-                )}
-                {hasValidCluster && (
-                  <th className="px-4 py-2 text-right">Cluster Rank</th>
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {sortedEntries.map(([name, stats]) => {
-                const displayName = name.split('_')[0] ?? name
-                const level = getBossLevelFromSetAndRarity(
-                  stats.set || 0,
-                  stats.rarity || 'Legendary'
-                )
-                const guildRank = guildRankLabel(stats)
-                const clusterRank = clusterRankLabel(stats)
-                const bossKey = `${level} ${displayName}`
-                const isExpanded = expandedBosses.has(bossKey)
-                const loopDetails = isExpanded
-                  ? getLoopDetailsForBoss(displayName, level)
-                  : []
-
-                return (
-                  <>
-                    <tr
-                      key={name}
-                      className="border-t border-card-border/60 cursor-pointer hover:bg-card/50 transition-colors"
-                      onClick={() => toggleBossExpanded(bossKey)}
+              ))}
+            </tr>
+          </thead>
+          <tbody className="grid min-w-0 grid-cols-1 items-start gap-(--kit-gap) sm:grid-cols-2 lg:table-row-group">
+            {ordered.map(([key, stats], index) => {
+              const raw = targetName(key)
+              const name = getBossDisplayName(raw)
+              const level = getBossLevelFromSetAndRarity(
+                stats.set ?? 0,
+                stats.rarity ?? 'Legendary'
+              )
+              const open = expanded.has(key)
+              const detailsId = uid + '-target-' + index
+              const score =
+                stats.vsGuildAvg === VS_GUILD_NA ||
+                !Number.isFinite(stats.vsGuildAvg)
+                  ? null
+                  : 1 + stats.vsGuildAvg / 100
+              const records = open
+                ? laps.targetHistory(level + ' ' + raw, primes)
+                : []
+              return (
+                <Fragment key={key}>
+                  <tr
+                    className={`grid min-w-0 cursor-pointer grid-cols-6 items-center gap-x-2 gap-y-2.5 rounded-xl border border-(--card-border) bg-(--card-bg) p-2.5 text-primary-wh40k transition-colors hover:bg-(--hover-bg) lg:table-row lg:rounded-none lg:border-x-0 lg:border-b-0 lg:text-right lg:[&>td]:px-2 lg:[&>td]:py-2 ${open ? 'max-lg:rounded-b-none max-lg:border-b-0 sm:col-span-2' : ''}`}
+                    onClick={(event) => {
+                      if (!(event.target as Element).closest('a,button'))
+                        toggle(key)
+                    }}
+                  >
+                    <th
+                      scope="row"
+                      className="col-span-4 min-w-0 text-left lg:py-2 lg:pl-3"
                     >
-                      <td className="px-2 py-2 text-secondary-wh40k">
-                        {isExpanded ? (
-                          <ChevronDown className="h-4 w-4" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4" />
-                        )}
-                      </td>
-                      <td className="px-4 py-2 text-primary-wh40k">
-                        {displayName}
-                      </td>
-                      <td className="px-4 py-2 text-secondary-wh40k">
-                        {level}
-                      </td>
-                      <td className="px-4 py-2 text-right text-primary-wh40k">
-                        {formatDamage(stats.damage ?? 0)}
-                      </td>
-                      <td className="px-4 py-2 text-right text-primary-wh40k">
-                        {formatNumber(stats.avgDamage ?? 0)}
-                      </td>
-                      <td className="px-4 py-2 text-right text-primary-wh40k">
-                        {formatNumber(stats.tokens ?? stats.totalTokens ?? 0)}
-                      </td>
-                      <td className="px-4 py-2 text-right text-primary-wh40k">
-                        {formatNumber(stats.sweeps ?? 0)}
-                      </td>
-                      <td className="px-4 py-2 text-right text-primary-wh40k">
-                        {formatNumber(stats.oneShots ?? 0)}
-                      </td>
-                      <td
-                        className={`px-4 py-2 text-right font-mono ${
-                          stats.vsGuildAvg === VS_GUILD_NA
-                            ? 'text-secondary-wh40k'
-                            : (stats.vsGuildAvg ?? 0) >= 0
-                              ? 'text-green-400'
-                              : 'text-red-400'
-                        }`}
-                        title={`Token-equivalent score. 1.00 = ${guildLabel.replace('vs ', '')} average.`}
+                      <BossLink
+                        bossName={raw}
+                        season={season}
+                        showPortrait
+                        className="inline-flex min-h-11 max-w-full items-center rounded-lg"
                       >
-                        {stats.vsGuildAvg === VS_GUILD_NA
-                          ? '—'
-                          : (1 + (stats.vsGuildAvg ?? 0) / 100).toFixed(2)}
-                      </td>
-                      <td
-                        className={`px-4 py-2 text-right ${stats.vsGuildAvg === VS_GUILD_NA ? 'text-secondary-wh40k' : stats.vsGuildAvg >= 0 ? 'text-green-400' : 'text-red-400'}`}
+                        <span className="block min-w-0 font-semibold leading-snug wrap-anywhere">
+                          <span className="block text-xs font-medium text-secondary-wh40k">
+                            {level}
+                            {primes ? ' · Prime' : ''}
+                          </span>
+                          <span>{name}</span>
+                        </span>
+                      </BossLink>
+                    </th>
+                    <td className="col-span-2 text-right">
+                      <span className="block text-xs text-secondary-wh40k lg:hidden">
+                        Score
+                      </span>
+                      <strong
+                        className={`text-lg font-bold tracking-tight ${score == null || score === 1 ? 'text-primary-wh40k' : score > 1 ? 'text-(--success)' : 'text-(--danger)'}`}
                       >
-                        {stats.vsGuildAvg === VS_GUILD_NA
-                          ? 'N/A'
-                          : formatPercentageDiff(stats.vsGuildAvg ?? 0, 0)}
+                        {score == null ? '—' : score.toFixed(2)}
+                      </strong>
+                    </td>
+                    <td
+                      className="col-span-2 min-w-0 font-semibold"
+                      title={precise(stats.damage)}
+                    >
+                      <span className="block text-xs font-normal text-secondary-wh40k lg:hidden">
+                        Damage
+                      </span>
+                      {formatDamage(stats.damage)}
+                    </td>
+                    <td
+                      className="col-span-2 min-w-0"
+                      title={precise(stats.avgDamage)}
+                    >
+                      <span className="block text-xs text-secondary-wh40k lg:hidden">
+                        Avg hit
+                      </span>
+                      {formatDamage(stats.avgDamage)}
+                    </td>
+                    <td className="col-span-2 text-right">
+                      <span className="block text-xs text-secondary-wh40k lg:hidden">
+                        Tokens
+                      </span>
+                      {stats.tokens}
+                    </td>
+                    <td className="col-span-3 min-w-0">
+                      <Standing
+                        value={stats.vsGuildAvg}
+                        rank={stats.guildRank}
+                        total={stats.totalPlayersOnBossGuild}
+                        label={guildLabel}
+                      />
+                    </td>
+                    {hasValidCluster && (
+                      <td className="group col-span-3 min-w-0 text-right">
+                        <Standing
+                          value={stats.vsClusterAvg}
+                          rank={stats.clusterRank}
+                          total={stats.totalPlayersOnBoss}
+                          label="vs Cluster"
+                        />
                       </td>
-                      <td className="px-4 py-2 text-right text-primary-wh40k">
-                        {guildRank}
+                    )}
+                    <td className="col-span-full flex flex-wrap items-center justify-between gap-x-2 border-t border-(--card-border) lg:table-cell lg:border-t-0 lg:text-center">
+                      <span className="text-xs text-secondary-wh40k lg:hidden">
+                        {stats.sweeps} sweeps · {stats.oneShots} one-shots
+                      </span>
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-controls={open ? detailsId : undefined}
+                        aria-label={
+                          'Lap details for ' +
+                          level +
+                          ' ' +
+                          name +
+                          (primes ? ' prime' : '')
+                        }
+                        onClick={() => toggle(key)}
+                        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold hover:bg-(--hover-bg) aria-expanded:bg-(--hover-bg)"
+                      >
+                        <span className="lg:hidden">Lap details</span>
+                        <ChevronDown
+                          aria-hidden
+                          size={17}
+                          className={open ? 'rotate-180' : ''}
+                        />
+                      </button>
+                    </td>
+                  </tr>
+                  {open && (
+                    <tr className="col-span-full -mt-(--kit-gap) block min-w-0 rounded-b-xl border border-t-0 border-(--card-border) bg-[color-mix(in_srgb,var(--accent)_5%,var(--card-bg))] lg:table-row lg:border-0">
+                      <td
+                        colSpan={header.length}
+                        id={detailsId}
+                        className="block min-w-0 p-0 lg:table-cell"
+                      >
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-(--card-border) px-3 py-2 text-xs text-secondary-wh40k">
+                          <span>
+                            Best hit{' '}
+                            <strong className="text-primary-wh40k">
+                              {precise(stats.biggestHit)}
+                            </strong>
+                          </span>
+                          <span>
+                            Sweeps{' '}
+                            <strong className="text-primary-wh40k">
+                              {stats.sweeps}
+                            </strong>
+                          </span>
+                          <span>
+                            One-shots{' '}
+                            <strong className="text-primary-wh40k">
+                              {stats.oneShots}
+                            </strong>
+                          </span>
+                          <span>
+                            Crashes{' '}
+                            <strong className="text-primary-wh40k">
+                              {stats.crashes}
+                            </strong>
+                          </span>
+                        </div>
+                        <LapBreakdown
+                          records={records}
+                          stats={stats}
+                          failed={failed}
+                          pending={pending}
+                        />
                       </td>
-                      {hasValidCluster && (
-                        <td
-                          className={`px-4 py-2 text-right ${stats.vsClusterAvg >= 0 ? 'text-green-400' : 'text-red-400'}`}
-                        >
-                          {formatPercentageDiff(stats.vsClusterAvg ?? 0, 0)}
-                        </td>
-                      )}
-                      {hasValidCluster && (
-                        <td className="px-4 py-2 text-right text-primary-wh40k">
-                          {clusterRank}
-                        </td>
-                      )}
                     </tr>
-                    {isExpanded && loopDetails.length > 0 && (
-                      <tr key={`${name}-details`}>
-                        <td colSpan={colSpan} className="p-0">
-                          <div className="bg-card/30 px-4 py-3 animate-in fade-in slide-in-from-top-2 duration-200">
-                            <table className="w-full text-xs border-collapse">
-                              <thead className="text-secondary-wh40k uppercase bg-card/50">
-                                <tr>
-                                  <th className="px-3 py-2 text-left">Loop</th>
-                                  <th className="px-3 py-2 text-right">
-                                    Max Hit
-                                  </th>
-                                  <th className="px-3 py-2 text-right">
-                                    Avg Hit
-                                  </th>
-                                  <th className="px-3 py-2 text-right">
-                                    Eff Avg
-                                  </th>
-                                  <th className="px-3 py-2 text-right">
-                                    Total Dmg
-                                  </th>
-                                  <th className="px-3 py-2 text-right">Hits</th>
-                                  <th className="px-3 py-2 text-right">
-                                    Sweeps
-                                  </th>
-                                  <th className="px-3 py-2 text-right">
-                                    1-Shots
-                                  </th>
-                                  <th className="px-3 py-2 text-right">
-                                    Duration
-                                  </th>
-                                  <th
-                                    className="px-3 py-2 text-right"
-                                    title="Token-equivalent score for this loop. Compares the player's loop avg damage to the season-baseline guild avg damage on this boss."
-                                  >
-                                    Score
-                                  </th>
-                                  <th className="px-3 py-2 text-center">
-                                    Trend
-                                  </th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {loopDetails.map((stat) => (
-                                  <tr
-                                    key={`loop-${stat.loop}`}
-                                    className="border-b border-card-border/30 hover:bg-[color-mix(in_srgb,var(--card-hover)_50%,transparent)] transition-colors"
-                                  >
-                                    <td className="px-3 py-2 font-medium">
-                                      Loop {stat.loop + 1}
-                                    </td>
-                                    <td className="px-3 py-2 text-right font-mono">
-                                      {formatNumber(stat.maxDamage)}
-                                    </td>
-                                    <td className="px-3 py-2 text-right font-mono text-blue-400">
-                                      {formatNumber(stat.avgDamage)}
-                                    </td>
-                                    <td className="px-3 py-2 text-right font-mono text-blue-300">
-                                      {stat.effAvgDamage != null
-                                        ? formatNumber(stat.effAvgDamage)
-                                        : '-'}
-                                    </td>
-                                    <td className="px-3 py-2 text-right font-mono text-yellow-400">
-                                      {formatNumber(stat.totalDamage)}
-                                    </td>
-                                    <td className="px-3 py-2 text-right">
-                                      {stat.hitCount}
-                                    </td>
-                                    <td className="px-3 py-2 text-right">
-                                      {stat.sweepCount > 0 ? (
-                                        <span className="text-orange-400 font-semibold">
-                                          {stat.sweepCount}
-                                        </span>
-                                      ) : (
-                                        <span className="text-secondary-wh40k">
-                                          -
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td className="px-3 py-2 text-right">
-                                      {stat.oneShotCount > 0 ? (
-                                        <span className="text-green-400 font-semibold">
-                                          {stat.oneShotCount}
-                                        </span>
-                                      ) : (
-                                        <span className="text-secondary-wh40k">
-                                          -
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td className="px-3 py-2 text-right text-secondary-wh40k">
-                                      {stat.durationMinutes
-                                        ? formatDuration(
-                                            stat.durationMinutes * 60
-                                          )
-                                        : '-'}
-                                    </td>
-                                    <td className="px-3 py-2 text-right font-mono">
-                                      {(() => {
-                                        // Loop avg damage / season guild avg, with guild_avg = avgDamage / (1 + vsGuildAvg/100).
-                                        // Same metric as /player-performance.
-                                        if (
-                                          stats.vsGuildAvg === VS_GUILD_NA ||
-                                          !Number.isFinite(stats.avgDamage) ||
-                                          (stats.avgDamage ?? 0) <= 0
-                                        ) {
-                                          return (
-                                            <span className="text-secondary-wh40k">
-                                              —
-                                            </span>
-                                          )
-                                        }
-                                        const loopAvg = stat.avgDamage ?? 0
-                                        const seasonGuildAvg =
-                                          (stats.avgDamage ?? 0) /
-                                          (1 + (stats.vsGuildAvg ?? 0) / 100)
-                                        if (
-                                          !Number.isFinite(seasonGuildAvg) ||
-                                          seasonGuildAvg <= 0
-                                        ) {
-                                          return (
-                                            <span className="text-secondary-wh40k">
-                                              —
-                                            </span>
-                                          )
-                                        }
-                                        const loopScore =
-                                          loopAvg / seasonGuildAvg
-                                        if (!Number.isFinite(loopScore)) {
-                                          return (
-                                            <span className="text-secondary-wh40k">
-                                              —
-                                            </span>
-                                          )
-                                        }
-                                        return (
-                                          <span
-                                            className={
-                                              loopScore >= 1
-                                                ? 'text-green-400'
-                                                : 'text-red-400'
-                                            }
-                                            title={`Loop ${stat.loop + 1} damage-per-attack vs season guild baseline.`}
-                                          >
-                                            {loopScore.toFixed(2)}
-                                          </span>
-                                        )
-                                      })()}
-                                    </td>
-                                    <td className="px-3 py-2 text-center">
-                                      <TrendBadge trend={stat.trend} />
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                    {isExpanded && loopDetails.length === 0 && (
-                      <tr key={`${name}-no-details`}>
-                        <td colSpan={colSpan} className="p-0">
-                          <div className="bg-card/30 px-4 py-3 text-xs text-secondary-wh40k text-center">
-                            No loop details available for this boss
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                  )}
+                </Fragment>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
-      {renderCards}
-    </div>
+    </section>
   )
 }

@@ -70,6 +70,9 @@ export function usePlayerSelection(
 
   const selectPlayer = useCallback(
     (player: string) => {
+      // Re-selecting an unchanged key would clear the report without
+      // triggering the server request effect a second time.
+      if (player === stateRef.current.selection.player) return
       pendingRankingRef.current = null
       bossRankingsFetchedRef.current = ''
       const normalizedPlayer = normalizeText(player)

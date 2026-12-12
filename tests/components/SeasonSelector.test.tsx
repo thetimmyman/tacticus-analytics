@@ -125,6 +125,18 @@ describe('SeasonSelector', () => {
     expect(document.querySelector('.animate-pulse')).toBeInTheDocument()
   })
 
+  it('associates each season label with its own picker when both navigation bars mount', async () => {
+    renderWithQueryClient(
+      <>
+        <SeasonSelector currentSeason="81" compact />
+        <SeasonSelector currentSeason="81" compact />
+      </>
+    )
+    const pickers = await screen.findAllByRole('combobox', { name: 'Season:' })
+    expect(pickers).toHaveLength(2)
+    expect(pickers[0]?.id).not.toBe(pickers[1]?.id)
+  })
+
   it('allows selecting a different season', async () => {
     renderWithQueryClient(<SeasonSelector currentSeason="81" />)
 

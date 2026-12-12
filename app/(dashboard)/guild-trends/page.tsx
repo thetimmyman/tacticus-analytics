@@ -22,7 +22,9 @@ const GuildTrendsContainer = dynamicImport(
     ),
   {
     loading: () => (
-      <div className="p-6 text-secondary-wh40k">Loading guild trends...</div>
+      <div role="status" className="p-(--kit-pad) text-sm text-secondary-wh40k">
+        Loading guild trends…
+      </div>
     )
   }
 )
@@ -77,11 +79,11 @@ export default async function GuildTrendsPage() {
   // Server prefetch; closed seasons are cached in Redis.
   const seasons = buildSeasonWindow(latestSeason)
   let initialTrends: GuildTrendsRow[] | undefined
-  let initialRadar: GuildVsClusterBossRow[] | undefined
+  let initialBosses: GuildVsClusterBossRow[] | undefined
 
   if (userGuildCode && seasons.length > 0) {
     const supabase = await db()
-    const [trendsResult, radarResult] = await Promise.allSettled([
+    const [trendsResult, bossesResult] = await Promise.allSettled([
       getGuildTrendsCached(supabase, userGuildCode, seasons, latestSeason),
       clusterCode
         ? getGuildVsClusterBossCached(
@@ -101,12 +103,12 @@ export default async function GuildTrendsPage() {
         'guild trends prefetch failed; client will refetch'
       )
     }
-    if (radarResult.status === 'fulfilled') {
-      initialRadar = radarResult.value
+    if (bossesResult.status === 'fulfilled') {
+      initialBosses = bossesResult.value
     } else {
       logger.warn(
-        { err: radarResult.reason },
-        'radar prefetch failed; client will refetch'
+        { err: bossesResult.reason },
+        'boss comparison prefetch failed; client will refetch'
       )
     }
   }
@@ -117,7 +119,7 @@ export default async function GuildTrendsPage() {
       clusterCode={clusterCode}
       latestSeason={latestSeason}
       initialTrends={initialTrends}
-      initialRadar={initialRadar}
+      initialBosses={initialBosses}
     />
   )
 }

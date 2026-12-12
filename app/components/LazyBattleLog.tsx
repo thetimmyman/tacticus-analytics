@@ -8,6 +8,7 @@ const BattleLog = lazy(() => import('@/app/components/BattleLog'))
 interface LazyBattleLogProps {
   selectedGuild: string
   selectedSeason: string
+  seasonLap?: (raw: number) => number
 }
 
 function BattleLogSkeleton() {
@@ -21,7 +22,7 @@ function BattleLogSkeleton() {
         {['a', 'b', 'c', 'd', 'e'].map((id) => (
           <div
             key={`log-skeleton-${id}`}
-            className="flex items-start gap-3 sm:gap-4 p-2 sm:p-3 bg-slate-800/50 rounded-lg"
+            className="flex items-start gap-3 sm:gap-4 p-2 sm:p-3 bg-(--bg-secondary) rounded-lg"
           >
             <Skeleton className="h-12 w-12 rounded-sm" />
             <div className="flex-1 space-y-2">
@@ -37,7 +38,8 @@ function BattleLogSkeleton() {
 
 export default function LazyBattleLog({
   selectedGuild,
-  selectedSeason
+  selectedSeason,
+  seasonLap
 }: LazyBattleLogProps) {
   const [shouldLoad, setShouldLoad] = useState(false)
   const [hasBeenVisible, setHasBeenVisible] = useState(false)
@@ -85,6 +87,7 @@ export default function LazyBattleLog({
           <BattleLog
             selectedGuild={selectedGuild}
             selectedSeason={selectedSeason}
+            seasonLap={seasonLap}
           />
         </Suspense>
       ) : (

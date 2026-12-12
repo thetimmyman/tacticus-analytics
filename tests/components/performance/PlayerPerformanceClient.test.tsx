@@ -16,7 +16,7 @@ vi.mock('@/app/components/performance', () => ({
     <div data-testid="performance-summary-widgets" />
   ),
   PerformanceBurnStats: () => <div data-testid="performance-burn-stats" />,
-  PerformanceRadarCharts: () => <div data-testid="performance-radar-charts" />,
+  GuildComparison: () => <div data-testid="guild-comparison" />,
   PerformanceBossDetails: () => <div data-testid="performance-boss-details" />
 }))
 

@@ -32,6 +32,15 @@ describe('RarityFilterControls', () => {
     const rarities = buttons.map((button) => button.getAttribute('data-rarity'))
     expect(rarities).toEqual(['Legendary', 'Epic', 'Rare'])
 
+    expect(screen.getByRole('group', { name: 'Rarity' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Epic' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Legendary' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    )
     fireEvent.click(buttons[0])
     expect(onChange).toHaveBeenCalledWith(['Legendary', 'Epic'])
     expect(onRarityChange).toHaveBeenCalledWith(['Legendary', 'Epic'])

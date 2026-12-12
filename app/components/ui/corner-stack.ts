@@ -1,5 +1,5 @@
 /**
- * Single source of truth for the fixed bottom-right stack (SYS chip, OperationalStatusPill
+ * Single source of truth for the fixed bottom-right stack (sync control, OperationalStatusPill
  * above it). Change geometry here only; classes stay static strings for Tailwind's scanner.
  */
 

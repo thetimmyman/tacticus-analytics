@@ -81,8 +81,10 @@ function RegisteredDockProbe() {
 }
 
 async function expandPanel() {
-  const sys = await screen.findByText('SYS')
-  fireEvent.click(sys)
+  const toggle = await screen.findByRole('button', {
+    name: /open sync status panel/i
+  })
+  fireEvent.click(toggle)
 }
 
 describe('SyncStatusPanel', () => {
@@ -103,11 +105,31 @@ describe('SyncStatusPanel', () => {
   it('renders collapsed indicator after mount', async () => {
     render(<SyncStatusPanel />)
 
-    expect(await screen.findByText('SYS')).toBeInTheDocument()
-    expect(screen.queryByText('MACHINE SPIRIT')).toBeNull()
+    expect(await screen.findByText('Sync')).toBeInTheDocument()
+    expect(screen.queryByText('Guild sync')).toBeNull()
   })
 
-  it('hides the floating SYS chip while a corner dock is active', async () => {
+  it('names the sync button, focuses the panel and restores focus after Escape', async () => {
+    render(<SyncStatusPanel />)
+    const trigger = await screen.findByRole('button', {
+      name: /open sync status panel/i
+    })
+    expect(trigger).toHaveTextContent('Sync')
+    fireEvent.click(trigger)
+    const collapse = screen.getByRole('button', {
+      name: /collapse sync status panel/i
+    })
+    expect(collapse).toHaveFocus()
+    fireEvent.keyDown(collapse, { key: 'Escape' })
+    expect(
+      screen.getByRole('button', { name: /open sync status panel/i })
+    ).toHaveFocus()
+    expect(
+      screen.queryByRole('region', { name: /sync status panel/i })
+    ).toBeNull()
+  })
+
+  it('hides the floating sync control while a corner dock is active', async () => {
     render(
       <CornerDockProvider>
         <RegisteredDockProbe />
@@ -116,7 +138,7 @@ describe('SyncStatusPanel', () => {
     )
 
     expect(await screen.findByText('dock active')).toBeInTheDocument()
-    expect(screen.queryByText('SYS')).toBeNull()
+    expect(screen.queryByText('Sync')).toBeNull()
   })
 
   it('expands and triggers manual sync', async () => {
@@ -170,8 +192,8 @@ describe('SyncStatusPanel', () => {
     render(<SyncStatusPanel />)
     await expandPanel()
 
-    expect(await screen.findByText('INGEST_STOPPED')).toBeInTheDocument()
-    expect(screen.getByText('FEED_STOPPED')).toBeInTheDocument()
+    expect(await screen.findByText('Feeds stopped')).toBeInTheDocument()
+    expect(screen.getByText('Updates stopped')).toBeInTheDocument()
     expect(screen.getByText('5 days ago')).toBeInTheDocument()
   })
 
@@ -189,9 +211,9 @@ describe('SyncStatusPanel', () => {
     fireEvent.click(await screen.findByTitle('Click to sync guild data'))
 
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled())
-    expect(await screen.findByText('SYNC SUCCESSFUL')).toBeInTheDocument()
-    expect(screen.getByText('INGEST_STOPPED')).toBeInTheDocument()
-    expect(screen.getByText('FEED_STOPPED')).toBeInTheDocument()
+    expect(await screen.findByText('Sync completed')).toBeInTheDocument()
+    expect(screen.getByText('Feeds stopped')).toBeInTheDocument()
+    expect(screen.getByText('Updates stopped')).toBeInTheDocument()
   })
 
   it('never claims API degradation the way the old panel did on a healthy feed', async () => {
@@ -201,9 +223,9 @@ describe('SyncStatusPanel', () => {
     render(<SyncStatusPanel />)
     await expandPanel()
 
-    expect(await screen.findByText('INGEST_OK')).toBeInTheDocument()
-    expect(screen.getByText('OPERATIONAL')).toBeInTheDocument()
-    expect(screen.queryByText(/^API_/)).toBeNull()
+    expect(await screen.findByText('Feeds current')).toBeInTheDocument()
+    expect(screen.getByText('Up to date')).toBeInTheDocument()
+    expect(screen.queryByText(/API.+(?:down|degraded|unavailable)/i)).toBeNull()
   })
 
   it('surfaces a failed manual sync without touching the ingest verdict', async () => {
@@ -216,8 +238,8 @@ describe('SyncStatusPanel', () => {
     fireEvent.click(await screen.findByTitle('Click to sync guild data'))
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalled())
-    expect(await screen.findByText('SYNC_FAILED')).toBeInTheDocument()
-    expect(screen.getByText('INGEST_OK')).toBeInTheDocument()
-    expect(screen.queryByText('SYNC SUCCESSFUL')).toBeNull()
+    expect(await screen.findByText('Sync failed')).toBeInTheDocument()
+    expect(screen.getByText('Feeds current')).toBeInTheDocument()
+    expect(screen.queryByText('Sync completed')).toBeNull()
   })
 })

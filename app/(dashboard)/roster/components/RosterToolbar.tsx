@@ -1,12 +1,7 @@
 'use client'
 
-import {
-  ArrowUpDown,
-  ChevronDown,
-  ChevronUp,
-  LayoutGrid,
-  List
-} from 'lucide-react'
+import { ArrowUp, ArrowDown } from 'lucide-react'
+import { SegmentedToggle } from '@tacticus/ui-kit'
 import {
   SORT_OPTIONS,
   type RosterViewMode,
@@ -30,64 +25,59 @@ export function RosterToolbar({
   viewMode,
   onViewModeChange
 }: RosterToolbarProps) {
+  const ascending = rf.sortDirection === 'asc'
+  const Order = ascending ? ArrowUp : ArrowDown
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-      <span className="text-sm text-secondary-wh40k">
-        {shownCount}
-        {shownCount !== totalCount ? ` of ${totalCount}` : ''} characters
+    <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <span
+        className="min-w-0 text-sm tabular-nums text-secondary-wh40k"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        <strong className="text-primary-wh40k">{shownCount}</strong>
+        {shownCount !== totalCount ? ` of ${totalCount}` : ''}{' '}
+        {totalCount === 1 ? 'character' : 'characters'}
       </span>
-      <div className="flex items-center gap-2">
-        <ArrowUpDown className="h-4 w-4 text-secondary-wh40k" />
-        <RosterSelect
-          value={rf.sortField}
-          onChange={(value) => rf.changeSortField(value as SortField)}
-          ariaLabel="Sort by"
-          className="w-36"
-        >
-          {SORT_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </RosterSelect>
-        <button
-          onClick={rf.toggleSortDirection}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-(--card-border) bg-(--bg-secondary) transition-colors hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]"
-          aria-label={`Sort ${rf.sortDirection === 'asc' ? 'ascending' : 'descending'}`}
-        >
-          {rf.sortDirection === 'asc' ? (
-            <ChevronUp className="h-4 w-4" />
-          ) : (
-            <ChevronDown className="h-4 w-4" />
-          )}
-        </button>
-        <div className="hidden md:flex items-center rounded-sm border border-(--card-border) overflow-hidden">
-          <button
-            onClick={() => onViewModeChange('grid')}
-            className={`inline-flex h-9 w-9 items-center justify-center transition-colors ${
-              viewMode === 'grid'
-                ? 'bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] font-semibold text-(--accent)'
-                : 'bg-(--bg-secondary) text-secondary-wh40k hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]'
-            }`}
-            aria-label="Grid view"
-            title="Grid view"
+      <SegmentedToggle
+        label="Roster view"
+        value={viewMode}
+        onChange={onViewModeChange}
+        options={[
+          { value: 'grid', label: 'Portraits' },
+          { value: 'table', label: 'Details' }
+        ]}
+        className="ml-auto [&>button]:min-h-11 [&>button]:text-sm"
+      />
+      {viewMode === 'grid' && (
+        <div className="flex min-w-0 basis-full items-center gap-2 sm:basis-auto">
+          <span className="shrink-0 text-sm text-secondary-wh40k">Sort by</span>
+          <RosterSelect
+            value={rf.sortField}
+            onChange={(value) => rf.changeSortField(value as SortField)}
+            ariaLabel="Sort by"
+            className="flex-1 sm:w-36 sm:flex-none"
           >
-            <LayoutGrid className="h-4 w-4" />
-          </button>
+            {SORT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </RosterSelect>
           <button
-            onClick={() => onViewModeChange('table')}
-            className={`inline-flex h-9 w-9 items-center justify-center transition-colors ${
-              viewMode === 'table'
-                ? 'bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] font-semibold text-(--accent)'
-                : 'bg-(--bg-secondary) text-secondary-wh40k hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]'
-            }`}
-            aria-label="Table view"
-            title="Table view"
+            type="button"
+            onClick={rf.toggleSortDirection}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) bg-(--card-bg) px-2 text-sm font-medium text-primary-wh40k hover:bg-(--hover-bg)"
+            aria-label={
+              ascending
+                ? 'Ascending. Sort descending'
+                : 'Descending. Sort ascending'
+            }
           >
-            <List className="h-4 w-4" />
+            <Order className="size-4" aria-hidden="true" />
+            {ascending ? 'Ascending' : 'Descending'}
           </button>
         </div>
-      </div>
+      )}
     </div>
   )
 }

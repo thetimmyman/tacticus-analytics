@@ -1,7 +1,9 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { ClientDate } from '@tacticus/ui-kit'
+import { useMemo } from 'react'
+import { ClientDate, Panel, EmptyState } from '@tacticus/ui-kit'
+import { Trophy } from 'lucide-react'
+import { RankBadge } from '../overall-leaderboard/RankHistory'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { PlayerLink } from '@/app/components/ui/PlayerLink'
 import {
@@ -11,13 +13,13 @@ import {
 import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
 import { BossLink } from '@/app/components/ui/BossLink'
 import MultipleCategoryBadges from '@/app/components/MultipleCategoryBadges'
-import { getBossDisplayName } from '@/app/lib/utils/bossNames'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import type { HeroMapping } from '@/app/lib/utils/battle-log-helpers'
 import { stableBossPlayerId } from '../../lib/boss-player-aggregates'
 import { BossLeaderboardTeam } from './BossLeaderboardTeam'
 import {
   getLevelDisplay,
+  getEncounterDisplayName,
   type BossLeaderboardEntry,
   type BossLeaderboardTableRow,
   type BossSummary,
@@ -25,9 +27,14 @@ import {
 } from './model'
 
 interface BossLeaderboardResultsProps {
+  season?: string
   activeLevel: string
   selectedBoss: BossSummary | null
   rankBy: RankBy
+  failed?: boolean
+  missingAverages?: boolean
+  retry?: () => void
+  displayLap?: (index: number) => number
   loading: boolean
   entries: BossLeaderboardEntry[]
   heroMappings: Map<string, HeroMapping>
@@ -36,10 +43,15 @@ interface BossLeaderboardResultsProps {
 }
 
 export function BossLeaderboardResults({
+  season,
   activeLevel,
   selectedBoss,
   rankBy,
   loading,
+  failed,
+  missingAverages,
+  retry,
+  displayLap,
   entries,
   heroMappings,
   guildLabels,
@@ -50,301 +62,328 @@ export function BossLeaderboardResults({
     [entries]
   )
 
-  const getGuildColor = (guild: string) =>
-    guild === userGuild ? 'text-(--primary)' : 'text-primary-wh40k'
-
-  const renderGuild = (guild: string) =>
-    guildLabels[guild] ?? formatGuildDisplayLabel(null, guild)
-
-  const [particleStyles] = useState(() => ({
-    mythic: Array.from({ length: 15 }).map(() => ({
-      left: `${Math.random() * 100}%`,
-      animationDelay: `${Math.random() * 7}s`,
-      width: `${3 + Math.random() * 3}px`,
-      height: `${3 + Math.random() * 3}px`
-    })),
-    legendary: Array.from({ length: 15 }).map(() => ({
-      left: `${Math.random() * 100}%`,
-      animationDelay: `${Math.random() * 8}s`,
-      width: `${2 + Math.random() * 2}px`,
-      height: `${2 + Math.random() * 2}px`
-    }))
-  }))
+  const renderGuild = (code: string) =>
+    guildLabels[code] ?? formatGuildDisplayLabel(null, code)
+  const playerLink = (entry: BossLeaderboardTableRow) => (
+    <PlayerLink
+      guild={entry.Guild}
+      season={season}
+      playerName={entry.displayName}
+      className="inline-flex min-h-11 items-center font-semibold text-primary-wh40k wrap-anywhere"
+    >
+      {entry.displayName}
+    </PlayerLink>
+  )
+  const guild = (entry: BossLeaderboardTableRow) => (
+    <span className="text-xs text-secondary-wh40k wrap-anywhere">
+      {entry.Guild === userGuild && (
+        <span
+          className="mr-1.5 inline-block size-2 rounded-full bg-(--accent)"
+          title="Your guild"
+        >
+          <span className="sr-only">Your guild</span>
+        </span>
+      )}
+      {renderGuild(entry.Guild)}
+    </span>
+  )
+  const lap = (entry: BossLeaderboardTableRow) =>
+    entry.loopIndex >= 0
+      ? (displayLap?.(entry.loopIndex) ?? entry.loopIndex)
+      : '—'
+  const categories = (entry: BossLeaderboardTableRow) =>
+    entry.categories?.length ? (
+      <MultipleCategoryBadges
+        categories={entry.categories}
+        className="max-w-full wrap-anywhere"
+      />
+    ) : null
+  const entryKey = (entry: BossLeaderboardTableRow) =>
+    [
+      stableBossPlayerId(entry),
+      entry.rank,
+      entry.damageDealt,
+      entry.completedOn
+    ].join('-')
+  const amount = (entry: BossLeaderboardTableRow, kind: RankBy) =>
+    kind === 'max' ? entry.damageDealt : entry.avgDamage
+  const top = desktopRows[0] ? amount(desktopRows[0], rankBy) : null
+  const value = (entry: BossLeaderboardTableRow, kind: RankBy) => {
+    const damage = amount(entry, kind)
+    return damage != null ? formatNumber(Math.round(damage), 2) : '—'
+  }
+  const reading = (entry: BossLeaderboardTableRow, kind: RankBy) => {
+    const current = rankBy === kind
+    const damage = amount(entry, kind)
+    return (
+      <span
+        className={
+          current
+            ? 'block font-bold text-primary-wh40k'
+            : 'block text-secondary-wh40k'
+        }
+      >
+        {value(entry, kind)}
+        {current && damage != null && top != null && top > 0 && (
+          <span
+            className="mt-1 block h-1 w-full rounded-full bg-(--card-border)"
+            aria-hidden
+          >
+            <span
+              className="block h-full rounded-full bg-(--accent)"
+              style={{ width: (damage / top) * 100 + '%' }}
+            />
+          </span>
+        )}
+      </span>
+    )
+  }
+  const battles = (entry: BossLeaderboardTableRow) =>
+    entry.avgBattleCount == null ? null : (
+      <span className="text-xs text-secondary-wh40k">
+        {entry.avgBattleCount}{' '}
+        {entry.avgBattleCount === 1 ? 'battle' : 'battles'}
+      </span>
+    )
+  const date = (entry: BossLeaderboardTableRow) =>
+    entry.completedOn ? (
+      <ClientDate date={entry.completedOn} format="date" />
+    ) : (
+      '—'
+    )
 
   const desktopColumns: DataTableColumn<BossLeaderboardTableRow>[] = [
-    {
-      key: 'rank',
-      header: '#',
-      sortable: false,
-      render: (entry) => entry.rank
-    },
     {
       key: 'player',
       header: 'Player',
       sortable: false,
+      className: 'w-40',
+      render: playerLink
+    },
+    {
+      key: 'rank',
+      header: '#',
+      sortable: false,
+      className: 'w-14',
+      render: (entry) => <RankBadge rank={entry.rank} />
+    },
+    {
+      key: 'maxDamage',
+      header: 'Max Damage',
+      sortable: false,
+      className: 'w-24',
+      render: (entry) => reading(entry, 'max')
+    },
+    {
+      key: 'avgDamage',
+      header: 'Avg Damage',
+      sortable: false,
+      className: 'w-26',
       render: (entry) => (
-        <span className={`font-medium ${getGuildColor(entry.Guild)}`}>
-          <PlayerLink
-            playerName={entry.displayName}
-            className={getGuildColor(entry.Guild)}
-          >
-            {entry.displayName}
-          </PlayerLink>
-        </span>
+        <>
+          {reading(entry, 'avg')}
+          {battles(entry)}
+        </>
+      )
+    },
+    {
+      key: 'team',
+      header: 'Team',
+      sortable: false,
+      className: 'w-64',
+      render: (entry) => (
+        <BossLeaderboardTeam
+          variant="desktop"
+          entry={entry}
+          heroMappings={heroMappings}
+        />
       )
     },
     {
       key: 'guild',
       header: 'Guild',
       sortable: false,
-      render: (entry) => renderGuild(entry.Guild)
-    },
-    {
-      key: 'maxDamage',
-      header: 'Max Damage',
-      sortable: false,
-      render: (entry) => (
-        <span
-          className={
-            rankBy === 'max'
-              ? 'text-(--primary) font-bold'
-              : 'text-primary-wh40k'
-          }
-        >
-          {formatNumber(entry.damageDealt)}
-        </span>
-      )
-    },
-    {
-      key: 'avgDamage',
-      header: 'Avg Damage',
-      sortable: false,
-      render: (entry) => (
-        <div
-          className={
-            rankBy === 'avg'
-              ? 'text-(--primary) font-bold'
-              : 'text-primary-wh40k'
-          }
-        >
-          {entry.avgDamage !== undefined ? (
-            <>
-              {formatNumber(Math.round(entry.avgDamage))}
-              <div className="text-xs font-normal text-secondary-wh40k">
-                {entry.avgBattleCount ?? 0} battles
-              </div>
-            </>
-          ) : (
-            '—'
-          )}
-        </div>
-      )
+      className: 'w-32',
+      render: guild
     },
     {
       key: 'category',
       header: 'Category',
       sortable: false,
-      render: (entry) =>
-        entry.categories && entry.categories.length > 0 ? (
-          <MultipleCategoryBadges categories={entry.categories} />
-        ) : null
-    },
-    {
-      key: 'team',
-      header: 'Team',
-      sortable: false,
-      render: (entry) => (
-        <BossLeaderboardTeam
-          entry={entry}
-          heroMappings={heroMappings}
-          variant="desktop"
-        />
-      )
+      className: 'w-29',
+      render: (entry) => categories(entry) ?? '—'
     },
     {
       key: 'level',
       header: 'Level',
       sortable: false,
+      className: 'w-14',
       render: (entry) => getLevelDisplay(entry.set, entry.rarity)
     },
     {
       key: 'loop',
-      header: 'Loop',
+      header: 'Lap',
       sortable: false,
-      render: (entry) => (entry.loopIndex >= 0 ? entry.loopIndex : '—')
+      className: 'w-12',
+      render: lap
     },
     {
       key: 'date',
       header: 'Date',
       sortable: false,
-      render: (entry) =>
-        entry.completedOn ? (
-          <ClientDate date={entry.completedOn} format="date" />
-        ) : (
-          '—'
-        )
+      className: 'w-25',
+      render: date
     }
   ]
 
-  const mobileItems: MobileCardListItem[] = entries.map((entry, index) => ({
-    id: `entry-${stableBossPlayerId(entry)}-${entry.damageDealt}-${entry.completedOn}`,
+  const mobileItems: MobileCardListItem[] = desktopRows.map((entry) => ({
+    id: entryKey(entry),
     title: (
-      <div>
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-lg font-bold text-(--primary)">
-            #{index + 1}
-          </span>
-          <PlayerLink
-            playerName={entry.displayName}
-            className={`font-medium text-lg ${getGuildColor(entry.Guild)}`}
-          >
-            {entry.displayName}
-          </PlayerLink>
-        </div>
-        <div className="text-sm font-normal text-secondary-wh40k">
-          {renderGuild(entry.Guild)}
-        </div>
-      </div>
+      <span className="flex min-w-0 items-center gap-2">
+        <RankBadge rank={entry.rank} />
+        {playerLink(entry)}
+      </span>
     ),
     state: (
-      <div className="text-right">
-        <div className="text-(--primary) font-bold text-lg">
-          {formatNumber(
-            rankBy === 'avg'
-              ? Math.round(entry.avgDamage ?? 0)
-              : entry.damageDealt
-          )}
-        </div>
-        <div className="text-xs font-normal text-secondary-wh40k">
-          {rankBy === 'avg'
-            ? `${entry.avgBattleCount ?? 0} battles · max ${formatNumber(entry.damageDealt)}`
-            : entry.avgDamage !== undefined
-              ? `avg ${formatNumber(Math.round(entry.avgDamage))}`
-              : ''}
-        </div>
-        {entry.completedOn && (
-          <div className="text-xs font-normal text-secondary-wh40k">
-            <ClientDate date={entry.completedOn} format="date" />
-          </div>
-        )}
-      </div>
+      <span className="inline-flex min-h-11 min-w-16 items-center justify-end text-right text-base tabular-nums">
+        <span className="w-full">
+          <span className="sr-only">
+            {rankBy === 'max' ? 'Max damage ' : 'Avg damage '}
+          </span>
+          {reading(entry, rankBy)}
+        </span>
+      </span>
     ),
     detail: (
-      <div className="mt-2 space-y-2">
-        {entry.categories && entry.categories.length > 0 && (
-          <div className="pt-2 border-t border-(--card-border)">
-            <div className="text-xs text-secondary-wh40k mb-1">Meta Team:</div>
-            <MultipleCategoryBadges categories={entry.categories} />
-          </div>
-        )}
-        <BossLeaderboardTeam
-          entry={entry}
-          heroMappings={heroMappings}
-          variant="mobile"
-        />
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          {guild(entry)}
+          <span className="text-xs font-semibold text-secondary-wh40k">
+            {rankBy === 'avg'
+              ? 'Max ' + value(entry, 'max')
+              : entry.avgDamage == null
+                ? null
+                : 'Avg ' + value(entry, 'avg')}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-(--card-border) pt-2">
+          <BossLeaderboardTeam
+            entry={entry}
+            heroMappings={heroMappings}
+            variant="mobile"
+          />
+          {categories(entry)}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary-wh40k">
+          {battles(entry)}
+          {entry.loopIndex >= 0 && <span>Lap {lap(entry)}</span>}
+          {entry.completedOn && <span className="ml-auto">{date(entry)}</span>}
+        </div>
       </div>
-    ),
-    meta: [
-      <span key="level" className="text-sm text-secondary-wh40k">
-        Level: {getLevelDisplay(entry.set, entry.rarity)}
-      </span>,
-      ...(entry.loopIndex >= 0
-        ? [
-            <span key="loop" className="text-sm text-secondary-wh40k">
-              Loop: {entry.loopIndex}
-            </span>
-          ]
-        : [])
-    ]
+    )
   }))
 
-  const isMythic = activeLevel.startsWith('M')
-
-  return (
-    <div
-      className={`rounded-lg overflow-hidden relative ${
-        isMythic ? 'mythic-section' : 'diamond-section'
-      }`}
+  const retryButton = retry && (
+    <button
+      type="button"
+      className="min-h-11 rounded-lg border border-(--card-border) px-3 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg)"
+      onClick={retry}
     >
-      {isMythic
-        ? particleStyles.mythic.map((style) => (
-            <div
-              key={`mythic-particle-${style.left}-${style.animationDelay}`}
-              className="mythic-particle"
-              style={style}
-            />
-          ))
-        : particleStyles.legendary.map((style) => (
-            <div
-              key={`diamond-particle-${style.left}-${style.animationDelay}`}
-              className="diamond-particle"
-              style={style}
-            />
-          ))}
-
-      <div className="relative z-10">
-        <div className="p-4 border-b border-(--card-border) flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <h3
-            className={`text-xl font-bold ${
-              isMythic ? 'mythic-title' : 'diamond-title'
-            }`}
-          >
-            {rankBy === 'avg'
-              ? 'Top 20 Average Damage'
-              : 'Top 20 Damage Dealers'}
-            {selectedBoss && (
-              <>
-                {' - '}
-                <BossLink
-                  bossName={selectedBoss.Name}
-                  className={
-                    isMythic
-                      ? 'text-(--accent) hover:text-orange-300'
-                      : 'text-(--accent) hover:text-cyan-300'
-                  }
-                >
-                  {getBossDisplayName(selectedBoss.Name)}
-                </BossLink>
-              </>
+      Retry boss results
+    </button>
+  )
+  return (
+    <Panel flush aria-label="Boss standings">
+      {selectedBoss && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-(--card-border) px-(--kit-pad) py-1.5">
+          <h3 className="flex min-w-0 flex-wrap items-center gap-x-2 font-bold text-primary-wh40k">
+            <BossLink
+              season={season}
+              bossName={selectedBoss.Name}
+              showPortrait
+              portraitSize="small"
+              className="inline-flex min-h-11 items-center text-base wrap-anywhere"
+            >
+              {getEncounterDisplayName(
+                selectedBoss.Name,
+                selectedBoss.encounterId
+              )}
+            </BossLink>
+            {activeLevel && (
+              <span className="rounded-md border border-(--card-border) px-1.5 py-0.5 text-xs text-secondary-wh40k">
+                {activeLevel}
+              </span>
             )}
           </h3>
+          <p className="sr-only">
+            {rankBy === 'max'
+              ? 'Top 20 Damage Dealers'
+              : 'Top 20 Average Damage'}
+          </p>
         </div>
-
-        {loading ? (
-          <div className="p-4 sm:p-6 md:p-8">
-            <div className="space-y-3">
-              {[
-                'skeleton-1',
-                'skeleton-2',
-                'skeleton-3',
-                'skeleton-4',
-                'skeleton-5'
-              ].map((skeletonId) => (
-                <div key={skeletonId} className="animate-pulse">
-                  <div className="h-16 bg-card/50 rounded-lg"></div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <>
-            <MobileCardList
-              items={mobileItems}
-              className="lg:hidden space-y-3 p-3 sm:p-4"
+      )}
+      {loading ? (
+        <div aria-busy="true" className="space-y-2 p-(--kit-pad)">
+          <span role="status" className="sr-only">
+            Loading boss results…
+          </span>
+          {['first', 'second', 'third', 'fourth', 'fifth'].map((id) => (
+            <div
+              key={id}
+              className="h-14 animate-pulse rounded-lg bg-(--bg-secondary) motion-reduce:animate-none"
             />
-
+          ))}
+        </div>
+      ) : failed ? (
+        <EmptyState title="Boss standings unavailable" action={retryButton}>
+          <span role="alert">Could not load these results. Try again.</span>
+        </EmptyState>
+      ) : missingAverages && rankBy === 'avg' ? (
+        <EmptyState title="Averages unavailable" action={retryButton}>
+          <span role="alert">
+            Switch to Max Damage to view recorded hits or retry the averages.
+          </span>
+        </EmptyState>
+      ) : !entries.length ? (
+        <EmptyState
+          icon={Trophy}
+          size="sm"
+          title={
+            selectedBoss ? 'No qualifying attacks' : 'No encounters to show'
+          }
+        >
+          {selectedBoss
+            ? 'Choose a different encounter or scoring method.'
+            : 'Check the selected filters or season.'}
+        </EmptyState>
+      ) : (
+        <>
+          <p
+            className="px-(--kit-pad) py-2 text-xs text-secondary-wh40k"
+            role="status"
+          >
+            {entries.length === 20
+              ? 'Top 20'
+              : `${entries.length} ${entries.length === 1 ? 'result' : 'results'}`}{' '}
+            ·{' '}
+            {rankBy === 'max'
+              ? 'Best hit per player and team.'
+              : 'Average per player. Team shown for the strongest recorded hit.'}
+            {missingAverages && ' Averages unavailable.'}
+          </p>
+          <MobileCardList items={mobileItems} className="lg:hidden p-2 pt-0" />
+          <div className="hidden lg:block">
             <DataTable
-              className="hidden lg:block"
-              rows={desktopRows}
               columns={desktopColumns}
-              rowKey={(entry) =>
-                `row-${stableBossPlayerId(entry)}-${entry.damageDealt}-${entry.completedOn}`
-              }
-              empty={<></>}
+              rows={desktopRows}
+              rowKey={entryKey}
+              density="compact"
+              stickyHeader
+              tableClassName="table-fixed min-w-[1120px]"
             />
-          </>
-        )}
-      </div>
-    </div>
+          </div>
+        </>
+      )}
+    </Panel>
   )
 }

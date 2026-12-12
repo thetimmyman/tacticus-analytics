@@ -1,5 +1,6 @@
 import { act, render, screen, fireEvent } from '@testing-library/react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { ModalShell } from '@/app/components/ui/ModalShell'
 import type { ReactElement } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
@@ -158,4 +159,20 @@ describe.each(DIALOG_CASES)('ModalShell dialog $title', ({ title, open }) => {
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+})
+
+it('keeps the overlay outside transformed tab panels and unlocks scrolling on close', () => {
+  const previous = document.body.style.overflow
+  const { unmount } = render(
+    <div role="tabpanel" style={{ willChange: 'transform' }}>
+      <ModalShell ariaLabel="Player results" onClose={vi.fn()}>
+        Details
+      </ModalShell>
+    </div>
+  )
+  const dialog = screen.getByRole('dialog', { name: 'Player results' })
+  expect(dialog.parentElement?.parentElement).toBe(document.body)
+  expect(document.body.style.overflow).toBe('hidden')
+  unmount()
+  expect(document.body.style.overflow).toBe(previous)
 })

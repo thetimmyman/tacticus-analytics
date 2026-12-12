@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { OverallLeaderboardCalculationsFAQ } from '@/app/(dashboard)/leaderboards/components/overall-leaderboard/OverallLeaderboardCalculationsFAQ'
+import { RankHistoryDialog } from '@/app/(dashboard)/leaderboards/components/overall-leaderboard/RankHistory'
 import { OverallLeaderboardControls } from '@/app/(dashboard)/leaderboards/components/overall-leaderboard/OverallLeaderboardControls'
 import { OverallLeaderboardDesktopTable } from '@/app/(dashboard)/leaderboards/components/overall-leaderboard/OverallLeaderboardDesktopTable'
 import { OverallLeaderboardMobileCards } from '@/app/(dashboard)/leaderboards/components/overall-leaderboard/OverallLeaderboardMobileCards'
@@ -103,7 +104,7 @@ describe('OverallLeaderboard extracted presentation boundaries', () => {
 
     expect(screen.getByText('Alpha')).toBeInTheDocument()
     expect(screen.getByText('Alpha Guild')).toBeInTheDocument()
-    expect(screen.getByText('5-Season: #4')).toBeInTheDocument()
+    expect(screen.getByText('5-Season: #4.4')).toBeInTheDocument()
     expect(screen.getByText('Score (Token Weighted (Max))')).toBeInTheDocument()
     expect(screen.getByText('12 / 2')).toBeInTheDocument()
     expect(screen.getByText('Kills: 4')).toBeInTheDocument()
@@ -193,5 +194,87 @@ describe('OverallLeaderboard extracted presentation boundaries', () => {
       target: { value: 'AAA' }
     })
     expect(onGuildChange).toHaveBeenCalledWith('AAA')
+  })
+})
+
+describe('Comparing rank history', () => {
+  it('labels both ranks, leaves gaps, and compares only distinct ranked identities', () => {
+    const alpha = {
+      ...PLAYER,
+      currentRank: 2,
+      scoreRank: 1,
+      rankHistory: [4, null, 7, 3, 5, 2]
+    }
+    const beta = {
+      ...alpha,
+      stableKey: 'beta',
+      displayName: 'Beta',
+      scoreRank: 2,
+      rankHistory: [1, 3, 4, 2, 2, 1],
+      currentRank: 1
+    }
+    const skipped = {
+      ...beta,
+      stableKey: 'gamma',
+      displayName: 'No rank',
+      scoreRank: null,
+      currentRank: null
+    }
+    const close = vi.fn()
+    render(
+      <RankHistoryDialog
+        season="106"
+        player={alpha}
+        players={[alpha, beta, skipped]}
+        guildLabels={{ AAA: 'Alpha Guild' }}
+        scoringBasisLabel="Token Weighted (Max)"
+        onClose={close}
+      />
+    )
+    expect(
+      screen.getByRole('dialog', { name: 'Rank history for Alpha' })
+    ).toBeVisible()
+    expect(screen.getByText(/Token Weighted \(Max\).*#1/)).toBeVisible()
+    expect(screen.getByText('Battle rank #2')).toBeVisible()
+    const compare = screen.getByRole('combobox', { name: 'Compare with' })
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    expect(screen.getByText('No rank')).toBeVisible()
+    fireEvent.change(compare, {
+      target: {
+        value: screen
+          .getByRole('option', { name: /Beta/ })
+          .getAttribute('value')
+      }
+    })
+    expect(
+      screen.getByRole('table', { name: 'Battle rank by season' })
+    ).toHaveTextContent('Beta')
+    expect(screen.getAllByRole('row')).toHaveLength(7)
+    fireEvent.keyDown(compare, { key: 'Escape' })
+    expect(close).toHaveBeenCalledOnce()
+  })
+  it('keeps every mobile metric sortable and links history to its actual player', () => {
+    const sort = vi.fn(),
+      open = vi.fn()
+    render(
+      <OverallLeaderboardMobileCards
+        players={[PLAYER]}
+        userGuild="AAA"
+        guildLabels={{ AAA: 'Alpha Guild' }}
+        scoringBasisLabel="Battle Weighted"
+        sortField="percentVsCluster"
+        sortDirection="desc"
+        onSortChange={sort}
+        onHistory={open}
+      />
+    )
+    const chooser = screen.getByRole('combobox', { name: 'Sort standings' })
+    expect(screen.getAllByRole('option')).toHaveLength(11)
+    fireEvent.change(chooser, { target: { value: 'rank' } })
+    expect(sort).toHaveBeenCalledWith({ key: 'rank', direction: 'asc' })
+    fireEvent.click(
+      screen.getByRole('button', { name: /Rank history for Alpha/ })
+    )
+    expect(open).toHaveBeenCalledWith(PLAYER)
   })
 })

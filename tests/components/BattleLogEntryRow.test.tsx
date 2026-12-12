@@ -67,7 +67,9 @@ describe('BattleLogEntryRow', () => {
     const row = renderRow({ remainingHp: 0 })
 
     expect(row).toHaveClass('border-red-600')
-    expect(row).toHaveClass('bg-red-900/30')
+    expect(row).toHaveClass(
+      'bg-[color-mix(in_srgb,var(--danger)_8%,var(--card-bg))]'
+    )
     expect(row).toHaveClass('hover:border-red-500')
   })
 
@@ -75,7 +77,7 @@ describe('BattleLogEntryRow', () => {
     const row = renderRow()
 
     expect(row).toHaveClass('border-(--card-border)')
-    expect(row).toHaveClass('bg-slate-800/50')
+    expect(row).toHaveClass('bg-(--card-bg)')
     expect(row).toHaveClass('hover:border-accent-wh40k')
     expect(row).not.toHaveClass('border-red-600')
   })

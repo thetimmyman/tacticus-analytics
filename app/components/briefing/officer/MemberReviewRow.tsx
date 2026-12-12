@@ -3,6 +3,7 @@
 /** One "People to review" row with its bucket's metric; clicking selects the member. */
 
 import { AlertTriangle, Coins, Award, ChevronRight } from 'lucide-react'
+import { cn } from '@tacticus/ui-kit'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import {
   SwapChips,
@@ -17,7 +18,7 @@ import type {
 interface MemberReviewRowProps {
   row: MemberSignalRow
   selected: boolean
-  onSelect: (displayName: string) => void
+  onSelect: (displayName: string, button: HTMLButtonElement) => void
 }
 
 function formatPct(value: number | null | undefined): string {
@@ -74,9 +75,7 @@ function metricFor(row: MemberSignalRow): BucketMetric {
         ),
         color: 'var(--success)',
         icon: <Award className="h-3.5 w-3.5" aria-hidden />,
-        hint: row.worstBossName
-          ? `vs target on ${getBossDisplayName(row.worstBossName)}`
-          : 'above target'
+        hint: 'vs target'
       }
     case 'token_risk':
       return {
@@ -102,9 +101,7 @@ function metricFor(row: MemberSignalRow): BucketMetric {
               ? 'var(--info)'
               : 'var(--warning)',
         icon: <AlertTriangle className="h-3.5 w-3.5" aria-hidden />,
-        hint: row.worstBossName
-          ? `worst on ${getBossDisplayName(row.worstBossName)}`
-          : 'below guild average'
+        hint: hasRosterAdj ? 'vs team estimate' : 'vs guild average'
       }
     }
     case 'needs_review':
@@ -116,9 +113,7 @@ function metricFor(row: MemberSignalRow): BucketMetric {
         ),
         color: 'var(--warning)',
         icon: <AlertTriangle className="h-3.5 w-3.5" aria-hidden />,
-        hint: row.worstBossName
-          ? `worst on ${getBossDisplayName(row.worstBossName)}`
-          : 'below target'
+        hint: 'vs target'
       }
   }
 }
@@ -145,58 +140,63 @@ export function MemberReviewRow({
   return (
     <button
       type="button"
-      onClick={() => onSelect(row.displayName)}
+      onClick={(event) => onSelect(row.displayName, event.currentTarget)}
       aria-pressed={selected}
-      className="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-left transition hover:brightness-110"
-      style={{
-        borderColor: selected ? 'var(--accent)' : 'var(--card-border)',
-        backgroundColor: selected ? 'rgba(var(--card-bg-rgb), 0.5)' : undefined
-      }}
+      className={cn(
+        'group w-full space-y-1 rounded-lg border px-2.5 py-2 text-left transition-colors [overflow-wrap:anywhere] hover:border-(--accent) hover:bg-(--hover-bg)',
+        selected
+          ? 'border-(--accent) bg-(--hover-bg)'
+          : 'border-(--card-border)'
+      )}
     >
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <p className="truncate text-sm font-semibold text-primary-wh40k">
-            {row.displayName}
-          </p>
-          {badge && (
-            <span
-              className="shrink-0 rounded-full border px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide"
-              style={{ color: badge.color, borderColor: badge.color }}
-            >
-              {badge.label}
-            </span>
-          )}
-        </div>
-        <p className="truncate text-[11px] text-(--text-tertiary)">
-          {metric.hint ?? '—'}
-          {upside != null && (
-            <>
-              {' · '}
-              <span style={{ color: 'var(--accent)' }}>
-                +{fmtK(upside)}/attack
-              </span>
-            </>
-          )}
-          {' · '}
-          {formatNumber(attackCount, 0)} attack{attackCount === 1 ? '' : 's'}
-        </p>
-        {isCoachingRow && row.swaps && row.swaps.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <SwapChips swaps={row.swaps} />
-            {row.confidence && <ConfidenceBadge confidence={row.confidence} />}
-          </div>
-        )}
-      </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <span
-          className="inline-flex items-center gap-1 text-sm font-bold tabular-nums"
-          style={{ color: metric.color }}
-        >
-          {metric.icon}
-          {metric.text}
+      <span className="flex items-start justify-between gap-2">
+        <span className="min-w-0 text-sm font-semibold text-primary-wh40k">
+          {row.displayName}
         </span>
-        <ChevronRight className="h-4 w-4 text-(--text-tertiary)" aria-hidden />
-      </div>
+        <span className="inline-flex shrink-0 items-center gap-1 text-sm font-bold tabular-nums text-primary-wh40k">
+          <span style={{ color: metric.color }}>{metric.icon}</span>
+          {metric.text}
+          <ChevronRight
+            className="size-4 text-secondary-wh40k group-hover:text-primary-wh40k"
+            aria-hidden
+          />
+        </span>
+      </span>
+      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-secondary-wh40k">
+        {badge && (
+          <span className="inline-flex items-center gap-1 rounded border border-(--card-border) px-1.5 py-0.5 font-medium text-primary-wh40k">
+            <span
+              aria-hidden
+              className="size-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: badge.color }}
+            />
+            {badge.label}
+          </span>
+        )}
+        {isCoachingRow && row.worstBossName && (
+          <span>{getBossDisplayName(row.worstBossName)} ·</span>
+        )}
+        <span>
+          {formatNumber(attackCount, 0)} attack{attackCount === 1 ? '' : 's'}
+        </span>
+        <span className="ml-auto">{metric.hint}</span>
+      </span>
+      {row.strongStreak != null && row.strongStreak > 1 && (
+        <span className="block text-xs font-medium text-primary-wh40k">
+          {row.strongStreak} strong attacks in a row
+        </span>
+      )}
+      {upside != null && (
+        <span className="block text-xs font-semibold text-primary-wh40k">
+          +{fmtK(upside)} estimated per attack
+        </span>
+      )}
+      {isCoachingRow && row.swaps && row.swaps.length > 0 && (
+        <span className="flex flex-wrap items-center gap-2">
+          <SwapChips swaps={row.swaps} />
+          {row.confidence && <ConfidenceBadge confidence={row.confidence} />}
+        </span>
+      )}
     </button>
   )
 }

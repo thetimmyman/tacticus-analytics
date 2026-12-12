@@ -40,25 +40,12 @@ interface LeaderRoleOverrideCellProps {
 const extractErrorMessage = (body: unknown, status: number): string =>
   extractErrorEnvelope(body, `Request failed (${status})`)
 
-const SOURCE_BADGE: Record<string, { label: string; className: string }> = {
-  self: {
-    label: 'self',
-    className: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-  },
-  leader_override: {
-    label: 'leader',
-    className: 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-  },
-  auto: {
-    label: 'auto',
-    className: 'border-sky-500/40 bg-sky-500/10 text-sky-300'
-  },
-  manual: {
-    label: 'manual',
-    className: 'border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300'
-  }
+const SOURCE_LABEL = {
+  self: 'self',
+  leader_override: 'leader',
+  auto: 'auto',
+  manual: 'manual'
 }
-
 export function LeaderRoleOverrideCell({
   targetUserId,
   targetDisplayName,
@@ -87,12 +74,12 @@ export function LeaderRoleOverrideCell({
     return [...rows].sort((a, b) => {
       const an = teamMap.get(a.meta_team_id)?.team_name ?? a.meta_team_id
       const bn = teamMap.get(b.meta_team_id)?.team_name ?? b.meta_team_id
-      return an.localeCompare(bn)
+      return an.localeCompare(bn, 'en-US')
     })
   }, [rows, teamMap])
 
   if (!targetUserId) {
-    return <span className="text-xs text-(--text-tertiary)">Unclaimed</span>
+    return <span className="text-xs text-secondary-wh40k">Unclaimed</span>
   }
 
   const handleToggle = async (team: MetaTeamOption) => {
@@ -171,18 +158,16 @@ export function LeaderRoleOverrideCell({
         ) : (
           sortedRows.map((r) => {
             const team = teamMap.get(r.meta_team_id)
-            const badge = SOURCE_BADGE[r.source] ?? {
-              label: 'Manual',
-              className: 'border-blue-500/30 bg-blue-500/10 text-blue-200'
-            }
+            const source = SOURCE_LABEL[r.source] ?? 'manual'
             return (
               <span
                 key={r.id}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[11px] border ${badge.className}`}
-                title={`Source: ${r.source}`}
+                className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-(--card-border) bg-(--hover-bg) px-2 py-1 text-xs text-primary-wh40k"
               >
-                <span>{team?.team_name ?? r.meta_team_id.slice(0, 6)}</span>
-                <span className="opacity-70">({badge.label})</span>
+                <span className="min-w-0 wrap-anywhere">
+                  {team?.team_name ?? 'Unlisted team'}
+                </span>
+                <span className="text-secondary-wh40k">({source})</span>
               </span>
             )
           })
@@ -193,7 +178,7 @@ export function LeaderRoleOverrideCell({
             <RadixDropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[11px] border border-(--card-border) bg-(--bg-secondary) text-secondary-wh40k hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)] hover:text-(--accent) transition-colors"
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-(--card-border) px-3 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg)"
                 aria-label={`Edit Herald roles for ${targetDisplayName ?? 'member'}`}
               >
                 <Pencil className="h-3 w-3" />
@@ -202,7 +187,7 @@ export function LeaderRoleOverrideCell({
             </RadixDropdownMenuTrigger>
             <RadixDropdownMenuContent
               align="start"
-              className="max-h-72 w-64 overflow-y-auto"
+              className="max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-64 max-w-[calc(100vw-1rem)] overflow-y-auto! overscroll-contain"
             >
               <RadixDropdownMenuLabel>
                 Herald roles for {targetDisplayName ?? 'member'}
@@ -218,7 +203,7 @@ export function LeaderRoleOverrideCell({
                   const checked = row !== null
                   const isPending = pendingTeamId === team.id
                   const sourceLabel = row
-                    ? (SOURCE_BADGE[row.source]?.label ?? row.source)
+                    ? (SOURCE_LABEL[row.source] ?? row.source)
                     : null
                   return (
                     <RadixDropdownMenuCheckboxItem
@@ -229,14 +214,15 @@ export function LeaderRoleOverrideCell({
                         e.preventDefault()
                         void handleToggle(team)
                       }}
-                      disabled={isPending}
+                      className="min-h-11"
+                      disabled={pendingTeamId !== null}
                     >
                       <div className="flex w-full items-center justify-between gap-2">
                         <span className="truncate">{team.team_name}</span>
                         {isPending ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
                         ) : sourceLabel ? (
-                          <span className="text-[11px] opacity-60">
+                          <span className="text-xs text-secondary-wh40k">
                             {sourceLabel}
                           </span>
                         ) : null}
@@ -250,7 +236,11 @@ export function LeaderRoleOverrideCell({
         )}
       </div>
 
-      {error && <div className="text-[11px] text-rose-300">{error}</div>}
+      {error && (
+        <div role="alert" className="text-sm text-primary-wh40k">
+          {error}
+        </div>
+      )}
     </div>
   )
 }

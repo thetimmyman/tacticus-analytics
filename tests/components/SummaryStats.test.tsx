@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
+import type { PlayerTokens } from '@/app/components/token-usage/types'
 import SummaryStats from '@/app/components/token-usage/SummaryStats'
 
 vi.mock('@tacticus/app-core/formatters', () => ({
@@ -11,7 +12,7 @@ vi.mock('@tacticus/app-core/formatters', () => ({
   }
 }))
 
-const makePlayer = (overrides: Partial<any>) => ({
+const makePlayer = (overrides: Partial<PlayerTokens>): PlayerTokens => ({
   userId: 'u1',
   displayName: 'Alpha',
   totalTokens: 0,
@@ -37,15 +38,23 @@ describe('SummaryStats', () => {
         userId: 'u1',
         dataSource: 'live',
         tokensAvailable: 2,
+        burnedTokensUsage: 4,
+        bombsAvailable: 1,
         tokenNextSeconds: 3600
       }),
       makePlayer({
         userId: 'u2',
         dataSource: 'calculated',
         tokensAvailable: 1,
+        bombsAvailable: 1,
         tokenNextSeconds: 1800
       }),
-      makePlayer({ userId: 'u3', dataSource: 'default', tokensAvailable: 3 }),
+      makePlayer({
+        userId: 'u3',
+        dataSource: 'default',
+        tokensAvailable: 3,
+        bombsAvailable: 0
+      }),
       makePlayer({ userId: 'u4', tokensAvailable: 0 })
     ]
 
@@ -55,45 +64,41 @@ describe('SummaryStats', () => {
           totalTokens: 42,
           maxTokens: 7,
           averageUsage: 3.5,
-          tokensAvailableAvg: 1.2,
+          tokensAvailableAvg: 1.5,
           bombsAvailableCount: 2
         }}
-        totalTokensAvailable={9}
+        totalTokensAvailable={6}
         totalBurned={4}
         players={players}
         showBurned
       />
     )
 
-    expect(screen.getByText('Total Tokens')).toBeInTheDocument()
-    expect(screen.getByText('42')).toBeInTheDocument()
-    expect(screen.getByText('Max by Player')).toBeInTheDocument()
-    expect(screen.getByText('7')).toBeInTheDocument()
-    expect(screen.getByText('Average Usage')).toBeInTheDocument()
-    expect(screen.getByText('3.5')).toBeInTheDocument()
-    expect(screen.getByText('Avg Tokens Available')).toBeInTheDocument()
-    expect(screen.getByText('1.2')).toBeInTheDocument()
-    expect(screen.getByText('Total Tokens Available')).toBeInTheDocument()
-    expect(screen.getByText('9')).toBeInTheDocument()
-    const bombsCard = screen
-      .getByText('Bombs Ready (count)')
-      .closest('.stat-card-wh40k')
-    expect(bombsCard).not.toBeNull()
-    expect(within(bombsCard as HTMLElement).getByText('2')).toBeInTheDocument()
-
-    expect(screen.queryByText('5-Season Veterans')).toBeNull()
-    expect(screen.getByText('Behind pace')).toBeInTheDocument()
-    expect(screen.getByText('4')).toBeInTheDocument()
-
-    expect(screen.getByText('Data Sources:')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Tokens ready' })).toBeVisible()
+    expect(screen.getByText('6')).toBeVisible()
+    expect(screen.getByText('1 at cap · 3 below cap')).toBeVisible()
     expect(screen.getByText('1 Live')).toBeInTheDocument()
     expect(screen.getByText('1 Estimated')).toBeInTheDocument()
     expect(screen.getByText('2 Default')).toBeInTheDocument()
-    expect(screen.getByText('1 capped (3/3)')).toBeInTheDocument()
-    expect(screen.getByText('Avg regen: 45m')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Details'))
+    for (const [metric, value] of Object.entries({
+      Used: '42',
+      'Most used': '7',
+      'Avg. used': '3.5',
+      'Avg. ready': '1.5',
+      'Avg. refill': '45m',
+      'With bombs': '2 of 3',
+      'Behind pace': '4',
+      Overcapped: '—'
+    })) {
+      expect(screen.getByText(metric).nextElementSibling).toHaveTextContent(
+        value
+      )
+    }
+    expect(screen.queryByText('5-Season Veterans')).toBeNull()
   })
 
-  it('omits average regen when no eligible players', () => {
+  it('marks average refill as unavailable when everyone is capped', () => {
     const players = [
       makePlayer({
         userId: 'u1',
@@ -124,6 +129,12 @@ describe('SummaryStats', () => {
       />
     )
 
-    expect(screen.queryByText(/Avg regen:/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Details'))
+    expect(
+      screen.getByText('Avg. refill').nextElementSibling
+    ).toHaveTextContent('—')
+    expect(screen.getByText('With bombs').nextElementSibling).toHaveTextContent(
+      '—'
+    )
   })
 })

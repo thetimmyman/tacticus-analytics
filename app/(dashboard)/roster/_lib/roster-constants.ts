@@ -78,3 +78,7 @@ export const SORT_OPTIONS: { value: SortField; label: string }[] = [
   { value: 'faction', label: 'Faction' },
   { value: 'grandAlliance', label: 'Alliance' }
 ]
+
+export function rosterFactionLabel(raw: string) {
+  return FACTIONS.find((faction) => faction.id === raw)?.label ?? raw
+}

@@ -1,5 +1,7 @@
 'use client'
 
+import { AccountFrame } from '@/app/components/auth/AccountFrame'
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Button } from '@tacticus/ui-kit'
@@ -157,95 +159,93 @@ export default function MfaChallenge({ redirectTo }: MfaChallengeProps) {
   const paused = pauseSeconds > 0
 
   return (
-    <div className="min-h-screen flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md mx-auto space-y-6">
-        <div className="text-center">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-primary-wh40k mb-2">
-            Two-factor verification
-          </h1>
-          <p className="text-sm sm:text-base text-secondary-wh40k">
-            Enter the {MFA_CODE_LENGTH}-digit code from your authenticator app
-            to finish signing in.
-          </p>
-        </div>
-
-        {phase === 'checking' && (
-          <p role="status" className="text-center text-sm text-secondary-wh40k">
-            Checking your sign-in…
-          </p>
-        )}
-
-        {error && <ValidationError message={error} />}
-
-        {phase === 'ready' && (
-          <form
-            method="post"
-            onSubmit={handleSubmit}
-            className="space-y-5"
-            noValidate
-          >
-            <FormField
-              ref={inputRef}
-              id="mfa-code"
-              name="code"
-              type="text"
-              label="Authentication code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]*"
-              enterKeyHint="done"
-              autoCapitalize="off"
-              spellCheck={false}
-              required
-              value={code}
-              disabled={submitting}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                setCode(normalizeTotpCode(e.target.value))
-              }
-              placeholder="123456"
-              hint="Codes refresh every 30 seconds."
-              className="tracking-[0.35em] text-center text-lg font-mono"
-            />
-
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full"
-              disabled={submitting || paused}
-              loading={submitting}
-              loadingText="Verifying…"
-            >
-              {paused ? `Try again in ${pauseSeconds}s` : 'Verify and sign in'}
-            </Button>
-          </form>
-        )}
-
-        {paused && (
-          <p role="status" className="text-center text-sm text-secondary-wh40k">
-            Verification is paused after too many attempts.
-          </p>
-        )}
-
-        <div className="text-center space-y-3 pt-4 border-t border-(--card-border)">
-          <p className="text-sm text-secondary-wh40k pt-4">
-            No access to your authenticator app?{' '}
-            <Link
-              href="/faq#two-factor"
-              className="text-(--accent) hover:brightness-110 underline font-medium"
-            >
-              Read how to recover your account
-            </Link>
-          </p>
-          <button
-            type="button"
-            onClick={() => void handleSignOut()}
-            disabled={signingOut}
-            className="inline-flex min-h-11 items-center px-3 text-sm text-secondary-wh40k hover:text-primary-wh40k underline disabled:opacity-50"
-          >
-            {signingOut ? 'Signing out…' : 'Sign out and use another account'}
-          </button>
-        </div>
+    <AccountFrame>
+      <div className="text-center">
+        <h1 className="text-2xl tracking-tight font-bold text-primary-wh40k mb-2">
+          Two-factor verification
+        </h1>
+        <p className="text-sm text-secondary-wh40k">
+          Enter the {MFA_CODE_LENGTH}-digit code from your authenticator app to
+          finish signing in.
+        </p>
       </div>
-    </div>
+
+      {phase === 'checking' && (
+        <p role="status" className="text-center text-sm text-secondary-wh40k">
+          Checking your sign-in…
+        </p>
+      )}
+
+      {error && <ValidationError message={error} />}
+
+      {phase === 'ready' && (
+        <form
+          method="post"
+          onSubmit={handleSubmit}
+          className="space-y-5"
+          noValidate
+        >
+          <FormField
+            ref={inputRef}
+            id="mfa-code"
+            name="code"
+            type="text"
+            label="Authentication code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]*"
+            enterKeyHint="done"
+            autoCapitalize="off"
+            spellCheck={false}
+            required
+            value={code}
+            disabled={submitting}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setCode(normalizeTotpCode(e.target.value))
+            }
+            placeholder="123456"
+            hint="Codes refresh every 30 seconds."
+            className="tracking-[0.35em] text-center text-lg font-mono"
+          />
+
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={submitting || paused}
+            loading={submitting}
+            loadingText="Verifying…"
+          >
+            {paused ? `Try again in ${pauseSeconds}s` : 'Verify and sign in'}
+          </Button>
+        </form>
+      )}
+
+      {paused && (
+        <p role="status" className="text-center text-sm text-secondary-wh40k">
+          Verification is paused after too many attempts.
+        </p>
+      )}
+
+      <div className="text-center space-y-3 pt-4 border-t border-(--card-border)">
+        <p className="text-sm text-secondary-wh40k">
+          No access to your authenticator app?{' '}
+          <Link
+            href="/faq#two-factor"
+            className="text-primary-wh40k underline underline-offset-4 font-medium"
+          >
+            Read how to recover your account
+          </Link>
+        </p>
+        <button
+          type="button"
+          onClick={() => void handleSignOut()}
+          disabled={signingOut}
+          className="inline-flex min-h-11 items-center px-3 text-sm text-secondary-wh40k hover:text-primary-wh40k underline disabled:opacity-50"
+        >
+          {signingOut ? 'Signing out…' : 'Sign out and use another account'}
+        </button>
+      </div>
+    </AccountFrame>
   )
 }

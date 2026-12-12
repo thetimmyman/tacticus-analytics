@@ -1,3 +1,4 @@
+import { AccountFrame } from '@/app/components/auth/AccountFrame'
 import { ShieldX } from 'lucide-react'
 import { createPageMetadata } from '@/app/lib/metadata'
 
@@ -12,8 +13,8 @@ export const metadata = createPageMetadata({
 /** No reason or identifier shown: that would tell a ban evader which handle to change. */
 export default function Page() {
   return (
-    <div className="min-h-screen flex items-center justify-center p-6">
-      <div className="max-w-md w-full text-center space-y-4 p-8 rounded-lg bg-(--bg-secondary) border border-(--card-border)">
+    <AccountFrame>
+      <div className="text-center space-y-4">
         <ShieldX className="h-12 w-12 mx-auto text-red-400" />
         <h1 className="text-2xl font-bold text-primary-wh40k">
           Account Suspended
@@ -25,6 +26,6 @@ export default function Page() {
           If you believe this is a mistake, contact an app administrator.
         </p>
       </div>
-    </div>
+    </AccountFrame>
   )
 }

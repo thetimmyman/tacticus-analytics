@@ -1,5 +1,7 @@
 'use client'
 
+import { FilterBar } from '@/app/components/ui/FilterBar'
+import { Panel, SegmentedToggle } from '@tacticus/ui-kit'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 
 import { useState, useEffect, useRef } from 'react'
@@ -9,7 +11,6 @@ import { PlayerLink } from '@/app/components/ui/PlayerLink'
 import { BossLink } from '@/app/components/ui/BossLink'
 import {
   buildAvatarFrameMap,
-  getUserAvatar,
   resolveAvatarIconUrl,
   type AvatarFrame
 } from '@/app/lib/utils/avatar'
@@ -28,7 +29,7 @@ import {
 } from '@/app/lib/hooks/useBattleLogData'
 import {
   BattleLogEntryRow,
-  BattleLogPagination
+  BattleLogTable
 } from '@/app/components/ui/BattleLogTable'
 
 const logger = createComponentLogger('components.BattleLog')
@@ -41,11 +42,13 @@ interface PlayerAvatarMapping {
 interface BattleLogProps {
   selectedGuild: string
   selectedSeason: string
+  seasonLap?: (raw: number) => number
 }
 
 export default function BattleLog({
   selectedGuild,
-  selectedSeason
+  selectedSeason,
+  seasonLap
 }: BattleLogProps) {
   const hasMounted = useHasMounted()
 
@@ -126,6 +129,8 @@ export default function BattleLog({
   const {
     entries,
     loading,
+    failed,
+    retry,
     totalCount,
     heroMappings,
     guildPerformancePctMap,
@@ -193,30 +198,43 @@ export default function BattleLog({
     }
   }, [entries, selectedGuild])
 
-  const renderPlayerAvatar = (entry: BattleLogEntry) => (
-    <img
-      src={
-        playerAvatarMap.get(entry.displayName || '') ||
-        getUserAvatar(entry.displayName || 'Unknown', selectedGuild, 24)
-      }
-      alt=""
-      className="w-6 h-6 rounded-full object-cover shrink-0"
-      onError={(e) => {
-        e.currentTarget.src = getUserAvatar(
-          entry.displayName || 'Unknown',
-          selectedGuild,
-          24
-        )
-      }}
-    />
-  )
+  const renderPlayerAvatar = (entry: BattleLogEntry) => {
+    const name = entry.displayName || 'Unknown'
+    const avatar = playerAvatarMap.get(name)
+    return (
+      <span
+        aria-hidden
+        className="relative inline-grid size-7 shrink-0 place-items-center overflow-hidden rounded-full border border-(--card-border) bg-(--bg-secondary) text-xs font-semibold text-primary-wh40k"
+      >
+        {name
+          .trim()
+          .split(/\s+/u)
+          .slice(0, 2)
+          .map((word) => Array.from(word)[0])
+          .join('')
+          .toUpperCase()}
+        {avatar && (
+          <img
+            key={avatar}
+            className="absolute inset-0 size-full rounded-full object-cover"
+            alt=""
+            src={avatar}
+            loading="lazy"
+            onError={(event) => {
+              event.currentTarget.hidden = true
+            }}
+          />
+        )}
+      </span>
+    )
+  }
 
   const renderBossName = (entry: BattleLogEntry) => (
     <>
       <span className="shrink-0">{getBossLevel(entry)}</span>
       <BossLink
         bossName={entry.Name ?? ''}
-        className="text-(--primary) truncate min-w-0"
+        className="inline-flex min-h-11 min-w-0 items-center truncate font-medium text-(--primary)"
       >
         <span className="truncate">{entry.Name}</span>
       </BossLink>
@@ -225,7 +243,10 @@ export default function BattleLog({
 
   const renderPlayerName = (entry: BattleLogEntry) => (
     <span className="font-medium text-primary-wh40k truncate">
-      <PlayerLink playerName={entry.displayName || 'Unknown'}>
+      <PlayerLink
+        className="inline-flex max-w-full min-h-11 items-center"
+        playerName={entry.displayName || 'Unknown'}
+      >
         {entry.displayName}
       </PlayerLink>
     </span>
@@ -278,124 +299,119 @@ export default function BattleLog({
     return bLatest - aLatest
   })
 
+  const displayLap = seasonLap ?? ((index: number) => index + 1)
+  const filtered = !!(
+    searchTerm ||
+    showType !== 'all' ||
+    damageFilter !== 'all' ||
+    killingBlowsOnly
+  )
+  const clear = () => {
+    setSearchTerm('')
+    setShowType('all')
+    setDamageFilter('all')
+    setKillingBlowsOnly(false)
+    setPage(0)
+  }
   return (
-    <div className="card-wh40k p-3 sm:p-4 md:p-6">
-      <h3 className="heading-wh40k mb-3 sm:mb-4">Battle Log</h3>
-
-      {/* Search Bar */}
-      <div className="mb-3 sm:mb-4">
-        <input
-          type="text"
-          placeholder="Search player or boss name..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full px-3 sm:px-4 py-2 text-sm sm:text-base bg-(--card-bg) border border-(--card-border) rounded-lg text-primary-wh40k placeholder-(--text-secondary) focus:border-primary-wh40k focus:outline-hidden"
-        />
-      </div>
-
-      {/* Filter Controls */}
-      <div className="flex flex-wrap gap-2 sm:gap-3 mb-3 sm:mb-4">
-        <select
-          value={damageFilter}
-          onChange={(e) =>
-            setDamageFilter(e.target.value as typeof damageFilter)
-          }
-          className="px-2 sm:px-3 py-1.5 sm:py-2 bg-(--card-bg) border border-(--card-border) rounded-lg text-xs sm:text-sm text-primary-wh40k focus:border-primary-wh40k focus:outline-hidden"
-        >
-          <option value="all">All Damage</option>
-          <option value="high">High (10M+)</option>
-          <option value="medium">Medium (5-10M)</option>
-          <option value="low">Low (&lt;5M)</option>
-        </select>
-
-        <label className="flex items-center space-x-1.5 sm:space-x-2 px-2 sm:px-3 py-1.5 sm:py-2 bg-(--card-bg) border border-(--card-border) rounded-lg cursor-pointer hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]">
+    <Panel
+      title="Battle Log"
+      headingLevel={2}
+      meta={'Season ' + selectedSeason}
+    >
+      <FilterBar
+        inlineSearch
+        search={
           <input
-            type="checkbox"
-            checked={killingBlowsOnly}
-            onChange={(e) => setKillingBlowsOnly(e.target.checked)}
-            className="rounded-sm"
+            type="search"
+            aria-label="Search player or boss"
+            placeholder="Search player or boss"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-(--card-border) bg-(--card-bg) px-3 text-sm text-primary-wh40k placeholder-(--text-secondary) sm:min-w-44"
           />
-          <span className="text-xs sm:text-sm text-primary-wh40k">
-            Killing Blows Only
-          </span>
-        </label>
-
-        <select
-          value={pageSize}
-          onChange={(e) => setPageSize(Number(e.target.value))}
-          className="px-2 sm:px-3 py-1.5 sm:py-2 bg-(--card-bg) border border-(--card-border) rounded-lg text-xs sm:text-sm text-primary-wh40k focus:border-primary-wh40k focus:outline-hidden"
-        >
-          <option value="15">15 per page</option>
-          <option value="25">25 per page</option>
-          <option value="50">50 per page</option>
-          <option value="100">100 per page</option>
-        </select>
-      </div>
-
-      {/* Type Filter Buttons */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 mb-3 sm:mb-4">
-        {(['all', 'bosses', 'prime1', 'prime2', 'bombs'] as const).map((t) => {
-          const labels: Record<string, string> = {
-            all: 'All',
-            bosses: 'Bosses',
-            prime1: 'Prime 1',
-            prime2: 'Prime 2',
-            bombs: '\uD83D\uDCA3 Bombs'
-          }
-          const active = showType === t
-          const activeColors: Record<string, string> = {
-            all: 'bg-accent-wh40k text-on-accent-wh40k',
-            bosses: 'bg-primary-wh40k text-on-primary-wh40k',
-            prime1: 'bg-accent-wh40k text-on-accent-wh40k',
-            prime2: 'bg-accent-wh40k text-on-accent-wh40k',
-            bombs: 'bg-accent-wh40k text-on-accent-wh40k'
-          }
-          return (
-            <button
-              key={t}
-              onClick={() => setShowType(t)}
-              className={`px-3 py-2 rounded-lg transition-all text-sm sm:text-base ${active ? `${activeColors[t]} font-bold cursor-default` : 'bg-(--card-bg) text-secondary-wh40k hover:inset-ring-1'}`}
+        }
+        secondaryLabel="Filters"
+        secondaryInlineOnWide
+        secondaryFilters={
+          <div className="grid min-w-0 grow grid-cols-[1.1fr_1fr] gap-1.5 sm:contents">
+            <select
+              aria-label="Damage dealt"
+              value={damageFilter}
+              onChange={(e) =>
+                setDamageFilter(e.target.value as typeof damageFilter)
+              }
+              className="min-h-11 min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-xs text-primary-wh40k sm:text-sm"
             >
-              {labels[t]}
-            </button>
-          )
-        })}
-      </div>
+              <option value="all">All damage</option>
+              <option value="high">10M or more</option>
+              <option value="medium">5M to &lt;10M</option>
+              <option value="low">Under 5M</option>
+            </select>
 
-      <BattleLogPagination
+            <select
+              aria-label="Battles per page"
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="min-h-11 min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-xs text-primary-wh40k sm:text-sm"
+            >
+              <option value="15">15 per page</option>
+              <option value="25">25 per page</option>
+              <option value="50">50 per page</option>
+              <option value="100">100 per page</option>
+            </select>
+            <label className="order-last col-span-full flex min-h-11 items-center gap-2 px-3 bg-(--card-bg) border border-(--card-border) rounded-lg cursor-pointer hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]">
+              <input
+                type="checkbox"
+                checked={killingBlowsOnly}
+                onChange={(e) => setKillingBlowsOnly(e.target.checked)}
+                className="size-4 accent-(--primary)"
+              />
+              <span className="text-xs sm:text-sm text-primary-wh40k">
+                Killing blows only
+              </span>
+            </label>
+          </div>
+        }
+        activeSecondaryCount={
+          Number(damageFilter !== 'all') + Number(killingBlowsOnly)
+        }
+        activeCount={Number(filtered)}
+        onReset={clear}
+      >
+        <SegmentedToggle<typeof showType>
+          className="mb-2"
+          label="Battle type"
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'bosses', label: 'Bosses' },
+            { value: 'prime1', label: 'Prime 1' },
+            { value: 'prime2', label: 'Prime 2' },
+            { value: 'bombs', label: 'Bombs' }
+          ]}
+          value={showType}
+          onChange={setShowType}
+        />
+      </FilterBar>
+      <BattleLogTable
+        onRetry={failed ? retry : undefined}
         page={page}
         setPage={setPage}
         pageSize={pageSize}
         totalCount={totalCount}
         loading={loading}
-      />
-
-      {loading ? (
-        <div className="py-6" role="status" aria-live="polite">
-          <div className="animate-pulse space-y-2">
-            {'abcdef'
-              .slice(0, Math.min(pageSize, 6))
-              .split('')
-              .map((k) => (
-                <div key={k} className="h-8 bg-(--card-bg) rounded-sm" />
-              ))}
-          </div>
-          <p className="mt-4 text-center text-secondary-wh40k">
-            {page > 0 ? `Loading page ${page + 1}...` : 'Loading battle log...'}
-          </p>
-        </div>
-      ) : entries.length === 0 ? (
-        <div className="py-8 text-center text-secondary-wh40k">
-          Try adjusting your search or filters
-        </div>
-      ) : (
-        <div className="space-y-4 max-h-[600px] overflow-y-auto">
+        isEmpty={!entries.length}
+        emptyTitle={filtered ? 'No matching battles' : 'No recorded battles'}
+        emptyDescription="Try adjusting your search or filters"
+      >
+        <div className="space-y-4">
           {sortedGroups.map((group) => (
             <div
               key={`${group.loopIndex}-${group.set}-${group.rarity}-${group.encounterId}`}
             >
               <div className="sticky top-0 z-10 bg-[color-mix(in_srgb,var(--bg-primary)_95%,transparent)] backdrop-blur-xs px-3 py-2 mb-2 rounded-lg border border-(--card-border)">
                 <h4 className="text-sm font-bold text-primary-wh40k">
+                  Lap {displayLap(group.loopIndex)} ·{' '}
                   {normalizeRarity(group.rarity)
                     ? getRarityPrefix(normalizeRarity(group.rarity)!)
                     : 'L'}
@@ -408,9 +424,12 @@ export default function BattleLog({
 
               <div
                 className="overflow-x-auto pb-1"
+                role="region"
+                tabIndex={0}
+                aria-label={`Lap ${displayLap(group.loopIndex)} · ${group.rarity} stage ${group.set + 1} · ${group.encounterId ? `Prime ${group.encounterId}` : 'Boss'}`}
                 data-testid="battle-log-group-scroll"
               >
-                <div className="space-y-1 px-2 sm:min-w-[1020px]">
+                <div className="space-y-1.5 sm:min-w-[1020px]">
                   {group.entries.map((entry) => (
                     <BattleLogEntryRow
                       key={entry.id}
@@ -433,7 +452,7 @@ export default function BattleLog({
                         </div>
                       }
                       mobileIdentity={
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center justify-between gap-2">
                           <div className="flex items-center gap-2 flex-1 min-w-0">
                             {renderPlayerAvatar(entry)}
                             {renderPlayerName(entry)}
@@ -450,7 +469,7 @@ export default function BattleLog({
             </div>
           ))}
         </div>
-      )}
-    </div>
+      </BattleLogTable>
+    </Panel>
   )
 }

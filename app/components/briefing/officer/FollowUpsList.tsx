@@ -89,7 +89,7 @@ function OutcomeIcon({
       />
     )
   }
-  return <Clock className="h-3.5 w-3.5 text-(--text-tertiary)" aria-hidden />
+  return <Clock className="h-3.5 w-3.5 text-secondary-wh40k" aria-hidden />
 }
 
 function TaskRow({
@@ -118,13 +118,13 @@ function TaskRow({
           <p className="text-sm font-semibold text-primary-wh40k">
             {task.displayName}
           </p>
-          <p className="text-[11px] text-(--text-tertiary)">
+          <p className="text-xs text-secondary-wh40k">
             {bossLabel} · assigned {relativeAge(task.createdAt)}
           </p>
         </div>
         <span
-          className="rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
-          style={{ color: meta.color, borderColor: meta.color }}
+          className="rounded-full border px-2 py-0.5 text-xs font-semibold"
+          style={{ color: 'var(--text-primary)', borderColor: meta.color }}
         >
           {meta.label}
         </span>
@@ -133,13 +133,16 @@ function TaskRow({
       <SwapChips swaps={task.recommendedSwaps} />
 
       {task.status === 'open' && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={busy}
             onClick={() => onAction(task.id, 'acknowledged')}
-            className="rounded-md border px-2.5 py-1 text-[11px] font-semibold transition hover:brightness-110 disabled:opacity-40"
-            style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
+            className="min-h-11 rounded-md border px-2.5 py-1 text-xs font-semibold transition hover:bg-(--hover-bg) disabled:opacity-40"
+            style={{
+              borderColor: 'var(--accent)',
+              color: 'var(--text-primary)'
+            }}
           >
             Mark acknowledged
           </button>
@@ -147,7 +150,7 @@ function TaskRow({
             type="button"
             disabled={busy}
             onClick={() => onAction(task.id, 'dismissed')}
-            className="rounded-md border border-(--card-border) px-2.5 py-1 text-[11px] text-secondary-wh40k transition hover:brightness-110 disabled:opacity-40"
+            className="min-h-11 rounded-md border border-(--card-border) px-2.5 py-1 text-xs text-secondary-wh40k transition hover:bg-(--hover-bg) disabled:opacity-40"
           >
             Dismiss
           </button>
@@ -156,7 +159,7 @@ function TaskRow({
 
       {task.status === 'acknowledged' && (
         <div className="space-y-1.5">
-          <p className="flex items-center gap-1.5 text-[11px] text-secondary-wh40k">
+          <p className="flex items-center gap-1.5 text-xs text-secondary-wh40k">
             <OutcomeIcon outcome={followUp?.outcome} />
             {followUp
               ? outcomeLabel(task, followUp)
@@ -169,7 +172,7 @@ function TaskRow({
               </span>
             )}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={busy || !canResolve}
@@ -182,8 +185,11 @@ function TaskRow({
                     : 'not_swapped'
                 )
               }
-              className="rounded-md border px-2.5 py-1 text-[11px] font-semibold transition hover:brightness-110 disabled:opacity-40"
-              style={{ borderColor: 'var(--success)', color: 'var(--success)' }}
+              className="min-h-11 rounded-md border px-2.5 py-1 text-xs font-semibold transition hover:bg-(--hover-bg) disabled:opacity-40"
+              style={{
+                borderColor: 'var(--success)',
+                color: 'var(--text-primary)'
+              }}
             >
               Mark resolved
             </button>
@@ -191,7 +197,7 @@ function TaskRow({
               type="button"
               disabled={busy}
               onClick={() => onAction(task.id, 'dismissed')}
-              className="rounded-md border border-(--card-border) px-2.5 py-1 text-[11px] text-secondary-wh40k transition hover:brightness-110 disabled:opacity-40"
+              className="min-h-11 rounded-md border border-(--card-border) px-2.5 py-1 text-xs text-secondary-wh40k transition hover:bg-(--hover-bg) disabled:opacity-40"
             >
               Dismiss
             </button>
@@ -206,7 +212,8 @@ export function FollowUpsList({ guildCode, season }: FollowUpsListProps) {
   const queryClient = useQueryClient()
   const [pendingId, setPendingId] = useState<string | null>(null)
 
-  const { data, isLoading, error } = useQuery({
+  const [failed, setFailed] = useState(false)
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['officer-coaching-tasks', guildCode, season],
     queryFn: () => fetchCoachingTasks(season),
     staleTime: 60 * 1000,
@@ -218,6 +225,8 @@ export function FollowUpsList({ guildCode, season }: FollowUpsListProps) {
     status: 'acknowledged' | 'dismissed' | 'resolved',
     resolution?: string
   ) {
+    if (pendingId) return
+    setFailed(false)
     setPendingId(id)
     try {
       const res = await fetch(`/api/officer/coaching-tasks/${id}`, {
@@ -229,7 +238,9 @@ export function FollowUpsList({ guildCode, season }: FollowUpsListProps) {
         await queryClient.invalidateQueries({
           queryKey: ['officer-coaching-tasks', guildCode, season]
         })
-      }
+      } else setFailed(true)
+    } catch {
+      setFailed(true)
     } finally {
       setPendingId(null)
     }
@@ -237,34 +248,50 @@ export function FollowUpsList({ guildCode, season }: FollowUpsListProps) {
 
   if (isLoading) {
     return (
-      <section className="rounded-xl border border-(--card-border) bg-card/30 p-4">
+      <section className="rounded-xl border border-(--card-border) bg-(--card-bg) p-4">
         <div className="h-4 w-1/3 animate-pulse rounded-sm bg-[color-mix(in_srgb,var(--card-border)_60%,transparent)]" />
       </section>
     )
   }
 
-  // Best-effort: the main briefing handles hard errors, so fail silently.
-  if (error || !data) return null
+  if (error || !data)
+    return (
+      <section className="rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)">
+        <p className="text-sm text-primary-wh40k" role="alert">
+          Could not load coaching follow-ups.
+        </p>
+        <button
+          type="button"
+          onClick={() => void refetch()}
+          disabled={isFetching}
+          className="mt-2 min-h-11 rounded-lg border border-(--card-border) px-3 text-sm text-primary-wh40k hover:bg-(--hover-bg)"
+        >
+          {isFetching ? 'Loading…' : 'Retry follow-ups'}
+        </button>
+      </section>
+    )
 
   return (
     <section
-      className="rounded-xl border border-(--card-border) bg-card/30 overflow-hidden"
+      className="rounded-xl border border-(--card-border) bg-(--card-bg) overflow-hidden"
       aria-label="Coaching follow-ups"
     >
-      <header className="flex items-center gap-2 border-b border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-3">
+      <header className="flex flex-wrap items-center gap-2 border-b border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-3">
         <ListChecks className="h-4 w-4 text-(--accent)" aria-hidden />
         <h2 className="text-sm font-semibold text-primary-wh40k">
           Coaching follow-ups
         </h2>
-        <span className="text-[11px] text-(--text-tertiary)">
-          {data.length}
-        </span>
+        <span className="text-xs text-secondary-wh40k">{data.length}</span>
       </header>
-      <div className="p-4">
+      <div className="p-(--kit-pad) [overflow-wrap:anywhere]">
+        {failed && (
+          <p role="alert" className="mb-2 text-sm text-primary-wh40k">
+            Could not update the follow-up. Try again.
+          </p>
+        )}
         {data.length === 0 ? (
-          <p className="py-4 text-center text-xs text-(--text-tertiary)">
-            No open coaching tasks — assign one from a member&apos;s detail
-            panel.
+          <p className="py-4 text-center text-xs text-secondary-wh40k">
+            No open coaching tasks. Select a member to review their attacks.
           </p>
         ) : (
           <ul className="space-y-2">
@@ -272,7 +299,7 @@ export function FollowUpsList({ guildCode, season }: FollowUpsListProps) {
               <TaskRow
                 key={item.task.id}
                 item={item}
-                busy={pendingId === item.task.id}
+                busy={pendingId !== null}
                 onAction={handleAction}
               />
             ))}

@@ -18,7 +18,7 @@ function PrimeBadge({ target }: { target: PrimeTarget }) {
       ? `Threshold ↓${target.thresholdHpPct}%`
       : 'Kill'
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-(--card-border) px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-secondary-wh40k">
+    <span className="inline-flex items-center gap-1 rounded-full border border-(--card-border) px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-secondary-wh40k">
       <span className="inline-flex shrink-0" aria-hidden="true">
         <Icon className="h-3 w-3" aria-hidden />
       </span>
@@ -32,22 +32,22 @@ function PrimeTargetsCard({ targets }: PrimeTargetsCardProps) {
 
   return (
     <section
-      className="rounded-xl border border-(--card-border) bg-card/30 overflow-hidden"
+      className="rounded-xl border border-(--card-border) bg-card-bg overflow-hidden"
       data-testid="prime-targets-card"
       aria-label="Prime targets"
     >
       <header className="flex items-center justify-between border-b border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-primary-wh40k">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base tracking-tight font-semibold text-primary-wh40k">
             Prime targets
           </h2>
-          <span className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+          <span className="text-xs font-medium text-secondary-wh40k">
             Clear before the main
           </span>
         </div>
       </header>
 
-      <ul className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-3 p-(--kit-pad) sm:grid-cols-2">
         {targets.map((target) => (
           <li
             key={target.encounterId}
@@ -61,16 +61,16 @@ function PrimeTargetsCard({ targets }: PrimeTargetsCardProps) {
             />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="truncate text-sm font-semibold text-primary-wh40k">
+                <p className="wrap-anywhere text-sm font-semibold text-primary-wh40k">
                   {target.displayName}
                 </p>
                 <PrimeBadge target={target} />
               </div>
-              <p className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+              <p className="text-xs font-medium text-secondary-wh40k">
                 {target.levelCode} · Prime {target.encounterId}
               </p>
               <div className="mt-2">
-                <div className="flex justify-between text-[11px] text-(--text-tertiary)">
+                <div className="flex justify-between text-xs text-secondary-wh40k">
                   <span>HP remaining</span>
                   <span className="font-semibold text-secondary-wh40k">
                     {Math.round(target.hpPercentage)}%

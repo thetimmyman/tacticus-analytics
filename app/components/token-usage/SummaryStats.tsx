@@ -1,7 +1,10 @@
 'use client'
 
-import { memo, useMemo } from 'react'
-import { formatNumber } from '@tacticus/app-core/formatters'
+import { memo } from 'react'
+import Image from 'next/image'
+import { ChevronDown } from 'lucide-react'
+import { knownBalance } from './player-usage'
+import { formatNumber } from '@/app/lib/utils/number-format'
 import type { TotalStats, PlayerTokens } from './types'
 import { formatShortDuration } from './utils'
 
@@ -9,170 +12,191 @@ interface SummaryStatsProps {
   totalStats: TotalStats
   totalTokensAvailable: number
   totalBurned: number
-  /** Guild sum of overcapped (wasted) tokens. */
   totalOvercapped?: number
   players: PlayerTokens[]
   showBurned?: boolean
+  balance?: number | null
+  onBalance?: (value: number | null) => void
 }
 
 function SummaryStats({
   totalStats,
   totalTokensAvailable,
   totalBurned,
-  totalOvercapped = 0,
+  totalOvercapped,
   players,
-  showBurned = false
+  showBurned = false,
+  balance = null,
+  onBalance
 }: SummaryStatsProps) {
-  const dataSourceStats = useMemo(() => {
-    const liveCount = players.filter((p) => p.dataSource === 'live').length
-    const cachedCount = players.filter((p) => p.dataSource === 'cached').length
-    const calculatedCount = players.filter(
-      (p) => p.dataSource === 'calculated'
-    ).length
-    const defaultCount = players.filter(
-      (p) => !p.dataSource || p.dataSource === 'default'
-    ).length
-    return { liveCount, cachedCount, calculatedCount, defaultCount }
-  }, [players])
-
-  const avgRegenSeconds = useMemo(() => {
-    const playersWithRegen = players.filter(
-      (p) =>
-        p.tokenNextSeconds != null &&
-        p.tokenNextSeconds > 0 &&
-        (p.tokensAvailable ?? 0) < 3
-    )
-    if (playersWithRegen.length === 0) return null
-    const totalSeconds = playersWithRegen.reduce(
-      (sum, p) => sum + (p.tokenNextSeconds ?? 0),
-      0
-    )
-    return Math.round(totalSeconds / playersWithRegen.length)
-  }, [players])
-
-  const cappedCount = useMemo(
-    () => players.filter((p) => (p.tokensAvailable ?? 0) >= 3).length,
-    [players]
+  const balances = players.map(knownBalance)
+  const known = balances.filter((n) => n !== null).length
+  const unknown = players.length - known
+  const full = balances.filter((n) => n === 3).length
+  const recharge = players.flatMap((p) =>
+    p.tokenNextSeconds && p.tokenNextSeconds > 0 && (knownBalance(p) ?? 3) < 3
+      ? [p.tokenNextSeconds]
+      : []
   )
-
+  const sources = [
+    ['live', 'Live'],
+    ['calculated', 'Estimated'],
+    ['cached', 'Cached'],
+    ['default', 'Default']
+  ].map(([key, name]) => ({
+    name,
+    count: players.filter((p) => (p.dataSource ?? 'default') === key).length
+  }))
+  const recorded = players.filter((p) => p.timeOverCapSeconds != null).length
+  const measured = players.filter((p) => p.burnedTokensUsage != null).length
+  const bombs = players.filter((p) => p.bombsAvailable != null).length
+  const extra = [
+    ['Most used', formatNumber(totalStats.maxTokens)],
+    ['Avg. used', totalStats.averageUsage.toFixed(1)],
+    ['Avg. ready', known ? (totalTokensAvailable / known).toFixed(1) : '—'],
+    [
+      'Avg. refill',
+      recharge.length
+        ? formatShortDuration(
+            recharge.reduce((a, b) => a + b, 0) / recharge.length
+          )
+        : '—'
+    ],
+    [
+      'With bombs',
+      bombs ? totalStats.bombsAvailableCount + ' of ' + bombs : '—'
+    ]
+  ]
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4">
-        <div className="stat-card-wh40k p-3 sm:p-4">
-          <div className="stat-value-wh40k text-lg sm:text-2xl">
-            {formatNumber(totalStats.totalTokens)}
-          </div>
-          <div className="stat-label-wh40k text-xs">Total Tokens</div>
-        </div>
-        <div className="stat-card-wh40k p-3 sm:p-4">
-          <div className="stat-value-wh40k text-lg sm:text-2xl">
-            {formatNumber(totalStats.maxTokens)}
-          </div>
-          <div className="stat-label-wh40k text-xs">Max by Player</div>
-        </div>
-        <div className="stat-card-wh40k p-3 sm:p-4">
-          <div className="stat-value-wh40k text-lg sm:text-2xl">
-            {formatNumber(totalStats.averageUsage, 1)}
-          </div>
-          <div className="stat-label-wh40k text-xs">Average Usage</div>
-        </div>
-        <div className="stat-card-wh40k p-3 sm:p-4">
-          <div className="stat-value-wh40k text-lg sm:text-2xl">
-            {formatNumber(totalStats.tokensAvailableAvg, 1)}
-          </div>
-          <div className="stat-label-wh40k text-xs">Avg Tokens Available</div>
-        </div>
-        <div className="stat-card-wh40k p-3 sm:p-4">
-          <div className="stat-value-wh40k text-lg sm:text-2xl">
-            {formatNumber(totalTokensAvailable)}
-          </div>
-          <div className="stat-label-wh40k text-xs">Total Tokens Available</div>
-        </div>
-        <div className="stat-card-wh40k p-3 sm:p-4">
-          <div className="stat-value-wh40k text-lg sm:text-2xl">
-            {formatNumber(totalStats.bombsAvailableCount)}
-          </div>
-          <div className="stat-label-wh40k text-xs">Bombs Ready (count)</div>
-        </div>
-        {showBurned && (
-          <div className="stat-card-wh40k p-3 sm:p-4 relative group">
-            <div className="stat-value-wh40k text-lg sm:text-2xl">
-              {formatNumber(totalBurned)}
-            </div>
-            <div className="stat-label-wh40k text-xs flex items-center gap-1">
-              Behind pace
-              <span
-                className="text-(--text-tertiary) cursor-help"
-                title="Tokens behind the guild's most active member — a participation proxy, not physical waste. Measured against the guild leader; matches the Discord /token-overview bot (+/- 1 uncertainty)."
-              >
-                ⓘ
+    <section
+      aria-label="Season totals"
+      className="overflow-hidden rounded-xl border border-(--card-border) bg-(--card-bg) text-primary-wh40k tabular-nums"
+    >
+      <div className="grid min-w-0 gap-3 p-(--kit-pad) lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:items-center bg-[radial-gradient(ellipse_at_top_left,color-mix(in_srgb,var(--accent)_12%,transparent),transparent_70%)]">
+        <div className="flex items-center gap-3">
+          <Image
+            src="/images/tokens/ui_icon_resource_token_battle_guildboss.png"
+            alt=""
+            width={54}
+            height={54}
+            className="size-12 shrink-0 object-contain drop-shadow-sm sm:size-14"
+            unoptimized
+          />
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold">Tokens ready</h2>
+            <p className="flex flex-wrap items-baseline gap-x-2">
+              <strong className="text-3xl leading-tight font-bold tracking-tight">
+                {known ? formatNumber(totalTokensAvailable) : '—'}
+              </strong>
+              <span className="text-sm font-medium text-secondary-wh40k">
+                {known
+                  ? full + ' at cap · ' + (known - full) + ' below cap'
+                  : 'No balances reported'}
               </span>
-            </div>
-            {avgRegenSeconds !== null && (
-              <div className="text-[11px] text-(--text-tertiary) mt-1">
-                Avg regen: {formatShortDuration(avgRegenSeconds)}
-              </div>
-            )}
+            </p>
           </div>
-        )}
-        {showBurned && (
-          <div className="stat-card-wh40k p-3 sm:p-4 relative group">
-            <div className="stat-value-wh40k text-lg sm:text-2xl">
-              {formatNumber(totalOvercapped)}
-            </div>
-            <div className="stat-label-wh40k text-xs flex items-center gap-1">
-              Overcapped
-              <span
-                className="text-(--text-tertiary) cursor-help"
-                title="Tokens physically wasted by sitting at the 3/3 cap through a full 12h regen cycle. Unrecoverable."
-              >
-                ⓘ
-              </span>
-            </div>
+        </div>
+        {onBalance && known > 0 && (
+          <div
+            role="group"
+            aria-label="Filter players by available tokens"
+            className="grid min-w-0 grid-cols-4 gap-1.5"
+          >
+            {[3, 2, 1, 0].map((n) => {
+              const count = balances.filter((value) => value === n).length
+              return (
+                <button
+                  type="button"
+                  key={n}
+                  className="no-transition flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-0.5 py-1 text-xs hover:inset-ring-1 aria-pressed:border-(--accent) aria-pressed:inset-ring-2 aria-pressed:inset-ring-(--accent)"
+                  aria-pressed={balance === n}
+                  onClick={() => onBalance(n === balance ? null : n)}
+                >
+                  <span className="text-xs text-secondary-wh40k">
+                    {n} {n === 1 ? 'token' : 'tokens'}
+                  </span>
+                  <span aria-hidden className="flex gap-1">
+                    {[1, 2, 3].map((i) => (
+                      <span
+                        key={i}
+                        className={
+                          'h-2 w-3 -skew-x-12 rounded-xs ' +
+                          (i > n
+                            ? 'bg-(--card-border)'
+                            : n === 3
+                              ? 'bg-orange-500'
+                              : 'bg-(--accent)')
+                        }
+                      />
+                    ))}
+                  </span>
+                  <span className="inline-flex flex-wrap items-baseline justify-center gap-x-1">
+                    <strong className="text-sm">{count}</strong>{' '}
+                    {count === 1 ? 'player' : 'players'}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         )}
       </div>
-
-      {showBurned && (
-        <p className="text-[11px] sm:text-xs italic text-(--text-tertiary)">
-          Behind pace = tokens behind the guild&apos;s most active member
-          (participation proxy). Overcapped = tokens physically wasted at the
-          3/3 cap (unrecoverable).
+      <dl className="grid grid-cols-3 divide-x divide-(--card-border) border-y border-(--card-border) py-2">
+        {[
+          ['Used', formatNumber(totalStats.totalTokens)],
+          [
+            'Behind pace',
+            showBurned && measured ? formatNumber(totalBurned) : '—'
+          ],
+          [
+            'Overcapped',
+            showBurned && recorded && totalOvercapped != null
+              ? formatNumber(totalOvercapped)
+              : '—'
+          ]
+        ].map(([label, metric]) => (
+          <div key={label} className="text-center">
+            <dt className="text-xs text-secondary-wh40k">{label}</dt>
+            <dd className="text-lg font-bold">{metric}</dd>
+          </div>
+        ))}
+      </dl>
+      <details className="group px-(--kit-pad)">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-1 rounded-lg text-xs font-semibold text-secondary-wh40k [&::-webkit-details-marker]:hidden">
+          <span className="flex min-w-0 flex-wrap gap-x-3">
+            {sources
+              .filter((s) => s.count)
+              .map((source) => (
+                <span key={source.name}>
+                  {source.count} {source.name}
+                </span>
+              ))}
+            {unknown > 0 && <span>{unknown} unknown</span>}
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-primary-wh40k">
+            Details
+            <ChevronDown
+              size={15}
+              aria-hidden
+              className="group-open:rotate-180"
+            />
+          </span>
+        </summary>
+        <dl className="grid grid-cols-3 gap-2 border-t border-(--card-border) py-2 sm:grid-cols-5">
+          {extra.map(([name, metric]) => (
+            <div key={name}>
+              <dt className="text-xs text-secondary-wh40k">{name}</dt>
+              <dd className="text-sm font-semibold">{metric}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="pb-3 text-sm text-secondary-wh40k">
+          Behind pace estimates the gap to the guild’s most active member.
+          Overcapped counts full recharge cycles spent at 3/3. {recorded} of{' '}
+          {players.length} players have time-at-cap records. Season totals cover
+          all rarities.
         </p>
-      )}
-
-      <div className="flex flex-wrap items-center gap-3 text-xs text-secondary-wh40k bg-card/50 rounded-lg px-3 py-2 border border-card-border/30">
-        <span className="font-medium text-primary-wh40k">Data Sources:</span>
-        {dataSourceStats.liveCount > 0 && (
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-green-500" />
-            {dataSourceStats.liveCount} Live
-          </span>
-        )}
-        {dataSourceStats.calculatedCount > 0 && (
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-yellow-500" />
-            {dataSourceStats.calculatedCount} Estimated
-          </span>
-        )}
-        {dataSourceStats.cachedCount > 0 && (
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-blue-500" />
-            {dataSourceStats.cachedCount} Cached
-          </span>
-        )}
-        {dataSourceStats.defaultCount > 0 && (
-          <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-gray-500" />
-            {dataSourceStats.defaultCount} Default
-          </span>
-        )}
-        <span className="text-(--text-tertiary) ml-auto">
-          {cappedCount} capped (3/3)
-        </span>
-      </div>
-    </div>
+      </details>
+    </section>
   )
 }
-
 export default memo(SummaryStats)

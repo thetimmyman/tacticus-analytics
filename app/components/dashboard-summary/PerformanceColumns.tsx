@@ -9,8 +9,9 @@ import {
   getRarityPrefix,
   normalizeRarity
 } from '@tacticus/app-core/rarity-utils'
-import { MechanicusEmptyState as EmptyState } from '@tacticus/ui-kit/loading'
-import type { BossPerformanceMetric } from '@/app/lib/hooks/queries'
+import { Panel } from '@tacticus/ui-kit'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { ReportStatus, type ReportState } from './ReportStatus'
 import type {
   BossPerformanceSummary,
   LoopTokenEntry,
@@ -18,163 +19,168 @@ import type {
 } from '@/app/components/dashboard-summary/types'
 
 interface PerformanceColumnsProps {
-  loadPieChart: boolean
-  bossPerformanceData: BossPerformanceMetric[] | undefined
+  targetState: ReportState
+  retryTargets: () => void
+  tokenState: ReportState
+  retryTokens: () => void
   bossPerformance: BossPerformanceSummary[]
   primePerformance: PrimePerformanceSummary[]
   hasCluster: boolean
   loopTokenData: LoopTokenEntry[]
 }
 
+function TargetColumn({
+  targets,
+  hasCluster,
+  kind,
+  state
+}: {
+  targets: (BossPerformanceSummary | PrimePerformanceSummary)[]
+  hasCluster: boolean
+  kind: 'Boss' | 'Prime'
+  state: ReportState
+}) {
+  return (
+    <Panel
+      title={kind + ' damage'}
+      headingLevel={2}
+      meta="Average hit as a share of the best hit"
+    >
+      {state !== 'ready' || !targets.length ? (
+        <ReportStatus
+          state={state}
+          name={kind + ' hits'}
+          empty={`No ${kind.toLowerCase()} hits`}
+        />
+      ) : (
+        <ul className="space-y-3">
+          {targets.map((target) => {
+            const main = 'boss' in target
+            const name = main ? getBossDisplayName(target.boss) : target.prime
+            const rarity = normalizeRarity(target.rarity)
+            const stage = `${rarity ? getRarityPrefix(rarity) : ''}${target.level}`
+            return (
+              <li
+                className="flex items-start gap-2"
+                key={`${stage}-${target.encounterId}-${name}`}
+              >
+                {main && (
+                  <span aria-hidden className="shrink-0">
+                    <BossPortrait
+                      bossName={target.boss}
+                      size="small"
+                      variant="thumbnail"
+                    />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <ProgressBar
+                    label={stage + ' ' + name}
+                    avgValue={target.avgDamage}
+                    maxValue={target.maxDamage}
+                    vsClusterPercent={
+                      hasCluster ? target.vsClusterPercent : undefined
+                    }
+                    color={main ? 'blue' : 'green'}
+                  />
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Panel>
+  )
+}
+
 export function PerformanceColumns({
-  loadPieChart,
-  bossPerformanceData,
+  targetState,
+  retryTargets,
+  tokenState,
+  retryTokens,
   bossPerformance,
   primePerformance,
   hasCluster,
   loopTokenData
 }: PerformanceColumnsProps) {
+  const maxTokens = Math.max(...loopTokenData.map((row) => row.totalTokens), 1)
   return (
-    <>
-      {/* Three Column Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
-        {/* Boss Performance */}
-        <div className="card-wh40k chart-card p-3 sm:p-4 hover:shadow-xl hover:shadow-[color-mix(in_srgb,var(--primary)_20%,transparent)] hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)] transition-all duration-300">
-          <h3 className="subheading-wh40k">AVG vs MAX Damage to Bosses</h3>
-          <div className="space-y-3">
-            {!loadPieChart || !bossPerformanceData ? (
-              <div className="space-y-3">
-                {[
-                  'boss-skel-1',
-                  'boss-skel-2',
-                  'boss-skel-3',
-                  'boss-skel-4',
-                  'boss-skel-5'
-                ].map((id) => (
-                  <div key={id} className="animate-pulse">
-                    <div className="h-4 bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-sm mb-2"></div>
-                    <div className="h-6 bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-sm"></div>
-                  </div>
-                ))}
-              </div>
-            ) : bossPerformance.length > 0 ? (
-              bossPerformance.map((boss) => (
-                <ProgressBar
-                  key={`boss-${boss.tier}-${boss.boss}`}
-                  label={`${normalizeRarity(boss.rarity) ? getRarityPrefix(normalizeRarity(boss.rarity)!) : 'L'}${boss.tier} ${getBossDisplayName(boss.boss)}`}
-                  avgValue={boss.avgDamage}
-                  maxValue={boss.maxDamage}
-                  vsClusterPercent={
-                    hasCluster ? boss.vsClusterPercent : undefined
-                  }
-                  color="blue"
-                />
-              ))
-            ) : (
-              <EmptyState
-                title="No Boss data Available"
-                description="No boss data are currently available"
-              />
-            )}
-          </div>
-        </div>
-
-        {/* Prime Performance */}
-        <div className="card-wh40k p-3 sm:p-4 hover:shadow-xl hover:shadow-[color-mix(in_srgb,var(--primary)_20%,transparent)] hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)] transition-all duration-300">
-          <h3 className="subheading-wh40k text-green-400">
-            AVG vs MAX Damage to Primes
-          </h3>
-          <div className="space-y-3 max-h-64 sm:max-h-96 overflow-y-auto">
-            {!loadPieChart || !bossPerformanceData ? (
-              <div className="space-y-3">
-                {[
-                  'prime-skel-1',
-                  'prime-skel-2',
-                  'prime-skel-3',
-                  'prime-skel-4'
-                ].map((id) => (
-                  <div key={id} className="animate-pulse">
-                    <div className="h-4 bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-sm mb-2"></div>
-                    <div className="h-6 bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-sm"></div>
-                  </div>
-                ))}
-              </div>
-            ) : primePerformance.length > 0 ? (
-              primePerformance.map((prime) => (
-                <ProgressBar
-                  key={prime.prime}
-                  label={`${normalizeRarity(prime.rarity) ? getRarityPrefix(normalizeRarity(prime.rarity)!) : 'L'}${prime.level} ${prime.prime}`}
-                  avgValue={prime.avgDamage}
-                  maxValue={prime.maxDamage}
-                  vsClusterPercent={
-                    hasCluster ? prime.vsClusterPercent : undefined
-                  }
-                  color="green"
-                />
-              ))
-            ) : (
-              <EmptyState
-                title="No Prime data Available"
-                description="No prime data are currently available"
-              />
-            )}
-          </div>
-        </div>
-
-        {/* Tokens Per Lap */}
-        <div className="card-wh40k p-3 sm:p-4 hover:shadow-xl hover:shadow-[color-mix(in_srgb,var(--primary)_20%,transparent)] hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)] transition-all duration-300">
-          <h3 className="subheading-wh40k text-yellow-400">Tokens Per Lap</h3>
-          <div className="mb-3 sm:mb-4 p-2 sm:p-3 bg-slate-800/50 rounded-lg border border-(--card-border)">
-            <div className="text-center text-xs sm:text-sm flex items-center justify-center gap-2 sm:gap-3">
-              <span className="text-(--accent) font-semibold">
+    <div className="grid grid-cols-1 items-start gap-(--kit-gap) md:grid-cols-2 xl:grid-cols-3">
+      {targetState === 'failed' ? (
+        <Panel className="md:col-span-2">
+          <ReportStatus
+            name="Target results"
+            state={targetState}
+            retry={retryTargets}
+          />
+        </Panel>
+      ) : (
+        <>
+          <TargetColumn
+            kind="Boss"
+            hasCluster={hasCluster}
+            targets={bossPerformance}
+            state={targetState}
+          />
+          <TargetColumn
+            kind="Prime"
+            hasCluster={hasCluster}
+            targets={primePerformance}
+            state={targetState}
+          />
+        </>
+      )}
+      <Panel
+        title="Tokens by lap"
+        headingLevel={2}
+        className="md:col-span-2 xl:col-span-1"
+        meta={
+          tokenState === 'ready' && loopTokenData.length > 0 ? (
+            <span className="flex flex-wrap gap-x-3 gap-y-1 tabular-nums">
+              <span>
                 Bosses:{' '}
-                {loopTokenData.reduce((sum, l) => sum + l.bossTokens, 0)}
+                {loopTokenData.reduce((sum, row) => sum + row.bossTokens, 0)}
               </span>
-              <span className="text-secondary-wh40k">•</span>
-              <span className="text-(--accent) font-semibold">
+              <span>
                 Primes:{' '}
-                {loopTokenData.reduce((sum, l) => sum + l.primeTokens, 0)}
+                {loopTokenData.reduce((sum, row) => sum + row.primeTokens, 0)}
               </span>
-              <span className="text-secondary-wh40k">•</span>
-              <span className="text-yellow-400 font-semibold">
+              <strong className="text-primary-wh40k">
                 Total:{' '}
-                {loopTokenData.reduce((sum, l) => sum + l.totalTokens, 0)}
-              </span>
-            </div>
+                {loopTokenData.reduce((sum, row) => sum + row.totalTokens, 0)}
+              </strong>
+            </span>
+          ) : (
+            'Selected rarities'
+          )
+        }
+      >
+        {tokenState !== 'ready' || !loopTokenData.length ? (
+          <ReportStatus
+            state={tokenState}
+            name="Lap tokens"
+            retry={retryTokens}
+            empty="No token counts for these rarities"
+          />
+        ) : (
+          <div className="space-y-3">
+            {[...loopTokenData]
+              .sort((a, b) => b.actualLoop - a.actualLoop)
+              .map((row) => (
+                <StackedProgressBar
+                  key={row.actualLoop}
+                  label={`Lap ${row.loop}`}
+                  segments={[
+                    { label: 'Bosses', value: row.bossTokens, color: 'blue' },
+                    { label: 'Primes', value: row.primeTokens, color: 'pink' }
+                  ]}
+                  total={maxTokens}
+                  showLabels={false}
+                />
+              ))}
           </div>
-          <div className="max-h-64 sm:max-h-96 overflow-y-auto space-y-2 sm:space-y-3 pr-2">
-            {(() => {
-              const maxTokens = Math.max(
-                ...loopTokenData.map((l) => l.totalTokens),
-                1
-              )
-
-              return [...loopTokenData]
-                .sort((a, b) => b.actualLoop - a.actualLoop)
-                .map((loop) => (
-                  <StackedProgressBar
-                    key={loop.actualLoop}
-                    label={`Loop ${loop.loop}`}
-                    segments={[
-                      {
-                        label: 'Bosses',
-                        value: loop.bossTokens,
-                        color: 'blue'
-                      },
-                      {
-                        label: 'Primes',
-                        value: loop.primeTokens,
-                        color: 'pink'
-                      }
-                    ]}
-                    total={maxTokens}
-                    showLabels={false}
-                  />
-                ))
-            })()}
-          </div>
-        </div>
-      </div>
-    </>
+        )}
+      </Panel>
+    </div>
   )
 }

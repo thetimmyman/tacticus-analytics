@@ -12,6 +12,7 @@ const mockBossCatalog = vi.hoisted(() => ({
 
 const mockSupabase = vi.hoisted(() => {
   const battleEntries: unknown[] = []
+  const fault = { active: false }
   const eqCalls: Array<{ table: string; column: string; value: unknown }> = []
 
   const resolveTableData = (table: string) => {
@@ -50,7 +51,7 @@ const mockSupabase = vi.hoisted(() => {
       range: vi.fn(() =>
         Promise.resolve({
           data: battleEntries,
-          error: null,
+          error: fault.active ? { message: 'Unavailable' } : null,
           count: battleEntries.length
         })
       ),
@@ -95,7 +96,7 @@ const mockSupabase = vi.hoisted(() => {
     return Promise.resolve({ data: null, error: null })
   })
 
-  return { from, rpc, battleEntries, eqCalls }
+  return { from, rpc, battleEntries, eqCalls, fault }
 })
 
 vi.mock('@/app/lib/db/client', () => ({
@@ -139,22 +140,6 @@ vi.mock('@/app/components/MultipleCategoryBadges', () => ({
   default: () => <div data-testid="category-badges" />
 }))
 
-vi.mock('@tacticus/ui-kit', () => ({
-  EmptyState: ({
-    title,
-    description
-  }: {
-    title: string
-    description: string
-  }) => (
-    <div data-testid="empty-state">
-      <h3>{title}</h3>
-      <p>{description}</p>
-    </div>
-  ),
-  TableSkeleton: () => <div data-testid="table-skeleton" />
-}))
-
 vi.mock('@/app/lib/catalogs', () => ({
   useBossCatalog: vi.fn(() => ({ data: mockBossCatalog })),
   useHeroCatalog: vi.fn(() => ({ data: mockHeroCatalog })),
@@ -187,6 +172,7 @@ describe('BattleLog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockSupabase.battleEntries.length = 0
+    mockSupabase.fault.active = false
     mockSupabase.eqCalls.length = 0
   })
 
@@ -234,6 +220,42 @@ describe('BattleLog', () => {
       const searchInput = screen.getByPlaceholderText(/search/i)
       fireEvent.change(searchInput, { target: { value: 'TestPlayer' } })
     })
+  })
+
+  it('keeps the search, page size and filters available after an error', async () => {
+    mockSupabase.fault.active = true
+    render(<BattleLog selectedGuild="TESTGUILD" selectedSeason="81" />)
+    const search = screen.getByRole('searchbox', {
+      name: 'Search player or boss'
+    })
+    fireEvent.change(search, { target: { value: 'Example' } })
+    fireEvent.change(
+      screen.getByRole('combobox', { name: 'Battles per page' }),
+      { target: { value: '25' } }
+    )
+    fireEvent.change(screen.getByRole('combobox', { name: 'Damage dealt' }), {
+      target: { value: 'high' }
+    })
+    const retry = await screen.findByRole('button', {
+      name: 'Retry battle log'
+    })
+    expect(
+      screen.queryByText('Try adjusting your search or filters')
+    ).toBeNull()
+    mockSupabase.fault.active = false
+    fireEvent.click(retry)
+    expect(
+      await screen.findByText('Try adjusting your search or filters')
+    ).toBeVisible()
+    expect(search).toHaveValue('Example')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(search).toHaveValue('')
+    expect(screen.getByRole('combobox', { name: 'Damage dealt' })).toHaveValue(
+      'all'
+    )
+    expect(
+      screen.getByRole('combobox', { name: 'Battles per page' })
+    ).toHaveValue('25')
   })
 
   it('handles damage filter change', async () => {
@@ -311,7 +333,9 @@ describe('BattleLog', () => {
     })
 
     const row = container.querySelector('.border-red-600') as HTMLElement
-    expect(row).toHaveClass('bg-red-900/30')
+    expect(row).toHaveClass(
+      'bg-[color-mix(in_srgb,var(--danger)_8%,var(--card-bg))]'
+    )
     expect(row).toHaveClass('hover:border-red-500')
     expect(row.querySelectorAll('.text-red-400').length).toBeGreaterThan(0)
   })

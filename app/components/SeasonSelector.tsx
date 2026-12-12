@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useId, useMemo } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
 import { createComponentLogger } from '@/app/lib/logging/client'
@@ -93,6 +93,7 @@ export default function SeasonSelector({
   autoSelectLatest = false,
   compact = false
 }: SeasonSelectorProps) {
+  const pickerId = useId()
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -210,7 +211,7 @@ export default function SeasonSelector({
     ? 'sr-only'
     : 'text-sm font-medium text-accent-wh40k'
   const selectorClassName = compact
-    ? 'h-7 px-2 pr-6 rounded-sm bg-card-bg border border-primary-wh40k text-primary-wh40k text-sm font-semibold tabular-nums shrink-0 min-w-22 focus:border-accent-wh40k focus:outline-hidden'
+    ? 'h-7 min-h-11 px-2 pr-6 rounded-lg bg-card-bg border border-primary-wh40k text-primary-wh40k text-sm font-semibold tabular-nums shrink-0 min-w-22 focus:border-accent-wh40k focus-visible:outline-2 focus-visible:outline-(--text-primary)'
     : 'px-3 py-1.5 rounded-sm bg-card-bg border border-primary-wh40k text-primary-wh40k text-sm focus:border-accent-wh40k focus:outline-hidden'
   const selectorStyle = undefined
 
@@ -227,11 +228,11 @@ export default function SeasonSelector({
 
   return (
     <div className={containerClassName}>
-      <label htmlFor="season-select" className={labelClassName}>
+      <label htmlFor={pickerId} className={labelClassName}>
         Season:
       </label>
       <select
-        id="season-select"
+        id={pickerId}
         value={resolvedSeasonValue}
         onChange={(e) => handleSeasonChange(e.target.value)}
         className={selectorClassName}

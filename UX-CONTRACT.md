@@ -85,3 +85,49 @@ page actions at narrow phone widths and a desktop width. Exercise keyboard
 sorting, navigation targets, long titles, empty/unavailable states and both
 supported theme modes with synthetic data. Native component fixtures qualify
 the changed layout families; they do not claim a new backend or device capability.
+
+## Page finder
+
+The search button and Ctrl+K or Command+K open the same dialog from the active
+navigation bar. The shortcut leaves form fields, editors, menus and other dialogs
+alone. The finder uses only the visible sections already supplied to that bar.
+It filters locally by page and workspace, carries the selected season to internal
+links, and labels external links that open in a new tab. No search history is saved.
+Inactive sessions keep their limited menu.
+
+The field starts empty. Type words in any order, then press Enter to follow the
+first match. Up and Down move between results and the field. Each row is a link
+that also works with Tab. Clear restores the list, and Escape restores focus.
+
+## Account and guild setup
+
+- A combined sign-in and registration view has one selected tab and a labelled
+  panel. Arrows, Home and End move focus and change the visible form.
+- Password reveal controls affect only their own field. They preserve the value
+  and do not submit the form. Delivery, verification and redirects stay with
+  the account flow.
+- Enter in the invite field checks that code once. Claiming a roster entry
+  requires the existing validation steps and a separate action.
+
+## Daily briefing
+
+- Both briefing tabs preserve the selected season and unrelated query options.
+  Switching tabs never grants access to the officer view.
+- Each readiness figure keeps its own destination and missing-data state.
+  Full token balances, refill times and sync failures have text labels.
+- A missing target comparison is distinct from meeting or exceeding the
+  target. Target source and guild average stay visible on small screens.
+
+## Raid reports
+
+- The season selector in the navigation owns the season. Jumping to a report
+  brings its heading into view and moves keyboard focus to that section.
+- The headline covers all rarities. The ledger states the damage scope and the
+  selected token scope. It shows a per-token value only for comparable totals.
+- Lap numbers follow the whole season even when the first lap has no results
+  for the selected rarities. The ledger, chart, analysis and battle groups
+  must agree. The prime summary line is not an extra encounter.
+- Selecting a line in the damage legend also lists its lap values. A second
+  selection restores all lines. The lap table and chart follow the same target.
+- Battle filters, search and page size survive a failed read. Retry leaves
+  them intact. Reset clears search and filters and keeps the chosen page size.

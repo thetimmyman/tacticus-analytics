@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { extractErrorMessage } from '@/app/lib/utils/error-message'
 import {
@@ -8,13 +8,12 @@ import {
   RefreshCw,
   ArrowLeft,
   Loader2,
-  BarChart3,
-  ExternalLink,
   Key,
   MessageSquare,
   Check
 } from 'lucide-react'
-import { Button } from '@tacticus/ui-kit'
+import { Button, PageHeader } from '@tacticus/ui-kit'
+import { RosterLinks, rosterActionClass } from '../components/RosterActions'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import {
   mergeRosterUnits,
@@ -25,14 +24,10 @@ import {
   readCachedRoster,
   writeCachedRoster
 } from '@/app/(dashboard)/roster/utils/roster-response-cache'
-import { processUnits } from '../_lib/process-units'
-import { useHeroMappings } from '../_lib/useHeroMappings'
-import { useRosterFilters } from '../_lib/useRosterFilters'
-import { useRosterViewState } from '../_lib/useRosterViewState'
-import { RosterFilterBar } from '../components/RosterFilterBar'
-import { RosterPagination } from '../components/RosterPagination'
-import { RosterToolbar } from '../components/RosterToolbar'
-import { RosterUnitsView } from '../components/RosterUnitsView'
+import {
+  RosterCollection,
+  useRosterCollection
+} from '../components/RosterCollection'
 import { MemberName } from '@/app/components/ui/MemberName'
 import { dbClient } from '@/app/lib/db/client'
 
@@ -69,16 +64,7 @@ export default function MemberRosterClient({
   const [discordMessageSent, setDiscordMessageSent] = useState(false)
   const [discordError, setDiscordError] = useState<string | null>(null)
 
-  const heroMappings = useHeroMappings()
-  const rf = useRosterFilters(units, heroMappings)
-  const {
-    currentPage,
-    setCurrentPage,
-    pageSize,
-    setPageSize,
-    viewMode,
-    changeViewMode
-  } = useRosterViewState()
+  const collection = useRosterCollection(units)
 
   // No server cache on the Tacticus branch, so cache repeat opens; the controller is the in-flight latch.
   const rosterRequestRef = useRef<AbortController | null>(null)
@@ -248,45 +234,19 @@ export default function MemberRosterClient({
     }
   }
 
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [
-    rf.searchTerm,
-    rf.factionFilter,
-    rf.allianceFilter,
-    rf.rarityFilter,
-    rf.rankTierFilter,
-    rf.abilityMinFilter,
-    rf.abilityMaxFilter,
-    rf.metaTeamFilter,
-    setCurrentPage
-  ])
-
-  const totalPages = Math.ceil(rf.filteredAndSortedUnits.length / pageSize)
-
-  const paginatedUnits = useMemo(() => {
-    const start = (currentPage - 1) * pageSize
-    return processUnits(
-      rf.filteredAndSortedUnits.slice(start, start + pageSize),
-      heroMappings
-    )
-  }, [rf.filteredAndSortedUnits, currentPage, pageSize, heroMappings])
-
   if (loading) {
     return (
       <div className="max-w-6xl mx-auto">
-        <div className="flex items-center gap-4 mb-8">
-          <Link href="/guild-management/members">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to Members
-            </Button>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <Link href="/guild-management/members" className={rosterActionClass}>
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Back to Members
           </Link>
-          <h1 className="text-3xl font-bold text-primary-wh40k">
+          <h1 className="min-w-0 text-xl font-bold wrap-anywhere text-primary-wh40k sm:text-2xl">
             Member Roster
           </h1>
         </div>
-        <div className="card-wh40k p-12 text-center">
+        <div role="status" className="card-wh40k p-6 text-center">
           <Loader2 className="h-8 w-8 animate-spin text-(--accent) mx-auto mb-4" />
           <p className="text-secondary-wh40k">
             Loading roster from Tacticus...
@@ -299,14 +259,12 @@ export default function MemberRosterClient({
   if (error && errorCode === 'NO_API_KEY') {
     return (
       <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-4 mb-8">
-          <Link href="/guild-management/members">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to Members
-            </Button>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <Link href="/guild-management/members" className={rosterActionClass}>
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Back to Members
           </Link>
-          <h1 className="text-3xl font-bold text-primary-wh40k">
+          <h1 className="min-w-0 text-xl font-bold wrap-anywhere text-primary-wh40k sm:text-2xl">
             {playerName ? `${playerName}'s Roster` : 'Member Roster'}
           </h1>
         </div>
@@ -437,14 +395,12 @@ export default function MemberRosterClient({
   if (error) {
     return (
       <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-4 mb-8">
-          <Link href="/guild-management/members">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to Members
-            </Button>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <Link href="/guild-management/members" className={rosterActionClass}>
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Back to Members
           </Link>
-          <h1 className="text-3xl font-bold text-primary-wh40k">
+          <h1 className="min-w-0 text-xl font-bold wrap-anywhere text-primary-wh40k sm:text-2xl">
             {playerName ? `${playerName}'s Roster` : 'Member Roster'}
           </h1>
         </div>
@@ -471,90 +427,45 @@ export default function MemberRosterClient({
   }
 
   return (
-    <div className="max-w-7xl mx-auto">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4">
-        <div className="flex items-center gap-3">
-          <Link href="/guild-management/members">
-            <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back
-            </Button>
-          </Link>
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-primary-wh40k">
-              <MemberName value={playerName} />
-              &apos;s Roster
-            </h1>
-            {powerLevel && (
-              <p className="text-sm text-secondary-wh40k">
-                Power Level: {formatNumber(powerLevel)}
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {guildCode && (
+    <div className="mx-auto max-w-7xl">
+      <PageHeader
+        title={
+          <>
+            <MemberName value={playerName} />
+            &apos;s Roster
+          </>
+        }
+        description={
+          powerLevel != null
+            ? `Power level ${formatNumber(powerLevel)}`
+            : undefined
+        }
+        actions={
+          <>
             <Link
-              href={`/player-stats?player=${encodeURIComponent(playerName)}&guild=${encodeURIComponent(guildCode)}`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-sm bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] rounded-md text-(--accent) transition-colors"
+              href="/guild-management/members"
+              className={rosterActionClass}
             >
-              <BarChart3 className="h-4 w-4" />
-              <MemberName value={playerName} />
-              &apos;s Stats
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              Members
             </Link>
-          )}
-          {tacticusShareUrl && (
-            <a
-              href={tacticusShareUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:text-sm bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 rounded-md text-purple-400 transition-colors"
+            <RosterLinks
+              playerName={playerName}
+              guildCode={guildCode}
+              planner={tacticusShareUrl}
+            />
+            <button
+              type="button"
+              onClick={() => void fetchRoster({ force: true })}
+              className={rosterActionClass}
             >
-              <ExternalLink className="h-4 w-4" />
-              Planner
-            </a>
-          )}
-          <Button
-            onClick={() => void fetchRoster({ force: true })}
-            variant="outline"
-            size="sm"
-          >
-            <RefreshCw className="h-4 w-4 mr-1.5" />
-            Refresh
-          </Button>
-        </div>
-      </div>
-
-      <RosterFilterBar rf={rf} />
-
-      <RosterToolbar
-        rf={rf}
-        shownCount={rf.filteredAndSortedUnits.length}
-        totalCount={units.length}
-        viewMode={viewMode}
-        onViewModeChange={changeViewMode}
+              <RefreshCw className="size-4" aria-hidden="true" />
+              Refresh
+            </button>
+          </>
+        }
       />
-
-      <RosterUnitsView
-        units={paginatedUnits}
-        totalFilteredCount={rf.filteredAndSortedUnits.length}
-        viewMode={viewMode}
-        rf={rf}
-      />
-
-      {rf.filteredAndSortedUnits.length > 0 && (
-        <RosterPagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          pageSize={pageSize}
-          totalItems={rf.filteredAndSortedUnits.length}
-          onPageChange={setCurrentPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size)
-            setCurrentPage(1)
-          }}
-        />
-      )}
+      <RosterCollection key={playerId} {...collection} />
     </div>
   )
 }

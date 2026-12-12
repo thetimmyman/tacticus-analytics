@@ -84,6 +84,16 @@ describe('LapLedger', () => {
     expect(screen.queryByRole('table')).toBeNull()
   })
 
+  it('never divides a fixed damage total by tokens from a different selection', () => {
+    render(
+      <LapLedger state="ready" rows={rows} season="9" rarities={['Mythic']} />
+    )
+    expect(screen.getByText(/Per-token damage requires/)).toBeVisible()
+    expect(screen.queryByText('150k')).toBeNull()
+    expect(screen.queryByText('Per token')).toBeNull()
+    expect(screen.getAllByText('80')).toHaveLength(2)
+  })
+
   it('names the rarities the token figures cover', () => {
     render(
       <LapLedger

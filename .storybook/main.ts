@@ -18,13 +18,34 @@ const config: StorybookConfig = {
     options: {}
   },
   staticDirs: ['../public'],
-  docs: {
-    autodocs: 'tag'
-  },
   viteFinal: async (viteConfig) =>
     mergeConfig(viteConfig, {
+      // staticDirs owns the asset copy. A second writer can race Storybook
+      // to create the same image directories in a production preview build.
+      build: { copyPublicDir: false },
       resolve: {
         alias: [
+          {
+            find: '@/app/(dashboard)/player-stats/search/[searchName]/actions',
+            replacement: resolve(
+              process.cwd(),
+              '.storybook/fixtures/player-reports.ts'
+            )
+          },
+          {
+            find: '@tacticus/app-core/image-optimization',
+            replacement: resolve(
+              process.cwd(),
+              '.storybook/fixtures/image-optimization.ts'
+            )
+          },
+          {
+            find: '@tacticus/app-core/error-handler',
+            replacement: resolve(
+              process.cwd(),
+              '.storybook/fixtures/error-handler.ts'
+            )
+          },
           {
             find: /^@\/app\/lib\/db\/client$/,
             replacement: resolve(

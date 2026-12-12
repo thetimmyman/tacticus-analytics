@@ -56,7 +56,7 @@ export function Panel({
     <Tag
       aria-labelledby={title ? titleId : undefined}
       className={cn(
-        'min-w-0 overflow-hidden rounded-lg border',
+        'min-w-0 overflow-hidden rounded-xl border',
         variantStyles[variant],
         className
       )}
@@ -66,26 +66,26 @@ export function Panel({
         <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5 border-b border-(--card-border) px-(--kit-pad) py-[calc(var(--kit-pad)*0.7)]">
           <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
             {kicker && (
-              <div className="text-micro font-semibold uppercase tracking-wider text-secondary-wh40k">
+              <div className="text-xs font-semibold uppercase tracking-wider text-secondary-wh40k">
                 {kicker}
               </div>
             )}
             {title && (
               <Heading
                 id={titleId}
-                className="text-sm font-semibold text-primary-wh40k sm:text-base"
+                className="text-base font-semibold leading-snug wrap-anywhere text-primary-wh40k"
               >
                 {title}
               </Heading>
             )}
             {meta && (
-              <div className="text-micro text-secondary-wh40k sm:text-xs">
+              <div className="text-xs wrap-anywhere text-secondary-wh40k">
                 {meta}
               </div>
             )}
           </div>
           {actions && (
-            <div className="flex min-w-0 basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:justify-end">
+            <div className="flex min-w-0 max-w-full basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:justify-end">
               {actions}
             </div>
           )}
@@ -93,7 +93,7 @@ export function Panel({
       )}
       <div className={cn(!flush && 'p-(--kit-pad)')}>{children}</div>
       {footer && (
-        <div className="border-t border-(--card-border) px-(--kit-pad) py-[calc(var(--kit-pad)*0.6)] text-micro text-secondary-wh40k sm:text-xs">
+        <div className="border-t border-(--card-border) px-(--kit-pad) py-[calc(var(--kit-pad)*0.6)] text-xs wrap-anywhere text-secondary-wh40k">
           {footer}
         </div>
       )}

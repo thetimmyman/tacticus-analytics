@@ -152,6 +152,21 @@ describe('PlayerBattleLog', () => {
     expect(screen.getByRole('button', { name: /Battles/i })).toBeInTheDocument()
   })
 
+  it('names the bomb filter and only offers applicable choices in a bombs-only log', () => {
+    const props = { selectedGuild: 'TEST', selectedSeason: 'S1' }
+    const { rerender } = render(<PlayerBattleLog {...props} />)
+    const bombs = () => screen.getByRole('button', { name: 'Bombs' })
+    expect(bombs()).toHaveAttribute('aria-pressed', 'false')
+    rerender(<PlayerBattleLog {...props} bombsOnly />)
+    expect(screen.queryByRole('button', { name: 'Battles' })).toBeNull()
+    expect(bombs()).toHaveAttribute('aria-pressed', 'true')
+    rerender(<PlayerBattleLog {...props} />)
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
   it('changes filter when button clicked', async () => {
     render(
       <PlayerBattleLog

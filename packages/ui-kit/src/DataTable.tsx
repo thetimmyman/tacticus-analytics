@@ -10,7 +10,13 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import { ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
+import {
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight
+} from 'lucide-react'
 import clsx from 'clsx'
 import { EmptyState } from './EmptyState'
 
@@ -20,6 +26,8 @@ export interface DataTableColumn<Row, Key extends string = string> {
   /** Stable identifier, also used as the sort key. */
   key: Key
   header: ReactNode
+  /** Short text equivalent for a rich header in sort controls. */
+  sortLabel?: string
   render: (row: Row) => ReactNode
   /** Defaults to true. */
   sortable?: boolean
@@ -69,6 +77,8 @@ interface DataTableBaseProps<Row, Key extends string> {
    * inside `maxHeight`, so a page that scrolls the whole document sees no change.
    */
   stickyHeader?: boolean
+  /** Keep row identities visible during horizontal scrolling, including above the mobile-card breakpoint. */
+  stickyFirstColumn?: boolean
   /** Height at which a sticky-header table starts to scroll. Default `70vh`. */
   maxHeight?: string
 }
@@ -124,18 +134,26 @@ export function DataTable<Row, Key extends string = string>({
   tableClassName,
   density = 'default',
   stickyHeader = false,
+  stickyFirstColumn = !mobileCard && columns.length >= 5,
   maxHeight = '70vh'
 }: DataTableProps<Row, Key>) {
   // Edge shadows show that more of a wide table lies beyond the visible edge.
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const [edges, setEdges] = useState({ start: false, end: false })
+  const [edges, setEdges] = useState({
+    start: false,
+    end: false,
+    vertical: false
+  })
   const updateEdges = useCallback(() => {
     const node = scrollerRef.current
     if (!node) return
     const start = node.scrollLeft > 1
     const end = node.scrollLeft + node.clientWidth < node.scrollWidth - 1
+    const vertical = node.scrollHeight > node.clientHeight + 1
     setEdges((prev) =>
-      prev.start === start && prev.end === end ? prev : { start, end }
+      prev.start === start && prev.end === end && prev.vertical === vertical
+        ? prev
+        : { start, end, vertical }
     )
   }, [])
   useEffect(() => {
@@ -164,6 +182,7 @@ export function DataTable<Row, Key extends string = string>({
   )
 
   const mobileSortId = useId()
+  const scrollId = useId()
 
   const isControlled = sort !== undefined
   const requestedSortKey = isControlled ? sort.key : internalSortKey
@@ -236,12 +255,18 @@ export function DataTable<Row, Key extends string = string>({
     onSortChange?.({ key, direction: nextDirection })
   }
 
+  const columnLabel = (column: DataTableColumn<Row, Key>) =>
+    column.sortLabel ||
+    (typeof column.header === 'string' && column.header) ||
+    column.headerTitle ||
+    String(column.key)
+
   const getSortLabel = (
-    header: ReactNode,
+    column: DataTableColumn<Row, Key>,
     isActive: boolean,
     isSortable: boolean
   ) => {
-    const headerText = typeof header === 'string' ? header : 'column'
+    const headerText = columnLabel(column)
     if (!isSortable) return undefined
     if (!isActive) return `Sort by ${headerText}`
     return direction === 'asc'
@@ -263,20 +288,23 @@ export function DataTable<Row, Key extends string = string>({
     const actions = rest.filter((col) => col.header === '')
     return (
       <>
-        <div className="text-sm font-semibold break-words">
+        <div className="text-sm font-semibold wrap-anywhere text-primary-wh40k">
           {title.render(row)}
         </div>
         {fields.length > 0 && (
-          <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+          <dl className="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-1.5 border-t border-(--card-border) pt-2 text-sm tabular-nums">
             {fields.map((col) => (
               <Fragment key={col.key}>
-                <dt className="text-secondary-wh40k" title={col.headerTitle}>
+                <dt
+                  className="min-w-0 wrap-anywhere text-secondary-wh40k"
+                  title={col.headerTitle}
+                >
                   {col.header}
                 </dt>
                 <dd
                   className={clsx(
-                    'min-w-0 break-words',
-                    col.align === 'right' && 'text-right'
+                    'min-w-0 wrap-anywhere font-medium text-primary-wh40k',
+                    col.align !== 'left' && 'text-right'
                   )}
                 >
                   {col.render(row)}
@@ -286,7 +314,7 @@ export function DataTable<Row, Key extends string = string>({
           </dl>
         )}
         {actions.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-(--card-border) pt-2">
             {actions.map((col) => (
               <Fragment key={col.key}>{col.render(row)}</Fragment>
             ))}
@@ -307,7 +335,7 @@ export function DataTable<Row, Key extends string = string>({
           {sorted.map((row) => (
             <li
               key={rowKey(row)}
-              className="rounded-lg border border-(--card-border) bg-(--card-bg) p-3"
+              className="min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-3 text-primary-wh40k focus-within:border-(--primary)"
             >
               {renderCard(row)}
             </li>
@@ -317,10 +345,29 @@ export function DataTable<Row, Key extends string = string>({
   }
 
   const sortableColumns = columns.filter((col) => col.sortable !== false)
-  // A wide table that stays a table on a phone scrolls sideways, so the first
-  // column stays pinned to keep each row identifiable while it scrolls.
-  const stickyFirstColumn = !mobileCard && columns.length >= 5
 
+  const activeColumn = sortableColumns.find((column) => column.key === sortKey)
+  const overflowing = edges.start || edges.end
+  const scrollable = overflowing || edges.vertical
+  const scrollColumns = (sign: -1 | 1) => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const headers = Array.from(scroller.querySelectorAll('thead > tr > th'))
+      .map((header) => header.getBoundingClientRect())
+      .filter((rect) => rect.width > 0)
+    const pinned = stickyFirstColumn ? (headers.shift()?.width ?? 0) : 0
+    const start = scroller.getBoundingClientRect().left + pinned
+    const available = Math.max(1, scroller.clientWidth - pinned)
+    // Retain at least one touch target of context. If an entire cell is
+    // wider than what remains, advance one viewport instead.
+    const stops = headers
+      .map((header) => header.left - start)
+      .filter((offset) => sign * offset > 1 && sign * offset <= available - 44)
+    const left = sign === 1 ? stops.at(-1) : stops[0]
+    scroller.scrollBy({
+      left: left == null ? sign * available : Math.ceil(left) + 1
+    })
+  }
   const edgeShadow = (side: 'start' | 'end') =>
     clsx(
       'pointer-events-none absolute inset-y-0 z-20 w-3 transition-opacity duration-fast',
@@ -331,33 +378,63 @@ export function DataTable<Row, Key extends string = string>({
     )
 
   return (
-    <div className={clsx('relative', className)}>
-      <div
-        ref={scrollerRef}
-        className={clsx(
-          'overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary)',
-          stickyHeader && 'overflow-y-auto'
-        )}
-        style={stickyHeader ? { maxHeight } : undefined}
-        role={stickyFirstColumn ? 'region' : undefined}
-        aria-label={stickyFirstColumn ? 'Scrollable data table' : undefined}
-        tabIndex={stickyFirstColumn ? 0 : undefined}
-      >
-        {mobileCard && sortableColumns.length > 0 && (
-          <div
-            className="mb-2 flex items-center gap-2 lg:hidden"
-            data-testid="datatable-mobile-sort"
-          >
-            <label
-              className="shrink-0 text-xs text-secondary-wh40k"
-              htmlFor={mobileSortId}
+    <div className={clsx('min-w-0', className)}>
+      {sortableColumns.length > 0 && (
+        <span role="status" aria-atomic="true" className="sr-only">
+          {activeColumn
+            ? `Sorted by ${columnLabel(activeColumn)}, ${direction === 'asc' ? 'ascending' : 'descending'}`
+            : ''}
+        </span>
+      )}
+      {overflowing && (
+        <div
+          className={clsx(
+            'flex items-center justify-between gap-2 border-b border-(--card-border) px-2 text-sm text-secondary-wh40k',
+            mobileCard && 'hidden lg:flex'
+          )}
+          data-testid="datatable-scroll-hint"
+        >
+          <span className="min-w-0 text-xs font-medium">Scroll columns</span>
+          <div role="group" aria-label="Scroll columns" className="flex gap-1">
+            <button
+              type="button"
+              disabled={!edges.start}
+              aria-controls={scrollId}
+              aria-label="Previous columns"
+              className="grid size-11 place-items-center rounded-lg text-primary-wh40k enabled:hover:bg-(--hover-bg) focus-visible:-outline-offset-2 disabled:opacity-40"
+              onClick={() => scrollColumns(-1)}
             >
-              Sort by
-            </label>
+              <ChevronLeft className="size-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              disabled={!edges.end}
+              aria-controls={scrollId}
+              aria-label="Next columns"
+              className="grid size-11 place-items-center rounded-lg text-primary-wh40k enabled:hover:bg-(--hover-bg) focus-visible:-outline-offset-2 disabled:opacity-40"
+              onClick={() => scrollColumns(1)}
+            >
+              <ChevronRight className="size-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+      {mobileCard && sortableColumns.length > 0 && (
+        <div
+          className="@container/sorting mb-2 flex min-w-0 flex-wrap items-center gap-2 lg:hidden"
+          data-testid="datatable-mobile-sort"
+        >
+          <label
+            className="sr-only shrink-0 text-sm font-medium text-secondary-wh40k @[18rem]/sorting:not-sr-only"
+            htmlFor={mobileSortId}
+          >
+            Sort by
+          </label>
+          <div className="relative min-w-0 flex-1 basis-24">
             <select
               id={mobileSortId}
-              className="h-11 min-w-0 flex-1 appearance-none rounded-md border border-(--card-border) bg-(--card-bg) px-2 text-xs"
-              value={sortKey === undefined ? '' : String(sortKey)}
+              className="h-11 w-full min-w-0 appearance-none rounded-lg border border-(--card-border) bg-(--input-bg) pl-2 text-base sm:text-sm font-medium text-(--input-text)"
+              value={activeColumn ? String(activeColumn.key) : ''}
               onChange={(event) => {
                 const column = sortableColumns.find(
                   (col) => String(col.key) === event.target.value
@@ -366,176 +443,257 @@ export function DataTable<Row, Key extends string = string>({
               }}
             >
               <option value="" disabled>
-                Choose column
+                Choose
               </option>
-              {sortableColumns.map((col) => (
-                <option key={col.key} value={String(col.key)}>
-                  {typeof col.header === 'string' ? col.header : 'Column'}
+              {sortableColumns.map((column) => (
+                <option key={column.key} value={String(column.key)}>
+                  {columnLabel(column)}
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              className="h-11 shrink-0 rounded-md border border-(--card-border) bg-(--card-bg) px-3 text-xs disabled:opacity-50"
-              onClick={() => sortKey !== undefined && onSort(sortKey, true)}
-              disabled={sortKey === undefined}
-              aria-label={`Sort ${direction === 'asc' ? 'descending' : 'ascending'}`}
-            >
-              {direction === 'asc' ? 'Asc' : 'Desc'}
-            </button>
           </div>
-        )}
-        {mobileCard && (
-          <div
-            className="lg:hidden [&_button]:min-h-11 [&_button]:min-w-11"
-            data-testid="datatable-mobile-cards"
+          <button
+            type="button"
+            className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) bg-(--card-bg) px-2 text-sm font-medium text-primary-wh40k enabled:hover:bg-(--hover-bg) disabled:opacity-60"
+            onClick={() => activeColumn && onSort(activeColumn.key, true)}
+            disabled={!activeColumn}
+            aria-label={
+              activeColumn
+                ? direction === 'asc'
+                  ? 'Ascending. Sort descending'
+                  : 'Descending. Sort ascending'
+                : 'Order'
+            }
           >
-            {mobileList}
-          </div>
-        )}
-        <table
-          className={clsx(
-            'w-full text-sm',
-            mobileCard && 'hidden lg:table',
-            tableClassName
-          )}
-        >
-          {!mobileCard && stickyFirstColumn && (
-            <caption
-              className="pb-1 text-left text-xs text-secondary-wh40k lg:hidden"
-              data-testid="datatable-scroll-hint"
-            >
-              Scroll sideways to see all {columns.length} columns.
-            </caption>
-          )}
-          <thead className="border-b border-(--card-border) bg-(--bg-secondary)">
-            <tr>
-              {columns.map((col, colIndex) => {
-                const isActive = sortKey === col.key
-                const isSortable = col.sortable !== false
-                return (
-                  <th
-                    key={col.key}
-                    scope="col"
-                    className={clsx(
-                      'p-0 text-xs font-semibold text-secondary-wh40k select-none',
-                      alignClass[col.align ?? 'left'],
-                      stickyFirstColumn &&
-                        colIndex === 0 &&
-                        'sticky left-0 z-10 bg-(--dropdown-bg-solid)',
-                      // Opaque, so rows scroll beneath it; the first column's corner stays above both.
-                      stickyHeader &&
-                        'sticky top-0 bg-(--dropdown-bg-solid) shadow-[0_1px_0_var(--card-border)]',
-                      stickyHeader && (colIndex === 0 ? 'z-20' : 'z-10'),
-                      col.headerClassName,
-                      col.className
-                    )}
-                    title={col.headerTitle}
-                    aria-sort={
-                      // WAI-ARIA permits aria-sort only on the currently sorted header.
-                      !isSortable || !isActive
-                        ? undefined
-                        : direction === 'asc'
-                          ? 'ascending'
-                          : 'descending'
-                    }
-                  >
-                    {isSortable ? (
-                      <button
-                        type="button"
-                        className={clsx(
-                          density === 'compact'
-                            ? 'inline-flex min-h-0 w-full items-center gap-0.5 px-0.5 py-1 text-[9px] font-medium uppercase tracking-wider text-(--text-tertiary) transition-colors duration-fast hover:text-primary-wh40k focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-(--accent) sm:gap-1 sm:px-2 sm:text-[10px]'
-                            : 'inline-flex min-h-[44px] w-full items-center gap-1 p-3 text-xs font-semibold text-secondary-wh40k transition-colors duration-fast hover:text-primary-wh40k focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-(--accent)',
-                          justifyClass[col.align ?? 'left']
-                        )}
-                        onClick={() => onSort(col.key, col.sortable)}
-                        aria-label={getSortLabel(
-                          col.header,
-                          isActive,
-                          isSortable
-                        )}
-                      >
-                        {col.header}
-                        {isActive ? (
-                          direction === 'asc' ? (
-                            <ArrowUp className="h-3 w-3" aria-hidden="true" />
-                          ) : (
-                            <ArrowDown className="h-3 w-3" aria-hidden="true" />
-                          )
-                        ) : (
-                          <ArrowUpDown
-                            className="h-3 w-3 opacity-40"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </button>
-                    ) : (
-                      <span
-                        className={clsx(
-                          density === 'compact'
-                            ? 'inline-flex min-h-0 w-full items-center gap-0.5 px-0.5 py-1 text-[9px] font-medium uppercase tracking-wider sm:gap-1 sm:px-2 sm:text-[10px]'
-                            : 'inline-flex min-h-[44px] w-full items-center gap-1 p-3',
-                          justifyClass[col.align ?? 'left']
-                        )}
-                      >
-                        {col.header}
-                      </span>
-                    )}
-                  </th>
-                )
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="p-0">
-                  {empty ?? <EmptyState size="md" title="No data available." />}
-                </td>
-              </tr>
+            {!activeColumn ? (
+              <>
+                <ArrowUpDown className="size-4" aria-hidden="true" />
+                <span className="sr-only @[25rem]/sorting:not-sr-only">
+                  Order
+                </span>
+              </>
+            ) : direction === 'asc' ? (
+              <>
+                <ArrowUp className="size-4" aria-hidden="true" />
+                <span className="sr-only @[25rem]/sorting:not-sr-only">
+                  Ascending
+                </span>
+              </>
             ) : (
-              sorted.map((row) => (
-                <tr
-                  key={rowKey(row)}
-                  className={clsx(
-                    'border-b border-(--card-border) hover:bg-(--bg-secondary) transition-colors duration-fast',
-                    onRowClick && 'cursor-pointer',
-                    rowClassName?.(row)
-                  )}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                >
-                  {columns.map((col, colIndex) => (
-                    <td
+              <>
+                <ArrowDown className="size-4" aria-hidden="true" />
+                <span className="sr-only @[25rem]/sorting:not-sr-only">
+                  Descending
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+      <div className="relative">
+        <div
+          ref={scrollerRef}
+          id={overflowing ? scrollId : undefined}
+          className={clsx(
+            'overflow-x-auto overscroll-x-contain motion-safe:scroll-smooth focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary)',
+            stickyHeader && 'overflow-y-auto'
+          )}
+          style={stickyHeader ? { maxHeight } : undefined}
+          onFocus={(event) => {
+            if (!stickyFirstColumn || !overflowing) return
+            const cell = event.target.closest('td, th')
+            const first = event.currentTarget.querySelector('th')
+            if (
+              !cell ||
+              !first ||
+              cell === cell.parentElement?.firstElementChild
+            )
+              return
+            // The browser knows the scroll container, but not the fixed column
+            // covering its leading edge. Reveal keyboard focus behind it.
+            const frame = event.currentTarget
+            const focus = event.target.getBoundingClientRect()
+            const left = first.getBoundingClientRect().right
+            const right = frame.getBoundingClientRect().left + frame.clientWidth
+            if (focus.left < left)
+              frame.scrollBy({
+                left: Math.floor(focus.left - left),
+                behavior: 'instant'
+              })
+            else if (focus.right > right && focus.width <= right - left)
+              frame.scrollBy({
+                left: Math.ceil(focus.right - right),
+                behavior: 'instant'
+              })
+          }}
+          role={scrollable ? 'region' : undefined}
+          aria-label={scrollable ? 'Scrollable data table' : undefined}
+          tabIndex={scrollable ? 0 : undefined}
+        >
+          {mobileCard && (
+            <div
+              className="lg:hidden [&_button]:min-h-11 [&_button]:min-w-11"
+              data-testid="datatable-mobile-cards"
+            >
+              {mobileList}
+            </div>
+          )}
+          <table
+            className={clsx(
+              'w-full text-sm tabular-nums',
+              mobileCard && 'hidden lg:table',
+              tableClassName
+            )}
+          >
+            <thead className="border-b border-(--card-border) bg-(--bg-secondary)">
+              <tr>
+                {columns.map((col, colIndex) => {
+                  const isActive = sortKey === col.key
+                  const isSortable = col.sortable !== false
+                  return (
+                    <th
                       key={col.key}
+                      scope="col"
                       className={clsx(
-                        'p-3 text-secondary-wh40k',
+                        'border-b border-(--card-border) p-0 text-xs font-semibold text-secondary-wh40k select-none',
                         alignClass[col.align ?? 'left'],
                         stickyFirstColumn &&
                           colIndex === 0 &&
-                          'sticky left-0 bg-(--dropdown-bg-solid)',
+                          'sticky left-0 z-10 max-w-[min(15rem,42vw)] wrap-break-word bg-(--dropdown-bg-solid) shadow-[inset_-1px_-1px_0_var(--card-border)]',
+                        // Opaque, so rows scroll beneath it; the first column's corner stays above both.
+                        stickyHeader &&
+                          'sticky top-0 bg-(--dropdown-bg-solid) shadow-[0_1px_0_var(--card-border)]',
+                        stickyHeader && (colIndex === 0 ? 'z-20' : 'z-10'),
+                        col.headerClassName,
                         col.className
                       )}
+                      title={col.headerTitle}
+                      aria-sort={
+                        // WAI-ARIA permits aria-sort only on the currently sorted header.
+                        !isSortable || !isActive
+                          ? undefined
+                          : direction === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                      }
                     >
-                      {col.render(row)}
-                    </td>
-                  ))}
+                      {isSortable ? (
+                        <button
+                          type="button"
+                          className={clsx(
+                            'inline-flex min-h-11 w-full items-center gap-1 text-xs font-semibold hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary)',
+                            density === 'compact'
+                              ? 'px-1 py-1 sm:px-2'
+                              : 'px-3 py-2',
+                            isActive
+                              ? 'font-bold text-primary-wh40k shadow-[inset_0_-2px_0_var(--primary)]'
+                              : 'text-secondary-wh40k hover:text-primary-wh40k',
+                            justifyClass[col.align ?? 'left']
+                          )}
+                          onClick={() => onSort(col.key, col.sortable)}
+                          aria-label={getSortLabel(col, isActive, isSortable)}
+                        >
+                          {col.header}
+                          {isActive ? (
+                            direction === 'asc' ? (
+                              <ArrowUp
+                                className="size-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ArrowDown
+                                className="size-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )
+                          ) : (
+                            <ArrowUpDown
+                              className="size-3.5 shrink-0 opacity-60"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      ) : (
+                        <span
+                          className={clsx(
+                            'inline-flex w-full items-center gap-1 text-xs font-semibold',
+                            density === 'compact'
+                              ? 'px-1 py-1.5 sm:px-2'
+                              : 'min-h-11 px-3 py-2',
+                            justifyClass[col.align ?? 'left']
+                          )}
+                        >
+                          {col.header}
+                        </span>
+                      )}
+                    </th>
+                  )
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.length === 0 ? (
+                <tr>
+                  <td colSpan={columns.length} className="p-0">
+                    {empty ?? (
+                      <EmptyState size="md" title="No data available." />
+                    )}
+                  </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                sorted.map((row) => (
+                  <tr
+                    key={rowKey(row)}
+                    className={clsx(
+                      'border-b border-(--card-border) hover:bg-(--bg-secondary) focus-within:bg-(--hover-bg) last:border-b-0',
+                      onRowClick && 'cursor-pointer',
+                      rowClassName?.(row)
+                    )}
+                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  >
+                    {columns.map((col, colIndex) => (
+                      <td
+                        key={col.key}
+                        className={clsx(
+                          density === 'compact'
+                            ? 'px-2 py-1.5 text-secondary-wh40k'
+                            : 'px-3 py-2.5 text-secondary-wh40k',
+                          col.align === 'right' &&
+                            col.key === sortKey &&
+                            'font-medium text-primary-wh40k',
+                          alignClass[col.align ?? 'left'],
+                          stickyFirstColumn &&
+                            colIndex === 0 &&
+                            'sticky left-0 max-w-[min(15rem,42vw)] wrap-break-word bg-(--dropdown-bg-solid) shadow-[inset_-1px_-1px_0_var(--card-border)]',
+                          col.className
+                        )}
+                      >
+                        {stickyFirstColumn && colIndex === 0 ? (
+                          <div className="w-max max-w-[min(100%,13rem,32vw)] wrap-anywhere">
+                            {col.render(row)}
+                          </div>
+                        ) : (
+                          col.render(row)
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        <span
+          aria-hidden="true"
+          data-testid="datatable-edge-start"
+          className={edgeShadow('start')}
+        />
+        <span
+          aria-hidden="true"
+          data-testid="datatable-edge-end"
+          className={edgeShadow('end')}
+        />
       </div>
-      <span
-        aria-hidden="true"
-        data-testid="datatable-edge-start"
-        className={edgeShadow('start')}
-      />
-      <span
-        aria-hidden="true"
-        data-testid="datatable-edge-end"
-        className={edgeShadow('end')}
-      />
     </div>
   )
 }

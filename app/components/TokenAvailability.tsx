@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import { Card, CardContent } from '@tacticus/ui-kit'
+import { Panel } from '@tacticus/ui-kit/Panel'
 import { Button } from '@tacticus/ui-kit'
 // Chrome icons only; per-token icons are datamine sprites.
 import { Zap, Key, AlertCircle, RefreshCw } from 'lucide-react'
@@ -214,14 +214,6 @@ export default function TokenAvailability({
     }
   }, [hasPlayerApiKey, fetchTokenData])
 
-  const getStatusColor = (current: number, max: number) => {
-    const ratio = max > 0 ? current / max : 0
-    if (ratio >= 1) return 'text-green-400'
-    if (ratio >= 0.5) return 'text-yellow-400'
-    if (ratio > 0) return 'text-orange-400'
-    return 'text-red-400'
-  }
-
   // Vendored datamine sprites (scripts/datamine/download-local-sprites.sh); never hot-link.
   const tokenItems = [
     {
@@ -259,197 +251,112 @@ export default function TokenAvailability({
 
   if (!hasPlayerApiKey) {
     return (
-      <Card className="border border-(--card-border) bg-black/30">
-        <div className="flex items-center justify-between border-b border-(--card-border) bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_10%,transparent)] to-transparent px-4 py-2">
-          <div className="flex items-center gap-2">
-            <div className="text-(--accent)">
-              <Key className="h-4 w-4" />
-            </div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-wh40k">
-              Token Availability
-            </h3>
-          </div>
+      <Panel aria-label="Token Availability">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="flex items-center gap-2 text-sm text-secondary-wh40k">
+            <Key className="size-4 shrink-0" aria-hidden="true" />
+            Connect your Player API key to view live token availability.
+          </p>
+          <Button
+            className="min-h-11"
+            variant="outline"
+            onClick={() => router.push('/api-keys')}
+          >
+            Add API Key
+          </Button>
         </div>
-
-        <CardContent className="p-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="text-sm text-[#a5a5a5]">
-              Connect your Player API key to view live token availability.
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => router.push('/api-keys')}
-            >
-              Add API Key
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="border border-(--card-border) bg-black/30">
-        <div className="flex items-center justify-between border-b border-(--card-border) bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_10%,transparent)] to-transparent px-4 py-2">
-          <div className="flex items-center gap-2">
-            <div className="text-(--accent)">
-              <AlertCircle className="h-4 w-4" />
-            </div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-wh40k">
-              Token Availability
-            </h3>
-          </div>
-          {loading && (
-            <div className="h-1.5 w-1.5 animate-spin rounded-full border border-accent-wh40k border-t-transparent" />
-          )}
-        </div>
-
-        <div className="p-3">
-          <div className="flex items-center justify-between gap-4">
-            <div className="text-sm text-(--accent)">
-              <AlertCircle className="mr-2 inline h-4 w-4" />
-              <span>{error}</span>
-            </div>
-            <Button
-              className="flex items-center gap-2 whitespace-nowrap"
-              onClick={fetchTokenData}
-              disabled={loading}
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
-              />
-              Retry
-            </Button>
-          </div>
-          {lastSync && hasMounted && (
-            <div className="mt-2 text-xs text-[#666]">
-              Last successful sync:{' '}
-              {
-                // eslint-disable-next-line no-restricted-syntax
-                lastSync.toLocaleTimeString()
-              }
-            </div>
-          )}
-          {lastSync && !hasMounted && (
-            <div className="mt-2 text-xs text-[#666]">
-              Last successful sync: —
-            </div>
-          )}
-        </div>
-      </div>
-    )
-  }
-
-  if (tokenItems.length === 0) {
-    return (
-      <div className="border border-(--card-border) bg-black/30">
-        <div className="flex items-center justify-between border-b border-(--card-border) bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_10%,transparent)] to-transparent px-4 py-2">
-          <div className="flex items-center gap-2">
-            <div className="text-(--accent)">
-              <Zap className="h-4 w-4" />
-            </div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-primary-wh40k">
-              Token Availability
-            </h3>
-          </div>
-          <div className="h-1.5 w-1.5 animate-spin rounded-full border border-accent-wh40k border-t-transparent" />
-        </div>
-
-        <div className="p-3">
-          <div className="text-center text-sm text-[#a5a5a5]">
-            Connecting to Player API endpoint...
-          </div>
-        </div>
-      </div>
+      </Panel>
     )
   }
 
   return (
-    <div className="border border-(--card-border) bg-black/30">
-      {/* Desktop-only header; mobile shows just the compact strip. */}
-      <div className="hidden items-center justify-between border-b border-(--card-border) bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_10%,transparent)] to-transparent px-3 py-1.5 sm:flex">
-        <div className="flex items-center gap-2">
-          <div className="text-(--accent)">
-            <Zap className="h-4 w-4" />
-          </div>
-          <h3 className="text-xs font-bold uppercase tracking-wider text-primary-wh40k">
-            Token Availability
-          </h3>
-        </div>
-        <div className="flex items-center gap-3">
-          {lastSync && hasMounted && (
-            <span className="text-[11px] text-[#666]">
-              Last synced:{' '}
-              {
-                // eslint-disable-next-line no-restricted-syntax
-                lastSync.toLocaleTimeString()
-              }
-            </span>
-          )}
-          {lastSync && !hasMounted && (
-            <span className="text-[11px] text-[#666]">Last synced: —</span>
-          )}
-          {loading && (
-            <div className="h-1.5 w-1.5 animate-spin rounded-full border border-accent-wh40k border-t-transparent" />
-          )}
-        </div>
+    <Panel aria-label="Token Availability" flush>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-(--card-border) px-(--kit-pad) py-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-primary-wh40k">
+          <Zap className="size-4" aria-hidden="true" /> Token Availability
+        </h2>
+        {lastSync && (
+          <span className="text-xs tabular-nums text-secondary-wh40k">
+            {error ? 'Last successful sync: ' : 'Last synced: '}
+            {hasMounted ? lastSync.toLocaleTimeString() : '—'}
+          </span>
+        )}
+        {loading && tokenItems.length > 0 && (
+          <span role="status" className="text-xs text-secondary-wh40k">
+            Refreshing…
+          </span>
+        )}
       </div>
-
-      <div className="p-1.5 sm:p-2">
-        {/* One row of five: sprite + count on mobile, plus label and timer on desktop. */}
-        <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
-          {tokenItems
-            .filter((item) => item.data)
-            .map((item) => {
-              const remaining = getAdjustedSeconds(item.data!.nextInSeconds)
-              const showTimer =
-                item.data!.nextInSeconds !== null &&
-                item.data!.current < item.data!.max &&
-                (remaining ?? 0) > 0
-              return (
-                <div
-                  key={item.key}
-                  className="scheme-dark flex flex-col items-center gap-0.5 rounded-md border border-(--card-border) bg-black/50 p-1 text-center sm:flex-row sm:items-center sm:gap-2 sm:p-1.5 sm:text-left"
-                >
-                  <img
-                    src={item.img}
-                    alt={item.label}
-                    title={item.label}
-                    width={24}
-                    height={24}
-                    loading="eager"
-                    decoding="async"
-                    className="h-6 w-6 shrink-0 object-contain sm:h-5 sm:w-5"
-                  />
-                  <div className="min-w-0 sm:flex-1">
-                    <div className="hidden truncate font-mono text-[11px] uppercase tracking-wider text-[#888] sm:block">
-                      {item.label}
-                    </div>
-                    <div className="flex items-center justify-center gap-1.5 sm:justify-start">
+      {error ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 p-(--kit-pad)">
+          <div
+            role="alert"
+            className="flex min-w-0 items-center gap-2 wrap-anywhere text-sm text-primary-wh40k"
+          >
+            <AlertCircle
+              className="size-4 shrink-0 text-(--danger)"
+              aria-hidden="true"
+            />
+            <span>{error}</span>
+          </div>
+          <Button
+            className="flex min-h-11 items-center gap-2"
+            variant="outline"
+            onClick={fetchTokenData}
+            disabled={loading}
+          >
+            <RefreshCw aria-hidden="true" className="size-4" /> Retry
+          </Button>
+        </div>
+      ) : tokenItems.length === 0 ? (
+        <p role="status" className="p-(--kit-pad) text-sm text-secondary-wh40k">
+          Loading token counts…
+        </p>
+      ) : (
+        <ul className="grid grid-cols-2 gap-x-2 gap-y-3 p-(--kit-pad) sm:grid-cols-[repeat(auto-fit,minmax(7rem,1fr))]">
+          {tokenItems.map(({ key, data, label, img }) => {
+            if (!data) return null
+            const remaining = getAdjustedSeconds(data.nextInSeconds)
+            const full = data.current === data.max
+            return (
+              <li key={key} className="flex min-w-0 items-center gap-2">
+                <img
+                  src={img}
+                  alt=""
+                  width={28}
+                  height={28}
+                  loading="eager"
+                  decoding="async"
+                  className="size-6 shrink-0 object-contain sm:size-7"
+                />
+                <div className="min-w-0">
+                  <span className="block text-xs font-medium text-secondary-wh40k">
+                    {label}
+                  </span>
+                  <div className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
+                    <span className="text-sm font-bold text-primary-wh40k">{`${data.current}/${data.max}`}</span>
+                    {full ? (
                       <span
-                        className={`font-mono text-xs font-bold tabular-nums sm:text-[13px] ${getStatusColor(item.data!.current, item.data!.max)}`}
+                        key="full"
+                        className="text-xs font-medium text-secondary-wh40k"
                       >
-                        <span>{`${item.data!.current}/${item.data!.max}`}</span>
-                        {item.data!.current === item.data!.max && (
-                          <span className="ml-1 hidden text-[11px] text-green-400 sm:inline">
-                            Full
-                          </span>
-                        )}
+                        Full
                       </span>
-                      {showTimer && (
-                        <span className="hidden font-mono text-[11px] tabular-nums text-(--accent) sm:inline">
-                          {formatTime(remaining ?? 0)}
+                    ) : remaining !== null && remaining > 0 ? (
+                      <span key="next" className="text-xs text-secondary-wh40k">
+                        <span className="sr-only">
+                          Next refill in hours and minutes{' '}
                         </span>
-                      )}
-                    </div>
+                        <span>{formatTime(remaining)}</span>
+                      </span>
+                    ) : null}
                   </div>
                 </div>
-              )
-            })}
-        </div>
-      </div>
-    </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Panel>
   )
 }

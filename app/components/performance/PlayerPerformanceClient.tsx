@@ -4,16 +4,14 @@ import { SeasonRecap } from '@/app/components/season-recap/SeasonRecap'
 import { performanceBoard } from '@/app/components/season-recap/raid-boards'
 
 import { memo } from 'react'
-import {
-  MechanicusEmptyState as EmptyState,
-  TableSkeleton
-} from '@tacticus/ui-kit/loading'
+import { EmptyState, PageHeader } from '@tacticus/ui-kit'
+import { ChartNoAxesColumn } from 'lucide-react'
 import {
   PerformanceControls,
   PerformanceChart,
   PerformanceSummaryWidgets,
   PerformanceBurnStats,
-  PerformanceRadarCharts,
+  GuildComparison,
   PerformanceBossDetails,
   PerformanceTargetTokensTable
 } from '@/app/components/performance'
@@ -27,6 +25,35 @@ interface PlayerPerformanceClientProps {
   userGuild?: string
   userRole?: string
   canManageTargets?: boolean
+}
+
+const action =
+  'inline-flex min-h-11 items-center rounded-lg border border-(--card-border) px-3 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg)'
+
+function ReadFailure({
+  message,
+  retry
+}: {
+  message: string
+  retry: () => void
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-sm"
+    >
+      <span>{message}</span>
+      <button type="button" className={action} onClick={retry}>
+        Retry
+      </button>
+    </div>
+  )
+}
+
+function focusReport(id: string) {
+  const element = document.getElementById(id)
+  element?.focus({ preventScroll: true })
+  element?.scrollIntoView({ block: 'start' })
 }
 
 function PlayerPerformanceClient({
@@ -64,7 +91,12 @@ function PlayerPerformanceClient({
     setSelectedRarities,
     availableRarities,
     hasCluster,
-    loading,
+    rankingLoading,
+    rankingFailure,
+    rankingStale,
+    retryRanking,
+    extras,
+    memberEncounters,
     playerSummariesArray,
     displayBossStats,
     bossDetailTypes,
@@ -75,7 +107,7 @@ function PlayerPerformanceClient({
     topPlayer,
     tokenModeActive,
     getBarColor,
-    getTextColor,
+
     resetBossDetailFilters,
     guildVsClusterBossArray,
     showNoDataCard,
@@ -98,33 +130,104 @@ function PlayerPerformanceClient({
     userRole
   })
 
-  if (loading) {
-    return (
-      <div className="p-6">
-        <TableSkeleton rows={5} columns={6} />
-      </div>
-    )
+  const target = performanceMode === 'target-weighted'
+  const period = show5SeasonAvg
+    ? Number(selectedSeason) < 2
+      ? 'No earlier seasons'
+      : 'Seasons ' +
+        Math.max(1, Number(selectedSeason) - 5) +
+        '–' +
+        (Number(selectedSeason) - 1)
+    : 'Season ' + selectedSeason
+  const ready =
+    !rankingFailure && !rankingLoading && playerSummariesArray.length > 0
+  const hasMatrix =
+    ready &&
+    target &&
+    targetWeightedRaw &&
+    Object.keys(targetWeightedRaw).length > 0
+  const showTargets = target && selectedGuild && !show5SeasonAvg
+  const comparison =
+    hasCluster &&
+    (guildVsClusterBossArray.length > 0 || extras?.cluster.isError)
+  function openDetails(name?: string) {
+    if (name !== undefined) {
+      resetBossDetailFilters()
+      setBossDetailSearch(name)
+    }
+    setShowBossDetail(true)
+    requestAnimationFrame(() => focusReport('player-boss-report'))
   }
-
+  const jump = (
+    <select
+      defaultValue=""
+      aria-label="Jump to report"
+      onChange={(e) => {
+        const next = e.currentTarget.value
+        e.currentTarget.value = ''
+        if (next === 'player-boss-report') openDetails()
+        else focusReport(next)
+      }}
+      className="min-h-11 min-w-0 flex-1 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2.5 text-sm font-semibold text-primary-wh40k sm:w-49 sm:flex-initial"
+    >
+      <option value="" disabled>
+        Jump to report
+      </option>
+      {ready && <option value="member-ranking">Rankings</option>}
+      <option value="player-boss-report">
+        Boss details · S{selectedSeason}
+      </option>
+      {hasMatrix && <option value="performance-heatmap">Target heatmap</option>}
+      {showTargets && (
+        <option value="performance-targets">Target tokens</option>
+      )}
+      {showBurnStatsCard && <option value="member-burn">Token burn</option>}
+      {comparison && (
+        <option value="member-cluster">
+          Guild vs cluster · S{selectedSeason}
+        </option>
+      )}
+      <option value="member-guide">Scoring guide</option>
+    </select>
+  )
   return (
-    <div className="space-y-6">
-      <div className="text-center">
-        <h2 className="text-lg font-semibold text-accent-wh40k">
-          <span className="block sm:inline">Player Performance vs Average</span>
-          <span className="block sm:inline sm:ml-1">(Per Boss)</span>
-        </h2>
-        <p className="text-sm text-secondary-wh40k">
-          {show5SeasonAvg
-            ? `5-Season Historical Average (Seasons ${parseInt(selectedSeason) - 5} to ${parseInt(selectedSeason) - 1})`
-            : `Season ${selectedSeason}`}{' '}
-          - {guildDisplayLabel}
-        </p>
-        <p className="text-xs text-secondary-wh40k">
-          Dynamic Rarity Filtering - No Sweeps - No Bombs - Token-Weighted
-          Average
-        </p>
-      </div>
-
+    <div className="min-w-0 space-y-(--kit-gap) text-primary-wh40k">
+      <PageHeader
+        title="Player performance"
+        description={guildDisplayLabel + ' · ' + period}
+        actions={
+          <>
+            {jump}
+            {ready && (
+              <SeasonRecap
+                guildCode={selectedGuild}
+                disabled={
+                  performanceMode === 'target-weighted' && !recapTargets?.size
+                }
+                build={() =>
+                  performanceBoard({
+                    guild: guildDisplayLabel,
+                    season: selectedSeason,
+                    history: show5SeasonAvg,
+                    rarities: selectedRarities,
+                    mode:
+                      performanceMode === 'token-weighted' && !tokenModeActive
+                        ? 'battle-weighted'
+                        : performanceMode,
+                    targets: recapTargets,
+                    compareMode,
+                    approximate: tokenModeUsesApproximation,
+                    weighting: tokenWeightingMode,
+                    loopRange: targetLoopRange,
+                    includePrimes: targetIncludePrimes,
+                    players: playerSummariesArray
+                  })
+                }
+              />
+            )}
+          </>
+        }
+      />
       <PerformanceControls
         availableRarities={availableRarities}
         selectedRarities={selectedRarities}
@@ -142,87 +245,199 @@ function PlayerPerformanceClient({
         onTokenWeightingModeChange={setTokenWeightingMode}
         tokenModeUsesApproximation={tokenModeUsesApproximation}
         showBossDetail={showBossDetail}
-        onShowBossDetailChange={setShowBossDetail}
+        onShowBossDetailChange={(show) =>
+          show ? openDetails() : setShowBossDetail(false)
+        }
         showFiveSeasonAverage={show5SeasonAvg}
         onShowFiveSeasonAverageChange={setShow5SeasonAvg}
         targetLoopRange={targetLoopRange}
         onTargetLoopRangeChange={setTargetLoopRange}
       />
 
-      {showNoDataCard && (
-        <EmptyState
-          title={allHiddenByFilter ? 'All Players Hidden' : 'No Player Data'}
-          description={
-            allHiddenByFilter
-              ? 'All players are currently hidden because they are marked inactive. Toggle off “Hide inactive members” to review archived members.'
-              : `No qualified players found for Season ${selectedSeason} - ${guildDisplayLabel}. Adjust your filters or reset the boss detail view to see results.`
+      {rankingLoading ? (
+        <div
+          role="status"
+          className="rounded-xl border border-(--card-border) p-(--kit-pad) text-sm text-secondary-wh40k"
+        >
+          Loading results for {period}…
+        </div>
+      ) : rankingFailure ? (
+        <ReadFailure
+          message={
+            'Couldn’t load ' +
+            (target ? 'target results' : 'performance') +
+            ' for ' +
+            period +
+            '.'
           }
-          action={
-            <button
-              type="button"
-              onClick={() => {
-                if (allHiddenByFilter) {
-                  setHideInactivePlayers(false)
-                } else {
-                  resetBossDetailFilters()
-                }
-              }}
-              className="rounded-sm border border-(--card-border) bg-(--card-bg) px-4 py-2 text-sm font-medium text-primary-wh40k transition hover:bg-(--bg-tertiary)"
-            >
-              {allHiddenByFilter ? 'Show inactive members' : 'Reset filters'}
-            </button>
-          }
+          retry={retryRanking}
+        />
+      ) : rankingStale ? (
+        <ReadFailure
+          message="Refresh failed. Showing the last results for these filters."
+          retry={retryRanking}
+        />
+      ) : null}
+      {!target && extras?.membership.isError && hideInactivePlayers && (
+        <ReadFailure
+          message="Membership unavailable. Some inactive players may still appear."
+          retry={() => void extras.membership.refetch()}
         />
       )}
+      {showNoDataCard && (
+        <EmptyState
+          size="sm"
+          icon={ChartNoAxesColumn}
+          title={
+            allHiddenByFilter
+              ? 'All players hidden'
+              : 'No results for ' + period
+          }
+          action={
+            allHiddenByFilter ? (
+              <button
+                type="button"
+                className={action}
+                onClick={() => setHideInactivePlayers(false)}
+              >
+                Show inactive members
+              </button>
+            ) : show5SeasonAvg ? (
+              <button
+                type="button"
+                className={action}
+                onClick={() => setShow5SeasonAvg(false)}
+              >
+                Return to Season {selectedSeason}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={action}
+                onClick={() => {
+                  setSelectedRarities(availableRarities)
+                  setHideInactivePlayers(false)
+                  setTargetIncludePrimes(true)
+                  if (target) setPerformanceMode('battle-weighted')
+                }}
+              >
+                Show all battles
+              </button>
+            )
+          }
+        >
+          {allHiddenByFilter
+            ? 'Include inactive members to see their results.'
+            : target
+              ? 'No eligible token results for this selection.'
+              : 'No matching battles were reported.'}
+        </EmptyState>
+      )}
+      {ready && (
+        <div
+          id="member-ranking"
+          tabIndex={-1}
+          className="min-w-0 space-y-(--kit-gap) rounded-xl"
+        >
+          <PerformanceSummaryWidgets
+            targets={recapTargets}
+            playerSummaries={playerSummariesArray}
+            topPlayer={topPlayer}
+            compareMode={compareMode}
+            performanceMode={performanceMode}
+            tokenModeActive={tokenModeActive}
+            tokenModeUsesApproximation={tokenModeUsesApproximation}
+            tokenWeightingMode={tokenWeightingMode}
+          />
 
-      {playerSummariesArray.length > 0 && (
-        <div className="flex justify-end">
-          <SeasonRecap
-            guildCode={selectedGuild}
-            disabled={
-              performanceMode === 'target-weighted' && !recapTargets?.size
-            }
-            build={() =>
-              performanceBoard({
-                guild: guildDisplayLabel,
-                season: selectedSeason,
-                history: show5SeasonAvg,
-                rarities: selectedRarities,
-                mode:
-                  performanceMode === 'token-weighted' && !tokenModeActive
-                    ? 'battle-weighted'
-                    : performanceMode,
-                targets: recapTargets,
-                compareMode,
-                approximate: tokenModeUsesApproximation,
-                weighting: tokenWeightingMode,
-                loopRange: targetLoopRange,
-                includePrimes: targetIncludePrimes,
-                players: playerSummariesArray
-              })
-            }
+          <PerformanceChart
+            targets={recapTargets}
+            scope={{
+              guild: selectedGuild,
+              season: selectedSeason,
+              historical: show5SeasonAvg,
+              encounters: memberEncounters,
+              review: openDetails
+            }}
+            compareMode={compareMode}
+            performanceMode={performanceMode}
+            tokenModeActive={tokenModeActive}
+            showChartLines={showChartLines}
+            onToggleChartLines={() => setShowChartLines((prev) => !prev)}
+            playerSummaries={playerSummariesArray}
+            chartMax={chartMax}
+            getBarColor={getBarColor}
           />
         </div>
       )}
-      {playerSummariesArray.length > 0 && (
-        <PerformanceChart
-          compareMode={compareMode}
-          performanceMode={performanceMode}
-          tokenModeActive={tokenModeActive}
-          showChartLines={showChartLines}
-          onToggleChartLines={() => setShowChartLines((prev) => !prev)}
-          playerSummaries={playerSummariesArray}
-          chartMax={chartMax}
-          getBarColor={getBarColor}
-          getTextColor={getTextColor}
-        />
-      )}
+      {showBossDetail && (
+        <div
+          id="player-boss-report"
+          tabIndex={-1}
+          className="min-w-0 space-y-2 rounded-xl"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-secondary-wh40k">
+            <strong>Battle results · Season {selectedSeason}</strong>
+            <button
+              type="button"
+              className={action}
+              onClick={() => {
+                setShowBossDetail(false)
+                focusReport(ready ? 'member-ranking' : 'main-content')
+              }}
+            >
+              Close details
+            </button>
+          </div>
+          {extras?.encounters.isError ? (
+            <ReadFailure
+              message="Couldn’t load encounter results."
+              retry={() => void extras.encounters.refetch()}
+            />
+          ) : extras?.encounters.isLoading ? (
+            <p role="status">Loading encounters…</p>
+          ) : (
+            <PerformanceBossDetails
+              showBossDetail={showBossDetail}
+              bossDetailTypes={bossDetailTypes}
+              bossDetailSearch={bossDetailSearch}
+              onBossDetailSearchChange={setBossDetailSearch}
+              selectedBossType={selectedBossType}
+              onSelectedBossTypeChange={setSelectedBossType}
+              bossPerformanceFilter={bossPerformanceFilter}
+              onBossPerformanceFilterChange={setBossPerformanceFilter}
+              bossMinBattles={bossMinBattles}
+              onBossMinBattlesChange={setBossMinBattles}
+              displayedBossStats={displayBossStats}
+              totalBossRows={totalBossRows}
+              hasBossFiltersActive={hasBossFiltersActive}
+              resetBossDetailFilters={resetBossDetailFilters}
+              compareMode={compareMode}
 
-      {/* The page-level primes scope drives the score, heatmap and this table together.
-          Targets are set per season, so the five-season view hides the table. */}
-      {performanceMode === 'target-weighted' &&
-        selectedGuild &&
-        !show5SeasonAvg && (
+              hasCluster={hasCluster}
+            />
+          )}
+        </div>
+      )}
+      {hasMatrix && targetWeightedRaw && (
+        <div
+          id="performance-heatmap"
+          tabIndex={-1}
+          className="min-w-0 rounded-xl"
+        >
+          <PerformanceHeatmapClient
+            tokenPerformance={targetWeightedRaw}
+            includePrimes={targetIncludePrimes}
+            onIncludePrimesChange={setTargetIncludePrimes}
+          />
+        </div>
+      )}
+      {showTargets && (
+        <div
+          id="performance-targets"
+          tabIndex={-1}
+          className="min-w-0 rounded-xl"
+        >
           <PerformanceTargetTokensTable
             guildCode={selectedGuild}
             canManage={canManageTargets}
@@ -230,62 +445,48 @@ function PlayerPerformanceClient({
             showPrimes={targetIncludePrimes}
             onShowPrimesChange={setTargetIncludePrimes}
           />
-        )}
-
-      {/* targetWeightedRaw is only populated in target-weighted mode. */}
-      {performanceMode === 'target-weighted' &&
-        targetWeightedRaw &&
-        Object.keys(targetWeightedRaw).length > 0 && (
-          <PerformanceHeatmapClient
-            tokenPerformance={targetWeightedRaw}
-            includePrimes={targetIncludePrimes}
-            onIncludePrimesChange={setTargetIncludePrimes}
-          />
-        )}
-
-      <PerformanceSummaryWidgets
-        playerSummaries={playerSummariesArray}
-        topPlayer={topPlayer}
-        compareMode={compareMode}
-        performanceMode={performanceMode}
-        tokenModeActive={tokenModeActive}
-        tokenModeUsesApproximation={tokenModeUsesApproximation}
-        tokenWeightingMode={tokenWeightingMode}
-      />
-
-      {showBurnStatsCard && (
-        <PerformanceBurnStats
-          season={selectedSeason}
-          burnSummary={burnStatsSummary}
-          isLoading={burnStatsLoading}
-        />
+        </div>
       )}
-
-      <PerformanceRadarCharts
-        hasCluster={hasCluster}
-        selectedGuild={selectedGuild}
-        data={guildVsClusterBossArray}
-      />
-
-      <PerformanceBossDetails
-        showBossDetail={showBossDetail}
-        bossDetailTypes={bossDetailTypes}
-        bossDetailSearch={bossDetailSearch}
-        onBossDetailSearchChange={setBossDetailSearch}
-        selectedBossType={selectedBossType}
-        onSelectedBossTypeChange={setSelectedBossType}
-        bossPerformanceFilter={bossPerformanceFilter}
-        onBossPerformanceFilterChange={setBossPerformanceFilter}
-        bossMinBattles={bossMinBattles}
-        onBossMinBattlesChange={setBossMinBattles}
-        displayedBossStats={displayBossStats}
-        totalBossRows={totalBossRows}
-        hasBossFiltersActive={hasBossFiltersActive}
-        resetBossDetailFilters={resetBossDetailFilters}
-        compareMode={compareMode}
-        getTextColor={getTextColor}
-        hasCluster={hasCluster}
-      />
+      {showBurnStatsCard && (
+        <div id="member-burn" tabIndex={-1} className="min-w-0 rounded-xl">
+          {extras?.burn.isError ? (
+            <ReadFailure
+              message="Couldn’t load token burn."
+              retry={() => void extras.burn.refetch()}
+            />
+          ) : (
+            <PerformanceBurnStats
+              season={selectedSeason}
+              burnSummary={burnStatsSummary}
+              isLoading={burnStatsLoading}
+            />
+          )}
+        </div>
+      )}
+      {comparison && (
+        <div
+          id="member-cluster"
+          tabIndex={-1}
+          className="min-w-0 space-y-(--kit-gap) rounded-xl"
+        >
+          {show5SeasonAvg && (
+            <p className="text-sm text-secondary-wh40k">
+              Guild vs cluster · Season {selectedSeason}
+            </p>
+          )}
+          {extras?.cluster.isError ? (
+            <ReadFailure
+              message="Couldn’t load the cluster comparison."
+              retry={() => void extras.cluster.refetch()}
+            />
+          ) : (
+            <GuildComparison
+              selectedGuild={selectedGuild}
+              data={guildVsClusterBossArray}
+            />
+          )}
+        </div>
+      )}
     </div>
   )
 }

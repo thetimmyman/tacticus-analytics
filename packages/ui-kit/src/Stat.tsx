@@ -77,19 +77,19 @@ export function Stat({
         className
       )}
     >
-      <span className="text-micro font-semibold uppercase tracking-wide text-secondary-wh40k">
+      <span className="text-xs font-medium wrap-anywhere text-secondary-wh40k">
         {label}
       </span>
       <span
         className={cn(
-          'font-semibold tabular-nums text-primary-wh40k',
+          'font-semibold tabular-nums wrap-anywhere text-primary-wh40k',
           valueSize[size]
         )}
       >
         {value}
       </span>
       {delta && DeltaIcon && (
-        <span className="inline-flex items-center gap-0.5 text-micro tabular-nums text-secondary-wh40k sm:text-xs">
+        <span className="inline-flex items-center gap-1 text-xs tabular-nums text-secondary-wh40k">
           <DeltaIcon
             className={cn('h-3 w-3 shrink-0', toneIcon[tone])}
             aria-hidden="true"

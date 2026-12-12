@@ -9,6 +9,7 @@ import {
 import { extractErrorMessage, getErrorMessage } from './error-helpers'
 import {
   createEmptyStatus,
+  cooldownSeconds,
   logger,
   parseGuildTokensResponse,
   readResponseBody,
@@ -33,14 +34,7 @@ interface UseAvailabilityDataOptions {
   availabilityKey: string
   seededAvailability: SeededAvailability | null
   toast: ToastApi
-}
-
-const cooldownSeconds = (cooldown: string | number | null | undefined) => {
-  if (!cooldown) return 999999
-  if (typeof cooldown === 'number') return cooldown
-  const hours = Number.parseInt(cooldown.match(/(\d+)h/)?.[1] ?? '0', 10)
-  const minutes = Number.parseInt(cooldown.match(/(\d+)m/)?.[1] ?? '0', 10)
-  return hours * 3600 + minutes * 60
+  refreshAvailability?: () => Promise<void>
 }
 
 export function sortPlayersByAvailability(players: PlayerAvailability[]) {
@@ -49,8 +43,10 @@ export function sortPlayersByAvailability(players: PlayerAvailability[]) {
       return right.tokens_available - left.tokens_available
     }
     return (
-      cooldownSeconds(left.token_cooldown || left.time_to_next_token) -
-      cooldownSeconds(right.token_cooldown || right.time_to_next_token)
+      (cooldownSeconds(left.token_cooldown || left.time_to_next_token) ??
+        Number.MAX_SAFE_INTEGER) -
+      (cooldownSeconds(right.token_cooldown || right.time_to_next_token) ??
+        Number.MAX_SAFE_INTEGER)
     )
   })
 }
@@ -83,21 +79,31 @@ export function summarizeSyncIssues(payload: {
     : ''
 }
 
+const NO_PLAYERS: PlayerAvailability[] = []
+
 export function useAvailabilityData({
   guildCode,
   season,
   availabilityKey,
   seededAvailability,
+  refreshAvailability,
   toast
 }: UseAvailabilityDataOptions) {
-  const seededKeyRef = useRef<string | null>(seededAvailability?.key ?? null)
-  const [players, setPlayers] = useState<PlayerAvailability[]>(
+  const request = useRef(0)
+  const pendingSync = useRef(false)
+  const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [loadedPlayers, setPlayers] = useState<PlayerAvailability[]>(
     () => seededAvailability?.players ?? []
   )
-  const [playersWithApiKeys, setPlayersWithApiKeys] = useState<Set<string>>(
-    () => seededAvailability?.playersWithApiKeys ?? new Set()
+  const players = refreshAvailability
+    ? (seededAvailability?.players ?? NO_PLAYERS)
+    : loadedPlayers
+  const playersWithApiKeys = new Set(
+    players.filter((p) => p.has_api_key).map((p) => p.player_id)
   )
-  const [loading, setLoading] = useState(() => !seededAvailability)
+  const [loading, setLoading] = useState(
+    () => !seededAvailability && !refreshAvailability
+  )
   const [error, setError] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [syncStatus, setSyncStatus] =
@@ -111,13 +117,19 @@ export function useAvailabilityData({
       return
     }
 
+    const id = ++request.current
     try {
       setLoading(true)
       setError(null)
+      if (refreshAvailability) {
+        await refreshAvailability()
+        return
+      }
       const response = await fetch(
         `/api/guild-tokens?guild=${encodeURIComponent(guildCode)}&season=${season}`
       )
       const parsedBody = await readResponseBody(response)
+      if (id !== request.current) return
       if (!response.ok) {
         const fallback =
           response.status === 401
@@ -130,14 +142,14 @@ export function useAvailabilityData({
 
       const result = parseGuildTokensResponse(parsedBody)
       setPlayers(result.players.map(toPlayerAvailability))
-      setPlayersWithApiKeys(
-        new Set(
-          result.players
-            .filter((player) => player.api_key_is_valid)
-            .map((player) => player.player_id)
-        )
-      )
     } catch (caught) {
+      if (id !== request.current) return
+      if (refreshAvailability) {
+        setError(
+          'Could not update availability. Retry to check the latest balances.'
+        )
+        return
+      }
       logger.error({ err: caught }, 'Error fetching availability:')
       const message =
         caught instanceof Error && caught.message
@@ -158,11 +170,13 @@ export function useAvailabilityData({
         ).displayMessage
       )
     } finally {
-      setLoading(false)
+      if (id === request.current) setLoading(false)
     }
-  }, [guildCode, season])
+  }, [guildCode, season, refreshAvailability])
 
   const syncGuildData = useCallback(async () => {
+    if (pendingSync.current) return
+    if (statusTimer.current !== null) clearTimeout(statusTimer.current)
     setSyncing(true)
     setSyncStatus({
       type: 'info',
@@ -177,6 +191,7 @@ export function useAvailabilityData({
       return
     }
 
+    pendingSync.current = true
     try {
       const response = await fetch('/api/guild-tokens/sync', {
         method: 'POST',
@@ -188,7 +203,10 @@ export function useAvailabilityData({
         const message = `Guild sync failed: ${getErrorMessage(data, 'Unable to sync guild data')}`
         setSyncStatus({ type: 'error', message })
         toast.error('Sync Failed', message)
-        setTimeout(() => setSyncStatus(createEmptyStatus()), 8000)
+        statusTimer.current = setTimeout(
+          () => setSyncStatus(createEmptyStatus()),
+          8000
+        )
         return
       }
 
@@ -205,33 +223,48 @@ export function useAvailabilityData({
         toast.success('Guild Sync Complete', description)
       }
       await fetchAvailability()
-      setTimeout(() => setSyncStatus(createEmptyStatus()), 5000)
+      statusTimer.current = setTimeout(
+        () => setSyncStatus(createEmptyStatus()),
+        5000
+      )
     } catch (caught) {
       logger.error({ err: caught }, 'Guild sync error:')
       const message = 'Network error - Unable to connect to sync service'
       setSyncStatus({ type: 'error', message })
       toast.error('Connection Error', message)
-      setTimeout(() => setSyncStatus(createEmptyStatus()), 8000)
+      statusTimer.current = setTimeout(
+        () => setSyncStatus(createEmptyStatus()),
+        8000
+      )
     } finally {
+      pendingSync.current = false
       setSyncing(false)
     }
   }, [fetchAvailability, guildCode, toast])
 
   useEffect(() => {
-    if (!seededAvailability) return
-    setPlayers(seededAvailability.players)
-    setPlayersWithApiKeys(seededAvailability.playersWithApiKeys)
-    setError(null)
-    setLoading(false)
-    seededKeyRef.current = seededAvailability.key
-  }, [seededAvailability])
-
-  useEffect(() => {
-    const hasSeed =
-      seededKeyRef.current === availabilityKey &&
-      seededAvailability?.key === availabilityKey
-    if (!hasSeed) void fetchAvailability()
-  }, [availabilityKey, fetchAvailability, seededAvailability])
+    if (refreshAvailability) {
+      if (seededAvailability) setError(null)
+      return
+    }
+    if (seededAvailability?.key === availabilityKey) {
+      request.current++
+      setPlayers(seededAvailability.players)
+      setError(null)
+      setLoading(false)
+    } else void fetchAvailability()
+  }, [
+    availabilityKey,
+    fetchAvailability,
+    refreshAvailability,
+    seededAvailability
+  ])
+  useEffect(
+    () => () => {
+      if (statusTimer.current !== null) clearTimeout(statusTimer.current)
+    },
+    []
+  )
 
   const summary = useMemo(
     () => ({

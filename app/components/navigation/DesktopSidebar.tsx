@@ -86,14 +86,14 @@ export function DesktopSidebar({
             aria-hidden="true"
           />
         )}
-        <span className="truncate font-mono text-sm font-bold tracking-tight text-(--text-primary)">
+        <span className="truncate text-base font-bold tracking-tight text-(--text-primary)">
           Tacticus Analytics
         </span>
       </Link>
 
       <nav
         aria-label="Workspaces"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3"
       >
         <ul className="flex flex-col gap-1">
           {workspaces.map((workspace) => {
@@ -109,16 +109,21 @@ export function DesktopSidebar({
                   aria-controls={listId}
                   onClick={() => toggle(workspace.id)}
                   className={cn(
-                    'flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-bold uppercase tracking-wide transition-colors motion-reduce:transition-none hover:bg-(--hover-bg)',
+                    'flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-sm font-semibold transition-colors motion-reduce:transition-none hover:bg-(--hover-bg)',
                     'text-(--text-primary)',
                     focusRing
                   )}
                 >
                   <WorkspaceIcon
-                    className="h-4 w-4 shrink-0"
+                    className={cn(
+                      'size-7 shrink-0 rounded-lg p-1.5',
+                      activeWorkspaceId === workspace.id
+                        ? 'bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] ring-1 ring-(--card-border)'
+                        : 'bg-card-bg'
+                    )}
                     aria-hidden="true"
                   />
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="min-w-0 flex-1 wrap-anywhere">
                     {workspace.label}
                   </span>
                   <ChevronDown
@@ -131,13 +136,16 @@ export function DesktopSidebar({
                 </button>
 
                 {expanded && (
-                  <ul id={listId} className="mt-0.5 mb-1 flex flex-col gap-0.5">
+                  <ul
+                    id={listId}
+                    className="relative mb-1 flex flex-col before:absolute before:inset-y-2 before:left-[1.375rem] before:w-px before:bg-(--card-border)"
+                  >
                     {workspace.sections.map((section) => {
                       const active = section === activeSection
                       const rowClass = cn(
-                        'relative flex min-h-11 items-center gap-2 rounded-md py-2 pr-2 pl-9 text-sm transition-colors motion-reduce:transition-none hover:bg-(--hover-bg)',
+                        'relative flex min-h-11 items-center gap-2 rounded-lg py-2 pr-2 pl-12 text-sm transition-colors motion-reduce:transition-none hover:bg-(--hover-bg)',
                         active
-                          ? 'bg-[color-mix(in_srgb,var(--primary)_8%,transparent)] font-semibold'
+                          ? 'bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] font-semibold'
                           : 'font-normal',
                         'text-(--text-primary)',
                         focusRing
@@ -145,7 +153,7 @@ export function DesktopSidebar({
                       const marker = active && (
                         <span
                           aria-hidden="true"
-                          className="absolute top-2 bottom-2 left-4 w-0.5 rounded-full bg-(--text-primary)"
+                          className="absolute top-2 bottom-2 left-[1.3125rem] w-[3px] rounded-full bg-(--text-primary)"
                         />
                       )
 
@@ -158,7 +166,7 @@ export function DesktopSidebar({
                               rel="noopener noreferrer"
                               className={rowClass}
                             >
-                              <span className="min-w-0 flex-1 truncate">
+                              <span className="min-w-0 flex-1 wrap-anywhere">
                                 {section.label}
                               </span>
                               <span aria-hidden="true">↗</span>
@@ -176,7 +184,7 @@ export function DesktopSidebar({
                               className={rowClass}
                             >
                               {marker}
-                              <span className="min-w-0 flex-1 truncate">
+                              <span className="min-w-0 flex-1 wrap-anywhere">
                                 {section.label}
                               </span>
                             </Link>

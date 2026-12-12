@@ -43,6 +43,31 @@ export const formatInterval = (seconds?: number | null): string | null => {
   return `${h}h ${m}m ${s}s`
 }
 
+// The API supplies a formatted interval and, for newer rows, raw seconds.
+// Keep ordering independent of display precision and number of digits.
+export function cooldownSeconds(value?: string | number | null): number | null {
+  if (value == null) return null
+  if (typeof value === 'number')
+    return Number.isFinite(value) ? Math.max(0, value) : null
+  const match = /^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s\s*)?$/.exec(value)
+  if (!match || !match.slice(1).some(Boolean)) return null
+  return (
+    Number(match[1] ?? 0) * 3600 +
+    Number(match[2] ?? 0) * 60 +
+    Number(match[3] ?? 0)
+  )
+}
+export function shortCooldown(value?: string | number | null) {
+  const seconds = cooldownSeconds(value)
+  if (seconds == null) return '—'
+  const h = Math.floor(seconds / 3600),
+    m = Math.floor((seconds % 3600) / 60),
+    s = Math.floor(seconds % 60)
+  if (h) return h + 'h' + (m ? ' ' + m + 'm' : '')
+  if (m) return m + 'm' + (s ? ' ' + s + 's' : '')
+  return s + 's'
+}
+
 export const isPlayerData = (value: unknown): value is PlayerData => {
   if (!value || typeof value !== 'object') return false
   const candidate = value as Partial<PlayerData>
@@ -100,8 +125,12 @@ export const toPlayerAvailability = (
     token_state: tokenState,
     data_source: dataSource,
     has_api_key: player.api_key_is_valid,
-    token_cooldown: player.token_cooldown ?? null,
-    bomb_cooldown: player.bomb_cooldown ?? null,
+    token_cooldown:
+      player.token_cooldown ||
+      formatInterval(player.token_next_in_seconds ?? player.next_token_seconds),
+    bomb_cooldown:
+      player.bomb_cooldown ||
+      formatInterval(player.bomb_next_in_seconds ?? player.next_bomb_seconds),
     last_sync_at: player.last_sync_at ?? null,
     time_to_next_token: player.time_to_next_token ?? null,
     last_battle_time: player.last_battle_time ?? null,

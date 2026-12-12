@@ -36,6 +36,25 @@ describe('FilterBar', () => {
     expect(screen.getByRole('button', { name: /^reset$/i })).toBeTruthy()
   })
 
+  it('returns focus after closing secondary filters with Escape and announces zero results', async () => {
+    const user = userEvent.setup()
+    render(
+      <FilterBar secondaryFilters={<button>By guild</button>} resultCount={0} />
+    )
+    const toggle = screen.getByRole('button', { name: /More filters/i })
+    await user.click(toggle)
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'By guild' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(toggle).toHaveFocus()
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByTestId('filter-bar-count')).toHaveTextContent('0')
+    expect(screen.getByTestId('filter-bar-count')).toHaveAttribute(
+      'aria-live',
+      'polite'
+    )
+  })
+
   it('opens and closes the secondary group with an accurate expanded state', async () => {
     render(<FilterBar secondaryFilters={<span>chips</span>} />)
     const toggle = screen.getByRole('button', { name: /more filters/i })

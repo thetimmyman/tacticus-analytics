@@ -91,7 +91,7 @@ export function ConfirmDialog({
         )}
         <h3
           id={titleId}
-          className="min-w-0 text-xl leading-8 font-bold text-primary-wh40k"
+          className="min-w-0 wrap-anywhere text-xl leading-8 font-bold text-primary-wh40k"
         >
           {title}
         </h3>
@@ -99,18 +99,18 @@ export function ConfirmDialog({
       {description && (
         <div
           id={descriptionId}
-          className="text-sm text-secondary-wh40k leading-relaxed"
+          className="text-sm wrap-anywhere text-secondary-wh40k leading-relaxed"
         >
           {description}
         </div>
       )}
       {children}
-      <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:justify-end sm:gap-3">
+      <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap sm:justify-end sm:gap-3">
         <button
           type="button"
           onClick={onCancel}
           disabled={busy}
-          className="min-h-[44px] w-full px-4 py-2 text-sm text-secondary-wh40k hover:text-primary-wh40k transition-colors duration-base disabled:opacity-50 sm:w-auto"
+          className="min-h-[44px] w-full rounded-lg border border-(--card-border) px-4 py-2 text-sm font-medium text-primary-wh40k hover:bg-(--hover-bg) transition-colors duration-base disabled:opacity-50 sm:w-auto"
         >
           {cancelLabel}
         </button>
@@ -118,6 +118,7 @@ export function ConfirmDialog({
           type="button"
           onClick={onConfirm}
           disabled={busy}
+          aria-busy={busy}
           className={clsx(
             'inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2 text-sm font-semibold transition-colors duration-base disabled:opacity-50 disabled:cursor-not-allowed sm:w-auto',
             toneConfirmClass[tone]

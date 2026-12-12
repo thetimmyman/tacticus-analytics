@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import AuthPage from '@/app/(auth)/auth/ClientPage'
 
 // The "Sign In" mode tab has a distinct aria-label so the button role query matches only the submit.
@@ -87,5 +88,52 @@ describe('AuthPage (/auth) accessible names', () => {
       name: /switch to the create account tab/i
     })
     expect(signupTab).toHaveTextContent('Create Account')
+  })
+  it('pairs the active view with its tab and lets arrow keys move focus', async () => {
+    const user = userEvent.setup()
+    render(<AuthPage />)
+    const login = screen.getByRole('tab', { name: /show the login form/i })
+    const signup = screen.getByRole('tab', {
+      name: /switch to the create account tab/i
+    })
+    expect(signup).toHaveAttribute('tabindex', '-1')
+    login.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(signup).toHaveFocus()
+    const form = screen.getByRole('tabpanel', { name: /create account/i })
+    expect(form.id).toBe(signup.getAttribute('aria-controls'))
+    expect(form).toContainElement(screen.getByLabelText(/display name/i))
+    await user.keyboard('{Home}')
+    expect(login).toHaveFocus()
+    expect(screen.getByRole('tabpanel')).toHaveAttribute(
+      'aria-labelledby',
+      login.id
+    )
+    expect(screen.getByLabelText(/^password$/i)).toBeVisible()
+  })
+
+  it('only reveals the selected password field and keeps the typed value', async () => {
+    const user = userEvent.setup()
+    render(<AuthPage />)
+    const password = screen.getByLabelText(/^password$/i)
+    expect(password).toHaveAttribute('type', 'password')
+    await user.type(password, 'sample')
+    await user.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(password).toHaveAttribute('type', 'text')
+    expect(password).toHaveValue('sample')
+    await user.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(password).toHaveAttribute('type', 'password')
+    await user.click(screen.getByRole('tab', { name: /create account/i }))
+    await user.click(
+      screen.getByRole('button', { name: 'Show password confirmation' })
+    )
+    expect(screen.getByLabelText(/^password$/i)).toHaveAttribute(
+      'type',
+      'password'
+    )
+    expect(screen.getByLabelText(/^confirm password$/i)).toHaveAttribute(
+      'type',
+      'text'
+    )
   })
 })

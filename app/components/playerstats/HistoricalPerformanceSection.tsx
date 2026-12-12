@@ -1,735 +1,244 @@
 'use client'
 
-import {
-  DEFAULT_RECHARTS_TOOLTIP_PROPS,
-  asNumericTooltipFormatter
-} from '@tacticus/charting/tooltip'
-import { DEFAULT_AXIS_STYLES } from '@tacticus/charting/styles'
-
-import { useState, type ComponentType } from 'react'
-import {
-  formatDamage,
-  formatNumber,
-  formatPercentage,
-  formatPercentageDiff
-} from '@tacticus/app-core/formatters'
-import {
-  RadarChart,
-  Radar,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
-  ResponsiveContainer,
-  Legend,
-  Tooltip,
-  ComposedChart,
-  LineChart,
-  Line,
-  Bar,
-  CartesianGrid,
-  XAxis,
-  YAxis
-} from '@/app/components/RechartsWrapper'
-import {
-  generateTrendlineData,
-  formatCAGR,
-  formatTrendPerSeason,
-  seasonNumberX
-} from '@/app/lib/utils/trend-analysis'
-
-type RechartsComponent = ComponentType<Record<string, unknown>>
-const AnyLine = Line as unknown as RechartsComponent
+import { useState } from 'react'
+import { SeasonComparison, SeasonRecord } from './SeasonComparison'
+import { SeasonPlot, SeriesMark, type Series } from './SeasonPlot'
+import { seasonChartData, type SeasonResult } from './season-history'
+import { signed } from './report-values'
 
 export interface HistoricalPerformanceData {
-  fiveSeasonAvgGuild: number
-  fiveSeasonAvgCluster: number
-  radarData: Array<{
-    season: string
-    vsGuild: number
-    vsCluster: number
-    clusterRank?: number
-    clusterTotal?: number
-    guildRank?: number
-    guildTotal?: number
-    /** MISLEADING NAME: the season's AVERAGE damage per token, not a total. Do not divide again. */
-    totalDamage: number
-    tokens: number
-    reliability: number | null
-  }>
+  seasons: SeasonResult[]
 }
 
-interface HistoricalPerformanceSectionProps {
-  data: HistoricalPerformanceData
-  hasValidCluster: boolean
-  selectedSeason: string
-  guildLabel?: string
-  isLoading?: boolean
+const surface =
+  'min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)'
+const heading = 'text-base font-semibold'
+
+function BenchmarkTrends({
+  trends,
+  cluster
+}: {
+  trends: ReturnType<typeof seasonChartData>
+  cluster: boolean
+}) {
+  const [showFit, setShowFit] = useState(false)
+  const hasGuild = trends.points.some((row) => row.vsGuild != null)
+  const hasCluster =
+    cluster && trends.points.some((row) => row.vsCluster != null)
+  const choices = [
+    {
+      enabled: hasGuild,
+      key: 'vsGuild',
+      name: 'Guild',
+      trend: trends.guild,
+      color: 'var(--accent)',
+      dash: undefined
+    },
+    {
+      enabled: hasCluster,
+      key: 'vsCluster',
+      name: 'Cluster',
+      trend: trends.cluster,
+      color: 'var(--text-primary)',
+      dash: '8 4'
+    }
+  ].filter((item) => item.enabled)
+  const series: Series[] = choices.map(({ key, name, color, dash }) => ({
+    key,
+    name,
+    color,
+    dash
+  }))
+  if (showFit)
+    for (const { key, name, color, trend } of choices)
+      if (trend)
+        series.push({
+          key: key + 'Trend',
+          name: name + ' trend',
+          color,
+          fit: true
+        })
+  const hasTrend = choices.some((item) => item.trend)
+  return (
+    <section aria-label="Against the average" className={surface}>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <h3 className={heading}>Against the average</h3>
+        {hasTrend && (
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-xs font-medium">
+            <input
+              type="checkbox"
+              checked={showFit}
+              onChange={(e) => setShowFit(e.currentTarget.checked)}
+              className="size-4 accent-(--accent)"
+            />
+            Trend lines
+          </label>
+        )}
+      </div>
+      {choices.length > 0 ? (
+        <>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+            {choices.map((item) => (
+              <div key={item.key} className="flex items-center gap-1.5">
+                <SeriesMark color={item.color} dash={item.dash} />
+                <span className="text-secondary-wh40k">
+                  {item.name + (item.trend ? ' trend' : '')}
+                </span>
+                {item.trend && (
+                  <strong className="tabular-nums">
+                    {signed(item.trend.slope, ' pt')}
+                  </strong>
+                )}
+              </div>
+            ))}
+          </div>
+          <SeasonPlot
+            points={trends.points}
+            unit="percent"
+            lines={series}
+            height={232}
+          />
+          <p className="mt-1 text-xs leading-relaxed text-secondary-wh40k">
+            Zero marks the average.{' '}
+            {hasTrend ? 'Trends show percentage points per season. ' : ''}Gaps
+            mean no comparison was recorded.
+          </p>
+        </>
+      ) : (
+        <p className="mt-2 text-sm text-secondary-wh40k">
+          No matching average is available for these battles.
+        </p>
+      )}
+    </section>
+  )
 }
 
 export function HistoricalPerformanceSection({
   data,
   hasValidCluster,
-  selectedSeason,
-  guildLabel = 'vs Guild',
-  isLoading = false
-}: HistoricalPerformanceSectionProps) {
-  const [mobileViewMode, setMobileViewMode] = useState<'guild' | 'cluster'>(
-    'guild'
-  )
-  const chronologicalData = [...data.radarData].slice().reverse()
-
-  const basePerformanceData = chronologicalData.map((row) => ({
-    season: row.season,
-    vsGuild: row.vsGuild,
-    vsCluster: row.vsCluster,
-    tokens: row.tokens,
-    totalDamage: row.totalDamage
-  }))
-  const baseReliabilityData = chronologicalData
-    .filter(
-      (row) =>
-        row.reliability != null && Number.isFinite(row.reliability ?? NaN)
-    )
-    .map((row) => ({
-      season: row.season,
-      reliability: row.reliability ?? 0
-    }))
-  // Already per-token despite the name; null without tokens.
-  const baseConsistencyData = chronologicalData.map((row) => ({
-    season: row.season,
-    avgDamagePerToken:
-      row.tokens > 0 && Number.isFinite(row.totalDamage)
-        ? row.totalDamage
-        : null,
-    tokens: row.tokens
-  }))
-
-  // Trendlines use x = season number so rates stay honest across history gaps.
-  const vsGuildTrend = generateTrendlineData(
-    basePerformanceData,
-    (d) => d.vsGuild,
-    seasonNumberX
-  )
-  const vsClusterTrend = generateTrendlineData(
-    basePerformanceData,
-    (d) => d.vsCluster,
-    seasonNumberX
-  )
-  const reliabilityTrend = generateTrendlineData(
-    baseReliabilityData,
-    (d) => d.reliability,
-    seasonNumberX
-  )
-  const damageTrend = generateTrendlineData(
-    baseConsistencyData,
-    (d) => d.avgDamagePerToken,
-    seasonNumberX
-  )
-
-  const performanceTrendData = basePerformanceData.map((row, i) => {
-    const n = basePerformanceData.length - 1
-    return {
-      ...row,
-      vsGuildTrend: vsGuildTrend
-        ? vsGuildTrend.startY +
-          (vsGuildTrend.endY - vsGuildTrend.startY) * (i / Math.max(n, 1))
-        : undefined,
-      vsClusterTrend: vsClusterTrend
-        ? vsClusterTrend.startY +
-          (vsClusterTrend.endY - vsClusterTrend.startY) * (i / Math.max(n, 1))
-        : undefined
-    }
-  })
-  const reliabilityTrendData = baseReliabilityData.map((row, i) => {
-    const n = baseReliabilityData.length - 1
-    return {
-      ...row,
-      reliabilityTrend: reliabilityTrend
-        ? reliabilityTrend.startY +
-          (reliabilityTrend.endY - reliabilityTrend.startY) *
-            (i / Math.max(n, 1))
-        : undefined
-    }
-  })
-  const consistencyTrendData = baseConsistencyData.map((row, i) => {
-    const n = baseConsistencyData.length - 1
-    return {
-      ...row,
-      damageTrend: damageTrend
-        ? damageTrend.startY +
-          (damageTrend.endY - damageTrend.startY) * (i / Math.max(n, 1))
-        : undefined
-    }
-  })
-
-  const maxTokenValue = performanceTrendData.reduce((max, row) => {
-    const value = Number.isFinite(row.tokens) ? row.tokens : 0
-    return value > max ? value : max
-  }, 0)
-
-  const tokenAxisMax = Math.max(3, Math.ceil((maxTokenValue + 1) / 1) * 1)
-  const maxDamageValue = consistencyTrendData.reduce((max, row) => {
-    const value =
-      row.avgDamagePerToken != null && Number.isFinite(row.avgDamagePerToken)
-        ? row.avgDamagePerToken
-        : 0
-    return value > max ? value : max
-  }, 0)
-  const damageAxisMax = Math.max(
-    5000,
-    Math.ceil((maxDamageValue + 100) / 100) * 100
-  )
-
+  selectedSeason
+}: {
+  data: HistoricalPerformanceData
+  hasValidCluster: boolean
+  selectedSeason: string
+}) {
+  const { seasons } = data
+  const trends = seasonChartData(seasons)
+  const { points, damage, reliability } = trends
+  const multiple = seasons.length > 1
+  const hasDamage = points.some((row) => row.avgDamagePerToken != null)
+  const hasScores = points.some((row) => row.reliability != null)
+  const comparisonLines: Series[] = [
+    { key: 'avgDamagePerToken', name: 'Per token' }
+  ]
+  if (damage)
+    comparisonLines.push({
+      key: 'damageTrend',
+      name: 'Damage trend',
+      color: 'var(--text-secondary)',
+      fit: true
+    })
+  const reliabilityLines: Series[] = [
+    { key: 'reliability', name: 'Reliability' }
+  ]
+  if (reliability)
+    reliabilityLines.push({
+      key: 'reliabilityTrend',
+      name: 'Reliability trend',
+      color: 'var(--text-secondary)',
+      fit: true
+    })
   return (
-    <div className="space-y-4">
-      <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-lg chart-card p-4 hover:bg-card/90 hover:shadow-md transition-all duration-250">
-        <div className="text-sm font-medium text-secondary-wh40k mb-3 flex items-center gap-2">
-          Performance Trends (Last 10 Seasons)
-          {isLoading && (
-            <span className="text-xs animate-pulse">Loading comparison...</span>
-          )}
-        </div>
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="h-64 lg:h-80">
-              <ResponsiveContainer width="100%" height="100%">
-                <RadarChart
-                  data={data.radarData}
-                  margin={{ top: 20, right: 20, bottom: 20, left: 20 }}
-                >
-                  <PolarGrid stroke="var(--card-border)" />
-                  <PolarAngleAxis
-                    dataKey="season"
-                    tick={DEFAULT_AXIS_STYLES.tick}
-                  />
-                  <PolarRadiusAxis
-                    domain={[-50, 50]}
-                    tick={DEFAULT_AXIS_STYLES.tick}
-                    tickFormatter={(value: number) => `${value}%`}
-                  />
-                  <Radar
-                    name={guildLabel}
-                    dataKey="vsGuild"
-                    stroke="#10b981"
-                    fill="#10b981"
-                    fillOpacity={0.3}
-                  />
-                  {hasValidCluster && (
-                    <Radar
-                      name="vs Cluster"
-                      dataKey="vsCluster"
-                      stroke="#3b82f6"
-                      fill="#3b82f6"
-                      fillOpacity={0.3}
-                    />
-                  )}
-                  <Legend
-                    wrapperStyle={{ fontSize: '12px' }}
-                    iconType="circle"
-                  />
-                  <Tooltip
-                    contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-                    formatter={asNumericTooltipFormatter((value, name) => {
-                      if (value == null) return ['N/A', name ?? '']
-                      return [formatPercentage(value / 100), name ?? '']
-                    })}
-                  />
-                </RadarChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="bg-(--card-bg) rounded-lg p-3">
-              {hasValidCluster && (
-                <div className="flex gap-1 mb-2 md:hidden">
-                  <button
-                    onClick={() => setMobileViewMode('guild')}
-                    className={`px-2 py-1 text-xs rounded-sm ${mobileViewMode === 'guild' ? 'bg-primary-wh40k text-on-primary-wh40k' : 'bg-(--card-border) text-secondary-wh40k'}`}
-                  >
-                    Guild
-                  </button>
-                  <button
-                    onClick={() => setMobileViewMode('cluster')}
-                    className={`px-2 py-1 text-xs rounded-sm ${mobileViewMode === 'cluster' ? 'bg-primary-wh40k text-on-primary-wh40k' : 'bg-(--card-border) text-secondary-wh40k'}`}
-                  >
-                    Cluster
-                  </button>
-                </div>
-              )}
-              <div className="overflow-x-auto">
-                <table className="w-full text-[11px] md:text-xs">
-                  <thead>
-                    <tr className="border-b border-(--card-border)">
-                      <th className="text-left py-2 px-1 text-secondary-wh40k font-medium">
-                        Season
-                      </th>
-                      <th
-                        className={`text-right py-2 px-1 text-secondary-wh40k font-medium ${hasValidCluster && mobileViewMode === 'cluster' ? 'hidden md:table-cell' : ''}`}
-                      >
-                        {guildLabel}
-                      </th>
-                      <th
-                        className={`text-right py-2 px-1 text-secondary-wh40k font-medium ${hasValidCluster && mobileViewMode === 'cluster' ? 'hidden md:table-cell' : ''}`}
-                      >
-                        Guild Rank
-                      </th>
-                      {hasValidCluster && (
-                        <th
-                          className={`text-right py-2 px-1 text-secondary-wh40k font-medium ${mobileViewMode === 'guild' ? 'hidden md:table-cell' : ''}`}
-                        >
-                          vs Cluster
-                        </th>
-                      )}
-                      {hasValidCluster && (
-                        <th
-                          className={`text-right py-2 px-1 text-secondary-wh40k font-medium ${mobileViewMode === 'guild' ? 'hidden md:table-cell' : ''}`}
-                        >
-                          Cluster Rank
-                        </th>
-                      )}
-                      <th className="text-right py-2 px-1 text-secondary-wh40k font-medium">
-                        Tokens
-                      </th>
-                      <th
-                        className="text-right py-2 px-1 text-secondary-wh40k font-medium"
-                        title="Average damage per token for the season."
-                      >
-                        Avg Dmg/Token
-                      </th>
-                      <th className="text-right py-2 px-1 text-secondary-wh40k font-medium hidden md:table-cell">
-                        Reliability
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.radarData.map((row) => (
-                      <tr
-                        key={row.season}
-                        className="border-b border-card-border/50"
-                      >
-                        <td className="py-2 px-1 text-primary-wh40k font-medium">
-                          {row.season}
-                        </td>
-                        <td
-                          className={`py-2 px-1 text-right ${row.vsGuild >= 0 ? 'text-green-400' : 'text-red-400'} ${hasValidCluster && mobileViewMode === 'cluster' ? 'hidden md:table-cell' : ''}`}
-                        >
-                          <span className="md:hidden">
-                            {Math.abs(row.vsGuild).toFixed(0)}%
-                          </span>
-                          <span className="hidden md:inline">
-                            {formatPercentageDiff(row.vsGuild, 0)}
-                          </span>
-                        </td>
-                        <td
-                          className={`py-2 px-1 text-right text-primary-wh40k ${hasValidCluster && mobileViewMode === 'cluster' ? 'hidden md:table-cell' : ''}`}
-                        >
-                          {row.guildRank && row.guildTotal ? (
-                            <>
-                              <span className="md:hidden">
-                                #{row.guildRank}
-                              </span>
-                              <span className="hidden md:inline">
-                                #{row.guildRank}/{row.guildTotal}
-                              </span>
-                            </>
-                          ) : (
-                            '--'
-                          )}
-                        </td>
-                        {hasValidCluster && (
-                          <td
-                            className={`py-2 px-1 text-right ${row.vsCluster >= 0 ? 'text-green-400' : 'text-red-400'} ${mobileViewMode === 'guild' ? 'hidden md:table-cell' : ''}`}
-                          >
-                            <span className="md:hidden">
-                              {Math.abs(row.vsCluster).toFixed(0)}%
-                            </span>
-                            <span className="hidden md:inline">
-                              {formatPercentageDiff(row.vsCluster, 0)}
-                            </span>
-                          </td>
-                        )}
-                        {hasValidCluster && (
-                          <td
-                            className={`py-2 px-1 text-right text-primary-wh40k ${mobileViewMode === 'guild' ? 'hidden md:table-cell' : ''}`}
-                          >
-                            {row.clusterRank && row.clusterTotal ? (
-                              <>
-                                <span className="md:hidden">
-                                  #{row.clusterRank}
-                                </span>
-                                <span className="hidden md:inline">
-                                  #{row.clusterRank}/{row.clusterTotal}
-                                </span>
-                              </>
-                            ) : (
-                              '--'
-                            )}
-                          </td>
-                        )}
-                        <td className="py-2 px-1 text-right text-primary-wh40k">
-                          {row.tokens}
-                        </td>
-                        <td className="py-2 px-1 text-right text-primary-wh40k">
-                          {formatDamage(row.totalDamage)}
-                        </td>
-                        <td className="py-2 px-1 text-right text-primary-wh40k hidden md:table-cell">
-                          {row.reliability != null &&
-                          Number.isFinite(row.reliability)
-                            ? row.reliability.toFixed(1)
-                            : 'N/A'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <div className="bg-(--card-bg) border border-(--card-border) rounded-lg chart-card p-4 space-y-3">
-          <div className="flex items-start justify-between">
-            <div>
-              <h4 className="text-sm font-semibold text-primary-wh40k">
-                Performance Trend Analysis
-              </h4>
-              <p className="text-xs text-secondary-wh40k">
-                Token usage with performance trends over time.
-              </p>
-            </div>
-            {vsGuildTrend && (
-              <div className="text-right text-[11px] space-y-0.5">
-                <div
-                  className="flex items-center gap-1 justify-end"
-                  title="Change per season of the vs-Guild regression trendline, in percentage points."
-                >
-                  <span className="text-secondary-wh40k">Guild Trend:</span>
-                  <span
-                    className={
-                      vsGuildTrend.slope >= 0
-                        ? 'text-green-400'
-                        : 'text-red-400'
-                    }
-                  >
-                    {formatTrendPerSeason(vsGuildTrend.slope, '%')}
-                  </span>
-                </div>
-                {hasValidCluster && vsClusterTrend && (
-                  <div
-                    className="flex items-center gap-1 justify-end"
-                    title="Change per season of the vs-Cluster regression trendline, in percentage points."
-                  >
-                    <span className="text-secondary-wh40k">Cluster Trend:</span>
-                    <span
-                      className={
-                        vsClusterTrend.slope >= 0
-                          ? 'text-green-400'
-                          : 'text-red-400'
-                      }
-                    >
-                      {formatTrendPerSeason(vsClusterTrend.slope, '%')}
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-          {performanceTrendData.length > 0 ? (
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={performanceTrendData}>
-                  <CartesianGrid
-                    stroke="var(--card-border)"
-                    strokeDasharray="3 3"
-                  />
-                  <XAxis dataKey="season" tick={DEFAULT_AXIS_STYLES.tick} />
-                  <YAxis
-                    yAxisId="left"
-                    domain={[-50, 50]}
-                    tick={DEFAULT_AXIS_STYLES.tick}
-                    tickFormatter={(value: number) => `${value}%`}
-                  />
-                  <YAxis
-                    yAxisId="right"
-                    orientation="right"
-                    domain={[0, tokenAxisMax]}
-                    tick={DEFAULT_AXIS_STYLES.tick}
-                  />
-                  <Tooltip
-                    formatter={asNumericTooltipFormatter((value, name) => {
-                      if (value == null) return ['—', name ?? '']
-                      if (name === guildLabel) {
-                        return [formatPercentage(value / 100), guildLabel]
-                      }
-                      if (name === 'vs Cluster') {
-                        return [formatPercentage(value / 100), 'vs Cluster']
-                      }
-                      if (name === 'Tokens Used') {
-                        return [`${formatNumber(value)}`, 'Tokens Used']
-                      }
-                      if (name === 'Avg Damage/Token') {
-                        return [formatDamage(value), 'Avg Damage/Token']
-                      }
-                      return [value, name ?? '']
-                    })}
-                    contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Line
-                    yAxisId="left"
-                    type="monotone"
-                    dataKey="vsGuild"
-                    stroke="#10b981"
-                    strokeWidth={2}
-                    dot={{ r: 2 }}
-                    name={guildLabel}
-                    activeDot={{ r: 4 }}
-                  />
-                  {vsGuildTrend && (
-                    <AnyLine
-                      yAxisId="left"
-                      type="linear"
-                      dataKey="vsGuildTrend"
-                      stroke="#10b981"
-                      strokeWidth={1}
-                      strokeDasharray="4 4"
-                      dot={false}
-                      legendType="none"
-                      connectNulls
-                    />
-                  )}
-                  {hasValidCluster && (
-                    <Line
-                      yAxisId="left"
-                      type="monotone"
-                      dataKey="vsCluster"
-                      stroke="#3b82f6"
-                      strokeWidth={2}
-                      dot={{ r: 2 }}
-                      name="vs Cluster"
-                    />
-                  )}
-                  {hasValidCluster && vsClusterTrend && (
-                    <AnyLine
-                      yAxisId="left"
-                      type="linear"
-                      dataKey="vsClusterTrend"
-                      stroke="#3b82f6"
-                      strokeWidth={1}
-                      strokeDasharray="4 4"
-                      dot={false}
-                      legendType="none"
-                      connectNulls
-                    />
-                  )}
-                  <Bar
-                    yAxisId="right"
-                    dataKey="tokens"
-                    name="Tokens Used"
-                    fill="#f97316"
-                    opacity={0.7}
-                    radius={[4, 4, 0, 0]}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <div className="text-xs text-secondary-wh40k">
-              Not enough seasonal data to render performance trends.
-            </div>
-          )}
-        </div>
-
-        <div className="bg-(--card-bg) border border-(--card-border) rounded-lg chart-card p-4 space-y-3">
-          <div className="flex items-start justify-between">
-            <div>
-              <h4 className="text-sm font-semibold text-primary-wh40k">
-                Reliability Trend Analysis
-              </h4>
-              <p className="text-xs text-secondary-wh40k">
-                Consistency score trends over time (higher = more consistent).
-              </p>
-            </div>
-            {reliabilityTrend && (
-              <div className="text-right text-[11px]">
-                <div
-                  className="flex items-center gap-1 justify-end"
-                  title="Change per season of the reliability regression trendline, in score points."
-                >
-                  <span className="text-secondary-wh40k">Trend:</span>
-                  <span
-                    className={
-                      reliabilityTrend.slope >= 0
-                        ? 'text-green-400'
-                        : 'text-red-400'
-                    }
-                  >
-                    {formatTrendPerSeason(reliabilityTrend.slope)}
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
-          {reliabilityTrendData.length > 0 ? (
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={reliabilityTrendData}>
-                  <CartesianGrid
-                    stroke="var(--card-border)"
-                    strokeDasharray="3 3"
-                  />
-                  <XAxis dataKey="season" tick={DEFAULT_AXIS_STYLES.tick} />
-                  <YAxis
-                    domain={[0, 100]}
-                    tick={DEFAULT_AXIS_STYLES.tick}
-                    tickFormatter={(value: number) => `${value}`}
-                  />
-                  <Tooltip
-                    formatter={asNumericTooltipFormatter((value, name) => [
-                      value == null ? '—' : `${value.toFixed(1)}`,
-                      name || 'Reliability Score'
-                    ])}
-                    contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px' }} />
-                  <Line
-                    type="monotone"
-                    dataKey="reliability"
-                    name="Reliability Score"
-                    stroke="#7c3aed"
-                    strokeWidth={2}
-                    dot={{ r: 3 }}
-                    activeDot={{ r: 5 }}
-                  />
-                  {reliabilityTrend && (
-                    <AnyLine
-                      type="linear"
-                      dataKey="reliabilityTrend"
-                      stroke="#7c3aed"
-                      strokeWidth={1}
-                      strokeDasharray="4 4"
-                      dot={false}
-                      legendType="none"
-                      connectNulls
-                    />
-                  )}
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          ) : (
-            <div className="text-xs text-secondary-wh40k">
-              Reliability data unavailable for the selected range.
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="bg-(--card-bg) border border-(--card-border) rounded-lg chart-card p-4 space-y-3">
-        <div className="flex items-start justify-between">
-          <div>
-            <h4 className="text-sm font-semibold text-primary-wh40k">
-              Performance Consistency Analysis
-            </h4>
-            <p className="text-xs text-secondary-wh40k">
-              Average damage per token with battle volume by season.
-            </p>
-          </div>
-          {damageTrend && (
-            <div className="text-right text-[11px]">
-              <div className="flex items-center gap-1 justify-end">
-                <span className="text-secondary-wh40k">Damage CAGR:</span>
-                <span
-                  className={
-                    damageTrend.cagr !== null && damageTrend.cagr >= 0
-                      ? 'text-green-400'
-                      : 'text-red-400'
-                  }
-                >
-                  {formatCAGR(damageTrend.cagr)}
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
-        {consistencyTrendData.length > 0 ? (
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={consistencyTrendData}>
-                <CartesianGrid
-                  stroke="var(--card-border)"
-                  strokeDasharray="3 3"
-                />
-                <XAxis dataKey="season" tick={DEFAULT_AXIS_STYLES.tick} />
-                <YAxis
-                  yAxisId="left"
-                  domain={[0, damageAxisMax]}
-                  tick={DEFAULT_AXIS_STYLES.tick}
-                  tickFormatter={(value: number) => formatDamage(value, 0)}
-                />
-                <YAxis
-                  yAxisId="right"
-                  orientation="right"
-                  domain={[0, tokenAxisMax]}
-                  tick={DEFAULT_AXIS_STYLES.tick}
-                />
-                <Tooltip
-                  formatter={asNumericTooltipFormatter((value, name) => {
-                    if (value == null) return ['—', name ?? '']
-                    if (name === 'Avg Damage/Token') {
-                      return [formatDamage(value), 'Avg Damage/Token']
-                    }
-                    if (name === 'Tokens Used') {
-                      return [formatNumber(value), 'Tokens Used']
-                    }
-                    return [value, name ?? '']
-                  })}
-                  contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Line
-                  yAxisId="left"
-                  type="monotone"
-                  dataKey="avgDamagePerToken"
-                  name="Avg Damage/Token"
-                  stroke="#facc15"
-                  strokeWidth={2}
-                  dot={{ r: 3 }}
-                  activeDot={{ r: 5 }}
-                />
-                {damageTrend && (
-                  <AnyLine
-                    yAxisId="left"
-                    type="linear"
-                    dataKey="damageTrend"
-                    stroke="#facc15"
-                    strokeWidth={1}
-                    strokeDasharray="4 4"
-                    dot={false}
-                    legendType="none"
-                    connectNulls
-                  />
-                )}
-                <Bar
-                  yAxisId="right"
-                  dataKey="tokens"
-                  name="Tokens Used"
-                  fill="#3b82f6"
-                  opacity={0.65}
-                  radius={[4, 4, 0, 0]}
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <div className="text-xs text-secondary-wh40k">
-            Not enough seasonal data to calculate damage consistency.
-          </div>
+    <div className="space-y-(--kit-gap) text-primary-wh40k">
+      <div
+        className={
+          'grid min-w-0 gap-(--kit-gap) ' + (multiple ? 'lg:grid-cols-2' : '')
+        }
+      >
+        <SeasonComparison
+          cluster={hasValidCluster}
+          seasons={seasons}
+          selected={selectedSeason}
+        />
+        {multiple && (
+          <BenchmarkTrends trends={trends} cluster={hasValidCluster} />
         )}
       </div>
-
-      <div className="flex items-center justify-end text-xs text-secondary-wh40k">
-        Current Season: S{selectedSeason}
-      </div>
+      {multiple && (
+        <div className="grid min-w-0 gap-(--kit-gap) lg:grid-cols-2">
+          <section className={surface}>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <h3 className={heading}>Damage per token</h3>
+              {damage?.cagr != null && (
+                <span className="text-sm font-semibold tabular-nums">
+                  {signed(damage.cagr)}{' '}
+                  <span className="text-xs font-normal text-secondary-wh40k">
+                    per season
+                  </span>
+                </span>
+              )}
+            </div>
+            {hasDamage ? (
+              <>
+                <p className="mt-1 text-xs text-secondary-wh40k">
+                  Bars count tokens. The line shows damage per token
+                  {damage ? ' with its trend dashed' : ''}.
+                </p>
+                <SeasonPlot
+                  points={points}
+                  unit="damage"
+                  lines={comparisonLines}
+                  bars={{ key: 'tokens', name: 'Tokens' }}
+                />
+                {damage?.cagr != null && (
+                  <p className="text-xs text-secondary-wh40k">
+                    Compound growth uses the first and last recorded averages.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-secondary-wh40k">
+                Damage averages are unavailable.
+              </p>
+            )}
+          </section>
+          <section aria-label="Reliability" className={surface}>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <h3 className={heading}>Reliability</h3>
+              {reliability && (
+                <span className="text-sm tabular-nums">
+                  <span className="text-xs text-secondary-wh40k">Trend </span>
+                  <strong>{signed(reliability.slope, ' pt')}</strong>{' '}
+                  <span className="text-xs text-secondary-wh40k">
+                    per season
+                  </span>
+                </span>
+              )}
+            </div>
+            {hasScores ? (
+              <>
+                <p className="mt-1 text-xs text-secondary-wh40k">
+                  Score out of 100{reliability ? ' with its trend dashed' : ''}.
+                </p>
+                <SeasonPlot
+                  points={points}
+                  unit="score"
+                  lines={reliabilityLines}
+                />
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-secondary-wh40k">
+                No reliability scores are available for these seasons.
+              </p>
+            )}
+          </section>
+        </div>
+      )}
+      <SeasonRecord
+        cluster={hasValidCluster}
+        seasons={seasons}
+        selected={selectedSeason}
+      />
     </div>
   )
 }

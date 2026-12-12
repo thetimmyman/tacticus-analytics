@@ -1,267 +1,371 @@
 'use client'
 
-import type { Dispatch, RefObject, SetStateAction } from 'react'
-import Image from 'next/image'
-import { Check, ChevronDown, X } from 'lucide-react'
-import type { RaidTeamDefinition } from '@/app/lib/constants/guild-raid-teams'
+import { useId, useRef, useState } from 'react'
 import {
-  MIN_STARS_OPTIONS,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
+  Check,
+  ChevronDown,
+  Search,
+  SlidersHorizontal,
+  X
+} from 'lucide-react'
+import {
+  RadixDialog,
+  RadixDialogContent,
+  RadixDialogTrigger,
+  RadixDialogTitle,
+  RadixDialogDescription,
+  RadixDialogClose
+} from '@tacticus/ui-kit/radix-dialog'
+import type { RaidTeamHero } from '@/app/lib/constants/guild-raid-teams'
+import {
+  MIN_PROGRESSION_OPTIONS,
   MIN_RANK_OPTIONS,
   TIER_LABELS,
-  type HeroMappingInfo,
-  type SortField,
-  type SortDirection
+  type HeroMappingInfo
 } from './guild-teams-shared'
+import { TeamPortrait } from './components/TeamPortrait'
+import { defaultFilters, type TeamOrder, type TeamFilters } from './team-rows'
 
-interface GuildTeamsToolbarProps {
-  sortField: SortField
-  sortDirection: SortDirection
-  sortHeroUnitId: string | null
-  selectedTeam: RaidTeamDefinition
-  heroMappings: Record<string, HeroMappingInfo>
-  heroFilterRef: RefObject<HTMLDivElement | null>
-  heroFilterOpen: boolean
-  selectedHeroUnitIds: Set<string> | null
-  minStars: number
-  minRank: number
-  roleFilter: string
-  searchQuery: string
-  handleSortFieldChange: (field: SortField) => void
-  handleHeroFilterToggle: (unitId: string) => void
-  setSortDirection: Dispatch<SetStateAction<SortDirection>>
-  setHeroFilterOpen: Dispatch<SetStateAction<boolean>>
-  setSelectedHeroUnitIds: Dispatch<SetStateAction<Set<string> | null>>
-  setMinStars: Dispatch<SetStateAction<number>>
-  setMinRank: Dispatch<SetStateAction<number>>
-  setRoleFilter: Dispatch<SetStateAction<string>>
-  setSearchQuery: Dispatch<SetStateAction<string>>
+interface Selection {
+  heroes: RaidTeamHero[]
+  catalog: Record<string, HeroMappingInfo>
+  selected: Set<string> | null
+  score: (ids: Set<string> | null) => void
 }
 
-export function GuildTeamsToolbar({
-  sortField,
-  sortDirection,
-  sortHeroUnitId,
-  selectedTeam,
-  heroMappings,
-  heroFilterRef,
-  heroFilterOpen,
-  selectedHeroUnitIds,
-  minStars,
-  minRank,
-  roleFilter,
-  searchQuery,
-  handleSortFieldChange,
-  handleHeroFilterToggle,
-  setSortDirection,
-  setHeroFilterOpen,
-  setSelectedHeroUnitIds,
-  setMinStars,
-  setMinRank,
-  setRoleFilter,
-  setSearchQuery
-}: GuildTeamsToolbarProps) {
+interface ToolbarProps extends Selection {
+  filters: TeamFilters
+  filter: (next: TeamFilters) => void
+  order: TeamOrder
+  sort: (next: TeamOrder) => void
+  matching: number
+  total: number
+}
+
+const field =
+  'min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) px-2.5 text-sm font-medium text-primary-wh40k placeholder:text-secondary-wh40k'
+const toggle =
+  'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1 aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k'
+const label = 'grid min-w-0 gap-1 text-xs font-medium text-secondary-wh40k'
+
+function ScoreControls({ heroes, catalog, selected, score }: Selection) {
+  const core = heroes.filter((h) => h.tier === 'core')
+  const onlyCore =
+    selected != null &&
+    selected.size === core.length &&
+    core.every((h) => selected.has(h.unitId))
+  const count = selected?.size ?? heroes.length
+  function change(id: string) {
+    const next = new Set(selected ?? heroes.map((h) => h.unitId))
+    if (next.has(id)) {
+      if (next.size === 1) return
+      next.delete(id)
+    } else next.add(id)
+    score(next.size === heroes.length ? null : next)
+  }
   return (
-    <div className="flex flex-wrap items-center gap-3 bg-card/40 rounded-lg px-3 py-2 text-sm">
-      {/* Sort */}
-      <div className="flex items-center gap-2">
-        <span className="text-secondary-wh40k text-xs uppercase tracking-wider">
-          Sort
-        </span>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+      <span
+        className="mr-auto text-xs font-medium text-secondary-wh40k"
+        role="status"
+      >
+        Scoring {count} of {heroes.length}
+      </span>
+      <div
+        role="group"
+        aria-label="Scoring heroes"
+        className="flex min-w-0 flex-wrap items-center gap-0.5"
+      >
         <button
-          onClick={() => handleSortFieldChange('name')}
-          className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
-            sortField === 'name'
-              ? 'bg-indigo-600 text-white'
-              : 'text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1'
-          }`}
+          type="button"
+          className={toggle}
+          aria-pressed={selected == null}
+          onClick={() => score(null)}
         >
-          Name
+          All
         </button>
-        <button
-          onClick={() => handleSortFieldChange('team_score')}
-          className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
-            sortField === 'team_score'
-              ? 'bg-indigo-600 text-white'
-              : 'text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1'
-          }`}
-        >
-          Team Score
-        </button>
-        {sortField === 'hero' && sortHeroUnitId && (
-          <span className="px-2 py-1 rounded-sm text-xs font-medium bg-indigo-600 text-white">
-            {heroMappings[sortHeroUnitId]?.display_name ?? sortHeroUnitId}
-          </span>
-        )}
-        <button
-          onClick={() =>
-            setSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'))
-          }
-          className="px-2 py-1 rounded-sm text-xs text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1 transition-colors"
-          title={sortDirection === 'asc' ? 'Ascending' : 'Descending'}
-        >
-          {sortDirection === 'asc' ? '\u2191' : '\u2193'}
-        </button>
-      </div>
-
-      <div className="w-px h-5 bg-(--card-bg)" />
-
-      {/* Filter: Hero multi-select */}
-      {selectedTeam.heroes.length > 0 && (
-        <div className="relative" ref={heroFilterRef}>
+        {core.length > 0 && core.length < heroes.length && (
           <button
-            onClick={() => setHeroFilterOpen((o) => !o)}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors ${
-              selectedHeroUnitIds !== null
-                ? 'bg-indigo-600 text-white'
-                : 'text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1'
-            }`}
+            type="button"
+            className={toggle}
+            aria-pressed={onlyCore}
+            onClick={() => score(new Set(core.map((h) => h.unitId)))}
           >
-            Heroes
-            {selectedHeroUnitIds !== null && (
-              <span className="ml-0.5 text-[11px] opacity-80">
-                ({selectedHeroUnitIds.size}/{selectedTeam.heroes.length})
-              </span>
-            )}
-            <ChevronDown className="w-3 h-3" />
+            Core
           </button>
-          {heroFilterOpen && (
-            <div className="absolute top-full left-0 mt-1 z-50 bg-(--card-bg) border border-(--card-border) rounded-lg shadow-xl min-w-[200px] max-h-[320px] overflow-y-auto">
-              <div className="flex items-center justify-between px-2 py-1.5 border-b border-(--card-border)">
-                <button
-                  onClick={() => {
-                    setSelectedHeroUnitIds(null)
-                  }}
-                  className="text-[11px] text-indigo-400 hover:text-indigo-300"
-                >
-                  All
-                </button>
-                <button
-                  onClick={() => setHeroFilterOpen(false)}
-                  className="text-secondary-wh40k hover:text-primary-wh40k"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
+        )}
+        <RadixDialog>
+          <RadixDialogTrigger
+            type="button"
+            className={toggle}
+            aria-label="Choose scoring heroes"
+            aria-pressed={!!selected && !onlyCore}
+          >
+            Choose
+            <ChevronDown className="size-3.5" aria-hidden />
+          </RadixDialogTrigger>
+          <RadixDialogContent className="flex max-h-[min(44rem,calc(100dvh-2rem))] max-w-xl flex-col gap-3 overflow-hidden">
+            <div className="shrink-0 pr-9">
+              <RadixDialogTitle>Choose scoring heroes</RadixDialogTitle>
+              <RadixDialogDescription>
+                Pick at least one character. The roster still shows the full
+                team.
+              </RadixDialogDescription>
+            </div>
+            <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-1">
               {(['core', 'secondary', 'tertiary'] as const).map((tier) => {
-                const tierHeroes = selectedTeam.heroes.filter(
-                  (h) => h.tier === tier
-                )
-                if (tierHeroes.length === 0) return null
-                return (
+                const group = heroes.filter((hero) => hero.tier === tier)
+                return group.length > 0 ? (
                   <div key={tier}>
-                    <div className="px-2 py-1 text-[11px] text-secondary-wh40k uppercase tracking-wider bg-(--card-bg)">
+                    <h3 className="mb-1.5 text-sm font-semibold">
                       {TIER_LABELS[tier]}
-                    </div>
-                    {tierHeroes.map((hero) => {
-                      const mapping = heroMappings[hero.unitId]
-                      const isSelected =
-                        selectedHeroUnitIds === null ||
-                        selectedHeroUnitIds.has(hero.unitId)
-                      return (
-                        <button
-                          key={hero.unitId}
-                          onClick={() => handleHeroFilterToggle(hero.unitId)}
-                          className="flex items-center gap-2 w-full px-2 py-1.5 text-left hover:text-primary-wh40k hover:inset-ring-1 transition-colors"
-                        >
-                          <div
-                            className={`w-4 h-4 rounded border flex items-center justify-center ${
-                              isSelected
-                                ? 'bg-indigo-600 border-indigo-500'
-                                : 'border-(--card-border)'
-                            }`}
+                    </h3>
+                    <div className="grid gap-1.5 sm:grid-cols-2">
+                      {group.map((hero) => {
+                        const mapping = catalog[hero.unitId]
+                        const name = mapping?.display_name ?? hero.displayName
+                        const active =
+                          selected == null || selected.has(hero.unitId)
+                        return (
+                          <button
+                            type="button"
+                            key={hero.unitId}
+                            aria-pressed={active}
+                            aria-disabled={active && count === 1}
+                            onClick={() => change(hero.unitId)}
+                            className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-(--card-border) p-1.5 text-left text-sm font-medium hover:inset-ring-1 aria-pressed:border-(--accent) aria-pressed:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]"
                           >
-                            {isSelected && (
-                              <Check className="w-3 h-3 text-white" />
-                            )}
-                          </div>
-                          {mapping?.web_icon_url && (
-                            <Image
-                              src={mapping.web_icon_url}
-                              alt=""
-                              width={18}
-                              height={18}
-                              className="rounded-xs"
-                              unoptimized
+                            <TeamPortrait
+                              name={name}
+                              unitId={hero.unitId}
+                              icon={mapping?.web_icon_url}
+                              className="size-9"
                             />
-                          )}
-                          <span className="text-xs text-primary-wh40k truncate">
-                            {mapping?.display_name ?? hero.displayName}
-                          </span>
-                        </button>
-                      )
-                    })}
+                            <span className="min-w-0 flex-1 wrap-anywhere">
+                              {name}
+                            </span>
+                            <span
+                              className={
+                                'flex size-5 shrink-0 items-center justify-center rounded border ' +
+                                (active
+                                  ? 'border-(--accent) bg-(--accent) text-on-accent-wh40k'
+                                  : 'border-(--text-secondary)')
+                              }
+                            >
+                              {active && (
+                                <Check aria-hidden className="size-4" />
+                              )}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
-                )
+                ) : null
               })}
             </div>
-          )}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-(--card-border) pt-2">
+              <button
+                className={toggle}
+                type="button"
+                onClick={() => score(null)}
+              >
+                Select all
+              </button>
+              <RadixDialogClose className="min-h-11 rounded-lg bg-(--accent) px-3 text-sm font-semibold text-on-accent-wh40k">
+                Done · {count}/{heroes.length}
+              </RadixDialogClose>
+            </div>
+          </RadixDialogContent>
+        </RadixDialog>
+      </div>
+    </div>
+  )
+}
+
+export function GuildTeamsToolbar(props: ToolbarProps) {
+  const { heroes, catalog, filters, filter, order, sort, matching, total } =
+    props
+  const [expanded, setExpanded] = useState(false)
+  const group = useId()
+  const search = useRef<HTMLInputElement>(null)
+  const active = [
+    MIN_PROGRESSION_OPTIONS.find(
+      (option) => filters.rarity && option.value === filters.rarity
+    )?.label,
+    MIN_RANK_OPTIONS.find(
+      (option) => filters.rank && option.value === filters.rank
+    )?.label,
+    filters.role !== 'all' ? filters.role : null
+  ].filter(Boolean)
+  const descending = order.direction === 'desc'
+  const direction = descending ? 'Descending' : 'Ascending'
+  const Icon = descending ? ArrowDownWideNarrow : ArrowUpNarrowWide
+  return (
+    <div className="min-w-0 space-y-2 rounded-xl border border-(--card-border) bg-(--card-bg) p-2.5">
+      <div className="grid min-w-0 items-center gap-2 lg:grid-cols-[minmax(15rem,1fr)_minmax(17rem,1fr)] xl:grid-cols-[minmax(15rem,1fr)_minmax(16rem,1fr)_auto]">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-secondary-wh40k"
+            />
+            <input
+              ref={search}
+              type="search"
+              value={filters.search}
+              onChange={(e) =>
+                filter({ ...filters, search: e.currentTarget.value })
+              }
+              placeholder="Search player..."
+              aria-label="Search player"
+              className={
+                field + ' pl-8! pr-9! [&::-webkit-search-cancel-button]:hidden'
+              }
+            />
+            {filters.search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                className="absolute inset-y-0 right-0 grid size-11 place-items-center rounded-lg hover:bg-(--hover-bg)"
+                onClick={() => {
+                  search.current?.focus()
+                  filter({ ...filters, search: '' })
+                }}
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className={toggle + ' border border-(--card-border)'}
+            aria-expanded={expanded}
+            aria-controls={group}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            <SlidersHorizontal className="size-4" aria-hidden />
+            Filters{active.length ? ' (' + active.length + ')' : ''}
+          </button>
         </div>
-      )}
-
-      {/* Filter: Min Stars */}
-      <div className="flex items-center gap-1.5">
-        <span className="text-secondary-wh40k text-xs uppercase tracking-wider">
-          Stars
-        </span>
-        <select
-          value={minStars}
-          onChange={(e) => setMinStars(Number(e.target.value))}
-          className="bg-(--card-bg) text-primary-wh40k text-xs rounded-sm px-1.5 py-1 border border-(--card-border) focus:border-indigo-500 focus:outline-hidden"
-        >
-          {MIN_STARS_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-secondary-wh40k">
+            <span>Sort</span>
+            <select
+              aria-label="Sort members by"
+              value={order.key}
+              className={field}
+              onChange={(e) =>
+                sort({
+                  key: e.currentTarget.value,
+                  direction: e.currentTarget.value === 'name' ? 'asc' : 'desc'
+                })
+              }
+            >
+              <option value="name">Player name</option>
+              <option value="team_score">Team score</option>
+              <optgroup label="Character">
+                {heroes.map((h) => (
+                  <option key={h.unitId} value={h.unitId}>
+                    {catalog[h.unitId]?.display_name ?? h.displayName}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+          <button
+            type="button"
+            className={toggle + ' border border-(--card-border)'}
+            onClick={() =>
+              sort({ ...order, direction: descending ? 'asc' : 'desc' })
+            }
+            aria-label={
+              direction + '. Sort ' + (descending ? 'ascending' : 'descending')
+            }
+            title={direction}
+          >
+            <Icon className="size-4" aria-hidden />
+          </button>
+        </div>
+        <div className="lg:col-span-full xl:col-auto">
+          <ScoreControls {...props} />
+        </div>
       </div>
-
-      {/* Filter: Min Rank */}
-      <div className="flex items-center gap-1.5">
-        <span className="text-secondary-wh40k text-xs uppercase tracking-wider">
-          Rank
-        </span>
-        <select
-          value={minRank}
-          onChange={(e) => setMinRank(Number(e.target.value))}
-          className="bg-(--card-bg) text-primary-wh40k text-xs rounded-sm px-1.5 py-1 border border-(--card-border) focus:border-indigo-500 focus:outline-hidden"
-        >
-          {MIN_RANK_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+      <div hidden={!expanded} id={group}>
+        <div className="grid items-end gap-2 border-t border-(--card-border) pt-2 sm:grid-cols-3">
+          <label className={label}>
+            Minimum rarity
+            <select
+              className={field}
+              value={filters.rarity}
+              onChange={(e) =>
+                filter({ ...filters, rarity: Number(e.currentTarget.value) })
+              }
+            >
+              {MIN_PROGRESSION_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            Minimum rank
+            <select
+              className={field}
+              value={filters.rank}
+              onChange={(e) =>
+                filter({ ...filters, rank: Number(e.currentTarget.value) })
+              }
+            >
+              {MIN_RANK_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            Role
+            <select
+              className={field}
+              value={filters.role}
+              onChange={(e) =>
+                filter({ ...filters, role: e.currentTarget.value })
+              }
+            >
+              <option value="all">Any role</option>
+              <option value="leader">Leader</option>
+              <option value="officer">Officer</option>
+              <option value="member">Member</option>
+            </select>
+          </label>
+        </div>
+        <p className="mt-2 text-xs text-secondary-wh40k">
+          One character on the team must meet both limits. Changing the scoring
+          group only affects scores.
+        </p>
       </div>
-
-      {/* Filter: Role */}
-      <div className="flex items-center gap-1.5">
-        <span className="text-secondary-wh40k text-xs uppercase tracking-wider">
-          Role
+      <div className="flex min-h-5 flex-wrap items-center justify-between gap-x-3 text-xs text-secondary-wh40k">
+        <span role="status" className="tabular-nums">
+          {matching === total ? total : matching + ' of ' + total}{' '}
+          {total === 1 ? 'member' : 'members'}
+          {!expanded && active.length ? ' · ' + active.join(' · ') : ''}
         </span>
-        <select
-          value={roleFilter}
-          onChange={(e) => setRoleFilter(e.target.value)}
-          className="bg-(--card-bg) text-primary-wh40k text-xs rounded-sm px-1.5 py-1 border border-(--card-border) focus:border-indigo-500 focus:outline-hidden"
-        >
-          <option value="all">All</option>
-          <option value="leader">Leader</option>
-          <option value="officer">Officer</option>
-          <option value="member">Member</option>
-        </select>
-      </div>
-
-      <div className="w-px h-5 bg-(--card-bg)" />
-
-      {/* Search */}
-      <div className="flex items-center gap-1.5">
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search player..."
-          className="bg-(--card-bg) text-primary-wh40k text-xs rounded-sm px-2 py-1 border border-(--card-border) focus:border-indigo-500 focus:outline-hidden w-32 placeholder-gray-500"
-        />
+        {(active.length > 0 || filters.search) && (
+          <button
+            type="button"
+            className="min-h-11 rounded-lg px-2 font-semibold hover:text-primary-wh40k hover:inset-ring-1"
+            onClick={() => {
+              filter(defaultFilters)
+              search.current?.focus()
+            }}
+          >
+            Clear filters
+          </button>
+        )}
       </div>
     </div>
   )

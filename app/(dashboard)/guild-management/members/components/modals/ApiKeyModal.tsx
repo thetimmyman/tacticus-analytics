@@ -1,27 +1,32 @@
 'use client'
 
-import { useState, useId } from 'react'
-import { Button } from '@tacticus/ui-kit'
+import { useState } from 'react'
+import { MemberEditor } from './MemberEditor'
 import { ValidatedApiKeyInput } from '@/app/components/validation/ValidatedApiKeyInput'
 import { TACTICUS_API } from '@tacticus/app-core/app-config'
 import { useToast } from '@/app/hooks/useToast'
-import { ModalShell } from '@/app/components/ui/ModalShell'
-import { MemberName } from '@/app/components/ui/MemberName'
 import type { BaseModalProps } from './types'
 
 const TACTICUS_SITE = `${TACTICUS_API.ORIGIN}/`
 
-type ApiKeyModalProps = Omit<BaseModalProps, 'onMemberUpdate'>
+type ApiKeyModalProps = Omit<BaseModalProps, 'onMemberUpdate'> &
+  Partial<Pick<BaseModalProps, 'onMemberUpdate'>>
 
-export function ApiKeyModal({ member, onClose }: ApiKeyModalProps) {
+export function ApiKeyModal({
+  member,
+  onClose,
+  onMemberUpdate
+}: ApiKeyModalProps) {
   const [apiKeyValue, setApiKeyValue] = useState('')
   const [apiKeyValidated, setApiKeyValidated] = useState(false)
   const [saving, setSaving] = useState(false)
   const { toast } = useToast()
-  const titleId = useId()
+  const [failed, setFailed] = useState(false)
 
   const handleSave = async () => {
     if (!apiKeyValue.trim() || !apiKeyValidated) return
+    if (saving) return
+    setFailed(false)
     setSaving(true)
 
     try {
@@ -39,31 +44,39 @@ export function ApiKeyModal({ member, onClose }: ApiKeyModalProps) {
         throw new Error(payload?.error || 'Failed to save API key')
       }
 
+      onMemberUpdate?.({
+        player_id: member.player_id,
+        hasApiKey: true,
+        api_key_is_valid: true
+      })
       toast.success('API key saved successfully')
       onClose()
-    } catch (error) {
-      console.error('Failed to save player API key:', error)
-      toast.error(
-        'Failed to save API key',
-        error instanceof Error ? error.message : undefined
-      )
+    } catch {
+      setFailed(true)
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <ModalShell onClose={onClose} titleId={titleId}>
-      <h3 id={titleId} className="text-lg font-semibold text-primary-wh40k">
-        Add Player API Key - <MemberName value={member.display_name} />
-      </h3>
-      <p className="text-sm text-secondary-wh40k">
-        Important: You must collect this player&apos;s API key directly from
-        them. Do not enter your own key.
+    <MemberEditor
+      member={member}
+      onClose={onClose}
+      onSave={handleSave}
+      busy={saving}
+      failed={failed}
+      title={member.hasApiKey ? 'Replace Player API Key' : 'Add Player API Key'}
+      saveLabel="Save key"
+      disabled={!apiKeyValidated}
+    >
+      <p className="text-secondary-wh40k">
+        Use this player’s key with Player read access. Keep your own key
+        private.
       </p>
       <ValidatedApiKeyInput
-        label="Player API Key"
+        label="Player API key"
         value={apiKeyValue}
+        disabled={saving}
         onChange={(value) => {
           setApiKeyValue(value)
           setApiKeyValidated(false)
@@ -71,31 +84,25 @@ export function ApiKeyModal({ member, onClose }: ApiKeyModalProps) {
         onValidationChange={(isValid) => setApiKeyValidated(isValid)}
         showInstructions={false}
         validationScope="player"
-        placeholder="Paste the player API key"
+        placeholder="Paste the player’s key"
       />
-      <div className="text-xs text-(--text-tertiary) bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] p-3 rounded-sm space-y-2">
-        <p>
-          Important: Ask the player to go to{' '}
+      <details>
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">
+          Where can the player find a key?
+        </summary>
+        <p className="text-sm text-secondary-wh40k">
+          They can choose “Create New API Key” at{' '}
           <a
             href={TACTICUS_SITE}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-(--accent) underline"
+            className="text-primary-wh40k! underline"
           >
-            {TACTICUS_SITE}
-          </a>
-          , click &quot;Create New API Key&quot; with read access to: Player,
-          and send you the key. Do not enter your own API key.
+            Tacticus
+          </a>{' '}
+          and grant read access to Player.
         </p>
-      </div>
-      <div className="flex justify-end gap-3">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={handleSave} disabled={!apiKeyValidated || saving}>
-          {saving ? 'Saving...' : 'Save API Key'}
-        </Button>
-      </div>
-    </ModalShell>
+      </details>
+    </MemberEditor>
   )
 }

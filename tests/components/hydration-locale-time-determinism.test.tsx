@@ -68,7 +68,6 @@ import MemberManagement from '@/app/(dashboard)/guild-management/members/MemberM
 import type { ExtendedMember } from '@/app/(dashboard)/guild-management/members/components'
 import OnboardingDashboardClient from '@/app/(public)/onboarding/dashboard/OnboardingDashboardClient'
 import { ProfileTab } from '@/app/components/playerstats/ProfileTab'
-import type { PlayerStats as PlayerStatsData } from '@/app/components/playerstats/types'
 import type {
   OnboardingJob,
   OnboardingProgress
@@ -468,17 +467,13 @@ describe('Hydration determinism across locales and clocks', () => {
       username: null
     }
 
-    const emptyStats = {} as PlayerStatsData
     const element = (
       <ProfileTab
         playerMapping={mapping}
         assignments={null}
-        tokenAvailability={null}
-        playerStats={emptyStats}
+        selectedSeason="112"
         resolvedGuildCode="SYNTH"
         resolvedGuildName="Synthetic Guild"
-        userRole="member"
-        hasValidCluster={false}
       />
     )
 

@@ -77,6 +77,7 @@ describe('PerformanceControls', () => {
     expect(
       screen.getByRole('button', { name: 'Average Cluster Tokens Spent' })
     ).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
     expect(
       screen.getByRole('button', { name: 'Compare to Cluster' })
     ).toHaveAttribute('aria-pressed', 'true')
@@ -100,18 +101,17 @@ describe('PerformanceControls', () => {
 
     render(<PerformanceControls {...props} />)
 
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
     expect(screen.getByText('Rarity Filter')).toBeInTheDocument()
     expect(screen.getByText('3 hidden')).toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText('Hide inactive members'))
     expect(props.onHideInactiveChange).toHaveBeenCalledWith(false)
 
-    fireEvent.click(screen.getByLabelText('Show Boss-by-Boss Detail'))
+    fireEvent.click(screen.getByLabelText('Show boss details'))
     expect(props.onShowBossDetailChange).toHaveBeenCalledWith(true)
 
-    fireEvent.click(
-      screen.getByLabelText('Show 5-Season Averages (Not Including Current)')
-    )
+    fireEvent.click(screen.getByLabelText('Previous 5 seasons'))
     expect(props.onShowFiveSeasonAverageChange).toHaveBeenCalledWith(false)
   })
 
@@ -221,6 +221,23 @@ describe('PerformanceControls', () => {
       'title',
       'Ratio of actual damage to expected damage per token (boss HP ÷ anticipated tokens). A score of 1.0 is on target.'
     )
+  })
+
+  it('keeps the benchmark when changing prime scope and exposes active filters', () => {
+    const props = buildProps({
+      hasCluster: true,
+      compareMode: 'cluster',
+      hiddenPlayerCount: 1
+    })
+    render(<PerformanceControls {...props} />)
+    expect(screen.getByRole('button', { name: /Filters/ })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Filters/ }))
+    expect(screen.getByLabelText('Hide inactive members')).toBeVisible()
+    fireEvent.click(screen.getByLabelText('Include primes'))
+    expect(props.onCompareModeChange).toHaveBeenCalledWith('cluster-boss')
   })
 
   it('announces the selected scoring basis', () => {

@@ -95,7 +95,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <ServiceHealthBanner />
             <WinterThemeProvider>
               <BossEasterEggProvider>
-                {/* Lets the dashboard Tech Priest dock suppress the global SYS chip. */}
+                {/* Lets the dashboard Tech Priest dock suppress the global sync control. */}
                 <CornerDockProvider>
                   {children}
                   <AuthenticatedSyncStatusPanel />

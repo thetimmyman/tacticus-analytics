@@ -37,6 +37,15 @@ describe('BossLink', () => {
     mockUsePathname.mockReset()
   })
 
+  it('preserves the report season when following a standings link', () => {
+    mockUsePathname.mockReturnValue('/leaderboards')
+    render(<BossLink bossName="Example A & B" season="112" />)
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/boss?boss=Example%20A%20%26%20B&season=112'
+    )
+  })
+
   it('renders content without link when already on boss page', () => {
     mockUsePathname.mockReturnValue('/boss')
 

@@ -100,6 +100,22 @@ describe('MobileNav', () => {
     ).toBeInTheDocument()
   })
 
+  it('offers a phone page finder with a reset and clearly identified external links', () => {
+    render(<MobileNav {...defaultProps} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Find a page' }))
+    const dialog = within(screen.getByRole('dialog'))
+    const search = dialog.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'unknown page' } })
+    expect(dialog.getByRole('status')).toHaveTextContent('No matching pages')
+    expect(dialog.queryByRole('link')).toBeNull()
+    fireEvent.click(dialog.getByRole('button', { name: 'Clear search' }))
+    expect(search).toHaveValue('')
+    expect(search).toHaveFocus()
+    const planner = dialog.getByRole('link', { name: /Planner.*new tab/ })
+    expect(planner).toHaveAttribute('href', 'https://tacticusplanner.app/')
+    expect(planner).toHaveAttribute('target', '_blank')
+  })
+
   it('renders season selector', () => {
     render(<MobileNav {...defaultProps} />)
     expect(screen.getByTestId('season-selector')).toBeInTheDocument()
@@ -140,7 +156,7 @@ describe('MobileNav', () => {
     )
 
     const trigger = screen.getByRole('button', {
-      name: 'Open account and navigation menu'
+      name: /^Open account and navigation menu/
     })
     const playerLabel = screen.getByTestId('mobile-account-player-label')
     const guildLabel = screen.getByTestId('mobile-account-guild-label')

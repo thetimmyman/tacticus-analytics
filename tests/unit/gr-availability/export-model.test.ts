@@ -84,3 +84,18 @@ describe('GR availability export model', () => {
     expect(text).not.toContain('Waiting')
   })
 })
+
+it('preserves the zero in a ten-hour refill and both minute digits', () => {
+  const text = buildAvailabilityDiscordText({
+    season: '42',
+    players: [player({ token_cooldown: '10h 20m 5s' })],
+    totalTokensAvailable: 1,
+    totalBombsAvailable: 1,
+    cappedPlayers: 0,
+    filterType: 'full',
+    useMentions: false,
+    discordUsernames: {},
+    discordUserIds: {}
+  })
+  expect(text).toContain('10h20m')
+})

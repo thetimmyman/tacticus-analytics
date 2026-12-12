@@ -268,7 +268,7 @@ describe('DOM translation resilience for interactive buttons and auth forms', ()
     fireEvent.change(screen.getByLabelText(/email address/i), {
       target: { value: 'person@example.test' }
     })
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
       target: { value: 'SyntheticPass!234' }
     })
 

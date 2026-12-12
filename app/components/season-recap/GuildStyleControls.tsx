@@ -21,7 +21,7 @@ export function GuildStyleControls({
   )
   return (
     <details className="text-sm open:basis-full">
-      <summary className="cursor-pointer py-1 font-medium">
+      <summary className="min-h-11 cursor-pointer py-3 font-medium">
         Guild style
         <span aria-hidden className="ml-2 inline-flex gap-1 align-middle">
           {(['primary', 'accent'] as const).map((key) => (
@@ -41,7 +41,7 @@ export function GuildStyleControls({
           >
             <input
               aria-label={'Guild ' + key + ' color'}
-              className="size-8 cursor-pointer"
+              className="size-11 cursor-pointer"
               type="color"
               value={style[key]}
               onChange={(e) => change({ ...style, [key]: e.target.value })}
@@ -49,7 +49,7 @@ export function GuildStyleControls({
             {key}
           </label>
         ))}
-        <label className="relative inline-flex min-h-9 cursor-pointer items-center rounded-md border border-(--card-border) px-3 focus-within:ring-2">
+        <label className="relative inline-flex min-h-11 cursor-pointer items-center rounded-md border border-(--card-border) px-3 focus-within:ring-2">
           {local ? 'Replace crest' : 'Choose crest'}
           <input
             type="file"
@@ -79,6 +79,7 @@ export function GuildStyleControls({
           type="button"
           size="sm"
           variant="ghost"
+          className="min-h-11"
           onClick={() => {
             setLocal(undefined)
             setError('')
@@ -87,7 +88,7 @@ export function GuildStyleControls({
         >
           Reset
         </Button>
-        <p className="basis-full text-xs text-secondary-wh40k">
+        <p role="status" className="basis-full text-xs text-secondary-wh40k">
           {error ||
             'For this preview and its PNGs only. Your crest stays on this device.'}
         </p>

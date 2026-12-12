@@ -13,9 +13,11 @@ export default function PlayerPerformanceContainer(
   props: PlayerPerformancePageProps
 ) {
   return (
-    <div className="container-modern py-6 space-y-6">
+    <div className="min-w-0 space-y-(--kit-gap)">
       <PlayerPerformanceClient {...props} />
-      <PerformanceFAQ />
+      <div id="member-guide" tabIndex={-1} className="min-w-0 rounded-xl">
+        <PerformanceFAQ />
+      </div>
     </div>
   )
 }

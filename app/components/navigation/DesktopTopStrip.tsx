@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation'
 import { ChevronRight } from 'lucide-react'
 import SeasonSelector from '@/app/components/SeasonSelector'
 import { resolveActiveSection } from './section-active'
+import { PageFinder } from './PageFinder'
 import { UserMenu } from './UserMenu'
 import type { AccountNavigationPolicyInput } from './account-navigation'
 import { resolveActiveWorkspace, type Workspace } from './workspaces'
@@ -65,6 +66,13 @@ export function DesktopTopStrip({
         )}
       </p>
       <div className="flex shrink-0 items-center gap-2">
+        {!inactiveNavigation && (
+          <PageFinder
+            workspaces={workspaces}
+            currentSeason={currentSeason}
+            pathname={pathname}
+          />
+        )}
         {!inactiveNavigation && (
           <SeasonSelector currentSeason={currentSeason} compact />
         )}

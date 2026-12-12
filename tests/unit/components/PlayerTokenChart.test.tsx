@@ -115,9 +115,13 @@ describe('PlayerTokenChart — projection sort + overlay', () => {
       />
     )
 
-    const labels = Array.from(
-      container.querySelectorAll('div.font-medium')
-    ).map((el) => (el.textContent ?? '').trim())
+    const labels = within(container)
+      .getAllByRole('listitem')
+      .map(
+        (row) =>
+          within(row).getByText(/^(Beta|Gamma|Alpha|WithProj|NoProj)$/)
+            .textContent
+      )
 
     expect(labels.slice(0, 3)).toEqual(['Beta', 'Gamma', 'Alpha'])
   })
@@ -172,7 +176,7 @@ describe('PlayerTokenChart — projection sort + overlay', () => {
     expect(screen.queryByText('6 (+4)')).not.toBeInTheDocument()
   })
 
-  it('cap-bound players get warning-color overlay', () => {
+  it('cap-bound players get a labelled warning alongside the projected balance', () => {
     const players: PlayerTokens[] = [
       makePlayer({
         userId: 'p1',
@@ -197,7 +201,8 @@ describe('PlayerTokenChart — projection sort + overlay', () => {
     )
 
     const overlay = within(container).getByText('3 (+1)')
-    expect(overlay.className).toContain('text-(--warning)')
+    expect(overlay).toBeVisible()
+    expect(within(container).getByText('At risk')).toBeVisible()
   })
 
   it('players without a projection sort to the end without crashing', () => {
@@ -226,10 +231,14 @@ describe('PlayerTokenChart — projection sort + overlay', () => {
       />
     )
 
-    const labels = Array.from(
-      container.querySelectorAll('div.font-medium')
-    ).map((el) => (el.textContent ?? '').trim())
-    expect(labels.slice(0, 2)).toEqual(['WithPr..', 'NoProj'])
+    const labels = within(container)
+      .getAllByRole('listitem')
+      .map(
+        (row) =>
+          within(row).getByText(/^(Beta|Gamma|Alpha|WithProj|NoProj)$/)
+            .textContent
+      )
+    expect(labels.slice(0, 2)).toEqual(['WithProj', 'NoProj'])
   })
 })
 
@@ -303,18 +312,33 @@ describe('PlayerTokenChart — base sort + metadata', () => {
       .map((node) => node.textContent)
     expect(names).toEqual(['Alpha', 'Bravo'])
 
-    expect(screen.getByText('5-vet')).toBeInTheDocument()
-    expect(screen.getByText('placeholder')).toBeInTheDocument()
-    expect(screen.getByText('Avail: 3')).toBeInTheDocument()
-    expect(screen.getByText('Avail: 0')).toBeInTheDocument()
-    expect(screen.getByText('Bombs: 1')).toBeInTheDocument()
-    expect(screen.getByText('Bombs: 0')).toBeInTheDocument()
-    expect(screen.getByText('Behind pace: 2')).toBeInTheDocument()
-    expect(screen.getAllByText(/Behind pace:/)).toHaveLength(1)
-
-    expect(container.querySelector('[title="common: 2"]')).not.toBeNull()
-    expect(container.querySelector('[title="rare: 8"]')).not.toBeNull()
-    expect(container.querySelector('[title="epic: 4"]')).not.toBeNull()
+    expect(screen.getByText('3/3')).toBeVisible()
+    expect(screen.getByText('0/3')).toBeVisible()
+    const row = screen.getByRole('button', { name: /Alpha/ })
+    fireEvent.click(row)
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    const stats = screen.getByRole('region', { name: 'Alpha token details' })
+    const value = (label: string) =>
+      within(stats).getByText(label).nextElementSibling
+    expect(value('Five-season avg.')).toHaveTextContent('5')
+    expect(value('Bombs ready')).toHaveTextContent('1')
+    expect(value('Behind pace')).toHaveTextContent('2')
+    expect(value('Common')).toHaveTextContent('2')
+    expect(value('Rare')).toHaveTextContent('8')
+    fireEvent.click(within(container).getByRole('button', { name: /Bravo/ }))
+    const other = screen.getByRole('region', { name: 'Bravo token details' })
+    expect(
+      within(other).getByText('Five-season avg.').nextElementSibling
+    ).toHaveTextContent('—')
+    expect(
+      within(other).getByText('Bombs ready').nextElementSibling
+    ).toHaveTextContent('0')
+    expect(
+      within(other).getByText('Behind pace').nextElementSibling
+    ).toHaveTextContent('—')
+    expect(
+      within(other).getByText('Epic').nextElementSibling
+    ).toHaveTextContent('4')
   })
 
   it('sorts by historical average and notifies on sort change', () => {
@@ -352,4 +376,42 @@ describe('PlayerTokenChart — base sort + metadata', () => {
     })
     expect(onSortChange).toHaveBeenCalledWith('efficiency')
   })
+})
+
+it('preserves rank when searching, filters on measured balances only and returns focus on Escape', () => {
+  const players = [
+    makePlayer({ displayName: 'Example Lake', totalTokens: 12 }),
+    makePlayer({
+      displayName: 'Example Vale with a long display name',
+      userId: 'player-2',
+      tokensAvailable: 0
+    })
+  ]
+  const { rerender } = render(
+    <PlayerTokenChart players={players} sortBy="total" onSortChange={vi.fn()} />
+  )
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'vALe' } })
+  expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  expect(
+    screen.getByText('Example Vale with a long display name')
+  ).toBeVisible()
+  expect(screen.getByText('2')).toBeVisible()
+  const button = screen.getByRole('button', { name: /Example Vale/ })
+  fireEvent.click(button)
+  fireEvent.keyDown(screen.getByRole('region', { name: /Example Vale/ }), {
+    key: 'Escape'
+  })
+  expect(button).toHaveFocus()
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  rerender(
+    <PlayerTokenChart
+      players={players}
+      sortBy="total"
+      onSortChange={vi.fn()}
+      balance={0}
+      search=""
+    />
+  )
+  expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  expect(screen.queryByText('Example Lake')).toBeNull()
 })

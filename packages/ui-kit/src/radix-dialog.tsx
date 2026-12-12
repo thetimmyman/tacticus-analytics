@@ -3,6 +3,7 @@
 import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
+import { cn } from './cn'
 
 const RadixDialog = DialogPrimitive.Root
 
@@ -37,20 +38,16 @@ const RadixDialogContent = React.forwardRef<
     <RadixDialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
-      className={`
-        fixed inset-0 m-auto z-50 grid w-full max-w-lg h-fit gap-4 
-        border border-(--card-border) bg-(--dropdown-bg-solid) backdrop-blur-xs p-6 shadow-lg duration-200 
-        data-[state=open]:animate-in data-[state=closed]:animate-out 
-        data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 
-        data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 
-        sm:rounded-lg
-        ${className || ''}
-      `}
+      className={cn(
+        'fixed inset-0 z-50 m-auto grid h-fit max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_1.5rem)] max-w-lg grid-cols-1 gap-4 overflow-y-auto overscroll-contain rounded-xl border border-(--card-border) bg-(--dropdown-bg-solid) p-4 text-primary-wh40k shadow-xl sm:p-6',
+        'duration-200 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
+        className
+      )}
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-xs opacity-70 ring-offset-(--bg-primary) transition-opacity hover:opacity-100 focus:outline-hidden focus:ring-2 focus:ring-(--accent) focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-(--hover-bg) data-[state=open]:text-secondary-wh40k">
-        <X className="h-4 w-4" />
+      <DialogPrimitive.Close className="absolute right-1.5 top-1.5 grid size-11 place-items-center rounded-lg text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) disabled:pointer-events-none sm:right-3 sm:top-3">
+        <X className="size-5" aria-hidden="true" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
@@ -63,7 +60,7 @@ const RadixDialogHeader = ({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={`flex flex-col space-y-1.5 text-center sm:text-left ${className || ''}`}
+    className={`flex min-w-0 flex-col space-y-1.5 text-left [&>h2]:pr-11 ${className || ''}`}
     {...props}
   />
 )
@@ -74,7 +71,7 @@ const RadixDialogFooter = ({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={`flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2 ${className || ''}`}
+    className={`flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end ${className || ''}`}
     {...props}
   />
 )
@@ -86,7 +83,7 @@ const RadixDialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={`text-lg font-semibold leading-none tracking-tight text-primary-wh40k ${className || ''}`}
+    className={`text-lg font-semibold leading-snug tracking-tight wrap-anywhere text-primary-wh40k ${className || ''}`}
     {...props}
   />
 ))

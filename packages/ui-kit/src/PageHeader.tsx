@@ -30,30 +30,30 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'mb-(--kit-gap) flex flex-wrap items-start gap-x-4 gap-y-2',
+        'mb-(--kit-gap) flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2',
         className
       )}
     >
       <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
         {kicker && (
-          <div className="text-micro font-semibold uppercase tracking-wider text-secondary-wh40k">
+          <div className="text-xs font-semibold uppercase tracking-wider text-secondary-wh40k">
             {kicker}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Heading className="text-lg font-bold text-primary-wh40k sm:text-2xl">
+          <Heading className="min-w-0 text-xl font-bold tracking-tight wrap-anywhere text-primary-wh40k sm:text-2xl">
             {title}
           </Heading>
           {meta}
         </div>
         {description && (
-          <p className="mt-1 text-xs text-secondary-wh40k sm:text-sm">
+          <p className="mt-1 max-w-prose text-sm wrap-anywhere text-secondary-wh40k">
             {description}
           </p>
         )}
       </div>
       {actions && (
-        <div className="flex min-w-0 basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:justify-end">
+        <div className="flex min-w-0 max-w-full basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:justify-end">
           {actions}
         </div>
       )}

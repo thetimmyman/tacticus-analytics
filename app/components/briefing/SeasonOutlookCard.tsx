@@ -5,15 +5,15 @@
  * a season-progress bar; per-lap costs are never invented.
  */
 
-import Link from 'next/link'
+import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
+import { getHrefWithSeason } from '@/app/lib/utils/navigation'
 import { TrendingUp, ChevronRight, AlertTriangle } from 'lucide-react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { SEASON_ACTIVE_SECONDS } from '@/app/lib/season-forecast/forecast-math'
 import type {
   SeasonForecastEnvelope,
-  SeasonForecastLapProjection,
-  ForecastConfidence
+  SeasonForecastLapProjection
 } from '@/app/lib/season-forecast/forecast-service'
 import type { SeasonOutlookProjection } from '@/app/lib/season-forecast/season-outlook-reduce'
 // Shared so every lap-projection surface numbers laps the same way.
@@ -29,12 +29,6 @@ interface SeasonOutlookCardProps {
   outlook: SeasonOutlookProjection | null
   isOfficer: boolean
   guildCode: string
-}
-
-const CONFIDENCE_COLOR: Record<ForecastConfidence, string> = {
-  low: 'var(--text-secondary)',
-  medium: 'var(--info)',
-  high: 'var(--success)'
 }
 
 function formatTimeRemaining(seconds: number): string {
@@ -144,20 +138,16 @@ function LapChart({
 
   return (
     <div
-      className="mt-3 grid items-end gap-1.5 sm:gap-2"
+      className="mt-2 grid items-start gap-1 overflow-x-auto pb-1 sm:gap-2"
       style={{
-        gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))`,
-        height: '128px'
+        gridTemplateColumns: `repeat(${bars.length}, minmax(3rem, 1fr))`
       }}
       role="img"
       aria-label={ariaLabel}
     >
       {bars.map((b) => (
-        <div
-          key={b.lap}
-          className="flex h-full flex-col items-center justify-end"
-        >
-          <strong className="mb-1 text-[11px] font-semibold tabular-nums text-secondary-wh40k">
+        <div key={b.lap} className="flex min-w-0 flex-col items-center">
+          <strong className="mb-1 whitespace-nowrap text-xs font-semibold tabular-nums text-secondary-wh40k">
             {b.value || ' '}
           </strong>
           <div
@@ -167,7 +157,7 @@ function LapChart({
                 : 'border-(--card-border)'
             }`}
             style={{
-              height: '84px',
+              height: '4rem',
               background: 'rgba(var(--card-bg-rgb), 0.5)'
             }}
           >
@@ -185,7 +175,7 @@ function LapChart({
               }}
             />
           </div>
-          <span className="mt-1 max-w-full text-center text-[11px] uppercase leading-tight tracking-wide text-(--text-tertiary)">
+          <span className="mt-1 max-w-full text-center text-xs font-medium leading-tight text-secondary-wh40k">
             {`L${b.lap + 1}${tagFor(b.kind) ? ` · ${tagFor(b.kind)}` : ''}`}
           </span>
         </div>
@@ -231,16 +221,16 @@ function SeasonOutlookCard({
 
   return (
     <section
-      className="rounded-xl border border-(--card-border) bg-card/30 p-4"
+      className="rounded-xl border border-(--card-border) min-w-0 overflow-hidden bg-card-bg p-(--kit-pad)"
       aria-label="Season outlook"
       data-testid="season-outlook-card"
     >
-      <div className="mb-1 flex items-center justify-between">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-primary-wh40k">
-          <TrendingUp className="h-4 w-4 text-(--accent)" aria-hidden />
+      <div className="mb-3 flex items-center flex-wrap gap-2 justify-between">
+        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-primary-wh40k">
+          <TrendingUp className="h-4 w-4 text-primary-wh40k" aria-hidden />
           Season outlook
         </h2>
-        <span className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+        <span className="text-xs font-medium text-secondary-wh40k">
           Guild forecast
         </span>
       </div>
@@ -257,18 +247,16 @@ function SeasonOutlookCard({
             <div className="min-w-0">
               {finish ? (
                 <>
-                  <p className="text-2xl font-bold leading-tight text-(--accent)">
+                  <p className="text-xl wrap-anywhere sm:text-2xl font-bold leading-tight text-primary-wh40k">
                     {`Lap ${headlineLap}${finishDetailed ? ` · ${finish.bossName}` : ''}`}
                   </p>
-                  <p className="text-[11px] text-(--text-tertiary)">
+                  <p className="text-xs text-secondary-wh40k">
                     <span>
                       {finishDetailed
                         ? `projected finish · ${finishPct >= 100 ? 'lap cleared' : `+${finishPct}% into lap`} · `
                         : 'projected finish · updating · '}
                     </span>
-                    <span
-                      style={{ color: CONFIDENCE_COLOR[outlook!.confidence] }}
-                    >
+                    <span className="font-semibold text-primary-wh40k">
                       {`${outlook!.confidence} confidence`}
                     </span>
                   </p>
@@ -278,7 +266,7 @@ function SeasonOutlookCard({
                   <p className="text-sm font-semibold text-primary-wh40k">
                     Season underway
                   </p>
-                  <p className="text-[11px] text-(--text-tertiary)">
+                  <p className="text-xs text-secondary-wh40k">
                     full forecast builds after the guild completes a lap
                   </p>
                 </>
@@ -288,7 +276,7 @@ function SeasonOutlookCard({
               <p className="text-xl font-bold tabular-nums text-primary-wh40k">
                 {hasMounted ? formatTimeRemaining(secs) : '—'}
               </p>
-              <p className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+              <p className="text-xs font-medium text-secondary-wh40k">
                 Time left
               </p>
             </div>
@@ -305,7 +293,7 @@ function SeasonOutlookCard({
                   style={{ width: `${progress * 100}%` }}
                 />
               </div>
-              <div className="mt-1 flex justify-between text-[11px] text-(--text-tertiary)">
+              <div className="mt-1 flex justify-between text-xs text-secondary-wh40k">
                 <span>Season start</span>
                 <span>{Math.round(progress * 100)}% elapsed</span>
                 <span>End</span>
@@ -315,9 +303,9 @@ function SeasonOutlookCard({
 
           {/* Season-token economy: used / still spendable / waste. */}
           {outlook && (
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <div className="rounded-lg border border-[color-mix(in_srgb,var(--card-border)_60%,transparent)] bg-(--bg-primary) p-2.5">
-                <p className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+            <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-lg bg-(--bg-secondary) py-2">
+              <div className="min-w-0 wrap-anywhere px-2">
+                <p className="text-xs font-medium text-secondary-wh40k">
                   Tokens used
                 </p>
                 <p className="text-lg font-bold text-primary-wh40k">
@@ -326,38 +314,34 @@ function SeasonOutlookCard({
                     0
                   )}
                 </p>
-                <p className="text-[11px] text-(--text-tertiary)">
+                <p className="text-xs text-secondary-wh40k">
                   of {formatNumber(outlook.seasonBudget, 0)} this season
                 </p>
               </div>
-              <div className="rounded-lg border border-[color-mix(in_srgb,var(--card-border)_60%,transparent)] bg-(--bg-primary) p-2.5">
-                <p className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+              <div className="min-w-0 wrap-anywhere px-2">
+                <p className="text-xs font-medium text-secondary-wh40k">
                   Tokens left
                 </p>
                 <p className="text-lg font-bold text-primary-wh40k">
                   {formatNumber(outlook.tokensRemaining, 0)}
                 </p>
-                <p className="text-[11px] text-(--text-tertiary)">
-                  still spendable
-                </p>
+                <p className="text-xs text-secondary-wh40k">still spendable</p>
               </div>
-              <div className="rounded-lg border border-[color-mix(in_srgb,var(--card-border)_60%,transparent)] bg-(--bg-primary) p-2.5">
-                <p className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
+              <div className="min-w-0 wrap-anywhere px-2">
+                <p className="text-xs font-medium text-secondary-wh40k">
                   Waste risk
                 </p>
                 <p className="text-lg font-bold text-primary-wh40k">
                   {formatNumber(outlook.projectedWaste, 0)}
                 </p>
-                <p className="text-[11px] text-(--text-tertiary)">
-                  at current pace
-                </p>
+                <p className="text-xs text-secondary-wh40k">at current pace</p>
               </div>
             </div>
           )}
 
           {/* `budget` exists only when officers set targets inside the projected span. */}
           {outlook?.budget && (
-            <p className="mt-2 text-[11px] text-(--text-tertiary)">
+            <p className="mt-2 text-xs text-secondary-wh40k">
               Plan spends{' '}
               <span className="font-semibold text-secondary-wh40k">
                 {formatNumber(outlook.budget.projectedSpendTokens, 0)}
@@ -373,9 +357,9 @@ function SeasonOutlookCard({
           )}
 
           {capBoundPlayers > 0 && (
-            <p className="mt-3 flex items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-2.5 py-1.5 text-[11px] text-secondary-wh40k">
+            <p className="mt-3 flex items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-2.5 py-1.5 text-xs text-secondary-wh40k">
               <AlertTriangle
-                className="h-3.5 w-3.5 text-(--warning)"
+                className="h-3.5 w-3.5 text-primary-wh40k"
                 aria-hidden
               />
               <span>
@@ -391,8 +375,11 @@ function SeasonOutlookCard({
 
           {isOfficer && guildCode && (
             <Link
-              href={`/token-usage?guild=${encodeURIComponent(guildCode)}`}
-              className="mt-3 inline-flex items-center gap-1 text-xs text-(--accent) hover:underline"
+              href={getHrefWithSeason(
+                `/token-usage?guild=${encodeURIComponent(guildCode)}`,
+                String(outlook?.season ?? forecast?.season.number ?? '') || null
+              )}
+              className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary-wh40k hover:underline"
             >
               Open forecast detail
               <ChevronRight className="h-3 w-3" aria-hidden />

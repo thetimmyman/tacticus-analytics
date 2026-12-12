@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import {
   Wifi,
@@ -8,7 +8,8 @@ import {
   RefreshCw,
   AlertTriangle,
   CheckCircle,
-  Loader2
+  Loader2,
+  X
 } from 'lucide-react'
 import { useGuildCode } from '@/app/hooks/useClusterContext'
 import { createComponentLogger } from '@/app/lib/logging/client'
@@ -57,6 +58,21 @@ export function SyncStatusPanel({
     lastAttempt: null
   })
   const [isExpanded, setIsExpanded] = useState(false)
+  const panelToggle = useRef<HTMLButtonElement>(null)
+  const focusAfterToggle = useRef(false)
+  const togglePanel = () => {
+    focusAfterToggle.current = true
+    setIsExpanded((previous) => !previous)
+  }
+
+  // Only move focus after a deliberate open or close, never on mount or poll.
+  useEffect(() => {
+    if (focusAfterToggle.current) {
+      panelToggle.current?.focus({ preventScroll: true })
+      focusAfterToggle.current = false
+    }
+  }, [isExpanded])
+
   const mounted = useHasMounted()
   const [manualSyncing, setManualSyncing] = useState(false)
   const [syncCooldown, setSyncCooldown] = useState(false)
@@ -109,15 +125,15 @@ export function SyncStatusPanel({
 
   /** The worst true statement wins; never report healthy off an attempt timestamp. */
   const getStatusMessage = () => {
-    if (!status.online) return 'DISCONNECTED'
-    if (status.syncing) return 'SYNCING'
+    if (!status.online) return 'Disconnected'
+    if (status.syncing) return 'Syncing'
     // A stopped feed outranks a failed button press.
-    if (feedAlarm === 'never') return 'NO_DATA_YET'
-    if (feedAlarm === 'overdue') return 'FEED_STOPPED'
-    if (lastSyncFailed) return 'SYNC_FAILED'
-    if (feedAlarm === 'late') return 'FEED_BEHIND'
-    if (feedAlarm === 'current') return 'OPERATIONAL'
-    return 'CHECKING'
+    if (feedAlarm === 'never') return 'No data yet'
+    if (feedAlarm === 'overdue') return 'Updates stopped'
+    if (lastSyncFailed) return 'Sync failed'
+    if (feedAlarm === 'late') return 'Updates delayed'
+    if (feedAlarm === 'current') return 'Up to date'
+    return 'Checking for updates'
   }
 
   /**
@@ -129,16 +145,14 @@ export function SyncStatusPanel({
       {feedReadings.map((feed) => (
         <div
           key={feed.key}
-          className="flex items-baseline justify-between gap-2 text-[11px] font-mono"
+          className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs"
         >
           <span className="text-secondary-wh40k">{feed.label}</span>
-          <span className="flex items-baseline gap-1">
+          <span className="flex flex-wrap items-baseline gap-1">
             <span className={FEED_STATUS_CLASS[feed.status]}>
               {feed.ageLabel}
             </span>
-            <span className="text-(--text-tertiary)">
-              ({feed.cadenceLabel})
-            </span>
+            <span className="text-secondary-wh40k">({feed.cadenceLabel})</span>
           </span>
         </div>
       ))}
@@ -247,7 +261,7 @@ export function SyncStatusPanel({
           <WifiOff className="w-3 h-3 text-(--danger)" aria-hidden="true" />
         )}
         <span className="text-secondary-wh40k">
-          {status.online ? 'ONLINE' : 'OFFLINE'}
+          {status.online ? 'Online' : 'Offline'}
         </span>
       </div>
 
@@ -276,19 +290,20 @@ export function SyncStatusPanel({
         )}
         <span className="text-secondary-wh40k">
           {!feedLoaded
-            ? 'INGEST_…'
+            ? 'Checking feeds'
             : feedAlarm === 'current'
-              ? 'INGEST_OK'
+              ? 'Feeds current'
               : feedAlarm === 'late'
-                ? 'INGEST_LATE'
+                ? 'Feeds delayed'
                 : feedAlarm === 'never'
-                  ? 'INGEST_NONE'
-                  : 'INGEST_STOPPED'}
+                  ? 'No feed data'
+                  : 'Feeds stopped'}
         </span>
       </div>
 
       {/* Manual sync: availability means we CAN sync; pressing it does not make data fresh. */}
       <button
+        type="button"
         onClick={(e) => {
           e.stopPropagation()
           if (!manualSyncing && !syncCooldown && guildCode) {
@@ -297,19 +312,18 @@ export function SyncStatusPanel({
         }}
         disabled={manualSyncing || syncCooldown || !guildCode}
         className={`
-          col-span-2 flex min-h-11 items-center justify-center gap-2 rounded px-3 py-2
-          transition-all duration-200
+          col-span-2 flex min-h-11 items-center justify-center gap-2 rounded-lg border border-(--card-border) px-3 py-2 text-sm font-semibold
           focus:outline-hidden focus:ring-2 focus:ring-(--accent)
           ${
             manualSyncing
-              ? 'bg-[color-mix(in_srgb,var(--warning)_20%,transparent)] text-(--warning) cursor-wait'
+              ? 'bg-(--card-bg) text-secondary-wh40k cursor-wait'
               : justSyncedOk
-                ? 'bg-[color-mix(in_srgb,var(--success)_20%,transparent)] text-(--success) cursor-default'
+                ? 'bg-(--card-bg) text-primary-wh40k cursor-default'
                 : syncCooldown
                   ? 'bg-(--card-bg) text-secondary-wh40k cursor-not-allowed'
-                  : feedStopped
-                    ? 'bg-[color-mix(in_srgb,var(--danger)_20%,transparent)] text-(--danger) hover:bg-[color-mix(in_srgb,var(--danger)_30%,transparent)] cursor-pointer animate-pulse'
-                    : 'bg-(--card-bg) text-secondary-wh40k hover:text-primary-wh40k cursor-pointer'
+                  : !guildCode
+                    ? 'bg-(--card-bg) text-secondary-wh40k cursor-not-allowed'
+                    : 'bg-(--accent) text-(--on-accent) hover:bg-(--accent-fill-hover) cursor-pointer'
           }
         `}
         title={
@@ -326,26 +340,22 @@ export function SyncStatusPanel({
       >
         {manualSyncing ? (
           <>
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            <span className="text-xs font-bold uppercase">SYNCING...</span>
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            Syncing…
           </>
         ) : justSyncedOk ? (
           <>
-            <CheckCircle className="w-4 h-4" aria-hidden="true" />
-            <span className="text-xs font-bold uppercase">SYNC SUCCESSFUL</span>
+            <CheckCircle className="size-4" aria-hidden="true" />
+            Sync completed
           </>
-        ) : feedAlarm === 'never' ? (
-          <>
-            <AlertTriangle
-              className="w-4 h-4 animate-pulse"
-              aria-hidden="true"
-            />
-            <span className="text-xs font-bold uppercase">SYNC REQUIRED</span>
-          </>
+        ) : !guildCode ? (
+          'Select a guild to sync'
+        ) : syncCooldown ? (
+          'Please wait before syncing'
         ) : (
           <>
-            <RefreshCw className="w-4 h-4" aria-hidden="true" />
-            <span className="text-xs font-bold uppercase">CLICK TO SYNC</span>
+            <RefreshCw className="size-4" aria-hidden="true" />
+            Sync guild data
           </>
         )}
       </button>
@@ -354,10 +364,14 @@ export function SyncStatusPanel({
 
   const statusBody = (
     <>
-      <div className={`${getStatusColor()} text-xs font-mono font-bold`}>
+      <div
+        role="status"
+        className="flex items-center gap-2 text-sm font-semibold text-primary-wh40k"
+      >
+        <span className={getStatusColor()}>{getMainIcon()}</span>
         {getStatusMessage()}
       </div>
-      <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+      <div className="grid grid-cols-2 gap-2 text-xs">
         {syncGrid}
         {feedFreshnessBlock}
       </div>
@@ -378,49 +392,42 @@ export function SyncStatusPanel({
       {!isExpanded ? (
         <button
           type="button"
-          className="min-h-11 min-w-11 rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--card-bg)_95%,transparent)] p-2 text-left shadow-lg backdrop-blur-xs transition-all duration-300 hover:border-[color-mix(in_srgb,var(--accent)_70%,transparent)] focus:outline-hidden focus:ring-2 focus:ring-(--accent) focus:ring-offset-2 focus:ring-offset-(--bg-primary)"
-          onClick={() => setIsExpanded(true)}
+          ref={panelToggle}
+          className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-xs font-semibold text-primary-wh40k shadow-md hover:border-(--accent)"
+          onClick={togglePanel}
           aria-expanded={false}
           aria-label={`Open sync status panel: ${getStatusMessage()}`}
         >
-          <span className={`${getStatusColor()} flex items-center gap-1`}>
-            {getMainIcon()}
-            <span className="text-xs font-mono">SYS</span>
-          </span>
+          <span className={getStatusColor()}>{getMainIcon()}</span>
+          Sync
         </button>
       ) : (
         <section
-          className="min-w-48 rounded-lg border border-[color-mix(in_srgb,var(--accent)_50%,transparent)] bg-[color-mix(in_srgb,var(--card-bg)_95%,transparent)] p-3 shadow-lg backdrop-blur-xs transition-all duration-300"
+          className="max-h-[calc(100dvh_-_var(--mobile-navigation-offset)_-_2rem)] w-[min(19rem,calc(100vw_-_2rem))] space-y-2 overflow-y-auto overscroll-contain rounded-xl border border-(--card-border) bg-(--dropdown-bg-solid) p-3 pt-1.5 shadow-xl"
           aria-label="Sync status panel"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.defaultPrevented) return
+            event.preventDefault()
+            event.stopPropagation()
+            togglePanel()
+          }}
         >
-          <div className="space-y-2">
-            {/* Header */}
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-mono text-(--accent) font-bold">
-                MACHINE SPIRIT
-              </div>
-              <button
-                type="button"
-                className="ml-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm text-secondary-wh40k transition-colors hover:text-primary-wh40k focus:outline-hidden focus:ring-2 focus:ring-(--accent)"
-                onClick={() => setIsExpanded(false)}
-                aria-expanded={true}
-                aria-label="Collapse sync status panel"
-              >
-                <span aria-hidden="true">×</span>
-              </button>
-            </div>
-            {statusBody}
-
-            {/* Adeptus Mechanicus flavor */}
-            <div className="border-t border-(--card-border) pt-2">
-              <div className="text-xs text-secondary-wh40k font-mono opacity-60">
-                &gt; OMNISSIAH_PROTOCOL_ACTIVE
-              </div>
-              <div className="text-xs text-secondary-wh40k font-mono opacity-40">
-                &gt; 01001000 01000101 01001100 01010000
-              </div>
-            </div>
+          <div className="flex items-center justify-between gap-2 border-b border-(--card-border)">
+            <span className="text-xs font-semibold uppercase tracking-wider text-secondary-wh40k">
+              Guild sync
+            </span>
+            <button
+              ref={panelToggle}
+              type="button"
+              className="-mr-1.5 grid size-11 place-items-center rounded-lg text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k"
+              onClick={togglePanel}
+              aria-expanded={true}
+              aria-label="Collapse sync status panel"
+            >
+              <X className="size-5" aria-hidden="true" />
+            </button>
           </div>
+          {statusBody}
         </section>
       )}
     </div>

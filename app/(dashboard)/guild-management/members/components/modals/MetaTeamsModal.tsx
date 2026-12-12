@@ -1,11 +1,9 @@
 'use client'
 
-import { useState, useEffect, useId } from 'react'
-import { Button } from '@tacticus/ui-kit'
+import { useState, useEffect } from 'react'
+import { MemberEditor } from './MemberEditor'
 import type { AdminActionResult } from '@tacticus/app-core/types'
 import { useToast } from '@/app/hooks/useToast'
-import { ModalShell } from '@/app/components/ui/ModalShell'
-import { MemberName } from '@/app/components/ui/MemberName'
 import type { MetaTeamsModalProps } from './types'
 
 export function MetaTeamsModal({
@@ -23,7 +21,7 @@ export function MetaTeamsModal({
   })
   const [saving, setSaving] = useState(false)
   const { toast } = useToast()
-  const titleId = useId()
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     setDraft({
@@ -34,6 +32,8 @@ export function MetaTeamsModal({
   }, [member])
 
   const handleSave = async () => {
+    if (saving) return
+    setFailed(false)
     setSaving(true)
 
     try {
@@ -65,93 +65,61 @@ export function MetaTeamsModal({
       })
       toast.success('Meta team preferences saved')
       onClose()
-    } catch (error) {
-      console.error('Failed to update meta team preferences:', error)
-      toast.error('Failed to update meta team preferences')
+    } catch {
+      setFailed(true)
     } finally {
       setSaving(false)
     }
   }
 
+  const slots = ['primary', 'secondary', 'tertiary'] as const
+  const changed = slots.some(
+    (slot) => draft[slot] !== (member[`${slot}_team`] ?? '')
+  )
   return (
-    <ModalShell onClose={onClose} titleId={titleId}>
-      <h3
-        id={titleId}
-        className="text-lg font-semibold text-primary-wh40k mb-4"
-      >
-        Meta Team Preferences - <MemberName value={member.display_name} />
-      </h3>
+    <MemberEditor
+      member={member}
+      onClose={onClose}
+      onSave={handleSave}
+      busy={saving}
+      failed={failed}
+      title="Meta Team Preferences"
+      saveLabel="Save teams"
+      disabled={!changed || metaTeamsLoading || !metaTeams.length}
+    >
       {metaTeamsLoading ? (
-        <p className="text-sm text-secondary-wh40k">Loading meta teams...</p>
+        <p role="status">Loading meta teams…</p>
       ) : (
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-              Primary Team
+        <>
+          {!metaTeams.length && (
+            <p role="status">
+              No teams available. Your saved preferences are shown below.
+            </p>
+          )}
+          {slots.map((slot) => (
+            <label key={slot} className="block font-medium capitalize">
+              {slot} team
+              <select
+                value={draft[slot]}
+                className="input-wh40k mt-1 block w-full normal-case"
+                disabled={!metaTeams.length}
+                onChange={(e) => setDraft({ ...draft, [slot]: e.target.value })}
+              >
+                <option value="">No preference</option>
+                {draft[slot] &&
+                  !metaTeams.some((team) => team.team_name === draft[slot]) && (
+                    <option value={draft[slot]}>{draft[slot]} (saved)</option>
+                  )}
+                {metaTeams.map((team) => (
+                  <option key={team.team_name} value={team.team_name}>
+                    {team.display_name || team.team_name}
+                  </option>
+                ))}
+              </select>
             </label>
-            <select
-              value={draft.primary}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, primary: e.target.value }))
-              }
-              className="input-wh40k w-full"
-            >
-              <option value="">No preference</option>
-              {metaTeams.map((team) => (
-                <option key={team.team_name} value={team.team_name}>
-                  {team.display_name || team.team_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-              Secondary Team
-            </label>
-            <select
-              value={draft.secondary}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, secondary: e.target.value }))
-              }
-              className="input-wh40k w-full"
-            >
-              <option value="">No preference</option>
-              {metaTeams.map((team) => (
-                <option key={team.team_name} value={team.team_name}>
-                  {team.display_name || team.team_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-              Tertiary Team
-            </label>
-            <select
-              value={draft.tertiary}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, tertiary: e.target.value }))
-              }
-              className="input-wh40k w-full"
-            >
-              <option value="">No preference</option>
-              {metaTeams.map((team) => (
-                <option key={team.team_name} value={team.team_name}>
-                  {team.display_name || team.team_name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+          ))}
+        </>
       )}
-      <div className="flex justify-end gap-3 mt-4">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={handleSave} disabled={saving || metaTeamsLoading}>
-          {saving ? 'Saving...' : 'Save Meta Teams'}
-        </Button>
-      </div>
-    </ModalShell>
+    </MemberEditor>
   )
 }

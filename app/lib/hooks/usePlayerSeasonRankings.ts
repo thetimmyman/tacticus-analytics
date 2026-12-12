@@ -83,10 +83,11 @@ async function fetchLongScores(
         },
         'Target-score batch fetch failed'
       )
-      return []
+      throw new Error('Target scores unavailable')
     }
     const body = (await res.json()) as { rows?: TargetScoreRow[] }
-    return targetRowsToLong(body.rows ?? [])
+    if (!Array.isArray(body?.rows)) throw new Error('Target scores unavailable')
+    return targetRowsToLong(body.rows)
   }
 
   const battleRows = await getGuildPlayerScoresBatchRPC(supabase, {

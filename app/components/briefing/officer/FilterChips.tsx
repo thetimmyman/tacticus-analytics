@@ -1,99 +1,55 @@
 'use client'
 
-/** Counted filter chips for "People to review"; the parent owns the state. */
-
 import { LifeBuoy, TrendingUp, Award, List } from 'lucide-react'
+import { cn } from '@tacticus/ui-kit'
+import type { DisplayBuckets } from './PeopleToReviewList'
 
-export type BriefingFilter =
-  'needs_support' | 'team_upgrades' | 'doing_great' | 'all'
+const filters = [
+  { key: 'needsSupport', label: 'Needs support', icon: LifeBuoy },
+  { key: 'teamUpgrades', label: 'Team upgrades', icon: TrendingUp },
+  { key: 'doingGreat', label: 'Doing great', icon: Award },
+  { key: 'all', label: 'All signals', icon: List }
+] as const
+export type BriefingFilter = keyof DisplayBuckets
 
-interface FilterChipsProps {
+export function FilterChips({
+  active,
+  buckets,
+  onChange
+}: {
   active: BriefingFilter
-  counts: {
-    needsSupport: number
-    teamUpgrades: number
-    doingGreat: number
-    all: number
-  }
+  buckets: DisplayBuckets
   onChange: (filter: BriefingFilter) => void
-}
-
-interface ChipDef {
-  key: BriefingFilter
-  label: string
-  count: number
-  color: string
-  icon: React.ReactNode
-}
-
-export function FilterChips({ active, counts, onChange }: FilterChipsProps) {
-  const chips: ChipDef[] = [
-    {
-      key: 'needs_support',
-      label: 'Needs support',
-      count: counts.needsSupport,
-      color: 'var(--warning)',
-      icon: <LifeBuoy className="h-3.5 w-3.5" aria-hidden />
-    },
-    {
-      key: 'team_upgrades',
-      label: 'Team upgrades',
-      count: counts.teamUpgrades,
-      color: 'var(--accent)',
-      icon: <TrendingUp className="h-3.5 w-3.5" aria-hidden />
-    },
-    {
-      key: 'doing_great',
-      label: 'Doing great',
-      count: counts.doingGreat,
-      color: 'var(--success)',
-      icon: <Award className="h-3.5 w-3.5" aria-hidden />
-    },
-    {
-      key: 'all',
-      label: 'All signals',
-      count: counts.all,
-      color: 'var(--text-secondary)',
-      icon: <List className="h-3.5 w-3.5" aria-hidden />
-    }
-  ]
-
+}) {
   return (
     <div
-      className="flex flex-wrap gap-2"
-      role="tablist"
+      className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+      role="group"
       aria-label="Filter members"
     >
-      {chips.map((chip) => {
-        const isActive = chip.key === active
-        return (
-          <button
-            key={chip.key}
-            type="button"
-            role="tab"
-            aria-selected={isActive}
-            onClick={() => onChange(chip.key)}
-            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:brightness-110"
-            style={{
-              color: isActive ? chip.color : 'var(--text-secondary)',
-              borderColor: isActive ? chip.color : 'var(--card-border)',
-              backgroundColor: isActive ? 'transparent' : undefined
-            }}
-          >
-            <span style={{ color: chip.color }}>{chip.icon}</span>
-            {chip.label}
-            <span
-              className="rounded-full px-1.5 text-[11px] font-bold"
-              style={{
-                color: isActive ? 'var(--bg-primary)' : chip.color,
-                backgroundColor: isActive ? chip.color : 'transparent'
-              }}
-            >
-              {chip.count}
-            </span>
-          </button>
-        )
-      })}
+      {filters.map(({ key, label, icon: Icon }) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={key === active}
+          onClick={() => onChange(key)}
+          className={cn(
+            'flex min-h-11 min-w-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-left text-xs font-semibold transition-colors sm:gap-2 lg:min-h-14 lg:px-4 lg:text-sm',
+            key === active
+              ? 'border-transparent bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) text-on-cta-wh40k hover:filter-none'
+              : 'border-(--card-border) bg-(--card-bg) text-primary-wh40k hover:border-(--accent) hover:bg-(--hover-bg)'
+          )}
+        >
+          <Icon
+            className="hidden size-4 shrink-0 min-[380px]:block sm:hidden md:block lg:size-5"
+            aria-hidden
+          />
+          <span>{label}</span>
+          <span className="ml-auto text-base font-bold tabular-nums lg:text-xl">
+            {buckets[key].length}
+          </span>
+        </button>
+      ))}
     </div>
   )
 }

@@ -25,7 +25,8 @@ const createJsonResponse = (
   text: async () => JSON.stringify(data)
 })
 
-vi.mock('@tacticus/ui-kit', () => ({
+vi.mock('@tacticus/ui-kit', async (original) => ({
+  ...(await original<typeof import('@tacticus/ui-kit')>()),
   DataTable: ({
     rows,
     columns
@@ -375,6 +376,57 @@ describe('GRAvailability', () => {
     ).toBe(false)
   })
 
+  it('reviews a Discord post without sending or pinging players on open or cancel', async () => {
+    const requests: string[] = []
+    global.fetch = vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+      requests.push((init?.method ?? 'GET') + ' ' + String(input))
+      return createJsonResponse({ hasApiKey: false, members: [] })
+    }) as any
+    render(
+      <GRAvailability
+        guildCode="EXAMPLE"
+        season="12"
+        initialTokenRows={[
+          {
+            player_id: 'one',
+            display_name: 'Atlas',
+            tokens_available: 3,
+            bombs_available: 0,
+            token_next_in_seconds: null,
+            bomb_next_in_seconds: 1200,
+            data_source: 'calculated',
+            api_key_is_valid: false
+          }
+        ]}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Discord' }))
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Review Discord post' })
+    )
+    expect(dialog.getByText(/GR Availability - S12/)).toBeInTheDocument()
+    expect(
+      dialog.getByRole('button', { name: 'Post to Discord' })
+    ).toBeEnabled()
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(requests.every((request) => request.startsWith('GET '))).toBe(true)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+  it('keeps the personal key dialog accessible when the member list has no rows', async () => {
+    global.fetch = vi.fn(async () =>
+      createJsonResponse({ players: [], hasApiKey: false })
+    ) as any
+    render(<GRAvailability guildCode="EXAMPLE" season="12" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add API key' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByLabelText('Player API key')).toHaveAttribute(
+      'type',
+      'password'
+    )
+    expect(dialog.getByRole('button', { name: 'Save key' })).toBeDisabled()
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
   it('copies the full-details export to the clipboard from the Copy dropdown (extraction pin)', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo) => {
       const url = typeof input === 'string' ? input : input.url
@@ -417,8 +469,10 @@ describe('GRAvailability', () => {
       )
 
       fireEvent.click(await screen.findByText('Show Details'))
-      fireEvent.click(screen.getByText('Copy'))
-      fireEvent.click(screen.getByText('Full Details'))
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Copy' }), {
+        key: 'Enter'
+      })
+      fireEvent.click(await screen.findByText('Full Details'))
 
       await waitFor(() => {
         expect(writeTextMock).toHaveBeenCalledTimes(1)
@@ -426,6 +480,26 @@ describe('GRAvailability', () => {
       const copied = writeTextMock.mock.calls[0][0] as string
       expect(copied).toContain('**GR Availability - S12**')
       expect(copied).toContain('Seeded Alice')
+
+      writeTextMock.mockRejectedValueOnce(new Error('Clipboard unavailable'))
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Copy' }), {
+        key: 'Enter'
+      })
+      fireEvent.click(await screen.findByText('Full Details'))
+      const fallback = await screen.findByRole('textbox', {
+        name: 'Copy manually'
+      })
+      expect(fallback).toHaveAttribute('readonly')
+      expect(fallback).toHaveValue(copied)
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+      expect(
+        screen.queryByRole('textbox', { name: 'Copy manually' })
+      ).not.toBeInTheDocument()
+      expect(
+        fetchMock.mock.calls.every(
+          ([input]) => !String(input).includes('post-availability')
+        )
+      ).toBe(true)
     } finally {
       vi.unstubAllGlobals()
     }

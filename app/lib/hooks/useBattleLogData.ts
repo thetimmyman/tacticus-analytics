@@ -40,6 +40,8 @@ export interface UseBattleLogDataConfig {
 export interface UseBattleLogDataResult {
   entries: BattleLogEntry[]
   loading: boolean
+  failed: boolean
+  retry: () => void
   totalCount: number
   heroMappings: Map<string, HeroMapping>
   metaTeams: MetaTeamNormalized[]
@@ -72,6 +74,8 @@ export function useBattleLogData(
 
   const [entries, setEntries] = useState<BattleLogEntry[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [totalCount, setTotalCount] = useState(0)
   const [heroMappings, setHeroMappings] = useState<Map<string, HeroMapping>>(
     new Map()
@@ -91,6 +95,7 @@ export function useBattleLogData(
 
     const fetchData = async () => {
       setLoading(true)
+      setFailed(false)
       const supabase = dbClient()
 
       try {
@@ -159,7 +164,11 @@ export function useBattleLogData(
 
         if (error) {
           logger.error({ error }, 'Error fetching battle log data')
-          if (!cancelled) setEntries([])
+          if (!cancelled) {
+            setEntries([])
+            setTotalCount(0)
+            setFailed(true)
+          }
           return
         }
 
@@ -200,7 +209,11 @@ export function useBattleLogData(
         if (!cancelled) setEntries(processedEntries)
       } catch (error) {
         logger.error({ error }, 'Error in battle log data fetch')
-        if (!cancelled) setEntries([])
+        if (!cancelled) {
+          setEntries([])
+          setTotalCount(0)
+          setFailed(true)
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -212,11 +225,13 @@ export function useBattleLogData(
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [guild, season, page, pageSize, enabled, ...deps])
+  }, [guild, season, page, pageSize, enabled, attempt, ...deps])
 
   return {
     entries,
     loading,
+    failed,
+    retry: () => setAttempt((value) => value + 1),
     totalCount,
     heroMappings,
     metaTeams,

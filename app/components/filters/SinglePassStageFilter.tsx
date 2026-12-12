@@ -1,6 +1,6 @@
 'use client'
 
-import { CSSProperties } from 'react'
+import { Check } from 'lucide-react'
 
 export interface SinglePassStageFilterProps {
   /** Stages played once and never replayed, in display order; empty renders nothing. */
@@ -60,13 +60,13 @@ export function SinglePassStageFilter({
 
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
-      <span className="text-xs font-semibold uppercase tracking-wide text-(--text-tertiary)">
+      <span className="text-xs font-semibold text-secondary-wh40k">
         {label}
       </span>
       <button
         type="button"
         onClick={() => onChange(!included)}
-        className={`rarity-pill ${pillSizeClasses} ${included ? 'is-active' : ''}`.trim()}
+        className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border text-primary-wh40k transition-colors hover:bg-(--hover-bg) ${pillSizeClasses} ${included ? 'border-(--accent) bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]' : 'border-(--card-border)'}`}
         aria-pressed={included}
         aria-label={`Show single-pass stages ${summary}`}
         title={
@@ -74,14 +74,11 @@ export function SinglePassStageFilter({
             ? `Hide ${summary} — played once on the first pass, never replayed`
             : `Show ${summary} — played once on the first pass, never replayed`
         }
-        style={
-          {
-            '--rarity-pill-color': 'var(--text-tertiary)'
-          } as CSSProperties
-        }
       >
-        <span className="font-semibold">{summary}</span>
-        <span className="hidden sm:inline ml-1">single pass</span>
+        {included && <Check aria-hidden className="size-4" />}
+        <span>
+          Single-pass stages <strong>{summary}</strong>
+        </span>
       </button>
     </div>
   )

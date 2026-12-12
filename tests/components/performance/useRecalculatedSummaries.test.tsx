@@ -4,7 +4,7 @@ import { useRecalculatedSummaries } from '@/app/components/performance/useRecalc
 import type { PerformanceSummary } from '@tacticus/app-core/performance.types'
 
 describe('useRecalculatedSummaries', () => {
-  it('returns fallback summaries when no computed data exists', () => {
+  it('keeps a current ranking out of an empty history window', () => {
     const fallback: PerformanceSummary = {
       displayName: 'Fallback',
       playerId: 'player-1',
@@ -20,19 +20,25 @@ describe('useRecalculatedSummaries', () => {
       isActive: true
     }
 
-    const { result } = renderHook(() =>
-      useRecalculatedSummaries({
-        showFiveSeasonAvg: false,
-        playerFiveSeasonData: [],
-        compareMode: 'guild',
-        latestDisplayNames: new Map(),
-        currentDisplayNames: new Map(),
-        playerMembershipMap: new Map(),
-        selectedGuild: 'GUILD',
-        calculationSummaries: [fallback]
-      })
+    const { result, rerender } = renderHook(
+      (history: boolean) =>
+        useRecalculatedSummaries({
+          showFiveSeasonAvg: history,
+          playerFiveSeasonData: [],
+          compareMode: 'guild',
+          latestDisplayNames: new Map(),
+          currentDisplayNames: new Map(),
+          playerMembershipMap: new Map(),
+          selectedGuild: 'GUILD',
+          calculationSummaries: [fallback]
+        }),
+      { initialProps: false }
     )
 
+    expect(result.current).toEqual([fallback])
+    rerender(true)
+    expect(result.current).toEqual([])
+    rerender(false)
     expect(result.current).toEqual([fallback])
   })
 
