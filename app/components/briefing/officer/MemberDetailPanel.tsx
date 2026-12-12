@@ -5,7 +5,6 @@
  * roster_limited/insufficient verdicts render muted without a task.
  */
 
-import { createPortal } from 'react-dom'
 import { ModalShell } from '@/app/components/ui/ModalShell'
 import { Panel } from '@tacticus/ui-kit'
 import { useMemo, useRef, useState } from 'react'
@@ -433,69 +432,67 @@ export function MemberDetailPanel({
         )}
       </header>
 
-      {noteOpen &&
-        createPortal(
-          <ModalShell
-            size="md"
-            ariaLabel={'Coaching note for ' + data.displayName}
-            onClose={() => setNoteOpen(false)}
-          >
-            <h2 className="text-base font-semibold [overflow-wrap:anywhere]">
-              Coaching note for {data.displayName}
-            </h2>
-            <label className="block text-sm text-secondary-wh40k">
-              <span className="sr-only">Coaching note</span>
-              <span aria-hidden="true">
-                Edit your draft before copying. Nothing is sent.
+      {noteOpen && (
+        <ModalShell
+          size="md"
+          ariaLabel={'Coaching note for ' + data.displayName}
+          onClose={() => setNoteOpen(false)}
+        >
+          <h2 className="text-base font-semibold [overflow-wrap:anywhere]">
+            Coaching note for {data.displayName}
+          </h2>
+          <label className="block text-sm text-secondary-wh40k">
+            <span className="sr-only">Coaching note</span>
+            <span aria-hidden="true">
+              Edit your draft before copying. Nothing is sent.
+            </span>
+            <textarea
+              ref={noteTextareaRef}
+              rows={6}
+              value={noteDraft}
+              className="mt-2 block max-h-[42dvh] min-h-24 w-full rounded-lg border border-(--card-border) bg-(--bg-secondary) p-3 text-base text-primary-wh40k sm:text-sm"
+              readOnly={copyStatus === 'copying'}
+              onChange={(event) => {
+                setNoteDraft(event.target.value)
+                setCopyStatus('idle')
+              }}
+            />
+          </label>
+          {copyStatus === 'failed' && (
+            <p role="alert" className="text-sm font-medium">
+              Clipboard unavailable. Copy manually using the selected text.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setNoteOpen(false)}
+              className="min-h-11 rounded-lg px-3 text-sm font-semibold hover:bg-(--hover-bg)"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={copyStatus === 'copying' || !noteDraft.trim()}
+              onClick={() => void handleCopy()}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-3 text-sm font-semibold text-on-cta-wh40k hover:filter-none disabled:opacity-60"
+            >
+              {copyStatus === 'copied' ? (
+                <Check className="size-4" aria-hidden />
+              ) : (
+                <Copy className="size-4" aria-hidden />
+              )}
+              <span aria-live="polite">
+                {copyStatus === 'copied'
+                  ? 'Copied'
+                  : copyStatus === 'copying'
+                    ? 'Copying…'
+                    : 'Copy to clipboard'}
               </span>
-              <textarea
-                ref={noteTextareaRef}
-                rows={6}
-                value={noteDraft}
-                className="mt-2 block max-h-[42dvh] min-h-24 w-full rounded-lg border border-(--card-border) bg-(--bg-secondary) p-3 text-base text-primary-wh40k sm:text-sm"
-                readOnly={copyStatus === 'copying'}
-                onChange={(event) => {
-                  setNoteDraft(event.target.value)
-                  setCopyStatus('idle')
-                }}
-              />
-            </label>
-            {copyStatus === 'failed' && (
-              <p role="alert" className="text-sm font-medium">
-                Clipboard unavailable. Copy manually using the selected text.
-              </p>
-            )}
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNoteOpen(false)}
-                className="min-h-11 rounded-lg px-3 text-sm font-semibold hover:bg-(--hover-bg)"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                disabled={copyStatus === 'copying' || !noteDraft.trim()}
-                onClick={() => void handleCopy()}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-3 text-sm font-semibold text-on-cta-wh40k hover:filter-none disabled:opacity-60"
-              >
-                {copyStatus === 'copied' ? (
-                  <Check className="size-4" aria-hidden />
-                ) : (
-                  <Copy className="size-4" aria-hidden />
-                )}
-                <span aria-live="polite">
-                  {copyStatus === 'copied'
-                    ? 'Copied'
-                    : copyStatus === 'copying'
-                      ? 'Copying…'
-                      : 'Copy to clipboard'}
-                </span>
-              </button>
-            </div>
-          </ModalShell>,
-          document.body
-        )}
+            </button>
+          </div>
+        </ModalShell>
+      )}
       <div className="space-y-3 p-(--kit-pad)">
         {rosterStale && (
           <p className="text-xs text-secondary-wh40k">

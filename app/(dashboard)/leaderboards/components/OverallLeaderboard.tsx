@@ -1,6 +1,5 @@
 'use client'
 
-import { createPortal } from 'react-dom'
 import { useCallback, useRef, useState } from 'react'
 import { Panel, EmptyState } from '@tacticus/ui-kit'
 import { SearchX, Trophy, Users, RefreshCw } from 'lucide-react'
@@ -179,18 +178,16 @@ export default function OverallLeaderboard({
         </>
       )}
       <OverallLeaderboardCalculationsFAQ />
-      {selected &&
-        createPortal(
-          <RankHistoryDialog
-            player={selected}
-            players={viewModel.enhancedPlayers}
-            season={season}
-            scoringBasisLabel={viewModel.scoring.label}
-            guildLabels={guildLabels}
-            onClose={() => setHistoryKey(null)}
-          />,
-          document.body
-        )}
+      {selected && (
+        <RankHistoryDialog
+          player={selected}
+          players={viewModel.enhancedPlayers}
+          season={season}
+          scoringBasisLabel={viewModel.scoring.label}
+          guildLabels={guildLabels}
+          onClose={() => setHistoryKey(null)}
+        />
+      )}
     </div>
   )
 }

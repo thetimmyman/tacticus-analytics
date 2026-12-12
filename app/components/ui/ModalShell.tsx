@@ -8,6 +8,8 @@ import {
   type ReactNode,
   type KeyboardEvent as ReactKeyboardEvent
 } from 'react'
+import { createPortal } from 'react-dom'
+import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import clsx from 'clsx'
 import { ScreenReaderOnly } from './ScreenReaderOnly'
 
@@ -46,7 +48,14 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])'
 ].join(',')
 
-export function ModalShell({
+// A transformed tab panel or card becomes the containing block for fixed children.
+// Keep every backdrop anchored to the viewport, including in long reports.
+export function ModalShell(props: ModalShellProps) {
+  const mounted = useHasMounted()
+  return mounted ? createPortal(<ModalFrame {...props} />, document.body) : null
+}
+
+function ModalFrame({
   children,
   size = 'lg',
   onClose,
@@ -83,6 +92,8 @@ export function ModalShell({
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const focusTimer = window.setTimeout(() => {
       const focusable = dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
       if (focusable) {
@@ -93,6 +104,7 @@ export function ModalShell({
     }, 0)
     return () => {
       window.clearTimeout(focusTimer)
+      document.body.style.overflow = previousOverflow
       if (previouslyFocused && document.body.contains(previouslyFocused)) {
         previouslyFocused.focus()
       }
@@ -151,7 +163,7 @@ export function ModalShell({
   return (
     <div
       className={clsx(
-        'fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4',
+        'fixed inset-0 z-60 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4',
         className
       )}
       onMouseDown={handleBackdropMouseDown}

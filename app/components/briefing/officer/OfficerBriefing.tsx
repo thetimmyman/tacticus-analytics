@@ -310,8 +310,9 @@ function ReviewWorkspace({
       back.focus({ preventScroll: true })
       const top = back.getBoundingClientRect().top
       if (
+        window.innerWidth < 1024 ||
         top < 56 ||
-        top > window.innerHeight * (window.innerWidth >= 1024 ? 0.55 : 0.4)
+        top > window.innerHeight * 0.55
       )
         back.scrollIntoView?.({ block: 'start' })
     } else if (memberButton.current) {
