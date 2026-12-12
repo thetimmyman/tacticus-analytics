@@ -64,31 +64,40 @@ curl -H "Authorization: Bearer $KEY" \
   "https://example.com/api/wars/partner/v1/lineups?side=defense&battlefield_levels=3&limit=50"
 ```
 
-## Optional Guild War snapshot
+## Completed-season anonymized battle attempts
 
-Two additional GET routes are disabled unless separately configured. They
-accept a distinct bearer credential, not the aggregate key, and neither
-queries the live war database.
+Two additional `GET` routes under `/api/wars/partner/v1` use the same
+`Authorization: Bearer <PARTNER_WAR_META_API_KEY>` credential to serve
+anonymized per-battle attempts from completed Guild War seasons:
 
-- `/exports` returns the installed completed season, snapshot SHA-256, schema
-  version and field coverage, including `knownWarRound`.
-- `/attempts?snapshot=<sha256>&offset=0&limit=200` pages through that approved
-  snapshot (maximum 500 rows). Follow `nextOffset` until it is null. A replaced
-  snapshot returns 404; reload the index rather than mixing pages.
+### `/exports`
 
-Schema version 2 provides observed lineups and progression, map ID and evidence,
-outcome, score and an in-game `warRound` (1–6 or null). Keep the response's
-`season` with the rows when grouping by season and round. The export omits
-exact timestamps, player and guild identifiers, raw logs and unverified
-equipment. Missing observations stay null. It is a privacy-filtered sample,
-not a census or a guarantee of anonymity.
+Lists all completed seasons with recorded battles (`{ schemaVersion, exports }`).
+Each entry includes `season`, `schemaVersion` (`2`), `wars`, `totalAttempts`,
+and `battlefieldLevels`. Seasons with an active war in progress are omitted
+until completed.
 
-Operators must review rights, linkability and the retained sample for this
-specific audience. When making the same sample available on multiple hosts,
-use the same approved bytes and verify every unit against both releases. Mount only the approved artifact read-only and set
-`PARTNER_WAR_SNAPSHOT_PATH` (absolute), `PARTNER_WAR_SNAPSHOT_SHA256`, and
-`PARTNER_WAR_SNAPSHOT_API_KEY`. The file must use known native game unit IDs.
-Unconfigured, invalid, unsupported or mismatched files fail closed. Configure
-an edge request limit, verify auth/paging with synthetic data first, and never
-publish the snapshot as a static asset. Unset the snapshot key and restart all
-replicas to revoke access; downloaded copies cannot be recalled.
+### `/attempts`
+
+| Parameter           | Required | Notes                                        |
+| ------------------- | -------- | -------------------------------------------- |
+| `season`            | yes      | Completed season number from `/exports`      |
+| `offset`            | no       | Default `0` (up to `500000`)                 |
+| `limit`             | no       | Default `200`, at most `500`                 |
+| `battlefield_level` | no       | Filter to one battlefield level (`1` to `5`) |
+
+Returns `{ schemaVersion, season, totalAttempts, offset, limit, nextOffset, attempts }`.
+Follow `nextOffset` until it is `null`. Unknown or in-progress seasons return
+`404`.
+
+Each attempt row includes `warRound` (`1`–`6` or `null`), `battlefieldLevel`,
+`zoneType`, `board` (`{ id, evidence }`, where conflicted or unrecorded boards
+return `{ id: null, evidence: "unknown" }`), `attacker` and `defender` hero
+arrays (observed `id`, `rank`, `xpLevel`, `starLevel`, `progressionIndex`,
+`activeAbilityLevel`, `passiveAbilityLevel`, and HP fields where recorded),
+`attackerMachine`, `defenderMachine`, `attempt`, `attemptDebuff`, `buffs`,
+`outcome` (`capture`, `no_capture`, or `unknown`), and `score`.
+
+All player IDs, player names, guild IDs/names, war IDs, and battle timestamps
+are stripped. Duplicate mirror rows from guilds in the same war are
+deduplicated. All responses carry `Cache-Control: private, no-store`.
