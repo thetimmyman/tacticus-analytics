@@ -1,16 +1,16 @@
+import { monogram, type Palette } from './identity'
+import type { Art } from './art'
 import type { Board } from './board'
 
 export const width = 1200
-export const bodyY = 258
+export const bodyY = 280
 export const footerH = 130
 export const ink = '#081222'
 export const white = '#f3f8ff'
 export const muted = '#b6c9e5'
 export const gold = '#ffd574'
-export const ice = '#62e7fa'
 export const green = '#72e4ba'
 export const red = '#ff9287'
-export const rule = '#38516c'
 
 export type Paint = CanvasRenderingContext2D
 type Fill = string | CanvasGradient
@@ -67,96 +67,176 @@ function shape(c: Paint, color: Fill, ...points: number[]) {
   c.fill()
 }
 
-// A small heraldic device that stays crisp at any export resolution.
-function insignia(c: Paint, accent: string) {
+// Frame the guild's original mark intact, including wide and transparent logos.
+function insignia(
+  c: Paint,
+  b: Board,
+  p: Palette,
+  crest: HTMLImageElement | undefined,
+  emblem?: string
+) {
   c.save()
-  c.translate(111, 88)
+  c.translate(107, 84)
+  const metal = fade(c, -81, 81, p.trim, white, p.trim, p.light, white)
   for (const side of [-1, 1]) {
     c.save()
     c.scale(side, 1)
     for (let i = 0; i < 3; i++) {
-      const y = i * 14 - 22
-      shape(
-        c,
-        fade(c, 26, 76, '#ae702b', gold, '#fff2ba'),
-        18,
-        y,
-        74 - i * 10,
-        y - 8,
-        63 - i * 10,
-        y + 5,
-        21,
-        y + 11
-      )
+      const y = i * 15 - 22
+      shape(c, metal, 53, y, 79 - i * 5, y - 11, 74 - i * 5, y + 1, 53, y + 11)
     }
     c.restore()
   }
-  shape(c, gold, 0, -39, 33, -25, 28, 14, 0, 42, -28, 14, -33, -25)
-  shape(c, ink, 0, -34, 28, -22, 23, 12, 0, 35, -23, 12, -28, -22)
-  shape(c, accent, 0, -26, 6, -6, 22, -2, 6, 4, 0, 26, -6, 4, -22, -2, -6, -6)
-  shape(c, white, 0, -12, 3, -2, 0, 10, -3, -2)
+  shape(c, metal, -56, -60, 56, -60, 56, 39, 0, 69, -56, 39)
+  shape(c, p.base, -53, -57, 53, -57, 53, 37, 0, 65, -53, 37)
+  shape(
+    c,
+    fade(c, -51, 51, p.wash, p.stripe, p.wash),
+    -50,
+    -54,
+    50,
+    -54,
+    50,
+    34,
+    0,
+    61,
+    -50,
+    34
+  )
+  if (crest) {
+    const fit = Math.min(98 / crest.width, 94 / crest.height)
+    const w = crest.width * fit,
+      h = crest.height * fit
+    c.drawImage(crest, -w / 2, -7 - h / 2, w, h)
+  } else {
+    shape(c, p.primary + '55', -49, -53, 0, -53, 0, 60, -49, 34)
+    label(c, emblem || monogram(b.guild), 0, -7, 86, 52, white, 'center', 800)
+    shape(c, p.trim, 0, 31, 6, 38, 0, 45, -6, 38)
+  }
   c.restore()
 }
 
-function backdrop(c: Paint, h: number, accent: string) {
-  fill(c, ink, 0, 0, width, h)
-  fill(c, fade(c, 0, width, '#13314c', '#101831', '#112943'), 0, 0, width, 142)
-  const light = c.createRadialGradient(770, -140, 0, 770, -140, 420)
-  light.addColorStop(0, accent + '64')
-  light.addColorStop(1, accent + '00')
-  fill(c, light, 0, 0, width, 142)
-  // Stable positions mean the preview never jumps when the viewer changes tabs.
-  for (let i = 1; i < 350; i++) {
-    const x = (i * 997) % width
-    const y = (i * i * 29) % 143
-    const r = i % 13 === 0 ? 2.5 : 1.2
-    fill(c, '#cff4ff59', x, y, r, r)
+function backdrop(c: Paint, h: number, p: Palette, banner?: HTMLImageElement) {
+  fill(c, p.base, 0, 0, width, h)
+  fill(c, fade(c, 0, width, p.wash, p.panel, p.wash), 0, 0, width, 164)
+  if (banner) {
+    const fit = Math.max(width / banner.width, 164 / banner.height)
+    const w = banner.width * fit,
+      bh = banner.height * fit
+    c.save()
+    c.beginPath()
+    c.rect(0, 0, width, 164)
+    c.clip()
+    c.drawImage(banner, (width - w) / 2, (164 - bh) / 2, w, bh)
+    fill(
+      c,
+      fade(
+        c,
+        0,
+        width,
+        p.base + 'a8',
+        p.base + 'eb',
+        p.base + 'a6',
+        p.base + '6c',
+        p.base + 'd9'
+      ),
+      0,
+      0,
+      width,
+      164
+    )
+    c.restore()
+  } else {
+    const glow = c.createRadialGradient(735, 0, 0, 735, 0, 434)
+    glow.addColorStop(0, p.primary + '59')
+    glow.addColorStop(1, p.primary + '00')
+    fill(c, glow, 0, 0, width, 164)
+    for (let i = 1; i < 290; i++) {
+      const x = (i * 997) % width,
+        y = (i * i * 19) % 163,
+        r = i % 17 === 0 ? 2.6 : 1.3
+      fill(c, '#f1faff48', x, y, r, r)
+    }
   }
+  shape(c, p.base + 'a0', 838, 78, 1188, 78, 1188, 140, 811, 140)
+  shape(c, p.trim, 828, 78, 834, 78, 806, 140, 800, 140)
   for (let i = 0; i < 3; i++) {
-    const x = width - 64 - i * 21
-    shape(c, accent + '55', x, 12, x + 13, 12, x - 10, 43, x - 23, 43)
+    const x = width - 46 - i * 20
+    shape(
+      c,
+      i === 0 ? p.trim : p.light + '94',
+      x,
+      13,
+      x + 12,
+      13,
+      x - 4,
+      44,
+      x - 16,
+      44
+    )
   }
-  c.strokeStyle = rule
+  c.strokeStyle = p.rule
   c.lineWidth = 2
   c.strokeRect(12, 12, width - 24, h - 24)
   for (const x of [12, width - 12])
     for (const y of [12, h - 12]) {
-      fill(c, gold, x - 2, y - 2, x === 12 ? 68 : -68, 4)
-      fill(c, gold, x - 2, y - 2, 4, y === 12 ? 34 : -34)
+      fill(c, p.trim, x - 2, y - 2, x === 12 ? 68 : -68, 4)
+      fill(c, p.trim, x - 2, y - 2, 4, y === 12 ? 34 : -34)
     }
 }
 
-export function frame(c: Paint, h: number, b: Board, brand: string) {
-  const accent = b.mode === 'Guild War' ? '#ffad78' : ice
-  backdrop(c, h, accent)
-  insignia(c, accent)
+export function frame(
+  c: Paint,
+  h: number,
+  b: Board,
+  brand: string,
+  p: Palette,
+  art: Art,
+  emblem?: string
+) {
+  const { trim, light, rule } = p
+  backdrop(c, h, p, art.get('$banner'))
+  insignia(c, b, p, art.get('$crest') ?? art.get('$fallback'), emblem)
+  c.save()
+  c.shadowColor = '#000000aa'
+  c.shadowBlur = 5
   label(
     c,
     (b.mode + '   /   ' + b.period).toUpperCase(),
-    206,
-    57,
-    660,
-    23,
-    accent
+    205,
+    56,
+    862,
+    24,
+    light
   )
-  label(c, b.guild, 204, 104, 603, 49)
-  label(c, b.title.toUpperCase(), 1152, 103, 330, 31, gold, 'right')
-  fill(c, fade(c, 12, 1188, accent, '#375172', gold), 12, 142, 1176, 3)
+  label(c, b.guild, 203, 108, 580, 49)
+  label(
+    c,
+    b.focus ? 'SINGLE BOSS' : b.title.toUpperCase(),
+    1153,
+    109,
+    308,
+    31,
+    trim,
+    'right'
+  )
+  c.restore()
+  fill(c, fade(c, 12, 1188, light, p.primary, trim), 12, 164, 1176, 4)
   fill(
     c,
-    fade(c, 12, 1188, '#13263f', '#0d1b31', '#142944'),
+    fade(c, 12, 1188, p.wash, p.panel, p.stripe, p.panel),
     14,
-    145,
+    168,
     1172,
-    103
+    102
   )
   b.stats.forEach(({ label: text, value }, i) => {
     const x = 16 + i * 292
-    if (i) fill(c, rule, x, 162, 2, 68)
-    label(c, text.toUpperCase(), x + 146, 174, 256, 21, muted, 'center')
-    label(c, value, x + 146, 217, 251, 39, i === 0 ? gold : white, 'center')
+    if (i) fill(c, rule, x, 184, 2, 68)
+    label(c, text.toUpperCase(), x + 146, 196, 256, 21, muted, 'center')
+    label(c, value, x + 146, 239, 251, 39, i === 0 ? trim : white, 'center')
   })
-  fill(c, rule, 14, 248, width - 28, 2)
+  fill(c, rule, 14, 270, width - 28, 2)
   fill(c, rule, 40, h - footerH + 6, 1120, 2)
   const words = b.note.split(' ')
   let middle = 0
@@ -195,6 +275,6 @@ export function frame(c: Paint, h: number, b: Board, brand: string) {
     'left',
     500
   )
-  label(c, brand, 1150, h - 36, 500, 21, accent, 'right')
-  fill(c, fade(c, 42, 700, gold, ink), 42, h - 37, 658, 2)
+  label(c, brand, 1150, h - 36, 500, 21, light, 'right')
+  fill(c, fade(c, 42, 700, trim, p.base), 42, h - 37, 658, 2)
 }

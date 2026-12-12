@@ -178,6 +178,7 @@ function PlayerPerformanceClient({
       {playerSummariesArray.length > 0 && (
         <div className="flex justify-end">
           <SeasonRecap
+            guildCode={selectedGuild}
             disabled={
               performanceMode === 'target-weighted' && !recapTargets?.size
             }

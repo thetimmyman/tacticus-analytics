@@ -8,6 +8,16 @@ export interface Board {
   columns: string[]
   rows: { name: string; values: string[]; relative: number | null }[]
   benchmark: string
+  focus?: {
+    title: string
+    assetName: string
+    level: string
+    median: number | null
+    best: number | null
+    squad: string[]
+    usage: number | null
+    sides: { name: string; tokens: number }[]
+  }
   note: string
 }
 
@@ -40,4 +50,14 @@ export function duration(minutes: number | null) {
   return m < 60
     ? m + 'm'
     : Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'
+}
+
+// Use the signed comparison at full precision. Missing baselines rank after
+// negative values, and ties retain the originating report's order.
+type Comparable = { relative: number | null }
+export function byRelative(a: Comparable, b: Comparable) {
+  if (a.relative === b.relative) return 0
+  if (a.relative == null) return 1
+  if (b.relative == null) return -1
+  return b.relative - a.relative
 }

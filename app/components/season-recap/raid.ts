@@ -4,43 +4,21 @@ import {
   filterToLoopWindow,
   toLoopObservations
 } from '@/app/lib/boss-assignments/loop-window'
-import { parseHeroDetails } from '@/app/lib/utils/battle-log-helpers'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
-import { memberName } from './labels'
-import type { Database } from '@tacticus/app-core/types'
-
-export type RaidHit = Pick<
-  Database['public']['Tables']['EOT_GR_data']['Row'],
-  | 'userId'
-  | 'displayName'
-  | 'damageType'
-  | 'damageDealt'
-  | 'rarity'
-  | 'set'
-  | 'encounterId'
-  | 'Name'
-  | 'loopIndex'
-  | 'remainingHp'
-  | 'startedOn'
-  | 'completedOn'
-  | 'heroDetails'
->
+import {
+  battle,
+  main,
+  median,
+  topSquad,
+  memberGroups,
+  byPerformance,
+  type RaidHit
+} from './raid-hits'
+import { seasonEncounters } from './single-boss'
+export type { RaidHit } from './raid-hits'
 
 const mean = (values: number[]) =>
   values.length ? values.reduce((a, b) => a + b, 0) / values.length : null
-
-const battle = (hit: RaidHit) => hit.damageType === 'Battle'
-const main = (hit: RaidHit) => hit.encounterId === 0
-
-function median(hits: RaidHit[]) {
-  const values = hits
-    .filter(battle)
-    .flatMap((hit) => (hit.damageDealt === null ? [] : [hit.damageDealt]))
-    .sort((a, b) => a - b)
-  if (!values.length) return null
-  const mid = Math.floor(values.length / 2)
-  return (values[mid]! + values[Math.floor((values.length - 1) / 2)]!) / 2
-}
 
 function elapsed(hits: RaidHit[]) {
   const starts = hits.map((h) => Date.parse(h.startedOn ?? ''))
@@ -63,26 +41,13 @@ function encounter(hits: RaidHit[], cleared: boolean) {
       median: median(fights)
     }
   })
-  const teams = new Map<string, number>()
-  for (const h of bosses) {
-    const heroes = parseHeroDetails(h.heroDetails)
-      .filter((id) => /^[a-z0-9_-]+$/i.test(id))
-      .slice(0, 5)
-    if (!heroes.length) continue
-    const key = heroes.join(',')
-    teams.set(key, (teams.get(key) ?? 0) + 1)
-  }
-  const mostPlayed = [...teams].sort(
-    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
-  )[0]
   return {
     main: bosses.length,
     side: tokens.length - bosses.length,
     sides,
     median: median(bosses),
     minutes: cleared ? elapsed(hits) : null,
-    squad: mostPlayed?.[0].split(',') ?? [],
-    usage: mostPlayed ? Math.round((mostPlayed[1] * 100) / bosses.length) : null
+    ...topSquad(bosses)
   }
 }
 
@@ -103,34 +68,23 @@ interface Comparison {
 
 function memberTotals(battles: RaidHit[], comparisons: readonly Comparison[]) {
   const byId = new Map(comparisons.map((row) => [row.playerId, row]))
-  const members = new Map<string, RaidHit[]>()
-  for (const hit of battles) {
-    const key = hit.userId || 'anonymous:' + (hit.displayName ?? '')
-    const group = members.get(key) ?? []
-    group.push(hit)
-    members.set(key, group)
-  }
-  return [...members]
-    .map(([id, rows]) => {
+  return memberGroups(battles)
+    .map(({ id, name, damage, tokens, rows }) => {
       const comparison = byId.get(id)
-      const latest = rows.find((hit) => hit.displayName)
       return {
-        name: memberName(latest?.displayName ?? null, id),
-        damage: rows.reduce((sum, h) => sum + (h.damageDealt ?? 0), 0),
-        tokens: rows.length,
+        name,
+        damage,
+        tokens,
         primes: rows.filter((h) => !main(h)).length,
         relative:
-          comparison && comparison.total_battles > 0
+          comparison &&
+          comparison.total_battles > 0 &&
+          Number.isFinite(comparison.avg_vs_guild)
             ? comparison.avg_vs_guild
             : null
       }
     })
-    .sort(
-      (a, b) =>
-        b.damage - a.damage ||
-        b.tokens - a.tokens ||
-        a.name.localeCompare(b.name)
-    )
+    .sort(byPerformance)
 }
 
 // Most recent first, as ordered by the season log.
@@ -206,6 +160,7 @@ export function raidReport(
     }
   })
   return {
+    ...seasonEncounters(battles, loops, levels),
     players: memberTotals(battles, comparisons),
     tokens: battles.length,
     primes: battles.filter((hit) => !main(hit)).length,

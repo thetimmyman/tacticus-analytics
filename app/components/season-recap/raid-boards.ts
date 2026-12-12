@@ -8,7 +8,7 @@ import type { PlayerAggregateRow } from '@/app/lib/boss-assignments/performance-
 import type { RaidReport } from './raid'
 import type { PlayerTokens } from '../token-usage/types'
 import { memberName } from './labels'
-import { amount, versus, type Board } from './board'
+import { amount, byRelative, versus, type Board } from './board'
 
 type Usage = Pick<
   PlayerTokens,
@@ -126,8 +126,7 @@ export function performanceBoard(o: PerformanceOptions): Board {
       : ''
   const bossOnly = target ? !o.includePrimes : o.compareMode.endsWith('-boss')
   const basis = target ? 'target' : o.compareMode.split('-')[0]
-  const rows = [...o.players]
-    .sort((a, b) => b.performanceValue - a.performanceValue)
+  const rows = o.players
     .map((p) => {
       const score = p.performanceValue
       const metric = o.targets?.get(p.playerId ?? '')
@@ -157,6 +156,7 @@ export function performanceBoard(o: PerformanceOptions): Board {
         relative: valid ? (target ? versus(score, 1) : score) : null
       }
     })
+    .sort(byRelative)
   const scoring = target ? 'Target' : token ? 'Token' : 'Battle'
   const weight = token
     ? ' · ' + (o.weighting === 'average' ? 'average' : 'max') + ' weight'
@@ -226,6 +226,6 @@ export function seasonBoard(
       relative: p.relative
     })),
     benchmark: 'vs guild',
-    note: 'All recorded battle tokens, including finishes. Guild comparison uses scored hits against the same encounters. Bombs excluded.'
+    note: 'Ranked by % vs guild on scored hits against the same encounters. Tokens include side bosses and finishes. Bombs excluded.'
   }
 }
