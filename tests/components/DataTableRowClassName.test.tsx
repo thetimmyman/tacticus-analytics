@@ -93,3 +93,28 @@ describe('DataTable rowClassName', () => {
     expect(selected).toHaveClass('bg-green-500/5')
   })
 })
+
+it('labels a numeric comparison and associates metric names with their rows', () => {
+  render(
+    <DataTable<Row>
+      aria-label="Comparison"
+      columns={[
+        { ...columns[0]!, rowHeader: true },
+        {
+          key: 'selected',
+          header: 'Value',
+          render: (row) => Number(row.selected),
+          sortable: false
+        }
+      ]}
+      rows={rows}
+      rowKey={(row) => row.id}
+    />
+  )
+  expect(screen.getByRole('table', { name: 'Comparison' })).toBeInTheDocument()
+  expect(screen.getByRole('rowheader', { name: 'Alpha' })).toHaveAttribute(
+    'scope',
+    'row'
+  )
+  expect(screen.getAllByRole('cell')).toHaveLength(rows.length)
+})

@@ -1,28 +1,34 @@
 'use client'
-
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
-import { ArrowRightLeft, Sparkles } from 'lucide-react'
 import {
-  compactSummaryMetric,
-  deltaClass,
-  parseBoundedIntInput,
-  strategyDeltaMetric
-} from '@/app/(dashboard)/boss-assignments/season-planner/planner-format'
+  useRef,
+  useEffect,
+  useState,
+  type Dispatch,
+  type SetStateAction
+} from 'react'
+import { ArrowRightLeft, Sparkles, Users, ChevronDown } from 'lucide-react'
+import { Panel, Stat } from '@tacticus/ui-kit'
+import { InlineAlert } from '@/app/components/ui/InlineAlert'
+import { fieldClass, quietClass, primaryClass } from './plan-controls'
+import { compactSummaryMetric, parseBoundedIntInput } from './planner-format'
 import type {
-  RosterStrategyInvestment,
   RosterStrategyMember,
-  RosterStrategyPayload
-} from '@/app/(dashboard)/boss-assignments/season-planner/planner-types'
-import RosterOptimizerCard from '@/app/(dashboard)/boss-assignments/season-planner/RosterOptimizerCard'
-import InvestmentPrioritiesCard from '@/app/(dashboard)/boss-assignments/season-planner/InvestmentPrioritiesCard'
+  RosterStrategyPayload,
+  RosterStrategyOptimizerCandidate
+} from './planner-types'
+import RosterChanges from './RosterChanges'
+import RosterOptimizerCard from './RosterOptimizerCard'
+import InvestmentPrioritiesCard from './InvestmentPrioritiesCard'
 
+type Destination = 'baseline' | 'comparison' | 'optimizer'
+function show(target: HTMLElement | null) {
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView?.({ block: 'start' })
+}
 interface RosterStrategySectionProps {
   strategySeasonCount: number
-  setStrategySeasonCount: Dispatch<SetStateAction<number>>
-  strategyRequestIdRef: MutableRefObject<number>
-  setStrategy: Dispatch<SetStateAction<RosterStrategyPayload | null>>
-  setStrategyError: Dispatch<SetStateAction<string | null>>
-  setStrategyLoading: Dispatch<SetStateAction<boolean>>
+  season: string
+  onSeasonsChange: (count: number) => void
   setSwapOutgoingPlayerId: Dispatch<SetStateAction<string>>
   setSwapIncomingPlayerId: Dispatch<SetStateAction<string>>
   setSwapIncomingGuildFilter: Dispatch<SetStateAction<string>>
@@ -48,16 +54,12 @@ interface RosterStrategySectionProps {
   swapIncomingPlayerId: string
   swapIncomingGuildFilter: string
   clearSwapResult: () => void
-  investmentRows: RosterStrategyInvestment[]
 }
 
 export default function RosterStrategySection({
   strategySeasonCount,
-  setStrategySeasonCount,
-  strategyRequestIdRef,
-  setStrategy,
-  setStrategyError,
-  setStrategyLoading,
+  season,
+  onSeasonsChange,
   setSwapOutgoingPlayerId,
   setSwapIncomingPlayerId,
   setSwapIncomingGuildFilter,
@@ -79,288 +81,361 @@ export default function RosterStrategySection({
   swapOutgoingPlayerId,
   swapIncomingPlayerId,
   swapIncomingGuildFilter,
-  clearSwapResult,
-  investmentRows
+  clearSwapResult
 }: RosterStrategySectionProps) {
+  const baseline = useRef<HTMLDivElement>(null)
+  const notice = useRef<HTMLDivElement>(null)
+  const comparison = useRef<HTMLDivElement>(null)
+  const candidates = useRef<HTMLDivElement>(null)
+  const choices = useRef<HTMLDivElement>(null)
+  const priorities = useRef<HTMLDivElement>(null)
+  const pending = useRef<Destination | null>(null)
+  const [lastAction, setLastAction] = useState<Destination>('baseline')
+  const trigger = useRef<HTMLElement | null>(null)
+  const locked =
+    strategyLoading ||
+    snapshotLoading ||
+    !displayedPlanSnapshotAt ||
+    loadingSavedPlanId !== null
+  const reset = () => {
+    pending.current = null
+    clearSwapResult()
+  }
+  const start = (to: Destination, button: HTMLElement) => {
+    setLastAction(to)
+    trigger.current = button
+    pending.current = to
+    void runRosterStrategy({ includeOptimizer: to === 'optimizer' })
+  }
+  useEffect(() => {
+    if (strategyLoading || !pending.current) return
+    const destination = pending.current
+    pending.current = null
+    if (
+      document.activeElement !== document.body &&
+      document.activeElement !== trigger.current
+    )
+      return
+    if (strategyError) {
+      trigger.current?.focus({ preventScroll: true })
+      notice.current?.scrollIntoView?.({ block: 'nearest' })
+      return
+    }
+    if (!strategy) return
+    if (destination === 'comparison' && strategy.swap) show(comparison.current)
+    else if (destination === 'optimizer') show(candidates.current)
+    else show(baseline.current)
+  }, [strategy, strategyLoading, strategyError])
+
+  const review = (row: RosterStrategyOptimizerCandidate) => {
+    reset()
+    setSwapIncomingGuildFilter(row.candidateGuildCode)
+    setSwapOutgoingPlayerId(row.replacedPlayerId)
+    setSwapIncomingPlayerId(row.candidatePlayerId)
+    show(choices.current)
+  }
+  const error = strategyError ? (
+    <div ref={notice}>
+      <InlineAlert
+        tone="warning"
+        title="Could not complete the projection"
+        role="alert"
+      >
+        {strategyError}
+      </InlineAlert>
+    </div>
+  ) : null
+  const [firstSeason, ...otherSeasons] = strategy?.seasons ?? []
+  const partnerCount = strategyAllIncomingMembers.length
+  const windowLabel = firstSeason
+    ? 'Season ' +
+      firstSeason.season +
+      (otherSeasons.length ? '–' + otherSeasons.at(-1)?.season : '')
+    : ''
   return (
-    <div className="rounded-lg border border-(--card-border) bg-(--card-bg) p-6 space-y-4">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h3 className="text-lg font-semibold text-primary-wh40k">
-            Roster Strategy Planner
-          </h3>
-          <p className="text-sm text-secondary-wh40k">
-            Swap simulation, cluster optimization, and hero investment
-            priorities for the selected boss rotation.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="space-y-1">
-            <span className="text-xs text-secondary-wh40k">Seasons</span>
-            <select
-              value={strategySeasonCount}
-              onChange={(e) => {
-                strategyRequestIdRef.current += 1
-                setStrategy(null)
-                setStrategyError(null)
-                setStrategyLoading(false)
-                setSwapOutgoingPlayerId('')
-                setSwapIncomingPlayerId('')
-                setSwapIncomingGuildFilter('all')
-                setStrategySeasonCount(
-                  parseBoundedIntInput(e.target.value, 1, 1, 5)
-                )
-              }}
-              className="w-28 rounded-md border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-primary-wh40k"
+    <Panel
+      className="@container/strategy [&_[tabindex='-1']]:rounded-lg [&_[tabindex='-1']:focus-visible]:outline-2 [&_[tabindex='-1']:focus-visible]:outline-offset-2 [&_[tabindex='-1']:focus-visible]:outline-(--primary)"
+      aria-label="Roster strategy"
+    >
+      <div className="space-y-(--kit-gap)">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-primary-wh40k">
+              Roster strategy
+            </h3>
+            <p className="text-xs leading-relaxed text-secondary-wh40k">
+              Preview changes without moving any members.
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-1 basis-full flex-wrap items-end gap-2 @min-[48rem]/strategy:basis-auto @min-[48rem]/strategy:justify-end">
+            <label className="min-w-0 flex-1 space-y-1 text-xs font-medium text-secondary-wh40k @min-[36rem]/strategy:max-w-44">
+              <span>Seasons</span>
+              <select
+                className={fieldClass}
+                value={strategySeasonCount}
+                onChange={(event) => {
+                  pending.current = null
+                  onSeasonsChange(
+                    parseBoundedIntInput(event.target.value, 1, 1, 5)
+                  )
+                }}
+              >
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option value={n} key={n}>
+                    {season ? 'S' + season : 'Selected'}
+                    {n > 1 ? ' +' + (n - 1) : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!strategy && (
+              <button
+                type="button"
+                className={primaryClass}
+                onClick={(event) => start('baseline', event.currentTarget)}
+                disabled={locked}
+              >
+                <Users size={16} aria-hidden="true" />
+                {strategyLoading && !strategyOptimizerRequested
+                  ? 'Loading…'
+                  : 'Load Roster'}
+              </button>
+            )}
+            <button
+              type="button"
+              className={
+                quietClass +
+                (!strategy ? ' w-full @min-[29rem]/strategy:w-auto' : '')
+              }
+              disabled={locked}
+              onClick={(event) => start('optimizer', event.currentTarget)}
             >
-              <option value={1}>Current</option>
-              <option value={2}>Current +1</option>
-              <option value={3}>Current +2</option>
-              <option value={4}>Current +3</option>
-              <option value={5}>Current +4</option>
-            </select>
-          </label>
-          <button
-            onClick={() => void runRosterStrategy({ includeOptimizer: false })}
-            disabled={
-              strategyLoading ||
-              snapshotLoading ||
-              !displayedPlanSnapshotAt ||
-              swapSimulationUnavailable ||
-              loadingSavedPlanId !== null
-            }
-            className="inline-flex items-center gap-2 rounded-md border border-(--card-border) bg-(--card-bg) px-4 py-2 text-sm font-medium text-primary-wh40k hover:bg-card/80 disabled:opacity-50"
-          >
-            <ArrowRightLeft className="h-4 w-4" />
-            {strategyLoading && !strategyOptimizerRequested
-              ? 'Simulating...'
-              : strategy
-                ? 'Simulate Swap'
-                : 'Load Roster'}
-          </button>
-          <button
-            onClick={() => void runRosterStrategy({ includeOptimizer: true })}
-            disabled={
-              strategyLoading ||
-              snapshotLoading ||
-              !displayedPlanSnapshotAt ||
-              loadingSavedPlanId !== null
-            }
-            className="inline-flex items-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--primary)_30%,transparent)] bg-[color-mix(in_srgb,var(--primary)_20%,transparent)] px-4 py-2 text-sm font-medium text-(--accent) hover:bg-[color-mix(in_srgb,var(--primary)_30%,transparent)] disabled:opacity-50"
-          >
-            <Sparkles className="h-4 w-4" />
-            {strategyLoading && strategyOptimizerRequested
-              ? 'Optimizing...'
-              : 'Optimize Roster'}
-          </button>
+              <Sparkles size={16} aria-hidden="true" />
+              {strategyLoading && strategyOptimizerRequested
+                ? 'Optimizing…'
+                : 'Optimize Roster'}
+            </button>
+          </div>
         </div>
-      </div>
-
-      {strategyError && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-          {strategyError}
-        </div>
-      )}
-
-      {!strategy && !strategyLoading && (
-        <div className="rounded-lg border border-(--card-border) bg-card/40 p-4 text-sm text-secondary-wh40k">
-          Load the roster to review same-cluster members and strategy output.
-        </div>
-      )}
-
-      {strategy && (
-        <div className="space-y-4">
-          <div className="rounded-lg border border-(--card-border) bg-card/40 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h4 className="text-sm font-semibold text-primary-wh40k">
-                  Baseline projection
-                </h4>
-                <p className="text-xs text-secondary-wh40k">
-                  {guildLabel(strategy.targetGuildCode)}
-                  {strategy.clusterCode ? ` · ${strategy.clusterCode}` : ''}
-                  {' · '}
-                  {strategy.seasons.map((s) => `S${s.season}`).join(', ')}
-                </p>
+        {!strategy || lastAction !== 'comparison' ? error : null}
+        {!strategy && !strategyLoading && !strategyError && (
+          <p className="text-sm text-secondary-wh40k">
+            Load the roster to review same-cluster members and hero upgrades.
+            Optimize Roster ranks possible swaps.
+          </p>
+        )}
+        {strategy && (
+          <>
+            <div
+              ref={baseline}
+              tabIndex={-1}
+              className="space-y-2 border-t border-(--card-border) pt-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-3">
+                <div className="min-w-0 text-sm font-bold text-primary-wh40k">
+                  <h4>Baseline projection</h4>
+                  <p className="text-xs font-medium text-secondary-wh40k wrap-anywhere">
+                    {guildLabel(strategy.targetGuildCode)} · {windowLabel}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-x-1">
+                  {strategy.optimizer.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => show(candidates.current)}
+                      className={linkClass}
+                    >
+                      Swaps · {strategy.optimizer.length}
+                      <ChevronDown size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                  {strategy.investments.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => show(priorities.current)}
+                      className={linkClass}
+                    >
+                      Upgrades · {strategy.investments.length}
+                      <ChevronDown size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-4">
+              <div className="grid grid-cols-2 gap-2 rounded-lg bg-(--hover-bg) px-3 py-2 @min-[20rem]/strategy:grid-cols-[1fr_1fr_1fr_auto] @min-[36rem]/strategy:grid-cols-4">
                 {compactSummaryMetric(strategy.baseline.aggregate).map(
                   (metric) => (
-                    <div key={metric.label}>
-                      <div className="text-xs uppercase tracking-wide text-secondary-wh40k">
-                        {metric.label}
-                      </div>
-                      <div className="text-sm font-semibold text-primary-wh40k">
-                        {metric.value}
-                      </div>
-                    </div>
+                    <Stat
+                      key={metric.label}
+                      label={metric.label}
+                      value={metric.value}
+                      size="lg"
+                    />
                   )
                 )}
               </div>
+              {strategy.warnings.length > 0 && (
+                <InlineAlert tone="warning" title="Projection notes">
+                  {strategy.warnings.join(' ')}
+                </InlineAlert>
+              )}
             </div>
-            {strategy.warnings.length > 0 && (
-              <div className="mt-3 text-xs text-amber-200">
-                {strategy.warnings.join(' · ')}
+            <div
+              className="space-y-2 border-t border-(--card-border) pt-2"
+              ref={choices}
+              role="region"
+              aria-label="Choose members"
+              tabIndex={-1}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <h4 className="text-sm font-bold text-primary-wh40k">
+                  Cluster swap simulator
+                </h4>
+                {partnerCount > 0 && (
+                  <span className="text-xs text-secondary-wh40k">
+                    {partnerCount}{' '}
+                    {partnerCount === 1 ? 'candidate' : 'candidates'}
+                  </span>
+                )}
               </div>
-            )}
-          </div>
-
-          <div className="rounded-lg border border-(--card-border) bg-card/40 p-4 space-y-3">
-            <div className="flex items-center gap-2">
-              <ArrowRightLeft className="h-4 w-4 text-(--accent)" />
-              <h4 className="text-sm font-semibold text-primary-wh40k">
-                Cluster swap simulator
-              </h4>
-            </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <label className="space-y-1">
-                <span className="text-xs text-secondary-wh40k">
-                  Current guild member
-                </span>
-                <select
-                  value={swapOutgoingPlayerId}
-                  onChange={(e) => {
-                    setSwapOutgoingPlayerId(e.target.value)
-                    clearSwapResult()
-                  }}
-                  disabled={strategyTargetMembers.length === 0}
-                  className="w-full rounded-md border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-primary-wh40k"
-                >
-                  {strategyTargetMembers.length === 0 && (
-                    <option value="">No current guild members</option>
-                  )}
-                  {strategyTargetMembers.map((member) => (
-                    <option key={member.playerId} value={member.playerId}>
-                      {labelFor(member.displayName)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs text-secondary-wh40k">
-                  Incoming guild
-                </span>
-                <select
-                  value={swapIncomingGuildFilter}
-                  onChange={(e) => {
-                    setSwapIncomingGuildFilter(e.target.value)
-                    setSwapIncomingPlayerId('')
-                    clearSwapResult()
-                  }}
-                  disabled={strategyIncomingGuildOptions.length === 0}
-                  className="w-full rounded-md border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-primary-wh40k"
-                >
-                  <option value="all">
-                    All cluster guilds · {strategyAllIncomingMembers.length}{' '}
-                    members
-                  </option>
-                  {strategyIncomingGuildOptions.map((option) => (
-                    <option key={option.guildCode} value={option.guildCode}>
-                      {option.optionLabel}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-xs text-secondary-wh40k">
-                  Incoming cluster member
-                </span>
-                <select
-                  value={swapIncomingPlayerId}
-                  onChange={(e) => {
-                    setSwapIncomingPlayerId(e.target.value)
-                    clearSwapResult()
-                  }}
-                  disabled={strategyIncomingMembers.length === 0}
-                  className="w-full rounded-md border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-primary-wh40k"
-                >
-                  {strategyIncomingMembers.length === 0 && (
-                    <option value="">No incoming cluster members</option>
-                  )}
-                  {strategyIncomingMembers.map((member) => (
-                    <option key={member.playerId} value={member.playerId}>
-                      {labelFor(member.displayName)} ·{' '}
-                      {guildLabel(member.guildCode)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            {strategy.swap ? (
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                {[
-                  {
-                    title: guildLabel(strategy.swap.targetGuildAfter.guildCode),
-                    delta: strategy.swap.targetGuildDelta
-                  },
-                  {
-                    title: guildLabel(
-                      strategy.swap.partnerGuildAfter.guildCode
-                    ),
-                    delta: strategy.swap.partnerGuildDelta
-                  },
-                  {
-                    title: 'Combined',
-                    delta: strategy.swap.combinedDelta
-                  }
-                ].map((row) => (
-                  <div
-                    key={row.title}
-                    className="rounded-md border border-(--card-border) bg-(--card-bg) p-3"
+              <div className="grid grid-cols-1 gap-2 @min-[40rem]/strategy:grid-cols-3">
+                <label className="min-w-0 space-y-1">
+                  <span className="text-xs text-secondary-wh40k">
+                    Current guild member
+                  </span>
+                  <select
+                    value={swapOutgoingPlayerId}
+                    onChange={(e) => {
+                      setSwapOutgoingPlayerId(e.target.value)
+                      reset()
+                    }}
+                    disabled={strategyTargetMembers.length === 0}
+                    className={fieldClass}
                   >
-                    <div className="text-sm font-medium text-primary-wh40k">
-                      {row.title}
-                    </div>
-                    <div className="mt-3 grid grid-cols-2 gap-3">
-                      {strategyDeltaMetric(row.delta).map((metric) => (
-                        <div key={metric.label}>
-                          <div className="text-[11px] uppercase tracking-wide text-secondary-wh40k">
-                            {metric.label}
-                          </div>
-                          <div
-                            className={`text-sm font-semibold ${deltaClass(
-                              metric.label === 'Score'
-                                ? row.delta.score
-                                : metric.label === 'Damage/token'
-                                  ? row.delta.tokenEfficiency
-                                  : metric.label === 'Clears'
-                                    ? row.delta.bossesDefeated
-                                    : row.delta.loopAdvances
-                            )}`}
-                          >
-                            {metric.value}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                    {strategyTargetMembers.length === 0 && (
+                      <option value="">No current guild members</option>
+                    )}
+                    {strategyTargetMembers.map((member) => (
+                      <option key={member.playerId} value={member.playerId}>
+                        {labelFor(member.displayName)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-xs text-secondary-wh40k">
+                    Incoming guild
+                  </span>
+                  <select
+                    value={swapIncomingGuildFilter}
+                    onChange={(e) => {
+                      setSwapIncomingGuildFilter(e.target.value)
+                      setSwapIncomingPlayerId('')
+                      reset()
+                    }}
+                    disabled={strategyIncomingGuildOptions.length === 0}
+                    className={fieldClass}
+                  >
+                    <option value="all">
+                      All cluster guilds · {strategyAllIncomingMembers.length}{' '}
+                      members
+                    </option>
+                    {strategyIncomingGuildOptions.map((option) => (
+                      <option key={option.guildCode} value={option.guildCode}>
+                        {option.optionLabel}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="min-w-0 space-y-1">
+                  <span className="text-xs text-secondary-wh40k">
+                    Incoming cluster member
+                  </span>
+                  <select
+                    value={swapIncomingPlayerId}
+                    onChange={(e) => {
+                      setSwapIncomingPlayerId(e.target.value)
+                      reset()
+                    }}
+                    disabled={strategyIncomingMembers.length === 0}
+                    className={fieldClass}
+                  >
+                    {strategyIncomingMembers.length === 0 && (
+                      <option value="">No incoming cluster members</option>
+                    )}
+                    {strategyIncomingMembers.map((member) => (
+                      <option key={member.playerId} value={member.playerId}>
+                        {labelFor(member.displayName)} ·{' '}
+                        {guildLabel(member.guildCode)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
-            ) : (
-              <div className="text-sm text-secondary-wh40k">
-                {strategyTargetMembers.length === 0
-                  ? 'No current guild members are available to swap.'
-                  : strategyIncomingMembers.length === 0
-                    ? 'No incoming same-cluster members are available to simulate.'
-                    : 'Select two members and simulate the swap.'}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-secondary-wh40k">
+                  {strategyTargetMembers.length === 0
+                    ? 'No current guild members are available to swap.'
+                    : !partnerCount
+                      ? 'No incoming same-cluster members are available to simulate.'
+                      : strategy.swap
+                        ? 'Select a different pair to compare another move.'
+                        : 'Select two members and simulate the swap.'}
+                </p>
+                <button
+                  type="button"
+                  className={
+                    primaryClass + ' w-full @min-[26rem]/strategy:w-auto'
+                  }
+                  disabled={locked || swapSimulationUnavailable}
+                  onClick={(event) => start('comparison', event.currentTarget)}
+                >
+                  <ArrowRightLeft size={16} aria-hidden="true" />
+                  {strategyLoading && !strategyOptimizerRequested
+                    ? 'Simulating…'
+                    : 'Simulate Swap'}
+                </button>
+              </div>
+            </div>
+            {lastAction === 'comparison' ? error : null}
+            {strategy.swap && (
+              <div
+                ref={comparison}
+                role="region"
+                aria-label="Swap result"
+                tabIndex={-1}
+              >
+                <RosterChanges
+                  swap={strategy.swap}
+                  changePair={() => show(choices.current)}
+                  guildLabel={guildLabel}
+                  labelFor={labelFor}
+                />
               </div>
             )}
-          </div>
-
-          <RosterOptimizerCard
-            optimizer={strategy.optimizer}
-            strategyOptimizerRequested={strategyOptimizerRequested}
-            guildLabel={guildLabel}
-          />
-
-          <InvestmentPrioritiesCard
-            investments={strategy.investments}
-            investmentRows={investmentRows}
-            labelFor={labelFor}
-          />
-        </div>
-      )}
-    </div>
+            {!strategyLoading &&
+              (strategy.optimizer.length > 0 || strategyOptimizerRequested) && (
+                <div ref={candidates} tabIndex={-1}>
+                  <RosterOptimizerCard
+                    optimizer={strategy.optimizer}
+                    guildLabel={guildLabel}
+                    labelFor={labelFor}
+                    onReview={review}
+                    available={strategy.members}
+                  />
+                </div>
+              )}
+            <div ref={priorities} tabIndex={-1}>
+              <InvestmentPrioritiesCard
+                investments={strategy.investments}
+                labelFor={labelFor}
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </Panel>
   )
 }
+const linkClass =
+  'inline-flex items-center justify-center min-h-11 gap-1 rounded-lg px-2 text-xs font-semibold text-primary-wh40k hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:outline-(--primary)'

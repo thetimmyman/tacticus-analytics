@@ -29,6 +29,8 @@ export interface DataTableColumn<Row, Key extends string = string> {
   /** Short text equivalent for a rich header in sort controls. */
   sortLabel?: string
   render: (row: Row) => ReactNode
+  /** Identify the metric or record that labels the rest of the row. */
+  rowHeader?: boolean
   /** Defaults to true. */
   sortable?: boolean
   /** Defaults to the rendered string. */
@@ -71,6 +73,8 @@ interface DataTableBaseProps<Row, Key extends string> {
   mobileCard?: 'auto' | ((row: Row) => ReactNode)
   className?: string
   tableClassName?: string
+  /** Accessible name for the native table, including compact comparisons. */
+  'aria-label'?: string
   density?: 'default' | 'compact'
   /**
    * Keeps the header row in view while the body scrolls. The table then scrolls
@@ -132,6 +136,7 @@ export function DataTable<Row, Key extends string = string>({
   mobileCard,
   className,
   tableClassName,
+  'aria-label': tableLabel,
   density = 'default',
   stickyHeader = false,
   stickyFirstColumn = !mobileCard && columns.length >= 5,
@@ -539,6 +544,7 @@ export function DataTable<Row, Key extends string = string>({
             </div>
           )}
           <table
+            aria-label={tableLabel}
             className={clsx(
               'w-full text-sm tabular-nums',
               mobileCard && 'hidden lg:table',
@@ -651,32 +657,36 @@ export function DataTable<Row, Key extends string = string>({
                     )}
                     onClick={onRowClick ? () => onRowClick(row) : undefined}
                   >
-                    {columns.map((col, colIndex) => (
-                      <td
-                        key={col.key}
-                        className={clsx(
-                          density === 'compact'
-                            ? 'px-2 py-1.5 text-secondary-wh40k'
-                            : 'px-3 py-2.5 text-secondary-wh40k',
-                          col.align === 'right' &&
-                            col.key === sortKey &&
-                            'font-medium text-primary-wh40k',
-                          alignClass[col.align ?? 'left'],
-                          stickyFirstColumn &&
-                            colIndex === 0 &&
-                            'sticky left-0 max-w-[min(15rem,42vw)] wrap-break-word bg-(--dropdown-bg-solid) shadow-[inset_-1px_-1px_0_var(--card-border)]',
-                          col.className
-                        )}
-                      >
-                        {stickyFirstColumn && colIndex === 0 ? (
-                          <div className="w-max max-w-[min(100%,13rem,32vw)] wrap-anywhere">
-                            {col.render(row)}
-                          </div>
-                        ) : (
-                          col.render(row)
-                        )}
-                      </td>
-                    ))}
+                    {columns.map((col, colIndex) => {
+                      const Cell = col.rowHeader ? 'th' : 'td'
+                      return (
+                        <Cell
+                          scope={col.rowHeader ? 'row' : undefined}
+                          key={col.key}
+                          className={clsx(
+                            density === 'compact'
+                              ? 'px-2 py-1.5 text-secondary-wh40k'
+                              : 'px-3 py-2.5 text-secondary-wh40k',
+                            col.align === 'right' &&
+                              col.key === sortKey &&
+                              'font-medium text-primary-wh40k',
+                            alignClass[col.align ?? 'left'],
+                            stickyFirstColumn &&
+                              colIndex === 0 &&
+                              'sticky left-0 max-w-[min(15rem,42vw)] wrap-break-word bg-(--dropdown-bg-solid) shadow-[inset_-1px_-1px_0_var(--card-border)]',
+                            col.className
+                          )}
+                        >
+                          {stickyFirstColumn && colIndex === 0 ? (
+                            <div className="w-max max-w-[min(100%,13rem,32vw)] wrap-anywhere">
+                              {col.render(row)}
+                            </div>
+                          ) : (
+                            col.render(row)
+                          )}
+                        </Cell>
+                      )
+                    })}
                   </tr>
                 ))
               )}

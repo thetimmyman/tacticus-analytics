@@ -437,14 +437,14 @@ export default function SeasonPlannerClient({
               incomingPlayerId: swapIncomingPlayerId
             }
           : null
-      const keepRosterVisibleForSwap =
-        Boolean(strategy) && Boolean(selectedSwap) && !options.includeOptimizer
 
       try {
         setStrategyLoading(true)
         setStrategyError(null)
         setStrategyOptimizerRequested(options.includeOptimizer)
-        if (keepRosterVisibleForSwap) {
+        // The inputs already clear the strategy on a scope change. Retain
+        // this roster for a retry when a comparison or optimization fails.
+        if (strategy) {
           setStrategy((current) =>
             current?.swap
               ? {
@@ -509,7 +509,7 @@ export default function SeasonPlannerClient({
             ? err.message
             : 'Failed to generate roster strategy'
         )
-        setStrategy(null)
+        setStrategyOptimizerRequested(false)
       } finally {
         if (isCurrentRequest()) {
           setStrategyLoading(false)
@@ -738,6 +738,9 @@ export default function SeasonPlannerClient({
     ) {
       setSwapIncomingPlayerId(strategyIncomingMembers[0].playerId)
     }
+    if (!strategyTargetMembers.length && swapOutgoingPlayerId) {
+      setSwapOutgoingPlayerId('')
+    }
     if (strategyIncomingMembers.length === 0 && swapIncomingPlayerId) {
       setSwapIncomingPlayerId('')
     }
@@ -837,11 +840,6 @@ export default function SeasonPlannerClient({
   const rawPlanJson = useMemo(
     () => buildRawPlanJson(showRaw, displayedPlan, rosterNameById),
     [displayedPlan, rosterNameById, showRaw]
-  )
-
-  const investmentRows = useMemo(
-    () => strategy?.investments.slice(0, 40) ?? [],
-    [strategy]
   )
 
   return (
@@ -962,11 +960,15 @@ export default function SeasonPlannerClient({
         {canEdit && !desktopMode && (
           <RosterStrategySection
             strategySeasonCount={strategySeasonCount}
-            setStrategySeasonCount={setStrategySeasonCount}
-            strategyRequestIdRef={strategyRequestIdRef}
-            setStrategy={setStrategy}
-            setStrategyError={setStrategyError}
-            setStrategyLoading={setStrategyLoading}
+            season={strategySeason}
+            onSeasonsChange={(count) => {
+              clearSwapResult()
+              setStrategy(null)
+              setSwapOutgoingPlayerId('')
+              setSwapIncomingPlayerId('')
+              setSwapIncomingGuildFilter('all')
+              setStrategySeasonCount(count)
+            }}
             setSwapOutgoingPlayerId={setSwapOutgoingPlayerId}
             setSwapIncomingPlayerId={setSwapIncomingPlayerId}
             setSwapIncomingGuildFilter={setSwapIncomingGuildFilter}
@@ -989,7 +991,6 @@ export default function SeasonPlannerClient({
             swapIncomingPlayerId={swapIncomingPlayerId}
             swapIncomingGuildFilter={swapIncomingGuildFilter}
             clearSwapResult={clearSwapResult}
-            investmentRows={investmentRows}
           />
         )}
       </div>

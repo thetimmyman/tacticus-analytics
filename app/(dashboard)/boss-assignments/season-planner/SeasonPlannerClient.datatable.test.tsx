@@ -11,6 +11,10 @@ import SeasonPlannerClient from '@/app/(dashboard)/boss-assignments/season-plann
 import type { SeasonConfigInfo } from '@/app/(dashboard)/boss-playbooks/types'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 
+vi.mock('@/app/components/ui/HeroUnitPortrait', () => ({
+  HeroUnitPortrait: () => null
+}))
+
 configure({ asyncUtilTimeout: 5000 })
 
 const CONFIG_ID = 'config_140'
@@ -341,10 +345,12 @@ async function renderWithPlanAndStrategy() {
   await waitFor(() => expect(screen.getByText('Roster optimizer')).toBeTruthy())
 }
 
-// Tables sit at different depths: walk up to the shared `rounded-lg` card, then search down.
+// Restrict table checks to the region that owns this report.
 function tableNearHeading(matcher: string | RegExp): HTMLElement {
   const heading = screen.getByText(matcher)
-  const card = heading.closest('[class*="rounded-lg"]') as HTMLElement | null
+  const card = heading.closest(
+    'section, [class*="rounded-lg"]'
+  ) as HTMLElement | null
   if (!card) throw new Error(`No card container found for heading: ${matcher}`)
   const table = card.querySelector('table')
   if (!table) throw new Error(`No table found under heading: ${matcher}`)
@@ -372,7 +378,8 @@ describe('SeasonPlannerClient — DataTable migration smoke tests', () => {
       'Clears',
       'Damage/token',
       'Fit damage',
-      'Samples'
+      'Samples',
+      'Swap'
     ])
 
     const firstRow = rowAt(table, 1)

@@ -7,7 +7,6 @@ import type { PlannedSession } from '@/app/lib/boss-assignments/season-planner/p
 import type {
   FetchErrorPayload,
   RosterStrategyMember,
-  StrategyPlanDelta,
   StrategyPlanSummary
 } from '@/app/(dashboard)/boss-assignments/season-planner/planner-types'
 
@@ -81,23 +80,6 @@ export const sumSessionTokens = (sessions: PlannedSession[]) =>
     { spent: 0, held: 0 }
   )
 
-export const signedNumber = (
-  value: number,
-  formatter = formatNumber
-): string => {
-  const rounded = Math.round(value)
-  return `${rounded >= 0 ? '+' : ''}${formatter(rounded)}`
-}
-
-export const signedDecimal = (value: number): string =>
-  `${value >= 0 ? '+' : ''}${Math.round(value * 10) / 10}`
-
-export const deltaClass = (value: number): string => {
-  if (value > 0) return 'text-green-300'
-  if (value < 0) return 'text-red-300'
-  return 'text-secondary-wh40k'
-}
-
 export const compareStrategyMembers = (
   a: RosterStrategyMember,
   b: RosterStrategyMember
@@ -106,16 +88,15 @@ export const compareStrategyMembers = (
     sensitivity: 'base'
   }) || a.guildCode.localeCompare(b.guildCode)
 
+export const signedNumber = (value: number) => {
+  if (!Number.isFinite(value)) return '—'
+  if (value === 0) return '0'
+  return (value > 0 ? '+' : '') + formatNumber(value)
+}
+
 export const compactSummaryMetric = (summary: StrategyPlanSummary) => [
   { label: 'Clears', value: formatNumber(summary.bossesDefeated) },
   { label: 'Loops', value: formatNumber(summary.loopAdvances) },
   { label: 'Spent', value: formatNumber(summary.tokensSpent) },
-  { label: 'Damage/token', value: formatNumber(summary.tokenEfficiency) }
-]
-
-export const strategyDeltaMetric = (delta: StrategyPlanDelta) => [
-  { label: 'Clears', value: signedNumber(delta.bossesDefeated) },
-  { label: 'Loops', value: signedNumber(delta.loopAdvances) },
-  { label: 'Damage/token', value: signedNumber(delta.tokenEfficiency) },
-  { label: 'Score', value: signedDecimal(delta.score) }
+  { label: 'Dmg/token', value: formatNumber(summary.tokenEfficiency) }
 ]

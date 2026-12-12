@@ -209,7 +209,7 @@ function summary(guildCode: string, change = 0): StrategyPlanSummary {
     tokensRemainingSpendable: 83
   }
 }
-function difference(change: number): StrategyPlanDelta {
+function difference(change: number, tokens = 80): StrategyPlanDelta {
   return {
     tokensSpent: 0,
     wastedTokens: 0,
@@ -218,10 +218,10 @@ function difference(change: number): StrategyPlanDelta {
     appliedDamage: change,
     expectedDamage: change,
     overkillDamage: 0,
-    tokenEfficiency: Math.round(change / 80),
+    tokenEfficiency: Math.round(change / tokens),
     score:
       (change > 0 ? 1000 : 0) +
-      Math.round(change / 80) / 10000 +
+      Math.round(change / tokens) / 10000 +
       change / 5000000
   }
 }
@@ -290,7 +290,7 @@ export function exampleStrategy(
           partnerGuildBefore: projection(second),
           partnerGuildAfter: projection(second, -120000),
           partnerGuildDelta: difference(-120000),
-          combinedDelta: difference(520000)
+          combinedDelta: difference(520000, 160)
         }
       : null,
     optimizer:
@@ -315,7 +315,7 @@ export function exampleStrategy(
           displayName: members[index]!.displayName,
           heroName,
           unitId: null,
-          state: 'owned',
+          state: index === 0 ? 'Weak' : 'Suitable',
           priorityScore: 88 - index * 4,
           bossNames: bossNames.slice(index, index + 2),
           raritySets: ['L1', 'L2'],
@@ -396,11 +396,29 @@ export function planningApi(scene: string) {
       })
     }
     if (url.pathname.endsWith('/roster-strategy') && method === 'POST') {
-      if (test('strategy-error'))
-        return error('Strategy calculation interrupted.')
-      return Response.json(
-        exampleStrategy(JSON.parse(String(init?.body)), scene === 'solo')
+      const options: StrategyRequestBody = JSON.parse(String(init?.body))
+      if (
+        test('strategy-error') ||
+        (options.swap && test('swap-error')) ||
+        (options.include_optimizer && test('optimizer-error'))
       )
+        return error('Strategy calculation interrupted.')
+      const data = exampleStrategy(options, scene === 'solo')
+      if (scene === 'many-priorities') {
+        data.investments = Array.from({ length: 48 }, (_, index) => ({
+          ...data.investments[index % 3]!,
+          displayName: 'Example Reader ' + (index + 1),
+          playerId: 'example-reader-' + index
+        }))
+        data.warnings = ['Optimizer evaluated 6 of 20 candidate swaps.']
+      }
+      if (scene === 'shared-name') {
+        data.guilds = data.guilds.map((guild) => ({
+          ...guild,
+          displayName: 'Example Fields'
+        }))
+      }
+      return Response.json(data)
     }
     if (url.pathname.endsWith('/save') && method === 'POST') {
       if (test('save-error')) return error('The plan could not be saved.')

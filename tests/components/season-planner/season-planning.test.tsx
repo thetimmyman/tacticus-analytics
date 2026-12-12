@@ -16,6 +16,9 @@ import {
   rotations,
   examplePlan
 } from '../../../.storybook/fixtures/season-planning'
+vi.mock('@/app/components/ui/HeroUnitPortrait', () => ({
+  HeroUnitPortrait: () => null
+}))
 vi.mock('@/app/components/ui/BossPortrait', () => ({
   BossPortrait: () => null
 }))

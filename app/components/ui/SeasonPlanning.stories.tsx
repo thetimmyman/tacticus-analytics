@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { HeroCatalog } from '@/app/lib/catalogs/heroes'
 import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
 import {
   planningApi,
@@ -8,6 +9,21 @@ import {
 import { BossAssignmentsHeader } from '@/app/(dashboard)/boss-assignments/components/BossAssignmentsHeader'
 import SeasonPlannerClient from '@/app/(dashboard)/boss-assignments/season-planner/SeasonPlannerClient'
 
+const catalog = new HeroCatalog(
+  [
+    ['Bellator', 'ultraInceptorSgt'],
+    ['Eldryon', 'eldarFarseer'],
+    ['Re’vas', 'tauCrisis']
+  ].map(([displayName = '', unitId = '']) => ({
+    displayName,
+    unitId,
+    engineId: unitId,
+    faction: 'Example',
+    traits: [],
+    category: 'hero' as const,
+    iconUrl: '/images/portraits/' + unitId + '.webp'
+  }))
+)
 const meta: Meta = {
   title: 'UI/Season Planning',
   parameters: {
@@ -37,7 +53,10 @@ const meta: Meta = {
     const desktop =
       member || id.endsWith('--saved-officer') || id.endsWith('--delete-error')
     return (
-      <ExampleShell role={member ? 'member' : 'officer'}>
+      <ExampleShell
+        role={member ? 'member' : 'officer'}
+        seed={(client) => client.setQueryData(['hero-catalog'], catalog)}
+      >
         <div className="min-w-0 space-y-(--kit-gap)">
           <BossAssignmentsHeader hasSeasonAccess hasSeasonStart={!desktop} />
           <SeasonPlannerClient
@@ -67,6 +86,10 @@ export const ListError: Story = {}
 export const LoadError: Story = {}
 export const SaveError: Story = {}
 export const StrategyError: Story = {}
+export const SwapError: Story = {}
+export const OptimizerError: Story = {}
+export const ManyPriorities: Story = {}
+export const SharedName: Story = {}
 export const SavedMember: Story = {}
 export const SavedOfficer: Story = {}
 export const DeleteError: Story = {}
