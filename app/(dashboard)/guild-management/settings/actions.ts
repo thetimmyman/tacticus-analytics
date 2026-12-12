@@ -7,7 +7,6 @@ import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('guild-management.settings.actions')
 import {
   fetchGuildSettings,
-  updateApiKeyValidationState,
   updateGuildSettings,
   type GuildSettingsRecord,
   type UpdateGuildSettingsInput
@@ -21,10 +20,6 @@ const SETTINGS_PATH = '/guild-management/settings'
 
 type SaveGuildSettingsResult =
   | { success: true; data: GuildSettingsRecord }
-  | { success: false; error: string }
-
-type MarkApiKeyValidatedResult =
-  | { success: true; validatedAt: string; validatedBy: string | null }
   | { success: false; error: string }
 
 function normalizeField(value: string | null | undefined): string | null {
@@ -133,8 +128,8 @@ export async function saveGuildSettingsAction(
     )
 
     const privacyModesChanged =
-      JSON.stringify(currentPrivacyMode?.sort()) !==
-      JSON.stringify(newPrivacyMode?.sort())
+      JSON.stringify(currentPrivacyMode?.slice().sort()) !==
+      JSON.stringify(newPrivacyMode?.slice().sort())
     const obfuscationChanged =
       currentObfuscationPercent !== newObfuscationPercent
     const privacyChanged = privacyModesChanged || obfuscationChanged
@@ -188,41 +183,6 @@ export async function saveGuildSettingsAction(
       error instanceof Error
         ? error.message
         : 'Unable to save guild settings right now'
-    return { success: false, error: message }
-  }
-}
-
-export async function markApiKeyValidatedAction(
-  guildCode: string
-): Promise<MarkApiKeyValidatedResult> {
-  try {
-    const { profile } = await requireRole('leader')
-
-    if (
-      !profile.guild_code ||
-      guildCode.toUpperCase() !== profile.guild_code.toUpperCase()
-    ) {
-      throw new Error('Access denied for requested guild')
-    }
-
-    const validatedAt = new Date().toISOString()
-    const validatedBy = profile.display_name ?? profile.user_id ?? null
-
-    await updateApiKeyValidationState({
-      guildCode,
-      validatedAt,
-      isValid: true,
-      validatedBy
-    })
-
-    revalidatePath(SETTINGS_PATH)
-
-    return { success: true, validatedAt, validatedBy }
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'Unable to update API key validation state'
     return { success: false, error: message }
   }
 }

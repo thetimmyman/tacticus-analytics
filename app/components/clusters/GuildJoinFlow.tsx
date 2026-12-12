@@ -3,22 +3,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Button } from '@tacticus/ui-kit'
 import { Input } from '@tacticus/ui-kit'
-import { Label } from '@tacticus/ui-kit'
 import { useToast } from '@/app/hooks/useToast'
 import { extractErrorMessage } from '@/app/lib/utils/error-message'
-import {
-  Hash,
-  Users,
-  Key,
-  Mail,
-  Building,
-  ArrowRight,
-  CheckCircle,
-  AlertCircle,
-  Loader2,
-  Star,
-  Globe
-} from 'lucide-react'
+import { ArrowRight, CheckCircle } from 'lucide-react'
 import { createComponentLogger } from '@/app/lib/logging/client'
 import {
   GUILD_DISPLAY_NAME_MAX_LENGTH,
@@ -56,6 +43,14 @@ interface ValidateApiKeyResponse {
 const MIN_API_KEY_LENGTH = 20
 
 interface GuildJoinFlowProps {
+  onBusyChange?: (busy: boolean) => void
+  initialGuild?: {
+    guildCode: string
+    displayName: string
+    tagline: string
+    description: string
+    logoUrl: string
+  }
   initialInviteCode?: string
   onJoinSuccess?: (result: JoinClusterResult) => void
   onCancel?: () => void
@@ -63,6 +58,8 @@ interface GuildJoinFlowProps {
 
 export default function GuildJoinFlow({
   initialInviteCode,
+  initialGuild,
+  onBusyChange,
   onJoinSuccess,
   onCancel
 }: GuildJoinFlowProps) {
@@ -75,11 +72,11 @@ export default function GuildJoinFlow({
   const [guildData, setGuildData] = useState({
     guildCode: '',
     displayName: '',
-    leaderEmail: '',
     apiKey: '',
     tagline: '',
     description: '',
-    logoUrl: ''
+    logoUrl: '',
+    ...initialGuild
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
   // The in-game name last filled in, so a later lookup can replace it but never a typed name.
@@ -154,6 +151,9 @@ export default function GuildJoinFlow({
       if (result.valid && result.cluster) {
         setClusterInfo(result.cluster)
         setStep('guild_info')
+        requestAnimationFrame(() =>
+          document.getElementById('joining-guild')?.focus()
+        )
         logger.info(
           {
             inviteCode: inviteCode.substring(0, 3) + '***',
@@ -174,15 +174,19 @@ export default function GuildJoinFlow({
     }
   }, [inviteCode])
 
+  const attempted = useRef(false)
   useEffect(() => {
-    if (initialInviteCode) {
-      handleValidateCode()
+    if (initialInviteCode && !attempted.current) {
+      attempted.current = true
+      void handleValidateCode()
     }
   }, [initialInviteCode, handleValidateCode])
 
   const handleJoinCluster = async () => {
     const newErrors: Record<string, string> = {}
-    if (!guildData.guildCode) newErrors.guildCode = 'Guild code is required'
+    if (loading) return
+    if (!guildData.guildCode.trim())
+      newErrors.guildCode = 'Guild code is required'
     // With an API key, a blank name is filled from the in-game name on the server.
     const leaveNameToServer =
       !guildData.displayName.trim() && Boolean(guildData.apiKey.trim())
@@ -190,19 +194,19 @@ export default function GuildJoinFlow({
       const displayNameCheck = validateGuildDisplayName(guildData.displayName)
       if (!displayNameCheck.ok) newErrors.displayName = displayNameCheck.error
     }
-    if (
-      guildData.leaderEmail &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guildData.leaderEmail)
-    ) {
-      newErrors.leaderEmail = 'Invalid email format'
-    }
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors)
+      requestAnimationFrame(() =>
+        document
+          .getElementById(newErrors.guildCode ? 'join-code' : 'join-name')
+          ?.focus()
+      )
       return
     }
 
     setLoading(true)
+    onBusyChange?.(true)
     setErrors({})
 
     try {
@@ -255,343 +259,274 @@ export default function GuildJoinFlow({
       setErrors({ general: errorMessage })
     } finally {
       setLoading(false)
+      onBusyChange?.(false)
     }
   }
 
-  const renderValidateStep = () => (
-    <div className="space-y-6">
-      <div className="text-center">
-        <div className="w-16 h-16 mx-auto bg-[color-mix(in_srgb,var(--primary)_20%,transparent)] rounded-full flex items-center justify-center mb-4">
-          <Hash className="w-8 h-8 text-(--primary)" />
-        </div>
-        <h2 className="text-xl font-bold text-primary-wh40k mb-2">
-          Join a Cluster
-        </h2>
+  const cancel = onCancel && step !== 'success' && (
+    <Button
+      type="button"
+      className="min-h-11 text-sm"
+      onClick={onCancel}
+      variant="ghost"
+      disabled={loading}
+    >
+      Cancel
+    </Button>
+  )
+  const error = (key: string) =>
+    errors[key] && (
+      <p
+        role="alert"
+        id={'join-error-' + key}
+        className="mt-1 border-l-2 border-(--danger) pl-2 text-sm text-primary-wh40k"
+      >
+        {errors[key]}
+      </p>
+    )
+  if (step === 'validate')
+    return (
+      <div className="space-y-3 text-sm text-primary-wh40k">
         <p className="text-secondary-wh40k">
-          Enter your invite code to join an existing cluster
+          Enter the code from a cluster leader. You can check the cluster before
+          joining.
         </p>
-      </div>
-
-      <div className="space-y-4">
-        <div>
-          <Label>Invite Code</Label>
+        <div className="space-y-1">
+          <label htmlFor="join-invite" className="block font-semibold">
+            Invite code
+          </label>
           <Input
             value={inviteCode}
-            onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+            id="join-invite"
+            disabled={loading}
+            aria-invalid={!!errors.inviteCode}
+            aria-describedby={
+              errors.inviteCode ? 'join-error-inviteCode' : undefined
+            }
+            onChange={(e) => {
+              setInviteCode(e.target.value.trim().toUpperCase())
+              setErrors({})
+            }}
+            onKeyDown={(e) => {
+              if (
+                e.key === 'Enter' &&
+                inviteCode.trim() &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault()
+                void handleValidateCode()
+              }
+            }}
+            autoComplete="off"
+            spellCheck={false}
             placeholder="Enter your invite code"
-            className="text-center text-lg font-mono"
+            className="min-h-11 font-mono"
             maxLength={20}
           />
-          {errors.inviteCode && (
-            <p className="text-red-400 text-sm mt-1 flex items-center gap-1">
-              <AlertCircle className="w-4 h-4" />
-              {errors.inviteCode}
+          {error('inviteCode')}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          {cancel}
+          <Button
+            type="button"
+            onClick={handleValidateCode}
+            disabled={loading || !inviteCode.trim()}
+            className="min-h-11 gap-2 text-sm"
+          >
+            {loading ? 'Checking…' : 'Validate code'}
+            <ArrowRight aria-hidden="true" className="size-4" />
+          </Button>
+        </div>
+      </div>
+    )
+  if (step === 'success')
+    return (
+      <div role="status" className="space-y-2 text-sm">
+        <p className="flex items-center gap-2 text-base font-semibold wrap-anywhere">
+          <CheckCircle aria-hidden="true" className="size-5 shrink-0" />
+          {guildData.displayName} joined {clusterInfo?.display_name}.
+        </p>
+        <a
+          href="/leaderboards"
+          className="inline-flex min-h-11 items-center text-primary-wh40k underline"
+        >
+          Open leaderboards
+        </a>
+      </div>
+    )
+  return (
+    <div className="space-y-(--kit-pad) text-sm text-primary-wh40k">
+      <h3
+        id="joining-guild"
+        tabIndex={-1}
+        className="scroll-mt-20 text-base font-semibold wrap-anywhere"
+      >
+        Joining: {clusterInfo?.display_name}
+      </h3>
+      <div className="grid items-start gap-(--kit-gap) sm:grid-cols-2">
+        <div className="space-y-1">
+          <label htmlFor="join-code" className="block font-semibold">
+            Guild code *
+          </label>
+          <Input
+            id="join-code"
+            className="min-h-11"
+            disabled={loading}
+            value={guildData.guildCode}
+            onChange={(e) =>
+              setGuildData({
+                ...guildData,
+                guildCode: e.target.value.trim().toUpperCase()
+              })
+            }
+            placeholder="YOUR_GUILD"
+            required
+            maxLength={20}
+            aria-invalid={!!errors.guildCode}
+            aria-describedby={
+              errors.guildCode ? 'join-error-guildCode' : undefined
+            }
+          />
+          {error('guildCode')}
+        </div>
+        <div className="space-y-1">
+          <label htmlFor="join-name" className="block font-semibold">
+            Display name
+          </label>
+          <Input
+            id="join-name"
+            className="min-h-11"
+            disabled={loading}
+            value={guildData.displayName}
+            onChange={(e) => {
+              setGuildData({ ...guildData, displayName: e.target.value })
+              setNameFromApi(e.target.value === apiFilledName.current)
+            }}
+            placeholder="Your Guild Name"
+            maxLength={GUILD_DISPLAY_NAME_MAX_LENGTH}
+            aria-invalid={!!errors.displayName}
+            aria-describedby={
+              errors.displayName ? 'join-error-displayName' : undefined
+            }
+          />
+          {nameFromApi && !errors.displayName && (
+            <p className="text-xs text-secondary-wh40k">
+              Filled in from your in-game guild name. You can edit it.
             </p>
           )}
-        </div>
-
-        <Button
-          onClick={handleValidateCode}
-          disabled={loading || !inviteCode.trim()}
-          className="w-full"
-        >
-          {loading ? (
-            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          ) : (
-            <ArrowRight className="w-4 h-4 mr-2" />
-          )}
-          {loading ? 'Validating...' : 'Validate Code'}
-        </Button>
-      </div>
-    </div>
-  )
-
-  const renderGuildInfoStep = () => (
-    <div className="space-y-6">
-      {/* Cluster Info Header */}
-      <div className="bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] border border-[color-mix(in_srgb,var(--primary)_30%,transparent)] rounded-lg p-4">
-        <h2 className="text-lg font-semibold text-primary-wh40k mb-1 flex items-center gap-2">
-          <Star className="w-5 h-5 text-(--primary)" />
-          Joining: {clusterInfo?.display_name}
-        </h2>
-        <p className="text-sm text-secondary-wh40k">
-          Cluster Code:{' '}
-          <span className="font-mono">{clusterInfo?.cluster_code}</span> • Max
-          Guilds: {clusterInfo?.max_guilds}
-        </p>
-      </div>
-
-      <div>
-        <h3 className="font-semibold text-primary-wh40k mb-4">
-          Guild Information
-        </h3>
-
-        <div className="space-y-4">
-          {/* Required Fields */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <Label className="flex items-center gap-1">
-                <Building className="w-4 h-4" />
-                Guild Code *
-              </Label>
-              <Input
-                value={guildData.guildCode}
-                onChange={(e) =>
-                  setGuildData({
-                    ...guildData,
-                    guildCode: e.target.value.toUpperCase()
-                  })
-                }
-                placeholder="YOUR_GUILD"
-                maxLength={20}
-              />
-              {errors.guildCode && (
-                <p className="text-red-400 text-sm mt-1">{errors.guildCode}</p>
-              )}
-            </div>
-
-            <div>
-              <Label className="flex items-center gap-1">
-                <Users className="w-4 h-4" />
-                Display Name *
-              </Label>
-              <Input
-                value={guildData.displayName}
-                onChange={(e) => {
-                  setGuildData({
-                    ...guildData,
-                    displayName: e.target.value
-                  })
-                  setNameFromApi(e.target.value === apiFilledName.current)
-                }}
-                placeholder="Your Guild Name"
-                maxLength={GUILD_DISPLAY_NAME_MAX_LENGTH}
-              />
-              {nameFromApi && !errors.displayName && (
-                <p className="text-xs text-secondary-wh40k mt-1">
-                  Filled in from your in-game guild name. You can edit it.
-                </p>
-              )}
-              {errors.displayName && (
-                <p className="text-red-400 text-sm mt-1">
-                  {errors.displayName}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Optional Fields */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <Label className="flex items-center gap-1">
-                <Mail className="w-4 h-4" />
-                Leader Email
-              </Label>
-              <Input
-                type="email"
-                value={guildData.leaderEmail}
-                onChange={(e) =>
-                  setGuildData({
-                    ...guildData,
-                    leaderEmail: e.target.value
-                  })
-                }
-                placeholder="leader@example.com"
-              />
-              {errors.leaderEmail && (
-                <p className="text-red-400 text-sm mt-1">
-                  {errors.leaderEmail}
-                </p>
-              )}
-            </div>
-
-            {process.env.NEXT_PUBLIC_RUNTIME_PROFILE !== 'desktop' && (
-              <div>
-                <Label className="flex items-center gap-1">
-                  <Key className="w-4 h-4" />
-                  API Key (Optional)
-                </Label>
-                <Input
-                  type="password"
-                  value={guildData.apiKey}
-                  onChange={(e) => {
-                    currentApiKey.current = e.target.value
-                    // A name filled from the previous key belongs to that guild.
-                    const filledFromOldKey =
-                      apiFilledName.current !== null &&
-                      guildData.displayName === apiFilledName.current
-                    setGuildData({
-                      ...guildData,
-                      apiKey: e.target.value,
-                      ...(filledFromOldKey ? { displayName: '' } : {})
-                    })
-                    if (filledFromOldKey) {
-                      apiFilledName.current = null
-                      setNameFromApi(false)
-                    }
-                  }}
-                  onBlur={(e) => {
-                    void prefillDisplayNameFromApiKey(e.target.value)
-                  }}
-                  placeholder="For immediate sync setup"
-                />
-                <p className="text-xs text-secondary-wh40k mt-1">
-                  Provide to enable automatic data sync and fill in your in-game
-                  guild name
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Additional Info */}
-          <div>
-            <Label>Guild Tagline</Label>
-            <Input
-              value={guildData.tagline}
-              onChange={(e) =>
-                setGuildData({
-                  ...guildData,
-                  tagline: e.target.value
-                })
-              }
-              placeholder="A short tagline for your guild"
-              maxLength={100}
-            />
-          </div>
-
-          <div>
-            <Label>Guild Description</Label>
-            <textarea
-              value={guildData.description}
-              onChange={(e) =>
-                setGuildData({
-                  ...guildData,
-                  description: e.target.value
-                })
-              }
-              placeholder="Describe your guild..."
-              className="w-full px-3 py-2 bg-(--bg-secondary) border border-(--card-border) rounded-sm h-20 resize-none"
-              maxLength={500}
-            />
-          </div>
-
-          <div>
-            <Label className="flex items-center gap-1">
-              <Globe className="w-4 h-4" />
-              Logo URL
-            </Label>
-            <Input
-              type="url"
-              value={guildData.logoUrl}
-              onChange={(e) =>
-                setGuildData({
-                  ...guildData,
-                  logoUrl: e.target.value
-                })
-              }
-              placeholder="https://example.com/logo.png"
-            />
-          </div>
+          {error('displayName')}
         </div>
       </div>
-
-      {/* Error Display */}
-      {errors.general && (
-        <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3">
-          <p className="text-red-400 text-sm flex items-center gap-2">
-            <AlertCircle className="w-4 h-4" />
-            {errors.general}
+      {process.env.NEXT_PUBLIC_RUNTIME_PROFILE !== 'desktop' && (
+        <div className="space-y-1">
+          <label htmlFor="join-key" className="block font-semibold">
+            Guild API key
+          </label>
+          <Input
+            id="join-key"
+            disabled={loading}
+            type="password"
+            className="min-h-11"
+            value={guildData.apiKey}
+            autoComplete="off"
+            aria-describedby="join-key-help"
+            data-lpignore="true"
+            data-1p-ignore
+            data-bwignore="true"
+            onChange={(e) => {
+              currentApiKey.current = e.target.value
+              // A name filled from the previous key belongs to that guild.
+              const filledFromOldKey =
+                apiFilledName.current !== null &&
+                guildData.displayName === apiFilledName.current
+              setGuildData({
+                ...guildData,
+                apiKey: e.target.value,
+                ...(filledFromOldKey ? { displayName: '' } : {})
+              })
+              if (filledFromOldKey) {
+                apiFilledName.current = null
+                setNameFromApi(false)
+              }
+            }}
+            onBlur={(e) => {
+              void prefillDisplayNameFromApiKey(e.target.value)
+            }}
+            placeholder="For immediate sync setup"
+          />
+          <p id="join-key-help" className="text-xs text-secondary-wh40k">
+            A matching key verifies an existing guild and can fill in a blank
+            display name.
           </p>
         </div>
       )}
-
-      {/* Action Buttons */}
-      <div className="flex gap-3">
+      <details className="rounded-lg border border-(--card-border) px-3">
+        <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+          Guild profile
+        </summary>
+        <div className="space-y-2 pb-3">
+          {(
+            [
+              ['tagline', 'Tagline'],
+              ['description', 'Description'],
+              ['logoUrl', 'Logo URL']
+            ] as const
+          ).map(([id, label]) => (
+            <div key={id} className="space-y-1">
+              <label className="block font-medium" htmlFor={'join-' + id}>
+                {label}
+              </label>
+              {id === 'description' ? (
+                <textarea
+                  id={'join-' + id}
+                  disabled={loading}
+                  rows={3}
+                  className="w-full rounded-lg border border-(--card-border) bg-(--card-bg) px-3 py-2"
+                  value={guildData[id]}
+                  onChange={(e) =>
+                    setGuildData({ ...guildData, [id]: e.target.value })
+                  }
+                />
+              ) : (
+                <Input
+                  id={'join-' + id}
+                  className="min-h-11"
+                  disabled={loading}
+                  value={guildData[id]}
+                  onChange={(e) =>
+                    setGuildData({ ...guildData, [id]: e.target.value })
+                  }
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      </details>
+      {error('general')}
+      <div className="flex flex-wrap justify-between gap-1">
         <Button
-          onClick={() => setStep('validate')}
+          type="button"
           variant="outline"
-          className="flex-1"
+          size="sm"
+          className="min-h-11 text-sm"
+          disabled={loading}
+          onClick={() => {
+            setStep('validate')
+            setErrors({})
+          }}
         >
           Back
         </Button>
+        {cancel}
         <Button
+          type="button"
+          className="min-h-11 text-sm"
+          size="sm"
           onClick={handleJoinCluster}
           disabled={loading}
-          className="flex-1"
         >
-          {loading ? (
-            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          ) : (
-            <CheckCircle className="w-4 h-4 mr-2" />
-          )}
-          {loading ? 'Joining...' : 'Join Cluster'}
+          {loading ? 'Joining…' : 'Join cluster'}
         </Button>
-      </div>
-    </div>
-  )
-
-  const renderSuccessStep = () => (
-    <div className="space-y-6 text-center">
-      <div className="w-20 h-20 mx-auto bg-green-500/20 rounded-full flex items-center justify-center mb-4">
-        <CheckCircle className="w-10 h-10 text-green-400" />
-      </div>
-
-      <div>
-        <h2 className="text-xl font-bold text-primary-wh40k mb-2">
-          Cluster joined
-        </h2>
-        <p className="text-secondary-wh40k mb-4">
-          <strong>{guildData.displayName}</strong> has been added to{' '}
-          <strong>{clusterInfo?.display_name}</strong>
-        </p>
-      </div>
-
-      <div className="bg-green-500/10 border border-green-500/30 rounded-lg p-4">
-        <h4 className="font-medium text-green-400 mb-2">What&#39;s Next?</h4>
-        <ul className="text-sm text-secondary-wh40k space-y-1">
-          <li>• Access cluster analytics and leaderboards</li>
-          <li>• Coordinate with other guild leaders</li>
-          <li>• View cross-guild performance metrics</li>
-          {guildData.apiKey && <li>• Automatic data sync is now active</li>}
-        </ul>
-      </div>
-
-      <div className="flex gap-3">
-        <Button
-          onClick={() => (window.location.href = '/dashboard')}
-          variant="outline"
-          className="flex-1"
-        >
-          Go to Dashboard
-        </Button>
-        <Button
-          onClick={() =>
-            (window.location.href = `/leaderboards?cluster=${clusterInfo?.cluster_code}`)
-          }
-          className="flex-1"
-        >
-          <Users className="w-4 h-4 mr-2" />
-          View Cluster
-        </Button>
-      </div>
-    </div>
-  )
-
-  return (
-    <div className="max-w-2xl mx-auto">
-      <div className="bg-(--card-bg) border border-(--card-border) rounded-lg p-6">
-        {step === 'validate' && renderValidateStep()}
-        {step === 'guild_info' && renderGuildInfoStep()}
-        {step === 'success' && renderSuccessStep()}
-
-        {/* Cancel Option */}
-        {onCancel && step !== 'success' && (
-          <div className="mt-6 text-center">
-            <Button onClick={onCancel} variant="ghost" size="sm">
-              Cancel
-            </Button>
-          </div>
-        )}
       </div>
     </div>
   )

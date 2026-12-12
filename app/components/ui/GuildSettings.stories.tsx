@@ -9,7 +9,7 @@ const meta: Meta = {
   title: 'UI/Guild Settings',
   parameters: {
     layout: 'fullscreen',
-    nextjs: { navigation: { pathname: '/guild-management/settings' } }
+    nextjs: { navigation: { pathname: '/guild-settings' } }
   },
   beforeEach: () => {
     const original = window.fetch

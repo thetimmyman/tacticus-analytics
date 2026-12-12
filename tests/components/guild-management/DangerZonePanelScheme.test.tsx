@@ -54,7 +54,7 @@ describe('DangerZonePanel: a readable danger island on every page theme', () => 
     expect(panels).toHaveLength(2)
     expect(tokensOf(panels[0]!)).toContain('bg-red-950')
     expect(tokensOf(panels[1]!)).toContain('bg-black')
-    expect(panels[0]!.textContent).toContain('Disable guild analytics')
+    expect(panels[0]!.textContent).toContain('Guild analytics enabled')
     expect(panels[1]!.textContent).toContain('Delete guild records')
 
     // No translucent paint survives inside the islands: alpha would let the
@@ -92,14 +92,14 @@ describe('DangerZonePanel: a readable danger island on every page theme', () => 
     render(<DangerZonePanel {...baseProps} enabled />)
 
     const toggle = screen.getByRole('switch', {
-      name: 'Disable guild analytics'
+      name: 'Guild analytics enabled'
     })
     expect(toggle).toHaveAttribute('aria-checked', 'true')
     expect(toggle.id).toBe('disable-guild-analytics-switch')
     expect(toggle.getAttribute('aria-labelledby')).toBe(
       'disable-guild-analytics-title'
     )
-    expect(screen.getByText('Disable guild analytics').id).toBe(
+    expect(screen.getByText('Guild analytics enabled').id).toBe(
       'disable-guild-analytics-title'
     )
   })
@@ -115,7 +115,7 @@ describe('DangerZonePanel: a readable danger island on every page theme', () => 
     )
 
     fireEvent.click(
-      screen.getByRole('switch', { name: 'Disable guild analytics' })
+      screen.getByRole('switch', { name: 'Guild analytics enabled' })
     )
     expect(onEnabledChange).toHaveBeenCalledWith(true)
   })

@@ -1,101 +1,108 @@
 'use client'
 
-import { Input, Label } from '@tacticus/ui-kit'
-
+import { Input } from '@tacticus/ui-kit'
 import { LANGUAGES, TIMEZONES, type StepProps } from '../_lib/cluster-types'
+import { Field, control } from './Field'
 
 export function StepBasicInfo({ data, setData, errors = {} }: StepProps) {
   return (
-    <div className="space-y-4">
-      <h2 className="text-xl font-bold text-primary-wh40k mb-4">
-        Basic Information
-      </h2>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div>
-          <Label>Cluster Code*</Label>
-          <Input
-            value={data.clusterCode}
-            onChange={(e) =>
-              setData({ ...data, clusterCode: e.target.value.toUpperCase() })
-            }
-            placeholder="e.g., APEX, NOVA"
-            maxLength={10}
-          />
-          {errors.clusterCode && (
-            <p className="text-red-400 text-sm mt-1">{errors.clusterCode}</p>
-          )}
-          <p className="text-xs text-secondary-wh40k mt-1">
-            2-10 uppercase letters/numbers. This will be your cluster&apos;s ID
-            and abbreviation.
-          </p>
-        </div>
-
-        <div>
-          <Label>Display Name*</Label>
-          <Input
-            value={data.displayName}
-            onChange={(e) => setData({ ...data, displayName: e.target.value })}
-            placeholder="e.g., Apex Alliance"
-          />
-          {errors.displayName && (
-            <p className="text-red-400 text-sm mt-1">{errors.displayName}</p>
-          )}
-          <p className="text-xs text-secondary-wh40k mt-1">
-            The full name that will be shown in the UI
-          </p>
-        </div>
-
-        <div>
-          <Label>Timezone</Label>
-          <select
-            value={data.timezone}
-            onChange={(e) => setData({ ...data, timezone: e.target.value })}
-            className="w-full px-3 py-2 bg-(--bg-secondary) border border-(--card-border) rounded-sm"
-          >
-            {TIMEZONES.map((tz) => (
-              <option key={tz} value={tz}>
-                {tz}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <Label>Primary Language</Label>
-          <select
-            value={data.primaryLanguage}
-            onChange={(e) =>
-              setData({ ...data, primaryLanguage: e.target.value })
-            }
-            className="w-full px-3 py-2 bg-(--bg-secondary) border border-(--card-border) rounded-sm"
-          >
-            {LANGUAGES.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div>
-        <Label>Tagline</Label>
+    <div className="grid grid-cols-1 gap-(--kit-gap) sm:grid-cols-2">
+      <Field
+        label="Cluster code"
+        id="clusterCode"
+        error={errors.clusterCode}
+        hint="2–10 letters or numbers."
+        required
+      >
         <Input
-          value={data.tagline}
-          onChange={(e) => setData({ ...data, tagline: e.target.value })}
-          placeholder="Your cluster's motto or tagline"
+          className="min-h-11"
+          id="clusterCode"
+          maxLength={10}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          value={data.clusterCode}
+          onChange={(e) =>
+            setData({
+              ...data,
+              clusterCode: e.target.value.toUpperCase().trim()
+            })
+          }
+          placeholder="NOVA"
+          required
+          aria-invalid={!!errors.clusterCode}
+          aria-describedby="clusterCode-hint"
         />
+      </Field>
+      <Field
+        label="Display name"
+        id="displayName"
+        error={errors.displayName}
+        required
+      >
+        <Input
+          id="displayName"
+          className="min-h-11"
+          required
+          value={data.displayName}
+          onChange={(e) => setData({ ...data, displayName: e.target.value })}
+          placeholder="Example Alliance"
+          aria-invalid={!!errors.displayName}
+          aria-describedby={errors.displayName ? 'displayName-hint' : undefined}
+        />
+      </Field>
+      <Field label="Time zone" id="timezone">
+        <select
+          id="timezone"
+          className={control}
+          value={data.timezone}
+          onChange={(e) => setData({ ...data, timezone: e.target.value })}
+        >
+          {TIMEZONES.map((zone) => (
+            <option key={zone} value={zone}>
+              {zone}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Primary language" id="language">
+        <select
+          id="language"
+          className={control}
+          value={data.primaryLanguage}
+          onChange={(e) =>
+            setData({ ...data, primaryLanguage: e.target.value })
+          }
+        >
+          {LANGUAGES.map(({ name, code }) => (
+            <option key={code} value={code}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="sm:col-span-2">
+        <Field label="Tagline" id="cluster-tagline">
+          <Input
+            id="cluster-tagline"
+            className="min-h-11"
+            value={data.tagline}
+            onChange={(e) => setData({ ...data, tagline: e.target.value })}
+            placeholder="Optional"
+          />
+        </Field>
       </div>
-
-      <div>
-        <Label>Description</Label>
-        <textarea
-          value={data.description}
-          onChange={(e) => setData({ ...data, description: e.target.value })}
-          placeholder="Describe your cluster's mission and values..."
-          className="w-full px-3 py-2 bg-(--bg-secondary) border border-(--card-border) rounded-sm h-24 resize-none"
-        />
+      <div className="sm:col-span-2">
+        <Field label="Description" id="cluster-description">
+          <textarea
+            id="cluster-description"
+            rows={2}
+            className={control}
+            value={data.description}
+            onChange={(e) => setData({ ...data, description: e.target.value })}
+            placeholder="What connects these guilds?"
+          />
+        </Field>
       </div>
     </div>
   )

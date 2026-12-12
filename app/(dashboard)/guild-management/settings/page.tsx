@@ -5,7 +5,7 @@ import {
   createDefaultGuildSettings
 } from '@/app/lib/services/guild-settings-service'
 import { checkFeatureAccess } from '@/app/lib/services/feature-release-service'
-import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
+import Link from 'next/link'
 import { createPageMetadata } from '@/app/lib/metadata'
 import { createComponentLogger } from '@/app/lib/logging'
 
@@ -52,60 +52,10 @@ export default async function GuildSettingsPage() {
           guildName ?? ''
         )
       } catch (createError) {
-        console.error('Failed to create default guild settings:', createError)
-        const message =
-          createError instanceof Error
-            ? createError.message
-            : 'Failed to create guild configuration'
-        return (
-          <div className="text-center py-12 space-y-4">
-            <div className="rounded-lg border border-red-400/20 bg-red-500/10 p-6 max-w-md mx-auto">
-              <h2 className="text-lg font-semibold text-red-400 mb-2">
-                Configuration Error
-              </h2>
-              <p className="text-red-300 mb-4">{message}</p>
-              <div className="text-sm text-secondary-wh40k">
-                <p>
-                  Guild:{' '}
-                  <code className="bg-(--card-bg) px-2 py-1 rounded-sm">
-                    {formatGuildDisplayLabel(null, profile.guild_code)}
-                  </code>
-                </p>
-                <p className="mt-2">
-                  Could not create or find guild settings. Please contact
-                  support.
-                </p>
-              </div>
-            </div>
-          </div>
-        )
+        logger.error({ err: createError }, 'Failed to create guild settings')
+        return <GuildSettingsError />
       }
-    } else {
-      const message =
-        error instanceof Error ? error.message : 'Guild configuration error'
-      return (
-        <div className="text-center py-12 space-y-4">
-          <div className="rounded-lg border border-red-400/20 bg-red-500/10 p-6 max-w-md mx-auto">
-            <h2 className="text-lg font-semibold text-red-400 mb-2">
-              Configuration Error
-            </h2>
-            <p className="text-red-300 mb-4">{message}</p>
-            <div className="text-sm text-secondary-wh40k">
-              <p>
-                Guild:{' '}
-                <code className="bg-(--card-bg) px-2 py-1 rounded-sm">
-                  {formatGuildDisplayLabel(null, profile.guild_code)}
-                </code>
-              </p>
-              <p className="mt-2">
-                If this error persists, please contact support with the guild
-                name above.
-              </p>
-            </div>
-          </div>
-        </div>
-      )
-    }
+    } else return <GuildSettingsError />
   }
 
   return (
@@ -113,12 +63,38 @@ export default async function GuildSettingsPage() {
       <GuildSettingsClient
         initialConfig={guildConfig}
         userRole={profile.role}
-        currentUserDisplayName={profile.display_name ?? user.email ?? null}
+        currentUserDisplayName={profile.display_name ?? null}
         isAppAdmin={profile.is_app_admin === true}
         proactiveTokenManagementEnabled={
           proactiveTokenManagementAccess.has_access
         }
       />
     </div>
+  )
+}
+
+function GuildSettingsError() {
+  return (
+    <section className="rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-primary-wh40k">
+      <h1 className="text-xl font-semibold">Guild settings unavailable</h1>
+      <p role="alert" className="my-2 text-sm text-secondary-wh40k">
+        We couldn’t load your guild configuration. Try again or contact support
+        if this continues.
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <a
+          href="/guild-settings"
+          className="inline-flex min-h-11 items-center rounded-lg bg-accent-wh40k px-4 text-sm font-semibold text-on-accent-wh40k"
+        >
+          Try again
+        </a>
+        <Link
+          href="/home"
+          className="inline-flex min-h-11 items-center px-2 text-sm underline"
+        >
+          Back home
+        </Link>
+      </div>
+    </section>
   )
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useToast } from '@/app/hooks/useToast'
 import type {
   ClusterDetails,
@@ -28,52 +28,27 @@ export function useGuildClusterSettings(config: GuildSettingsRecord) {
   const [showJoinCluster, setShowJoinCluster] = useState(false)
   const [showLeaveCluster, setShowLeaveCluster] = useState(false)
   const [leavingCluster, setLeavingCluster] = useState(false)
-  const fetchedClusterCodes = useRef<Set<string>>(new Set())
+  const [request, refresh] = useState(0)
 
   useEffect(() => {
     if (!config.cluster_code) return
     const clusterCode = config.cluster_code
-    if (fetchedClusterCodes.current.has(clusterCode)) return
+
     let cancelled = false
 
     const fetchClusterInfo = async () => {
+      setClusterInfo(null)
       setLoadingClusterInfo(true)
       try {
         const response = await fetch(
           `/api/cluster/info?code=${encodeURIComponent(clusterCode)}`
         )
-        if (!response.ok) {
-          const payload = await response
-            .json()
-            .catch(() => ({}) as { error?: unknown })
-          const message =
-            typeof payload?.error === 'string'
-              ? payload.error
-              : (payload?.error as { message?: string })?.message ||
-                'Unable to load cluster information'
-          throw new Error(message)
-        }
-
+        if (!response.ok) return
         const data = await response.json()
-        if (data?.success && !cancelled) {
-          setClusterInfo(data.data)
-          fetchedClusterCodes.current.add(clusterCode)
-        } else if (!data?.success) {
-          const message =
-            typeof data?.error === 'string'
-              ? data.error
-              : (data?.error as { message?: string })?.message ||
-                'Unable to load cluster information'
-          toast.error('Cluster Error', message)
-        }
-      } catch (error) {
-        if (!cancelled) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : 'Unable to load cluster information'
-          toast.error('Cluster Error', message)
-        }
+        if (data?.success && !cancelled) setClusterInfo(data.data)
+      } catch {
+        // The panel presents its retry action inline, without saving stale details.
+        if (!cancelled) setClusterInfo(null)
       } finally {
         if (!cancelled) setLoadingClusterInfo(false)
       }
@@ -83,7 +58,7 @@ export function useGuildClusterSettings(config: GuildSettingsRecord) {
     return () => {
       cancelled = true
     }
-  }, [config.cluster_code, toast])
+  }, [config.cluster_code, request])
 
   const handleClusterCreated = useCallback(
     (created: Record<string, unknown>) => {
@@ -158,6 +133,7 @@ export function useGuildClusterSettings(config: GuildSettingsRecord) {
 
   return {
     clusterInfo,
+    retryCluster: () => refresh((value) => value + 1),
     loadingClusterInfo,
     showClusterWizard,
     showJoinCluster,

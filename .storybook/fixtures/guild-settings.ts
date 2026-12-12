@@ -110,6 +110,19 @@ export function settingsTable(table: string) {
 export function settingsRead(url: URL) {
   if (scene('failed')) return new Response(null, { status: 503 })
   switch (url.pathname) {
+    case '/api/clusters/join':
+      return Response.json(
+        url.searchParams.get('invite_code') === 'EXAMPLE'
+          ? {
+              valid: true,
+              cluster: {
+                cluster_code: 'EXGROUP',
+                display_name: 'Example Alliance',
+                max_guilds: 10
+              }
+            }
+          : { valid: false, error: 'Invalid invite code' }
+      )
     case '/api/cluster/info':
       return Response.json({
         success: true,
@@ -163,7 +176,4 @@ export async function saveGuildSettingsAction(input: UpdateGuildSettingsInput) {
       explore_obfuscation_percent: input.exploreObfuscationPercent
     }
   }
-}
-export async function markApiKeyValidatedAction() {
-  return { success: false, error: 'Unavailable in preview.' }
 }

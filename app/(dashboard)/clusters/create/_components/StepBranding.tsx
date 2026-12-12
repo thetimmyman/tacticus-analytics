@@ -1,159 +1,102 @@
 'use client'
-
-import { Input, Label } from '@tacticus/ui-kit'
-
+import { Input } from '@tacticus/ui-kit'
 import type { BrandingStepProps } from '../_lib/cluster-types'
+import { Field, SkipStep } from './Field'
 
 export function StepBranding({
   data,
   setData,
   skipBranding,
-  setSkipBranding
+  setSkipBranding,
+  errors = {}
 }: BrandingStepProps) {
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-bold text-primary-wh40k">
-          Branding & Customization
-        </h2>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={skipBranding}
-            onChange={(e) => setSkipBranding(e.target.checked)}
-            className="rounded-sm"
-          />
-          <span className="text-sm text-secondary-wh40k">Skip this step</span>
-        </label>
-      </div>
-
-      {!skipBranding && (
-        <>
-          <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4">
-            <p className="text-sm text-(--accent)">
-              <strong>Optional:</strong> Customize your cluster&apos;s visual
-              identity. You can always update these later.
+    <>
+      <SkipStep
+        label="Use default branding"
+        checked={skipBranding}
+        change={setSkipBranding}
+      />
+      {skipBranding ? (
+        <p className="text-sm text-secondary-wh40k">
+          Your custom colors and links won’t be submitted.
+        </p>
+      ) : (
+        <div className="space-y-(--kit-pad)">
+          <div className="grid grid-cols-1 gap-(--kit-gap) md:grid-cols-3">
+            {(
+              [
+                ['primaryColor', 'Primary color'],
+                ['secondaryColor', 'Secondary color'],
+                ['accentColor', 'Accent color']
+              ] as const
+            ).map(([id, label]) => (
+              <Field key={id} label={label} id={id} error={errors[id]}>
+                <div className="flex items-center gap-2">
+                  <input
+                    aria-label={'Choose ' + label.toLowerCase()}
+                    type="color"
+                    className="size-11 shrink-0 cursor-pointer rounded-lg border border-(--card-border) bg-(--card-bg)"
+                    value={
+                      /^#[\da-f]{6}$/i.test(data[id]) ? data[id] : '#000000'
+                    }
+                    onChange={(e) => setData({ ...data, [id]: e.target.value })}
+                  />
+                  <Input
+                    id={id}
+                    className="min-h-11 min-w-0 font-mono"
+                    value={data[id]}
+                    maxLength={7}
+                    spellCheck={false}
+                    onChange={(e) => setData({ ...data, [id]: e.target.value })}
+                    aria-invalid={!!errors[id]}
+                    aria-describedby={errors[id] ? id + '-hint' : undefined}
+                  />
+                </div>
+              </Field>
+            ))}
+          </div>
+          <div className="overflow-hidden rounded-xl border border-(--card-border)">
+            <div className="flex h-5" aria-hidden="true">
+              {(['primaryColor', 'secondaryColor', 'accentColor'] as const).map(
+                (color) => (
+                  <span
+                    key={color}
+                    className={color === 'primaryColor' ? 'flex-3' : 'flex-1'}
+                    style={{ backgroundColor: data[color] }}
+                  />
+                )
+              )}
+            </div>
+            <p className="px-3 py-2 font-semibold wrap-anywhere">
+              {data.displayName}
             </p>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <Label>Primary Color</Label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={data.primaryColor}
-                  onChange={(e) =>
-                    setData({ ...data, primaryColor: e.target.value })
-                  }
-                  className="w-20 h-10 rounded-sm cursor-pointer"
-                />
+          <div className="grid gap-(--kit-gap) sm:grid-cols-2">
+            {(
+              [
+                ['logoUrl', 'Logo URL'],
+                ['bannerUrl', 'Banner URL']
+              ] as const
+            ).map(([id, label]) => (
+              <Field key={id} label={label} id={id} error={errors[id]}>
                 <Input
-                  value={data.primaryColor}
+                  className="min-h-11"
+                  id={id}
+                  value={data[id]}
+                  type="url"
                   onChange={(e) =>
-                    setData({ ...data, primaryColor: e.target.value })
+                    setData({ ...data, [id]: e.target.value.trim() })
                   }
-                  placeholder="#dc2626"
-                  maxLength={7}
+                  placeholder="https://"
+                  aria-invalid={!!errors[id]}
+                  aria-describedby={errors[id] ? id + '-hint' : undefined}
                 />
-              </div>
-            </div>
-
-            <div>
-              <Label>Secondary Color</Label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={data.secondaryColor}
-                  onChange={(e) =>
-                    setData({ ...data, secondaryColor: e.target.value })
-                  }
-                  className="w-20 h-10 rounded-sm cursor-pointer"
-                />
-                <Input
-                  value={data.secondaryColor}
-                  onChange={(e) =>
-                    setData({ ...data, secondaryColor: e.target.value })
-                  }
-                  placeholder="#fbbf24"
-                  maxLength={7}
-                />
-              </div>
-            </div>
-
-            <div>
-              <Label>Accent Color</Label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  value={data.accentColor}
-                  onChange={(e) =>
-                    setData({ ...data, accentColor: e.target.value })
-                  }
-                  className="w-20 h-10 rounded-sm cursor-pointer"
-                />
-                <Input
-                  value={data.accentColor}
-                  onChange={(e) =>
-                    setData({ ...data, accentColor: e.target.value })
-                  }
-                  placeholder="#991b1b"
-                  maxLength={7}
-                />
-              </div>
-            </div>
+              </Field>
+            ))}
           </div>
-
-          <div>
-            <Label>Logo URL</Label>
-            <Input
-              value={data.logoUrl}
-              onChange={(e) => setData({ ...data, logoUrl: e.target.value })}
-              placeholder="https://example.com/logo.png"
-            />
-            <p className="text-xs text-secondary-wh40k mt-1">
-              URL to your cluster&apos;s logo image
-            </p>
-          </div>
-
-          <div>
-            <Label>Banner URL</Label>
-            <Input
-              value={data.bannerUrl}
-              onChange={(e) => setData({ ...data, bannerUrl: e.target.value })}
-              placeholder="https://example.com/banner.jpg"
-            />
-            <p className="text-xs text-secondary-wh40k mt-1">
-              URL to your cluster&apos;s banner image
-            </p>
-          </div>
-
-          {/* Preview */}
-          <div className="border border-(--card-border) rounded-lg p-4">
-            <h3 className="text-sm font-semibold text-secondary-wh40k mb-3">
-              Preview
-            </h3>
-            <div
-              className="p-4 rounded-lg"
-              style={{
-                background: `linear-gradient(135deg, ${data.primaryColor} 0%, ${data.secondaryColor} 100%)`
-              }}
-            >
-              <div className="bg-black/50 backdrop-blur-sm p-4 rounded-sm">
-                {data.logoUrl && (
-                  <img src={data.logoUrl} alt="Logo" className="h-12 mb-2" />
-                )}
-                <h3 className="text-primary-wh40k text-lg font-bold">
-                  {data.displayName || 'Cluster Name'}
-                </h3>
-                <p className="text-white/80 text-sm">
-                  {data.tagline || 'Your tagline here'}
-                </p>
-              </div>
-            </div>
-          </div>
-        </>
+        </div>
       )}
-    </div>
+    </>
   )
 }

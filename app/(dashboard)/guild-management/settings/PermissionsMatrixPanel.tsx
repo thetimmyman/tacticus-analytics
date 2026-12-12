@@ -1,220 +1,110 @@
-import { Fragment } from 'react'
-import { Info, Shield } from 'lucide-react'
-import { StatusLabel } from '@tacticus/ui-kit'
+import { Check, Minus, Shield } from 'lucide-react'
 import { SettingsSection } from './SettingsSection'
 
-const PERMISSIONS_MATRIX = [
+const sections = [
   {
-    category: 'Dashboard & Analytics',
+    name: 'Guild reports',
     items: [
-      { page: 'Dashboard View', member: true, officer: true, leader: true },
-      { page: 'Player Statistics', member: true, officer: true, leader: true },
-      { page: 'VOTLW Awards', member: true, officer: true, leader: true },
-      {
-        page: 'Boss Performance Pages',
-        member: true,
-        officer: true,
-        leader: true
-      }
+      ['Dashboard, awards and boss reports', 0],
+      ['Personal stats', 0],
+      ['View boss assignments', 0],
+      ['Performance and token reports', 1],
+      ['Edit boss assignments', 1],
+      ['Manage members', 1]
     ]
   },
   {
-    category: 'Management Tools',
+    name: 'Guild settings',
     items: [
-      {
-        page: 'Player Performance Analysis',
-        member: false,
-        officer: true,
-        leader: true
-      },
-      {
-        page: 'Token Usage Tracking',
-        member: false,
-        officer: true,
-        leader: true
-      },
-      {
-        page: 'Member Management',
-        member: false,
-        officer: true,
-        leader: true
-      },
-      {
-        page: 'Boss Assignments',
-        member: false,
-        officer: true,
-        leader: true
-      }
+      ['Update the shared guild API key', 0],
+      ['Remove the shared guild API key', 1],
+      ['Identity, privacy and analytics', 1],
+      ['Set up Discord integrations here', 2],
+      ['Promote a member to leader', 2]
     ]
   },
   {
-    category: 'Administrative',
+    name: 'Cluster',
     items: [
-      {
-        page: 'Guild Settings',
-        member: false,
-        officer: true,
-        leader: true
-      },
-      {
-        page: 'API Key Management',
-        member: false,
-        officer: false,
-        leader: true
-      },
-      {
-        page: 'Discord Integrations',
-        member: false,
-        officer: false,
-        leader: true
-      },
-      {
-        page: 'Promote to Leader',
-        member: false,
-        officer: false,
-        leader: true
-      }
-    ]
-  },
-  {
-    category: 'Cluster Features',
-    items: [
-      { page: 'Cluster Overview', member: true, officer: true, leader: true },
-      {
-        page: 'Cross-Guild Analytics',
-        member: true,
-        officer: true,
-        leader: true
-      },
-      {
-        page: 'Admin Monitoring',
-        member: false,
-        officer: false,
-        leader: true
-      }
+      ['Shared leaderboards', 0],
+      ['Cluster analytics and management', 2],
+      ['Create, join or leave a cluster', 2]
     ]
   }
 ] as const
 
-function PermissionStatus({ allowed }: { allowed: boolean }) {
-  return (
-    <StatusLabel type={allowed ? 'success' : 'inactive'}>
-      {allowed ? 'Access' : 'No'}
-    </StatusLabel>
-  )
-}
-
 export function PermissionsMatrixPanel() {
   return (
     <SettingsSection
-      title="Role permissions matrix"
-      description="Reference which roles have command authority across major surfaces."
+      title="Guild roles"
+      description="Standard access by guild role. Some tools also require an active feature or cluster membership."
       icon={Shield}
     >
-      <div className="hidden md:block overflow-hidden rounded-3xl border border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] shadow-[0_20px_40px_rgba(4,8,20,0.45)]">
-        <table className="w-full min-w-[640px] divide-y divide-[color-mix(in_srgb,var(--card-border)_60%,transparent)] text-sm">
-          <thead className="bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] uppercase tracking-wide text-xs text-(--text-tertiary)">
+      <table className="w-full table-fixed text-left text-xs sm:text-sm">
+        <caption className="sr-only">Access by guild role</caption>
+        <thead>
+          <tr className="border-b border-(--card-border)">
+            <th scope="col" className="py-2 font-semibold">
+              Action
+            </th>
+            {['Member', 'Officer', 'Leader'].map((role) => (
+              <th
+                key={role}
+                scope="col"
+                className="w-13 py-2 text-center text-xs font-semibold sm:w-1/6 sm:text-sm"
+              >
+                {role}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {sections.map((section) => (
+          <tbody key={section.name}>
             <tr>
-              <th className="px-6 py-4 text-left">Feature</th>
-              <th className="px-6 py-4 text-center">Member</th>
-              <th className="px-6 py-4 text-center">Officer</th>
-              <th className="px-6 py-4 text-center">Leader</th>
+              <th
+                scope="rowgroup"
+                colSpan={4}
+                className="bg-(--hover-bg) px-1.5 py-2 text-xs font-semibold uppercase tracking-wider text-secondary-wh40k"
+              >
+                {section.name}
+              </th>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-[color-mix(in_srgb,var(--card-border)_50%,transparent)]">
-            {PERMISSIONS_MATRIX.map((section) => (
-              <Fragment key={section.category}>
-                <tr className="bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)]">
-                  <td
-                    colSpan={4}
-                    className="px-6 py-2 text-xs font-semibold text-secondary-wh40k uppercase"
-                  >
-                    {section.category}
+            {section.items.map(([name, minimum]) => (
+              <tr
+                key={name}
+                className="border-b border-(--card-border) hover:bg-(--hover-bg)"
+              >
+                <th scope="row" className="py-2 pr-1 font-medium wrap-anywhere">
+                  {name}
+                </th>
+                {[0, 1, 2].map((role) => (
+                  <td className="text-center" key={role}>
+                    <span className="sr-only">
+                      {role >= minimum ? 'Yes' : 'No'}
+                    </span>
+                    {role >= minimum ? (
+                      <Check
+                        aria-hidden="true"
+                        className="mx-auto size-4"
+                        strokeWidth={3}
+                      />
+                    ) : (
+                      <Minus
+                        aria-hidden="true"
+                        className="mx-auto size-3 text-secondary-wh40k"
+                      />
+                    )}
                   </td>
-                </tr>
-                {section.items.map((item) => (
-                  <tr
-                    key={item.page}
-                    className="hover:bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] transition-colors"
-                  >
-                    <td className="px-6 py-3 text-primary-wh40k">
-                      {item.page}
-                    </td>
-                    <td className="px-6 py-3 text-center">
-                      <PermissionStatus allowed={item.member} />
-                    </td>
-                    <td className="px-6 py-3 text-center">
-                      <PermissionStatus allowed={item.officer} />
-                    </td>
-                    <td className="px-6 py-3 text-center">
-                      <PermissionStatus allowed={item.leader} />
-                    </td>
-                  </tr>
                 ))}
-              </Fragment>
+              </tr>
             ))}
           </tbody>
-        </table>
-      </div>
-
-      <div className="md:hidden space-y-6">
-        {PERMISSIONS_MATRIX.map((section) => (
-          <div key={section.category} className="space-y-3">
-            <h4 className="text-sm font-semibold text-secondary-wh40k uppercase tracking-wide px-2">
-              {section.category}
-            </h4>
-            <div className="space-y-3">
-              {section.items.map((item) => (
-                <div
-                  key={item.page}
-                  className="rounded-2xl border border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4 shadow-[0_10px_20px_rgba(4,8,20,0.25)]"
-                >
-                  <h5 className="font-medium text-primary-wh40k mb-3">
-                    {item.page}
-                  </h5>
-                  <div className="grid grid-cols-3 gap-3">
-                    {(
-                      [
-                        ['Member', item.member],
-                        ['Officer', item.officer],
-                        ['Leader', item.leader]
-                      ] as const
-                    ).map(([role, allowed]) => (
-                      <div key={role} className="text-center">
-                        <div className="text-xs text-(--text-tertiary) uppercase tracking-wide mb-2">
-                          {role}
-                        </div>
-                        <PermissionStatus allowed={allowed} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
         ))}
-      </div>
-
-      <div className="rounded-2xl border border-card-border/50 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-5 text-sm text-secondary-wh40k">
-        <h3 className="flex items-center gap-2 text-primary-wh40k font-semibold">
-          <Info className="h-4 w-4 text-(--accent)" />
-          Additional notes
-        </h3>
-        <ul className="mt-3 list-disc list-inside space-y-2">
-          <li>
-            Leaders can delegate many tasks to officers, but API keys and
-            cluster management remain leader-exclusive.
-          </li>
-          <li>
-            Members retain read-only access to dashboards, awards, and
-            leaderboards.
-          </li>
-          <li>
-            Cluster tools respect the highest role available across the alliance
-            hierarchy.
-          </li>
-        </ul>
-      </div>
+      </table>
+      <p className="text-sm text-secondary-wh40k">
+        Members can update the shared key from Guild API Key in Settings. Only
+        app administrators can permanently delete guild records.
+      </p>
     </SettingsSection>
   )
 }

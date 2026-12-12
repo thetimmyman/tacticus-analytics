@@ -1,10 +1,9 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@tacticus/ui-kit'
 import {
-  Check,
   ChevronLeft,
   ChevronRight,
   MessageSquare,
@@ -22,6 +21,8 @@ import { extractErrorMessage } from '@/app/lib/utils/error-message'
 import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
 import { InlineAlert } from '@/app/components/ui/InlineAlert'
 
+import { useFoundingGuildDraft } from './_lib/use-founding-guild-draft'
+import { newCluster, creationRequest, stepErrors } from './_lib/creation-draft'
 import type { ClusterData, ClusterSetupMethod } from './_lib/cluster-types'
 import { StepBasicInfo } from './_components/StepBasicInfo'
 import { StepBranding } from './_components/StepBranding'
@@ -43,6 +44,8 @@ interface ClusterCreationResponse {
   cluster: Record<string, unknown>
   inviteCode?: string
   setupMethod: ClusterSetupMethod
+  warnings?: string[]
+  success?: boolean
   error?: string
 }
 
@@ -54,11 +57,13 @@ type ClusterCreationSummary = ClusterCreationResponse['cluster'] & {
 interface ClusterCreationWizardProps {
   onClusterCreated?: (cluster: ClusterCreationSummary) => void
   onCancel?: () => void
+  onBusyChange?: (busy: boolean) => void
 }
 
 export default function ClusterCreationWizard({
   onClusterCreated,
-  onCancel
+  onCancel,
+  onBusyChange
 }: ClusterCreationWizardProps) {
   const router = useRouter()
   const [currentStep, setCurrentStep] = useState(1)
@@ -69,6 +74,7 @@ export default function ClusterCreationWizard({
   // Never auto-dismiss success: for invite-code setups the dialog first shows the code.
   const [successInfo, setSuccessInfo] = useState<{
     message: string
+    warnings: string[]
     proceed: () => void
   } | null>(null)
   const [successDialogOpen, setSuccessDialogOpen] = useState(false)
@@ -76,127 +82,53 @@ export default function ClusterCreationWizard({
   const successProceedStartedRef = useRef(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 
-  const [clusterData, setClusterData] = useState<ClusterData>({
-    clusterCode: '',
-    displayName: '',
-    tagline: '',
-    description: '',
-    timezone: 'UTC',
-    primaryLanguage: 'en',
-    primaryColor: '#DC143C', // Horus Heresy Crimson
-    secondaryColor: '#FFD700', // Horus Heresy Gold
-    accentColor: '#FF6347', // Horus Heresy Tomato Red
-    logoUrl: '',
-    bannerUrl: '',
-    discordServerId: '',
-    discordInviteUrl: '',
-    discordWebhookUrl: '',
-    maxGuilds: 10,
-    tokenOffenderThreshold: 10,
-    tokenAbuserThreshold: 15,
-    setupMethod: 'direct',
-    generateInviteCode: false,
-    foundingGuilds: []
-  })
-
-  const validateStep = (step: number): boolean => {
-    const newErrors: Record<string, string> = {}
-
-    switch (step) {
-      case 1:
-        if (!clusterData.clusterCode)
-          newErrors.clusterCode = 'Cluster code is required'
-        if (
-          clusterData.clusterCode &&
-          !/^[A-Z0-9]{2,10}$/.test(clusterData.clusterCode)
-        ) {
-          newErrors.clusterCode = 'Code must be 2-10 uppercase letters/numbers'
-        }
-        if (!clusterData.displayName)
-          newErrors.displayName = 'Display name is required'
-        break
-
-      case 2:
-        break
-
-      case 3:
-        if (
-          clusterData.discordInviteUrl &&
-          !clusterData.discordInviteUrl.includes('discord')
-        ) {
-          newErrors.discordInviteUrl = 'Invalid Discord invite URL'
-        }
-        if (
-          clusterData.discordWebhookUrl &&
-          !clusterData.discordWebhookUrl.includes('discord')
-        ) {
-          newErrors.discordWebhookUrl = 'Invalid Discord webhook URL'
-        }
-        break
-
-      case 4:
-        if (clusterData.maxGuilds < 1)
-          newErrors.maxGuilds = 'Must allow at least 1 guild'
-        if (clusterData.maxGuilds > 100)
-          newErrors.maxGuilds = 'Maximum 100 guilds'
-        break
-
-      case 5:
-        break
-    }
-
-    setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
-  }
+  const [clusterData, setClusterData] = useState<ClusterData>(newCluster)
+  const guild = useFoundingGuildDraft(clusterData, setClusterData)
+  const selected = creationRequest(clusterData, skipBranding, skipDiscord)
+  const view = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const previous = useRef(currentStep)
+  const step = STEPS[currentStep - 1]!
+  const Icon = step.icon
+  const Heading = onCancel ? 'h3' : 'h2'
+  useEffect(() => {
+    if (previous.current === currentStep) return
+    previous.current = currentStep
+    heading.current?.focus()
+    heading.current?.scrollIntoView?.({ block: 'start' })
+  }, [currentStep])
 
   const handleNext = () => {
-    if (validateStep(currentStep)) {
-      if (currentStep === 2 && skipBranding) {
-        setCurrentStep(3)
-      } else if (currentStep === 3 && skipDiscord) {
-        setCurrentStep(4)
-      } else if (currentStep < STEPS.length) {
-        setCurrentStep(currentStep + 1)
-      }
+    if (loading || successInfo) return
+    const issues = stepErrors(selected, currentStep, guild.pending)
+    setErrors(issues)
+    if (Object.keys(issues).length) {
+      requestAnimationFrame(() =>
+        view.current
+          ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+          ?.focus()
+      )
+      return
     }
+    setSubmitError(null)
+    if (currentStep < STEPS.length) setCurrentStep(currentStep + 1)
   }
-
   const handleBack = () => {
-    if (currentStep > 1) {
-      setCurrentStep(currentStep - 1)
-    } else if (onCancel) {
-      onCancel()
-    }
+    if (loading || successInfo) return
+    setErrors({})
+    setSubmitError(null)
+    if (currentStep > 1) setCurrentStep(currentStep - 1)
+    else if (onCancel) onCancel()
+    else router.push('/guild-settings')
   }
 
   const handleCreate = async () => {
+    if (loading || successInfo || currentStep !== STEPS.length) return
     setLoading(true)
+    onBusyChange?.(true)
     setSubmitError(null)
-
     try {
-      const clusterPayload = {
-        clusterCode: clusterData.clusterCode,
-        displayName: clusterData.displayName,
-        tagline: clusterData.tagline,
-        description: clusterData.description,
-        timezone: clusterData.timezone,
-        primaryLanguage: clusterData.primaryLanguage,
-        primaryColor: clusterData.primaryColor,
-        secondaryColor: clusterData.secondaryColor,
-        accentColor: clusterData.accentColor,
-        logoUrl: clusterData.logoUrl,
-        bannerUrl: clusterData.bannerUrl,
-        discordServerId: clusterData.discordServerId,
-        discordInviteUrl: clusterData.discordInviteUrl,
-        discordWebhookUrl: clusterData.discordWebhookUrl,
-        maxGuilds: clusterData.maxGuilds,
-        tokenOffenderThreshold: clusterData.tokenOffenderThreshold,
-        tokenAbuserThreshold: clusterData.tokenAbuserThreshold,
-        setupMethod: clusterData.setupMethod,
-        generateInviteCode: clusterData.generateInviteCode,
-        foundingGuilds: clusterData.foundingGuilds
-      }
-
+      const clusterPayload = selected
       const response = await fetch('/api/clusters/create', {
         method: 'POST',
         headers: {
@@ -205,9 +137,9 @@ export default function ClusterCreationWizard({
         body: JSON.stringify(clusterPayload)
       })
 
-      const result = await response.json()
+      const result: ClusterCreationResponse = await response.json()
 
-      if (!response.ok) {
+      if (!response.ok || result.success === false || !result.cluster) {
         throw new Error(extractErrorMessage(result, 'Failed to create cluster'))
       }
 
@@ -222,15 +154,35 @@ export default function ClusterCreationWizard({
         'Cluster created successfully'
       )
 
+      const warnings = Array.isArray(result.warnings)
+        ? result.warnings.filter(
+            (warning): warning is string => typeof warning === 'string'
+          )
+        : []
       const successMessage =
         setupMethod === 'invite_code'
-          ? `Cluster ${clusterData.clusterCode} created! Invite code: ${result.inviteCode}`
-          : `Cluster ${clusterData.clusterCode} created with ${clusterData.foundingGuilds.length} founding guilds!`
-
+          ? 'Cluster ' +
+            clusterData.clusterCode +
+            ' created! ' +
+            (result.inviteCode
+              ? 'Invite code: ' + result.inviteCode
+              : 'No invite code returned.')
+          : warnings.length
+            ? 'Cluster ' +
+              clusterData.clusterCode +
+              ' created. Review the following before continuing.'
+            : 'Cluster ' +
+              clusterData.clusterCode +
+              ' created with ' +
+              selected.foundingGuilds.length +
+              ' founding guild' +
+              (selected.foundingGuilds.length === 1 ? '' : 's') +
+              '!'
       successProceedStartedRef.current = false
       setSuccessProceedStarted(false)
       setSuccessInfo({
         message: successMessage,
+        warnings,
         proceed: () => {
           if (onClusterCreated) {
             const clusterSummary: ClusterCreationSummary = {
@@ -250,6 +202,7 @@ export default function ClusterCreationWizard({
       const errorMessage =
         error instanceof Error ? error.message : 'Unknown error'
       setSubmitError(errorMessage)
+      onBusyChange?.(false)
     } finally {
       setLoading(false)
     }
@@ -261,6 +214,7 @@ export default function ClusterCreationWizard({
     successProceedStartedRef.current = true
     setSuccessProceedStarted(true)
     setSuccessDialogOpen(false)
+    onBusyChange?.(false)
     successInfo.proceed()
   }
 
@@ -277,6 +231,7 @@ export default function ClusterCreationWizard({
       case 2:
         return (
           <StepBranding
+            errors={errors}
             data={clusterData}
             setData={setClusterData}
             skipBranding={skipBranding}
@@ -302,143 +257,189 @@ export default function ClusterCreationWizard({
           />
         )
       case 5:
-        return <StepSetupMethod data={clusterData} setData={setClusterData} />
+        return (
+          <StepSetupMethod
+            data={clusterData}
+            setData={setClusterData}
+            errors={errors}
+            guild={guild}
+          />
+        )
       case 6:
-        return <StepReview data={clusterData} />
+        return <StepReview data={selected} />
       default:
         return null
     }
   }
 
-  return (
-    <div className="space-y-6">
-      {/* Progress Steps */}
-      <div className="flex items-center justify-between">
-        {STEPS.map((step, index) => {
-          const Icon = step.icon
-          const isActive = step.id === currentStep
-          const isCompleted = step.id < currentStep
-          const isSkipped =
-            (step.id === 2 && skipBranding && currentStep > 2) ||
-            (step.id === 3 && skipDiscord && currentStep > 3)
-
-          return (
-            <div key={step.id} className="flex items-center flex-1">
-              <div
-                className={`
-                flex items-center justify-center w-10 h-10 rounded-full border-2 transition-all
-                ${isActive ? 'border-amber-500 bg-amber-500 text-(--bg-primary)' : ''}
-                ${isCompleted || isSkipped ? 'border-green-500 bg-green-500 text-primary-wh40k' : ''}
-                ${!isActive && !isCompleted && !isSkipped ? 'border-(--card-border) bg-(--card-bg) text-secondary-wh40k' : ''}
-              `}
-              >
-                {isCompleted || isSkipped ? (
-                  <Check className="w-5 h-5" />
-                ) : (
-                  <Icon className="w-5 h-5" />
-                )}
-              </div>
-              <div className="flex-1 px-2">
-                <div
-                  className={`text-sm ${isActive ? 'text-yellow-500' : 'text-secondary-wh40k'}`}
-                >
-                  {step.title}
-                </div>
-              </div>
-              {index < STEPS.length - 1 && (
-                <ChevronRight className="w-4 h-4 text-secondary-wh40k" />
-              )}
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Step Content */}
-      <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6 min-h-[400px]">
-        {renderStepContent()}
-      </div>
-
-      {submitError && (
-        <InlineAlert
-          tone="danger"
-          title="Failed to create cluster"
-          role="alert"
+  const resultCopy = successInfo && (
+    <span className="block wrap-anywhere">
+      <span className="block whitespace-pre-line select-text">
+        {successInfo.message}
+      </span>
+      {[...new Set(successInfo.warnings)].map((warning) => (
+        <span
+          key={warning}
+          className="mt-2 block border-l-2 border-(--warning) pl-2"
         >
+          {warning}
+        </span>
+      ))}
+    </span>
+  )
+  return (
+    <div
+      ref={view}
+      className="min-w-0 space-y-(--kit-pad) text-sm text-primary-wh40k"
+    >
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+          <Heading
+            ref={heading}
+            tabIndex={-1}
+            className="flex scroll-mt-20 items-center gap-2 text-base font-semibold focus:outline-none"
+          >
+            <Icon aria-hidden="true" className="size-4 shrink-0" />
+            {step.title}
+          </Heading>
+          <span className="text-xs font-medium tabular-nums text-secondary-wh40k">
+            Step {currentStep} of {STEPS.length}
+          </span>
+        </div>
+        <ol aria-label="Cluster setup" className="grid grid-cols-6 gap-1">
+          {STEPS.map((item, index) => {
+            const skipped =
+              item.id < currentStep &&
+              ((item.id === 2 && skipBranding) ||
+                (item.id === 3 && skipDiscord))
+            return (
+              <li
+                key={item.id}
+                aria-current={item.id === currentStep ? 'step' : undefined}
+              >
+                <div
+                  className={
+                    'h-1.5 rounded-full ' +
+                    (skipped
+                      ? 'border border-dashed border-current text-secondary-wh40k'
+                      : item.id <= currentStep
+                        ? 'bg-accent-wh40k'
+                        : 'bg-(--card-border)')
+                  }
+                />
+                <span className="sr-only">
+                  {item.title}
+                  {skipped ? ', skipped' : ''}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={
+                    'mt-1 hidden text-xs md:block ' +
+                    (item.id === currentStep
+                      ? 'font-semibold text-primary-wh40k'
+                      : 'text-secondary-wh40k')
+                  }
+                >
+                  {
+                    [
+                      'Identity',
+                      'Branding',
+                      'Discord',
+                      'Limits',
+                      'Membership',
+                      'Review'
+                    ][index]
+                  }
+                </span>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+      <div className="min-w-0">{renderStepContent()}</div>
+      {submitError && (
+        <InlineAlert tone="danger" title="Couldn’t create cluster" role="alert">
           {submitError}
         </InlineAlert>
       )}
-
-      {/* Persistent copy: the dismissible dialog may be the only place the invite code shows. */}
       {successInfo && (
         <InlineAlert
-          tone="success"
+          tone={successInfo.warnings.length ? 'warning' : 'success'}
           title="Cluster created"
           action={
             !successDialogOpen ? (
               <Button
                 type="button"
+                className="min-h-11"
                 onClick={handleSuccessProceed}
                 disabled={successProceedStarted}
               >
-                {successProceedStarted ? 'Continuing...' : 'Continue'}
+                {successProceedStarted ? 'Continuing…' : 'Continue'}
               </Button>
             ) : undefined
           }
         >
-          <span className="whitespace-pre-line">{successInfo.message}</span>
+          {resultCopy}
         </InlineAlert>
       )}
-
-      {/* Navigation Buttons */}
-      <div className="flex justify-between">
+      <div className="flex items-center justify-between gap-2 border-t border-(--card-border) pt-(--kit-gap)">
         <Button
+          type="button"
           onClick={handleBack}
-          disabled={currentStep === 1 && !onCancel}
+          disabled={loading || !!successInfo}
+          size="sm"
+          className="min-h-11 gap-1 text-sm"
           variant="outline"
         >
           {currentStep === 1 && onCancel ? (
             <>
-              <X className="w-4 h-4 mr-2" />
+              <X aria-hidden="true" className="size-4" />
               Cancel
             </>
           ) : (
             <>
-              <ChevronLeft className="w-4 h-4 mr-2" />
+              <ChevronLeft aria-hidden="true" className="size-4" />
               Back
             </>
           )}
         </Button>
-
         {currentStep < STEPS.length ? (
-          <Button onClick={handleNext}>
+          <Button
+            type="button"
+            onClick={handleNext}
+            size="sm"
+            className="min-h-11 min-w-24 gap-1 text-sm"
+          >
             Next
-            <ChevronRight className="w-4 h-4 ml-2" />
+            <ChevronRight aria-hidden="true" className="size-4" />
           </Button>
         ) : (
           <Button
+            type="button"
+            size="sm"
+            className="min-h-11 gap-1 text-sm"
             onClick={handleCreate}
-            disabled={loading || successInfo !== null}
-            className="bg-green-600 hover:bg-green-700"
+            disabled={loading || !!successInfo}
           >
             {loading
-              ? 'Creating...'
+              ? 'Creating…'
               : successInfo
-                ? 'Cluster Created'
-                : 'Create Cluster'}
-            <Rocket className="w-4 h-4 ml-2" />
+                ? 'Cluster created'
+                : 'Create cluster'}
+            <Rocket aria-hidden="true" className="hidden size-4 sm:inline" />
           </Button>
         )}
       </div>
-
       <ConfirmDialog
         open={successInfo !== null && successDialogOpen}
         title="Cluster created"
-        description={
-          <span className="whitespace-pre-line">{successInfo?.message}</span>
-        }
+        description={resultCopy}
         confirmLabel="Continue"
         cancelLabel="Stay here"
-        onCancel={() => setSuccessDialogOpen(false)}
+        onCancel={() => {
+          setSuccessDialogOpen(false)
+          onBusyChange?.(false)
+        }}
         onConfirm={handleSuccessProceed}
       />
     </div>
