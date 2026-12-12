@@ -89,6 +89,11 @@ export function memberRpc(
   name: string,
   args: Record<string, unknown>
 ) {
+  if (name === 'get_guild_rarities' && id.endsWith('--rarity-error'))
+    return Promise.resolve({
+      data: null,
+      error: new Error('Example rarities unavailable')
+    })
   if (name === 'get_guild_rarities')
     return success(
       ['Mythic', 'Legendary', 'Epic', 'Rare'].map((rarity) => ({ rarity }))
@@ -103,7 +108,13 @@ export function memberRpc(
     const values = [
       13, 11, 9, 6, 2, 4, 2, 3, 3, 5, 11, 18, 13, 16, 24, 11, 8, 14, 23, 29, 16,
       25, 35, 21
-    ].map((n) => (args.p_roles || args.p_player_names ? Math.floor(n / 4) : n))
+    ].map((n) =>
+      args.p_roles || args.p_player_names
+        ? Math.floor(n / 4)
+        : (args.p_rarities as string[] | undefined)?.length === 1
+          ? Math.ceil(n / 2)
+          : n
+    )
     const total = values.reduce((a, b) => a + b, 0)
     return success(
       values.map((battle_count, hour_of_day) => ({

@@ -11,35 +11,48 @@ export function getApiKeyStatus(
   return 'valid'
 }
 
+function balanceFor(
+  member: PlayerMapping,
+  data: Record<string, TokenUsageData>
+) {
+  const name = member.display_name?.trim()
+  const candidates = [
+    member.player_id && data['player:' + member.player_id],
+    member.user_id && data['user:' + member.user_id],
+    member.player_id && data[member.player_id],
+    member.user_id && data[member.user_id],
+    name && data[name],
+    name && data['norm:' + name.toLowerCase()]
+  ]
+  for (const row of candidates) {
+    if (!row) continue
+    if (row.player_id && member.player_id && row.player_id !== member.player_id)
+      continue
+    if (row.user_id && member.user_id && row.user_id !== member.user_id)
+      continue
+    return row
+  }
+  return null
+}
+
 export function getTokenUsageSummary(
   member: PlayerMapping,
   tokenData: Record<string, TokenUsageData>
 ): TokenUsageSummary | null {
-  const norm = (name?: string | null) => (name ?? '').trim().toLowerCase()
-  const data =
-    tokenData[member.display_name || ''] ||
-    tokenData[member.player_id || ''] ||
-    tokenData[member.user_id || ''] ||
-    tokenData[`norm:${norm(member.display_name)}`]
-  if (!data) return null
-
-  const currentlyAvailable = Number.isFinite(
-    data.tokens_available ?? data.tokens_used
+  const data = balanceFor(member, tokenData)
+  if (
+    !data ||
+    data.tokens_available == null ||
+    !Number.isFinite(data.tokens_available)
   )
-    ? Number(data.tokens_available ?? data.tokens_used)
-    : null
-  const max = TOKEN_CAP
-  const nextSeconds = Number.isFinite(data.token_next_in_seconds ?? null)
-    ? Number(data.token_next_in_seconds)
-    : null
-
-  if (currentlyAvailable === null && max === null) return null
-
+    return null
   return {
-    used: 0,
-    max: max ?? null,
-    available: Math.min(TOKEN_CAP, currentlyAvailable ?? 0),
-    nextSeconds
+    used: data.tokens_used,
+    max: TOKEN_CAP,
+    available: Math.max(0, Math.min(TOKEN_CAP, data.tokens_available)),
+    nextSeconds: Number.isFinite(data.token_next_in_seconds)
+      ? (data.token_next_in_seconds ?? null)
+      : null
   }
 }
 
@@ -47,31 +60,19 @@ export function getBombStatus(
   member: PlayerMapping,
   tokenData: Record<string, TokenUsageData>
 ): BombStatus | null {
-  const norm = (name?: string | null) => (name ?? '').trim().toLowerCase()
-  const data =
-    tokenData[member.display_name || ''] ||
-    tokenData[member.player_id || ''] ||
-    tokenData[member.user_id || ''] ||
-    tokenData[`norm:${norm(member.display_name)}`]
-  if (!data) return null
-
-  const bombsAvailableRaw = data.bombs_available_live ?? data.bombs_available
-  const bombsAvailable = Number.isFinite(bombsAvailableRaw)
-    ? Number(bombsAvailableRaw)
-    : null
-  const bombsUsed = Number.isFinite(data.bombs_used)
-    ? Number(data.bombs_used)
-    : null
-  const bombNextSeconds = Number.isFinite(data.bomb_next_in_seconds ?? null)
-    ? Number(data.bomb_next_in_seconds)
-    : null
-
-  if (bombsAvailable === null && bombsUsed === null) return null
-
+  const data = balanceFor(member, tokenData)
+  if (
+    !data ||
+    data.bombs_available_live == null ||
+    !Number.isFinite(data.bombs_available_live)
+  )
+    return null
   return {
-    available: (bombsAvailable ?? 0) > 0,
-    used: bombsUsed ?? 0,
-    nextSeconds: bombNextSeconds
+    available: data.bombs_available_live > 0,
+    used: data.bombs_used ?? 0,
+    nextSeconds: Number.isFinite(data.bomb_next_in_seconds)
+      ? (data.bomb_next_in_seconds ?? null)
+      : null
   }
 }
 
@@ -95,15 +96,9 @@ export function getPreferenceIcon(preference: string): string {
 }
 
 export function formatPerformancePercent(value: number): string {
-  const sign = value >= 0 ? '+' : ''
-  return `${sign}${Math.round(value)}%`
-}
-
-export function getPerformanceColor(value: number): string {
-  if (value >= 10) return 'text-green-400'
-  if (value >= 0) return 'text-green-300'
-  if (value >= -10) return 'text-yellow-400'
-  return 'text-red-400'
+  if (!Number.isFinite(value)) return '—'
+  const rounded = Math.round(value * 10) / 10
+  return (rounded > 0 ? '+' : '') + rounded + '%'
 }
 
 export function formatRelativeTime(

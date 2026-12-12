@@ -64,3 +64,4 @@ export const Inactive: Story = {}
 export const Unavailable: Story = {}
 export const NoSeason: Story = {}
 export const ActivityError: Story = {}
+export const RarityError: Story = {}

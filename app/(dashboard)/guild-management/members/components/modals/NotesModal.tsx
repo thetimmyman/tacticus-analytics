@@ -1,11 +1,9 @@
 'use client'
 
-import { useState, useEffect, useId } from 'react'
-import { Button } from '@tacticus/ui-kit'
+import { useState, useEffect } from 'react'
+import { MemberEditor } from './MemberEditor'
 import type { AdminActionResult } from '@tacticus/app-core/types'
 import { useToast } from '@/app/hooks/useToast'
-import { ModalShell } from '@/app/components/ui/ModalShell'
-import { MemberName } from '@/app/components/ui/MemberName'
 import type { ModalWithSupabaseProps } from './types'
 
 export function NotesModal({
@@ -17,7 +15,7 @@ export function NotesModal({
   const [notesForm, setNotesForm] = useState({ officer: '', player: '' })
   const [saving, setSaving] = useState(false)
   const { toast } = useToast()
-  const titleId = useId()
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     setNotesForm({
@@ -27,6 +25,8 @@ export function NotesModal({
   }, [member])
 
   const handleSave = async () => {
+    if (saving) return
+    setFailed(false)
     setSaving(true)
 
     try {
@@ -53,57 +53,59 @@ export function NotesModal({
       })
       toast.success('Notes saved')
       onClose()
-    } catch (error) {
-      console.error('Failed to update member notes:', error)
-      toast.error('Failed to update member notes')
+    } catch {
+      setFailed(true)
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <ModalShell onClose={onClose} titleId={titleId}>
-      <h3 id={titleId} className="text-lg font-semibold text-primary-wh40k">
-        Edit Notes - <MemberName value={member.display_name} />
-      </h3>
-      <div className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-            Officer Notes (private to leadership)
-          </label>
-          <textarea
-            value={notesForm.officer}
-            onChange={(e) =>
-              setNotesForm({ ...notesForm, officer: e.target.value })
-            }
-            className="input-wh40k w-full"
-            rows={3}
-            placeholder="Add leadership notes..."
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-            Player Notes (visible to the member)
-          </label>
-          <textarea
-            value={notesForm.player}
-            onChange={(e) =>
-              setNotesForm({ ...notesForm, player: e.target.value })
-            }
-            className="input-wh40k w-full"
-            rows={3}
-            placeholder="Optional message or reminder for the player..."
-          />
-        </div>
-      </div>
-      <div className="flex justify-end gap-3">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={handleSave} disabled={saving}>
-          {saving ? 'Saving...' : 'Save Notes'}
-        </Button>
-      </div>
-    </ModalShell>
+    <MemberEditor
+      member={member}
+      onClose={onClose}
+      onSave={handleSave}
+      busy={saving}
+      failed={failed}
+      title="Edit Notes"
+      saveLabel="Save notes"
+      disabled={
+        notesForm.officer === (member.officer_notes ?? '') &&
+        notesForm.player === (member.player_notes ?? '')
+      }
+    >
+      <label className="block font-medium">
+        Officer notes{' '}
+        <span className="font-normal text-secondary-wh40k">
+          · Leadership only
+        </span>
+        <textarea
+          value={notesForm.officer}
+          disabled={saving}
+          rows={3}
+          onChange={(e) =>
+            setNotesForm({ ...notesForm, officer: e.target.value })
+          }
+          className="input-wh40k mt-1 block w-full"
+          placeholder="Add context for your officers"
+        />
+      </label>
+      <label className="block font-medium">
+        Player notes{' '}
+        <span className="font-normal text-secondary-wh40k">
+          · Visible to this member
+        </span>
+        <textarea
+          value={notesForm.player}
+          disabled={saving}
+          rows={3}
+          onChange={(e) =>
+            setNotesForm({ ...notesForm, player: e.target.value })
+          }
+          className="input-wh40k mt-1 block w-full"
+          placeholder="Leave a message or reminder"
+        />
+      </label>
+    </MemberEditor>
   )
 }

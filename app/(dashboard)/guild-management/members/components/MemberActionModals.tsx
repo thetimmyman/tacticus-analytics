@@ -33,6 +33,7 @@ interface MemberActionModalsProps {
   bossDisplayNames: Record<string, string>
   metaTeamOptions?: MetaTeamOption[]
   metaRolesByUser?: Record<string, PlayerMetaRoleRow[]>
+  roleNotice?: React.ReactNode
   canEditMetaRoles?: boolean
   onMetaRolesChange?: (userId: string, newRows: PlayerMetaRoleRow[]) => void
 }
@@ -48,6 +49,7 @@ export function MemberActionModals({
   bossDisplayNames,
   metaTeamOptions = [],
   metaRolesByUser = {},
+  roleNotice,
   canEditMetaRoles = false,
   onMetaRolesChange
 }: MemberActionModalsProps) {
@@ -57,7 +59,13 @@ export function MemberActionModals({
 
   switch (activeAction) {
     case 'apiKey':
-      return <ApiKeyModal member={actionMember} onClose={onClose} />
+      return (
+        <ApiKeyModal
+          onMemberUpdate={onMemberUpdate}
+          member={actionMember}
+          onClose={onClose}
+        />
+      )
 
     case 'assignBosses':
       return (
@@ -106,6 +114,7 @@ export function MemberActionModals({
     case 'heraldRoles':
       return (
         <HeraldRolesModal
+          roleNotice={roleNotice}
           member={actionMember}
           onClose={onClose}
           metaTeamOptions={metaTeamOptions}

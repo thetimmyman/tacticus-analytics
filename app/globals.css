@@ -365,9 +365,9 @@
 }
 
 @utility input-wh40k {
-  /* Inputs */
+  /* Preserve the native select indicator and its position. */
   @apply px-3 py-2 rounded-lg text-base sm:text-sm max-sm:min-h-11 pointer-coarse:min-h-11;
-  background: var(--card-bg);
+  background-color: var(--card-bg);
   border: 1px solid var(--card-border);
   color: var(--text-primary);
 
