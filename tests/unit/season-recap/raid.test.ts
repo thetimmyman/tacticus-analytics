@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { discordText, raidPages } from '@/app/components/season-recap/pages'
+import { seasonBoard } from '@/app/components/season-recap/raid-boards'
 import { raidReport, type RaidHit } from '@/app/components/season-recap/raid'
 
 function hit(patch: Partial<RaidHit> = {}): RaidHit {
@@ -21,6 +23,29 @@ function hit(patch: Partial<RaidHit> = {}): RaidHit {
 }
 
 describe('Guild Raid recap', () => {
+  it('prints the dashboard boss names in each export and keeps the original art lookup key', () => {
+    const report = raidReport(
+      [
+        hit({ Name: 'RogalDorn' }),
+        hit({ set: 4, Name: 'AvatarOfKhaine' }),
+        hit({ rarity: 'Mythic', set: 0, Name: 'BelisariusRW' })
+      ],
+      ['L4', 'L5', 'M1']
+    )
+    expect(report.stages.map((stage) => stage.name)).toEqual([
+      'Rogal Dorn',
+      'Avatar of Khaine',
+      'Belisarius Cawl'
+    ])
+    expect(report.stages[2]).toMatchObject({ assetName: 'BelisariusRW' })
+    const board = seasonBoard('Starforge', '42', report)
+    for (const view of ['loops', 'bosses'] as const) {
+      const message = discordText(raidPages(board, report, view)[0]!)
+      expect(message).toContain('Belisarius Cawl')
+      expect(message).not.toMatch(/RogalDorn|AvatarOfKhaine|BelisariusRW/)
+    }
+  })
+
   it('counts every token for a set, including side bosses, zeroes and finishes, and leaves a partial loop out of averages', () => {
     const rows = [
       hit({ set: 0 }),
@@ -128,9 +153,6 @@ it('compares main hits, teams and elapsed time to clears without mixing in side 
   })
   expect(report.loops.map((loop) => loop.minutes)).toEqual([20, null])
 })
-import { raidPages, discordText } from '@/app/components/season-recap/pages'
-import { seasonBoard } from '@/app/components/season-recap/raid-boards'
-
 it('picks the most recent completed loop for bosses, while the heatmap includes the next partial pass', () => {
   const raid = raidReport(
     [hit(), hit({ loopIndex: 1, remainingHp: 123 })],
