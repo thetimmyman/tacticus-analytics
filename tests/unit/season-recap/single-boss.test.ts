@@ -148,3 +148,30 @@ it('uses the qualifying finish rule and has no fabricated baseline for sweep-onl
     raidReport([attack('Rune', 20, { damageType: 'Bomb' })], []).bosses
   ).toEqual([])
 })
+
+it('counts zero-damage battles as tokens without lowering the scored averages', () => {
+  const data = raidReport(
+    [
+      attack('FixtureA', 90),
+      attack('FixtureA', 0),
+      attack('FixtureB', 60),
+      attack('FixtureC', 0)
+    ],
+    ['M1']
+  )
+  for (const loop of [undefined, 1]) {
+    const board = bossBoard('Starforge', '42', data.bosses[0]!, loop)
+    expect(board.stats.map((s) => s.value)).toEqual(['4', '150', '75', '3'])
+    expect(
+      board.rows.map((r) => [r.values[0], r.values[1], r.values[2], r.relative])
+    ).toEqual([
+      ['2', '1', '90', 20],
+      ['1', '1', '60', -20],
+      ['1', '0', '—', null]
+    ])
+  }
+  const empty = raidReport([attack('FixtureA', 0)], [])
+  expect(bossBoard('Starforge', '42', empty.bosses[0]!).stats[2]?.value).toBe(
+    '—'
+  )
+})

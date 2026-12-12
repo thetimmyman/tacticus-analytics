@@ -37,16 +37,18 @@ function identity(hits: RaidHit[], id: number) {
   return { assetName, name }
 }
 
-// Compare like with like. A finishing token always counts, but it only enters
-// a player's scored average if it passes the same gate as boss performance.
+// Match the season performance query's positive-damage gate. Keep every
+// battle in the token totals and reintroduce qualifying finishes per player.
+function baselineHit(hit: RaidHit) {
+  return (hit.damageDealt ?? 0) > 0 && !isSweepRow(hit)
+}
+
 function performance(hits: RaidHit[]) {
-  const baseline = hits.filter((h) => h.damageDealt != null && !isSweepRow(h))
+  const baseline = hits.filter(baselineHit)
   const avg = baseline.length ? damage(baseline) / baseline.length : null
   const players = memberGroups(hits)
     .map(({ name, tokens, damage: total, rows }) => {
-      const eligible = rows.filter(
-        (h) => h.damageDealt != null && !isSweepRow(h)
-      )
+      const eligible = rows.filter(baselineHit)
       const sweeps = rows.filter(isSweepRow).map((h) => h.damageDealt ?? 0)
       const sum = damage(eligible)
       const { adjustedDamage, adjustedCount } = applyQualifyingSweepException(
@@ -222,6 +224,6 @@ export function bossBoard(
       best: data.best,
       sides: data.sides
     },
-    note: 'Ranked by scored hit average vs guild on this encounter. Finishes count as tokens. Only qualifying finishes affect player scores.'
+    note: 'Ranked by scored hit average vs guild on this encounter. All attacks cost tokens. Zero damage and low finishing hits are unscored.'
   }
 }

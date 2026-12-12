@@ -30,8 +30,8 @@ export function standingsHeight(page: Standings) {
   )
 }
 
-function rank(c: Paint, n: number, y: number) {
-  const medal = [gold, '#d5e0f3', '#edaa76'][n - 1]
+function rank(c: Paint, n: number, y: number, scored: boolean) {
+  const medal = scored && [gold, '#d5e0f3', '#edaa76'][n - 1]
   if (medal) {
     c.save()
     c.translate(63, y)
@@ -104,7 +104,7 @@ export function standings(
     const n = offset + i + 1
     const y = top + gap + i * rowHeight
     fill(c, i % 2 ? p.stripe : p.panel, 28, y, 1144, rowHeight - 2)
-    if (n <= 3)
+    if (n <= 3 && relative != null)
       fill(
         c,
         fade(c, 28, start, n === 1 ? p.trim + '47' : p.wash, p.panel + '00'),
@@ -114,7 +114,7 @@ export function standings(
         rowHeight - 2
       )
     const mid = y + rowHeight / 2
-    rank(c, n, mid)
+    rank(c, n, mid, relative != null)
     label(c, name, 103, mid, start - 114, 27)
     values.forEach((v, j) =>
       label(
