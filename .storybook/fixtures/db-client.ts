@@ -11,6 +11,7 @@ import {
   performanceTable,
   performanceRpc
 } from './performance'
+import { memberScene, memberTable, memberRpc } from './guild-members'
 import { trendsScene, trendsTable, trendsRpc } from './guild-trends'
 import { usageStory, usageRpc } from './token-usage'
 import { guildTeamsScene, rosterResult } from './guild-teams'
@@ -38,6 +39,7 @@ function scene() {
     !standingsStory() &&
     !performanceStory() &&
     !usageStory() &&
+    !memberScene() &&
     !trendsScene() &&
     !guildTeamsScene() &&
     !reportStory() &&
@@ -50,6 +52,7 @@ function scene() {
     id.endsWith('--officer') ||
     (Boolean(standingsStory()) && !id.endsWith('--member')) ||
     Boolean(usageStory()) ||
+    Boolean(memberScene()) ||
     (Boolean(trendsScene()) && !id.endsWith('--member')) ||
     (Boolean(performanceStory()) && !id.endsWith('--member')) ||
     (Boolean(guildTeamsScene()) && !id.endsWith('--local')) ||
@@ -147,6 +150,10 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (memberScene()) {
+      const fixture = memberTable(table)
+      if (fixture) return fixture
+    }
     if (trendsScene()) {
       const fixture = trendsTable(table)
       if (fixture) return fixture
@@ -250,6 +257,10 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    if (memberScene()) {
+      const fixture = memberRpc(memberScene(), name, args)
+      if (fixture) return fixture
+    }
     if (trendsScene()) {
       const fixture = trendsRpc(trendsScene(), name, args)
       if (fixture) return fixture
