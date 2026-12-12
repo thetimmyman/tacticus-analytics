@@ -1,163 +1,635 @@
-import { createHash } from 'node:crypto'
-import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import { GAME_DATA_ROOT } from '@/app/lib/data/game-data-root'
-import { getUnitCatalog } from '@/app/lib/player/unit-catalog'
+import type { serviceDb } from '@/app/lib/db'
 
-const MAX_BYTES = 32 * 1024 * 1024
-const MAX_ROWS = 50_000
-const catalogId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,127}$/)
-const unitId = catalogId
-const knownNumber = z.number().int().min(0).max(255).nullable()
-const hero = z
+export const PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION = 2
+export const PARTNER_WAR_ATTEMPTS_MAX_LIMIT = 500
+export const PARTNER_WAR_ATTEMPTS_MAX_OFFSET = 500_000
+
+const ACTIVE_WAR_LOOKBACK_DAYS = 14
+const CACHE_TTL_MS = 5 * 60 * 1000
+const MATCH_PAGE_SIZE = 1000
+const CONFLICT_WAR_CHUNK_SIZE = 5
+const CONFLICT_PAGE_SIZE = 10_000
+const CATALOG_ID_RE = /^[A-Za-z][A-Za-z0-9_]{0,127}$/
+
+const knownSmallInt = z.number().int().min(0).max(255).nullable()
+const knownHp = z.number().int().min(0).max(100_000_000).nullable()
+const catalogId = z.string().regex(CATALOG_ID_RE)
+
+const heroUnitSchema = z
   .object({
-    id: unitId,
-    rank: knownNumber,
-    xpLevel: knownNumber,
-    starLevel: knownNumber,
-    progressionIndex: knownNumber,
-    activeAbilityLevel: knownNumber,
-    passiveAbilityLevel: knownNumber
+    id: catalogId,
+    rank: knownSmallInt,
+    xpLevel: knownSmallInt,
+    starLevel: knownSmallInt,
+    progressionIndex: knownSmallInt,
+    activeAbilityLevel: knownSmallInt,
+    passiveAbilityLevel: knownSmallInt,
+    startHpBefore: knownHp,
+    remainingHpBefore: knownHp,
+    startHpAfter: knownHp,
+    remainingHpAfter: knownHp
   })
   .strict()
-const team = z.array(hero).min(1).max(5)
-const board = z.discriminatedUnion('evidence', [
+
+const buffSchema = z
+  .object({
+    scope: catalogId,
+    abilityId: catalogId
+  })
+  .strict()
+
+const boardSchema = z.discriminatedUnion('evidence', [
   z.object({ evidence: z.literal('unknown'), id: z.null() }).strict(),
-  z.object({ evidence: z.literal('event_snapshot'), id: catalogId }).strict(),
   z
     .object({ evidence: z.literal('retained_zone_board'), id: catalogId })
     .strict()
 ])
-const rowSchema = z
+
+export const partnerWarAttemptSchema = z
   .object({
     warRound: z.number().int().min(1).max(6).nullable(),
     battlefieldLevel: z.number().int().min(1).max(5).nullable(),
-    board,
-    attacker: team,
-    defender: team,
-    attackerMachine: unitId.nullable(),
-    defenderMachine: unitId.nullable(),
-    attempt: z.number().int().min(1).max(255).nullable(),
+    zoneType: catalogId.nullable(),
+    board: boardSchema,
+    attacker: z.array(heroUnitSchema).max(5),
+    defender: z.array(heroUnitSchema).max(5),
+    attackerMachine: catalogId.nullable(),
+    defenderMachine: catalogId.nullable(),
+    attempt: z.number().int().min(1).max(10_000).nullable(),
+    attemptDebuff: z.number().int().min(0).max(1000).nullable(),
+    buffs: z.array(buffSchema).max(32),
     outcome: z.enum(['capture', 'no_capture', 'unknown']),
     score: z.number().int().min(0).max(1_000_000).nullable()
   })
   .strict()
-const snapshotSchema = z
-  .object({
-    version: z.literal(2),
-    season: z.number().int().min(1).max(1000),
-    rows: z.array(rowSchema).min(1).max(MAX_ROWS)
-  })
-  .strict()
 
-function coverage(rows: z.infer<typeof rowSchema>[]) {
-  return {
-    totalAttempts: rows.length,
-    knownWarRound: rows.filter((r) => r.warRound !== null).length,
-    eventBoard: rows.filter((r) => r.board.evidence === 'event_snapshot')
-      .length,
-    retainedBoard: rows.filter(
-      (r) => r.board.evidence === 'retained_zone_board'
-    ).length,
-    knownBattlefield: rows.filter((r) => r.battlefieldLevel !== null).length,
-    knownOutcome: rows.filter((r) => r.outcome !== 'unknown').length,
-    heroProgression: Object.fromEntries(
-      (['attacker', 'defender'] as const).map((side) => {
-        const heroes = rows.flatMap((r) => r[side])
-        return [
-          side,
-          {
-            observedHeroes: heroes.length,
-            rank: heroes.filter((h) => h.rank !== null).length,
-            xpLevel: heroes.filter((h) => h.xpLevel !== null).length,
-            stars: heroes.filter((h) => h.starLevel !== null).length,
-            progression: heroes.filter((h) => h.progressionIndex !== null)
-              .length,
-            bothAbilityLevels: heroes.filter(
-              (h) =>
-                h.activeAbilityLevel !== null && h.passiveAbilityLevel !== null
-            ).length
-          }
-        ]
-      })
-    ),
-    equipment: 'not_in_export_schema'
-  }
+export type PartnerWarAttempt = z.infer<typeof partnerWarAttemptSchema>
+
+export interface PartnerWarSeasonSummary {
+  season: number
+  schemaVersion: typeof PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION
+  wars: number
+  totalAttempts: number
+  battlefieldLevels: number[]
 }
 
-async function readSnapshot(path: string, expectedDigest: string) {
-  const file = await open(
-    path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-  )
-  try {
-    const stat = await file.stat()
-    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_BYTES)
-      throw new Error('Invalid snapshot file')
-    const buffer = Buffer.alloc(stat.size + 1)
-    let offset = 0
-    while (offset < buffer.length) {
-      const { bytesRead } = await file.read(
-        buffer,
-        offset,
-        buffer.length - offset,
-        offset
+export interface PartnerWarAttemptsPage {
+  schemaVersion: typeof PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION
+  season: number
+  totalAttempts: number
+  offset: number
+  limit: number
+  nextOffset: number | null
+  attempts: PartnerWarAttempt[]
+}
+
+interface SeasonIndexEntry {
+  summary: PartnerWarSeasonSummary
+  canonicalWarIds: string[]
+  duplicateMatchIds: string[]
+  matchRoundById: Map<string, number | null>
+}
+
+interface PostgrestError {
+  code?: string
+  message: string
+}
+
+interface PostgrestResponse<Row> {
+  data: Row[] | null
+  count: number | null
+  error: PostgrestError | null
+}
+
+interface QueryBuilder<Row> extends PromiseLike<PostgrestResponse<Row>> {
+  select(
+    columns: string,
+    options?: { count?: 'exact'; head?: boolean }
+  ): QueryBuilder<Row>
+  eq(column: string, value: string | number | boolean): QueryBuilder<Row>
+  gt(column: string, value: number): QueryBuilder<Row>
+  gte(column: string, value: string): QueryBuilder<Row>
+  in(column: string, values: string[]): QueryBuilder<Row>
+  not(column: string, operator: string, value: unknown): QueryBuilder<Row>
+  order(column: string, options?: { ascending?: boolean }): QueryBuilder<Row>
+  range(from: number, to: number): QueryBuilder<Row>
+}
+
+interface PartnerQueryClient {
+  from<Row>(table: string): QueryBuilder<Row>
+}
+
+interface RawMatchRow {
+  id: string
+  war_id: string
+  guild_code: string
+  war_season: number | null
+  battlefield_level: number | null
+  war_number: number | string | null
+}
+
+interface ActiveMatchRow {
+  war_season: number | null
+}
+
+interface RawBattleRow {
+  id: string
+  zone_id: string | null
+  attempt_number: number | null
+  attempt_result: string | null
+  score_earned: number | null
+  attempt_debuff: number | null
+  zone_type: string | null
+  buffs: unknown
+  attacker_units_json: unknown
+  defender_units_json: unknown
+  attacker_mow: string | null
+  defender_mow: string | null
+  guild_war_matches:
+    | { id: string; war_season: number; battlefield_level: number | null }
+    | Array<{
+        id: string
+        war_season: number
+        battlefield_level: number | null
+      }>
+    | null
+  guild_war_zones:
+    { board_id: string | null } | Array<{ board_id: string | null }> | null
+}
+
+interface RawConflictRow {
+  zone_row_id: string | null
+}
+
+const MATCH_SELECT =
+  'id, war_id, guild_code, war_season, battlefield_level, war_number:raw_loki_data->warNumber'
+
+const BATTLE_SELECT = [
+  'id',
+  'zone_id',
+  'attempt_number',
+  'attempt_result',
+  'score_earned',
+  'attempt_debuff',
+  'zone_type',
+  'buffs',
+  'attacker_units_json',
+  'defender_units_json',
+  'attacker_mow:battle_summary->attacker->machineOfWar->>unitId',
+  'defender_mow:battle_summary->defender->machineOfWar->>unitId',
+  'guild_war_matches!inner(id, war_season, battlefield_level)',
+  'guild_war_zones(board_id)'
+].join(', ')
+
+function asQueryClient(
+  supabase: ReturnType<typeof serviceDb>
+): PartnerQueryClient {
+  return supabase as unknown as PartnerQueryClient
+}
+
+function firstRelation<T>(value: T | T[] | null | undefined): T | null {
+  if (Array.isArray(value)) return value[0] ?? null
+  return value ?? null
+}
+
+function asBoundedInt(
+  value: unknown,
+  low: number,
+  high: number,
+  allowString = false
+): number | null {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value >= low && value <= high
+      ? value
+      : null
+  }
+  if (allowString && typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number.parseInt(value.trim(), 10)
+    return Number.isInteger(parsed) && parsed >= low && parsed <= high
+      ? parsed
+      : null
+  }
+  return null
+}
+
+function asCatalogId(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return CATALOG_ID_RE.test(trimmed) ? trimmed : null
+}
+
+function sanitizeUnits(raw: unknown): z.infer<typeof heroUnitSchema>[] {
+  if (!Array.isArray(raw)) return []
+  const units: z.infer<typeof heroUnitSchema>[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const unit = entry as Record<string, unknown>
+    const id = asCatalogId(unit.unitId)
+    if (!id) continue
+    units.push({
+      id,
+      rank: asBoundedInt(unit.rank, 0, 255),
+      xpLevel: asBoundedInt(unit.xpLevel, 0, 255),
+      starLevel: asBoundedInt(unit.starLevel, 0, 255),
+      progressionIndex: asBoundedInt(unit.progressionIndex, 0, 255),
+      activeAbilityLevel: asBoundedInt(unit.activeAbilityLevel, 0, 255),
+      passiveAbilityLevel: asBoundedInt(unit.passiveAbilityLevel, 0, 255),
+      startHpBefore: asBoundedInt(unit.startHPBefore, 0, 100_000_000),
+      remainingHpBefore: asBoundedInt(unit.remainingHPBefore, 0, 100_000_000),
+      startHpAfter: asBoundedInt(unit.startHPAfter, 0, 100_000_000),
+      remainingHpAfter: asBoundedInt(unit.remainingHPAfter, 0, 100_000_000)
+    })
+  }
+  return units.sort((a, b) => a.id.localeCompare(b.id)).slice(0, 5)
+}
+
+function sanitizeBuffs(raw: unknown): z.infer<typeof buffSchema>[] {
+  if (!Array.isArray(raw)) return []
+  const buffs: z.infer<typeof buffSchema>[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue
+    const buff = entry as Record<string, unknown>
+    const scope = asCatalogId(buff.scope)
+    const abilityId = asCatalogId(buff.abilityId)
+    if (!scope || !abilityId) continue
+    buffs.push({ scope, abilityId })
+    if (buffs.length >= 32) break
+  }
+  return buffs
+}
+
+/** Matches `public.war_zone_captured(attempt_result, defender_units_json)`. */
+export function deriveWarOutcome(
+  attemptResult: unknown,
+  defenderUnitsRaw: unknown
+): 'capture' | 'no_capture' | 'unknown' {
+  if (attemptResult === 'loss') return 'no_capture'
+  if (attemptResult !== 'win') return 'unknown'
+  if (Array.isArray(defenderUnitsRaw) && defenderUnitsRaw.length > 0) {
+    const anyDefenderSurvived = defenderUnitsRaw.some((entry) => {
+      if (!entry || typeof entry !== 'object') return false
+      const hp = (entry as Record<string, unknown>).remainingHPAfter
+      if (typeof hp === 'number') return Number.isFinite(hp) && hp > 0
+      if (typeof hp === 'string' && hp.trim() !== '') {
+        const parsed = Number(hp)
+        return Number.isFinite(parsed) && parsed > 0
+      }
+      return false
+    })
+    if (anyDefenderSurvived) return 'no_capture'
+  }
+  return 'capture'
+}
+
+let cachedIndex:
+  { expiresAt: number; value: Map<number, SeasonIndexEntry> } | undefined
+const cachedConflicts = new Map<
+  number,
+  { expiresAt: number; value: Set<string> }
+>()
+
+export function resetPartnerWarExportCache(): void {
+  cachedIndex = undefined
+  cachedConflicts.clear()
+}
+
+async function fetchAllCompletedMatches(
+  client: PartnerQueryClient
+): Promise<RawMatchRow[]> {
+  const rows: RawMatchRow[] = []
+  for (let offset = 0; ; offset += MATCH_PAGE_SIZE) {
+    const { data, error } = await client
+      .from<RawMatchRow>('guild_war_matches')
+      .select(MATCH_SELECT)
+      .eq('war_status', 'completed')
+      .not('war_season', 'is', null)
+      .gt('war_season', 0)
+      .order('war_season', { ascending: false })
+      .order('war_id', { ascending: true })
+      .order('guild_code', { ascending: true })
+      .range(offset, offset + MATCH_PAGE_SIZE - 1)
+    if (error) {
+      if (error.code === 'PGRST103') break
+      throw new Error(`Failed to load completed war matches: ${error.message}`)
+    }
+    const page = data ?? []
+    rows.push(...page)
+    if (page.length < MATCH_PAGE_SIZE) break
+  }
+  return rows
+}
+
+async function fetchActiveSeasons(
+  client: PartnerQueryClient
+): Promise<Set<number>> {
+  const cutoff = new Date(
+    Date.now() - ACTIVE_WAR_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
+  ).toISOString()
+  const { data, error } = await client
+    .from<ActiveMatchRow>('guild_war_matches')
+    .select('war_season')
+    .eq('war_status', 'active')
+    .not('war_season', 'is', null)
+    .gt('war_season', 0)
+    .gte('war_start_date', cutoff)
+  if (error) {
+    throw new Error(`Failed to check active war seasons: ${error.message}`)
+  }
+  const active = new Set<number>()
+  for (const row of data ?? []) {
+    if (typeof row.war_season === 'number' && row.war_season > 0) {
+      active.add(row.war_season)
+    }
+  }
+  return active
+}
+
+async function countSeasonAttempts(
+  client: PartnerQueryClient,
+  season: number,
+  duplicateMatchIds: string[]
+): Promise<number> {
+  let query = client
+    .from<{ id: string }>('guild_war_battles')
+    .select('id, guild_war_matches!inner(id)', { count: 'exact', head: true })
+    .eq('guild_war_matches.war_status', 'completed')
+    .eq('guild_war_matches.war_season', season)
+
+  if (duplicateMatchIds.length > 0) {
+    query = query.not(
+      'guild_war_matches.id',
+      'in',
+      `(${duplicateMatchIds.join(',')})`
+    )
+  }
+
+  const { count, error } = await query
+  if (error) {
+    throw new Error(
+      `Failed to count war attempts for season ${season}: ${error.message}`
+    )
+  }
+  return count ?? 0
+}
+
+async function loadCompletedSeasonsIndex(
+  supabase: ReturnType<typeof serviceDb>
+): Promise<Map<number, SeasonIndexEntry>> {
+  const now = Date.now()
+  if (cachedIndex && cachedIndex.expiresAt > now) return cachedIndex.value
+
+  const client = asQueryClient(supabase)
+  const [completedMatches, activeSeasons] = await Promise.all([
+    fetchAllCompletedMatches(client),
+    fetchActiveSeasons(client)
+  ])
+
+  const grouped = new Map<
+    number,
+    {
+      seenWars: Set<string>
+      duplicateMatchIds: string[]
+      matchRoundById: Map<string, number | null>
+      battlefieldLevels: Set<number>
+    }
+  >()
+
+  for (const match of completedMatches) {
+    const season = asBoundedInt(match.war_season, 1, 1000)
+    if (season === null || activeSeasons.has(season)) continue
+    let bucket = grouped.get(season)
+    if (!bucket) {
+      bucket = {
+        seenWars: new Set<string>(),
+        duplicateMatchIds: [],
+        matchRoundById: new Map<string, number | null>(),
+        battlefieldLevels: new Set<number>()
+      }
+      grouped.set(season, bucket)
+    }
+    if (bucket.seenWars.has(match.war_id)) {
+      bucket.duplicateMatchIds.push(match.id)
+      continue
+    }
+    bucket.seenWars.add(match.war_id)
+    bucket.matchRoundById.set(
+      match.id,
+      asBoundedInt(match.war_number, 1, 6, true)
+    )
+    const level = asBoundedInt(match.battlefield_level, 1, 5)
+    if (level !== null) bucket.battlefieldLevels.add(level)
+  }
+
+  const seasons = [...grouped.keys()].sort((a, b) => b - a)
+  const counts = await Promise.all(
+    seasons.map((season) =>
+      countSeasonAttempts(
+        client,
+        season,
+        grouped.get(season)!.duplicateMatchIds
       )
-      if (!bytesRead) break
-      offset += bytesRead
-    }
-    if (offset !== stat.size) throw new Error('Snapshot changed during read')
-    const bytes = buffer.subarray(0, offset)
-    if (createHash('sha256').update(bytes).digest('hex') !== expectedDigest)
-      throw new Error('Snapshot digest mismatch')
-    const snapshot = snapshotSchema.parse(JSON.parse(bytes.toString('utf8')))
-    const { nativeIds } = await getUnitCatalog(GAME_DATA_ROOT)
-    const support = new Map<string, number>()
-    for (const row of snapshot.rows) {
-      const ids = [
-        ...row.attacker.map(({ id }) => id),
-        ...row.defender.map(({ id }) => id),
-        row.attackerMachine,
-        row.defenderMachine
-      ]
-      if (ids.some((id) => id !== null && !nativeIds?.has(id))) {
-        throw new Error('Snapshot contains an unknown unit')
-      }
-      const key = JSON.stringify(row)
-      support.set(key, (support.get(key) ?? 0) + 1)
-    }
-    if ([...support.values()].some((count) => count < 5)) {
-      throw new Error('Snapshot contains a below-floor sample')
-    }
-    return {
-      rows: snapshot.rows,
-      metadata: {
-        schemaVersion: snapshot.version,
-        snapshot: expectedDigest,
-        season: snapshot.season,
-        coverage: coverage(snapshot.rows)
-      }
-    }
-  } finally {
-    await file.close()
-  }
-}
-let cached:
-  | { path: string; hash: string; value: ReturnType<typeof readSnapshot> }
-  | undefined
+    )
+  )
 
-export function loadPartnerWarSnapshot() {
-  const path = process.env.PARTNER_WAR_SNAPSHOT_PATH
-  const hash = process.env.PARTNER_WAR_SNAPSHOT_SHA256
-  if (!path || !isAbsolute(path) || !hash || !/^[a-f0-9]{64}$/.test(hash))
-    return
-  if (cached?.path === path && cached.hash === hash) return cached.value
-  const value = readSnapshot(path, hash).catch((error: unknown) => {
-    if (cached?.value === value) cached = undefined
-    throw error
+  const index = new Map<number, SeasonIndexEntry>()
+  seasons.forEach((season, idx) => {
+    const totalAttempts = counts[idx]
+    if (totalAttempts <= 0) return
+    const bucket = grouped.get(season)!
+    index.set(season, {
+      summary: {
+        season,
+        schemaVersion: PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION,
+        wars: bucket.seenWars.size,
+        totalAttempts,
+        battlefieldLevels: [...bucket.battlefieldLevels].sort((a, b) => a - b)
+      },
+      canonicalWarIds: [...bucket.seenWars],
+      duplicateMatchIds: bucket.duplicateMatchIds,
+      matchRoundById: bucket.matchRoundById
+    })
   })
-  cached = { path, hash, value }
-  return value
+
+  cachedIndex = { expiresAt: Date.now() + CACHE_TTL_MS, value: index }
+  return index
+}
+
+async function loadSeasonConflictedZones(
+  client: PartnerQueryClient,
+  season: number,
+  warIds: string[]
+): Promise<Set<string>> {
+  const now = Date.now()
+  const existing = cachedConflicts.get(season)
+  if (existing && existing.expiresAt > now) return existing.value
+
+  const chunks: string[][] = []
+  for (let i = 0; i < warIds.length; i += CONFLICT_WAR_CHUNK_SIZE) {
+    chunks.push(warIds.slice(i, i + CONFLICT_WAR_CHUNK_SIZE))
+  }
+
+  const conflicted = new Set<string>()
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      for (let offset = 0; ; offset += CONFLICT_PAGE_SIZE) {
+        const { data, error } = await client
+          .from<RawConflictRow>('guild_war_layout_conflicts')
+          .select('zone_row_id')
+          .in('war_id', chunk)
+          .range(offset, offset + CONFLICT_PAGE_SIZE - 1)
+        if (error) {
+          if (error.code === 'PGRST103') break
+          throw new Error(
+            `Failed to load layout conflicts for season ${season}: ${error.message}`
+          )
+        }
+        const rows = data ?? []
+        for (const row of rows) {
+          if (row.zone_row_id) conflicted.add(row.zone_row_id)
+        }
+        if (rows.length < CONFLICT_PAGE_SIZE) break
+      }
+    })
+  )
+
+  cachedConflicts.set(season, {
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    value: conflicted
+  })
+  return conflicted
+}
+
+export async function listPartnerWarExports(
+  supabase: ReturnType<typeof serviceDb>
+): Promise<PartnerWarSeasonSummary[]> {
+  const index = await loadCompletedSeasonsIndex(supabase)
+  return [...index.values()].map((entry) => entry.summary)
+}
+
+export async function loadPartnerWarAttempts(
+  supabase: ReturnType<typeof serviceDb>,
+  params: {
+    season: number
+    offset: number
+    limit: number
+    battlefieldLevel?: number
+  }
+): Promise<PartnerWarAttemptsPage | null> {
+  const index = await loadCompletedSeasonsIndex(supabase)
+  const seasonEntry = index.get(params.season)
+  if (!seasonEntry) return null
+
+  if (
+    params.battlefieldLevel === undefined &&
+    params.offset >= seasonEntry.summary.totalAttempts
+  ) {
+    return {
+      schemaVersion: PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION,
+      season: params.season,
+      totalAttempts: seasonEntry.summary.totalAttempts,
+      offset: params.offset,
+      limit: params.limit,
+      nextOffset: null,
+      attempts: []
+    }
+  }
+
+  const client = asQueryClient(supabase)
+  let query = client
+    .from<RawBattleRow>('guild_war_battles')
+    .select(BATTLE_SELECT, { count: 'exact' })
+    .eq('guild_war_matches.war_status', 'completed')
+    .eq('guild_war_matches.war_season', params.season)
+
+  if (seasonEntry.duplicateMatchIds.length > 0) {
+    query = query.not(
+      'guild_war_matches.id',
+      'in',
+      `(${seasonEntry.duplicateMatchIds.join(',')})`
+    )
+  }
+  if (params.battlefieldLevel !== undefined) {
+    query = query.eq(
+      'guild_war_matches.battlefield_level',
+      params.battlefieldLevel
+    )
+  }
+
+  const { data, count, error } = await query
+    .order('id', { ascending: true })
+    .range(params.offset, params.offset + params.limit - 1)
+
+  if (error) {
+    if (error.code === 'PGRST103') {
+      return {
+        schemaVersion: PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION,
+        season: params.season,
+        totalAttempts: count ?? 0,
+        offset: params.offset,
+        limit: params.limit,
+        nextOffset: null,
+        attempts: []
+      }
+    }
+    throw new Error(
+      `Failed to load war attempts for season ${params.season}: ${error.message}`
+    )
+  }
+
+  const rows = data ?? []
+  const needsConflictCheck = rows.some(
+    (row) => firstRelation(row.guild_war_zones)?.board_id != null
+  )
+  const conflictedZones = needsConflictCheck
+    ? await loadSeasonConflictedZones(
+        client,
+        params.season,
+        seasonEntry.canonicalWarIds
+      )
+    : new Set<string>()
+
+  const attempts = rows.map((row) => {
+    const match = firstRelation(row.guild_war_matches)
+    const zone = firstRelation(row.guild_war_zones)
+    const rawBoardId = asCatalogId(zone?.board_id)
+    const board =
+      rawBoardId && (!row.zone_id || !conflictedZones.has(row.zone_id))
+        ? { id: rawBoardId, evidence: 'retained_zone_board' as const }
+        : { id: null, evidence: 'unknown' as const }
+
+    return partnerWarAttemptSchema.parse({
+      warRound: match
+        ? (seasonEntry.matchRoundById.get(match.id) ?? null)
+        : null,
+      battlefieldLevel: asBoundedInt(match?.battlefield_level, 1, 5),
+      zoneType: asCatalogId(row.zone_type),
+      board,
+      attacker: sanitizeUnits(row.attacker_units_json),
+      defender: sanitizeUnits(row.defender_units_json),
+      attackerMachine: asCatalogId(row.attacker_mow),
+      defenderMachine: asCatalogId(row.defender_mow),
+      attempt: asBoundedInt(row.attempt_number, 1, 10_000),
+      attemptDebuff: asBoundedInt(row.attempt_debuff, 0, 1000),
+      buffs: sanitizeBuffs(row.buffs),
+      outcome: deriveWarOutcome(row.attempt_result, row.defender_units_json),
+      score: asBoundedInt(row.score_earned, 0, 1_000_000)
+    })
+  })
+
+  const totalAttempts = count ?? seasonEntry.summary.totalAttempts
+  const nextOffset =
+    attempts.length > 0 && params.offset + attempts.length < totalAttempts
+      ? params.offset + attempts.length
+      : null
+
+  return {
+    schemaVersion: PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION,
+    season: params.season,
+    totalAttempts,
+    offset: params.offset,
+    limit: params.limit,
+    nextOffset,
+    attempts
+  }
 }

@@ -3,10 +3,9 @@ import { NextResponse } from 'next/server'
 import { requireBearerSecret } from '@/app/lib/auth/require-header-secret'
 
 /**
- * Partner war meta: calculated guild war statistics for an external reader
- * holding PARTNER_WAR_META_API_KEY. The routes under /api/wars/partner/v1
- * serve aggregates keyed by hero ids only, never war, battle, guild or player
- * rows. A new field here is a decision about what leaves the site.
+ * Partner war API: read-only guild war meta and anonymized completed-season
+ * battle attempts for an external reader holding PARTNER_WAR_META_API_KEY.
+ * No player, guild, war identifiers or battle timestamps are served.
  */
 export const PARTNER_WAR_META_KEY_ENV = 'PARTNER_WAR_META_API_KEY'
 
