@@ -241,7 +241,8 @@ export function RankHistoryDialog({
   const comparison = other ? battleRanks(other) : undefined
   const seasons = primary.map((_, index) => String(Number(season) - 5 + index))
   const missing = <span className="text-secondary-wh40k">No rank</span>
-  const rank = (value: number | null) => (value == null ? missing : '#' + value)
+  const rank = (value: number | null | undefined) =>
+    value == null ? missing : '#' + value
   return (
     <ModalShell
       size="md"

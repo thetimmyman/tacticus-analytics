@@ -60,11 +60,12 @@ export function PageTabsSubnav({
       )
     )
     const index = nodes.indexOf(event.target as HTMLElement)
-    if (index < 0) return
+    const current = nodes[index]
+    if (!current) return
     if (key === ' ') {
-      if (nodes[index].tagName === 'A') {
+      if (current.tagName === 'A') {
         event.preventDefault()
-        nodes[index].click()
+        current.click()
       }
       return
     }
@@ -80,8 +81,10 @@ export function PageTabsSubnav({
               nodes.length +
               (key === 'ArrowRight' ? forward : -forward)) %
             nodes.length
-    nodes[next].focus({ preventScroll: true })
-    nodes[next].scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    const target = nodes[next]
+    if (!target) return
+    target.focus({ preventScroll: true })
+    target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
   return (
     <div
