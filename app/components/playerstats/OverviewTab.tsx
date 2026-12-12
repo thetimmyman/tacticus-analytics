@@ -598,6 +598,7 @@ export function PlayerOverview({
         guildCode={guildCode}
         season={selectedSeason}
         guildLabel={guildComparisonLabel}
+        homeGuild={playerGuildLabel}
       />
     </div>
   )

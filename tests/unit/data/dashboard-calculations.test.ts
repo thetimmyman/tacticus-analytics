@@ -181,16 +181,21 @@ describe('Dashboard Calculations Module', () => {
   })
 
   describe('getDamageByBossLoop', () => {
-    it('should return empty result when RPC fails', async () => {
+    it('keeps failed guild and player lap requests distinct from a successful empty season', async () => {
       const { authenticatedDbClient } = await import('@/app/lib/db/client')
       vi.mocked(authenticatedDbClient).mockReturnValue(mockSupabase as never)
       mockRpc.mockResolvedValue({ data: null, error: new Error('RPC failed') })
 
-      const { getDamageByBossLoop } =
+      const { getDamageByBossLoop, getPlayerDamageByBossLoop } =
         await import('@/app/lib/data/dashboard-calculations')
-      const result = await getDamageByBossLoop('GUILD', 'S1')
-
-      expect(result).toEqual({ data: [], bosses: [], detailedData: [] })
+      const byGuild = () => getDamageByBossLoop('GUILD', 'S1')
+      const byPlayer = () =>
+        getPlayerDamageByBossLoop('GUILD', 'S1', 'Example Atlas')
+      await expect(byGuild()).rejects.toThrow('Guild laps unavailable')
+      await expect(byPlayer()).rejects.toThrow('Player laps unavailable')
+      mockRpc.mockResolvedValue({ data: [], error: null })
+      expect((await byGuild()).detailedData).toEqual([])
+      expect((await byPlayer()).detailedData).toEqual([])
     })
 
     it('should group damage data by loop', async () => {

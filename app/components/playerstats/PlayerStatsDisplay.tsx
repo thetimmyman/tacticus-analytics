@@ -69,7 +69,6 @@ export function PlayerStatsDisplay({
 }: PlayerStatsDisplayProps) {
   const hasValidCluster =
     Boolean(clusterCode) ||
-    playerStats.vsClusterAvg != null ||
     (playerStats.totalPlayersInCluster ?? 0) > 0 ||
     (playerStats.clusterRanking ?? 0) > 0
 

@@ -16,7 +16,11 @@ afterEach(() => {
   tokens.mockClear()
 })
 
-function report(player = 'Example Atlas') {
+type ReportClient = NonNullable<
+  UseFetchPlayerStatsOptions['supabaseRef']['current']
+>
+
+function report(player = 'Example Atlas'): UseFetchPlayerStatsOptions {
   const state = createInitialState({ player, guild: 'EXAMPLE', season: '112' })
   state.context = {
     resolvedGuild: 'EXAMPLE',
@@ -31,7 +35,8 @@ function report(player = 'Example Atlas') {
     state,
     stateRef: { current: state },
     dispatch: vi.fn(),
-    supabaseRef: { current: {} },
+    // This player has no mapping, so no assignment or ranking reads should run.
+    supabaseRef: { current: {} as ReportClient },
     selectedGuild: 'EXAMPLE',
     selectedSeason: '112',
     selectedPlayerName: player,
@@ -40,7 +45,7 @@ function report(player = 'Example Atlas') {
     playerStatsKey: player,
     weightedAveragesRef: { current: {} },
     bossRankingsFetchedRef: { current: '' }
-  } as UseFetchPlayerStatsOptions
+  }
 }
 const empty = () =>
   Response.json({

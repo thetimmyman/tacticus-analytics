@@ -210,7 +210,8 @@ export async function getDamageByBossLoop(
       { guildCode, season, error },
       'Error fetching damage by boss loop:'
     )
-    return { data: [], bosses: [], detailedData: [] }
+    // Let the query surface a retry instead of caching a failed read as an empty season.
+    throw new Error('Guild laps unavailable')
   }
 
   const rows = (data || []) as DamageByBossLoopRow[]
@@ -339,7 +340,7 @@ export async function getPlayerDamageByBossLoop(
       { guildCode, season, displayName, error },
       'Error fetching player damage by boss loop:'
     )
-    return { detailedData: [] }
+    throw new Error('Player laps unavailable')
   }
 
   const rows = data ?? []

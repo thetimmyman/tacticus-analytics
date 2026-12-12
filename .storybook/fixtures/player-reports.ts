@@ -69,6 +69,10 @@ export function reportLaps(name: string) {
     avgDamage: hit.damageDealt,
     maxDamage: hit.damageDealt,
     hitCount: 1,
+    sweepCount: 0,
+    oneShotCount: 0,
+    crashCount: 0,
+    effAvgDamage: hit.damageDealt,
     isPrime: false,
     startTime: hit.startedOn,
     endTime: hit.completedOn
@@ -141,7 +145,7 @@ export async function fetchPlayerStats(name: string) {
     context: {
       resolvedGuild: 'EXAMPLE',
       resolvedGuildName: 'Example Alliance',
-      resolvedClusterCode: 'EX',
+      resolvedClusterCode: id.endsWith('--guild-only') ? '' : 'EX',
       mapping: {
         id: 'example-mapping-' + index,
         player_id: 'example-roster-' + index,
@@ -246,6 +250,11 @@ export function reportRpc(
     name === 'get_guild_boss_averages'
   )
     return result([])
+  if (name === 'get_player_damage_by_boss_loop' && id.endsWith('--lap-failure'))
+    return Promise.resolve({
+      error: { message: 'Example laps unavailable' },
+      data: null
+    })
   if (name === 'get_player_performance_in_cluster')
     return { maybeSingle: () => result(null) }
   if (name === 'calculate_player_reliability')
@@ -333,9 +342,11 @@ export function reportResponse(id: string, url: URL) {
           ([8.6, 2.3, 4.6, -8.1, 0, 5.2, -4.1, 3.2][i] ?? 0) - offset * 2,
         vsCluster: ([6.1, 1.4, 2.9, -9.5, -3, 2, -4.6, 0][i] ?? 0) - offset * 2,
         guildRank: ([3, 6, 5, 11, 8, 4, 7, 6][i] ?? 1) + offset,
-        clusterRank: ([11, 18, 14, 29, 23, 19, 27, 17][i] ?? 1) + offset,
+        clusterRank: id.endsWith('--guild-only')
+          ? undefined
+          : ([11, 18, 14, 29, 23, 19, 27, 17][i] ?? 1) + offset,
         totalPlayersInGuild: 24,
-        totalPlayersInCluster: 86,
+        totalPlayersInCluster: id.endsWith('--guild-only') ? 0 : 86,
         guild: 'EXAMPLE',
         hasGuildComparison: true
       })),

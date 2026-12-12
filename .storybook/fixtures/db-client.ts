@@ -38,6 +38,7 @@ function scene() {
     id.endsWith('--officer') ||
     (Boolean(standingsStory()) && !id.endsWith('--member')) ||
     id === 'ui-player-reports--lookup' ||
+    id === 'ui-player-reports--comparison' ||
     id === 'ui-guild-briefing--daily' ||
     id === 'ui-roster-collection--member'
       ? 'officer'
@@ -246,7 +247,10 @@ export function dbClient(): SupabaseClient<Database> {
 }
 
 export const storageClient = unsupported
-export const authenticatedDbClient = unsupported
+export function authenticatedDbClient() {
+  if (reportStory().endsWith('--lap-failure')) return dbClient()
+  return unsupported()
+}
 export async function assertClientSession() {
   if (!raidStory() && !reportStory()) return unsupported()
 }

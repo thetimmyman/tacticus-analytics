@@ -1,341 +1,351 @@
 'use client'
 
+import { useId, useState } from 'react'
+import { ChartLine, ChevronDown } from 'lucide-react'
 import {
   DEFAULT_RECHARTS_TOOLTIP_PROPS,
   asNumericTooltipFormatter
 } from '@tacticus/charting/tooltip'
 import { DEFAULT_AXIS_STYLES } from '@tacticus/charting/styles'
-
-import type { Dispatch, SetStateAction } from 'react'
-import { BarChart3, Table2 } from 'lucide-react'
-import { formatDamage, formatNumber } from '@tacticus/app-core/formatters'
+import { formatDamage } from '@tacticus/app-core/formatters'
 import {
-  ResponsiveContainer,
-  Legend,
-  Tooltip,
-  ComposedChart,
-  Line,
   Bar,
   CartesianGrid,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis
 } from '@/app/components/RechartsWrapper'
-import type {
-  DamageByBossLoopResult,
-  PlayerDamageByBossLoopResult
-} from '@/app/lib/data/dashboard-calculations'
 import {
-  LoopExpandableTable,
-  LoopFilterChips,
-  LoopMobileGrid,
-  sortLoopBossNames
-} from '@/app/components/loop-analysis/LoopAnalysisScaffold'
+  type PlayerLaps,
+  type LapSummary,
+  type TargetLap,
+  relativeChange,
+  lapTargetLabel
+} from './report-laps'
+import { Change, precise } from './LapBreakdown'
 import { formatDuration } from './format-duration'
 
-export interface LoopAggregate {
-  loopIndex: number
-  totalDamage: number
-  avgDamage: number
-  maxDamage: number
-  totalHits: number
-  bossCount: number
-  durationMinutes: number | null
-  guildAvgDamage: number
-  bosses: PlayerDamageByBossLoopResult['detailedData']
-  trend: 'improving' | 'declining' | 'stable'
-}
-
-interface LoopAnalysisSectionProps {
-  loopAggregates: LoopAggregate[]
-  loopAnalysisView: 'table' | 'chart'
-  setLoopAnalysisView: Dispatch<SetStateAction<'table' | 'chart'>>
-  selectedLoopBoss: string | null
-  setSelectedLoopBoss: Dispatch<SetStateAction<string | null>>
-  expandedLoops: Set<number>
-  toggleLoopExpanded: (loopIndex: number) => void
-  guildLoopData: DamageByBossLoopResult | undefined
-  resolveLoopBossLabel: (fullBossName: string) => string
-}
+const targetId = (row: TargetLap) =>
+  (row.isPrime ? 'prime:' : 'main:') + row.bossName
+const targetLabel = (row: TargetLap) =>
+  lapTargetLabel(row.bossName) + (row.isPrime ? ' · Prime' : '')
 
 export function LoopAnalysisSection({
-  loopAggregates,
-  loopAnalysisView,
-  setLoopAnalysisView,
-  selectedLoopBoss,
-  setSelectedLoopBoss,
-  expandedLoops,
-  toggleLoopExpanded,
-  guildLoopData,
-  resolveLoopBossLabel
-}: LoopAnalysisSectionProps) {
+  laps,
+  guildName
+}: {
+  laps: PlayerLaps
+  guildName: string
+}) {
+  const [chart, setChart] = useState(false)
+  const [selected, setSelected] = useState('')
+  const targets = new Map(
+    laps
+      .timeline()
+      .flatMap((row) => row.entries)
+      .map((target) => [targetId(target), target])
+  )
+  const target = targets.get(selected)
+  const results = laps.timeline(target)
+  const id = useId()
+
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold text-primary-wh40k">
-            Loop Analysis
-          </h3>
-          <p className="text-xs text-secondary-wh40k">
-            {loopAnalysisView === 'table'
-              ? 'Overall performance by loop - click to expand and see per-boss breakdown.'
-              : 'Damage trends across loops' +
-                (selectedLoopBoss
-                  ? ` for ${selectedLoopBoss}`
-                  : ' (all bosses)')}
-          </p>
-        </div>
-        <div className="flex items-center gap-1 bg-(--card-bg) border border-(--card-border) rounded-lg p-1">
-          <button
-            type="button"
-            onClick={() => setLoopAnalysisView('table')}
-            className={`p-1.5 rounded transition-colors ${
-              loopAnalysisView === 'table'
-                ? 'bg-primary-wh40k text-on-primary-wh40k'
-                : 'text-secondary-wh40k hover:text-primary-wh40k'
-            }`}
-            title="Table view"
+    <section
+      aria-label="Lap analysis"
+      className="min-w-0 space-y-3 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)"
+    >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <h3 className="text-base font-semibold">Lap analysis</h3>
+        <div className="flex min-w-0 flex-auto flex-wrap items-center justify-end gap-2 sm:flex-initial">
+          <select
+            aria-label="Lap target"
+            value={target ? selected : ''}
+            onChange={(e) => setSelected(e.target.value)}
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) pl-2 pr-8 text-sm text-primary-wh40k sm:max-w-72"
           >
-            <Table2 className="h-4 w-4" />
-          </button>
+            <option value="">All targets</option>
+            {Array.from(targets, ([key, row]) => (
+              <option value={key} key={key}>
+                {targetLabel(row)}
+              </option>
+            ))}
+          </select>
           <button
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-(--card-border) px-3 text-sm font-semibold hover:bg-(--hover-bg) aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k"
             type="button"
-            onClick={() => setLoopAnalysisView('chart')}
-            className={`p-1.5 rounded transition-colors ${
-              loopAnalysisView === 'chart'
-                ? 'bg-primary-wh40k text-on-primary-wh40k'
-                : 'text-secondary-wh40k hover:text-primary-wh40k'
-            }`}
-            title="Chart view"
+            aria-pressed={chart}
+            onClick={() => setChart((v) => !v)}
           >
-            <BarChart3 className="h-4 w-4" />
+            <ChartLine size={17} aria-hidden /> Chart
           </button>
         </div>
       </div>
+      <p className="text-xs text-secondary-wh40k wrap-anywhere">
+        Average damage per hit compared with {guildName}. Change measures the
+        difference from the preceding lap. Hits exclude zero damage.
+      </p>
+      {chart && <LapChart results={results} />}
+      <div className="hidden grid-cols-[1fr_repeat(5,minmax(0,1fr))_44px] gap-x-1 px-2 text-right text-xs text-secondary-wh40k md:grid">
+        <span className="text-left">Lap</span>
+        <span>Damage</span>
+        <span>Hits</span>
+        <span>Avg hit</span>
+        <span>Guild avg</span>
+        <span>Change</span>
+      </div>
+      <ol className="divide-y divide-(--card-border) border-t border-(--card-border) tabular-nums">
+        {results.map((row, i) => (
+          <LapLine
+            key={row.loop}
+            row={row}
+            id={id + '-' + row.loop}
+            previous={results[i - 1]}
+          />
+        ))}
+      </ol>
+    </section>
+  )
+}
 
-      {loopAnalysisView === 'chart' ? (
-        <div className="bg-(--card-bg) border border-(--card-border) rounded-lg p-4">
-          <LoopFilterChips
-            selectedKey={selectedLoopBoss ?? '__all__'}
-            options={[
-              { key: '__all__', label: 'All Bosses' },
-              ...sortLoopBossNames(
-                loopAggregates.flatMap((loop) =>
-                  loop.bosses.map((boss) => boss.bossName)
-                )
-              ).map((bossName) => ({
-                key: bossName,
-                label: resolveLoopBossLabel(bossName)
-              }))
-            ]}
-            onSelect={(key) =>
-              setSelectedLoopBoss(key === '__all__' ? null : key)
-            }
-          />
-          {/* Chart: Tokens (bars), Player avg damage (line), Guild avg damage (line) */}
-          <ResponsiveContainer width="100%" height={300}>
-            <ComposedChart
-              data={loopAggregates.map((loop) => {
-                if (selectedLoopBoss) {
-                  const boss = loop.bosses.find(
-                    (b) => b.bossName === selectedLoopBoss
-                  )
-                  const guildBossData =
-                    guildLoopData?.detailedData?.filter(
-                      (d) =>
-                        d.loop === loop.loopIndex &&
-                        d.bossName === selectedLoopBoss
-                    ) ?? []
-                  const guildBossTotalDmg = guildBossData.reduce(
-                    (sum, d) => sum + d.totalDamage,
-                    0
-                  )
-                  const guildBossHits = guildBossData.reduce(
-                    (sum, d) => sum + d.hitCount,
-                    0
-                  )
-                  const guildBossAvg =
-                    guildBossHits > 0 ? guildBossTotalDmg / guildBossHits : 0
-                  return {
-                    loop: `Loop ${loop.loopIndex + 1}`,
-                    tokens: boss?.hitCount ?? 0,
-                    playerAvg: boss?.avgDamage ?? 0,
-                    guildAvg: guildBossAvg
-                  }
-                }
-                return {
-                  loop: `Loop ${loop.loopIndex + 1}`,
-                  tokens: loop.totalHits,
-                  playerAvg: loop.avgDamage,
-                  guildAvg: loop.guildAvgDamage
-                }
-              })}
-              margin={{ top: 20, right: 50, left: 20, bottom: 5 }}
-            >
-              <CartesianGrid
-                strokeDasharray="3 3"
-                stroke="var(--card-border)"
-              />
-              <XAxis dataKey="loop" tick={DEFAULT_AXIS_STYLES.tick} />
-              <YAxis
-                yAxisId="left"
-                tick={DEFAULT_AXIS_STYLES.tick}
-                tickFormatter={(value: number) => formatDamage(value)}
-              />
-              <YAxis
-                yAxisId="right"
-                orientation="right"
-                tick={DEFAULT_AXIS_STYLES.tick}
-              />
-              <Tooltip
-                contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-                formatter={asNumericTooltipFormatter((value, name) => [
-                  value == null
-                    ? '—'
-                    : name === 'tokens'
-                      ? formatNumber(value, 0)
-                      : formatDamage(value),
-                  name === 'tokens'
-                    ? 'Tokens Used'
-                    : name === 'playerAvg'
-                      ? 'Your Avg Damage'
-                      : 'Guild Avg Damage'
-                ])}
-              />
-              <Legend />
-              <Bar
-                yAxisId="right"
-                dataKey="tokens"
-                name="Tokens Used"
-                fill="#facc15"
-                opacity={0.7}
-              />
-              <Line
-                yAxisId="left"
-                type="monotone"
-                dataKey="playerAvg"
-                name="Your Avg Damage"
-                stroke="#3b82f6"
-                strokeWidth={2}
-                dot={{ fill: '#3b82f6' }}
-              />
-              <Line
-                yAxisId="left"
-                type="monotone"
-                dataKey="guildAvg"
-                name="Guild Avg Damage"
-                stroke="#10b981"
-                strokeWidth={2}
-                dot={{ fill: '#10b981' }}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-      ) : (
+function LapLine({
+  row,
+  id,
+  previous
+}: {
+  row: LapSummary
+  id: string
+  previous?: LapSummary
+}) {
+  const [open, setOpen] = useState(false)
+  const recorded = !!row.entries.length
+  const change = relativeChange(row.average, previous?.average)
+  const body = (
+    <>
+      <strong className="col-span-2 text-left md:col-span-1">
+        Lap {row.lap}
+      </strong>
+      {recorded ? (
         <>
-          <LoopExpandableTable
-            headers={[
-              'Total Damage',
-              'Avg Hit',
-              'Max Hit',
-              'Hits',
-              'Bosses',
-              'Duration'
-            ]}
-            expanded={expandedLoops}
-            onToggle={toggleLoopExpanded}
-            rows={loopAggregates.map((loop) => ({
-              key: loop.loopIndex,
-              loopLabel: `Loop ${loop.loopIndex + 1}`,
-              trend: loop.trend,
-              cells: [
-                {
-                  content: formatNumber(loop.totalDamage),
-                  className: 'font-mono text-yellow-400'
-                },
-                {
-                  content: formatNumber(loop.avgDamage),
-                  className: 'font-mono text-blue-400'
-                },
-                {
-                  content: formatNumber(loop.maxDamage),
-                  className: 'font-mono'
-                },
-                { content: loop.totalHits },
-                { content: loop.bossCount },
-                {
-                  content: loop.durationMinutes
-                    ? formatDuration(loop.durationMinutes * 60)
-                    : '-',
-                  className: 'text-secondary-wh40k'
-                }
-              ],
-              detailHeaders: [
-                'Boss',
-                'Total Dmg',
-                'Avg Hit',
-                'Max Hit',
-                'Hits'
-              ],
-              detailRows: loop.bosses.map((boss) => ({
-                key: `loop-${loop.loopIndex}-boss-${boss.bossName}`,
-                cells: [
-                  { content: resolveLoopBossLabel(boss.bossName) },
-                  {
-                    content: formatNumber(boss.totalDamage),
-                    className: 'font-mono text-yellow-400'
-                  },
-                  {
-                    content: formatNumber(boss.avgDamage),
-                    className: 'font-mono text-blue-400'
-                  },
-                  {
-                    content: formatNumber(boss.maxDamage),
-                    className: 'font-mono'
-                  },
-                  { content: boss.hitCount }
-                ]
-              }))
-            }))}
-          />
-          <LoopMobileGrid
-            cards={loopAggregates.map((loop) => ({
-              key: loop.loopIndex,
-              title: `Loop ${loop.loopIndex + 1}`,
-              trend: loop.trend,
-              metrics: [
-                {
-                  label: 'Total Damage',
-                  value: formatNumber(loop.totalDamage),
-                  className: 'font-mono text-yellow-400'
-                },
-                {
-                  label: 'Avg Hit',
-                  value: formatNumber(loop.avgDamage),
-                  className: 'font-mono text-blue-400'
-                },
-                {
-                  label: 'Max Hit',
-                  value: formatNumber(loop.maxDamage),
-                  className: 'font-mono text-primary-wh40k'
-                },
-                {
-                  label: 'Hits',
-                  value: loop.totalHits,
-                  className: 'text-primary-wh40k'
-                }
-              ],
-              footer: (
-                <>
-                  {loop.bossCount} bosses •{' '}
-                  {loop.durationMinutes
-                    ? formatDuration(loop.durationMinutes * 60)
-                    : '-'}
-                </>
-              )
-            }))}
-          />
+          <span className="order-3 font-semibold md:order-none">
+            <span className="block text-xs font-normal text-secondary-wh40k md:sr-only">
+              Damage
+            </span>
+            {precise(row.total)}
+          </span>
+          <span className="order-4 md:order-none">
+            <span className="block text-xs text-secondary-wh40k md:sr-only">
+              Hits
+            </span>
+            {row.hits}
+          </span>
+          <span className="order-5 md:order-none">
+            <span className="block text-xs text-secondary-wh40k md:sr-only">
+              Avg hit
+            </span>
+            {precise(row.average)}
+          </span>
         </>
+      ) : (
+        <span className="col-span-3 order-4 text-left text-secondary-wh40k md:order-none">
+          No hits recorded
+        </span>
       )}
-    </div>
+      <span className="order-6 md:order-none">
+        <span className="block text-xs text-secondary-wh40k md:sr-only">
+          Guild avg
+        </span>
+        {precise(row.guild)}
+      </span>
+      <span className="text-right">
+        <span className="sr-only">Change </span>
+        <Change value={change} />
+      </span>
+      {recorded ? (
+        <ChevronDown
+          className={
+            'justify-self-end md:justify-self-center ' +
+            (open ? 'rotate-180' : '')
+          }
+          aria-hidden
+          size={17}
+        />
+      ) : (
+        <span />
+      )}
+    </>
+  )
+  const grid =
+    'grid min-h-12 w-full grid-cols-[1.22fr_0.6fr_1.09fr_1.09fr] items-center gap-x-1 gap-y-2 rounded-lg py-2 text-left text-sm wrap-anywhere md:grid-cols-[1fr_repeat(5,minmax(0,1fr))_44px] md:px-2 md:text-right'
+  return (
+    <li>
+      {recorded ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          onClick={() => setOpen((v) => !v)}
+          className={grid + ' text-primary-wh40k hover:bg-(--hover-bg)'}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className={grid}>{body}</div>
+      )}
+      {open && recorded && (
+        <div
+          id={id}
+          className="mb-2 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) p-2.5"
+        >
+          <p className="mb-2 flex flex-wrap gap-x-3 text-xs text-secondary-wh40k">
+            <span>
+              {row.entries.length}{' '}
+              {row.entries.length === 1 ? 'target' : 'targets'}
+            </span>
+            <span>Best hit {precise(row.best)}</span>
+            {row.seconds != null && (
+              <span>Elapsed {formatDuration(row.seconds)}</span>
+            )}
+          </p>
+          <table className="w-full table-fixed text-right text-xs tabular-nums sm:text-sm">
+            <thead>
+              <tr className="text-secondary-wh40k">
+                <th scope="col" className="w-2/5 text-left font-medium">
+                  Target
+                </th>
+                <th scope="col" className="font-medium">
+                  Damage
+                </th>
+                <th scope="col" className="font-medium">
+                  Avg hit
+                </th>
+                <th scope="col" className="font-medium">
+                  Hits
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {row.entries.map((entry) => (
+                <tr
+                  key={targetId(entry)}
+                  className="border-t border-(--card-border)"
+                >
+                  <th
+                    scope="row"
+                    className="py-2 pr-1 text-left font-medium wrap-anywhere"
+                  >
+                    {targetLabel(entry)}
+                  </th>
+                  <td className="wrap-anywhere">
+                    {precise(entry.totalDamage)}
+                  </td>
+                  <td className="wrap-anywhere">
+                    {precise(entry.hitCount ? entry.avgDamage : null)}
+                  </td>
+                  <td>{entry.hitCount}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </li>
+  )
+}
+
+function LapChart({ results }: { results: LapSummary[] }) {
+  return (
+    <figure className="min-w-0 text-xs text-secondary-wh40k">
+      <figcaption className="mb-2 flex flex-wrap justify-center gap-x-4 gap-y-1">
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden className="h-0.5 w-4 bg-(--accent)" />
+          Player avg hit
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span
+            aria-hidden
+            className="w-4 border-t-2 border-dashed border-(--text-secondary)"
+          />
+          Guild avg hit
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden className="size-2.5 bg-(--accent) opacity-30" />
+          Hits
+        </span>
+      </figcaption>
+      <div aria-hidden>
+        <ResponsiveContainer width="100%" height={230}>
+          <ComposedChart
+            data={results}
+            accessibilityLayer={false}
+            margin={{ top: 10, right: 2, left: 0, bottom: 0 }}
+          >
+            <CartesianGrid
+              vertical={false}
+              stroke="var(--card-border)"
+              strokeDasharray="3 3"
+            />
+            <XAxis
+              dataKey="lap"
+              tick={DEFAULT_AXIS_STYLES.tick}
+              tickFormatter={(lap) => 'Lap ' + lap}
+              minTickGap={8}
+            />
+            <YAxis
+              yAxisId="damage"
+              width={51}
+              tick={DEFAULT_AXIS_STYLES.tick}
+              tickFormatter={(v: number) => formatDamage(v, 1)}
+            />
+            <YAxis
+              yAxisId="hits"
+              orientation="right"
+              width={27}
+              allowDecimals={false}
+              tick={DEFAULT_AXIS_STYLES.tick}
+            />
+            <Tooltip
+              contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
+              labelFormatter={(lap) => 'Lap ' + lap}
+              formatter={asNumericTooltipFormatter((value, name) => [
+                precise(value),
+                name ?? ''
+              ])}
+            />
+            <Bar
+              yAxisId="hits"
+              dataKey="hits"
+              name="Hits"
+              fill="var(--accent)"
+              fillOpacity={0.22}
+              maxBarSize={40}
+              radius={[4, 4, 0, 0]}
+              isAnimationActive={false}
+            />
+            <Line
+              yAxisId="damage"
+              dataKey="guild"
+              name="Guild avg hit"
+              stroke="var(--text-secondary)"
+              strokeDasharray="5 4"
+              strokeWidth={2}
+              dot={{ r: 2 }}
+              isAnimationActive={false}
+            />
+            <Line
+              yAxisId="damage"
+              dataKey="average"
+              name="Player avg hit"
+              stroke="var(--accent)"
+              strokeWidth={2.5}
+              dot={{ r: 3 }}
+              isAnimationActive={false}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </figure>
   )
 }

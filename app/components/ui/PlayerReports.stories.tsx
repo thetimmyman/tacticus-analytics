@@ -48,15 +48,17 @@ const meta: Meta = {
       <ExampleShell
         role={role}
         seed={(client) => {
-          for (const name of reportNames)
-            client.setQueryData(
-              queryKeys.playerDamageByBossLoop(guild, season, name),
-              {
-                detailedData: context.id.endsWith('--empty')
-                  ? []
-                  : reportLaps(name)
-              }
-            )
+          if (!context.id.endsWith('--lap-failure')) {
+            for (const name of reportNames)
+              client.setQueryData(
+                queryKeys.playerDamageByBossLoop(guild, season, name),
+                {
+                  detailedData: context.id.endsWith('--empty')
+                    ? []
+                    : reportLaps(name)
+                }
+              )
+          }
           client.setQueryData(queryKeys.damageByBossLoop(guild, season), {
             detailedData: reportNames.flatMap(reportLaps)
           })
@@ -70,7 +72,7 @@ const meta: Meta = {
             initialGuildCode={compare ? guild : undefined}
             initialPlayerName={compare ? 'Example Cedar' : undefined}
             userDisplayName="Example Atlas"
-            clusterCode="EX"
+            clusterCode={context.id.endsWith('--guild-only') ? '' : 'EX'}
             selectedSeason={season}
             enableSearch={officer}
           />
@@ -89,5 +91,7 @@ export const Lookup: Story = {
 }
 export const Comparison: Story = { parameters: Lookup.parameters }
 export const Partial: Story = {}
+export const LapFailure: Story = {}
+export const GuildOnly: Story = {}
 export const Interrupted: Story = {}
 export const Empty: Story = {}
