@@ -1,37 +1,31 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import { Button } from '@tacticus/ui-kit'
-import { Input } from '@tacticus/ui-kit'
-import { Switch } from '@tacticus/ui-kit'
-import { useToast } from '@/app/hooks/useToast'
-import {
-  createError,
-  formatErrorForUser
-} from '@tacticus/app-core/error-handler'
-import { createComponentLogger } from '@/app/lib/logging/client'
-const logger = createComponentLogger(
-  'guild-management.settings.WebhookSettings'
-)
-import { cn } from '@/app/lib/utils/cn'
-import { PROACTIVE_TOKEN_MANAGEMENT_WEBHOOK_TYPE } from '@/app/lib/discord/proactive-token-management'
+import { useEffect, useState } from 'react'
+import { Input, Switch, Button } from '@tacticus/ui-kit'
 import {
   Activity,
   Bell,
-  Loader2,
   MessageSquare,
-  RefreshCw,
   Shield,
   Swords,
-  TestTube
+  TestTube,
+  ChevronDown,
+  RefreshCw,
+  Eye,
+  EyeOff
 } from 'lucide-react'
+import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
+import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
+import { validateDiscordWebhookUrl } from '@/app/lib/webhooks/validate-url'
+import { isMaskedDiscordWebhookUrl } from '@/app/lib/webhooks/mask-url'
+import { PROACTIVE_TOKEN_MANAGEMENT_WEBHOOK_TYPE } from '@/app/lib/discord/proactive-token-management'
 
 interface WebhookConfig {
   id?: string
   webhook_type: string
   webhook_url: string | null
   description: string | null
+  thread_id?: string | null
   enabled: boolean
   last_tested?: string | null
 }
@@ -42,13 +36,9 @@ interface WebhookSettingsProps {
   canManage: boolean
   showProactiveTokenManagement?: boolean
   className?: string
-}
-
-type FeedbackTone = 'success' | 'error' | 'info'
-
-interface FeedbackMessage {
-  message: string
-  tone: FeedbackTone
+  active?: boolean
+  onStatusChange?: (enabled: boolean | null) => void
+  onDraftChange?: (type: string, dirty: boolean) => void
 }
 
 const WEBHOOK_TYPES: Array<{
@@ -60,575 +50,602 @@ const WEBHOOK_TYPES: Array<{
 }> = [
   {
     type: 'leaderboard',
-    name: 'Discord Leaderboard Integration',
-    description: 'Posts automatic leaderboard updates in your Discord channel',
+    name: 'Leaderboard',
+    description: 'Post leaderboard updates to Discord.',
     icon: MessageSquare,
     testMessage: (guildName) =>
       `[Test] ${guildName} leaderboard webhook is connected. Automated updates will appear here.`
   },
   {
     type: 'gr_availability',
-    name: 'GR Availability',
-    description: 'Publishes token availability tables with player status',
+    name: 'Raid availability',
+    description: 'Share token availability and player status.',
     icon: Activity,
     testMessage: (guildName) =>
       `[Test] ${guildName} token availability webhook is connected. Token summaries will display in this channel.`
   },
   {
     type: PROACTIVE_TOKEN_MANAGEMENT_WEBHOOK_TYPE,
-    name: 'Proactive Token Management (Alpha)',
-    description:
-      'Alpha feature: proactive alerts for capped and near-cap players to prevent token waste',
+    name: 'Proactive token alerts · Alpha',
+    description: 'Warn players approaching the token cap.',
     icon: Bell,
     testMessage: (guildName) =>
       `[Test] ${guildName} proactive token webhook is connected. Alpha reminders will trigger for capped and near-cap players.`
   },
   {
     type: 'boss_assignments',
-    name: 'Boss Assignments',
-    description: 'Delivers upcoming season boss assignments to Discord',
+    name: 'Boss assignments',
+    description: 'Share the next season’s assignments.',
     icon: Shield,
     testMessage: (guildName) =>
       `[Test] ${guildName} boss assignment webhook is connected. Assignment tables will appear here when published.`
   },
   {
     type: 'diagnostic_messages',
-    name: 'Diagnostic Messages',
-    description:
-      'Receives webhook diagnostic test messages when diagnostic posting is explicitly enabled',
+    name: 'Diagnostic messages',
+    description: 'Receive diagnostics when enabled.',
     icon: TestTube,
     testMessage: (guildName) =>
       `[Test] ${guildName} diagnostic webhook is connected. Automated diagnostic test messages will post here when enabled.`
   },
   {
     type: 'herald',
-    name: 'Herald Announcer',
-    description:
-      'Announces boss-defeat and boss-availability events to your guild channel during guild raid syncs',
+    name: 'Herald',
+    description: 'Announce boss defeats and availability.',
     icon: Swords,
     testMessage: (guildName) =>
       `[Test] ${guildName} Herald webhook is connected. Defeat and availability notifications will post here after each guild raid sync.`
   }
 ]
 
-const feedbackStyles: Record<FeedbackTone, string> = {
-  success: 'text-green-400',
-  error: 'text-(--accent)',
-  info: 'text-secondary-wh40k'
-}
-
-/** Message and hint from the AppError envelope or legacy flat shapes; null when unusable. */
-function extractServerError(
-  result: unknown
-): { message: string; hint?: string } | null {
-  if (!result || typeof result !== 'object') return null
-  const body = result as Record<string, unknown>
-
-  const err = body.error
-  if (err && typeof err === 'object') {
-    const errorObject = err as { message?: unknown; metadata?: unknown }
-    const message =
-      typeof errorObject.message === 'string' ? errorObject.message : undefined
-    let hint: string | undefined
-    if (errorObject.metadata && typeof errorObject.metadata === 'object') {
-      const rawHint = (errorObject.metadata as { hint?: unknown }).hint
-      if (typeof rawHint === 'string') hint = rawHint
-    }
-    if (message) return { message, hint }
-  }
-
-  if (typeof body.error === 'string') return { message: body.error }
-  if (typeof body.details === 'string') return { message: body.details }
-  return null
-}
+type Destination = (typeof WEBHOOK_TYPES)[number]
+type RecordsByType = Record<string, WebhookConfig>
+type Action = 'save' | 'remove' | 'test' | 'refresh'
+type Prompt = Exclude<Action, 'save'>
 
 export function WebhookSettings({
   guildCode,
   guildName,
   canManage,
+  active = true,
   showProactiveTokenManagement = false,
-  className
+  className,
+  onStatusChange,
+  onDraftChange
 }: WebhookSettingsProps) {
-  const hasMounted = useHasMounted()
-  const [webhooks, setWebhooks] = useState<Record<string, WebhookConfig>>({})
-  const [showUrls, setShowUrls] = useState<Record<string, boolean>>({})
-  const [testing, setTesting] = useState<Record<string, boolean>>({})
-  const [saving, setSaving] = useState<Record<string, boolean>>({})
-  const [feedback, setFeedback] = useState<Record<string, FeedbackMessage>>({})
-  const [loading, setLoading] = useState(true)
-  const [refreshingLeaderboard, setRefreshingLeaderboard] = useState(false)
-  const [leaderboardFeedback, setLeaderboardFeedback] =
-    useState<FeedbackMessage | null>(null)
-  const { toast } = useToast()
-
-  const visibleWebhookTypes = useMemo(
-    () =>
-      WEBHOOK_TYPES.filter((entry) =>
-        entry.type === PROACTIVE_TOKEN_MANAGEMENT_WEBHOOK_TYPE
-          ? showProactiveTokenManagement
-          : true
-      ),
-    [showProactiveTokenManagement]
-  )
-
-  const defaultConfig = useMemo(() => {
-    const map: Record<string, WebhookConfig> = {}
-    visibleWebhookTypes.forEach((entry) => {
-      map[entry.type] = {
-        webhook_type: entry.type,
-        webhook_url: null,
-        description: entry.description,
-        enabled: false
-      }
-    })
-    return map
-  }, [visibleWebhookTypes])
-
-  const loadWebhooks = useCallback(async () => {
-    setLoading(true)
-    try {
-      const response = await fetch(`/api/webhooks/save?guild_code=${guildCode}`)
-      if (!response.ok) {
-        throw new Error('Failed to load webhook configuration')
-      }
-
-      const data: { webhooks?: WebhookConfig[] } = await response.json()
-      const merged = { ...defaultConfig }
-
-      data.webhooks?.forEach((webhook) => {
-        merged[webhook.webhook_type] = {
-          ...merged[webhook.webhook_type],
-          ...webhook
-        }
-      })
-
-      setWebhooks(merged)
-    } catch (error: unknown) {
-      const baseError =
-        error instanceof Error ? error : new Error(String(error))
-      const enhancedError = createError(
-        'DATABASE_QUERY_FAILED',
-        'Unable to load Discord webhook settings',
-        {
-          component: 'WebhookSettings',
-          guildCode,
-          originalError: baseError.message
-        },
-        baseError
-      )
-      logger.error({ err: enhancedError }, 'Webhook load error:')
-      const formatted = formatErrorForUser(enhancedError)
-      toast.error('Failed to load webhooks', formatted.displayMessage)
-    } finally {
-      setLoading(false)
-    }
-  }, [defaultConfig, guildCode, toast])
+  const [saved, setSaved] = useState<RecordsByType | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, retry] = useState(0)
 
   useEffect(() => {
-    loadWebhooks()
-  }, [loadWebhooks])
-
-  const setWebhookFeedback = (
-    type: string,
-    message: string,
-    tone: FeedbackTone
-  ) => {
-    setFeedback((prev) => ({
-      ...prev,
-      [type]: { message, tone }
-    }))
-
-    setTimeout(() => {
-      setFeedback((prev) => {
-        const next = { ...prev }
-        delete next[type]
-        return next
-      })
-    }, 7000)
-  }
-
-  const testWebhook = async (type: string) => {
-    const webhook = webhooks[type]
-    if (!webhook?.webhook_url) {
-      setWebhookFeedback(
-        type,
-        'Please enter a webhook URL before testing.',
-        'info'
-      )
-      return
-    }
-
-    if (type === 'diagnostic_messages' && !webhook.id) {
-      setWebhookFeedback(
-        type,
-        'Save Diagnostic Messages webhook first to enable testing.',
-        'info'
-      )
-      return
-    }
-
-    setTesting((prev) => ({ ...prev, [type]: true }))
-    try {
-      const response = await fetch('/api/webhooks/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          webhook_id: webhook.id,
-          webhook_type: type,
-          webhook_url: webhook.webhook_url,
-          custom_message: WEBHOOK_TYPES.find(
-            (entry) => entry.type === type
-          )?.testMessage(guildName)
-        })
-      })
-
-      const result = await response.json().catch(() => null)
-
-      if (response.ok && result?.success) {
-        setWebhookFeedback(type, 'Webhook test sent to Discord.', 'success')
-      } else {
-        // The AppError envelope makes `result.error` an object.
-        const serverError = extractServerError(result)
-        const detail = serverError
-          ? serverError.hint
-            ? `${serverError.message} ${serverError.hint}`
-            : serverError.message
-          : 'Webhook test failed.'
-        setWebhookFeedback(type, detail, 'error')
-      }
-    } catch (error: unknown) {
-      const baseError =
-        error instanceof Error ? error : new Error(String(error))
-      const enhancedError = createError(
-        'NETWORK_ERROR',
-        'Webhook test failed',
-        {
-          component: 'WebhookSettings',
-          webhookType: type,
-          originalError: baseError.message
-        },
-        baseError
-      )
-      logger.error({ err: enhancedError }, 'Webhook test error:')
-      const formatted = formatErrorForUser(enhancedError)
-      setWebhookFeedback(type, formatted.displayMessage, 'error')
-    } finally {
-      setTesting((prev) => ({ ...prev, [type]: false }))
-    }
-  }
-
-  const saveWebhook = async (type: string) => {
-    const webhook = webhooks[type]
-    if (!webhook) return
-
-    setSaving((prev) => ({ ...prev, [type]: true }))
-    try {
-      const response = await fetch('/api/webhooks/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          webhook_type: type,
-          webhook_url: webhook.webhook_url?.trim() || null,
-          enabled: webhook.enabled,
-          guild_code: guildCode
-        })
-      })
-
-      const result = await response.json().catch(() => null)
-      if (!response.ok) {
-        // 4xx messages are actionable, so show them verbatim; generic copy is for 5xx/network.
-        const serverError = extractServerError(result)
-        if (response.status >= 400 && response.status < 500 && serverError) {
-          const detail = serverError.hint
-            ? `${serverError.message} ${serverError.hint}`
-            : serverError.message
-          setWebhookFeedback(type, detail, 'error')
-          return
-        }
-        throw new Error(
-          serverError?.message || 'Failed to persist webhook settings'
+    let current = true
+    async function load() {
+      setFailed(false)
+      setSaved(null)
+      try {
+        const response = await fetch(
+          '/api/webhooks/save?guild_code=' + encodeURIComponent(guildCode),
+          { cache: 'no-store' }
         )
+        const data = await response.json()
+        if (
+          !response.ok ||
+          data?.success === false ||
+          !Array.isArray(data?.webhooks)
+        )
+          throw Error()
+        const next = Object.fromEntries(
+          data.webhooks.map((row: WebhookConfig) => [row.webhook_type, row])
+        )
+        if (current) setSaved(next)
+      } catch {
+        if (current) setFailed(true)
       }
-
-      if (result?.webhook) {
-        setWebhooks((prev) => ({
-          ...prev,
-          [type]: result.webhook as WebhookConfig
-        }))
-      }
-
-      setWebhookFeedback(type, 'Webhook settings saved.', 'success')
-    } catch (error: unknown) {
-      const baseError =
-        error instanceof Error ? error : new Error(String(error))
-      const enhancedError = createError(
-        'WEBHOOK_SAVE_FAILED',
-        'Unable to save webhook configuration',
-        {
-          component: 'WebhookSettings',
-          webhookType: type,
-          guildCode,
-          originalError: baseError.message
-        },
-        baseError
-      )
-      logger.error({ err: enhancedError }, 'Webhook save error:')
-      const formatted = formatErrorForUser(enhancedError)
-      setWebhookFeedback(type, formatted.displayMessage, 'error')
-    } finally {
-      setSaving((prev) => ({ ...prev, [type]: false }))
     }
-  }
-
-  const updateWebhook = (type: string, updates: Partial<WebhookConfig>) => {
-    setWebhooks((prev) => {
-      const existing = prev[type] ?? defaultConfig[type]
-      const base: WebhookConfig = existing ?? {
-        webhook_type: type,
-        webhook_url: null,
-        description: null,
-        enabled: false,
-        last_tested: null
-      }
-
-      return {
-        ...prev,
-        [type]: {
-          ...base,
-          ...updates
-        }
-      }
-    })
-  }
-
-  const toggleUrlVisibility = (type: string) => {
-    setShowUrls((prev) => ({ ...prev, [type]: !prev[type] }))
-  }
-
-  const triggerLeaderboardRefresh = useCallback(async () => {
-    setRefreshingLeaderboard(true)
-    setLeaderboardFeedback(null)
-
-    try {
-      const response = await fetch('/api/discord/leaderboard-refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ guild_code: guildCode })
-      })
-
-      const result = await response.json()
-      if (!response.ok || !result?.success) {
-        throw new Error(result?.error || 'Leaderboard refresh failed.')
-      }
-
-      const triggerTime = result.triggered_at
-        ? new Date(result.triggered_at)
-        : new Date()
-      let timeString = 'now'
-      if (hasMounted && !isNaN(triggerTime.getTime())) {
-        // eslint-disable-next-line no-restricted-syntax -- guarded by hasMounted
-        timeString = triggerTime.toLocaleTimeString()
-      }
-
-      setLeaderboardFeedback({
-        message: `Leaderboard refresh triggered at ${timeString}.`,
-        tone: 'success'
-      })
-    } catch (error: unknown) {
-      const baseError =
-        error instanceof Error ? error : new Error(String(error))
-      const enhancedError = createError(
-        'WEBHOOK_LOAD_FAILED',
-        'Unable to trigger leaderboard refresh',
-        {
-          component: 'WebhookSettings',
-          guildCode,
-          originalError: baseError.message
-        },
-        baseError
-      )
-      logger.error({ err: enhancedError }, 'Leaderboard refresh error:')
-      const formatted = formatErrorForUser(enhancedError)
-      setLeaderboardFeedback({
-        message: formatted.displayMessage,
-        tone: 'error'
-      })
-    } finally {
-      setRefreshingLeaderboard(false)
+    void load()
+    return () => {
+      current = false
     }
-  }, [guildCode, hasMounted])
+  }, [attempt, guildCode])
+  useEffect(() => {
+    if (failed) onStatusChange?.(null)
+    else if (saved)
+      onStatusChange?.(Object.values(saved).some((row) => row.enabled))
+  }, [failed, saved, onStatusChange])
 
-  if (loading) {
+  if (failed)
     return (
-      <div className="flex items-center gap-3 py-10 text-sm text-secondary-wh40k">
-        <Loader2 className="h-5 w-5 animate-spin text-(--primary)" />
-        Loading webhook configuration…
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)">
+        <p role="alert" className="text-sm text-primary-wh40k">
+          Couldn’t load saved webhooks. No changes were made.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 text-sm"
+          onClick={() => retry((n) => n + 1)}
+        >
+          Try again
+        </Button>
       </div>
     )
-  }
-
-  const containerChrome =
-    className ?? 'rounded-lg border border-(--card-border) bg-(--card-bg) p-6'
-
+  if (!saved)
+    return (
+      <p role="status" className="p-(--kit-pad) text-sm text-secondary-wh40k">
+        Loading webhooks…
+      </p>
+    )
+  const visible = WEBHOOK_TYPES.filter(
+    (item) =>
+      item.type !== PROACTIVE_TOKEN_MANAGEMENT_WEBHOOK_TYPE ||
+      showProactiveTokenManagement
+  )
+  const enabled = visible.filter(
+    (item) => saved[item.type]?.enabled && saved[item.type]?.webhook_url
+  ).length
   return (
-    <div className={cn('space-y-4', containerChrome)}>
-      <header className="space-y-2">
-        <h2 className="text-lg font-semibold text-primary-wh40k">
-          Discord webhooks
+    <div className={className}>
+      <header className="mb-2">
+        <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold text-primary-wh40k">
+          Discord webhooks{' '}
+          <span className="text-xs font-medium text-secondary-wh40k">
+            {enabled} of {visible.length} active
+          </span>
         </h2>
         <p className="text-sm text-secondary-wh40k">
-          Configure which Discord channels receive automated updates for{' '}
-          {guildName}.
+          Each destination saves separately. Preview a test before posting it.
         </p>
       </header>
-
-      <div className="space-y-6">
-        {visibleWebhookTypes.map((entry) => {
-          const webhook = webhooks[entry.type]
-          const tone = feedback[entry.type]?.tone ?? 'info'
-          const Icon = entry.icon
-
-          return (
-            <section key={entry.type} className="space-y-4">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2 text-primary-wh40k">
-                    <Icon className="h-4 w-4 text-(--accent)" />
-                    <h3 className="font-medium">{entry.name}</h3>
-                  </div>
-                  <p className="mt-1 text-xs text-secondary-wh40k">
-                    {entry.description}
-                  </p>
-                </div>
-                <Switch
-                  checked={webhook?.enabled ?? false}
-                  onCheckedChange={(enabled) =>
-                    updateWebhook(entry.type, { enabled })
-                  }
-                  disabled={!canManage || saving[entry.type]}
-                />
-              </div>
-
-              <div className="space-y-3">
-                {!webhook?.enabled && (
-                  <p className="text-xs text-secondary-wh40k italic">
-                    This integration is currently disabled. Enable the toggle
-                    and save to start posting.
-                  </p>
-                )}
-
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <div className="relative flex-1">
-                    <Input
-                      id={`webhook-${entry.type}`}
-                      type={showUrls[entry.type] ? 'text' : 'password'}
-                      value={webhook?.webhook_url ?? ''}
-                      onChange={(event) =>
-                        updateWebhook(entry.type, {
-                          webhook_url: event.target.value
-                        })
-                      }
-                      placeholder="https://discord.com/api/webhooks/…"
-                      disabled={!canManage || saving[entry.type]}
-                      className="pr-24 font-mono text-sm"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="absolute right-1 top-1"
-                      size="sm"
-                      onClick={() => toggleUrlVisibility(entry.type)}
-                    >
-                      {showUrls[entry.type] ? 'Hide' : 'Show'}
-                    </Button>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => testWebhook(entry.type)}
-                      disabled={
-                        !canManage ||
-                        testing[entry.type] ||
-                        saving[entry.type] ||
-                        !webhook?.webhook_url
-                      }
-                    >
-                      {testing[entry.type] ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Testing…
-                        </>
-                      ) : (
-                        'Send test'
-                      )}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => saveWebhook(entry.type)}
-                      disabled={!canManage || saving[entry.type]}
-                    >
-                      {saving[entry.type] ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Saving…
-                        </>
-                      ) : (
-                        'Save'
-                      )}
-                    </Button>
-                  </div>
-                </div>
-
-                {feedback[entry.type] && (
-                  <p className={`text-xs ${feedbackStyles[tone]}`}>
-                    {feedback[entry.type]?.message}
-                  </p>
-                )}
-
-                {entry.type === 'leaderboard' && webhook?.enabled && (
-                  <div className="rounded-sm bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-xs text-secondary-wh40k">
-                        Need an immediate leaderboard refresh? Trigger an
-                        on-demand update.
-                      </p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={triggerLeaderboardRefresh}
-                        disabled={!canManage || refreshingLeaderboard}
-                      >
-                        {refreshingLeaderboard ? (
-                          <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Triggering…
-                          </>
-                        ) : (
-                          <>
-                            <RefreshCw className="mr-2 h-4 w-4" />
-                            Refresh now
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                    {leaderboardFeedback && (
-                      <p
-                        className={`text-xs ${feedbackStyles[leaderboardFeedback.tone]}`}
-                      >
-                        {leaderboardFeedback.message}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            </section>
-          )
-        })}
+      <div className="space-y-(--kit-gap)">
+        {visible.map((item) => (
+          <WebhookEditor
+            key={item.type}
+            active={active}
+            entry={item}
+            saved={saved[item.type]}
+            guildName={guildName}
+            guildCode={guildCode}
+            canManage={canManage}
+            onDraftChange={onDraftChange}
+            onSaved={(row) =>
+              setSaved((previous) => ({ ...previous, [item.type]: row }))
+            }
+          />
+        ))}
       </div>
     </div>
+  )
+}
+
+interface EditorProps extends Pick<
+  WebhookSettingsProps,
+  'guildCode' | 'guildName' | 'canManage' | 'onDraftChange' | 'active'
+> {
+  entry: Destination
+  saved?: WebhookConfig
+  onSaved: (saved: WebhookConfig) => void
+}
+function WebhookEditor({
+  entry,
+  saved,
+  active,
+  guildCode,
+  guildName,
+  canManage,
+  onDraftChange,
+  onSaved
+}: EditorProps) {
+  const hasMounted = useHasMounted()
+  const [open, setOpen] = useState(false)
+  const [editing, edit] = useState(false)
+  const [visible, reveal] = useState(false)
+  const [address, enter] = useState('')
+  const [delivery, toggle] = useState<boolean | null>(null)
+  const [busy, start] = useState<Action | null>(null)
+  const [prompt, ask] = useState<Prompt | null>(null)
+  const [message, report] = useState('')
+  const [error, fail] = useState('')
+  const { type, name, icon: Icon } = entry
+  const connected = !!saved?.webhook_url
+  const replacing = editing || !connected
+  const enabled = delivery ?? saved?.enabled ?? false
+  const dirty = !!address.trim() || enabled !== !!saved?.enabled
+  const locked = !!busy || !canManage
+  const validation = address.trim() ? validateDiscordWebhookUrl(address) : null
+  const validAddress = replacing
+    ? validation?.ok === true && !isMaskedDiscordWebhookUrl(address)
+    : connected
+  const diagnostic = type === 'diagnostic_messages'
+  const needsSave = diagnostic && (!saved?.enabled || !saved.id || replacing)
+  const canTest =
+    !locked && validAddress && !needsSave && (replacing || !!saved?.id)
+  const canSave =
+    !locked &&
+    dirty &&
+    (validAddress || (!connected && !enabled && !address.trim()))
+  const tested = saved?.last_tested ? new Date(saved.last_tested) : null
+  const testedAt =
+    hasMounted && tested && Number.isFinite(tested.getTime())
+      ? new Intl.DateTimeFormat(undefined, {
+          dateStyle: 'medium',
+          timeStyle: 'short'
+        }).format(tested)
+      : null
+  const preview = entry.testMessage(guildName)
+  useEffect(() => {
+    if (!active) reveal(false)
+  }, [active])
+  useEffect(() => {
+    onDraftChange?.(type, dirty)
+  }, [dirty, type, onDraftChange])
+
+  function resetFeedback() {
+    report('')
+    fail('')
+  }
+  function discard() {
+    enter('')
+    edit(false)
+    reveal(false)
+    toggle(null)
+    resetFeedback()
+  }
+
+  async function apply(action: Action) {
+    if (locked) return
+    if ((action === 'save' && !canSave) || (action === 'test' && !canTest))
+      return
+    start(action)
+    resetFeedback()
+    try {
+      const writes = action === 'save' || action === 'remove'
+      const url = writes
+        ? '/api/webhooks/save'
+        : action === 'test'
+          ? '/api/webhooks/test'
+          : '/api/discord/leaderboard-refresh'
+      const body = writes
+        ? {
+            guild_code: guildCode,
+            webhook_type: type,
+            enabled: action === 'remove' ? false : enabled,
+            thread_id:
+              action === 'remove' || replacing
+                ? null
+                : (saved?.thread_id ?? null),
+            ...(action === 'remove'
+              ? { webhook_url: null }
+              : replacing
+                ? { webhook_url: address.trim() || null }
+                : {})
+          }
+        : action === 'test'
+          ? {
+              webhook_type: type,
+              custom_message: preview,
+              ...(replacing
+                ? { webhook_url: address.trim() }
+                : { webhook_id: saved?.id })
+            }
+          : { guild_code: guildCode }
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      })
+      const result = await response.json()
+      if (!response.ok || result?.success !== true) throw Error()
+      if (writes) {
+        if (
+          result.webhook?.webhook_type !== type ||
+          typeof result.webhook.enabled !== 'boolean'
+        )
+          throw Error()
+        onSaved(result.webhook)
+        discard()
+        report(
+          action === 'remove'
+            ? 'Address removed. Delivery is off.'
+            : 'Changes saved.'
+        )
+      } else if (action === 'test') {
+        report('Test message sent.')
+        if (saved && !replacing)
+          onSaved({ ...saved, last_tested: new Date().toISOString() })
+      } else report('Leaderboard refresh requested.')
+    } catch {
+      fail(
+        action === 'test'
+          ? 'Couldn’t confirm the test. Check Discord before sending again.'
+          : action === 'refresh'
+            ? 'Couldn’t confirm the refresh. Check your leaderboard before trying again.'
+            : 'Couldn’t save. Check the address and try again.'
+      )
+    } finally {
+      start(null)
+      ask(null)
+    }
+  }
+  return (
+    <section className="min-w-0 overflow-hidden rounded-xl border border-(--card-border) bg-(--card-bg) text-sm text-primary-wh40k">
+      <h3>
+        <button
+          type="button"
+          className="flex min-h-14 w-full scroll-mt-40 items-center gap-2.5 p-(--kit-pad) text-left hover:bg-(--hover-bg) focus-visible:-outline-offset-4"
+          aria-expanded={open}
+          aria-controls={'destination-' + type}
+          onClick={() => {
+            setOpen(!open)
+            reveal(false)
+          }}
+        >
+          <Icon
+            aria-hidden="true"
+            className="size-5 shrink-0 text-secondary-wh40k"
+          />
+          <span className="min-w-0 flex-1 wrap-anywhere">
+            <span className="block font-semibold">{name}</span>
+            <span className="block text-xs font-normal text-secondary-wh40k">
+              {entry.description}
+            </span>
+          </span>
+          <span className="flex shrink-0 flex-col items-end gap-1 text-xs">
+            <span className="flex items-center gap-1.5 font-medium">
+              <span
+                aria-hidden="true"
+                className={
+                  'size-2 rounded-full ' +
+                  (connected && saved?.enabled
+                    ? 'bg-(--success)'
+                    : 'bg-(--card-border)')
+                }
+              />
+              {connected
+                ? saved?.enabled
+                  ? 'On'
+                  : 'Off'
+                : saved?.enabled
+                  ? 'Needs URL'
+                  : 'Not set'}
+            </span>
+            {dirty && <span className="font-semibold">Unsaved</span>}
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={'size-4 shrink-0 ' + (open ? 'rotate-180' : '')}
+          />
+        </button>
+      </h3>
+      <div
+        id={'destination-' + type}
+        hidden={!open}
+        className="space-y-3 border-t border-(--card-border) p-(--kit-pad)"
+      >
+        <div className="flex min-h-11 items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-semibold">Delivery</p>
+            <p className="text-xs text-secondary-wh40k">
+              {enabled ? 'On' : 'Off'} ·{' '}
+              {dirty
+                ? 'Save to apply changes.'
+                : testedAt
+                  ? 'Last tested ' + testedAt
+                  : 'No recorded tests.'}
+            </p>
+          </div>
+          <Switch
+            aria-label={name + ' delivery'}
+            checked={enabled}
+            onCheckedChange={(v) => {
+              toggle(v)
+              resetFeedback()
+            }}
+            disabled={locked}
+            className="shrink-0 before:absolute before:-inset-y-2.5 before:inset-x-0"
+          />
+        </div>
+        {replacing ? (
+          <div>
+            <label
+              className="mb-1 block font-semibold"
+              htmlFor={'webhook-' + type}
+            >
+              {name} webhook URL
+            </label>
+            <div className="relative">
+              <Input
+                id={'webhook-' + type}
+                type={visible ? 'text' : 'password'}
+                value={address}
+                onChange={(event) => {
+                  enter(event.target.value)
+                  resetFeedback()
+                }}
+                autoCapitalize="none"
+                autoComplete="off"
+                spellCheck={false}
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                placeholder="Paste your webhook URL"
+                disabled={locked}
+                aria-invalid={!!address && !validAddress}
+                aria-describedby={'webhook-hint-' + type}
+                className="min-h-11 pr-12 text-sm"
+              />
+              <button
+                type="button"
+                className="absolute inset-y-0 right-0 grid size-11 place-items-center rounded-md hover:bg-(--hover-bg)"
+                disabled={!address || locked}
+                aria-label={(visible ? 'Hide ' : 'Show ') + name + ' URL'}
+                onClick={() => reveal(!visible)}
+              >
+                {visible ? (
+                  <EyeOff aria-hidden="true" className="size-4" />
+                ) : (
+                  <Eye aria-hidden="true" className="size-4" />
+                )}
+              </button>
+            </div>
+            <p
+              id={'webhook-hint-' + type}
+              className="mt-1.5 text-xs text-secondary-wh40k"
+            >
+              {address && !validAddress
+                ? validation?.ok === false && validation.kind === 'channel-url'
+                  ? 'That’s a channel link. Copy the webhook URL from Discord integrations.'
+                  : 'Enter the complete webhook URL from Discord integrations.'
+                : connected
+                  ? saved?.thread_id
+                    ? 'Saving a replacement clears the previous thread.'
+                    : 'The saved address stays active until you save.'
+                  : 'Copy the URL from the channel’s webhook settings.'}
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--hover-bg) p-2.5">
+            <span className="text-sm font-medium">
+              Address saved{saved?.thread_id ? ' · Thread set' : ''}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                variant="outline"
+                type="button"
+                size="sm"
+                className="min-h-11"
+                disabled={locked}
+                onClick={() => {
+                  edit(true)
+                  resetFeedback()
+                  requestAnimationFrame(() =>
+                    document.getElementById('webhook-' + type)?.focus()
+                  )
+                }}
+              >
+                Replace address
+              </Button>
+              <Button
+                variant="danger"
+                type="button"
+                size="sm"
+                className="min-h-11"
+                disabled={locked || dirty}
+                onClick={() => ask('remove')}
+              >
+                Remove address
+              </Button>
+            </div>
+          </div>
+        )}
+        {needsSave && (
+          <p className="text-xs text-secondary-wh40k">
+            Save and enable this diagnostic destination before sending a test.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            disabled={!canTest}
+            onClick={() => ask('test')}
+          >
+            Send test
+          </Button>
+          <div className="flex flex-wrap gap-1">
+            {(dirty || editing) && (
+              <Button
+                variant="ghost"
+                type="button"
+                className="min-h-11"
+                size="sm"
+                disabled={locked}
+                onClick={discard}
+              >
+                Discard
+              </Button>
+            )}
+            <Button
+              type="button"
+              className="min-h-11"
+              size="sm"
+              disabled={!canSave}
+              onClick={() => apply('save')}
+            >
+              {busy === 'save' ? 'Saving…' : 'Save changes'}
+            </Button>
+          </div>
+        </div>
+        {type === 'leaderboard' && saved?.enabled && connected && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-(--card-border) pt-3">
+            <p className="flex-1 basis-40 text-xs text-secondary-wh40k">
+              Send the latest standings to the saved channel now.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-11 gap-1.5"
+              variant="outline"
+              disabled={locked || dirty || editing}
+              onClick={() => ask('refresh')}
+            >
+              <RefreshCw aria-hidden="true" className="size-4" />
+              Refresh now
+            </Button>
+          </div>
+        )}
+        <p role="status" className="text-sm font-semibold empty:hidden">
+          {message}
+        </p>
+        {error && (
+          <p role="alert" className="border-l-2 border-(--danger) pl-2">
+            {error}
+          </p>
+        )}
+      </div>
+      <ConfirmDialog
+        open={!!prompt}
+        tone={prompt === 'remove' ? 'danger' : 'default'}
+        title={
+          prompt === 'remove'
+            ? 'Remove this address?'
+            : prompt === 'refresh'
+              ? 'Refresh the Discord leaderboard?'
+              : 'Send a test message?'
+        }
+        description={
+          prompt === 'test' ? (
+            <span className="block space-y-2">
+              <span className="block">
+                {replacing
+                  ? 'This posts to the new address without saving it.'
+                  : 'This posts to the saved channel for ' + name + '.'}
+              </span>
+              <span className="block rounded-lg border border-(--card-border) p-3 text-sm wrap-anywhere text-primary-wh40k">
+                {preview}
+              </span>
+            </span>
+          ) : prompt === 'refresh' ? (
+            'This requests a leaderboard update in the saved Discord channel.'
+          ) : (
+            name +
+            ' will stop posting. You’ll need the original URL to reconnect.'
+          )
+        }
+        confirmLabel={
+          prompt === 'remove'
+            ? 'Remove address'
+            : prompt === 'refresh'
+              ? 'Refresh now'
+              : 'Send test'
+        }
+        busy={!!busy}
+        onCancel={() => ask(null)}
+        onConfirm={() => {
+          if (prompt) void apply(prompt)
+        }}
+      />
+    </section>
   )
 }

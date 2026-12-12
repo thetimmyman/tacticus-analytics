@@ -50,13 +50,20 @@ export function useHeraldNotificationSettings(
   // Fail closed: after a load failure the inputs show DEFAULTS, and saving would
   // overwrite real config, so all controls stay disabled until a reload succeeds.
   const [loadError, setLoadError] = useState<string | null>(null)
-  const controlsEnabled = canManage && loadError === null
+  const [attempt, setAttempt] = useState(0)
+  const controlsEnabled = canManage && !loading && loadError === null
 
   useEffect(() => {
     let cancelled = false
     const load = async () => {
       setLoading(true)
       setLoadError(null)
+      setState(DEFAULT_HERALD_TOGGLES)
+      setBombAlert(DEFAULT_BOMB_ALERT)
+      setBombAlertBaseline(DEFAULT_BOMB_ALERT)
+      setDefaultRole(DEFAULT_FALLBACK_ROLE)
+      setDefaultRoleBaseline(DEFAULT_FALLBACK_ROLE)
+      setClearWebhook(false)
       try {
         const { data, error } = await dbClient()
           .from('guild_config')
@@ -69,9 +76,6 @@ export function useHeraldNotificationSettings(
         if (cancelled) return
         if (error) {
           logger.warn(`Failed to load Herald toggles: ${error.message}`)
-          setState(DEFAULT_HERALD_TOGGLES)
-          setBombAlert(DEFAULT_BOMB_ALERT)
-          setBombAlertBaseline(DEFAULT_BOMB_ALERT)
           setLoadError(error.message)
         } else if (data) {
           const loaded = parseHeraldSettingsRow(
@@ -88,7 +92,6 @@ export function useHeraldNotificationSettings(
         if (!cancelled) {
           const message = describeHeraldError(error)
           logger.warn(`Unexpected error loading Herald toggles: ${message}`)
-          setState(DEFAULT_HERALD_TOGGLES)
           setLoadError(message)
         }
       } finally {
@@ -99,7 +102,7 @@ export function useHeraldNotificationSettings(
     return () => {
       cancelled = true
     }
-  }, [guildCode])
+  }, [guildCode, attempt])
 
   const handleToggle = async (key: HeraldToggleKey, next: boolean) => {
     if (!controlsEnabled || savingKey) return
@@ -135,7 +138,8 @@ export function useHeraldNotificationSettings(
     const validation = validateBombAlert(
       bombAlert,
       clearWebhook,
-      new Date().toISOString()
+      new Date().toISOString(),
+      bombAlertBaseline
     )
     if (!validation.ok) {
       toast.error(validation.title, validation.message)
@@ -159,13 +163,16 @@ export function useHeraldNotificationSettings(
       toast.success(
         'Bomb-alert settings saved',
         replacedWebhook
-          ? 'Webhook URL replaced. Herald will fire a bomb-range alert when a boss is within reach.'
+          ? 'Webhook URL replaced. Enable Herald and bomb-range alerts to post to this channel.'
           : clearWebhook
             ? 'Webhook URL cleared — no alerts will fire until one is set.'
-            : 'Stored webhook URL kept (value is hidden from the browser).'
+            : 'The webhook setting is unchanged.'
       )
     } catch (error) {
-      const message = describeHeraldError(error)
+      // A database error may include the attempted address. Never echo a replacement.
+      const message = bombAlert.webhookUrl.trim()
+        ? 'Check the replacement URL and try again.'
+        : describeHeraldError(error)
       logger.warn(`Failed to save bomb-alert settings: ${message}`)
       toast.error('Could not save bomb-alert settings', message)
     } finally {
@@ -228,6 +235,12 @@ export function useHeraldNotificationSettings(
     setClearWebhook,
     loadError,
     controlsEnabled,
+    retry: () => setAttempt((n) => n + 1),
+    discardDefaultRole: () => setDefaultRole(defaultRoleBaseline),
+    discardBombAlert: () => {
+      setBombAlert(bombAlertBaseline)
+      setClearWebhook(false)
+    },
     bombAlertDirty: isBombAlertDirty(
       bombAlert,
       bombAlertBaseline,

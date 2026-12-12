@@ -69,6 +69,14 @@ describe('Herald notification settings model', () => {
     expect(
       validateBombAlert({ ...baseline, guildLevel: '101' }, false, '').ok
     ).toBe(false)
+    for (const value of ['85.5', '9e1', '80abc']) {
+      expect(
+        validateBombAlert({ ...baseline, overkillPercent: value }, false, '').ok
+      ).toBe(false)
+      expect(
+        validateBombAlert({ ...baseline, guildLevel: value }, false, '').ok
+      ).toBe(false)
+    }
     expect(validateDefaultHeraldRole('123').ok).toBe(false)
   })
 

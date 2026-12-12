@@ -133,7 +133,25 @@ export default function GuildSettingsClient({
     hidden: active !== id
   })
 
-  const pending = dirty.length !== 0 || !!connection.apiKey
+  const [draftTools, setDraftTools] = useState<string[]>([])
+  const handleToolChange = useCallback((tool: string, dirty: boolean) => {
+    setDraftTools((current) =>
+      current.includes(tool) === dirty
+        ? current
+        : dirty
+          ? [...current, tool]
+          : current.filter((name) => name !== tool)
+    )
+  }, [])
+  const handleWebhookStatus = useCallback((enabled: boolean | null) => {
+    setConfig((previous) =>
+      previous.discord_webhook_enabled === enabled
+        ? previous
+        : { ...previous, discord_webhook_enabled: enabled }
+    )
+  }, [])
+  const hasIntegrationDraft = !!connection.apiKey || draftTools.length > 0
+  const pending = dirty.length !== 0 || hasIntegrationDraft
   useEffect(() => {
     if (!pending) return
     function warn(e: BeforeUnloadEvent) {
@@ -250,12 +268,15 @@ export default function GuildSettingsClient({
   const name = formatGuildDisplayLabel(config)
   const overviewEnd = useRef<HTMLDListElement>(null)
   const controls = useRef<HTMLDivElement>(null)
-  function navigate(next: Area) {
+  function showToolStart() {
     const end = overviewEnd.current?.getBoundingClientRect().bottom
     const bar = controls.current?.getBoundingClientRect().top
     if (end !== undefined && bar !== undefined && end < bar - 1) {
       window.scrollBy({ top: end - bar, behavior: 'instant' })
     }
+  }
+  function navigate(next: Area) {
+    showToolStart()
     if (next !== 'integrations') connection.hideApiKey?.()
     setActive(next)
   }
@@ -371,7 +392,7 @@ export default function GuildSettingsClient({
         <SettingsTabs
           active={active}
           change={navigate}
-          dirty={connection.apiKey ? ['integrations', ...dirty] : dirty}
+          dirty={hasIntegrationDraft ? ['integrations', ...dirty] : dirty}
         />
         {editable && (overview || dirty.length > 0) && (
           <div className="rounded-xl border border-(--card-border) bg-(--dropdown-bg-solid) p-1.5 text-primary-wh40k shadow-sm">
@@ -429,6 +450,12 @@ export default function GuildSettingsClient({
       <section {...panel('integrations')}>
         <form method="post" onSubmit={(event) => event.preventDefault()}>
           <IntegrationSettingsPanel
+            active={active === 'integrations'}
+            onWebhookStatus={handleWebhookStatus}
+            saveBarVisible={dirty.length > 0}
+            showToolStart={showToolStart}
+            draftTools={draftTools}
+            onDraftChange={handleToolChange}
             userRole={userRole}
             guildConfig={config}
             proactiveTokenManagementEnabled={proactiveTokenManagementEnabled}

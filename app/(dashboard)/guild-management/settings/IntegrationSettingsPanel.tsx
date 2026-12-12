@@ -44,6 +44,12 @@ interface IntegrationSettingsPanelProps {
   syncCooldown: boolean
   onManualSync: () => void
   syncNotice?: string | null
+  active: boolean
+  onWebhookStatus: (enabled: boolean | null) => void
+  onDraftChange: (tool: string, dirty: boolean) => void
+  draftTools: string[]
+  saveBarVisible: boolean
+  showToolStart: () => void
 }
 
 const tools = [
@@ -64,12 +70,19 @@ export function IntegrationSettingsPanel({
   syncing,
   syncCooldown,
   onManualSync,
-  syncNotice
+  syncNotice,
+  active,
+  onWebhookStatus,
+  onDraftChange,
+  draftTools,
+  saveBarVisible,
+  showToolStart
 }: IntegrationSettingsPanelProps) {
   const [current, select] = useState<Tool>('game')
   // Keep each editor alive after its first visit so switching tools never erases an input.
   const [opened, visit] = useState<Tool[]>([])
   function choose(id: Tool) {
+    showToolStart()
     if (id !== 'game') connection.hideApiKey()
     if (!opened.includes(id)) visit((prev) => [...prev, id])
     select(id)
@@ -102,6 +115,12 @@ export function IntegrationSettingsPanel({
     savingKey,
     hasStoredApiKey
   } = connection
+  const edited = (id: Tool) =>
+    id === 'game'
+      ? !!apiKey
+      : id === 'hooks'
+        ? draftTools.some((name) => name !== 'herald-settings')
+        : id === 'herald' && draftTools.includes('herald-settings')
   const busy = saving || savingKey || syncing
   const ready = hasStoredApiKey && guildConfig.api_key_is_valid !== false
   const code = guildConfig.guild_code
@@ -118,7 +137,7 @@ export function IntegrationSettingsPanel({
           {tools.map((tool) => (
             <option key={tool.id} value={tool.id}>
               {tool.label}
-              {tool.id === 'game' && apiKey ? ' *' : ''}
+              {edited(tool.id) ? ' *' : ''}
             </option>
           ))}
         </select>
@@ -126,7 +145,12 @@ export function IntegrationSettingsPanel({
       <div
         role="group"
         aria-label="Integration"
-        className="hidden rounded-xl border border-(--card-border) bg-(--card-bg) p-1.5 text-sm lg:grid lg:gap-0.5"
+        className={
+          'hidden rounded-xl border border-(--card-border) bg-(--card-bg) p-1.5 text-sm lg:grid lg:gap-0.5 ' +
+          (saveBarVisible
+            ? ''
+            : 'lg:sticky lg:top-[calc(7.5rem+env(safe-area-inset-top))] [@media(max-height:32rem)]:static')
+        }
       >
         {tools.map(({ id, label, icon: Icon }) => (
           <button
@@ -139,7 +163,7 @@ export function IntegrationSettingsPanel({
           >
             <Icon aria-hidden="true" className="size-4" />
             {label}
-            {id === 'game' && apiKey && (
+            {edited(id) && (
               <span>
                 *<span className="sr-only">Unsaved</span>
               </span>
@@ -327,6 +351,9 @@ export function IntegrationSettingsPanel({
         <div id="integration-hooks" hidden={current !== 'hooks'}>
           {opened.includes('hooks') && (
             <WebhookSettings
+              active={active && current === 'hooks'}
+              onDraftChange={onDraftChange}
+              onStatusChange={onWebhookStatus}
               guildCode={code}
               guildName={guildConfig.display_name}
               canManage
@@ -338,7 +365,12 @@ export function IntegrationSettingsPanel({
         <div id="integration-herald" hidden={current !== 'herald'}>
           {opened.includes('herald') && (
             <SettingsSection title="Herald alerts" icon={Bell}>
-              <HeraldNotificationToggles guildCode={code} canManage />
+              <HeraldNotificationToggles
+                key={code}
+                guildCode={code}
+                onDraftChange={onDraftChange}
+                canManage
+              />
               <Link
                 href="/boss-playbooks"
                 className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold underline underline-offset-4"

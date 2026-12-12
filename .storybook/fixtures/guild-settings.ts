@@ -74,7 +74,7 @@ export function settingsTable(table: string) {
               combine_prime_deaths: true,
               defeat_alerts_enabled: true,
               bomb_alert_enabled: !scene('new-guild'),
-              bomb_alert_overkill_threshold: 80,
+              bomb_alert_overkill_threshold: 0.8,
               bomb_alert_role_id: null,
               guild_level: 30,
               bomb_alert_ping_holders: false,
@@ -85,7 +85,28 @@ export function settingsTable(table: string) {
       })
     }
   if (table === 'discord_invite_codes')
-    return { select: () => ({ eq: () => ({ order: () => result([]) }) }) }
+    return {
+      select: () => ({
+        eq: () => ({
+          order: () =>
+            result(
+              scene('new-guild')
+                ? []
+                : [
+                    {
+                      id: 3,
+                      invite_code: 'EXAMPLE1',
+                      created_at: since(360),
+                      expires_at: since(-3000),
+                      current_uses: 0,
+                      max_uses: 1,
+                      is_active: true
+                    }
+                  ]
+            )
+        })
+      })
+    }
   if (table === 'discord_server_guilds')
     return {
       select: () => ({
@@ -135,7 +156,8 @@ export function settingsRead(url: URL) {
     case '/api/guild-roles/config':
       return Response.json({
         auto_role_assign_enabled: false,
-        auto_role_assign_tier: 'strong'
+        auto_role_assign_tier: 'strong',
+        thresholds: { optimal: 95, strong: 75, suitable: 60 }
       })
     case '/api/webhooks/save':
       return Response.json({

@@ -158,6 +158,88 @@ describe('HeraldNotificationToggles (column whitelist)', () => {
     expect(mocks.updates.length).toBe(0)
   })
 
+  it('can recover in place from a failed read without saving defaults', async () => {
+    const user = userEvent.setup()
+    mocks.loadError = { message: 'Temporary problem' }
+    await renderPanel()
+    mocks.loadRow = {
+      notifications_enabled: false,
+      bomb_alert_overkill_threshold: 0.7
+    }
+    mocks.loadError = null
+    await user.click(
+      screen.getByRole('button', { name: 'Retry Herald settings' })
+    )
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(
+      screen
+        .getByRole('switch', { name: 'Send Herald messages' })
+        .getAttribute('aria-checked')
+    ).toBe('false')
+    expect(
+      (screen.getByLabelText(/Overkill threshold/) as HTMLInputElement).value
+    ).toBe('70')
+    expect(mocks.updates).toHaveLength(0)
+  })
+
+  it('keeps edits local, masks the replacement URL and discards only the selected draft', async () => {
+    const user = userEvent.setup()
+    const change = vi.fn()
+    render(
+      <HeraldNotificationToggles
+        guildCode="TESTGUILD"
+        canManage
+        onDraftChange={change}
+      />
+    )
+    const input = await screen.findByLabelText(/Webhook URL/)
+    expect(input.getAttribute('type')).toBe('password')
+    const role = screen.getByLabelText(
+      /Role ID \(blank = no fallback\)/i
+    ) as HTMLInputElement
+    await user.type(role, '123')
+    await user.type(input, 'example')
+    expect(change).toHaveBeenLastCalledWith('herald-settings', true)
+    expect(
+      (
+        screen.getByRole('button', {
+          name: /Save bomb-alert settings/i
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true)
+    await user.click(
+      screen.getByRole('button', { name: 'Discard bomb-alert changes' })
+    )
+    expect((input as HTMLInputElement).value).toBe('')
+    expect(role.value).toBe('123')
+    await user.click(
+      screen.getByRole('button', { name: 'Discard role changes' })
+    )
+    expect(change).toHaveBeenLastCalledWith('herald-settings', false)
+    expect(mocks.updates).toHaveLength(0)
+  })
+
+  it('previews the same damage and rounding as Herald and preserves a synced level on unrelated changes', async () => {
+    const user = userEvent.setup()
+    mocks.loadRow = { guild_level: 30, bomb_alert_overkill_threshold: 0.8 }
+    await renderPanel()
+    expect(screen.getByText(/36,720 HP/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Average' }))
+    expect(screen.getByText(/42,640 HP/)).toBeTruthy()
+    const overkill = screen.getByLabelText(/Overkill threshold/i)
+    await user.clear(overkill)
+    await user.type(overkill, '89')
+    expect(screen.getByText(/42,640 HP/)).toBeTruthy()
+    await user.click(
+      screen.getByRole('button', { name: /Save bomb-alert settings/i })
+    )
+    await waitFor(() => expect(mocks.updates.length).toBe(1))
+    expect(mocks.updates[0]?.payload).not.toHaveProperty('guild_level')
+    expect(mocks.updates[0]?.payload).not.toHaveProperty(
+      'guild_level_overridden_at'
+    )
+  })
+
   it('treats a zero-row update as a failure, not a success (F2)', async () => {
     const user = userEvent.setup()
     await renderPanel()

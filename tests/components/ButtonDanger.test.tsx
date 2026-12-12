@@ -23,7 +23,7 @@ const mockSupabase = vi.hoisted(() => {
     id: 7,
     invite_code: 'EXAMPLE1',
     created_at: '2026-01-01T00:00:00Z',
-    expires_at: '2026-02-01T00:00:00Z',
+    expires_at: new Date(Date.now() + 86400000).toISOString(),
     is_active: true,
     current_uses: 0,
     max_uses: 1
@@ -39,7 +39,15 @@ const mockSupabase = vi.hoisted(() => {
     if (table === 'discord_invite_codes') {
       return {
         select: () => {
-          const c = read([invite])
+          const c = read([
+            invite,
+            {
+              ...invite,
+              id: 8,
+              invite_code: 'EXPIRED',
+              expires_at: '2000-01-01T00:00:00Z'
+            }
+          ])
           c.eq = () => c
           return c
         },
@@ -353,7 +361,16 @@ describe('destructive buttons use the danger variant', () => {
     const copy = screen.getByRole('button', { name: /Copy Code/u })
     expect(tokens(copy.className)).not.toContain('border-(--danger)')
 
-    await userEvent.setup().click(disable)
+    expect(screen.queryByText('EXPIRED')).toBeNull()
+    const user = userEvent.setup()
+    await user.click(disable)
+    expect(mockSupabase.updates).toHaveLength(0)
+    const prompt = await screen.findByRole('dialog', {
+      name: 'Disable this invite?'
+    })
+    await user.click(
+      within(prompt).getByRole('button', { name: 'Disable invite' })
+    )
     await waitFor(() =>
       expect(mockSupabase.updates).toEqual([
         { patch: { is_active: false }, id: 7 }

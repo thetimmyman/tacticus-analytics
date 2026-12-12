@@ -1,3 +1,7 @@
+import {
+  roleThresholds,
+  type TierRow
+} from '@/app/lib/discord/role-tier-thresholds'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
 import { createComponentLogger } from '@/app/lib/logging'
@@ -41,7 +45,9 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
 
     const { data, error } = await supabase
       .from('guild_roster_scoring_config')
-      .select('auto_role_assign_enabled, auto_role_assign_tier')
+      .select(
+        'auto_role_assign_enabled, auto_role_assign_tier, tier_optimal_pct, tier_strong_pct, tier_suitable_pct'
+      )
       .eq('guild_code', guildCode)
       .maybeSingle()
 
@@ -50,10 +56,14 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
         { guildCode, error: error.message },
         'config.get.query_failed'
       )
+      throw Errors.fetchFailed('Could not load team role settings', {
+        endpoint: ENDPOINT
+      })
     }
 
     // No row = defaults.
     return NextResponse.json({
+      thresholds: roleThresholds(data as TierRow | null),
       auto_role_assign_enabled:
         (data as { auto_role_assign_enabled?: boolean } | null)
           ?.auto_role_assign_enabled ?? false,
