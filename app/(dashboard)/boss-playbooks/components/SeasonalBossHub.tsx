@@ -202,7 +202,7 @@ export function SeasonalBossHub({
       const hub = await loadSeasonalHubSeason(season)
       if (request.current !== id) return
       if (hub.guildCode !== data.guildCode) throw new Error('Guild changed')
-      setCache((prev) => ({ ...prev, [season]: hub }))
+      setCache((prev) => ({ ...prev, [hub.seasonNumber]: hub }))
       choose(choice)
     } catch {
       if (request.current === id) setFailed(season)
@@ -247,7 +247,14 @@ export function SeasonalBossHub({
                   aria-label="Raid season"
                   disabled={saving}
                   value={loading ?? selectedSeason}
-                  onChange={(event) => void selectSeason(event.target.value)}
+                  onChange={(event) => {
+                    const selected = options.find(
+                      (option) => option.value === event.currentTarget.value
+                    )
+                    if (selected?.available) {
+                      void selectSeason(String(selected.seasonNumber))
+                    }
+                  }}
                   className="min-h-11 w-full min-w-0 max-w-full rounded-lg [--select-arrow-space:1.6rem] [background-size:16px_16px] [background-position:right_4px_center] sm:[--select-arrow-space:2.5rem] border border-(--card-border) bg-(--card-bg) pl-10 text-sm font-semibold text-primary-wh40k"
                 >
                   {options.map((option) => (

@@ -230,3 +230,13 @@ it('invalidates prior season data and drafts on a guild change', async () => {
   expect(draft()).toHaveValue('')
   expect(season()).toHaveValue('112')
 })
+
+it('does not request an unavailable or missing season when the selector changes', () => {
+  const load = vi.fn().mockResolvedValue(Response.json({}, { status: 404 }))
+  vi.stubGlobal('fetch', load)
+  render(view())
+  change(116)
+  change(999)
+  expect(load).not.toHaveBeenCalled()
+  expect(season()).toHaveValue('112')
+})
