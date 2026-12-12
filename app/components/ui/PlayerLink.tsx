@@ -33,6 +33,8 @@ export function PlayerLinkScope({
 
 interface PlayerLinkProps {
   playerName: string
+  /** Omit standalone actions when a label alone has no meaning. */
+  hideWhenUnavailable?: boolean
   season?: string
   guild?: string
   className?: string
@@ -41,6 +43,7 @@ interface PlayerLinkProps {
 
 export function PlayerLink({
   playerName,
+  hideWhenUnavailable = false,
   season,
   guild,
   className = '',
@@ -73,7 +76,9 @@ export function PlayerLink({
     pathname === '/player-stats' ||
     pathname === '/guild-ops/player-lookup'
   ) {
-    return <span className={className}>{labelledText}</span>
+    return hideWhenUnavailable ? null : (
+      <span className={className}>{labelledText}</span>
+    )
   }
 
   const href =

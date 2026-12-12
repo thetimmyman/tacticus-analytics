@@ -1,57 +1,86 @@
 'use client'
 
 import { memo } from 'react'
-import { StarDisplay } from '@/app/components/StarDisplay'
+import {
+  StarDisplay,
+  getStarsFromProgressionIndex
+} from '@/app/components/StarDisplay'
 import { RankIcon } from '@/app/(dashboard)/roster/components/RankIcon'
-import { getRankIndexFromName } from '@/app/(dashboard)/roster/utils/roster-helpers'
+import { getRankIndexFromName } from '@/app/lib/tacticus/ranks'
 import type { GuildTeamRosterEntry } from '../types'
-
-interface HeroRosterCellProps {
-  data: GuildTeamRosterEntry | null
-  isMow?: boolean
-}
 
 export const HeroRosterCell = memo(function HeroRosterCell({
   data,
+  compact,
   isMow
-}: HeroRosterCellProps) {
-  if (!data || data.stars == null) {
+}: {
+  data: GuildTeamRosterEntry | null
+  isMow?: boolean
+  compact?: boolean
+}) {
+  if (!data || data.stars == null)
     return (
-      <div className="flex items-center justify-center h-full min-h-[60px] text-secondary-wh40k">
-        —
-      </div>
+      <span
+        className={
+          (compact ? 'min-h-11 sm:min-h-16' : 'min-h-16') +
+          ' flex items-center justify-center text-xs text-secondary-wh40k'
+        }
+      >
+        No data
+      </span>
     )
-  }
-
-  const rankIndex = data.rank_name ? getRankIndexFromName(data.rank_name) : 0
-  const hasAbilities =
-    data.active_ability_level != null || data.passive_ability_level != null
-
+  const {
+    active_ability_level: active,
+    passive_ability_level: passive,
+    rank_name: rank
+  } = data
+  const rankIndex = getRankIndexFromName(rank)
+  const progression = data.progression_index
+  const stars =
+    progression == null ? data.stars : getStarsFromProgressionIndex(progression)
   return (
-    <div className="flex flex-col items-center gap-0.5 py-1 px-0.5 text-center min-h-[60px]">
-      {/* Stars */}
-      <StarDisplay
-        progressionIndex={data.progression_index ?? data.stars ?? 0}
-        size="sm"
-      />
-
-      {/* Rank — hidden for Machines of War */}
-      {!isMow && <RankIcon rank={rankIndex} size="sm" />}
-
-      {/* Level */}
-      {data.xp_level != null && (
-        <span className="text-[11px] text-primary-wh40k leading-none">
-          L{data.xp_level}
-        </span>
-      )}
-
-      {/* Ability Levels */}
-      {hasAbilities && (
-        <span className="text-[11px] text-secondary-wh40k leading-none whitespace-nowrap">
-          A:{data.active_ability_level ?? '?'} P:
-          {data.passive_ability_level ?? '?'}
-        </span>
-      )}
+    <div
+      className={
+        (compact ? 'min-h-11 sm:min-h-16' : 'min-h-16') +
+        ' flex flex-col items-center justify-center gap-0.5 text-center text-xs tabular-nums'
+      }
+    >
+      <span className="sr-only">
+        {stars} stars. {isMow ? 'Machine of War' : (rank ?? 'Rank unavailable')}
+        . {data.xp_level != null ? 'Level ' + data.xp_level + '. ' : ''}Active{' '}
+        {active ?? 'unknown'}. Passive {passive ?? 'unknown'}.
+      </span>
+      <div
+        aria-hidden
+        className={
+          (compact
+            ? 'grid grid-cols-[auto_auto] gap-x-2 gap-y-0.5 sm:flex sm:flex-col sm:gap-1'
+            : 'flex flex-col gap-1') + ' items-center'
+        }
+      >
+        {progression != null && stars > 0 ? (
+          <StarDisplay progressionIndex={progression} size="sm" />
+        ) : (
+          <span className="text-secondary-wh40k">{stars} stars</span>
+        )}
+        <div className="col-start-2 row-start-1 row-span-2 flex flex-wrap items-center justify-center gap-1.5 text-primary-wh40k">
+          {!isMow &&
+            rank &&
+            (rankIndex == null ? (
+              <span className="min-w-0 wrap-anywhere">{rank}</span>
+            ) : (
+              <span title={rank}>
+                <RankIcon rank={rankIndex} size="sm" />
+              </span>
+            ))}
+          {data.xp_level != null && <span>L{data.xp_level}</span>}
+        </div>
+        {(active != null || passive != null) && (
+          <span className="whitespace-nowrap text-secondary-wh40k">
+            A:{active ?? '—'} P:{passive ?? '—'}
+          </span>
+        )}
+      </div>
     </div>
   )
 })

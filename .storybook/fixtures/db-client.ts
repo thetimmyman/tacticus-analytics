@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
 
+import { guildTeamsScene, rosterResult } from './guild-teams'
 import { reportStory, reportTable, reportRpc } from './player-reports'
 import { exampleTeam } from './officer-review'
 import { standingRpc, standingTable } from './standings'
@@ -28,6 +29,7 @@ function scene() {
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
     !standingsStory() &&
+    !guildTeamsScene() &&
     !reportStory() &&
     id !== 'ui-mobile-primitives--corner-stack'
   )
@@ -37,6 +39,7 @@ function scene() {
     id.startsWith('ui-guild-briefing--officer') ||
     id.endsWith('--officer') ||
     (Boolean(standingsStory()) && !id.endsWith('--member')) ||
+    (Boolean(guildTeamsScene()) && !id.endsWith('--local')) ||
     id === 'ui-player-reports--lookup' ||
     id === 'ui-player-reports--comparison' ||
     id === 'ui-guild-briefing--daily' ||
@@ -212,6 +215,8 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    if (guildTeamsScene() && name === 'get_guild_team_roster')
+      return rosterResult(guildTeamsScene(), args)
     const report = reportStory()
     if (report) {
       const fixture = reportRpc(report, name, args)

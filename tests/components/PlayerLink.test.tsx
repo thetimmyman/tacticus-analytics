@@ -42,6 +42,18 @@ describe('PlayerLink', () => {
     expect(screen.queryByRole('link')).toBeNull()
   })
 
+  it('leaves out a report action when lookup is unavailable', () => {
+    mockUsePathname.mockReturnValue('/guild-teams')
+    render(
+      <PlayerLinkScope role="member">
+        <PlayerLink playerName="Example Atlas" hideWhenUnavailable>
+          Player report
+        </PlayerLink>
+      </PlayerLinkScope>
+    )
+    expect(screen.queryByText('Player report')).toBeNull()
+  })
+
   it.each(['leader', 'officer'])(
     'keeps the player, guild and season together for %s lookup',
     (role) => {

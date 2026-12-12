@@ -1,6 +1,9 @@
 // No toLocale* calls here, so .ts loses no hydration lint coverage.
 
-import { getRankIndexFromName } from '@/app/(dashboard)/roster/utils/roster-helpers'
+import {
+  getRankIndexFromName,
+  getRarityFromProgressionIndex
+} from '@/app/(dashboard)/roster/utils/roster-helpers'
 import type { GuildTeamRosterEntry } from './types'
 import type { RaidTeamHero } from '@/app/lib/constants/guild-raid-teams'
 
@@ -28,44 +31,28 @@ export interface GuildTeamsClientProps {
   desktopMode?: boolean
 }
 
-export type SortField = 'name' | 'team_score' | 'hero'
 export type SortDirection = 'asc' | 'desc'
 
-export const MIN_STARS_OPTIONS = [
-  { value: 0, label: 'All' },
-  { value: 3, label: '3\u2605+' },
-  { value: 6, label: '6\u2605+' },
-  { value: 9, label: '9\u2605+' },
-  { value: 12, label: '12\u2605+' },
-  { value: 16, label: '16\u2605+' }
-]
+export const MIN_PROGRESSION_OPTIONS = [0, 3, 6, 9, 12, 16].map((value) => ({
+  value,
+  label: value ? getRarityFromProgressionIndex(value) + '+' : 'Any rarity'
+}))
 
 export const MIN_RANK_OPTIONS = [
-  { value: 0, label: 'All' },
+  { value: 0, label: 'Any rank' },
   { value: 3, label: 'Iron+' },
   { value: 6, label: 'Bronze+' },
   { value: 9, label: 'Silver+' },
   { value: 12, label: 'Gold+' },
   { value: 15, label: 'Diamond+' },
-  { value: 18, label: 'Adamantium+' }
+  { value: 18, label: 'Adamantium+' },
+  { value: 21, label: 'Mythic+' }
 ]
 
 export const TIER_LABELS: Record<string, string> = {
   core: 'Core',
   secondary: 'Secondary',
   tertiary: 'Tertiary'
-}
-
-export const TIER_COLORS: Record<string, string> = {
-  core: 'border-yellow-500/40',
-  secondary: 'border-blue-500/30',
-  tertiary: 'border-card-border/20'
-}
-
-export const TIER_BG: Record<string, string> = {
-  core: 'bg-yellow-500/6',
-  secondary: 'bg-blue-500/6',
-  tertiary: ''
 }
 
 export const PAGE_TITLES = [
