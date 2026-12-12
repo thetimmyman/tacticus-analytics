@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { officerExample } from '../../../.storybook/fixtures/officer-review'
 import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
 import type { SeasonForecastEnvelope } from '@/app/lib/season-forecast/forecast-service'
 import type { SeasonOutlookProjection } from '@/app/lib/season-forecast/season-outlook-reduce'
@@ -11,13 +12,20 @@ const meta: Meta = {
     layout: 'fullscreen',
     nextjs: { navigation: { pathname: '/home', query: { season: '112' } } }
   },
-  beforeEach: () => {
+  beforeEach: ({ id }) => {
     const original = window.fetch
     window.fetch = async (input, init) => {
-      const path = new URL(
+      const url = new URL(
         input instanceof Request ? input.url : String(input),
         window.location.origin
-      ).pathname
+      )
+      const path = url.pathname
+      if (path.startsWith('/api/officer/'))
+        return officerExample(
+          url,
+          init?.method ?? (input instanceof Request ? input.method : 'GET'),
+          id
+        )
       if (path === '/api/user/token-alerts')
         return Response.json({ available: false })
       if (path === '/api/player-api-key/sync')
@@ -232,3 +240,17 @@ export const FirstVisit: Story = {
     </ExampleShell>
   )
 }
+
+export const Officer: Story = {
+  ...Daily,
+  parameters: {
+    nextjs: {
+      navigation: {
+        pathname: '/home',
+        query: { season: '112', view: 'officer' }
+      }
+    }
+  }
+}
+export const OfficerForbidden: Story = { ...Officer }
+export const OfficerUnavailable: Story = { ...Officer }

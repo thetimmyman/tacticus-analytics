@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
 
+import { exampleTeam } from './officer-review'
 import { raidLog } from './raid-log'
 
 const raidStory = () => {
@@ -25,6 +26,7 @@ function scene() {
     return null
   const inactive = id.endsWith('--inactive-account')
   const role =
+    id.startsWith('ui-guild-briefing--officer') ||
     id.endsWith('--officer') ||
     id === 'ui-guild-briefing--daily' ||
     id === 'ui-roster-collection--member'
@@ -118,6 +120,13 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (
+      table === 'hero_mappings' &&
+      new URLSearchParams(window.location.search)
+        .get('id')
+        ?.startsWith('ui-guild-briefing--officer')
+    )
+      return { select: () => ({ not: () => resolved(exampleTeam) }) }
     const raid = raidStory()
     if (raid) {
       if (table === 'EOT_GR_data') return raidLog(raid)

@@ -1,27 +1,10 @@
 'use client'
-
-/**
- * Ranked "People to review" list. "All signals" is the deduped union, first
- * occurrence in needs_support → team_upgrades → doing_great order.
- */
-
-import { Users } from 'lucide-react'
-import {
-  FilterChips,
-  type BriefingFilter
-} from '@/app/components/briefing/officer/FilterChips'
-import { MemberReviewRow } from '@/app/components/briefing/officer/MemberReviewRow'
+import { Users, ArrowUpRight } from 'lucide-react'
+import { Panel } from '@tacticus/ui-kit'
+import { formatNumber } from '@tacticus/app-core/formatters'
+import { MemberReviewRow } from './MemberReviewRow'
+import type { BriefingFilter } from './FilterChips'
 import type { MemberSignalRow } from '@/app/lib/officer-briefing/types'
-
-interface PeopleToReviewListProps {
-  filter: BriefingFilter
-  onFilterChange: (filter: BriefingFilter) => void
-  needsReview: MemberSignalRow[]
-  recognition: MemberSignalRow[]
-  teamUpgrades: MemberSignalRow[]
-  selectedMember: string | null
-  onSelectMember: (displayName: string) => void
-}
 
 function dedupeByName(rows: MemberSignalRow[]): MemberSignalRow[] {
   const seen = new Set<string>()
@@ -42,7 +25,7 @@ export interface DisplayBuckets {
 }
 
 /**
- * Single source of the disjoint tab taxonomy (tabs, chips, cards): Needs support =
+ * Single source of the review queues: Needs support =
  * every below-expectation case; Team upgrades = fieldable upside but not
  * needs-review; Doing great = recognition.
  */
@@ -63,88 +46,75 @@ export function computeDisplayBuckets(
   }
 }
 
+function queueSummary(filter: BriefingFilter, rows: MemberSignalRow[]) {
+  if (!rows.length) return 'No members in this group.'
+  if (filter === 'teamUpgrades') {
+    const gain = rows.reduce((sum, row) => sum + (row.readyNowUpside ?? 0), 0)
+    const largest = rows.reduce(
+      (max, row) => Math.max(max, Math.abs(row.rosterAdjustedPct ?? 0)),
+      0
+    )
+    if (gain > 0)
+      return (
+        '+' +
+        formatNumber(gain, 1) +
+        ' estimated damage with available teams' +
+        (largest ? ' · Largest gap ' + Math.round(largest) + '%' : '')
+      )
+    return 'Compare teams using characters already available.'
+  }
+  if (filter === 'doingGreat')
+    return 'Recognize members who exceeded their targets.'
+  return 'Ranked by impact, confidence and urgency.'
+}
+
 export function PeopleToReviewList({
   filter,
-  onFilterChange,
-  needsReview,
-  recognition,
-  teamUpgrades,
+  rows,
   selectedMember,
   onSelectMember
-}: PeopleToReviewListProps) {
-  const {
-    needsSupport,
-    teamUpgrades: teamUpgradesDisplayed,
-    doingGreat,
-    all
-  } = computeDisplayBuckets(needsReview, teamUpgrades, recognition)
-
-  const visible: MemberSignalRow[] =
-    filter === 'needs_support'
-      ? needsSupport
-      : filter === 'team_upgrades'
-        ? teamUpgradesDisplayed
-        : filter === 'doing_great'
-          ? doingGreat
-          : all
-
+}: {
+  filter: BriefingFilter
+  rows: MemberSignalRow[]
+  selectedMember: string | null
+  onSelectMember: (member: string, button: HTMLButtonElement) => void
+}) {
   return (
-    <section
-      className="rounded-xl border border-(--card-border) bg-card/30 overflow-hidden"
-      aria-label="People to review"
-    >
-      <header className="border-b border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Users className="h-4 w-4 text-(--accent)" aria-hidden />
-          <h2 className="text-sm font-semibold text-primary-wh40k">
-            People to review
-          </h2>
-        </div>
-        <p className="mt-0.5 pl-6 text-[11px] uppercase tracking-wider text-(--text-tertiary)">
-          Ranked by impact × confidence × urgency
+    <Panel aria-label="People to review">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-primary-wh40k">
+          <Users className="size-4 text-(--accent)" aria-hidden />
+          People to review
+        </h2>
+        <p role="status" className="text-xs text-secondary-wh40k">
+          <span className="sr-only">{rows.length} members. </span>
+          {queueSummary(filter, rows)}
         </p>
-      </header>
-
-      <div className="space-y-3 p-4">
-        <FilterChips
-          active={filter}
-          counts={{
-            needsSupport: needsSupport.length,
-            teamUpgrades: teamUpgradesDisplayed.length,
-            doingGreat: doingGreat.length,
-            all: all.length
-          }}
-          onChange={onFilterChange}
-        />
-
-        {visible.length === 0 ? (
-          <p className="py-6 text-center text-xs text-(--text-tertiary)">
-            Nothing here right now — no members match this filter.
-          </p>
-        ) : (
-          <ul className="space-y-1.5">
-            {visible.map((row) => (
-              <li key={row.displayName}>
-                <MemberReviewRow
-                  row={row}
-                  selected={row.displayName === selectedMember}
-                  onSelect={onSelectMember}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
-
-      <div className="border-t border-[color-mix(in_srgb,var(--card-border)_40%,transparent)] px-4 py-2.5 text-[11px] text-(--text-tertiary)">
-        Only exceptions are shown. Full roster stays in Guild Ops.{' '}
-        <a
-          href="/guild-management/members"
-          className="text-(--accent) hover:underline"
-        >
-          Open all members →
-        </a>
-      </div>
-    </section>
+      {rows.length > 0 ? (
+        <ul className="space-y-1.5">
+          {rows.map((row) => (
+            <li key={row.displayName}>
+              <MemberReviewRow
+                row={row}
+                selected={row.displayName === selectedMember}
+                onSelect={onSelectMember}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="py-3 text-sm text-secondary-wh40k">
+          Choose another group or open the guild roster.
+        </p>
+      )}
+      <a
+        href="/guild-management/members"
+        className="mt-1 inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-primary-wh40k hover:underline"
+      >
+        Open all members{' '}
+        <ArrowUpRight className="size-4 text-(--accent)" aria-hidden />
+      </a>
+    </Panel>
   )
 }

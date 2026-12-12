@@ -32,44 +32,36 @@ export function GuildPatterns({ patterns }: { patterns: GuildPattern[] }) {
 
   return (
     <section
-      className="rounded-xl border border-(--card-border) bg-card/30 overflow-hidden"
+      className="rounded-xl border border-(--card-border) bg-(--card-bg) overflow-hidden"
       aria-label="Guild patterns"
     >
       <header className="flex flex-wrap items-baseline gap-2 border-b border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-3">
         <h2 className="text-sm font-semibold text-primary-wh40k">
           Guild patterns
         </h2>
-        <p className="text-[11px] uppercase tracking-wider text-(--text-tertiary)">
-          Signals worth acting on once, not member by member
-        </p>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
+      <div className="divide-y divide-(--card-border) px-(--kit-pad)">
         {patterns.map((p) => {
           const meta = KIND_META[p.kind]
           return (
-            <div
-              key={p.kind}
-              className="rounded-lg border border-[color-mix(in_srgb,var(--card-border)_60%,transparent)] bg-(--bg-primary) p-3"
-            >
+            <div key={p.kind} className="py-3">
               <p
-                className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider"
-                style={{ color: meta.color }}
+                className="flex items-center gap-1.5 text-xs font-semibold"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                {meta.icon}
+                <span style={{ color: meta.color }}>{meta.icon}</span>
                 {meta.label}
               </p>
               <p className="mt-1.5 text-sm font-bold text-primary-wh40k">
                 {p.title}
               </p>
-              <p className="mt-1 text-[11px] text-secondary-wh40k">
-                {p.detail}
-              </p>
+              <p className="mt-1 text-xs text-secondary-wh40k">{p.detail}</p>
               {p.href && p.ctaLabel && (
                 <a
                   href={p.href}
-                  className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold hover:underline"
-                  style={{ color: 'var(--accent)' }}
+                  className="mt-1 inline-flex min-h-11 items-center gap-1 text-xs font-semibold hover:underline"
+                  style={{ color: 'var(--text-primary)' }}
                 >
                   {p.ctaLabel}
                   <ArrowUpRight className="h-3 w-3" aria-hidden />

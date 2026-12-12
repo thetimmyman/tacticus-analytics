@@ -5,7 +5,10 @@
  * roster_limited/insufficient verdicts render muted without a task.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ModalShell } from '@/app/components/ui/ModalShell'
+import { Panel } from '@tacticus/ui-kit'
+import { useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Check, AlertCircle, ExternalLink } from 'lucide-react'
 import { dbClient } from '@/app/lib/db/client'
@@ -21,7 +24,7 @@ import type {
 } from '@/app/lib/officer-briefing/types'
 
 interface MemberDetailPanelProps {
-  displayName: string | null
+  displayName: string
   guildCode: string
   season: string
   /** Context the list API already batched, so the detail API skips a per-member fetch. */
@@ -61,18 +64,11 @@ function isRosterStale(rosterSyncedAt: string | null, nowMs: number): boolean {
   )
 }
 
-/**
- * Tagged with its member so render can ignore a stale result without resetting
- * state in the effect; `Date.now()` is captured here to keep render pure.
- */
-type DetailResult =
-  | {
-      member: string
-      status: 'success'
-      data: MemberDetailResponse
-      rosterStale: boolean
-    }
-  | { member: string; status: 'error'; message: string }
+class MemberReadError extends Error {
+  constructor(readonly status: number) {
+    super('Member details unavailable')
+  }
+}
 
 export function MemberDetailPanel({
   displayName,
@@ -81,9 +77,36 @@ export function MemberDetailPanel({
   rowContext = null
 }: MemberDetailPanelProps) {
   const queryClient = useQueryClient()
-  const [result, setResult] = useState<DetailResult | null>(null)
-  // Tagged by member so "Copied" clears when another member opens.
-  const [copiedMember, setCopiedMember] = useState<string | null>(null)
+
+  const {
+    data: current,
+    error,
+    isFetching,
+    refetch
+  } = useQuery({
+    queryKey: ['officer-member-detail', guildCode, season, displayName],
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ display_name: displayName })
+      if (season) params.set('season', season)
+      const res = await fetch(
+        `/api/officer/member-detail?${params.toString()}`,
+        { cache: 'no-store', signal }
+      )
+      if (!res.ok) throw new MemberReadError(res.status)
+      const data = (await res.json()) as MemberDetailResponse
+      return {
+        data,
+        rosterStale: isRosterStale(data.rosterSyncedAt, Date.now())
+      }
+    },
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false
+  })
+  const [copyStatus, setCopyStatus] = useState<
+    'idle' | 'copying' | 'failed' | 'copied'
+  >('idle')
   // Resets on member switch: the parent remounts via `key={selectedMember}`.
   const [assignState, setAssignState] = useState<
     'idle' | 'loading' | 'created' | 'already' | 'error'
@@ -95,10 +118,7 @@ export function MemberDetailPanel({
   >('idle')
   const [noteOpen, setNoteOpen] = useState(false)
   const [noteDraft, setNoteDraft] = useState('')
-  const noteTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const noteDialogRef = useRef<HTMLDivElement | null>(null)
-  const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const noteReturnFocusRef = useRef<HTMLElement | null>(null)
+  const noteTextareaRef = useRef<HTMLTextAreaElement>(null)
   const { data: heroIconRows = [] } = useQuery({
     queryKey: ['officer-hero-icon-map'],
     queryFn: async (): Promise<Array<{ name: string; icon: string }>> => {
@@ -127,111 +147,21 @@ export function MemberDetailPanel({
     return map
   }, [heroIconRows])
 
-  useEffect(() => {
-    if (!displayName) return
-    let cancelled = false
-    const member = displayName
-
-    const params = new URLSearchParams({ display_name: member })
-    if (season) params.set('season', season)
-
-    fetch(`/api/officer/member-detail?${params.toString()}`, {
-      cache: 'no-store'
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(
-            res.status === 403
-              ? 'Officer access required'
-              : `Failed to load member detail (${res.status})`
-          )
-        }
-        return (await res.json()) as MemberDetailResponse
-      })
-      .then((payload) => {
-        if (!cancelled) {
-          setResult({
-            member,
-            status: 'success',
-            data: payload,
-            rosterStale: isRosterStale(payload.rosterSyncedAt, Date.now())
-          })
-        }
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setResult({
-            member,
-            status: 'error',
-            message:
-              err instanceof Error
-                ? err.message
-                : 'Failed to load member detail'
-          })
-        }
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [displayName, season])
-
-  // aria-modal behaviour: Escape, focus cycle and restore, scroll lock.
-  useEffect(() => {
-    if (!noteOpen) return
-    noteReturnFocusRef.current = document.activeElement as HTMLElement | null
-    window.requestAnimationFrame(() => {
-      noteTextareaRef.current?.focus()
-    })
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setNoteOpen(false)
-        return
-      }
-      if (e.key !== 'Tab') return
-      const focusable = noteDialogRef.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), textarea:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      )
-      if (!focusable?.length) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (!first || !last) return
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault()
-        last.focus()
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prevOverflow
-      noteReturnFocusRef.current?.focus()
-      noteReturnFocusRef.current = null
-    }
-  }, [noteOpen])
-
-  // Only honour a result for the selected member; anything else reads as loading.
-  const current = result && result.member === displayName ? result : null
-  const copied = copiedMember != null && copiedMember === displayName
-
   const invalidateCoachingTasks = () =>
     queryClient.invalidateQueries({
       queryKey: ['officer-coaching-tasks', guildCode, season]
     })
 
-  async function handleCopy(member: string, note: string) {
-    if (!note) return
+  async function handleCopy() {
+    if (!noteDraft.trim()) return
+    setCopyStatus('copying')
     try {
-      await navigator.clipboard.writeText(note)
-      setCopiedMember(member)
-      window.setTimeout(() => setCopiedMember(null), 2000)
+      await navigator.clipboard.writeText(noteDraft)
+      setCopyStatus('copied')
     } catch {
-      // Clipboard can be blocked; fail quietly.
+      setCopyStatus('failed')
+      noteTextareaRef.current?.focus()
+      noteTextareaRef.current?.select()
     }
   }
 
@@ -311,40 +241,47 @@ export function MemberDetailPanel({
     }
   }
 
-  if (!displayName) {
+  if (error) {
+    const restricted =
+      error instanceof MemberReadError &&
+      (error.status === 403 || error.status === 401)
     return (
-      <section className="rounded-xl border border-(--card-border) bg-card/30 p-6 text-center">
-        <p className="text-xs text-(--text-tertiary)">
-          Select a member to see the roster-aware breakdown.
-        </p>
-      </section>
-    )
-  }
-
-  if (!current) {
-    return (
-      <section className="rounded-xl border border-(--card-border) bg-card/30 p-4 space-y-3">
-        <div className="h-4 w-1/3 animate-pulse rounded-sm bg-[color-mix(in_srgb,var(--card-border)_60%,transparent)]" />
-        <div className="h-6 w-1/2 animate-pulse rounded-sm bg-[color-mix(in_srgb,var(--card-border)_60%,transparent)]" />
-        <div className="h-20 w-full animate-pulse rounded-sm bg-[color-mix(in_srgb,var(--card-border)_40%,transparent)]" />
-        <div className="h-12 w-full animate-pulse rounded-sm bg-[color-mix(in_srgb,var(--card-border)_40%,transparent)]" />
-      </section>
-    )
-  }
-
-  if (current.status === 'error') {
-    return (
-      <section className="rounded-xl border border-[color-mix(in_srgb,var(--danger)_50%,transparent)] bg-card/30 p-4">
+      <Panel>
         <div
-          className="flex items-center gap-2 text-sm"
-          style={{ color: 'var(--danger)' }}
+          role="alert"
+          className="flex items-center gap-2 text-sm text-primary-wh40k"
         >
-          <AlertCircle className="h-4 w-4" aria-hidden />
-          {current.message}
+          <AlertCircle
+            className="size-4 shrink-0 text-(--danger)"
+            aria-hidden
+          />
+          {restricted
+            ? 'Officer access required'
+            : 'Could not load details for ' + displayName + '.'}
         </div>
-      </section>
+        {!restricted && (
+          <button
+            type="button"
+            className="mt-2 min-h-11 rounded-lg border border-(--card-border) px-3 text-sm text-primary-wh40k hover:bg-(--hover-bg)"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            {isFetching ? 'Loading…' : 'Retry member details'}
+          </button>
+        )}
+      </Panel>
     )
   }
+
+  if (!current)
+    return (
+      <Panel aria-busy="true">
+        <p role="status" className="text-sm text-secondary-wh40k">
+          Loading details for {displayName}…
+        </p>
+        <div className="mt-2 h-36 rounded-lg bg-(--bg-secondary) motion-safe:animate-pulse" />
+      </Panel>
+    )
 
   const { data, rosterStale } = current
   const rosterUrl = `/player-stats?player=${encodeURIComponent(
@@ -365,227 +302,208 @@ export function MemberDetailPanel({
 
   return (
     <section
-      className="rounded-xl border border-(--card-border) bg-card/30 overflow-hidden"
+      className="rounded-xl border border-(--card-border) bg-(--card-bg) overflow-hidden [overflow-wrap:anywhere]"
       aria-label={`Member detail for ${data.displayName}`}
     >
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold text-primary-wh40k">
-              {data.displayName}
-            </h2>
-            {rowContext?.targetScore != null && (
-              <span
-                className="text-sm font-bold tabular-nums"
-                style={{
-                  color:
-                    rowContext.targetScore >= 1
-                      ? 'var(--success)'
-                      : 'var(--danger)'
-                }}
-              >
-                {formatPct((rowContext.targetScore - 1) * 100)} vs target
-              </span>
-            )}
-          </div>
-          {(() => {
-            // Last battle from the detail API; token bank from the batched list row.
-            const lastAgo =
-              data.lastBattleSecondsAgo ??
-              rowContext?.lastBattleSecondsAgo ??
-              null
-            const tokens =
-              rowContext?.tokensAvailable != null
-                ? `${rowContext.tokensAvailable}/${rowContext.tokenCapacity ?? 3} tokens`
-                : null
-            const parts = [
-              lastAgo != null ? `last battle ${formatAgo(lastAgo)}` : null,
-              tokens
-            ].filter(Boolean)
-            return parts.length > 0 ? (
-              <p className="text-[11px] text-(--text-tertiary)">
-                {parts.join(' · ')}
-              </p>
-            ) : null
-          })()}
+      <header className="space-y-2 border-b border-(--card-border) p-(--kit-pad)">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <h2 className="min-w-0 text-base font-bold text-primary-wh40k">
+            {data.displayName}
+          </h2>
+          {rowContext?.targetScore != null && (
+            <span className="text-sm font-bold tabular-nums text-primary-wh40k">
+              {formatPct((rowContext.targetScore - 1) * 100)} vs target
+            </span>
+          )}
         </div>
-        <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+        {(() => {
+          const lastAgo =
+            data.lastBattleSecondsAgo ?? rowContext?.lastBattleSecondsAgo
+          const tokens = rowContext?.tokensAvailable
+          const parts = [
+            lastAgo != null ? 'Last battle ' + formatAgo(lastAgo) : null,
+            tokens != null
+              ? `${tokens}${rowContext?.tokenCapacity != null ? '/' + rowContext.tokenCapacity : ''} tokens`
+              : null
+          ].filter(Boolean)
+          return parts.length ? (
+            <p className="text-xs text-secondary-wh40k">{parts.join(' · ')}</p>
+          ) : null
+        })()}
+        <div className="grid grid-cols-2 gap-1.5 text-xs font-semibold">
           <a
             href={rosterUrl}
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-(--card-border) px-2.5 py-1 text-left text-[11px] font-semibold leading-tight text-secondary-wh40k transition hover:brightness-110"
+            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-(--card-border) px-1.5 text-primary-wh40k hover:bg-(--hover-bg)"
           >
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-            Open roster
+            <ExternalLink className="size-3.5 shrink-0" aria-hidden /> Open
+            roster
           </a>
-          {data.headline &&
-            ASSIGNABLE_CLASSIFICATIONS.has(data.headline.classification) && (
-              <button
-                type="button"
-                onClick={() =>
-                  handleAssignTask(
-                    data.displayName,
-                    data.season,
-                    data.headline!
-                  )
-                }
-                disabled={
-                  assignState === 'loading' ||
-                  assignState === 'created' ||
-                  assignState === 'already'
-                }
-                className="inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-left text-[11px] font-semibold leading-tight transition hover:brightness-110 disabled:opacity-60"
-                style={{
-                  borderColor: 'var(--accent)',
-                  color:
-                    assignState === 'created' || assignState === 'already'
-                      ? 'var(--success)'
-                      : 'var(--accent)'
-                }}
-              >
-                {assignState === 'loading'
-                  ? 'Assigning…'
-                  : assignState === 'created'
-                    ? 'Task assigned'
-                    : assignState === 'already'
-                      ? 'Already open'
-                      : assignState === 'error'
-                        ? 'Retry assign'
-                        : 'Assign coaching task'}
-              </button>
-            )}
-          {data.headline &&
-            ASSIGNABLE_CLASSIFICATIONS.has(data.headline.classification) && (
-              <button
-                type="button"
-                onClick={() =>
-                  handleMarkReviewed(
-                    data.displayName,
-                    data.season,
-                    data.headline!
-                  )
-                }
-                disabled={reviewState === 'loading' || reviewState === 'done'}
-                className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-(--card-border) px-2.5 py-1 text-left text-[11px] font-semibold leading-tight transition hover:brightness-110 disabled:opacity-60"
-                style={{
-                  color:
-                    reviewState === 'done'
-                      ? 'var(--success)'
-                      : 'var(--text-secondary)'
-                }}
-              >
-                {reviewState === 'loading'
-                  ? 'Marking…'
-                  : reviewState === 'done'
-                    ? 'Reviewed'
-                    : reviewState === 'error'
-                      ? 'Retry mark reviewed'
-                      : 'Mark reviewed'}
-              </button>
-            )}
           <button
             type="button"
-            ref={noteTriggerRef}
+            disabled={!data.coachingNote}
             onClick={() => {
-              noteReturnFocusRef.current = noteTriggerRef.current
+              setCopyStatus('idle')
               setNoteDraft(data.coachingNote)
               setNoteOpen(true)
             }}
-            disabled={!data.coachingNote}
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-(--card-border) px-2.5 py-1 text-left text-[11px] font-semibold leading-tight text-secondary-wh40k transition hover:brightness-110 disabled:opacity-40"
+            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-(--card-border) px-1.5 text-primary-wh40k hover:bg-(--hover-bg) disabled:opacity-50"
           >
-            <Copy className="h-3.5 w-3.5" aria-hidden />
+            <Copy className="size-3.5 shrink-0" aria-hidden />
             Copy coaching note
           </button>
+          {data.headline &&
+            ASSIGNABLE_CLASSIFICATIONS.has(data.headline.classification) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleAssignTask(
+                      data.displayName,
+                      data.season,
+                      data.headline!
+                    )
+                  }
+                  disabled={
+                    assignState === 'loading' ||
+                    assignState === 'created' ||
+                    assignState === 'already' ||
+                    reviewState === 'loading' ||
+                    reviewState === 'done'
+                  }
+                  className="min-h-11 rounded-lg border border-(--accent) px-1.5 text-primary-wh40k hover:bg-(--hover-bg) disabled:border-(--card-border) disabled:text-secondary-wh40k"
+                >
+                  {assignState === 'loading'
+                    ? 'Assigning…'
+                    : assignState === 'created'
+                      ? 'Task assigned'
+                      : reviewState === 'done'
+                        ? 'Task acknowledged'
+                        : assignState === 'already'
+                          ? 'Already open'
+                          : assignState === 'error'
+                            ? 'Retry assign'
+                            : 'Assign coaching task'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleMarkReviewed(
+                      data.displayName,
+                      data.season,
+                      data.headline!
+                    )
+                  }
+                  disabled={
+                    assignState === 'loading' ||
+                    reviewState === 'loading' ||
+                    reviewState === 'done'
+                  }
+                  className="min-h-11 rounded-lg border border-(--card-border) px-1.5 text-primary-wh40k hover:bg-(--hover-bg) disabled:text-secondary-wh40k"
+                >
+                  {reviewState === 'loading'
+                    ? 'Marking…'
+                    : reviewState === 'done'
+                      ? 'Reviewed'
+                      : reviewState === 'error'
+                        ? 'Retry mark reviewed'
+                        : 'Mark reviewed'}
+                </button>
+              </>
+            )}
         </div>
+        <p role="status" className="sr-only">
+          {reviewState === 'done'
+            ? 'Review saved'
+            : assignState === 'created'
+              ? 'Task assigned'
+              : assignState === 'already'
+                ? 'Task already open'
+                : ''}
+        </p>
+        {assignState === 'error' && assignError && (
+          <p role="alert" className="text-sm text-primary-wh40k">
+            {assignError}
+          </p>
+        )}
+        {reviewState === 'error' && (
+          <p role="alert" className="text-sm text-primary-wh40k">
+            Could not confirm the review. Check the follow-up list before trying
+            again.
+          </p>
+        )}
       </header>
 
-      {/* Review/edit the suggested message before copying. */}
-      {noteOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          role="presentation"
-          onClick={() => setNoteOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Coaching note for ${data.displayName}`}
-            ref={noteDialogRef}
-            className="w-full max-w-lg rounded-xl border border-(--card-border) bg-(--bg-primary) p-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+      {noteOpen &&
+        createPortal(
+          <ModalShell
+            size="md"
+            ariaLabel={'Coaching note for ' + data.displayName}
+            onClose={() => setNoteOpen(false)}
           >
-            <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-primary-wh40k">
-                Coaching note for {data.displayName}
-              </h3>
+            <h2 className="text-base font-semibold [overflow-wrap:anywhere]">
+              Coaching note for {data.displayName}
+            </h2>
+            <label className="block text-sm text-secondary-wh40k">
+              <span className="sr-only">Coaching note</span>
+              <span aria-hidden="true">
+                Edit your draft before copying. Nothing is sent.
+              </span>
+              <textarea
+                ref={noteTextareaRef}
+                rows={6}
+                value={noteDraft}
+                className="mt-2 block max-h-[42dvh] min-h-24 w-full rounded-lg border border-(--card-border) bg-(--bg-secondary) p-3 text-base text-primary-wh40k sm:text-sm"
+                readOnly={copyStatus === 'copying'}
+                onChange={(event) => {
+                  setNoteDraft(event.target.value)
+                  setCopyStatus('idle')
+                }}
+              />
+            </label>
+            {copyStatus === 'failed' && (
+              <p role="alert" className="text-sm font-medium">
+                Clipboard unavailable. Copy manually using the selected text.
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
-                aria-label="Close"
                 onClick={() => setNoteOpen(false)}
-                className="text-(--text-tertiary) hover:text-primary-wh40k"
-              >
-                ×
-              </button>
-            </div>
-            <p className="mb-1 text-[11px] uppercase tracking-wider text-(--text-tertiary)">
-              Suggested message
-            </p>
-            <textarea
-              ref={noteTextareaRef}
-              value={noteDraft}
-              onChange={(e) => setNoteDraft(e.target.value)}
-              rows={6}
-              className="w-full rounded-md border border-(--card-border) bg-card/30 p-2 text-xs text-primary-wh40k"
-            />
-            <div className="mt-3 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setNoteOpen(false)}
-                className="rounded-md border border-(--card-border) px-3 py-1.5 text-[11px] font-semibold text-secondary-wh40k"
+                className="min-h-11 rounded-lg px-3 text-sm font-semibold hover:bg-(--hover-bg)"
               >
                 Close
               </button>
               <button
                 type="button"
-                onClick={() => handleCopy(data.displayName, noteDraft)}
-                disabled={!noteDraft}
-                className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[11px] font-bold disabled:opacity-40"
-                style={{
-                  backgroundColor: 'var(--accent)',
-                  color: 'var(--on-accent)'
-                }}
+                disabled={copyStatus === 'copying' || !noteDraft.trim()}
+                onClick={() => void handleCopy()}
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-3 text-sm font-semibold text-on-cta-wh40k hover:filter-none disabled:opacity-60"
               >
-                {copied ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" aria-hidden />
-                    Copied
-                  </>
+                {copyStatus === 'copied' ? (
+                  <Check className="size-4" aria-hidden />
                 ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" aria-hidden />
-                    Copy to clipboard
-                  </>
+                  <Copy className="size-4" aria-hidden />
                 )}
+                <span aria-live="polite">
+                  {copyStatus === 'copied'
+                    ? 'Copied'
+                    : copyStatus === 'copying'
+                      ? 'Copying…'
+                      : 'Copy to clipboard'}
+                </span>
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-4 p-4">
-        {assignState === 'error' && assignError && (
-          <p className="text-[11px]" style={{ color: 'var(--danger)' }}>
-            {assignError}
-          </p>
+          </ModalShell>,
+          document.body
         )}
-
+      <div className="space-y-3 p-(--kit-pad)">
         {rosterStale && (
-          <p className="text-[11px] text-(--text-tertiary)">
-            Roster data may be stale
+          <p className="text-xs text-secondary-wh40k">
+            Roster data may be out of date
             {data.rosterSyncedAt
               ? ` (last synced ${new Date(data.rosterSyncedAt).toLocaleDateString()})`
               : ' (never synced)'}
-            — best-fieldable analysis may be out of date.
+            .
           </p>
         )}
 
@@ -596,14 +514,14 @@ export function MemberDetailPanel({
             recentAttacks={data.recentAttacks ?? []}
           />
         ) : (
-          <p className="text-xs text-(--text-tertiary)">
+          <p className="text-xs text-secondary-wh40k">
             No verdict available for this member yet.
           </p>
         )}
 
         {others.length > 0 && (
           <div>
-            <p className="mb-1 text-[11px] uppercase tracking-widest text-(--text-tertiary)">
+            <p className="mb-1 text-xs uppercase tracking-widest text-secondary-wh40k">
               Other bosses
             </p>
             <ul className="divide-y divide-[color-mix(in_srgb,var(--card-border)_40%,transparent)]">
@@ -618,11 +536,10 @@ export function MemberDetailPanel({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--card-border)_40%,transparent)] px-4 py-2 text-[11px] text-(--text-tertiary)">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--card-border)_40%,transparent)] px-4 py-2 text-xs text-secondary-wh40k">
         <span>
-          Model compares boss, difficulty, upgrades, and roster-feasible teams.
+          Estimates consider the boss, difficulty, upgrades and available teams.
         </span>
-        <span>Updated after last battle</span>
       </div>
     </section>
   )
