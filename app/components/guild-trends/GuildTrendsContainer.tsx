@@ -9,7 +9,7 @@ interface GuildTrendsContainerProps {
   clusterCode: string
   latestSeason: string
   initialTrends?: GuildTrendsRow[]
-  initialRadar?: GuildVsClusterBossRow[]
+  initialBosses?: GuildVsClusterBossRow[]
 }
 
 export function GuildTrendsContainer({
@@ -17,7 +17,7 @@ export function GuildTrendsContainer({
   clusterCode,
   latestSeason,
   initialTrends,
-  initialRadar
+  initialBosses
 }: GuildTrendsContainerProps) {
   return (
     <GuildTrendsClient
@@ -25,7 +25,7 @@ export function GuildTrendsContainer({
       clusterCode={clusterCode}
       latestSeason={latestSeason}
       initialTrends={initialTrends}
-      initialRadar={initialRadar}
+      initialBosses={initialBosses}
     />
   )
 }

@@ -65,7 +65,7 @@ const meta: Meta = {
           clusterCode={scene('solo') ? '' : 'SAMPLE'}
           latestSeason="112"
           initialTrends={history}
-          initialRadar={scene('comparison-error') ? undefined : clusterBosses}
+          initialBosses={scene('comparison-error') ? undefined : clusterBosses}
         />
       </ExampleShell>
     )

@@ -3,8 +3,7 @@ import { describe, it, expect } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { vi } from 'vitest'
 import { HistoricalPerformanceSection } from '@/app/components/playerstats/OverviewTab'
-import { GuildPerformanceTrendChart } from '@/app/components/guild-trends/GuildPerformanceTrendChart'
-import { GuildReliabilityTrendChart } from '@/app/components/guild-trends/GuildReliabilityTrendChart'
+import { TrendDirection } from '@/app/components/guild-trends/TrendChartCard'
 import type { GuildTrendsRow } from '@/app/lib/hooks/queries'
 
 vi.mock('@tacticus/ui-kit', () => ({
@@ -314,26 +313,26 @@ const guildTrendsRow = (
 })
 
 describe('guild-trends chart headlines', () => {
-  it('GuildPerformanceTrendChart shows the slope for a zero-crossing vs-Cluster series', () => {
+  it('The guild chart shows the slope for a zero-crossing vs-Cluster series', () => {
     const data = [
       guildTrendsRow('100', { vs_cluster_percent: -5 }),
       guildTrendsRow('101', { vs_cluster_percent: 0 }),
       guildTrendsRow('102', { vs_cluster_percent: 5 })
     ]
-    render(<GuildPerformanceTrendChart data={data} />)
-    expect(screen.getByText('Trend:')).toBeInTheDocument()
-    expect(screen.getByText('+5.0%')).toBeInTheDocument()
+    render(<TrendDirection data={data} measure="vs_cluster_percent" />)
+    expect(screen.getByText('Trend per season')).toBeInTheDocument()
+    expect(screen.getByText('+5.0 pp')).toBeInTheDocument()
     expect(screen.queryByText('N/A')).not.toBeInTheDocument()
   })
 
-  it('GuildReliabilityTrendChart shows a signed declining slope', () => {
+  it('The reliability measure shows a signed declining slope', () => {
     const data = [
       guildTrendsRow('100', { reliability_score: 80 }),
       guildTrendsRow('101', { reliability_score: 70 }),
       guildTrendsRow('102', { reliability_score: 60 })
     ]
-    render(<GuildReliabilityTrendChart data={data} />)
-    expect(screen.getByText('Trend:')).toBeInTheDocument()
+    render(<TrendDirection data={data} measure="reliability_score" />)
+    expect(screen.getByText('Trend per season')).toBeInTheDocument()
     expect(screen.getByText('-10.0')).toBeInTheDocument()
   })
 })
