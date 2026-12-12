@@ -108,7 +108,7 @@ describe('useTokenUsageData', () => {
     await waitFor(() => expect(result.current.loading).toBe(false))
 
     const follower = result.current.players.find(
-      (player) => player.displayName === 'FOLLOWER'
+      (player) => player.displayName === 'Follower'
     )
     expect(follower?.burnedTokensUsage).toBe(0)
     expect(follower?.burnedTokens).toBe(0)
@@ -470,5 +470,217 @@ describe('useTokenUsageData', () => {
     )
 
     await waitFor(() => expect(result.current.error).toBe(abortError))
+  })
+  it('filters measured battles locally without changing full-season pace, forecasts, or refetching availability', async () => {
+    const member = {
+      player_id: 'example-one',
+      display_name: 'Atlas',
+      tokens_used: 9,
+      boss_tokens: 6,
+      prime_tokens: 3,
+      tokens_available: 1
+    }
+    rpcMock.mockResolvedValue({ data: [member], error: null })
+    const battles = ['Legendary', 'Legendary', 'Mythic'].map((rarity, i) => ({
+      Season: '103',
+      userId: member.player_id,
+      displayName: member.display_name,
+      Name: i === 2 ? 'Magnus' : 'Mortarion',
+      rarity,
+      encounterId: i === 2 ? 1 : 0,
+      damageDealt: 10 + i,
+      loopIndex: i
+    }))
+    const previous = Array.from({ length: 5 }, (_, index) => ({
+      ...battles[2],
+      Season: String(98 + index)
+    }))
+    const fetch = vi.fn(async (input: RequestInfo | URL) =>
+      Response.json(
+        String(input).includes('/battles?')
+          ? [...battles, ...previous]
+          : { players: [member] }
+      )
+    )
+    vi.stubGlobal('fetch', fetch)
+    const { result, rerender } = renderHook(
+      (tiers: Rarity[]) =>
+        useTokenUsageData({
+          guildCode: 'example',
+          season: '103',
+          selectedRarities: tiers
+        }),
+      { initialProps: [] as Rarity[], wrapper }
+    )
+    await waitFor(() => expect(result.current.players).toHaveLength(1))
+    const full = result.current.players[0]!
+    expect(full.totalTokens).toBe(9)
+    rerender(['Mythic'])
+    expect(result.current.loading).toBe(false)
+    expect(result.current.players[0]).toEqual(full)
+    expect(result.current.totalStats.totalTokens).toBe(9)
+    expect(result.current.matchingPlayers[0]).toMatchObject({
+      totalTokens: 1,
+      primeTokens: 1,
+      bossTokens: 0,
+      efficiency: 12,
+      historicalAvg: 1,
+      burnedTokensUsage: full.burnedTokensUsage
+    })
+    expect(result.current.bossDistribution).toMatchObject([
+      { bossName: 'Primes', tokenCount: 1, percentage: 100 }
+    ])
+    rerender(['Rare'])
+    expect(result.current.matchingPlayers[0]?.totalTokens).toBe(0)
+    expect(result.current.bossDistribution).toEqual([])
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(rpcMock).toHaveBeenCalledTimes(1)
+  })
+  it('does not borrow a balance or totals from another member with a matching name', async () => {
+    rpcMock.mockResolvedValue({
+      data: [
+        {
+          player_id: 'one',
+          display_name: 'Echo',
+          tokens_used: 12,
+          tokens_available: 2
+        }
+      ],
+      error: null
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/battles?')
+          ? Response.json([
+              {
+                Season: '103',
+                userId: 'two',
+                displayName: 'Echo',
+                rarity: 'Epic',
+                Name: 'Magnus',
+                damageDealt: 15
+              }
+            ])
+          : Response.json({
+              players: [
+                { player_id: 'one', display_name: 'Echo', tokens_available: 2 }
+              ]
+            })
+      )
+    )
+    const { result } = renderHook(
+      () =>
+        useTokenUsageData({
+          guildCode: 'example',
+          season: '103',
+          selectedRarities: []
+        }),
+      { wrapper }
+    )
+    await waitFor(() => expect(result.current.players).toHaveLength(2))
+    const second = result.current.players.find(
+      (player) => player.userId === 'two'
+    )
+    expect(second?.totalTokens).toBe(1)
+    expect(second?.tokensAvailable).toBeUndefined()
+    expect(result.current.totalStats.totalTokens).toBe(13)
+  })
+  it('retains totals and reports a missing battle history separately', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/battles?')
+          ? new Response(null, { status: 503 })
+          : Response.json({ players: [] })
+      )
+    )
+    const { result } = renderHook(
+      () =>
+        useTokenUsageData({
+          guildCode: 'example',
+          season: '103',
+          selectedRarities: ['Mythic']
+        }),
+      { wrapper }
+    )
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.totalStats.totalTokens).toBe(21)
+    expect(result.current.historyUnavailable).toBe(true)
+    expect(result.current.matchingPlayers).toEqual([])
+    expect(result.current.error).toBeNull()
+  })
+  it('keeps absent balances and time at the cap separate from known zeroes', async () => {
+    rpcMock.mockResolvedValue({
+      data: [
+        {
+          player_id: 'example-1',
+          display_name: 'Atlas',
+          tokens_used: 17,
+          tokens_available: null,
+          bombs_available: null,
+          time_over_cap_seconds: null
+        },
+        {
+          player_id: 'example-2',
+          display_name: 'Vale',
+          tokens_used: 10,
+          tokens_available: 0,
+          bombs_available: 0,
+          time_over_cap_seconds: 0
+        }
+      ],
+      error: null
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/battles?')
+          ? Response.json([])
+          : new Response(null, { status: 503 })
+      )
+    )
+    const { result } = renderHook(
+      () =>
+        useTokenUsageData({
+          guildCode: 'example',
+          season: '103',
+          selectedRarities: []
+        }),
+      { wrapper }
+    )
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.availabilityUnavailable).toBe(true)
+    const unknown = result.current.players.find((p) => p.userId === 'example-1')
+    expect(unknown?.tokensAvailable).toBeUndefined()
+    expect(unknown?.bombsAvailable).toBeUndefined()
+    expect(unknown?.burnedTokensUsage).toBeNull()
+    expect(unknown?.overcappedTokens).toBeUndefined()
+    expect(
+      result.current.players.find((p) => p.userId === 'example-2')
+    ).toMatchObject({
+      tokensAvailable: 0,
+      bombsAvailable: 0,
+      overcappedTokens: 0
+    })
+  })
+  it('reports a read failure when all sources fail instead of a clean empty season', async () => {
+    rpcMock.mockResolvedValue({ data: null, error: new Error('failed') })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 503 }))
+    )
+    const { result } = renderHook(
+      () =>
+        useTokenUsageData({
+          guildCode: 'example',
+          season: '103',
+          selectedRarities: []
+        }),
+      { wrapper }
+    )
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.error).toBeInstanceOf(Error)
+    expect(result.current.players).toEqual([])
   })
 })

@@ -49,3 +49,7 @@ export const NoHistory: Story = {}
 export const NoAvailability: Story = {}
 export const Unavailable: Story = {}
 export const NoForecast: Story = {}
+
+export const Pace: Story = {}
+export const Closed: Story = {}
+export const GuildOnly: Story = {}

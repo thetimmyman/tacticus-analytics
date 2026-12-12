@@ -1,59 +1,69 @@
 'use client'
 
 import { memo } from 'react'
+import { Panel } from '@tacticus/ui-kit'
+import { Layers } from 'lucide-react'
 import { BossLink } from '@/app/components/ui/BossLink'
-import { formatPercentage } from '@tacticus/app-core/formatters'
+import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import type { BossTokenData } from './types'
-
-interface BossDistributionChartProps {
-  bossDistribution: BossTokenData[]
-}
+import { BreakdownRow } from './UsageRows'
 
 function BossDistributionChart({
-  bossDistribution
-}: BossDistributionChartProps) {
+  bossDistribution,
+  season,
+  scope = 'All rarities'
+}: {
+  bossDistribution: BossTokenData[]
+  season?: string
+  scope?: string
+}) {
+  const total = bossDistribution.reduce((sum, boss) => sum + boss.tokenCount, 0)
   return (
-    <div className="card-wh40k p-3 sm:p-4">
-      <h3 className="heading-wh40k text-base sm:text-lg mb-3">
-        Boss Token Distribution
-      </h3>
-
-      <div className="mb-3">
-        <div className="flex h-3 sm:h-4 rounded-full overflow-hidden">
-          {bossDistribution.map((boss) => (
-            <div
-              key={boss.bossName}
-              style={{
-                width: `${boss.percentage}%`,
-                backgroundColor: boss.color
-              }}
-              className="h-full"
-            />
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 sm:gap-2 text-xs sm:text-sm">
-        {bossDistribution.slice(0, 6).map((boss) => (
-          <div
-            key={boss.bossName}
-            className="flex items-center space-x-1 sm:space-x-2"
-          >
-            <div
-              className="w-2 h-2 sm:w-3 sm:h-3 rounded-full shrink-0"
-              style={{ backgroundColor: boss.color }}
-            />
-            <span className="truncate text-xs text-primary-wh40k">
-              <BossLink bossName={boss.bossName}>
-                {boss.bossName.replace(/^L\d\s/, '')}
-              </BossLink>
-              : {formatPercentage(boss.percentage / 100, 0)}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
+    <Panel
+      title="Tokens by boss"
+      headingLevel={2}
+      meta={scope + ' · ' + total + ' used'}
+    >
+      {!total ? (
+        <p className="text-sm text-secondary-wh40k">
+          No battles match these rarities.
+        </p>
+      ) : (
+        <ul className="space-y-1">
+          {bossDistribution.map(
+            ({ bossName, tokenCount, percentage, color }) => (
+              <BreakdownRow
+                key={bossName}
+                label={
+                  bossName === 'Primes' || bossName === 'Unknown' ? (
+                    <span className="flex min-h-11 items-center gap-2">
+                      <Layers
+                        size={24}
+                        aria-hidden
+                        className="mx-1 text-secondary-wh40k"
+                      />
+                      {bossName}
+                    </span>
+                  ) : (
+                    <BossLink
+                      bossName={bossName}
+                      season={season}
+                      showPortrait
+                      className="flex min-h-11 items-center"
+                    >
+                      {getBossDisplayName(bossName.replace(/^[LM]\d+\s+/, ''))}
+                    </BossLink>
+                  )
+                }
+                value={tokenCount}
+                color={color}
+                percent={percentage}
+              />
+            )
+          )}
+        </ul>
+      )}
+    </Panel>
   )
 }
-
 export default memo(BossDistributionChart)

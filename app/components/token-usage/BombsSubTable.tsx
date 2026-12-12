@@ -6,6 +6,7 @@
  */
 
 import { memo } from 'react'
+import Image from 'next/image'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import type { SeasonForecastEnvelope } from '@/app/lib/season-forecast/forecast-service'
 
@@ -17,37 +18,42 @@ function BombsSubTable({ forecast }: BombsSubTableProps) {
   if (!forecast) return null
   const { bombs } = forecast
 
+  const ended = forecast.season.seconds_remaining <= 0
   return (
-    <div
-      className="rounded-md border border-(--card-border) bg-(--bg-primary) p-3 space-y-2"
+    <section
+      className="flex flex-wrap items-center gap-3 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)"
       data-testid="bombs-sub-table"
       aria-label="Bomb pool summary"
     >
-      <div className="text-xs font-semibold uppercase tracking-wide text-secondary-wh40k">
-        Bomb pool · separate from tokens
+      <div className="flex items-center gap-2">
+        <Image
+          src="/images/tokens/ui_icon_bomb.png"
+          alt=""
+          width={36}
+          height={36}
+          unoptimized
+          className="size-9 object-contain"
+        />
+        <div>
+          <h2 className="text-sm font-semibold">Bombs</h2>
+          <p className="text-xs text-secondary-wh40k">Tracked separately</p>
+        </div>
       </div>
-      <dl className="grid grid-cols-3 gap-2 text-sm">
-        <div>
-          <dt className="text-xs text-(--text-tertiary)">Ready now</dt>
-          <dd className="font-semibold text-primary-wh40k">
-            {formatNumber(bombs.available_now, 0)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-(--text-tertiary)">Yet to regen</dt>
-          <dd className="font-semibold text-primary-wh40k">
-            {formatNumber(bombs.yet_to_regen, 0)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-(--text-tertiary)">By season end</dt>
-          <dd className="font-semibold text-(--accent)">
-            {formatNumber(bombs.capacity, 0)}
-          </dd>
-        </div>
+      <dl className="grid min-w-0 flex-1 basis-60 grid-cols-3 gap-1 text-center tabular-nums">
+        {[
+          [ended ? 'At close' : 'Ready', bombs.available_now],
+          ['Due to refill', bombs.yet_to_regen],
+          ['By season end', bombs.capacity]
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs text-secondary-wh40k">{label}</dt>
+            <dd className="text-lg font-semibold">
+              {formatNumber(Number(value), 0)}
+            </dd>
+          </div>
+        ))}
       </dl>
-    </div>
+    </section>
   )
 }
-
 export default memo(BombsSubTable)

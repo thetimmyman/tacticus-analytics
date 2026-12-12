@@ -6,6 +6,10 @@
  */
 
 import { memo } from 'react'
+import Link from 'next/link'
+import Image from 'next/image'
+import { ArrowUpRight, Clock3 } from 'lucide-react'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { formatShortDuration } from './utils'
 import type { SeasonForecastEnvelope } from '@/app/lib/season-forecast/forecast-service'
@@ -16,6 +20,7 @@ import {
 } from '@/app/lib/season-forecast/boss-feasibility-math'
 import {
   displayFinishLap,
+  finishIsStale,
   finishFromRotationSim
 } from '@/app/lib/season-forecast/lap-projection-display'
 import { selectSpendableCapFigures } from '@/app/lib/season-forecast/pace-figures'
@@ -34,15 +39,15 @@ const TONE_STYLE: Record<
 > = {
   on_track: {
     label: 'On track',
-    className: 'text-green-400 border-green-400/40 bg-green-400/10'
+    className: 'border-emerald-500/60 bg-emerald-500/10'
   },
   watch: {
     label: 'Watch',
-    className: 'text-amber-300 border-amber-300/40 bg-amber-300/10'
+    className: 'border-amber-500/60 bg-amber-500/10'
   },
   at_risk: {
     label: 'At risk',
-    className: 'text-red-400 border-red-400/40 bg-red-400/10'
+    className: 'border-red-500/60 bg-red-500/10'
   }
 }
 
@@ -81,103 +86,148 @@ function SeasonFeasibilityCard({
       ]
     : null
 
+  const stale = lap && finishIsStale(lap)
+  const stage = lap && finishFromRotationSim(lap) ? outlook?.finish : null
+  const pace = figures.source === 'pace'
   return (
-    <div
-      className="rounded-lg border border-(--card-border) bg-(--card-bg) p-4 space-y-4"
-      aria-label="Season token feasibility"
+    <section
       data-testid="season-feasibility-card"
+      aria-label="Season token feasibility"
+      className="overflow-hidden rounded-xl border border-(--card-border) bg-(--card-bg) text-primary-wh40k tabular-nums"
     >
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wide text-secondary-wh40k">
-          Spendable tokens by end of season
-        </h3>
-        {tone && (
-          <span
-            className={`rounded-full border px-2 py-0.5 text-xs font-medium ${tone.className}`}
-          >
-            {tone.label}
-          </span>
-        )}
-      </div>
-
-      <dl className="grid grid-cols-3 gap-3 text-sm">
-        <div>
-          <dt className="text-xs text-(--text-tertiary)">In bank now</dt>
-          <dd className="text-lg font-bold text-primary-wh40k">
-            {formatNumber(tokens.available_now, 0)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-(--text-tertiary)">
-            {seasonEnded
-              ? 'Would regen'
-              : `New before end${countdown ? ` (${countdown})` : ''}`}
-          </dt>
-          <dd className="text-lg font-bold text-primary-wh40k">
-            +{formatNumber(tokens.yet_to_regen, 0)}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-(--text-tertiary)">
-            {figures.source === 'pace'
-              ? 'Spendable at current pace'
-              : 'Total possible'}
-          </dt>
-          <dd className="text-lg font-bold text-(--accent)">
-            {formatNumber(figures.spendableByEnd, 0)}
-          </dd>
-          {/* Pace is cap-limited and can undercut the bank, so col1 + col2 need not equal col3. */}
-          {figures.source === 'pace' && (
-            <div className="text-[11px] leading-tight text-(--text-tertiary)">
-              cap-limited — not bank + new
+      <div className="grid items-center gap-(--kit-gap) bg-[radial-gradient(ellipse_at_top_left,color-mix(in_srgb,var(--accent)_12%,transparent),transparent_72%)] p-(--kit-pad) lg:grid-cols-2">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <h2 className="text-base font-semibold">
+              {seasonEnded ? 'Season closed' : 'Season forecast'}
+            </h2>
+            {!seasonEnded && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-secondary-wh40k">
+                <Clock3 size={15} aria-hidden />
+                {countdown} left
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <Image
+              src="/images/tokens/ui_icon_resource_token_battle_guildboss.png"
+              width={48}
+              height={48}
+              className="size-12 object-contain drop-shadow-sm"
+              alt=""
+              unoptimized
+            />
+            <div className="min-w-0">
+              <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
+                <strong className="text-3xl leading-tight tracking-tight">
+                  {formatNumber(
+                    seasonEnded ? tokens.available_now : figures.spendableByEnd,
+                    0
+                  )}
+                </strong>
+                {seasonEnded
+                  ? 'in the saved balance'
+                  : pace
+                    ? 'to spend by season end'
+                    : 'if balances refill'}
+              </p>
+              {!seasonEnded && (
+                <p className="text-sm text-secondary-wh40k">
+                  {formatNumber(tokens.available_now, 0)} ready now
+                  {!pace &&
+                    ' · ' +
+                      formatNumber(tokens.yet_to_regen, 0) +
+                      ' due to refill'}
+                </p>
+              )}
             </div>
+          </div>
+          {pace && !seasonEnded && (
+            <p className="text-xs text-secondary-wh40k">
+              Up to {formatNumber(tokens.yet_to_regen, 0)} tokens can refill
+              without spending. Using tokens frees up more refills, within each
+              player’s season limit.
+            </p>
           )}
         </div>
-      </dl>
-
-      {figures.capBoundPlayers > 0 && (
-        <p className="text-xs text-amber-300/80">
-          {figures.source === 'pace' ? 'At current pace, ' : ''}
-          {formatNumber(figures.capBoundPlayers, 0)} player
-          {figures.capBoundPlayers === 1 ? '' : 's'} may hit the 3-token cap and
-          waste ~{formatNumber(figures.estimatedCapWaste, 0)} token
-          {figures.estimatedCapWaste === 1 ? '' : 's'} before end of season.
-        </p>
-      )}
-
-      <div className="border-t border-(--card-border) pt-3">
-        {lap && finishLapDisplay !== null && finishPct !== null ? (
-          <p className="text-sm text-secondary-wh40k">
-            Projected to reach{' '}
-            <span className="font-semibold text-primary-wh40k">
-              lap {finishLapDisplay}
-            </span>{' '}
-            at{' '}
-            <span className="font-semibold text-primary-wh40k">
-              {finishPct}%
-            </span>{' '}
-            with these tokens
-            <span className="text-(--text-tertiary)">
-              {' '}
-              · {lap.confidence} confidence
-            </span>
-            . For the full per-boss plan, open the{' '}
-            <a
-              href="/boss-assignments/season-planner"
-              className="text-(--accent) hover:underline"
-            >
-              season planner
-            </a>
-            .
-          </p>
-        ) : (
-          <p className="text-sm text-(--text-tertiary)">
-            The rotation projection builds after the guild completes a lap this
-            season.
-          </p>
+        {!seasonEnded && (
+          <div className="min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) p-3">
+            {lap &&
+            !stale &&
+            finishLapDisplay !== null &&
+            finishPct !== null ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <p className="text-xs font-medium text-secondary-wh40k">
+                    Projected finish · On lap {lap.current_lap + 1} now
+                  </p>
+                  {tone && (
+                    <span
+                      className={
+                        'rounded-full border px-2 py-0.5 text-xs font-semibold ' +
+                        tone.className
+                      }
+                    >
+                      {tone.label}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  {stage && (
+                    <span aria-hidden>
+                      <BossPortrait bossName={stage.bossName} size="small" />
+                    </span>
+                  )}
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <h3 className="text-xl font-bold tracking-tight">
+                      Lap {finishLapDisplay}
+                    </h3>
+                    {stage && (
+                      <span className="text-sm font-semibold wrap-anywhere">
+                        {stage.stageCode} · {stage.bossName}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div
+                  aria-hidden
+                  className="my-2 h-2 overflow-hidden rounded-full bg-(--hover-bg)"
+                >
+                  <div
+                    className="h-full rounded-full bg-(--accent)"
+                    style={{ width: finishPct + '%' }}
+                  />
+                </div>
+                <p className="flex flex-wrap justify-between gap-x-2 text-xs text-secondary-wh40k">
+                  <span>
+                    {finishPct}% of {stage ? 'stage' : 'lap'}
+                  </span>
+                  <span className="first-letter:uppercase">
+                    {lap.confidence} confidence
+                  </span>
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-secondary-wh40k">
+                {stale && lap
+                  ? 'The finish projection is updating. Currently on lap ' +
+                    (lap.current_lap + 1) +
+                    '.'
+                  : 'Complete a lap this season to get a finish projection.'}
+              </p>
+            )}
+          </div>
         )}
       </div>
-    </div>
+      <div className="border-t border-(--card-border) px-(--kit-pad)">
+        <Link
+          href={'/boss-assignments/season?season=' + season.number}
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold hover:underline"
+        >
+          Season planner <ArrowUpRight size={16} aria-hidden />
+        </Link>
+      </div>
+    </section>
   )
 }
 
