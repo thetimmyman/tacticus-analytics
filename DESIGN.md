@@ -215,3 +215,12 @@ operation that the shared sort contract does not support.
 - Verify light and dark themes, narrow widths, keyboard input and the last record.
 - Offset sticky page headers by the 3rem top strip, not by a fixed constant of their own.
 - Follow [UX-CONTRACT.md](UX-CONTRACT.md) for the responsive presentation contract.
+
+### Finding a page
+
+The top strip exposes a labelled search button with a shortcut hint. The phone
+bar uses the same button with a search icon and accessible name. Its dialog stays
+near the top when the list narrows. Rows pair a page name with its workspace,
+with a check on the current page and an arrow for external destinations.
+A line connects the open sidebar group and a stronger bar marks the selected
+section. The active phone tab has a top marker, heavier icon and tinted fill.

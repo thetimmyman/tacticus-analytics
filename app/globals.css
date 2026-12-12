@@ -1430,3 +1430,33 @@
     padding-bottom: 2rem;
   }
 }
+
+/* Keep the finder pinned near the top as results narrow or the keyboard opens. */
+.page-finder[role='dialog'] {
+  inset: max(env(safe-area-inset-top), 5dvh) 0 auto;
+  margin: 0 auto;
+  width: min(36rem, calc(100% - 1rem));
+  max-height: min(38rem, 85dvh);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  border-radius: 1rem;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+}
+.page-finder[role='dialog'] > button {
+  top: 0.375rem;
+  right: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.page-finder:has(input:focus-visible) li:first-child a {
+  background: var(--hover-bg);
+  box-shadow: inset 3px 0 var(--primary);
+}
+
+.page-finder [type='search']:focus-visible {
+  box-shadow: 0 2px var(--primary);
+}

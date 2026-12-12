@@ -95,6 +95,41 @@ describe('desktop navigation', () => {
     ).toBeVisible()
   })
 
+  it('finds visible pages across closed groups and keeps the selected season', async () => {
+    const keyboard = userEvent.setup()
+    navigation.season = '83'
+    renderChrome()
+
+    const trigger = screen.getByRole('button', { name: 'Find a page' })
+    await keyboard.click(trigger)
+    const finder = within(screen.getByRole('dialog', { name: 'Find a page' }))
+    const search = finder.getByRole('searchbox')
+    expect(search).toHaveFocus()
+    expect(finder.queryByRole('link', { name: /Player Lookup/ })).toBeNull()
+
+    await keyboard.type(search, 'war  LINE')
+    const lineup = finder.getByRole('link', { name: /Lineups/ })
+    expect(lineup).toHaveAttribute('href', '/wars/lineups/offense?season=83')
+    expect(finder.queryByRole('link', { name: /Roster/ })).toBeNull()
+    await keyboard.keyboard('{ArrowDown}')
+    expect(lineup).toHaveFocus()
+    await keyboard.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
+  it('leads with War Reports for war, ahead of substring matches such as Awards', async () => {
+    const keyboard = userEvent.setup()
+    renderChrome()
+    await keyboard.click(screen.getByRole('button', { name: 'Find a page' }))
+    const finder = within(screen.getByRole('dialog'))
+    await keyboard.type(finder.getByRole('searchbox'), 'war')
+    expect(finder.getAllByRole('link')[0]).toHaveAccessibleName(
+      'War Reports War'
+    )
+    await keyboard.keyboard('{Escape}')
+  })
+
   it('shows officer destinations to an officer', () => {
     navigation.pathname = '/player-performance'
     renderChrome({ effectiveRole: 'officer' })

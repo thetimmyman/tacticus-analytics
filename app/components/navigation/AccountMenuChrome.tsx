@@ -50,11 +50,11 @@ export function AccountMenuHeader({
 
   return (
     <div className="border-b border-(--card-border) bg-linear-to-r from-[color-mix(in_srgb,var(--primary)_10%,transparent)] to-[color-mix(in_srgb,var(--accent)_10%,transparent)] p-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div
-          className={`flex items-center ${isMobile ? 'space-x-2' : 'space-x-3'}`}
+          className={`flex min-w-0 items-center ${isMobile ? 'space-x-2' : 'space-x-3'}`}
         >
-          <div className={isMobile ? 'h-8 w-8' : 'h-10 w-10'}>
+          <div className={isMobile ? 'h-8 w-8 shrink-0' : 'h-10 w-10 shrink-0'}>
             <Avatar
               displayName={profile?.display_name || user.email || 'User'}
               guildCode={profile?.guild_code || 'DEFAULT'}
@@ -62,7 +62,7 @@ export function AccountMenuHeader({
               avatarUrl={profile?.avatar_url}
             />
           </div>
-          <div>
+          <div className="min-w-0 wrap-anywhere">
             <p
               className={`font-semibold text-primary-wh40k ${isMobile ? 'text-xs' : 'text-sm'}`}
             >

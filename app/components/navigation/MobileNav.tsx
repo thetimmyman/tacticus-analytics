@@ -20,6 +20,7 @@ import {
   type AccountNavigationUser
 } from './account-navigation'
 import { WorkspaceSectionMenuLink } from './WorkspaceSectionMenuLink'
+import { PageFinder } from './PageFinder'
 import { MobileTabBar } from './MobileTabBar'
 import { AccountMenuHeader, AccountMenuLogout } from './AccountMenuChrome'
 
@@ -71,7 +72,7 @@ export function MobileNav({
           <Link
             href="/home"
             aria-label="Tacticus Analytics"
-            className="flex min-h-11 shrink-0 items-center"
+            className="flex min-h-11 min-w-11 shrink-0 items-center rounded-lg focus-visible:outline-2"
           >
             {guildThemeData?.logo_url ? (
               <img
@@ -82,12 +83,20 @@ export function MobileNav({
             ) : (
               <AnalyticsIcon className="h-7 w-7 shrink-0 text-(--primary)" />
             )}
-            <span className="ml-1.5 text-sm font-bold font-mono text-(--primary)">
+            <span className="ml-1.5 hidden min-[390px]:inline text-sm font-bold tracking-tight text-primary-wh40k">
               <span className="sr-only sm:not-sr-only">Tacticus </span>Analytics
             </span>
           </Link>
 
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+            {!inactiveNavigation && (
+              <PageFinder
+                compact
+                workspaces={filteredWorkspaces}
+                currentSeason={currentSeason}
+                pathname={pathname}
+              />
+            )}
             {!inactiveNavigation && (
               <div
                 data-testid="mobile-season-control"
@@ -143,7 +152,7 @@ export function MobileNav({
               <RadixDropdownMenuContent
                 align="end"
                 sideOffset={4}
-                className="w-64 max-h-[min(85dvh,calc(100dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_3.5rem_-_var(--mobile-navigation-height)))] overflow-y-auto bg-(--dropdown-bg-solid) border border-(--card-border)"
+                className="w-[min(23rem,calc(100vw-1rem))] max-h-[min(85dvh,calc(100dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_3.5rem_-_var(--mobile-navigation-height)))] overflow-y-auto bg-(--dropdown-bg-solid) border border-(--card-border)"
               >
                 <AccountMenuHeader
                   currentSeason={currentSeason}

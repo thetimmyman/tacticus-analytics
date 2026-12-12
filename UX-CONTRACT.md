@@ -85,3 +85,16 @@ page actions at narrow phone widths and a desktop width. Exercise keyboard
 sorting, navigation targets, long titles, empty/unavailable states and both
 supported theme modes with synthetic data. Native component fixtures qualify
 the changed layout families; they do not claim a new backend or device capability.
+
+## Page finder
+
+The search button and Ctrl+K or Command+K open the same dialog from the active
+navigation bar. The shortcut leaves form fields, editors, menus and other dialogs
+alone. The finder uses only the visible sections already supplied to that bar.
+It filters locally by page and workspace, carries the selected season to internal
+links, and labels external links that open in a new tab. No search history is saved.
+Inactive sessions keep their limited menu.
+
+The field starts empty. Type words in any order, then press Enter to follow the
+first match. Up and Down move between results and the field. Each row is a link
+that also works with Tab. Clear restores the list, and Escape restores focus.
