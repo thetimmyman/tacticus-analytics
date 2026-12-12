@@ -108,7 +108,15 @@ export function bosses(c: Paint, page: BossPage, art: Art, p: Palette) {
     row.sides.forEach((side, j) => {
       const x = 61 + (j % 2) * 408
       const mid = y + 277 + Math.floor(j / 2) * 76
-      portrait(c, art.get(s.level + ':' + j), x + 29, mid, 26, 'S' + (j + 1))
+      portrait(
+        c,
+        art.get(s.level + ':' + j),
+        x + 29,
+        mid,
+        26,
+        gold,
+        'S' + (j + 1)
+      )
       label(c, side.name, x + 74, mid - 13, 310, 25)
       const damage =
         side.median == null ? '' : '  ·  ' + amount(side.median) + ' median'

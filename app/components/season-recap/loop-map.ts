@@ -134,6 +134,15 @@ export function loopMap(c: Paint, page: LoopPage, art: Art, p: Palette) {
   label(c, 'TOTAL TOKENS', 42, base + 38, 268, 26)
   label(c, 'vs average', 42, base + 81, 269, 23, muted)
   label(c, 'Fewer tokens is better', 42, base + 115, 266, 21, ice, 'left', 500)
-  label(c, raid.average?.toFixed(1) ?? '—', avgX, base + 38, 118, 32, 'center')
+  label(
+    c,
+    raid.average?.toFixed(1) ?? '—',
+    avgX,
+    base + 38,
+    118,
+    32,
+    gold,
+    'center'
+  )
   indices.forEach((index, j) => cells(c, page, left + w * j, w, index, base, p))
 }
