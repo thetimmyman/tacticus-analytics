@@ -1,4 +1,4 @@
-export type RangeOption = '6' | '12' | '24' | 'all'
+export type RangeOption = import('@/app/lib/war/war-range').WarRange
 
 export type WarRow = {
   war_id: string

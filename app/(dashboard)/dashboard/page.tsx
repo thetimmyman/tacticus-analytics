@@ -1,4 +1,5 @@
 import dynamicImport from 'next/dynamic'
+import { getSeasonProgressionConfig } from '@/app/lib/loki/season-configs'
 import { getLatestSeason } from '@/app/lib/utils/season'
 import { isAlphaDeploymentEnvironment } from '@/app/lib/utils/deployment-environment'
 import { resolveEffectiveSeason } from '@/app/lib/season-date/precedence'
@@ -104,6 +105,15 @@ export default async function DashboardPage({ searchParams }: PageProps) {
     }
   }
 
+  let recapLevels: string[] | undefined
+  try {
+    recapLevels = getSeasonProgressionConfig(
+      Number(selectedSeason)
+    )?.loopSequence
+  } catch {
+    // The recap can infer repeated sets from the battle log.
+  }
+
   return (
     <Suspense
       fallback={
@@ -113,6 +123,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
       <DashboardSummary
         selectedGuild={selectedGuild}
         selectedSeason={selectedSeason}
+        recapLevels={recapLevels}
         hasCluster={hasValidCluster}
         isAlpha={isAlpha}
         isLatestSeason={selectedSeason === latestSeason}
