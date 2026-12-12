@@ -1,6 +1,7 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
+import { parseSeasonParam } from '@/app/lib/boss-assignments/target-token-season'
+import { usePathname, useSearchParams } from 'next/navigation'
 import {
   PageTabsSubnav,
   type PageTab
@@ -15,7 +16,8 @@ export interface BossAssignmentsSubnavProps {
 /** Season Planner needs season-planner access. */
 export function buildBossAssignmentsTabs(
   hasSeasonAccess: boolean,
-  hasSeasonStart = false
+  hasSeasonStart = false,
+  season?: string | null
 ): PageTab[] {
   const tabs: PageTab[] = [
     {
@@ -44,7 +46,22 @@ export function buildBossAssignmentsTabs(
       href: '/boss-assignments/season'
     })
   }
-  return tabs
+  const selected = parseSeasonParam(season)
+  const shortLabels: Record<string, string> = {
+    assignments: 'Queue',
+    performance: 'Results',
+    targets: 'Targets',
+    'season-start': 'Start',
+    season: 'Plan'
+  }
+  return tabs.map((tab) => ({
+    ...tab,
+    shortLabel: shortLabels[tab.value],
+    href:
+      tab.href && selected && tab.value !== 'season-start'
+        ? tab.href + '?season=' + selected
+        : tab.href
+  }))
 }
 
 /** A no-access viewer on `/season` falls back to 'assignments', never a missing tab. */
@@ -73,7 +90,12 @@ export function BossAssignmentsSubnav({
   hasSeasonStart = false
 }: BossAssignmentsSubnavProps) {
   const pathname = usePathname()
-  const tabs = buildBossAssignmentsTabs(hasSeasonAccess, hasSeasonStart)
+  const seasons = useSearchParams().getAll('season')
+  const tabs = buildBossAssignmentsTabs(
+    hasSeasonAccess,
+    hasSeasonStart,
+    seasons.length === 1 ? seasons[0] : null
+  )
   const active = activeBossAssignmentsTab(
     pathname,
     tabs.map((t) => t.value)
@@ -81,6 +103,7 @@ export function BossAssignmentsSubnav({
 
   return (
     <PageTabsSubnav
+      className="max-sm:[&_nav]:min-w-0"
       tabs={tabs}
       value={active}
       ariaLabel="Boss Assignments sections"

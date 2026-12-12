@@ -10,6 +10,8 @@ import { cn } from '@/app/lib/utils/cn'
 export interface PageTab {
   value: string
   label: string
+  /** Compact alternative when several sections share a phone-width rail. */
+  shortLabel?: string
   icon?: ReactNode
   badge?: ReactNode
   /** Optional paired ids for same-page tab panels. */
@@ -105,6 +107,8 @@ export function PageTabsSubnav({
           const baseCls = cn(
             'min-h-[44px] px-2.5 md:px-4 py-2 text-xs md:text-sm font-medium transition-colors duration-200',
             'border-b-2 focus-visible:outline-offset-[-3px] whitespace-nowrap shrink-0 inline-flex items-center gap-2',
+            tab.shortLabel &&
+              'max-sm:flex-1 max-sm:justify-center max-sm:px-1.5',
             active
               ? 'border-accent-wh40k text-primary-wh40k font-semibold bg-(--hover-bg) rounded-t-lg'
               : 'border-transparent text-secondary-wh40k hover:text-primary-wh40k hover:border-(--text-secondary)',
@@ -118,7 +122,12 @@ export function PageTabsSubnav({
                   {tab.icon}
                 </span>
               )}
-              <span>{tab.label}</span>
+              {tab.shortLabel && (
+                <span className="sm:hidden">{tab.shortLabel}</span>
+              )}
+              <span className={tab.shortLabel ? 'hidden sm:inline' : undefined}>
+                {tab.label}
+              </span>
               {tab.badge && (
                 <span
                   className={cn(
@@ -141,6 +150,11 @@ export function PageTabsSubnav({
                 href={tab.href}
                 className={baseCls}
                 id={tab.id}
+                aria-label={
+                  tab.shortLabel && tab.shortLabel !== tab.label
+                    ? tab.shortLabel + ' · ' + tab.label
+                    : undefined
+                }
                 aria-controls={tab.controls}
                 role="tab"
                 aria-selected={active}
@@ -160,6 +174,11 @@ export function PageTabsSubnav({
               onClick={() => !tab.disabled && onValueChange?.(tab.value)}
               className={baseCls}
               id={tab.id}
+              aria-label={
+                tab.shortLabel && tab.shortLabel !== tab.label
+                  ? tab.shortLabel + ' · ' + tab.label
+                  : undefined
+              }
               aria-controls={tab.controls}
               role="tab"
               aria-selected={active}

@@ -108,5 +108,13 @@ export default async function SeasonPlannerPage({
     redirect('/boss-assignments/current')
   }
 
-  return <BossAssignments profile={profile} mode="season" canEdit={canEdit} />
+  const params = await searchParams
+  return (
+    <BossAssignments
+      profile={profile}
+      mode="season"
+      canEdit={canEdit}
+      seasonOverride={typeof params?.season === 'string' ? params.season : null}
+    />
+  )
 }

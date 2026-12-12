@@ -165,6 +165,13 @@ export interface SolverResponse {
   player_budgets?: Record<string, PlayerBudgetEntry>
   sequence?: QueueStageEntry[]
   metrics?: QueueMetrics
+  planFreshness?: {
+    battleDataAsOf: string | null
+    memberSyncMaxAt: string | null
+    liveTokensCalledAt: string | null
+    liveTokensSource:
+      'live_api' | 'no_api_key' | 'api_unavailable' | 'decrypt_failed'
+  }
 }
 
 export interface StageEncounterProjectionEntry {

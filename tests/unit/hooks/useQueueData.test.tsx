@@ -59,4 +59,51 @@ describe('useQueueData error handling', () => {
     )
     expect(body).toEqual({ mode: 'current', season_number: '104' })
   })
+
+  it('does not let a slower request end a refresh or replace a newer queue', async () => {
+    const resolve: Array<(value: Response) => void> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((done) => resolve.push(done)))
+    )
+    const { result } = renderHook(() => useQueueData())
+    let earlier!: Promise<unknown>, later!: Promise<unknown>
+    act(() => {
+      earlier = result.current.fetchQueue('current', '104')
+      later = result.current.fetchQueue('current', '105')
+    })
+    await act(async () => {
+      resolve[0]!(Response.json({ success: true, current_stage: 'L1' }))
+      await earlier
+    })
+    expect(result.current.loading).toBe(true)
+    expect(result.current.data).toBeNull()
+    await act(async () => {
+      resolve[1]!(Response.json({ success: true, current_stage: 'M1' }))
+      await later
+    })
+    expect(result.current.data?.current_stage).toBe('M1')
+    expect(result.current.loading).toBe(false)
+  })
+
+  it('keeps a previous queue on a failed refresh and marks it stale', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ success: true, current_stage: 'M2' })
+        )
+        .mockRejectedValueOnce(new Error('offline'))
+    )
+    const { result } = renderHook(() => useQueueData())
+    await act(async () => {
+      await result.current.fetchQueue('current', '103')
+    })
+    await act(async () => {
+      await result.current.fetchQueue('current', '103')
+    })
+    expect(result.current.data?.current_stage).toBe('M2')
+    expect(result.current.isStale).toBe(true)
+  })
 })

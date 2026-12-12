@@ -1,3 +1,4 @@
+import { parseSeasonParam } from '@/app/lib/boss-assignments/target-token-season'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 
 import dynamic from 'next/dynamic'
@@ -139,8 +140,15 @@ export async function BossAssignments({
         (_, index) => globalCurrentSeasonNumber + index - 60
       )
     )
+    const requested = parseSeasonParam(seasonOverride)
+    const initialConfigId = requested
+      ? resolveSeasonConfigId(seasonConfigResolutions, requested)
+      : null
     return (
       <SeasonPlannerClient
+        key={requested ?? 'live'}
+        initialSeason={initialConfigId && requested ? requested : undefined}
+        initialConfigId={initialConfigId}
         canEdit={canEdit}
         currentSeasonIndex={currentSeasonIndex}
         allSeasons={buildAllSeasonConfigInfo()}
@@ -302,7 +310,7 @@ export async function BossAssignments({
 
     if (!canPlanSeasons) {
       return (
-        <div className="space-y-4">
+        <div className="space-y-(--kit-gap)">
           {seasonSelector}
           <EmptyState title={`Planning projection — Season ${selectedSeason}`}>
             {!canEdit
@@ -316,7 +324,7 @@ export async function BossAssignments({
     }
 
     return (
-      <div className="space-y-4">
+      <div className="space-y-(--kit-gap)">
         {seasonSelector}
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
           <span className="font-semibold text-amber-100">
@@ -582,11 +590,14 @@ export async function BossAssignments({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-(--kit-gap)">
       {seasonSelector}
       {/* Members see the officer layout; the banner explains the missing controls. */}
       <BossAssignmentsReadOnlyBanner canEdit={canEdit} />
-      <CurrentAssignmentsClient {...clientProps} />
+      <CurrentAssignmentsClient
+        key={guildCode + ':' + clusterLatestSeason}
+        {...clientProps}
+      />
     </div>
   )
 }

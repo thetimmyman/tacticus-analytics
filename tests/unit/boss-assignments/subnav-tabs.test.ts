@@ -19,6 +19,19 @@ describe('BossAssignmentsSubnav tab contract', () => {
     ])
   })
 
+  it('carries a valid season between reports but leaves the opening board on its own schedule', () => {
+    const tabs = buildBossAssignmentsTabs(true, true, '109')
+    expect(tabs.map((t) => t.href)).toEqual([
+      '/boss-assignments/current?season=109',
+      '/boss-assignments/performance?season=109',
+      '/boss-assignments/targets?season=109',
+      '/boss-assignments/season-start',
+      '/boss-assignments/season?season=109'
+    ])
+    expect(buildBossAssignmentsTabs(true, true, '-1')[0]?.href).toBe(
+      '/boss-assignments/current'
+    )
+  })
   it('adds Season Planner only when the viewer has season access', () => {
     const withoutAccess = buildBossAssignmentsTabs(false)
     expect(withoutAccess.some((t) => t.value === 'season')).toBe(false)

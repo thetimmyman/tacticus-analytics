@@ -71,7 +71,13 @@ export function usePlayerData(
   })
 
   const playerData = useMemo<PlayerDataResult | null>(() => {
-    if (membersQuery.isLoading || assignmentsQuery.isLoading) return null
+    if (
+      membersQuery.isLoading ||
+      assignmentsQuery.isLoading ||
+      membersQuery.error ||
+      assignmentsQuery.isError
+    )
+      return null
 
     const typedAssignments = assignmentsQuery.data ?? []
     const allocationsByPlayer = new Map<string, Record<string, number>>()
@@ -150,6 +156,8 @@ export function usePlayerData(
   }, [
     assignmentsQuery.data,
     assignmentsQuery.isLoading,
+    assignmentsQuery.isError,
+    membersQuery.error,
     membersQuery.isLoading,
     membersQuery.members,
     mode
@@ -189,6 +197,12 @@ export function usePlayerData(
       }
     }
   }, [playerData, actions, mode, primaryTokenValue, secondaryTokenValue])
+  return {
+    loading: membersQuery.isLoading || assignmentsQuery.isLoading,
+    failed: !!membersQuery.error || assignmentsQuery.isError,
+    retry: () =>
+      Promise.all([membersQuery.refetch(), assignmentsQuery.refetch()])
+  }
 }
 
 export function useSavedAssignmentsLoader(

@@ -24,6 +24,7 @@ export function useQueueData(): UseQueueDataReturn {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [isStale, setIsStale] = useState(false)
+  const activeSeason = useRef<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -41,6 +42,11 @@ export function useQueueData(): UseQueueDataReturn {
       const controller = new AbortController()
       abortRef.current = controller
 
+      if (activeSeason.current !== seasonNumber) {
+        setData(null)
+        setIsStale(false)
+        activeSeason.current = seasonNumber
+      }
       setLoading(true)
       setError(null)
 
@@ -71,18 +77,24 @@ export function useQueueData(): UseQueueDataReturn {
           throw new Error(result.error || 'Queue fetch returned failure')
         }
 
+        if (controller.signal.aborted) return null
         setData(result)
         setIsStale(false)
         return result
       } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') return null
+        if (
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === 'AbortError')
+        )
+          return null
         const message =
           err instanceof Error ? err.message : 'Failed to fetch queue data'
+        setIsStale(true)
         setError(message)
         logger.error({ error: message }, 'Queue data fetch failed')
         return null
       } finally {
-        setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       }
     },
     []

@@ -6,7 +6,7 @@ import {
   checkFeatureAccess
 } from '@/app/lib/services/feature-release-service'
 import { requireBossAssignmentsAccess } from '@/app/(dashboard)/boss-assignments/_lib/access'
-import { BossAssignmentsSubnav } from '@/app/(dashboard)/boss-assignments/_components/BossAssignmentsSubnav'
+import { BossAssignmentsHeader } from './components/BossAssignmentsHeader'
 import { isOfficerLeaderOrAdminRole } from '@/app/lib/auth/role-predicates'
 
 export default async function BossAssignmentsLayout({
@@ -24,16 +24,8 @@ export default async function BossAssignmentsLayout({
       supabase
     )
     return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold text-primary-wh40k">
-            Boss Assignments
-          </h1>
-          <p className="text-secondary-wh40k">
-            Saved guild target and season planning
-          </p>
-        </div>
-        <BossAssignmentsSubnav hasSeasonAccess={access.has_access} />
+      <div className="min-w-0 space-y-(--kit-gap)">
+        <BossAssignmentsHeader saved hasSeasonAccess={access.has_access} />
         <div>{children}</div>
       </div>
     )
@@ -48,23 +40,13 @@ export default async function BossAssignmentsLayout({
     canEdit && isOfficerLeaderOrAdminRole(profile.role)
 
   return (
-    <div className="space-y-6">
-      <div>
-        <div className="flex items-center gap-3">
-          <h1 className="text-3xl font-bold text-primary-wh40k">
-            Boss Assignments
-          </h1>
-          {stage && stage !== 'public' && (
+    <div className="min-w-0 space-y-(--kit-gap)">
+      <BossAssignmentsHeader
+        badge={
+          stage && stage !== 'public' ? (
             <ReleaseStageBadge stage={stage} size="md" />
-          )}
-        </div>
-        <p className="text-secondary-wh40k mt-2">
-          Boss target planning, token capacity, and assignment queues for guild
-          officers
-        </p>
-      </div>
-
-      <BossAssignmentsSubnav
+          ) : undefined
+        }
         hasSeasonAccess={canUseSeasonPlanner && seasonAccess.has_access}
         hasSeasonStart
       />

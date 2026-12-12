@@ -271,7 +271,7 @@ export function useBossData(
   )
   const lokiBossesKey = 'db-current'
 
-  const { data, isLoading } = useBaseQuery({
+  const { data, isLoading, isError, refetch } = useBaseQuery({
     queryKey: [
       'boss-data',
       guildCode,
@@ -398,4 +398,9 @@ export function useBossData(
     state.subBossesLoadedFromDB,
     actions
   ])
+  return {
+    failed: bossCatalogQuery.isError || isError,
+    retry: () =>
+      bossCatalogQuery.isError ? bossCatalogQuery.refetch() : refetch()
+  }
 }

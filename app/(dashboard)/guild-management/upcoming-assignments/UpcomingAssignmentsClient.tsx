@@ -1,7 +1,7 @@
 'use client'
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { BossAssignmentsHeader } from '../../boss-assignments/components/BossAssignmentsHeader'
+import React, { useEffect, useMemo } from 'react'
+
 import type { UpcomingAssignmentsClientProps } from './types'
 import {
   useAssignmentState,
@@ -17,18 +17,15 @@ import { useQueueData } from './hooks/useQueueData'
 import { useCurrentBossRows } from './hooks/useCurrentBossRows'
 import { useLiveAttackReconciliation } from './hooks/useLiveAttackReconciliation'
 import { useAllocationMigration } from './hooks/useAllocationMigration'
-import { getBossDisplayName } from '@/app/lib/utils/bossNames'
-import {
-  CurrentBossAssignmentsPanel,
-  type CurrentBossAssignmentRow
-} from './components/CurrentBossAssignmentsPanel'
+
+import type { CurrentBossAssignmentRow } from './components/CurrentBossAssignmentsPanel'
 import { QueueViewPanel } from './components/QueueViewPanel'
 import { AssignmentFAQ } from './components/AssignmentFAQ'
 import { InlineAlert } from '@/app/components/ui/InlineAlert'
-import { EmptyState } from '@tacticus/ui-kit'
+
 import { Spinner } from '@tacticus/ui-kit'
 import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
-import { Radio } from 'lucide-react'
+
 import { deriveStageCodeFromSetAndRarity } from '@/app/lib/boss-assignments/season-planner/snapshot-logic'
 import './upcoming-assignments.css'
 
@@ -65,14 +62,10 @@ function UpcomingAssignmentsClient({
   const {
     computeTargetSeason,
     targetSeason,
-    pageTitle,
-    pageSubtitle,
     seasonDescriptor,
     primaryTokenValue,
     secondaryTokenValue
   } = useComputedValues(state, mode, guildConfig)
-
-  const [showAssignmentFAQ, setShowAssignmentFAQ] = useState(false)
 
   const {
     data: queueViewData,
@@ -120,7 +113,9 @@ function UpcomingAssignmentsClient({
   )
 
   const currentStageCode =
-    mode === 'current' ? (currentBossStatusQuery.data?.stageCode ?? null) : null
+    mode === 'current' && currentBossStatusQuery.data?.hasData
+      ? currentBossStatusQuery.data.stageCode
+      : null
   const currentLoopIndex =
     mode === 'current' ? (currentBossStatusQuery.data?.loopIndex ?? null) : null
   const currentBossAdvancedStage =
@@ -167,8 +162,7 @@ function UpcomingAssignmentsClient({
   const lokiMainBoss = useMemo(() => {
     if (mode !== 'current') return null
     const bosses = lokiCurrentBosses ?? []
-    const fallback = bosses.find((boss) => boss.encounter_id === 0) ?? null
-    if (!currentStageCode) return fallback
+    if (!currentStageCode) return null
 
     const match =
       bosses.find(
@@ -178,7 +172,7 @@ function UpcomingAssignmentsClient({
             currentStageCode
       ) ?? null
 
-    return match ?? fallback
+    return match
   }, [currentStageCode, lokiCurrentBosses, mode])
 
   const currentBossName = useMemo(() => {
@@ -197,16 +191,7 @@ function UpcomingAssignmentsClient({
   ])
 
   // Curated name for the header; currentBossName stays the raw boss_type for lookups.
-  const headerTitle =
-    mode === 'current' && currentBossName
-      ? getBossDisplayName(currentBossName)
-      : pageTitle
-  const headerSubtitle =
-    mode === 'current' && currentBossName && currentStageCode
-      ? `Loop ${typeof currentLoopIndex === 'number' ? currentLoopIndex : 0} · ${currentStageCode}`
-      : pageSubtitle
-
-  useBossData(
+  const catalog = useBossData(
     state,
     actions,
     initialProfile.guild_code ?? '',
@@ -214,7 +199,7 @@ function UpcomingAssignmentsClient({
     targetSeason,
     lokiCurrentBosses
   )
-  usePlayerData(
+  const players = usePlayerData(
     state,
     actions,
     initialProfile.guild_code ?? '',
@@ -243,13 +228,9 @@ function UpcomingAssignmentsClient({
     canEdit
   )
 
-  const queueAutoFetchedRef = useRef(false)
   useEffect(() => {
-    if (!queueViewData && !queueLoading && !queueAutoFetchedRef.current) {
-      queueAutoFetchedRef.current = true
-      fetchQueue(mode, targetSeason).catch(() => {})
-    }
-  }, [queueViewData, queueLoading, fetchQueue, mode, targetSeason])
+    if (targetSeason) void fetchQueue(mode, targetSeason)
+  }, [fetchQueue, mode, targetSeason])
 
   const currentBossAttacksQuery = useCurrentBossAttacks({
     guildCode: initialProfile.guild_code ?? '',
@@ -280,8 +261,22 @@ function UpcomingAssignmentsClient({
     initialHeraldBossConfigs
   })
 
+  // Wait for the live reads to settle before comparing the plan with actual turns.
+  const liveLoading =
+    players.loading ||
+    currentBossStatusQuery.isLoading ||
+    currentBossAttacksQuery.isLoading
   useLiveAttackReconciliation({
-    canEdit,
+    canEdit:
+      canEdit &&
+      !liveLoading &&
+      !currentBossStatusQuery.isError &&
+      !currentBossAttacksQuery.isError &&
+      !players.failed &&
+      !catalog.failed &&
+      !queueError &&
+      !queueLoading &&
+      !!queueViewData,
     mode,
     currentStageCode,
     actions,
@@ -291,78 +286,66 @@ function UpcomingAssignmentsClient({
 
   useAllocationMigration(state, actions)
 
-  if (state.loading) {
+  if (
+    state.loading &&
+    !queueViewData &&
+    !queueError &&
+    !currentBossStatusQuery.data
+  ) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="text-center">
-          <Spinner
-            size="lg"
-            className="mx-auto mb-4 h-12 w-12 text-amber-400"
-          />
-          <p className="text-amber-100/60">Loading boss data...</p>
-        </div>
+      <div
+        role="status"
+        className="flex min-h-36 items-center justify-center gap-2 text-sm text-secondary-wh40k"
+      >
+        <Spinner size="md" />
+        Loading assignments…
       </div>
     )
   }
 
+  const live =
+    currentBossStatusQuery.data?.hasData &&
+    currentStageCode &&
+    typeof currentLoopIndex === 'number'
+      ? {
+          stageCode: currentStageCode,
+          loopIndex: currentLoopIndex,
+          ...currentBossHp,
+          rows: currentBossRows,
+          snapshotAt: currentBossStatusQuery.data.snapshotAt,
+          bossName: currentBossName,
+          advanced: currentBossAdvancedStage
+        }
+      : null
+  function refresh() {
+    void fetchQueue(mode, targetSeason)
+    void currentBossStatusQuery.refetch()
+    if (currentStageCode) void currentBossAttacksQuery.refetch()
+    void tokenAvailabilityQuery.refetch()
+    if (players.failed) void players.retry()
+    if (catalog.failed) void catalog.retry()
+  }
+
   return (
-    <div className="space-y-6">
-      <BossAssignmentsHeader
-        pageTitle={headerTitle}
-        pageSubtitle={headerSubtitle}
-      />
-
-      {/* Queue is computed automatically; point officers to per-boss targets. */}
-      <InlineAlert tone="info" role="status">
-        {canEdit
-          ? 'This assignment queue is computed automatically — adjust per-boss targets and skips on the Targets tab.'
-          : 'This assignment queue is computed automatically. Per-boss targets and skips are managed on the Targets tab.'}
-      </InlineAlert>
-
-      {mode === 'current' &&
-        // Gate on `hasData`: stage/loop fall back to truthy 'M1'/0 on an unsynced guild.
-        (currentBossStatusQuery.data?.hasData &&
-        currentStageCode &&
-        typeof currentLoopIndex === 'number' ? (
-          <CurrentBossAssignmentsPanel
-            stageCode={currentStageCode}
-            loopIndex={currentLoopIndex}
-            remainingHp={currentBossHp.remainingHp}
-            maxHp={currentBossHp.maxHp}
-            rows={currentBossRows}
-            snapshotAt={currentBossStatusQuery.data?.snapshotAt ?? null}
-            bossName={currentBossName ?? null}
-            avatarMap={avatarMap}
-            guildCode={guildCode}
-          />
-        ) : currentBossStatusQuery.isLoading ? (
-          <div className="flex items-center justify-center rounded-lg border border-(--card-border) bg-card/40 p-8">
-            <Spinner size="md" label="Loading live boss" />
-          </div>
-        ) : (
-          <div className="rounded-lg border border-(--card-border) bg-card/40 p-8">
-            <EmptyState
-              icon={Radio}
-              title="Waiting for this season's live boss"
-            >
-              We haven&apos;t seen this season&apos;s live boss data yet. Sync
-              your guild to populate the live queue.
-            </EmptyState>
-          </div>
-        ))}
-
-      {/* Excluded bosses come from `boss_target_tokens.skip` on the Targets page. */}
+    <div className="min-w-0 space-y-(--kit-gap)">
       <QueueViewPanel
+        season={targetSeason}
+        live={live}
+        liveLoading={liveLoading}
+        liveError={currentBossStatusQuery.isError}
+        attacksMissing={!!currentStageCode && currentBossAttacksQuery.isError}
+        balancesMissing={tokenAvailabilityQuery.isError}
+        playersMissing={players.failed}
+        catalogMissing={catalog.failed}
         data={queueViewData}
         loading={queueLoading}
         error={queueError}
         isStale={queueIsStale}
-        onRefresh={() => fetchQueue(mode, targetSeason)}
+        onRefresh={refresh}
         avatarMap={avatarMap}
         guildCode={guildCode}
         tokenPerformance={state.tokenPerformance}
         performanceData={state.performanceData}
-        hideCurrentStageCard={mode === 'current' && Boolean(currentStageCode)}
       />
 
       {/* Edit control: never mounted for read-only members. */}
@@ -384,15 +367,11 @@ function UpcomingAssignmentsClient({
         />
       )}
 
-      <AssignmentFAQ
-        show={showAssignmentFAQ}
-        setShow={setShowAssignmentFAQ}
-        seasonDescriptor={seasonDescriptor}
-      />
+      <AssignmentFAQ />
 
       {/* Auto-save status toast; writer-only. */}
       {canEdit && (state.saving || isSaveResultMessage(state.saveMessage)) && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-xs">
+        <div className="fixed right-3 bottom-[calc(var(--mobile-navigation-offset,0px)+0.75rem)] z-40 max-w-[min(20rem,calc(100vw-1.5rem))] lg:bottom-4">
           <InlineAlert
             tone={
               state.saving

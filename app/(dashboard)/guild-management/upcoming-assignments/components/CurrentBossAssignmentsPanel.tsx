@@ -1,16 +1,16 @@
 'use client'
-
-import { useState } from 'react'
 import { ClientDate } from '@tacticus/ui-kit'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import { ChevronDown, ChevronRight } from 'lucide-react'
-import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { getBossDisplayName } from '@/app/lib/utils/bossNames'
-import { AssignedAttackersTable } from './AssignedAttackersTable'
+import { formatNumber } from '@/app/lib/utils/number-format'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { assignmentStatus, type Stage } from './assignment-stage'
+import type { StageEncounterProjectionEntry } from '../types'
+import { resolveSlotBossNameForStage } from './queue-helpers'
 
 export type CurrentBossAssignmentRow = {
   playerId: string
   displayName: string
+  unknownMember?: boolean
   tokensAvailable: number | null
   timeToNextToken: string | null
   target: string
@@ -27,7 +27,7 @@ export type CurrentBossAssignmentRow = {
   cascadedFromTarget?: string
 }
 
-export function CurrentBossAssignmentsPanel(props: {
+export interface LiveStage {
   stageCode: string
   loopIndex: number
   remainingHp: number | null
@@ -35,111 +35,268 @@ export function CurrentBossAssignmentsPanel(props: {
   rows: CurrentBossAssignmentRow[]
   snapshotAt: string | null
   bossName?: string | null
-  avatarMap?: Map<string, string | null>
-  guildCode?: string
+  advanced?: boolean
+}
+
+function Health({
+  remaining,
+  max,
+  estimated
+}: {
+  remaining: number | null
+  max: number | null
+  estimated: boolean
 }) {
-  const plannedTokens = props.rows.reduce((sum, row) => sum + row.planned, 0)
-  const usedTokens = props.rows.reduce((sum, row) => sum + row.used, 0)
-  const actualDamageTotal = props.rows.reduce(
-    (sum, row) => sum + row.actualDamage,
-    0
-  )
-  const unplannedCount = props.rows.filter((row) => row.unplanned).length
-
-  // Expanded by default: the headline content on /current.
-  const [isExpanded, setIsExpanded] = useState(true)
-  const avatarMap = props.avatarMap ?? new Map<string, string | null>()
-
-  const hpLabel =
-    typeof props.remainingHp === 'number' &&
-    typeof props.maxHp === 'number' &&
-    props.maxHp > 0
-      ? `${formatNumber(props.remainingHp)} / ${formatNumber(props.maxHp)} HP`
+  const percent =
+    typeof remaining === 'number' && typeof max === 'number' && max > 0
+      ? Math.max(0, Math.min(100, (100 * remaining) / max))
       : null
-
   return (
-    <div className="rounded-lg border border-(--card-border) bg-card/40 p-4">
-      <button
-        type="button"
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="flex w-full flex-wrap items-start justify-between gap-3 text-left"
-      >
-        <div className="flex items-start gap-3">
-          <span className="mt-1 text-secondary-wh40k">
-            {isExpanded ? (
-              <ChevronDown size={16} />
-            ) : (
-              <ChevronRight size={16} />
-            )}
+    <div className="mt-1">
+      <div className="flex flex-wrap justify-between gap-x-1 text-xs font-medium text-secondary-wh40k tabular-nums">
+        <span>
+          {estimated ? 'Projected HP' : 'HP'}{' '}
+          {remaining == null ? 'unavailable' : formatNumber(remaining)}
+          {max !== null && max > 0 && remaining != null
+            ? ' / ' + formatNumber(max)
+            : ''}
+        </span>
+        {percent != null && (
+          <span>
+            {percent > 0 && percent < 1 ? '<1' : Math.round(percent)}%
           </span>
-          {props.bossName && (
-            <div className="mt-0.5 shrink-0">
-              <BossPortrait
-                bossName={props.bossName}
-                size="small"
-                variant="icon"
-              />
-            </div>
-          )}
-          <div>
-            {/* Boss name first; tier and loop as compact badges. */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-base font-semibold text-primary-wh40k">
-                {props.bossName
-                  ? getBossDisplayName(props.bossName)
-                  : 'Current assignment'}
-              </span>
-              <span className="inline-flex items-center rounded-sm bg-[color-mix(in_srgb,var(--primary)_20%,transparent)] text-(--primary) px-1.5 py-0.5 text-[11px] font-bold">
-                {props.stageCode}
-              </span>
-              <span className="text-[11px] text-secondary-wh40k">
-                Loop {props.loopIndex}
-              </span>
-            </div>
-            <div className="mt-1 text-xs text-secondary-wh40k">
-              <span className="mr-3">
-                <span className="text-primary-wh40k font-medium">
-                  {formatNumber(usedTokens)}
-                </span>
-                <span className="opacity-75">
-                  {' '}
-                  / {formatNumber(plannedTokens)} tokens used
-                </span>
-              </span>
-              <span className="mr-3">
-                <span className="text-primary-wh40k font-medium">
-                  {formatNumber(actualDamageTotal)}
-                </span>
-                <span className="opacity-75"> dmg</span>
-              </span>
-              {hpLabel && <span className="opacity-75">{hpLabel}</span>}
-            </div>
-            {unplannedCount > 0 && (
-              <div className="mt-2 text-xs text-amber-300">
-                Detected {unplannedCount} unplanned attacker
-                {unplannedCount === 1 ? '' : 's'}; adjusting assignments to
-                match.
-              </div>
-            )}
-          </div>
-        </div>
-        {props.snapshotAt && (
-          <div className="text-xs text-secondary-wh40k">
-            Updated <ClientDate date={props.snapshotAt} format="time" />
-          </div>
         )}
-      </button>
-
-      {isExpanded && (
-        <div className="mt-3">
-          <AssignedAttackersTable
-            rows={props.rows}
-            avatarMap={avatarMap}
-            guildCode={props.guildCode}
-            emptyMessage="No assignments for this boss yet."
+      </div>
+      {percent !== null && (
+        <div
+          aria-hidden
+          className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-(--card-border)"
+        >
+          <div
+            className="h-full rounded-full bg-accent-wh40k"
+            style={{ width: percent + '%' }}
           />
         </div>
       )}
     </div>
+  )
+}
+function Forecast({ entry }: { entry: StageEncounterProjectionEntry }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 border-t border-(--card-border) py-2">
+      <span className="wrap-anywhere">
+        {getBossDisplayName(entry.bossName)}
+      </span>
+      <span className="text-right text-secondary-wh40k tabular-nums">
+        {entry.tokensPlanned} {entry.tokensPlanned === 1 ? 'turn' : 'turns'} ·{' '}
+        {formatNumber(entry.projectedRemainingHp)} HP left
+      </span>
+    </div>
+  )
+}
+
+export function CurrentBossAssignmentsPanel({
+  stage,
+  rows,
+  attacksMissing,
+  loading,
+  stale,
+  status,
+  filter
+}: {
+  stage: Stage
+  rows: CurrentBossAssignmentRow[]
+  attacksMissing: boolean
+  loading: boolean
+  stale: boolean
+  status: string
+  filter: (v: string) => void
+}) {
+  const { current, assignments, estimate } = stage
+  const projected = assignments?.projections
+  const planned = rows.reduce((n, r) => n + r.planned, 0)
+  const remaining = rows.reduce(
+    (n, r) => n + (r.targetRemainingHp === 0 ? 0 : r.remaining),
+    0
+  )
+  const used = rows.reduce((n, r) => n + r.used, 0)
+  const extra = rows.reduce((n, r) => n + Math.max(0, r.used - r.planned), 0)
+  const damaged = rows.reduce((n, r) => n + r.actualDamage, 0)
+  const ready = new Set(
+    rows
+      .filter((row) => assignmentStatus(row, true, attacksMissing) === 'ready')
+      .map((r) => r.playerId)
+  ).size
+  const unknown = rows.some(
+    (row) => assignmentStatus(row, true, attacksMissing) === 'pending'
+  )
+  const need = assignments?.coverage.required ?? estimate?.estimatedTokensNeeded
+  const metrics = current
+    ? [
+        ['Turns left', attacksMissing ? '—' : remaining],
+        [
+          'Ready',
+          attacksMissing || (!ready && unknown)
+            ? '—'
+            : unknown
+              ? ready + '+'
+              : ready
+        ],
+        [
+          'Used / plan',
+          attacksMissing ? '— / ' + planned : used + ' / ' + planned
+        ],
+        [
+          'Damage',
+          attacksMissing ? '—' : formatNumber(damaged, { style: 'compact' })
+        ]
+      ]
+    : [
+        ['Planned', assignments ? planned : '—'],
+        ['Needed', need ?? '—'],
+        [
+          'Players',
+          assignments ? new Set(rows.map((r) => r.playerId)).size : '—'
+        ],
+        ['Difficulty', estimate?.difficulty || '—']
+      ]
+  const stamp = current
+    ? stale
+      ? 'Last known'
+      : current.advanced
+        ? 'Expected'
+        : 'Live'
+    : 'Projection'
+  return (
+    <section className="overflow-hidden rounded-xl border border-(--card-border) bg-(--card-bg) text-sm text-primary-wh40k">
+      <div className="grid items-center gap-(--kit-pad) bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_10%,transparent)] to-transparent p-(--kit-pad) md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 items-center gap-3">
+          {stage.name && (
+            <div className="shrink-0 rounded-full border-2 border-(--card-border) bg-(--bg-primary) p-0.5 shadow-sm">
+              <BossPortrait
+                bossName={stage.name}
+                variant="icon"
+                size="medium"
+                className="rounded-full!"
+                priority
+                lazy={false}
+              />
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-secondary-wh40k tabular-nums">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-primary-wh40k">
+                <span
+                  aria-hidden
+                  className={
+                    'size-2 rounded-full ' +
+                    (stamp === 'Live' ? 'bg-(--success)' : 'bg-accent-wh40k')
+                  }
+                />
+                {stamp}
+              </span>
+              <span>
+                {stage.stageCode} · Loop {stage.loopIndex}
+              </span>
+              {current?.snapshotAt && (
+                <span>
+                  · <ClientDate date={current.snapshotAt} format="smart" />
+                </span>
+              )}
+            </div>
+            <h2 className="text-lg leading-tight font-bold wrap-anywhere sm:text-xl">
+              {stage.name ? getBossDisplayName(stage.name) : 'Current boss'}
+            </h2>
+            <Health
+              remaining={
+                current
+                  ? current.remainingHp
+                  : (projected?.main.projectedRemainingHp ?? null)
+              }
+              max={
+                current ? current.maxHp : (projected?.main.startingHp ?? null)
+              }
+              estimated={!current || !!current.advanced}
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-4 items-center gap-1 text-center">
+          {metrics.map(([label, value], i) => {
+            const field = i === 0 ? 'left' : i === 1 ? 'ready' : null
+            const enabled =
+              field && current && !loading && !attacksMissing && value !== '—'
+            const contents = (
+              <>
+                <span className="block text-xs">{label}</span>
+                <span className="mt-0.5 block text-base font-bold wrap-anywhere capitalize tabular-nums sm:text-lg">
+                  {loading ? '—' : value}
+                </span>
+              </>
+            )
+            return enabled && field ? (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={status === field}
+                onClick={() => filter(status === field ? 'all' : field)}
+                className="no-transition min-h-12 min-w-0 rounded-lg border border-(--card-border) bg-(--card-bg) px-0.5 py-1 font-medium hover:bg-(--hover-bg) aria-pressed:bg-accent-wh40k aria-pressed:text-on-accent-wh40k"
+              >
+                {contents}
+              </button>
+            ) : (
+              <div key={label} className="min-w-0">
+                {contents}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+      {current && extra > 0 && !attacksMissing && !loading && (
+        <button
+          type="button"
+          aria-pressed={status === 'unplanned'}
+          className="no-transition flex min-h-11 w-full items-center justify-between gap-1 border-t border-(--card-border) px-(--kit-pad) py-1 text-left text-xs text-primary-wh40k hover:bg-(--hover-bg) aria-pressed:bg-(--hover-bg)"
+          onClick={() => filter(status === 'unplanned' ? 'all' : 'unplanned')}
+        >
+          <span>
+            {extra} unplanned {extra === 1 ? 'turn' : 'turns'} included in
+            damage
+          </span>
+          <span className="font-semibold underline underline-offset-4">
+            {status === 'unplanned' ? 'Show all' : 'Review'}
+          </span>
+        </button>
+      )}
+      {estimate &&
+        assignments?.targetCaps?.map((cap) => (
+          <p
+            key={cap.bossId}
+            className="border-l-2 border-(--warning) bg-(--hover-bg) px-(--kit-pad) py-2 text-sm"
+          >
+            <strong>
+              {getBossDisplayName(
+                resolveSlotBossNameForStage(estimate, cap.bossId) ??
+                  estimate.mainBoss
+              )}{' '}
+              · {cap.shortfallTokens}{' '}
+              {cap.shortfallTokens === 1 ? 'token' : 'tokens'} short
+            </strong>
+            <span className="text-secondary-wh40k">
+              {' '}
+              · Limit {cap.capTokens}, estimated need {cap.modelTokensNeeded}
+            </span>
+          </p>
+        ))}
+      {projected && !current && (
+        <details className="border-t border-(--card-border) px-(--kit-pad)">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">
+            Projected turns by target
+          </summary>
+          <Forecast entry={projected.main} />
+          {projected.prime1 && <Forecast entry={projected.prime1} />}
+          {projected.prime2 && <Forecast entry={projected.prime2} />}
+        </details>
+      )}
+    </section>
   )
 }

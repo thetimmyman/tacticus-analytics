@@ -1,497 +1,413 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import Link from 'next/link'
 import {
+  ChevronsLeft,
   RefreshCw,
-  ChevronDown,
+  ChevronLeft,
   ChevronRight,
-  AlertTriangle,
-  Users
+  ArrowUpRight
 } from 'lucide-react'
 import { BossPortrait } from '@/app/components/ui/BossPortrait'
-import { EmptyState } from '@tacticus/ui-kit'
 import { getBossDisplayName } from '@/app/lib/utils/bossNames'
-import { bossNamesMatch } from '@/app/lib/utils/normalize'
 import { AssignedAttackersTable } from './AssignedAttackersTable'
-import type { CurrentBossAssignmentRow } from './CurrentBossAssignmentsPanel'
+import {
+  CurrentBossAssignmentsPanel,
+  type LiveStage
+} from './CurrentBossAssignmentsPanel'
+import {
+  orderedStages,
+  projectedLineup,
+  stageKey,
+  type Stage
+} from './assignment-stage'
 import type {
   SolverResponse,
-  StageAssignmentEntry,
-  PlayerBudgetEntry,
-  QueueStageEntry,
   TokenPerformanceData,
   PerformanceData
 } from '../types'
-import {
-  lookupAvgDamageForStage,
-  resolveSlotBossNameForStage
-} from './queue-helpers'
+import { Spinner, ClientDate } from '@tacticus/ui-kit'
 
 interface QueueViewPanelProps {
+  season: string
   data: SolverResponse | null
+  live: LiveStage | null
   loading: boolean
   error: string | null
   isStale: boolean
   onRefresh: () => void
   avatarMap?: Map<string, string | null>
   guildCode?: string
-  hideCurrentStageCard?: boolean
-  // displayName → bossKey ("Magnus_L4") history, hydrating future-stage Avg dmg.
   tokenPerformance?: TokenPerformanceData
-  // Avg-dmg fallback for players tokenPerformance lacks.
   performanceData?: PerformanceData
+  liveLoading?: boolean
+  liveError?: boolean
+  attacksMissing?: boolean
+  balancesMissing?: boolean
+  playersMissing?: boolean
+  catalogMissing?: boolean
 }
 
-const DIFFICULTY_COLORS: Record<string, string> = {
-  easy: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
-  medium: 'bg-amber-500/20 text-amber-400 border-amber-500/30',
-  hard: 'bg-red-500/20 text-red-400 border-red-500/30'
-}
-
-function StageBadge({
-  stage,
-  isActive,
-  onClick
+function StageRail({
+  stages,
+  active,
+  select,
+  id
 }: {
-  stage: QueueStageEntry
-  isActive: boolean
-  onClick: () => void
+  stages: Stage[]
+  active: Stage
+  select: (stage: Stage) => void
+  id: string
 }) {
-  const diffClass =
-    DIFFICULTY_COLORS[stage.difficulty] ??
-    'bg-gray-500/20 text-gray-400 border-gray-500/30'
-  return (
-    <button
-      onClick={onClick}
-      className={`flex min-w-44 shrink-0 items-center gap-3 rounded-lg border px-4 py-3 text-xs font-medium transition-all ${diffClass} ${
-        stage.isCurrentStage ? 'ring-2 ring-amber-400/60' : ''
-      } ${isActive ? 'shadow-lg brightness-110' : 'opacity-60 hover:opacity-90'}`}
-    >
-      <BossPortrait bossName={stage.mainBoss} size="small" variant="icon" />
-      <div className="text-left">
-        <div className="flex items-center gap-1.5">
-          <span className="font-bold">{stage.stageCode}</span>
-          {stage.isCurrentStage && (
-            <span className="rounded-sm bg-amber-500/30 px-1 py-px text-[11px] font-semibold leading-tight text-amber-300">
-              NOW
-            </span>
-          )}
-        </div>
-        <div className="mt-0.5 whitespace-nowrap text-[11px] leading-tight opacity-80">
-          {getBossDisplayName(stage.mainBoss)}
-        </div>
-      </div>
-    </button>
-  )
-}
-
-function resolveTargetNameForStage(
-  stage: QueueStageEntry,
-  bossId: string
-): string {
-  const slot = resolveSlotBossNameForStage(stage, bossId)
-  return getBossDisplayName(slot ?? bossId)
-}
-// Keys like `getGuildTokenPerformance` (`${bossName}_${stageCode}`), fuzzy `bossNamesMatch` fallback.
-function lookupTokenEntryForStage(
-  stage: QueueStageEntry,
-  tokenPerformance: TokenPerformanceData,
-  displayName: string,
-  bossId: string
-) {
-  const slotBoss = resolveSlotBossNameForStage(stage, bossId)
-  if (!slotBoss) return null
-  const bucket = tokenPerformance[displayName]
-  if (!bucket) return null
-  const stageKey = `${slotBoss}_${stage.stageCode}`
-  const exact = bucket[stageKey]
-  if (exact) return exact
-  const matchKey = Object.keys(bucket).find((k) => bossNamesMatch(k, stageKey))
-  return matchKey ? (bucket[matchKey] ?? null) : null
-}
-
-function StageDetailCard({
-  stage,
-  assignments,
-  playerBudgets,
-  defaultOpen,
-  avatarMap,
-  guildCode,
-  tokenPerformance,
-  performanceData
-}: {
-  stage: QueueStageEntry
-  assignments: StageAssignmentEntry | undefined
-  playerBudgets: Record<string, PlayerBudgetEntry>
-  defaultOpen: boolean
-  avatarMap: Map<string, string | null>
-  guildCode: string
-  tokenPerformance: TokenPerformanceData
-  performanceData: PerformanceData
-}) {
-  const [isOpen, setIsOpen] = useState(defaultOpen)
-  const diffClass = DIFFICULTY_COLORS[stage.difficulty] ?? ''
-
-  // Reuses the 13-column table; unknown fields stay null/0 and render '-'.
-  const assignmentRows: CurrentBossAssignmentRow[] = useMemo(() => {
-    if (!assignments?.assignments) return []
-    const solverScoreByKey = new Map<string, number>()
-    assignments.assignments.forEach((a) => {
-      solverScoreByKey.set(
-        `${a.playerId}:${a.bossId}`,
-        Number.isFinite(a.score) ? a.score : 0
-      )
-    })
-
-    // Stage-level projected HP per encounter, shown on every row (not a running decrement).
-    const projectedHpByBossId = new Map<string, number>()
-    if (assignments.projections) {
-      const mainId = `${stage.stageCode}_main`
-      projectedHpByBossId.set(
-        mainId,
-        assignments.projections.main.projectedRemainingHp
-      )
-      if (assignments.projections.prime1) {
-        projectedHpByBossId.set(
-          `${stage.stageCode}_prime1`,
-          assignments.projections.prime1.projectedRemainingHp
+  const ref = useRef<HTMLDivElement>(null)
+  const index = stages.indexOf(active)
+  const key = stageKey(active)
+  const first = stages[0]!
+  // Limit scrolling to this rail. Selecting a stage should never move the whole report.
+  useEffect(() => {
+    const rail = ref.current
+    const button = rail?.querySelector('button[aria-selected=true]')
+    if (!rail || !button) return
+    function fitStages(track: HTMLDivElement, selected: Element) {
+      const box = track.getBoundingClientRect()
+      if (!box.width) return
+      const step = parseFloat(window.getComputedStyle(track).columnGap) || 0
+      const compact =
+        window.getComputedStyle(selected).flexDirection === 'column'
+      const minWidth = compact ? 60 : 94
+      const count = Math.max(
+        1,
+        Math.min(
+          stages.length,
+          Math.floor((box.width + step) / (minWidth + step))
         )
-      }
-      if (assignments.projections.prime2) {
-        projectedHpByBossId.set(
-          `${stage.stageCode}_prime2`,
-          assignments.projections.prime2.projectedRemainingHp
-        )
-      }
+      )
+      track.style.setProperty(
+        '--stage-size',
+        (box.width + step) / count - step + 'px'
+      )
+      const rect = selected.getBoundingClientRect()
+      if (rect.right > box.right + 1) track.scrollLeft += rect.right - box.right
+      else if (rect.left < box.left - 1)
+        track.scrollLeft += rect.left - box.left
     }
-
-    return (
-      assignments.assignments
-        .filter((a) => a.tokens > 0)
-        .map<CurrentBossAssignmentRow>((a) => {
-          const budget = playerBudgets[a.playerId]
-          const displayName = budget?.displayName ?? a.playerId
-
-          // No expectedDamagePerAttack/tokenEquivalent: they are guild-pooled, not per-player.
-          const entry = lookupTokenEntryForStage(
-            stage,
-            tokenPerformance,
-            displayName,
-            a.bossId
-          )
-          let avgDamage: number | null = null
-          if (entry && entry.tokensSpent > 0 && entry.actualDamage > 0) {
-            const avg = entry.actualDamage / entry.tokensSpent
-            if (Number.isFinite(avg) && avg > 0) avgDamage = avg
-          }
-          // tokenPerformance is sparse; performanceData has better coverage.
-          if (avgDamage === null) {
-            avgDamage = lookupAvgDamageForStage(
-              stage,
-              performanceData,
-              displayName,
-              a.playerId,
-              a.bossId
-            )
-          }
-
-          return {
-            playerId: a.playerId,
-            displayName,
-            tokensAvailable: null,
-            timeToNextToken: null,
-            target: resolveTargetNameForStage(stage, a.bossId),
-            targetId: a.bossId,
-            targetRemainingHp: null,
-            planned: a.tokens,
-            used: 0,
-            remaining: a.tokens,
-            avgDamage,
-            actualDamage: 0,
-            estHpRemaining: projectedHpByBossId.get(a.bossId) ?? null,
-            unplanned: false
-          }
-        })
-        // Tokens planned desc, then solver score.
-        .sort((a, b) => {
-          const byPlanned = b.planned - a.planned
-          if (byPlanned !== 0) return byPlanned
-          const scoreA =
-            solverScoreByKey.get(`${a.playerId}:${a.targetId}`) ?? 0
-          const scoreB =
-            solverScoreByKey.get(`${b.playerId}:${b.targetId}`) ?? 0
-          return scoreB - scoreA
-        })
-    )
-  }, [assignments, playerBudgets, stage, tokenPerformance, performanceData])
-
-  if (assignmentRows.length === 0) return null
-
-  const assignedTokens =
-    assignments?.coverage?.assigned ??
-    assignmentRows.reduce((s, r) => s + r.planned, 0)
-
+    fitStages(rail, button)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => fitStages(rail, button))
+    observer.observe(rail)
+    return () => observer.disconnect()
+  }, [key, index, stages.length])
+  function choose(n: number, focus = false) {
+    const target = stages[n]
+    if (!target) return
+    select(target)
+    if (focus)
+      ref.current?.querySelectorAll('button')[n]?.focus({ preventScroll: true })
+  }
   return (
-    <div
-      className={`rounded-lg border border-(--card-border) bg-card/40 p-4 ${stage.isCurrentStage ? 'ring-1 ring-amber-400/30' : ''}`}
-    >
+    <div className="flex items-center gap-1">
       <button
         type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className="flex w-full flex-wrap items-start justify-between gap-3 text-left"
+        aria-label="Previous stage"
+        className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-(--card-border) bg-(--card-bg) text-primary-wh40k hover:bg-(--hover-bg) disabled:opacity-50"
+        onClick={() => choose(index - 1)}
+        disabled={index === 0}
       >
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 text-secondary-wh40k">
-            {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          </span>
-          <BossPortrait bossName={stage.mainBoss} size="small" variant="icon" />
-          <div>
-            <div className="text-sm font-semibold text-primary-wh40k">
-              <span
-                className={`mr-2 inline-flex items-center rounded-sm px-1.5 py-0.5 text-xs font-bold ${diffClass}`}
-              >
-                {stage.stageCode}
-              </span>
-              {getBossDisplayName(stage.mainBoss)}
-              {stage.isCurrentStage ? (
-                // Top panel = actuals (who attacked); this card = pending plan (who is next).
-                <span className="ml-2 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-400">
-                  Pending · Current stage
-                </span>
-              ) : (
-                <span className="ml-2 rounded-full bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-secondary-wh40k">
-                  Upcoming
+        <ChevronLeft aria-hidden className="size-5" />
+      </button>
+      <div
+        ref={ref}
+        role="tablist"
+        aria-label="Boss stages"
+        className="scrollbar-hide flex min-w-0 flex-1 snap-x snap-mandatory gap-1.5 overflow-x-auto"
+      >
+        {stages.map((stage, i) => {
+          const name = stage.name ? getBossDisplayName(stage.name) : 'Boss'
+          const selected = stage === active
+          return (
+            <button
+              type="button"
+              role="tab"
+              key={stageKey(stage)}
+              id={id + '-' + stageKey(stage)}
+              aria-controls={id}
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              className="no-transition relative flex min-h-14 w-[var(--stage-size,4rem)] shrink-0 snap-start flex-col items-center justify-center gap-0.5 rounded-lg border border-(--card-border) bg-(--card-bg) px-0.5 sm:px-1.5 py-1 text-xs text-primary-wh40k hover:bg-(--hover-bg) focus-visible:outline-offset-[-3px] aria-selected:border-(--accent) aria-selected:bg-[color-mix(in_srgb,var(--accent)_13%,var(--card-bg))] aria-selected:ring-1 aria-selected:ring-(--accent) aria-selected:ring-inset sm:flex-row sm:gap-2"
+              onClick={() => choose(i)}
+              onKeyDown={(event) => {
+                const n =
+                  event.key === 'ArrowRight'
+                    ? (i + 1) % stages.length
+                    : event.key === 'ArrowLeft'
+                      ? (i - 1 + stages.length) % stages.length
+                      : event.key === 'Home'
+                        ? 0
+                        : event.key === 'End'
+                          ? stages.length - 1
+                          : null
+                if (n !== null) {
+                  event.preventDefault()
+                  choose(n, true)
+                }
+              }}
+            >
+              {stage.name && (
+                <span aria-hidden className="shrink-0">
+                  <BossPortrait
+                    bossName={stage.name}
+                    variant="icon"
+                    size="small"
+                    showLoadingState={false}
+                  />
                 </span>
               )}
-            </div>
-            <div className="mt-1 text-xs text-secondary-wh40k">
-              Loop {stage.loopIndex} · {assignedTokens} tokens planned ·{' '}
-              {assignmentRows.length} players
-              {stage.isCurrentStage && ' · these players have NOT attacked yet'}
-            </div>
-            {/* Binding officer-target cap: the plan stops at budgeted tokens though the model expects more. */}
-            {assignments?.targetCaps && assignments.targetCaps.length > 0 && (
-              <div className="mt-1 space-y-0.5 text-[11px] text-amber-400">
-                {assignments.targetCaps.map((cap) => (
-                  <div key={cap.bossId}>
-                    {resolveTargetNameForStage(stage, cap.bossId)}: officer
-                    target of {cap.capTokens} tokens reached · model expects +
-                    {cap.shortfallTokens} more
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+              <span className="whitespace-nowrap font-semibold tabular-nums max-sm:text-micro sm:text-left">
+                {stage.stageCode}{' '}
+                <span className="font-medium text-secondary-wh40k sm:block">
+                  Loop {stage.loopIndex}
+                </span>
+                <span className="sr-only">
+                  {' '}
+                  · {name}
+                  {stage.current ? ' · Current' : ''}
+                </span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <button
+        type="button"
+        aria-label="Next stage"
+        onClick={() => choose(index + 1)}
+        disabled={index === stages.length - 1}
+        className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-(--card-border) bg-(--card-bg) text-primary-wh40k hover:bg-(--hover-bg) disabled:opacity-50"
+      >
+        <ChevronRight aria-hidden className="size-5" />
       </button>
-
-      {isOpen && (
-        <div className="mt-3">
-          <AssignedAttackersTable
-            rows={assignmentRows}
-            avatarMap={avatarMap}
-            guildCode={guildCode}
-          />
-        </div>
+      {index > 0 && first.current && (
+        <button
+          type="button"
+          className="flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border border-(--card-border) bg-(--card-bg) px-2 text-sm font-semibold hover:bg-(--hover-bg)"
+          onClick={() => choose(0, true)}
+        >
+          <ChevronsLeft aria-hidden className="size-4" />
+          <span className="max-sm:sr-only">Current</span>
+        </button>
       )}
     </div>
   )
 }
 
+const emptyAvatars = new Map<string, string | null>()
 export function QueueViewPanel({
   data,
+  season,
   loading,
   error,
   isStale,
   onRefresh,
-  avatarMap,
+  avatarMap = emptyAvatars,
   guildCode,
-  hideCurrentStageCard = false,
   tokenPerformance,
-  performanceData
+  performanceData,
+  live,
+  liveLoading = false,
+  liveError = false,
+  attacksMissing = false,
+  balancesMissing = false,
+  playersMissing = false,
+  catalogMissing = false
 }: QueueViewPanelProps) {
-  const [activeStageIndex, setActiveStageIndex] = useState(0)
-
-  const resolvedAvatarMap = useMemo(
-    () => avatarMap ?? new Map<string, string | null>(),
-    [avatarMap]
+  const id = useId()
+  const [status, filter] = useState('all')
+  const [selected, select] = useState<string | null>(null)
+  const stages = orderedStages(
+    live,
+    data?.sequence ?? [],
+    data?.stage_assignments ?? []
   )
-  const resolvedGuildCode = guildCode ?? ''
-  const resolvedTokenPerformance = useMemo(
-    () => tokenPerformance ?? {},
-    [tokenPerformance]
+  const stage =
+    stages.find((candidate) => stageKey(candidate) === selected) ?? stages[0]
+  const current = stage?.current
+  const key = stage ? stageKey(stage) : null
+  const selectStage = (next: Stage) =>
+    select(next.current ? null : stageKey(next))
+  const incomplete = [
+    liveError ? 'boss status' : '',
+    attacksMissing ? 'attack history' : '',
+    balancesMissing ? 'token balances' : '',
+    playersMissing ? 'player assignments' : '',
+    catalogMissing ? 'boss details' : '',
+    error ? 'projection' : ''
+  ].filter(Boolean)
+  const busy = loading || liveLoading
+  const rows =
+    current?.rows ??
+    (stage?.estimate
+      ? projectedLineup(
+          stage.estimate,
+          stage.assignments,
+          data?.player_budgets,
+          tokenPerformance,
+          performanceData
+        )
+      : [])
+  const stale = isStale && !!data
+  const refresh = (
+    <button
+      type="button"
+      onClick={onRefresh}
+      disabled={busy}
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-(--card-border) bg-(--card-bg) px-3 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg) disabled:opacity-60"
+    >
+      <RefreshCw
+        aria-hidden
+        className={'size-4 ' + (busy ? 'motion-safe:animate-spin' : '')}
+      />
+      {busy ? 'Refreshing…' : incomplete.length ? 'Retry' : 'Refresh'}
+    </button>
   )
-  const resolvedPerformanceData = useMemo(
-    () => performanceData ?? {},
-    [performanceData]
-  )
-
-  const sequence = useMemo(() => data?.sequence ?? [], [data?.sequence])
-  const stageAssignments = useMemo(
-    () => data?.stage_assignments ?? [],
-    [data?.stage_assignments]
-  )
-  const playerBudgets = useMemo(
-    () => data?.player_budgets ?? {},
-    [data?.player_budgets]
-  )
-  const metrics = data?.metrics
-  const visibleStages = useMemo(
-    () =>
-      hideCurrentStageCard
-        ? sequence.filter((stage) => !stage.isCurrentStage)
-        : sequence,
-    [hideCurrentStageCard, sequence]
-  )
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border border-(--card-border) bg-card/40 p-12">
-        <div className="text-center">
-          <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
-          <div className="text-sm text-secondary-wh40k">
-            Loading assignment queue...
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-6 text-center">
-        <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-red-400" />
-        <div className="text-sm text-red-400">{error}</div>
-        <button
-          onClick={onRefresh}
-          className="mt-3 rounded-md bg-red-500/20 px-4 py-1.5 text-xs text-red-300 hover:bg-red-500/30"
-        >
-          Retry
-        </button>
-      </div>
-    )
-  }
-
-  if (!data) {
-    return (
-      <div className="rounded-lg border border-(--card-border) bg-card/40 p-8">
-        <EmptyState
-          icon={Users}
-          title="Queue not loaded yet"
-          action={
-            <button
-              onClick={onRefresh}
-              className="inline-flex items-center gap-2 rounded-md bg-amber-500/20 px-4 py-2 text-xs font-medium text-amber-300 hover:bg-amber-500/30"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Load Queue
-            </button>
-          }
-        >
-          The assignment queue is computed automatically. Load it to see who the
-          solver plans for each boss, then use Refresh to pull the latest.
-        </EmptyState>
-      </div>
-    )
-  }
-
-  // Nothing to plan: explain instead of an empty summary.
-  if (sequence.length === 0) {
-    return (
-      <div className="rounded-lg border border-(--card-border) bg-card/40 p-8">
-        <EmptyState
-          icon={Users}
-          title="No active raid this season"
-          action={
-            <button
-              onClick={onRefresh}
-              className="inline-flex items-center gap-1.5 rounded-md bg-(--card-bg) px-3 py-1.5 text-xs text-secondary-wh40k hover:text-primary-wh40k"
-            >
-              <RefreshCw className="h-3 w-3" />
-              Refresh
-            </button>
-          }
-        >
-          Every stage is cleared or skipped, so there is nothing to assign right
-          now. New targets on the Targets tab will repopulate the queue.
-        </EmptyState>
-      </div>
-    )
-  }
-
   return (
-    <div className="space-y-4">
-      {/* Summary bar */}
-      <div className="flex flex-wrap items-center gap-4 rounded-lg border border-(--card-border) bg-card/40 px-4 py-3">
-        {metrics && (
-          <div className="text-xs">
-            <span className="text-secondary-wh40k">Tokens Planned: </span>
-            <span className="font-semibold text-primary-wh40k">
-              {metrics.totalTokensPlanned}
-            </span>
-          </div>
-        )}
-        {isStale && (
-          <div className="flex items-center gap-1.5 text-xs text-amber-400">
-            <AlertTriangle className="h-3.5 w-3.5" />
-            Queue may be stale
-          </div>
-        )}
-        <button
-          onClick={onRefresh}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-(--card-bg) px-3 py-1 text-xs text-secondary-wh40k hover:text-primary-wh40k"
+    <div className="min-w-0 space-y-(--kit-gap) text-sm text-primary-wh40k">
+      {incomplete.length > 0 && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 border-l-2 border-(--warning) pl-2 text-sm"
         >
-          <RefreshCw className="h-3 w-3" />
-          Refresh
-        </button>
-      </div>
-
-      {/* Stage pipeline */}
-      {sequence.length > 0 && (
-        <div className="overflow-x-auto pb-2">
-          <div className="flex items-center gap-3">
-            {sequence.map((stage, idx) => (
-              <div
-                key={`${stage.stageCode}-${stage.loopIndex}`}
-                className="flex shrink-0 items-center gap-3"
-              >
-                {idx > 0 && (
-                  <span className="text-sm font-medium text-[color-mix(in_srgb,var(--text-secondary)_50%,transparent)]">
-                    &rarr;
-                  </span>
-                )}
-                <StageBadge
-                  stage={stage}
-                  isActive={idx === activeStageIndex}
-                  onClick={() => setActiveStageIndex(idx)}
-                />
-              </div>
-            ))}
-          </div>
+          <p>
+            Couldn’t refresh {incomplete.join(', ')}.{' '}
+            {stale ? 'Showing the previous plan. ' : ''}Some values may be
+            missing or out of date.
+          </p>
+          {refresh}
         </div>
       )}
-
-      {/* One card per future stage; the current stage is in the top card. */}
-      <div className="space-y-3">
-        {visibleStages.map((stage, idx) => {
-          const sa = stageAssignments.find(
-            (a) =>
-              a.stageCode === stage.stageCode && a.loopIndex === stage.loopIndex
-          )
-          return (
-            <StageDetailCard
-              key={`${stage.stageCode}-${stage.loopIndex}`}
-              stage={stage}
-              assignments={sa}
-              playerBudgets={playerBudgets}
-              defaultOpen={idx === 0 || idx === 1 || stage.isCurrentStage}
-              avatarMap={resolvedAvatarMap}
-              guildCode={resolvedGuildCode}
-              tokenPerformance={resolvedTokenPerformance}
-              performanceData={resolvedPerformanceData}
-            />
-          )
-        })}
+      {!live && !liveLoading && !liveError && (
+        <p
+          role="status"
+          className="border-l-2 border-(--accent) pl-2 text-sm text-secondary-wh40k"
+        >
+          No live boss yet. Sync the guild to see current turns.
+          {stage ? ' Showing projections only.' : ''}
+        </p>
+      )}
+      {data?.planFreshness &&
+        data.planFreshness.liveTokensSource !== 'live_api' && (
+          <p
+            className="border-l-2 border-(--warning) pl-2 text-sm"
+            role="status"
+          >
+            Live balances were unavailable when this plan was calculated. It
+            uses the last synced balances.
+          </p>
+        )}
+      {stages.length > 1 && stage && (
+        <StageRail
+          id={id}
+          stages={stages}
+          active={stage}
+          select={selectStage}
+        />
+      )}
+      {stage ? (
+        <div
+          role={stages.length > 1 ? 'tabpanel' : undefined}
+          aria-labelledby={stages.length > 1 ? id + '-' + key : undefined}
+          id={id}
+          className="space-y-(--kit-gap)"
+        >
+          <CurrentBossAssignmentsPanel
+            status={status}
+            filter={filter}
+            stage={stage}
+            rows={rows}
+            attacksMissing={attacksMissing}
+            stale={liveError}
+            loading={!!current && liveLoading}
+          />
+          <AssignedAttackersTable
+            status={status}
+            filter={filter}
+            action={!incomplete.length && refresh}
+            rows={rows}
+            context={{
+              season,
+              live: !!current,
+              attacksMissing,
+              avatarMap,
+              guildCode
+            }}
+            stageId={stageKey(stage)}
+            loading={!!current && liveLoading}
+          />
+        </div>
+      ) : busy ? (
+        <div
+          role="status"
+          className="flex items-center justify-center gap-3 p-6"
+        >
+          <Spinner size="md" />
+          Loading assignments…
+        </div>
+      ) : (
+        !incomplete.length && (
+          <p className="px-2 text-secondary-wh40k">
+            No projected stages for this season.
+          </p>
+        )
+      )}
+      {data?.planFreshness && (
+        <details className="rounded-lg border border-(--card-border) bg-(--card-bg) px-(--kit-pad)">
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+            Data behind this plan
+          </summary>
+          <dl className="grid gap-2 border-t border-(--card-border) py-2 sm:grid-cols-3">
+            {[
+              ['Last battle started', data.planFreshness.battleDataAsOf],
+              ['Last member sync', data.planFreshness.memberSyncMaxAt],
+              ['Live balances checked', data.planFreshness.liveTokensCalledAt]
+            ].map(([label, date]) => (
+              <div key={label}>
+                <dt className="text-xs text-secondary-wh40k">{label}</dt>
+                <dd className="mt-1 font-semibold tabular-nums">
+                  {date && Number.isFinite(Date.parse(date)) ? (
+                    <ClientDate date={date} format="full" />
+                  ) : (
+                    'Unavailable'
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-x-1 text-xs text-secondary-wh40k">
+        <div role="status">
+          {data?.metrics
+            ? data.metrics.totalTokensPlanned +
+              ' planned turns · ' +
+              data.metrics.projectedStages +
+              ' stages'
+            : busy
+              ? 'Refreshing the queue…'
+              : 'Automatic assignments'}
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <Link
+            href={
+              '/boss-assignments/targets?season=' + encodeURIComponent(season)
+            }
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 font-semibold text-primary-wh40k underline underline-offset-4 hover:bg-(--hover-bg)"
+          >
+            Targets <ArrowUpRight aria-hidden className="size-4" />
+          </Link>
+          {!incomplete.length && (
+            <div className={stage ? 'sm:hidden' : undefined}>{refresh}</div>
+          )}
+        </div>
       </div>
     </div>
   )
