@@ -39,7 +39,8 @@ const meta: Meta = {
     }
   },
   render: (_, context) => {
-    const officer = context.id.endsWith('--lookup')
+    const compare = context.id.endsWith('--comparison')
+    const officer = context.id.endsWith('--lookup') || compare
     const role = officer ? 'officer' : 'member'
     const guild = 'EXAMPLE'
     const season = '112'
@@ -64,8 +65,10 @@ const meta: Meta = {
         <RadixTooltipProvider>
           <PlayerStatsPage
             userRole={role}
-            userGuild={guild}
-            userGuildName="Example Alliance"
+            userGuild={compare ? 'OTHER' : guild}
+            userGuildName={compare ? 'Example League' : 'Example Alliance'}
+            initialGuildCode={compare ? guild : undefined}
+            initialPlayerName={compare ? 'Example Cedar' : undefined}
             userDisplayName="Example Atlas"
             clusterCode="EX"
             selectedSeason={season}
@@ -84,6 +87,7 @@ export const Lookup: Story = {
     nextjs: { navigation: { pathname: '/guild-ops/player-lookup' } }
   }
 }
+export const Comparison: Story = { parameters: Lookup.parameters }
 export const Partial: Story = {}
 export const Interrupted: Story = {}
 export const Empty: Story = {}

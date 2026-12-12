@@ -151,7 +151,7 @@ export async function fetchPlayerStats(name: string) {
         role: 'member',
         primary_boss: 'Magnus',
         secondary_boss: 'Ghazghkull',
-        boss_preferences: { main_Magnus: 1, main_Mortarion: 2 },
+        boss_preferences: { main_Magnus: 'preferred', main_Mortarion: 'avoid' },
         tacticus_share_url: null
       }
     }
@@ -229,6 +229,17 @@ export function reportRpc(
   name: string,
   args: Record<string, unknown>
 ) {
+  if (name === 'get_guild_boss_averages' && id.endsWith('--comparison'))
+    return result(
+      encounters.slice(0, 4).map(([boss_name, rarity, set_num, avg]) => ({
+        boss_name,
+        rarity,
+        set_num,
+        encounter_id: 0,
+        hit_count: 17,
+        avg_damage: avg + 48000
+      }))
+    )
   if (
     name === 'get_player_boss_performance' ||
     name === 'get_player_boss_rankings' ||
@@ -263,6 +274,7 @@ export function reportRpc(
       )
     )
   }
+  return undefined
 }
 
 export function reportResponse(id: string, url: URL) {
@@ -283,7 +295,7 @@ export function reportResponse(id: string, url: URL) {
         ...row,
         tokens_available: 2,
         bombs_available: 1,
-        tokens_used: 20,
+        tokens_used: id.endsWith('--empty') ? 0 : 20,
         max_possible: 27,
         burned_tokens: 0,
         token_next_in_seconds: 4200,
@@ -320,15 +332,15 @@ export function reportResponse(id: string, url: URL) {
         vsGuild:
           ([8.6, 2.3, 4.6, -8.1, 0, 5.2, -4.1, 3.2][i] ?? 0) - offset * 2,
         vsCluster: ([6.1, 1.4, 2.9, -9.5, -3, 2, -4.6, 0][i] ?? 0) - offset * 2,
-        guildRank: 3 + i + offset,
-        clusterRank: 11 + 4 * i + offset,
+        guildRank: ([3, 6, 5, 11, 8, 4, 7, 6][i] ?? 1) + offset,
+        clusterRank: ([11, 18, 14, 29, 23, 19, 27, 17][i] ?? 1) + offset,
         totalPlayersInGuild: 24,
         totalPlayersInCluster: 86,
         guild: 'EXAMPLE',
         hasGuildComparison: true
       })),
       tokens: pairs(() => 20),
-      totalDamage: pairs((i) => values[i]?.total_damage),
+      totalDamage: pairs((i) => values[i]?.avg_damage_per_attack),
       reliability: pairs((i) => 92 - 3 * i)
     })
   }
