@@ -1,6 +1,6 @@
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { renderHook, waitFor } from '@testing-library/react'
+import { renderHook, waitFor, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useTokenUsageData } from '@/app/components/token-usage/hooks/useTokenUsageData'
 import type { Rarity } from '@/app/lib/config'
@@ -663,6 +663,48 @@ describe('useTokenUsageData', () => {
       bombsAvailable: 0,
       overcappedTokens: 0
     })
+  })
+  it('refreshes availability once without reloading the six-season report', async () => {
+    let ready = 1
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/battles?')
+          ? Response.json([])
+          : Response.json({
+              players: [
+                {
+                  display_name: 'Leader',
+                  tokens_available: ready,
+                  data_source: 'live'
+                }
+              ]
+            })
+      )
+    )
+    const { result } = renderHook(
+      () =>
+        useTokenUsageData({
+          guildCode: 'example',
+          season: '103',
+          selectedRarities: []
+        }),
+      { wrapper }
+    )
+    await waitFor(() =>
+      expect(result.current.players[0]?.tokensAvailable).toBe(1)
+    )
+    ready = 3
+    await act(async () => {
+      await result.current.refreshAvailability()
+    })
+    await waitFor(() =>
+      expect(result.current.players[0]?.tokensAvailable).toBe(3)
+    )
+    expect(result.current.availabilityRows[0]?.tokens_available).toBe(3)
+    expect(result.current.totalStats.totalTokens).toBe(21)
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(rpcMock).toHaveBeenCalledTimes(1)
   })
   it('reports a read failure when all sources fail instead of a clean empty season', async () => {
     rpcMock.mockResolvedValue({ data: null, error: new Error('failed') })

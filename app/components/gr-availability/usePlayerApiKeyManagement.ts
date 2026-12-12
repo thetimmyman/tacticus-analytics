@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useState, useRef, useEffect } from 'react'
 
 import { extractErrorMessage, getErrorMessage } from './error-helpers'
 import { createEmptyStatus, logger } from './parse'
@@ -21,8 +21,7 @@ interface UsePlayerApiKeyManagementOptions {
 async function readJsonRecord(response: Response, invalidCode: string) {
   const contentType = response.headers.get('content-type')
   if (!contentType?.includes('application/json')) {
-    const text = await response.text()
-    logger.error({ err: text }, 'Non-JSON response:')
+    logger.error({ status: response.status }, 'Non-JSON response')
     return { error: 'Server returned invalid response', code: invalidCode }
   }
 
@@ -52,8 +51,25 @@ export function usePlayerApiKeyManagement({
     null
   )
 
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const current = useRef(0)
+  useEffect(
+    () => () => {
+      current.current++
+      if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+    },
+    []
+  )
+  const changeRequest = useCallback(() => {
+    current.current++
+    if (resetTimer.current !== null) clearTimeout(resetTimer.current)
+    setSaveStatus(createEmptyStatus())
+  }, [])
   const clearStatusLater = (delay: number) => {
-    setTimeout(() => setSaveStatus(createEmptyStatus()), delay)
+    resetTimer.current = setTimeout(
+      () => setSaveStatus(createEmptyStatus()),
+      delay
+    )
   }
 
   const saveApiKey = useCallback(async () => {
@@ -64,6 +80,7 @@ export function usePlayerApiKeyManagement({
       return
     }
 
+    changeRequest()
     setSavingKey(true)
     setSaveStatus({ type: 'info', message: 'Validating API key...' })
     try {
@@ -75,7 +92,10 @@ export function usePlayerApiKeyManagement({
       const data = await readJsonRecord(response, 'INVALID_RESPONSE')
 
       if (!response.ok) {
-        const errorMessage = extractErrorMessage(data, 'Failed to save API key')
+        const errorMessage = extractErrorMessage(
+          data,
+          'Failed to save API key'
+        ).replaceAll(apiKey.trim(), '••••')
         const errorCode = data.code ? ` (${data.code})` : ''
         if (data.code === 'NO_PLAYER_PROFILE') {
           const message =
@@ -87,7 +107,7 @@ export function usePlayerApiKeyManagement({
           setSaveStatus({ type: 'error', message })
           toast.error('API Key Error', message)
         }
-        logger.error({ err: data }, 'API key save failed:')
+        logger.error({ status: response.status }, 'API key save failed')
         clearStatusLater(10000)
         return
       }
@@ -119,25 +139,24 @@ export function usePlayerApiKeyManagement({
         } else if (syncData.code === 'NO_PROFILE') {
           setSaveStatus({
             type: 'error',
-            message:
-              'API key saved but player profile not found. This should not happen - please contact support.'
+            message: 'Key saved. Connect a player profile before syncing.'
           })
         } else if (syncData.code === 'DB_ERROR') {
           setSaveStatus({
             type: 'error',
-            message: `API key saved but database error occurred: ${syncData.details || syncData.error}`
+            message: 'Key saved. Could not update your balance. Retry sync.'
           })
         } else {
           setSaveStatus({
             type: 'error',
-            message: `API key saved but sync failed: ${syncData.error}`
+            message: 'Key saved. Sync failed. Try syncing again.'
           })
         }
       } catch (error) {
         logger.error({ err: error }, 'Sync error:')
         setSaveStatus({
           type: 'error',
-          message: `API key saved but couldn't sync data: ${error instanceof Error ? error.message : 'Unknown error'}`
+          message: 'Key saved. Your balance could not be refreshed.'
         })
       }
       clearStatusLater(7000)
@@ -151,9 +170,10 @@ export function usePlayerApiKeyManagement({
     } finally {
       setSavingKey(false)
     }
-  }, [apiKey, refreshAvailability, toast])
+  }, [apiKey, refreshAvailability, toast, changeRequest])
 
   const checkApiKey = useCallback(async () => {
+    const id = ++current.current
     try {
       const response = await fetch('/api/player-api-key')
       if (!response.ok) return
@@ -161,28 +181,21 @@ export function usePlayerApiKeyManagement({
         hasApiKey?: boolean
         isValid?: boolean
       }
+      if (current.current !== id) return
       const nextHasApiKey = data.hasApiKey === true
       const nextApiKeyValid = data.isValid !== false
       setHasApiKey(nextHasApiKey)
       setApiKeyValid(nextApiKeyValid)
       // Auto-enable only on initial load, and never for a rejected key.
-      if (nextHasApiKey && nextApiKeyValid && !hasApiKey && !autoRefresh) {
-        setAutoRefresh(true)
-      }
+      setAutoRefresh(nextHasApiKey && nextApiKeyValid)
     } catch (error) {
       logger.error({ err: error }, 'Failed to check API key status:')
     }
-  }, [autoRefresh, hasApiKey])
+  }, [])
 
   const deleteApiKey = useCallback(async () => {
-    if (
-      !confirm(
-        'Are you sure you want to delete your API key? Auto-refresh will be disabled.'
-      )
-    ) {
-      return
-    }
-
+    // The dialog confirms removal separately from editing a key.
+    changeRequest()
     setDeletingKey(true)
     clearAvailabilityError()
     try {
@@ -197,6 +210,8 @@ export function usePlayerApiKeyManagement({
           message: 'API key deleted successfully'
         })
         setHasApiKey(false)
+        setApiKey('')
+        setLastSuccessfulSync(null)
         setAutoRefresh(false)
         clearStatusLater(3000)
       } else {
@@ -211,7 +226,7 @@ export function usePlayerApiKeyManagement({
     } finally {
       setDeletingKey(false)
     }
-  }, [clearAvailabilityError])
+  }, [clearAvailabilityError, changeRequest])
 
   return {
     apiKey,

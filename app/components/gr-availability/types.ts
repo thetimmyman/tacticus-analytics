@@ -13,6 +13,10 @@ export interface PlayerData {
   bombs_available: number
   api_key_is_valid: boolean
   data_source: string
+  token_next_in_seconds?: number | null
+  next_token_seconds?: number | null
+  next_bomb_seconds?: number | null
+  bomb_next_in_seconds?: number | null
   token_cooldown?: string | null
   bomb_cooldown?: string | null
   time_to_next_token?: string | null
@@ -61,4 +65,6 @@ export interface GRAvailabilityProps {
   guildCode: string
   season: string
   initialTokenRows?: GuildTokenAvailabilityRow[]
+  refreshAvailability?: () => Promise<void>
+  availabilityUnavailable?: boolean
 }

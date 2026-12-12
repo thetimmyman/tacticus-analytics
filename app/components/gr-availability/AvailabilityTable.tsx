@@ -1,216 +1,263 @@
 'use client'
 
+import { useRef, useState } from 'react'
 import {
   ConnectionStatus,
   DataTable,
   StatusDot,
   type DataTableColumn
 } from '@tacticus/ui-kit'
-import { Check } from 'lucide-react'
+import { X, Timer, Bomb } from 'lucide-react'
 import { PlayerLink } from '@/app/components/ui/PlayerLink'
-import { formatInterval } from '@/app/components/gr-availability/parse'
-import type { PlayerAvailability } from '@/app/components/gr-availability/types'
+import { cooldownSeconds, shortCooldown } from './parse'
+import type { PlayerAvailability } from './types'
 
 interface AvailabilityTableProps {
   sortedPlayers: PlayerAvailability[]
   hasMounted: boolean
+  guild?: string
+  season?: string
 }
-
-export const AvailabilityTable = ({
-  sortedPlayers,
-  hasMounted
-}: AvailabilityTableProps) => {
+type Member = PlayerAvailability & {
+  nextToken: number | null
+  nextBomb: number | null
+  lastBattle: number | null
+}
+const dateLabel = (ms: number | null) =>
+  ms === null
+    ? '—'
+    : new Date(ms).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit'
+      })
+function tokens(p: Member) {
   return (
-    <div>
-      {(() => {
-        const tableData = sortedPlayers.map((player, index) => ({
-          ...player,
-          nextTokenDisplay:
-            player.tokens_available < 3
-              ? player.token_cooldown ||
-                formatInterval(
-                  typeof player.time_to_next_token === 'number'
-                    ? player.time_to_next_token
-                    : null
-                )
-              : '--',
-          nextBombDisplay:
-            player.bombs_available === 0 ? player.bomb_cooldown || '--' : '--',
-          lastBattleDisplay:
-            hasMounted && player.last_battle_time
-              ? new Date(player.last_battle_time).toLocaleString('en-US', {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit'
-                })
-              : '--',
-          sortKey: index
-        }))
+    <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
+      {p.tokens_available}/3
+      {p.tokens_available >= 3 && (
+        <StatusDot status="warning" title="At the token cap" />
+      )}
+    </span>
+  )
+}
+function source(p: Member) {
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-secondary-wh40k">
+      {p.data_source === 'live' ? (
+        <ConnectionStatus status="connected" size="sm" showLabel={false} />
+      ) : p.has_api_key ? (
+        <ConnectionStatus status="disconnected" size="sm" showLabel={false} />
+      ) : null}
+      {p.data_source === 'live'
+        ? 'Live'
+        : p.data_source === 'calculated'
+          ? 'Estimated'
+          : 'Default'}
+    </span>
+  )
+}
+const tokenTime = (p: Member) =>
+  p.tokens_available >= 3 ? 'At cap' : shortCooldown(p.nextToken)
+const bombTime = (p: Member) =>
+  p.bombs_available > 0 ? 'Ready' : shortCooldown(p.nextBomb)
 
-        const columns: DataTableColumn<(typeof tableData)[number]>[] = [
-          {
-            key: 'display_name',
-            header: 'Player',
-            sortable: true,
-            sortValue: (player) => player.display_name,
-            className: 'text-left py-1 px-1 sm:px-2',
-            headerClassName: 'text-left text-xs',
-            render: (player) => (
-              <div className="flex items-center gap-0.5 sm:gap-2">
-                <span className="font-medium text-primary-wh40k text-xs sm:text-sm min-w-0 wrap-anywhere">
-                  <PlayerLink playerName={player.display_name}>
-                    {player.display_name}
-                  </PlayerLink>
-                </span>
-                {/* API Key Status Badge - hidden on mobile */}
-                <div className="hidden sm:block">
-                  {player.data_source === 'live' ? (
-                    <ConnectionStatus
-                      status="connected"
-                      size="sm"
-                      showLabel={false}
+export function AvailabilityTable({
+  sortedPlayers,
+  hasMounted,
+  guild,
+  season
+}: AvailabilityTableProps) {
+  const input = useRef<HTMLInputElement>(null)
+  const [term, find] = useState('')
+  const [sort, setSort] = useState<{ key: string; direction: 'asc' | 'desc' }>({
+    key: 'tokens_available',
+    direction: 'desc'
+  })
+  const missing =
+    sort.direction === 'asc' ? Number.MAX_SAFE_INTEGER : Number.MIN_SAFE_INTEGER
+  const matches = sortedPlayers.filter((p) =>
+    p.display_name.toLowerCase().includes(term.trim().toLowerCase())
+  )
+  const rows: Member[] = matches.map((p) => {
+    const ms = p.last_battle_time ? Date.parse(p.last_battle_time) : Number.NaN
+    return {
+      ...p,
+      nextToken:
+        p.tokens_available >= 3
+          ? null
+          : cooldownSeconds(p.token_cooldown || p.time_to_next_token),
+      nextBomb: p.bombs_available > 0 ? null : cooldownSeconds(p.bomb_cooldown),
+      lastBattle: Number.isFinite(ms) ? ms : null
+    }
+  })
+  function player(p: Member) {
+    return (
+      <PlayerLink
+        playerName={p.display_name}
+        season={season}
+        guild={guild}
+        className="flex min-h-11 min-w-0 items-center py-1 text-left text-sm font-semibold wrap-anywhere"
+      >
+        {p.display_name}
+      </PlayerLink>
+    )
+  }
+  const base = {
+    headerClassName: 'text-xs text-right',
+    className: 'text-right px-1.5 py-1 text-sm tabular-nums',
+    align: 'right' as const
+  }
+  const columns: DataTableColumn<Member>[] = [
+    {
+      key: 'display_name',
+      header: 'Player',
+      sortValue: (p) => p.display_name,
+      headerClassName: 'text-xs text-left',
+      className: 'min-w-32 px-1.5 py-1 text-left',
+      render: (p) => (
+        <div className="flex items-center justify-between gap-2">
+          {player(p)}
+          {source(p)}
+        </div>
+      )
+    },
+    {
+      ...base,
+      key: 'tokens_available',
+      header: 'Tokens',
+      sortValue: (p) => p.tokens_available,
+      render: tokens
+    },
+    {
+      ...base,
+      key: 'nextToken',
+      header: 'Next token',
+      sortValue: (p) => p.nextToken ?? missing,
+      render: tokenTime
+    },
+    {
+      ...base,
+      key: 'bombs_available',
+      header: 'Bombs',
+      sortValue: (p) => p.bombs_available,
+      render: (p) => p.bombs_available
+    },
+    {
+      ...base,
+      key: 'nextBomb',
+      header: 'Next bomb',
+      sortValue: (p) => p.nextBomb ?? missing,
+      render: bombTime
+    },
+    {
+      ...base,
+      key: 'lastBattle',
+      header: 'Last battle',
+      sortValue: (p) => p.lastBattle ?? missing,
+      render: (p) => (hasMounted ? dateLabel(p.lastBattle) : '—')
+    },
+    {
+      ...base,
+      key: 'battles_with_damage',
+      header: 'Battles',
+      sortValue: (p) => p.battles_with_damage,
+      render: (p) => p.battles_with_damage
+    }
+  ]
+  return (
+    <div className="min-w-0 space-y-2 border-t border-(--card-border) pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-1 basis-40">
+          <input
+            ref={input}
+            type="search"
+            value={term}
+            onChange={(e) => find(e.target.value)}
+            className="h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) px-3 pr-12 text-base text-(--input-text) sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+            aria-label="Find a player"
+            placeholder="Find a player"
+          />
+          {term && (
+            <button
+              type="button"
+              aria-label="Clear player search"
+              className="absolute inset-y-0 right-0 flex size-11 items-center justify-center rounded-lg hover:bg-(--hover-bg)"
+              onClick={() => {
+                find('')
+                input.current?.focus()
+              }}
+            >
+              <X size={16} aria-hidden />
+            </button>
+          )}
+        </div>
+        <span role="status" className="text-xs text-secondary-wh40k">
+          {rows.length} of {sortedPlayers.length}
+        </span>
+      </div>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        rowKey={(p) => p.player_id}
+        sort={sort}
+        onSortChange={setSort}
+        density="compact"
+        empty={
+          <p className="py-4 text-center text-sm text-secondary-wh40k">
+            No matching players.
+          </p>
+        }
+        mobileCard={(p) => (
+          <div className="-my-1.5 min-w-0 text-sm tabular-nums">
+            <div className="flex items-center justify-between gap-2">
+              {player(p)}
+              {source(p)}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-semibold">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="sr-only">Tokens </span>
+                <span aria-hidden className="flex gap-0.5">
+                  {[1, 2, 3].map((n) => (
+                    <span
+                      key={n}
+                      className={
+                        'h-2.5 w-2 -skew-x-12 rounded-xs ' +
+                        (n > p.tokens_available
+                          ? 'bg-(--card-border)'
+                          : p.tokens_available >= 3
+                            ? 'bg-orange-500'
+                            : 'bg-(--accent)')
+                      }
                     />
-                  ) : player.has_api_key ? (
-                    <ConnectionStatus
-                      status="disconnected"
-                      size="sm"
-                      showLabel={false}
-                    />
-                  ) : null}
-                </div>
-              </div>
-            )
-          },
-          {
-            key: 'tokens_available',
-            header: 'Tkn',
-            sortable: true,
-            sortValue: (player) => player.tokens_available,
-            className: 'text-center py-0.5 sm:py-1 px-0.5 sm:px-2',
-            headerClassName: 'text-center text-xs',
-            render: (player) => (
-              <div className="flex items-center justify-center gap-0.5">
-                <span
-                  className={`font-bold text-xs sm:text-sm ${
-                    player.tokens_available >= 3
-                      ? 'text-(--primary)'
-                      : player.tokens_available === 0
-                        ? 'text-(--accent)'
-                        : 'text-green-400'
-                  }`}
-                >
-                  <span className="sm:hidden">{player.tokens_available}</span>
-                  <span className="hidden sm:inline">
-                    {player.tokens_available}/3
-                  </span>
+                  ))}
                 </span>
-                {player.tokens_available >= 3 && (
-                  <StatusDot
-                    status="warning"
-                    title="Tokens capped - wasting regeneration"
-                  />
-                )}
-              </div>
-            )
-          },
-          {
-            key: 'nextTokenDisplay',
-            header: 'Next',
-            sortable: true,
-            sortValue: (player) => player.nextTokenDisplay ?? '',
-            className:
-              'text-center py-0.5 sm:py-1 px-0.5 sm:px-2 text-secondary-wh40k text-xs',
-            headerClassName: 'text-center text-xs',
-            render: (player) => {
-              const display = player.nextTokenDisplay || '--'
-              const compactDisplay = display.replace(/\s/g, '').substring(0, 5)
-              return (
-                <span className="whitespace-nowrap">
-                  <span className="sm:hidden">{compactDisplay}</span>
-                  <span className="hidden sm:inline">{display}</span>
-                </span>
-              )
-            }
-          },
-          {
-            key: 'bombs_available',
-            header: 'Bmb',
-            sortable: true,
-            sortValue: (player) => player.bombs_available,
-            className: 'text-center py-0.5 sm:py-1 px-0.5 sm:px-2',
-            headerClassName: 'text-center text-xs',
-            render: (player) =>
-              player.bombs_available > 0 ? (
-                <span className="text-green-400 font-medium text-xs sm:text-sm">
-                  <Check aria-hidden="true" className="mx-auto size-4" />
-                  <span className="sr-only">Available</span>
-                </span>
-              ) : (
-                <span className="text-secondary-wh40k text-xs sm:text-sm">
-                  -
-                </span>
-              )
-          },
-          {
-            key: 'nextBombDisplay',
-            header: 'Next Bomb',
-            sortable: true,
-            sortValue: (player) => player.nextBombDisplay,
-            className:
-              'hidden lg:table-cell text-center py-0.5 sm:py-1 px-2 text-secondary-wh40k',
-            headerClassName: 'hidden lg:table-cell text-center text-xs',
-            render: (player) => player.nextBombDisplay
-          },
-          {
-            key: 'lastBattleDisplay',
-            header: 'Last Battle',
-            sortable: true,
-            className:
-              'hidden lg:table-cell text-center py-0.5 sm:py-1 px-2 text-secondary-wh40k',
-            headerClassName: 'hidden lg:table-cell text-center text-xs',
-            sortValue: (player) => player.last_battle_time || '',
-            render: (player) => player.lastBattleDisplay
-          },
-          {
-            key: 'battles_with_damage',
-            header: 'Btl',
-            sortable: true,
-            sortValue: (player) => player.battles_with_damage,
-            className: 'text-center py-0.5 sm:py-1 px-0.5 sm:px-2',
-            headerClassName: 'text-center text-xs',
-            render: (player) => (
-              <span
-                className={`font-medium text-xs sm:text-sm ${
-                  player.battles_with_damage === 0
-                    ? 'text-(--accent)'
-                    : player.battles_with_damage < 10
-                      ? 'text-(--primary)'
-                      : 'text-green-400'
-                }`}
-              >
-                {player.battles_with_damage}
+                {p.tokens_available}/3
               </span>
-            )
-          }
-        ]
-
-        return (
-          <div className="overflow-x-visible">
-            <DataTable
-              rows={tableData}
-              columns={columns}
-              defaultSort={{ key: 'tokens_available', direction: 'desc' }}
-              rowKey={(item) => item.player_id || item.sortKey.toString()}
-              density="compact"
-              tableClassName="w-full text-xs"
-              rowClassName={() =>
-                'table-row-hover hover:bg-[color-mix(in_srgb,var(--card-hover)_30%,transparent)] transition-all duration-200 border-b border-dashed border-gray-800/50'
-              }
-            />
+              <span className="inline-flex items-center gap-1">
+                <Timer size={15} aria-hidden className="text-secondary-wh40k" />
+                <span className="sr-only">Next token </span>
+                {tokenTime(p)}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Bomb size={15} aria-hidden className="text-secondary-wh40k" />
+                <span className="sr-only">Bomb </span>
+                {bombTime(p)}
+              </span>
+            </div>
+            <div className="mt-1 mb-3 flex flex-wrap items-center justify-between gap-x-2 text-xs text-secondary-wh40k">
+              <span>
+                Last battle {hasMounted ? dateLabel(p.lastBattle) : '—'}
+              </span>
+              <span>
+                {p.battles_with_damage}{' '}
+                {p.battles_with_damage === 1 ? 'battle' : 'battles'}
+              </span>
+            </div>
           </div>
-        )
-      })()}
+        )}
+      />
     </div>
   )
 }

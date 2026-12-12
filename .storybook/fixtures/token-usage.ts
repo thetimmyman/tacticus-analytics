@@ -24,7 +24,9 @@ const players = reportNames.map((display_name, i) => {
     bomb_next_in_seconds: (i + 2) * 1100,
     time_over_cap_seconds: tokens_available === 3 ? (i + 1) * 6400 : 0,
     data_source: i % 3 ? 'live' : 'calculated',
-    api_key_is_valid: Boolean(i % 3)
+    api_key_is_valid: Boolean(i % 3),
+    last_battle_time: new Date(Date.UTC(2030, 0, 13, 18 - i, 12)).toISOString(),
+    battles_with_damage: tokens_used
   }
 })
 const encounters = [
@@ -149,6 +151,13 @@ export function usageRpc(name: string) {
 export function usageRead(url: URL) {
   const { pathname: path, searchParams: params } = url,
     id = usageStory()
+  if (path.endsWith('/player-api-key'))
+    return Response.json({
+      hasApiKey: id.endsWith('--needs-replacement'),
+      isValid: false
+    })
+  if (path.endsWith('/discord/verified-members'))
+    return Response.json({ members: [] })
   if (path.endsWith('/token-alerts')) return Response.json({ enabled: true })
   if (path.endsWith('/season-forecast/outlook') && id.endsWith('--pace'))
     return Response.json({

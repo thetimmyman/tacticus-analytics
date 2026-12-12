@@ -51,24 +51,62 @@ describe('AvailabilityTable DataTable migration', () => {
     render(<AvailabilityTable sortedPlayers={rows} hasMounted={false} />)
 
     const activeHeader = screen.getByRole('button', {
-      name: 'Sort Tkn ascending'
+      name: 'Sort Tokens ascending'
     })
     expect(activeHeader).toHaveClass('text-xs', 'min-h-11')
     expect(firstPlayer()).toContain('Beta')
   })
 
+  it('orders durations by seconds in both directions with missing timers last', async () => {
+    const user = userEvent.setup()
+    render(
+      <AvailabilityTable
+        sortedPlayers={[
+          ...rows,
+          {
+            ...rows[0]!,
+            player_id: 'echo',
+            display_name: 'Echo',
+            token_cooldown: '10h 00m 30s'
+          }
+        ]}
+        hasMounted
+      />
+    )
+    await user.click(
+      screen.getByRole('button', { name: /^Sort (?:by )?Next token/ })
+    )
+    expect(firstPlayer()).toContain('Echo')
+    await user.click(
+      screen.getByRole('button', { name: 'Sort Next token ascending' })
+    )
+    expect(firstPlayer()).toContain('Alpha')
+  })
+  it('filters by name without dropping the active ordering', async () => {
+    const user = userEvent.setup()
+    render(<AvailabilityTable sortedPlayers={rows} hasMounted />)
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Find a player' }),
+      'alP'
+    )
+    expect(firstPlayer()).toContain('Alpha')
+    await user.click(
+      screen.getByRole('button', { name: 'Clear player search' })
+    )
+    expect(firstPlayer()).toContain('Beta')
+  })
   it('sorts every header through explicit scalar accessors', async () => {
     const user = userEvent.setup()
     render(<AvailabilityTable sortedPlayers={rows} hasMounted={false} />)
 
     const descendingFirst = [
       ['Player', 'Beta'],
-      ['Tkn', 'Beta'],
-      ['Next', 'Alpha'],
-      ['Bmb', 'Alpha'],
-      ['Next Bomb', 'Beta'],
-      ['Last Battle', 'Beta'],
-      ['Btl', 'Beta']
+      ['Tokens', 'Beta'],
+      ['Next token', 'Alpha'],
+      ['Bombs', 'Alpha'],
+      ['Next bomb', 'Beta'],
+      ['Last battle', 'Beta'],
+      ['Battles', 'Beta']
     ] as const
 
     for (const [header, first] of descendingFirst) {

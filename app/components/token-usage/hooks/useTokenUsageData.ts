@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useCallback } from 'react'
 import { scopedBattles, seasonUsage, type UsageSnapshot } from '../usage-report'
 import { useQuery } from '@tanstack/react-query'
 import { dbClient } from '@/app/lib/db/client'
@@ -121,7 +121,7 @@ async function fetchTokenUsageData(
   season: string,
   enableForecast: boolean,
   signal?: AbortSignal
-): Promise<UsageSnapshot> {
+) {
   logQuery('TokenUsage', 'fetchTokenUsageData')
 
   const supabase = dbClient()
@@ -131,115 +131,80 @@ async function fetchTokenUsageData(
 
   const currentSeasonNum = Number.parseInt(season, 10)
 
-  if (!normalizedGuild || Number.isNaN(currentSeasonNum)) {
-    return {
-      players: [],
-      battleRows: [],
-      historyUnavailable: false,
-      availabilityUnavailable: false,
-      bossDistribution: [],
-      totalStats: {
-        totalTokens: 0,
-        maxTokens: 0,
-        averageUsage: 0,
-        tokensAvailableAvg: 0,
-        bombsAvailableCount: 0
-      },
-      availabilityRows: [],
-      forecast: null,
-      outlook: null
-    }
-  }
-
   const past5Seasons = Array.from({ length: 5 }, (_, i) =>
     (currentSeasonNum - 1 - i).toString()
   ).filter((value) => Number(value) > 0)
   const allSeasons = [season, ...past5Seasons]
   // The forecast skips the server cache because React Query owns staleness.
-  const [
-    rpcRawData,
-    availabilityRaw,
-    allBattleData,
-    forecastEnvelope,
-    outlookResponse
-  ] = await Promise.all([
-    desktop
-      ? (async () => {
-          const params = new URLSearchParams({ guild: normalizedGuild, season })
-          const response = await fetch(`/api/members/token-usage?${params}`, {
-            signal
-          })
-          if (!response.ok) throw new Error('Saved token usage is unavailable')
-          const rows: unknown = await response.json()
-          if (!Array.isArray(rows))
-            throw new Error('Saved token usage is malformed')
-          return rows
-        })()
-      : useRpc && normalizedGuild
+  const [rpcRawData, allBattleData, forecastEnvelope, outlookResponse] =
+    await Promise.all([
+      desktop
         ? (async () => {
-            try {
-              const r = await supabase.rpc('get_token_usage_for_guild', {
-                p_guild_code: normalizedGuild,
-                p_season: season
-              })
-              return r.error ? null : r.data
-            } catch {
-              return null
-            }
+            const params = new URLSearchParams({
+              guild: normalizedGuild,
+              season
+            })
+            const response = await fetch(`/api/members/token-usage?${params}`, {
+              signal
+            })
+            if (!response.ok)
+              throw new Error('Saved token usage is unavailable')
+            const rows: unknown = await response.json()
+            if (!Array.isArray(rows))
+              throw new Error('Saved token usage is malformed')
+            return rows
           })()
+        : useRpc && normalizedGuild
+          ? (async () => {
+              try {
+                const r = await supabase.rpc('get_token_usage_for_guild', {
+                  p_guild_code: normalizedGuild,
+                  p_season: season
+                })
+                return r.error ? null : r.data
+              } catch {
+                return null
+              }
+            })()
+          : Promise.resolve(null),
+
+      // Via a server route so the client never reads EOT_GR_data directly.
+      fetchBattleHistory(
+        normalizedGuild,
+        allSeasons,
+        DEFAULT_RARITIES,
+        signal
+      ).catch((error) => {
+        if (desktop || isAbortError(error)) throw error
+        return null
+      }),
+
+      // per_player is scoped by the RPC's SECURITY INVOKER RLS; the officer gate is UI
+      // only. Failures resolve to null so the page still renders.
+      enableForecast && normalizedGuild
+        ? fetchSeasonForecast(supabase, {
+            guildCode: normalizedGuild,
+            seasonNumber: currentSeasonNum,
+            includePerPlayer: true,
+            skipCache: true
+          }).catch(() => null)
         : Promise.resolve(null),
 
-    fetchGuildTokens(normalizedGuild, season, signal).catch((error) => {
-      if (desktop || isAbortError(error)) throw error
-      return null
-    }),
-
-    // Via a server route so the client never reads EOT_GR_data directly.
-    fetchBattleHistory(
-      normalizedGuild,
-      allSeasons,
-      DEFAULT_RARITIES,
-      signal
-    ).catch((error) => {
-      if (desktop || isAbortError(error)) throw error
-      return null
-    }),
-
-    // per_player is scoped by the RPC's SECURITY INVOKER RLS; the officer gate is UI
-    // only. Failures resolve to null so the page still renders.
-    enableForecast && normalizedGuild
-      ? fetchSeasonForecast(supabase, {
-          guildCode: normalizedGuild,
-          seasonNumber: currentSeasonNum,
-          includePerPlayer: true,
-          skipCache: true
-        }).catch(() => null)
-      : Promise.resolve(null),
-
-    // Merged onto lap_projection so the Forecast tab matches the home outlook card.
-    enableForecast && normalizedGuild
-      ? fetchSeasonOutlookProjection(normalizedGuild, season, signal).catch(
-          (error): SeasonOutlookRouteResponse | null => {
-            if (isAbortError(error)) throw error
-            return null
-          }
-        )
-      : Promise.resolve(null)
-  ])
+      // Merged onto lap_projection so the Forecast tab matches the home outlook card.
+      enableForecast && normalizedGuild
+        ? fetchSeasonOutlookProjection(normalizedGuild, season, signal).catch(
+            (error): SeasonOutlookRouteResponse | null => {
+              if (isAbortError(error)) throw error
+              return null
+            }
+          )
+        : Promise.resolve(null)
+    ])
 
   const outlookProjection = outlookResponse?.projection ?? null
   const outlookPaceRows = outlookResponse?.players ?? null
 
   throwIfAborted(signal)
-
-  const usage = seasonUsage({
-    season,
-    allBattleData,
-    availabilityRaw,
-    rpcRawData,
-    forecastEnvelope,
-    outlookPaceRows
-  })
 
   // The rotation sim owns projected finish and confidence; no-op if either is missing.
   const forecast = forecastEnvelope
@@ -254,7 +219,11 @@ async function fetchTokenUsageData(
     : null
 
   return {
-    ...usage,
+    season,
+    allBattleData,
+    rpcRawData,
+    forecastEnvelope,
+    outlookPaceRows,
     forecast,
     outlook: outlookProjection ?? null,
     computedAt:
@@ -277,6 +246,37 @@ export function useTokenUsageData({
   const forecastEnabled =
     enableForecast && process.env.NEXT_PUBLIC_RUNTIME_PROFILE !== 'desktop'
 
+  const desktop = process.env.NEXT_PUBLIC_RUNTIME_PROFILE === 'desktop'
+  const active =
+    enabled && !!normalizedGuild && Number.isFinite(Number.parseInt(season, 10))
+  // Availability can refresh every minute. Keep the six-season battle log
+  // and forecast cached while the two views consume the same balances.
+  const balances = useQuery({
+    queryKey: ['tokenAvailability', normalizedGuild, season, desktop],
+    queryFn: ({ signal }) => fetchGuildTokens(normalizedGuild, season, signal),
+    enabled: active,
+    retry: false,
+    staleTime: 120000,
+    gcTime: 300000
+  })
+  const availabilityRaw = balances.data ?? null
+  const reloadBalances = balances.refetch
+  const refreshAvailability = useCallback(async () => {
+    await reloadBalances({ throwOnError: true, cancelRefetch: false })
+  }, [reloadBalances])
+  const select = useCallback(
+    (data: Awaited<ReturnType<typeof fetchTokenUsageData>>): UsageSnapshot => {
+      const { forecast, outlook, computedAt, ...sources } = data
+      return {
+        ...seasonUsage({ ...sources, availabilityRaw }),
+        forecast,
+        outlook,
+        computedAt
+      }
+    },
+    [availabilityRaw]
+  )
+
   const query = useQuery({
     queryKey: [
       'tokenUsage',
@@ -292,37 +292,40 @@ export function useTokenUsageData({
         signal
       )
     },
-    enabled: enabled && !!normalizedGuild && !!season,
+    enabled: active,
+    select,
     staleTime: 2 * 60 * 1000,
     gcTime: 5 * 60 * 1000
   })
 
+  const requiredBalances = desktop || isAbortError(balances.error)
+  const report = requiredBalances && !availabilityRaw ? undefined : query.data
   const scope = useMemo(
-    () =>
-      query.data ? scopedBattles(query.data, season, selectedRarities) : null,
-    [query.data, season, selectedRarities]
+    () => (report ? scopedBattles(report, season, selectedRarities) : null),
+    [report, season, selectedRarities]
   )
   return {
-    players: query.data?.players ?? [],
+    players: report?.players ?? [],
     matchingPlayers: scope?.matchingPlayers ?? [],
     bossDistribution: scope?.bossDistribution ?? [],
-    historyUnavailable: query.data?.historyUnavailable ?? false,
-    availabilityUnavailable: query.data?.availabilityUnavailable ?? false,
-    refreshing: query.isRefetching,
-    totalStats: query.data?.totalStats ?? {
+    historyUnavailable: report?.historyUnavailable ?? false,
+    availabilityUnavailable: balances.isError,
+    refreshAvailability,
+    refreshing: query.isRefetching || balances.isRefetching,
+    totalStats: report?.totalStats ?? {
       totalTokens: 0,
       maxTokens: 0,
       averageUsage: 0,
       tokensAvailableAvg: 0,
       bombsAvailableCount: 0
     },
-    availabilityRows: query.data?.availabilityRows ?? [],
-    forecast: query.data?.forecast ?? (null as SeasonForecastEnvelope | null),
-    outlook: query.data?.outlook ?? (null as SeasonOutlookProjection | null),
-    loading: query.isLoading,
-    error: query.error,
-    computedAt: query.data?.computedAt ?? null,
-    refetch: query.refetch,
+    availabilityRows: report?.availabilityRows ?? [],
+    forecast: report?.forecast ?? (null as SeasonForecastEnvelope | null),
+    outlook: report?.outlook ?? (null as SeasonOutlookProjection | null),
+    loading: query.isLoading || balances.isLoading,
+    error: query.error ?? (requiredBalances ? balances.error : null),
+    computedAt: report?.computedAt ?? null,
+    refetch: () => Promise.all([query.refetch(), reloadBalances()]),
     streamStatus: 'idle' as const
   }
 }

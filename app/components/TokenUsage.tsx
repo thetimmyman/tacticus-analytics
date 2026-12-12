@@ -94,6 +94,7 @@ function TokenUsage({
     forecast,
     outlook,
     availabilityRows,
+    refreshAvailability,
     loading,
     refetch,
     error,
@@ -407,6 +408,8 @@ function TokenUsage({
               guildCode={normalizedGuild}
               season={selectedSeason}
               initialTokenRows={availabilityRows}
+              refreshAvailability={refreshAvailability}
+              availabilityUnavailable={availabilityUnavailable}
             />
           )}
         </div>

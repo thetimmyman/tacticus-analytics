@@ -53,3 +53,5 @@ export const NoForecast: Story = {}
 export const Pace: Story = {}
 export const Closed: Story = {}
 export const GuildOnly: Story = {}
+
+export const NeedsReplacement: Story = {}

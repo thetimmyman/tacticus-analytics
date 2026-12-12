@@ -1,10 +1,8 @@
 'use client'
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { useState, useEffect, useId, useMemo, useCallback } from 'react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import { Card, CardContent } from '@tacticus/ui-kit'
 import { AlertCircle, ChevronDown, ChevronUp } from 'lucide-react'
-import { Button } from '@tacticus/ui-kit'
 import { Skeleton } from '@tacticus/ui-kit/loading'
 import { useToast } from '@/app/hooks/useToast'
 import { normalizeGuildIdentifier } from '@/app/lib/format/guild'
@@ -18,15 +16,29 @@ import { AvailabilityHeader } from '@/app/components/gr-availability/Availabilit
 import { AvailabilitySummary } from '@/app/components/gr-availability/AvailabilitySummary'
 import { AvailabilityTable } from '@/app/components/gr-availability/AvailabilityTable'
 import { ApiKeyPanel } from '@/app/components/gr-availability/ApiKeyPanel'
-import { ApiKeyModal } from '@/app/components/gr-availability/ApiKeyModal'
 import { useAvailabilityExport } from '@/app/components/gr-availability/useAvailabilityExport'
 import { usePlayerApiKeyManagement } from '@/app/components/gr-availability/usePlayerApiKeyManagement'
 import { useAvailabilityData } from '@/app/components/gr-availability/useAvailabilityData'
 
-export default function GRAvailability({
+// A new scope owns a new set of controls and requests. Late replies
+// cannot move another guild's players into the current report.
+export default function GRAvailability(props: GRAvailabilityProps) {
+  return (
+    <Availability
+      key={createAvailabilityKey(
+        normalizeGuildIdentifier(props.guildCode),
+        props.season
+      )}
+      {...props}
+    />
+  )
+}
+function Availability({
   guildCode,
   season,
-  initialTokenRows
+  initialTokenRows,
+  refreshAvailability,
+  availabilityUnavailable
 }: GRAvailabilityProps) {
   const hasMounted = useHasMounted()
   const { toast } = useToast()
@@ -44,14 +56,7 @@ export default function GRAvailability({
     [initialTokenRows, normalizedGuildCode, season]
   )
   const [showDetails, setShowDetails] = useState(false)
-  const [useMentions, setUseMentions] = useState(false)
-  const [showApiModal, setShowApiModal] = useState(false)
-  const [showHowItWorks, setShowHowItWorks] = useState(false)
-  const [showCopyDropdown, setShowCopyDropdown] = useState(false)
-  const [showPostDropdown, setShowPostDropdown] = useState(false)
-  const copyDropdownRef = useRef<HTMLDivElement>(null)
-  const postDropdownRef = useRef<HTMLDivElement>(null)
-
+  const id = useId()
   const {
     players,
     playersWithApiKeys,
@@ -71,217 +76,133 @@ export default function GRAvailability({
     season,
     availabilityKey,
     seededAvailability,
+    refreshAvailability,
     toast
   })
 
   const clearAvailabilityError = useCallback(() => setError(null), [setError])
-  const {
-    apiKey,
-    setApiKey,
-    savingKey,
-    hasApiKey,
-    apiKeyValid,
-    autoRefresh,
-    setAutoRefresh,
-    deletingKey,
-    saveStatus,
-    lastSuccessfulSync,
-    saveApiKey,
-    checkApiKey,
-    deleteApiKey
-  } = usePlayerApiKeyManagement({
+  const connection = usePlayerApiKeyManagement({
     toast,
     refreshAvailability: fetchAvailability,
     clearAvailabilityError
   })
-
+  const { autoRefresh, checkApiKey } = connection
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        copyDropdownRef.current &&
-        !copyDropdownRef.current.contains(event.target as Node)
-      ) {
-        setShowCopyDropdown(false)
-      }
-      if (
-        postDropdownRef.current &&
-        !postDropdownRef.current.contains(event.target as Node)
-      ) {
-        setShowPostDropdown(false)
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
+    void checkApiKey()
+  }, [checkApiKey])
   useEffect(() => {
-    checkApiKey()
-
-    if (autoRefresh) {
-      const interval = setInterval(() => {
-        syncGuildData()
-      }, 60000)
-      return () => clearInterval(interval)
-    }
-    return undefined
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [normalizedGuildCode, season, autoRefresh])
-
-  const { exporting, exportStatus, exportToDiscord } = useAvailabilityExport({
+    if (!autoRefresh) return
+    const interval = setInterval(() => {
+      void syncGuildData()
+    }, 60000)
+    return () => clearInterval(interval)
+  }, [autoRefresh, syncGuildData])
+  const tools = useAvailabilityExport({
     guildCode: normalizedGuildCode,
     season,
     players: sortedPlayers,
     totalTokensAvailable,
     totalBombsAvailable,
-    cappedPlayers,
-    useMentions
+    cappedPlayers
   })
-
+  const readError =
+    error ||
+    (availabilityUnavailable
+      ? 'Current availability could not be loaded.'
+      : null)
+  const failedRows =
+    refreshAvailability && initialTokenRows?.length && !seededAvailability
   return (
-    <div>
-      <Card className="border-(--card-border) bg-(--card-bg)">
-        <AvailabilityHeader
-          season={season}
-          useMentions={useMentions}
-          setUseMentions={setUseMentions}
-          copyDropdownRef={copyDropdownRef}
-          postDropdownRef={postDropdownRef}
-          loading={loading}
-          exporting={exporting}
-          players={players}
-          showCopyDropdown={showCopyDropdown}
-          setShowCopyDropdown={setShowCopyDropdown}
-          showPostDropdown={showPostDropdown}
-          setShowPostDropdown={setShowPostDropdown}
-          exportToDiscord={exportToDiscord}
-          hasApiKey={hasApiKey}
-          setError={setError}
-          setShowDetails={setShowDetails}
-          autoRefresh={autoRefresh}
-          setAutoRefresh={setAutoRefresh}
-          syncGuildData={syncGuildData}
-          syncing={syncing}
-        />
-        <CardContent className="pt-0 pb-3">
-          <AvailabilitySummary
-            exportStatus={exportStatus}
-            syncStatus={syncStatus}
-            players={players}
-            totalTokensAvailable={totalTokensAvailable}
-            totalBombsAvailable={totalBombsAvailable}
-            cappedPlayers={cappedPlayers}
-            playersWithApiKeys={playersWithApiKeys}
-          />
-
-          {/* Show/Hide Details Button */}
-          {!loading && players.length > 0 && (
-            <div className="flex justify-center mb-3">
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setShowDetails(!showDetails)}
-                className="h-7 px-3 text-xs"
-              >
-                {showDetails ? (
-                  <>
-                    <ChevronUp className="h-3 w-3 mr-1" />
-                    Hide Details
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="h-3 w-3 mr-1" />
-                    Show Details
-                  </>
-                )}
-              </Button>
-            </div>
-          )}
-
-          {loading && <Skeleton className="h-16" />}
-
-          {!loading && players.length === 0 && (
-            <div className="text-center py-4 text-(--primary) text-xs">
-              <AlertCircle className="h-3 w-3 inline mr-1" />
-              No player data available for this season
-            </div>
-          )}
-
-          {hasApiKey && !apiKeyValid && (
-            <div
-              role="alert"
-              className="mb-3 py-2 px-3 rounded-md text-xs font-medium bg-(--error-bg) text-(--error) border border-(--error-border)"
+    <section
+      aria-labelledby={id + '-title'}
+      className="min-w-0 space-y-(--kit-gap) rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-primary-wh40k"
+    >
+      <AvailabilityHeader
+        guild={normalizedGuildCode}
+        season={season}
+        loading={loading}
+        count={players.length}
+        syncing={syncing}
+        syncGuildData={syncGuildData}
+        tools={tools}
+        titleId={id + '-title'}
+      />
+      <AvailabilitySummary
+        exportStatus={tools.exportStatus}
+        syncStatus={syncStatus}
+        players={players}
+        totalTokensAvailable={totalTokensAvailable}
+        totalBombsAvailable={totalBombsAvailable}
+        cappedPlayers={cappedPlayers}
+        playersWithApiKeys={playersWithApiKeys}
+      />
+      {loading && (
+        <div role="status" className="text-sm text-secondary-wh40k">
+          Refreshing availability…
+          {!players.length && <Skeleton className="mt-2 h-16" />}
+        </div>
+      )}
+      {readError || failedRows ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-(--card-border) p-2 text-sm">
+          <AlertCircle className="size-4 shrink-0" aria-hidden />
+          <div role="alert" className="min-w-0 flex-1 basis-36 wrap-anywhere">
+            <LinkifiedText
+              text={readError || 'These readings are incomplete.'}
+              linkClassName="underline hover:no-underline"
+            />
+            {players.length > 0 && <span> Showing previous readings.</span>}
+          </div>
+          {normalizedGuildCode && (
+            <button
+              type="button"
+              className="min-h-11 rounded-lg border border-(--card-border) px-2 font-semibold hover:bg-(--hover-bg)"
+              onClick={() => void fetchAvailability()}
+              disabled={loading}
             >
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-3 w-3 mt-0.5 shrink-0" />
-                <span>
-                  Tacticus keeps rejecting your saved API key, so live sync has
-                  stopped. Save a new key to resume it.
-                </span>
-              </div>
-            </div>
+              Retry availability
+            </button>
           )}
-
-          {error && !saveStatus.type && (
-            <div className="mb-3 py-2 px-3 rounded-md text-xs font-medium bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-(--accent) border border-[color-mix(in_srgb,var(--accent)_20%,transparent)]">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-3 w-3 mt-0.5 shrink-0" />
-                <LinkifiedText
-                  text={error}
-                  linkClassName="underline hover:no-underline"
-                />
-              </div>
-            </div>
-          )}
-
-          {showDetails && players.length > 0 && (
+        </div>
+      ) : (
+        !loading &&
+        !players.length && (
+          <p className="py-2 text-sm text-secondary-wh40k">
+            No player data available for this season.
+          </p>
+        )
+      )}
+      {players.length > 0 && (
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) text-sm font-semibold hover:bg-(--hover-bg)"
+          aria-expanded={showDetails}
+          aria-controls={id}
+          onClick={() => setShowDetails(!showDetails)}
+        >
+          {showDetails ? (
             <>
-              <AvailabilityTable
-                sortedPlayers={sortedPlayers}
-                hasMounted={hasMounted}
-              />
+              <ChevronUp size={16} aria-hidden />
+              Hide Details
+            </>
+          ) : (
+            <>
+              <ChevronDown size={16} aria-hidden />
+              Show Details
             </>
           )}
-
-          {showDetails && (
-            <ApiKeyPanel
-              setShowApiModal={setShowApiModal}
-              hasApiKey={hasApiKey}
-              apiKey={apiKey}
-              setApiKey={setApiKey}
-              saveStatus={saveStatus}
-              savingKey={savingKey}
-              deletingKey={deletingKey}
-              saveApiKey={saveApiKey}
-              deleteApiKey={deleteApiKey}
-              lastSuccessfulSync={lastSuccessfulSync}
-              autoRefresh={autoRefresh}
-              showHowItWorks={showHowItWorks}
-              setShowHowItWorks={setShowHowItWorks}
-            />
-          )}
-
-          <div className="mt-2 text-[11px] text-(--text-tertiary) text-right">
-            {autoRefresh && 'Auto-refresh enabled • Syncing every minute'}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* API Key Management Modal for Mobile */}
-      <ApiKeyModal
-        showApiModal={showApiModal}
-        setShowApiModal={setShowApiModal}
-        apiKey={apiKey}
-        setApiKey={setApiKey}
-        hasApiKey={hasApiKey}
-        saveStatus={saveStatus}
-        savingKey={savingKey}
-        deletingKey={deletingKey}
-        saveApiKey={saveApiKey}
-        deleteApiKey={deleteApiKey}
-        lastSuccessfulSync={lastSuccessfulSync}
-        autoRefresh={autoRefresh}
-      />
-    </div>
+        </button>
+      )}
+      <div id={id} hidden={!showDetails}>
+        {showDetails && players.length > 0 && (
+          <AvailabilityTable
+            sortedPlayers={sortedPlayers}
+            hasMounted={hasMounted}
+            guild={normalizedGuildCode}
+            season={season}
+          />
+        )}
+      </div>
+      <ApiKeyPanel connection={connection} />
+    </section>
   )
 }

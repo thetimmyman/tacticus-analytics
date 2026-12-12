@@ -421,11 +421,11 @@ export function DataTable<Row, Key extends string = string>({
       )}
       {mobileCard && sortableColumns.length > 0 && (
         <div
-          className="mb-2 flex min-w-0 flex-wrap items-center gap-2 lg:hidden"
+          className="@container/sorting mb-2 flex min-w-0 flex-wrap items-center gap-2 lg:hidden"
           data-testid="datatable-mobile-sort"
         >
           <label
-            className="shrink-0 text-sm font-medium text-secondary-wh40k"
+            className="sr-only shrink-0 text-sm font-medium text-secondary-wh40k @[18rem]/sorting:not-sr-only"
             htmlFor={mobileSortId}
           >
             Sort by
@@ -454,7 +454,7 @@ export function DataTable<Row, Key extends string = string>({
           </div>
           <button
             type="button"
-            className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) bg-(--card-bg) px-2 text-sm font-medium text-primary-wh40k enabled:hover:bg-(--hover-bg) disabled:opacity-60"
+            className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) bg-(--card-bg) px-2 text-sm font-medium text-primary-wh40k enabled:hover:bg-(--hover-bg) disabled:opacity-60"
             onClick={() => activeColumn && onSort(activeColumn.key, true)}
             disabled={!activeColumn}
             aria-label={
@@ -468,17 +468,23 @@ export function DataTable<Row, Key extends string = string>({
             {!activeColumn ? (
               <>
                 <ArrowUpDown className="size-4" aria-hidden="true" />
-                Order
+                <span className="sr-only @[25rem]/sorting:not-sr-only">
+                  Order
+                </span>
               </>
             ) : direction === 'asc' ? (
               <>
                 <ArrowUp className="size-4" aria-hidden="true" />
-                Ascending
+                <span className="sr-only @[25rem]/sorting:not-sr-only">
+                  Ascending
+                </span>
               </>
             ) : (
               <>
                 <ArrowDown className="size-4" aria-hidden="true" />
-                Descending
+                <span className="sr-only @[25rem]/sorting:not-sr-only">
+                  Descending
+                </span>
               </>
             )}
           </button>
