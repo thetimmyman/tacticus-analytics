@@ -1,4 +1,10 @@
 import { z } from 'zod'
+import {
+  GW_SEASON_ANCHOR_SEASON,
+  GW_SEASON_ANCHOR_START_MS,
+  GW_SEASON_CADENCE_MS,
+  GW_WAR_SLOT_OFFSETS_MS
+} from '@tacticus/app-core/gw-season'
 import type { serviceDb } from '@/app/lib/db'
 
 export const PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION = 2
@@ -6,6 +12,7 @@ export const PARTNER_WAR_ATTEMPTS_MAX_LIMIT = 500
 export const PARTNER_WAR_ATTEMPTS_MAX_OFFSET = 500_000
 
 const ACTIVE_WAR_LOOKBACK_DAYS = 14
+const FINAL_WAR_DURATION_AND_BUFFER_MS = 2.5 * 24 * 60 * 60 * 1000
 const CACHE_TTL_MS = 5 * 60 * 1000
 const MATCH_PAGE_SIZE = 1000
 const CONFLICT_WAR_CHUNK_SIZE = 5
@@ -193,6 +200,29 @@ function firstRelation<T>(value: T | T[] | null | undefined): T | null {
   return value ?? null
 }
 
+function isMissingRelationError(error: PostgrestError): boolean {
+  return (
+    error.code === 'PGRST205' ||
+    error.code === '42P01' ||
+    /does not exist|could not find the table/i.test(error.message)
+  )
+}
+
+/** Affirmative calendar check so between-round gaps never expose an unfinished season. */
+export function isGwSeasonCompleted(
+  season: number,
+  nowMs: number = Date.now()
+): boolean {
+  const lastSlotOffset =
+    GW_WAR_SLOT_OFFSETS_MS[GW_WAR_SLOT_OFFSETS_MS.length - 1] ?? 0
+  const seasonStartMs =
+    GW_SEASON_ANCHOR_START_MS +
+    (season - GW_SEASON_ANCHOR_SEASON) * GW_SEASON_CADENCE_MS
+  return (
+    nowMs >= seasonStartMs + lastSlotOffset + FINAL_WAR_DURATION_AND_BUFFER_MS
+  )
+}
+
 function asBoundedInt(
   value: unknown,
   low: number,
@@ -345,10 +375,25 @@ async function fetchActiveSeasons(
   return active
 }
 
+async function countMatchBattles(
+  client: PartnerQueryClient,
+  matchId: string
+): Promise<number> {
+  const { count, error } = await client
+    .from<{ id: string }>('guild_war_battles')
+    .select('id, guild_war_matches!inner(id)', { count: 'exact', head: true })
+    .eq('guild_war_matches.id', matchId)
+  if (error) {
+    throw new Error(`Failed to count match battles: ${error.message}`)
+  }
+  return count ?? 0
+}
+
 async function countSeasonAttempts(
   client: PartnerQueryClient,
   season: number,
-  duplicateMatchIds: string[]
+  duplicateMatchIds: string[],
+  battlefieldLevel?: number
 ): Promise<number> {
   let query = client
     .from<{ id: string }>('guild_war_battles')
@@ -363,6 +408,9 @@ async function countSeasonAttempts(
       `(${duplicateMatchIds.join(',')})`
     )
   }
+  if (battlefieldLevel !== undefined) {
+    query = query.eq('guild_war_matches.battlefield_level', battlefieldLevel)
+  }
 
   const { count, error } = await query
   if (error) {
@@ -371,6 +419,33 @@ async function countSeasonAttempts(
     )
   }
   return count ?? 0
+}
+
+async function pickCanonicalMatch(
+  client: PartnerQueryClient,
+  mirrors: RawMatchRow[]
+): Promise<{ canonical: RawMatchRow; duplicates: string[] }> {
+  const sorted = [...mirrors].sort((a, b) =>
+    a.guild_code.localeCompare(b.guild_code)
+  )
+  if (sorted.length === 1) {
+    return { canonical: sorted[0]!, duplicates: [] }
+  }
+  const counts = await Promise.all(
+    sorted.map((match) => countMatchBattles(client, match.id))
+  )
+  let bestIdx = 0
+  let bestCount = counts[0] ?? 0
+  for (let i = 1; i < sorted.length; i++) {
+    const candidateCount = counts[i] ?? 0
+    if (candidateCount > bestCount) {
+      bestCount = candidateCount
+      bestIdx = i
+    }
+  }
+  const canonical = sorted[bestIdx]!
+  const duplicates = sorted.filter((_, idx) => idx !== bestIdx).map((m) => m.id)
+  return { canonical, duplicates }
 }
 
 async function loadCompletedSeasonsIndex(
@@ -385,71 +460,78 @@ async function loadCompletedSeasonsIndex(
     fetchActiveSeasons(client)
   ])
 
-  const grouped = new Map<
-    number,
-    {
-      seenWars: Set<string>
-      duplicateMatchIds: string[]
-      matchRoundById: Map<string, number | null>
-      battlefieldLevels: Set<number>
-    }
-  >()
-
+  const bySeasonAndWar = new Map<number, Map<string, RawMatchRow[]>>()
   for (const match of completedMatches) {
     const season = asBoundedInt(match.war_season, 1, 1000)
-    if (season === null || activeSeasons.has(season)) continue
-    let bucket = grouped.get(season)
-    if (!bucket) {
-      bucket = {
-        seenWars: new Set<string>(),
-        duplicateMatchIds: [],
-        matchRoundById: new Map<string, number | null>(),
-        battlefieldLevels: new Set<number>()
-      }
-      grouped.set(season, bucket)
-    }
-    if (bucket.seenWars.has(match.war_id)) {
-      bucket.duplicateMatchIds.push(match.id)
+    if (
+      season === null ||
+      activeSeasons.has(season) ||
+      !isGwSeasonCompleted(season, now)
+    ) {
       continue
     }
-    bucket.seenWars.add(match.war_id)
-    bucket.matchRoundById.set(
-      match.id,
-      asBoundedInt(match.war_number, 1, 6, true)
-    )
-    const level = asBoundedInt(match.battlefield_level, 1, 5)
-    if (level !== null) bucket.battlefieldLevels.add(level)
+    let wars = bySeasonAndWar.get(season)
+    if (!wars) {
+      wars = new Map<string, RawMatchRow[]>()
+      bySeasonAndWar.set(season, wars)
+    }
+    const list = wars.get(match.war_id)
+    if (list) list.push(match)
+    else wars.set(match.war_id, [match])
   }
 
-  const seasons = [...grouped.keys()].sort((a, b) => b - a)
-  const counts = await Promise.all(
-    seasons.map((season) =>
-      countSeasonAttempts(
+  const seasons = [...bySeasonAndWar.keys()].sort((a, b) => b - a)
+  const entries = await Promise.all(
+    seasons.map(async (season) => {
+      const wars = bySeasonAndWar.get(season)!
+      const resolved = await Promise.all(
+        [...wars.values()].map((mirrors) => pickCanonicalMatch(client, mirrors))
+      )
+      const duplicateMatchIds: string[] = []
+      const canonicalWarIds: string[] = []
+      const matchRoundById = new Map<string, number | null>()
+      const battlefieldLevels = new Set<number>()
+
+      for (const { canonical, duplicates } of resolved) {
+        canonicalWarIds.push(canonical.war_id)
+        duplicateMatchIds.push(...duplicates)
+        matchRoundById.set(
+          canonical.id,
+          asBoundedInt(canonical.war_number, 1, 6, true)
+        )
+        const level = asBoundedInt(canonical.battlefield_level, 1, 5)
+        if (level !== null) battlefieldLevels.add(level)
+      }
+
+      const totalAttempts = await countSeasonAttempts(
         client,
         season,
-        grouped.get(season)!.duplicateMatchIds
+        duplicateMatchIds
       )
-    )
+      if (totalAttempts <= 0) return null
+
+      return [
+        season,
+        {
+          summary: {
+            season,
+            schemaVersion: PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION,
+            wars: canonicalWarIds.length,
+            totalAttempts,
+            battlefieldLevels: [...battlefieldLevels].sort((a, b) => a - b)
+          },
+          canonicalWarIds,
+          duplicateMatchIds,
+          matchRoundById
+        }
+      ] as const
+    })
   )
 
   const index = new Map<number, SeasonIndexEntry>()
-  seasons.forEach((season, idx) => {
-    const totalAttempts = counts[idx] ?? 0
-    if (totalAttempts <= 0) return
-    const bucket = grouped.get(season)!
-    index.set(season, {
-      summary: {
-        season,
-        schemaVersion: PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION,
-        wars: bucket.seenWars.size,
-        totalAttempts,
-        battlefieldLevels: [...bucket.battlefieldLevels].sort((a, b) => a - b)
-      },
-      canonicalWarIds: [...bucket.seenWars],
-      duplicateMatchIds: bucket.duplicateMatchIds,
-      matchRoundById: bucket.matchRoundById
-    })
-  })
+  for (const item of entries) {
+    if (item) index.set(item[0], item[1])
+  }
 
   cachedIndex = { expiresAt: Date.now() + CACHE_TTL_MS, value: index }
   return index
@@ -470,9 +552,12 @@ async function loadSeasonConflictedZones(
   }
 
   const conflicted = new Set<string>()
+  let tableUnavailable = false
+
   await Promise.all(
     chunks.map(async (chunk) => {
       for (let offset = 0; ; offset += CONFLICT_PAGE_SIZE) {
+        if (tableUnavailable) break
         const { data, error } = await client
           .from<RawConflictRow>('guild_war_layout_conflicts')
           .select('zone_row_id')
@@ -480,6 +565,10 @@ async function loadSeasonConflictedZones(
           .range(offset, offset + CONFLICT_PAGE_SIZE - 1)
         if (error) {
           if (error.code === 'PGRST103') break
+          if (isMissingRelationError(error)) {
+            tableUnavailable = true
+            break
+          }
           throw new Error(
             `Failed to load layout conflicts for season ${season}: ${error.message}`
           )
@@ -562,10 +651,18 @@ export async function loadPartnerWarAttempts(
 
   if (error) {
     if (error.code === 'PGRST103') {
+      const totalAttempts =
+        count ??
+        (await countSeasonAttempts(
+          client,
+          params.season,
+          seasonEntry.duplicateMatchIds,
+          params.battlefieldLevel
+        ))
       return {
         schemaVersion: PARTNER_WAR_ATTEMPTS_SCHEMA_VERSION,
         season: params.season,
-        totalAttempts: count ?? 0,
+        totalAttempts,
         offset: params.offset,
         limit: params.limit,
         nextOffset: null,

@@ -53,19 +53,15 @@ interface FakeDbState {
   battles: BattleRow[]
   conflicts: ConflictRow[]
   failTable?: string
+  conflictsError?: { code?: string; message: string }
 }
 
 function createFakeSupabase(state: FakeDbState) {
-  const queries: Array<{ table: string; filters: Array<[string, unknown]> }> =
-    []
-
   const from = vi.fn((table: string) => {
     const filters: Array<[string, unknown]> = []
     let countMode: 'exact' | undefined
     let headOnly = false
     let rangeBounds: [number, number] | null = null
-    const record = { table, filters }
-    queries.push(record)
 
     const builder: Record<string, unknown> = {
       select(_columns: string, opts?: { count?: 'exact'; head?: boolean }) {
@@ -146,8 +142,10 @@ function createFakeSupabase(state: FakeDbState) {
             if (table === 'guild_war_battles') {
               let rows = [...state.battles]
               for (const [op, val] of filters) {
+                if (op === 'eq:guild_war_matches.id') {
+                  rows = rows.filter((r) => r.guild_war_matches.id === val)
+                }
                 if (op === 'eq:guild_war_matches.war_status') {
-                  // Only keep battles whose match has the requested status
                   const allowed = new Set(
                     state.matches
                       .filter((m) => m.war_status === val)
@@ -202,6 +200,9 @@ function createFakeSupabase(state: FakeDbState) {
             }
 
             if (table === 'guild_war_layout_conflicts') {
+              if (state.conflictsError) {
+                return { data: null, count: null, error: state.conflictsError }
+              }
               let rows = [...state.conflicts]
               for (const [op, val] of filters) {
                 if (op === 'in:war_id') {
@@ -224,7 +225,7 @@ function createFakeSupabase(state: FakeDbState) {
     return builder
   })
 
-  return { from, queries }
+  return { from }
 }
 
 function buildDefaultState(): FakeDbState {
@@ -233,22 +234,13 @@ function buildDefaultState(): FakeDbState {
 
   return {
     matches: [
-      // Season 30: still active -> must be excluded from completed exports
+      // Season 400: far-future calendar season with ONLY completed matches and NO active rows
+      // (simulates a gap between war rounds — must still be excluded by calendar completion check)
       {
-        id: 'm-30-a',
-        war_id: 'w-30-1',
+        id: 'm-400-c',
+        war_id: 'w-400-1',
         guild_code: 'ALPHA',
-        war_season: 30,
-        war_status: 'active',
-        war_start_date: recentIso,
-        battlefield_level: 5,
-        war_number: 1
-      },
-      {
-        id: 'm-30-c',
-        war_id: 'w-30-0',
-        guild_code: 'ALPHA',
-        war_season: 30,
+        war_season: 400,
         war_status: 'completed',
         war_start_date: recentIso,
         battlefield_level: 5,
@@ -285,11 +277,22 @@ function buildDefaultState(): FakeDbState {
         battlefield_level: 3,
         war_number: '6'
       },
-      // Season 26: completed + one stale orphaned active match from 90 days ago
+      // Season 26: completed + mirror where ALPHA has 0 battles and BETA has 1 battle,
+      // plus one stale orphaned active match from 90 days ago
       {
-        id: 'm-26-1',
+        id: 'm-26-1a',
         war_id: 'w-26-1',
         guild_code: 'ALPHA',
+        war_season: 26,
+        war_status: 'completed',
+        war_start_date: staleIso,
+        battlefield_level: 4,
+        war_number: 1
+      },
+      {
+        id: 'm-26-1b',
+        war_id: 'w-26-1',
+        guild_code: 'BETA',
         war_season: 26,
         war_status: 'completed',
         war_start_date: staleIso,
@@ -308,6 +311,27 @@ function buildDefaultState(): FakeDbState {
       }
     ],
     battles: [
+      // S400 battle — must remain hidden because season 400 has not ended on the calendar
+      {
+        id: '00000000-0000-0000-0000-000000000000',
+        zone_id: null,
+        attempt_number: 1,
+        attempt_result: 'win',
+        score_earned: 1000,
+        attempt_debuff: 0,
+        zone_type: 'HQ',
+        buffs: [],
+        attacker_units_json: [{ unitId: 'ultraCalgar', rank: 12 }],
+        defender_units_json: [{ unitId: 'blackObliterator', rank: 10 }],
+        attacker_mow: null,
+        defender_mow: null,
+        guild_war_matches: {
+          id: 'm-400-c',
+          war_season: 400,
+          battlefield_level: 5
+        },
+        guild_war_zones: null
+      },
       // S29 Battle 1: clean capture on clean zone board (unique rare battle — must NOT be dropped)
       {
         id: '00000000-0000-0000-0000-000000000001',
@@ -363,7 +387,7 @@ function buildDefaultState(): FakeDbState {
         attacker_player_name: 'SecretUser',
         attempt_start_time: '2026-12-01T10:00:00Z'
       },
-      // S29 Duplicate mirror copy from BETA — must be excluded by civil-war dedup
+      // S29 Duplicate mirror copy from BETA (fewer battles than ALPHA -> excluded)
       {
         id: '00000000-0000-0000-0000-000000000002',
         zone_id: 'z-mirror',
@@ -432,7 +456,7 @@ function buildDefaultState(): FakeDbState {
         },
         guild_war_zones: null
       },
-      // S26 Battle 1: historical season kept despite stale orphaned active match
+      // S26 Battle 1: attached ONLY to BETA mirror (ALPHA has 0 battles) -> BETA must be chosen as canonical
       {
         id: '00000000-0000-0000-0000-000000000005',
         zone_id: null,
@@ -447,7 +471,7 @@ function buildDefaultState(): FakeDbState {
         attacker_mow: null,
         defender_mow: null,
         guild_war_matches: {
-          id: 'm-26-1',
+          id: 'm-26-1b',
           war_season: 26,
           battlefield_level: 4
         },
@@ -514,7 +538,7 @@ describe('partner war completed-season export and attempts routes', () => {
     expect(fakeDb.from).not.toHaveBeenCalled()
   })
 
-  it('lists completed seasons with civil-war dedup, excluding active seasons but keeping stale historical seasons', async () => {
+  it('lists completed seasons with populated-mirror dedup, excluding unfinished calendar seasons even with no active rows', async () => {
     const res = await exportsRoute(get('/exports'))
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('private, no-store')
@@ -545,7 +569,6 @@ describe('partner war completed-season export and attempts routes', () => {
     expect(first.headers.get('cache-control')).toBe('private, no-store')
     const firstBody = await first.json()
 
-    // Ensure no synthetic PII or raw identifiers leak anywhere in serialized response
     const serialized = JSON.stringify(firstBody)
     expect(serialized).not.toMatch(
       /SECRET_GUILD|secret-war-id|SecretUser|secret-player-name|2026-12-01|should-drop|m-29-|z-clean|z-conflict/
@@ -661,7 +684,6 @@ describe('partner war completed-season export and attempts routes', () => {
       ]
     })
 
-    // Second page hits the failed 0-attacker battle on battlefield 3 and finishes pagination
     const second = await attemptsRoute(
       get('/attempts?season=29&offset=2&limit=2')
     )
@@ -685,7 +707,7 @@ describe('partner war completed-season export and attempts routes', () => {
       ]
     })
 
-    // Past-end offset returns an empty page instead of surfacing PostgREST 416/PGRST103
+    // Past-end offset returns empty page with true season total
     const pastEnd = await attemptsRoute(
       get('/attempts?season=29&offset=10&limit=50')
     )
@@ -700,17 +722,46 @@ describe('partner war completed-season export and attempts routes', () => {
       attempts: []
     })
 
-    // Past-end offset with battlefield_level filter also handles PGRST103 cleanly
+    // Past-end filtered offset preserves the true filtered totalAttempts (1, not 0)
     const filteredPastEnd = await attemptsRoute(
       get('/attempts?season=29&battlefield_level=3&offset=5&limit=50')
     )
     expect(filteredPastEnd.status).toBe(200)
-    expect(await filteredPastEnd.json()).toMatchObject({
+    expect(await filteredPastEnd.json()).toEqual({
+      schemaVersion: 2,
       season: 29,
+      totalAttempts: 1,
       offset: 5,
+      limit: 50,
       nextOffset: null,
       attempts: []
     })
+  })
+
+  it('degrades gracefully when guild_war_layout_conflicts is absent, but fails closed on real conflict-query errors', async () => {
+    state.conflictsError = {
+      code: 'PGRST205',
+      message:
+        "Could not find the table 'public.guild_war_layout_conflicts' in the schema cache"
+    }
+    const okRes = await attemptsRoute(get('/attempts?season=29&limit=2'))
+    expect(okRes.status).toBe(200)
+    const okBody = await okRes.json()
+    expect(okBody.attempts[0].board).toEqual({
+      id: 'C1_15',
+      evidence: 'retained_zone_board'
+    })
+
+    vi.resetModules()
+    state.conflictsError = {
+      code: '57014',
+      message: 'canceling statement due to statement timeout'
+    }
+    attemptsRoute = (await import('@/app/api/wars/partner/v1/attempts/route'))
+      .GET
+    expect(
+      (await attemptsRoute(get('/attempts?season=29&limit=2'))).status
+    ).toBe(500)
   })
 
   it('supports optional battlefield_level filtering on /attempts', async () => {
@@ -724,7 +775,7 @@ describe('partner war completed-season export and attempts routes', () => {
     expect(body.attempts[0].battlefieldLevel).toBe(3)
   })
 
-  it('rejects invalid parameters with 400 and unavailable or active seasons with 404', async () => {
+  it('rejects invalid parameters with 400 and unavailable or unfinished seasons with 404', async () => {
     for (const bad of [
       '/attempts',
       '/attempts?season=0',
@@ -737,8 +788,8 @@ describe('partner war completed-season export and attempts routes', () => {
       expect((await attemptsRoute(get(bad))).status, bad).toBe(400)
     }
 
-    // Active season 30 and nonexistent season 99 both return 404
-    expect((await attemptsRoute(get('/attempts?season=30'))).status).toBe(404)
+    // Unfinished calendar season 400 (no active rows) and nonexistent season 99 both return 404
+    expect((await attemptsRoute(get('/attempts?season=400'))).status).toBe(404)
     expect((await attemptsRoute(get('/attempts?season=99'))).status).toBe(404)
   })
 
