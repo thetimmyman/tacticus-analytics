@@ -224,3 +224,13 @@ near the top when the list narrows. Rows pair a page name with its workspace,
 with a check on the current page and an arrow for external destinations.
 A line connects the open sidebar group and a stronger bar marks the selected
 section. The active phone tab has a top marker, heavier icon and tinted fill.
+
+### First visit
+
+The public landing page pairs a direct route to signup and guild discovery
+with a clearly labelled sample raid report. Its boss selector updates a single
+cumulative series, portrait and token summary. A separate strip presents public
+totals, with a date for the fallback snapshot. The player ranking toggle
+reorders only the public set returned by the existing reader. Keep rounded
+damage marked, show unavailable and empty states separately, and keep creator
+resources accessible from the community section.

@@ -34,7 +34,7 @@ export function PublicNav({ guildThemeData }: PublicNavProps) {
             <Link
               href="/"
               aria-label="Tacticus Analytics"
-              className="shrink-0 flex items-center"
+              className="shrink-0 flex min-h-11 min-w-11 items-center rounded-lg focus-visible:outline-2"
             >
               {guildThemeData?.logo_url ? (
                 <img
@@ -45,7 +45,7 @@ export function PublicNav({ guildThemeData }: PublicNavProps) {
               ) : (
                 <AnalyticsIcon className="w-8 h-8" />
               )}
-              <span className="ml-2 text-xl font-bold font-mono tracking-tight text-white hidden sm:inline">
+              <span className="ml-2 text-lg font-bold tracking-tight text-white hidden sm:inline">
                 Tacticus Analytics
               </span>
             </Link>
@@ -53,20 +53,20 @@ export function PublicNav({ guildThemeData }: PublicNavProps) {
           <div className="hidden md:flex items-center space-x-4">
             <Link
               href="/explore"
-              className="text-gray-200 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-all duration-200"
+              className="inline-flex min-h-11 items-center text-gray-200 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200"
             >
               Explore
             </Link>
             <DiscordNavButton />
             <Link
               href="/auth/login"
-              className="bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) hover:from-(--cta-to) hover:to-(--cta-from) hover:filter-none hover:-translate-y-0.5 text-on-cta-wh40k px-4 py-2 rounded-md text-sm font-bold transition-all duration-200 border border-[color-mix(in_srgb,var(--primary)_50%,transparent)] font-mono tracking-wide shadow-lg shadow-[color-mix(in_srgb,var(--primary)_20%,transparent)]"
+              className="inline-flex min-h-11 items-center bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) hover:from-(--cta-to) hover:to-(--cta-from) hover:filter-none text-on-cta-wh40k px-4 py-2 rounded-md text-sm font-bold transition-colors duration-200 border border-[color-mix(in_srgb,var(--primary)_50%,transparent)] tracking-wide shadow-lg shadow-[color-mix(in_srgb,var(--primary)_20%,transparent)]"
             >
               Login
             </Link>
             <Link
               href="/auth/signup"
-              className="text-gray-100 bg-white/10 hover:bg-white/20 border border-white/25 px-4 py-2 rounded-md text-sm font-bold transition-all duration-200 font-mono tracking-wide"
+              className="inline-flex min-h-11 items-center text-gray-100 bg-white/10 hover:bg-white/20 border border-white/25 px-4 py-2 rounded-md text-sm font-bold transition-colors duration-200 tracking-wide"
             >
               Join
             </Link>
@@ -74,19 +74,19 @@ export function PublicNav({ guildThemeData }: PublicNavProps) {
           <div className="flex md:hidden items-center space-x-2">
             <Link
               href="/explore"
-              className="text-gray-200 hover:text-white px-2 py-1.5 rounded-md text-xs font-medium transition-all duration-200"
+              className="inline-flex min-h-11 items-center text-gray-200 hover:text-white px-2 py-1.5 rounded-md text-xs font-medium transition-colors duration-200"
             >
               Explore
             </Link>
             <Link
               href="/auth/login"
-              className="bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) hover:from-(--cta-to) hover:to-(--cta-from) hover:filter-none hover:-translate-y-0.5 text-on-cta-wh40k px-3 py-1.5 rounded-md text-xs font-bold transition-all duration-200 border border-[color-mix(in_srgb,var(--primary)_50%,transparent)] font-mono tracking-wide"
+              className="inline-flex min-h-11 items-center bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) hover:from-(--cta-to) hover:to-(--cta-from) hover:filter-none text-on-cta-wh40k px-3 py-1.5 rounded-md text-xs font-bold transition-colors duration-200 border border-[color-mix(in_srgb,var(--primary)_50%,transparent)] tracking-wide"
             >
               Login
             </Link>
             <Link
               href="/auth/signup"
-              className="text-gray-100 bg-white/10 hover:bg-white/20 border border-white/25 px-3 py-1.5 rounded-md text-xs font-bold transition-all duration-200 font-mono tracking-wide"
+              className="inline-flex min-h-11 items-center text-gray-100 bg-white/10 hover:bg-white/20 border border-white/25 px-3 py-1.5 rounded-md text-xs font-bold transition-colors duration-200 tracking-wide"
             >
               Join
             </Link>
