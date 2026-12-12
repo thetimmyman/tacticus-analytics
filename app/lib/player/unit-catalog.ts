@@ -16,6 +16,7 @@ export interface UnitCatalog {
   mows: Set<string>
   aliases?: Map<string, string>
   display?: Map<string, UnitDisplayMetadata>
+  nativeIds?: ReadonlySet<string>
 }
 
 let cachedCatalog: UnitCatalog | null = null
@@ -44,6 +45,7 @@ const loadHeroDetails = async (heroesDir: string) => {
   const heroIds = new Set<string>()
   const mowIds = new Set<string>()
   const display = new Map<string, UnitDisplayMetadata>()
+  const nativeIds = new Set<string>()
   const aliases = new Map<string, string>()
   try {
     const entries = await fs.readdir(heroesDir)
@@ -80,6 +82,7 @@ const loadHeroDetails = async (heroesDir: string) => {
           ;(isMow ? mowIds : heroIds).add(id)
           addAlias(aliases, id, id)
           addAlias(aliases, parsed.gameId, id)
+          if (typeof parsed.gameId === 'string') nativeIds.add(parsed.gameId)
           addAlias(aliases, parsed.name, id)
           addAlias(aliases, parsed.longName, id)
         } catch (error) {
@@ -100,7 +103,7 @@ const loadHeroDetails = async (heroesDir: string) => {
       'heroes/ directory unreadable; skipping per-hero union'
     )
   }
-  return { heroIds, mowIds, aliases, display }
+  return { heroIds, mowIds, aliases, display, nativeIds }
 }
 
 type CatalogEntry = {
@@ -221,7 +224,8 @@ export const getUnitCatalog = async (repoPath: string) => {
       heroes: mergedHeroIds,
       mows: mergedMowIds,
       aliases,
-      display: heroDetails.display
+      display: heroDetails.display,
+      nativeIds: heroDetails.nativeIds
     }
     if (mergedHeroIds.size === 0 || mergedMowIds.size === 0) {
       // Empty sets make every unit 'unknown'. Log basenames only: absolute paths leak container layout.
