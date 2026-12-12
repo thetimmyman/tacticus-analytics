@@ -11,12 +11,15 @@ function scene() {
   if (
     !id.startsWith('navigation-mobile-nav--') &&
     !id.startsWith('ui-guild-briefing--') &&
+    !id.startsWith('ui-roster-collection--') &&
     id !== 'ui-mobile-primitives--corner-stack'
   )
     return null
   const inactive = id.endsWith('--inactive-account')
   const role =
-    id.endsWith('--officer') || id === 'ui-guild-briefing--daily'
+    id.endsWith('--officer') ||
+    id === 'ui-guild-briefing--daily' ||
+    id === 'ui-roster-collection--member'
       ? 'officer'
       : 'member'
   return {
@@ -107,6 +110,18 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (
+      new URLSearchParams(window.location.search)
+        .get('id')
+        ?.startsWith('ui-roster-collection--')
+    ) {
+      if (table === 'hero_mappings')
+        return { select: () => ({ order: () => resolved([]) }) }
+      if (table === 'meta_teams') {
+        const ordered = { eq: () => resolved([]) }
+        return { select: () => ({ order: () => ({ order: () => ordered }) }) }
+      }
+    }
     if (table !== 'player_with_cluster') return unsupported()
     const chain = {
       select(fields: string) {

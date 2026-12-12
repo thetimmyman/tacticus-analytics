@@ -119,14 +119,14 @@ export function filterAndSortUnits(
   }
 
   if (criteria.abilityMin || criteria.abilityMax) {
-    const minLevel = criteria.abilityMin ? parseInt(criteria.abilityMin) : 1
-    const maxLevel = criteria.abilityMax ? parseInt(criteria.abilityMax) : 6
+    const minLevel = criteria.abilityMin ? Number(criteria.abilityMin) : 0
+    const maxLevel = criteria.abilityMax
+      ? Number(criteria.abilityMax)
+      : Infinity
     filtered = filtered.filter((u) => {
+      if (!u.abilities?.length) return false
       const avgLevel =
-        u.abilities.length > 0
-          ? u.abilities.reduce((sum, a) => sum + a.level, 0) /
-            u.abilities.length
-          : 0
+        u.abilities.reduce((sum, a) => sum + a.level, 0) / u.abilities.length
       return avgLevel >= minLevel && avgLevel <= maxLevel
     })
   }

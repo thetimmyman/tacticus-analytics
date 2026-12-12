@@ -15,6 +15,8 @@ import { ChevronDown, RotateCcw } from 'lucide-react'
 export interface FilterBarProps {
   /** Search input. Rendered first and never collapsed. */
   search?: ReactNode
+  /** Share the first row with the toggle when the search control can shrink. */
+  inlineSearch?: boolean
   /** The two or three filters that carry most decisions. Never collapsed. */
   primaryFilters?: ReactNode
   /** Anything else. Collapsed behind one control that reports its active count. */
@@ -47,6 +49,7 @@ export interface FilterBarProps {
 
 export function FilterBar({
   search,
+  inlineSearch = false,
   primaryFilters,
   secondaryFilters,
   secondaryLabel = 'More filters',
@@ -93,13 +96,18 @@ export function FilterBar({
 
   return (
     <div className="min-w-0 space-y-2" data-testid="filter-bar">
-      {search && (
+      {search && !inlineSearch && (
         <div className="flex flex-wrap items-center gap-2">{search}</div>
       )}
-      {(primaryFilters || secondaryFilters || onReset || actions) && (
+      {((inlineSearch && search) ||
+        primaryFilters ||
+        secondaryFilters ||
+        onReset ||
+        actions) && (
         <div
           className={`flex flex-wrap gap-2 ${inline ? 'items-center' : 'items-end'}`}
         >
+          {inlineSearch && search}
           {primaryFilters}
           {secondaryFilters && (
             <button
