@@ -77,6 +77,8 @@ interface DataTableBaseProps<Row, Key extends string> {
    * inside `maxHeight`, so a page that scrolls the whole document sees no change.
    */
   stickyHeader?: boolean
+  /** Keep row identities visible during horizontal scrolling, including above the mobile-card breakpoint. */
+  stickyFirstColumn?: boolean
   /** Height at which a sticky-header table starts to scroll. Default `70vh`. */
   maxHeight?: string
 }
@@ -132,6 +134,7 @@ export function DataTable<Row, Key extends string = string>({
   tableClassName,
   density = 'default',
   stickyHeader = false,
+  stickyFirstColumn = !mobileCard && columns.length >= 5,
   maxHeight = '70vh'
 }: DataTableProps<Row, Key>) {
   // Edge shadows show that more of a wide table lies beyond the visible edge.
@@ -342,9 +345,6 @@ export function DataTable<Row, Key extends string = string>({
   }
 
   const sortableColumns = columns.filter((col) => col.sortable !== false)
-  // A wide table that stays a table on a phone scrolls sideways, so the first
-  // column stays pinned to keep each row identifiable while it scrolls.
-  const stickyFirstColumn = !mobileCard && columns.length >= 5
 
   const activeColumn = sortableColumns.find((column) => column.key === sortKey)
   const overflowing = edges.start || edges.end
@@ -511,11 +511,20 @@ export function DataTable<Row, Key extends string = string>({
               return
             // The browser knows the scroll container, but not the fixed column
             // covering its leading edge. Reveal keyboard focus behind it.
-            const hidden =
-              first.getBoundingClientRect().right -
-              event.target.getBoundingClientRect().left
-            if (hidden > 0)
-              event.currentTarget.scrollBy({ left: -Math.ceil(hidden) })
+            const frame = event.currentTarget
+            const focus = event.target.getBoundingClientRect()
+            const left = first.getBoundingClientRect().right
+            const right = frame.getBoundingClientRect().left + frame.clientWidth
+            if (focus.left < left)
+              frame.scrollBy({
+                left: Math.floor(focus.left - left),
+                behavior: 'instant'
+              })
+            else if (focus.right > right && focus.width <= right - left)
+              frame.scrollBy({
+                left: Math.ceil(focus.right - right),
+                behavior: 'instant'
+              })
           }}
           role={scrollable ? 'region' : undefined}
           aria-label={scrollable ? 'Scrollable data table' : undefined}

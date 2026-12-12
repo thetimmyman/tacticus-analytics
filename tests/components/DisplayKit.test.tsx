@@ -223,6 +223,23 @@ describe('DataTable affordances', () => {
     expect(header.closest('div')?.getAttribute('style')).toContain('12rem')
   })
 
+  it('can keep player names in view on desktop while using mobile cards', () => {
+    const { container } = render(
+      <DataTable
+        rows={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+        mobileCard="auto"
+        stickyFirstColumn
+      />
+    )
+    expect(container.querySelector('th')?.className).toContain('left-0')
+    expect(container.querySelector('td')?.className).toContain('sticky')
+    expect(screen.getByTestId('datatable-mobile-cards').textContent).toContain(
+      'Alpha'
+    )
+  })
+
   it('does not change a plain table', () => {
     render(<DataTable rows={rows} columns={columns} rowKey={(r) => r.id} />)
     const header = screen.getByRole('columnheader', { name: /Name/u })
@@ -254,6 +271,34 @@ describe('DataTable affordances', () => {
     Object.defineProperty(scroller, 'scrollHeight', { value: 240 })
     fireEvent.scroll(scroller)
     expect(scroller).not.toHaveAttribute('tabindex')
+  })
+
+  it('reveals a partially visible sort control beside a pinned first column', () => {
+    render(
+      <DataTable
+        rows={rows}
+        columns={[
+          ...columns,
+          { ...columns[0]!, key: 'season', header: 'Season' }
+        ]}
+        rowKey={(r) => r.id}
+        stickyFirstColumn
+      />
+    )
+    const frame = screen.getByRole('table').parentElement as HTMLElement
+    const scrollBy = vi.fn()
+    Object.defineProperties(frame, {
+      clientWidth: { value: 480 },
+      scrollWidth: { value: 500 },
+      scrollBy: { value: scrollBy }
+    })
+    fireEvent.scroll(frame)
+    const sort = screen.getByRole('button', { name: 'Sort by Season' })
+    vi.spyOn(sort, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(417, 0, 75, 44)
+    )
+    fireEvent.focus(sort)
+    expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: 12 }))
   })
 
   it('offers column controls only on an overflowing table and stops at the edges', () => {

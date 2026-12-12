@@ -53,7 +53,7 @@ function Score({
   return (
     <span
       className={
-        'flex min-h-9 min-w-0 flex-col items-center justify-center rounded-md px-0.5 py-1 text-center text-xs font-semibold wrap-anywhere tabular-nums sm:text-sm ' +
+        'flex min-h-9 min-w-0 flex-col items-center justify-center rounded-md py-1 text-center text-xs font-semibold tracking-tight wrap-anywhere tabular-nums xl:text-sm ' +
         (chosen ? 'inset-ring-1 inset-ring-(--text-accent)' : '')
       }
       style={{ backgroundColor: scoreTint(value) }}
@@ -161,7 +161,7 @@ export function PlayerSeasonRankingHeatmap({
       key: 'name',
       header: 'Player',
       render: (r) => showPlayer(r),
-      className: 'min-w-36'
+      headerClassName: 'w-[21%]'
     },
     {
       key: 'average',
@@ -170,14 +170,15 @@ export function PlayerSeasonRankingHeatmap({
         <Score value={r.player.avg} chosen={active.key === 'average'} />
       ),
       align: 'center',
-      className: 'min-w-20'
+      headerClassName: 'w-[4.5rem] xl:w-24 [&_button]:px-0! [&_button]:gap-0.5',
+      className: 'px-1!'
     },
     ...seasons.map((season): DataTableColumn<Row> => ({
       key: season,
       header: 'S' + season,
       align: 'center',
-      className: 'min-w-20 px-1!',
-      headerClassName: 'px-1!',
+      className: 'px-0.5! xl:px-1!',
+      headerClassName: '[&_button]:px-0! [&_button]:gap-0.5',
       render: (r) => (
         <Score
           value={r.player.cellsBySeason[season]}
@@ -204,7 +205,7 @@ export function PlayerSeasonRankingHeatmap({
         />
         <select
           aria-label="Roster"
-          className={field + ' flex-1 sm:max-w-48'}
+          className={field + ' flex-1 sm:w-40 sm:flex-none'}
           value={scope}
           onChange={(e) =>
             setScope(e.target.value === 'all' ? 'all' : 'current')
@@ -247,6 +248,8 @@ export function PlayerSeasonRankingHeatmap({
             <span>Each season counts equally. Dashes are excluded.</span>
           </p>
           <DataTable
+            stickyFirstColumn
+            tableClassName="table-fixed min-w-[43rem]"
             rows={visible}
             columns={columns}
             sort={active}

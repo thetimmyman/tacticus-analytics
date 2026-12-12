@@ -97,6 +97,7 @@ export function GuildSeasonTable({
       flush
     >
       <DataTable
+        stickyFirstColumn
         className="p-2 lg:p-0"
         rows={data}
         columns={columns}

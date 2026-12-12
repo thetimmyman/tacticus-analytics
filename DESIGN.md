@@ -187,7 +187,10 @@ only when the table overflows. Give a rich header a short `sortLabel` so its
 mobile option, sort control and announcement use the same words. Keep any
 longer explanation in `headerTitle`. Sortable headers use 12px type and at
 least 44px of height. For wide comparisons, leave the first column available
-for a row identifier that can wrap while the other columns move.
+for a row identifier that can wrap while the other columns move. Tables with
+at least five columns and no card layout pin that column automatically. Set
+`stickyFirstColumn` on a report with `mobileCard` to keep its row labels in
+view on wider screens as well.
 
 ### Compact phone tier
 
