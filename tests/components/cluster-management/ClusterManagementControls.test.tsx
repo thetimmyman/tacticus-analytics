@@ -193,7 +193,7 @@ describe('cluster management labelled controls', () => {
       screen.getAllByRole('button', { name: 'Disable Example Guild' })
     ).toHaveLength(2)
   })
-  it('DiscordBotSection labels its icon-only copy and delete invite buttons', () => {
+  it('DiscordBotSection labels its icon-only copy and disable invite buttons', () => {
     render(
       <DiscordBotSection
         clusterCode="TEST"
@@ -223,14 +223,14 @@ describe('cluster management labelled controls', () => {
       screen.getByRole('button', { name: 'Copy invite CLUSTER-INV' })
     ).toBeTruthy()
     expect(
-      screen.getByRole('button', { name: 'Delete invite CLUSTER-INV' })
+      screen.getByRole('button', { name: 'Disable invite CLUSTER-INV' })
     ).toBeTruthy()
     // Both the table and the mobile card chrome render the guild invite.
     expect(
       screen.getAllByRole('button', { name: 'Copy invite GUILD-INV' })
     ).toHaveLength(2)
     expect(
-      screen.getAllByRole('button', { name: 'Delete invite GUILD-INV' })
+      screen.getAllByRole('button', { name: 'Disable invite GUILD-INV' })
     ).toHaveLength(2)
   })
 

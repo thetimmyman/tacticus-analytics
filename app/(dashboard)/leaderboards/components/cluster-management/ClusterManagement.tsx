@@ -199,6 +199,9 @@ function Directory({
                 discordLinksError={data.discordLinksError}
                 clusterInvites={data.clusterInvites}
                 copiedInvite={invitations.copiedInvite}
+                copyFailure={invitations.copyFailure}
+                inviteError={invitations.inviteError}
+                onClearFeedback={invitations.clearInviteFeedback}
                 generatingInviteFor={invitations.generatingInviteFor}
                 inviteSuccessMessage={invitations.inviteSuccessMessage}
                 deletingInviteId={invitations.deletingInviteId}

@@ -7,9 +7,9 @@ import { COMMAND_MANIFEST } from '@/app/api/discord/interactions/command-manifes
 const details: Record<string, [string, string?]> = {
   help: ['List bot commands and examples.'],
   status: ['Check which guild is linked here.'],
-  link: ['Link a server with a single-use invite code.', '<invite-code>'],
+  link: ['Link one guild to a server using its invite code.', '<invite-code>'],
   'link-cluster': [
-    'Link the guilds in a cluster using a cluster invite.',
+    'Link every enabled guild in the cluster using a guild invite code.',
     '<invite-code>'
   ],
   unlink: ['Remove a guild link from this server.', 'guild:<tag-or-code>'],

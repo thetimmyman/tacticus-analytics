@@ -83,9 +83,14 @@ export function managementReads(scene: string) {
                         linked_by_user_id: null,
                         invited_with_code: null
                       },
-                invites: i === 1 ? [invite(2)] : []
+                invites:
+                  i === 1
+                    ? [invite(2), { ...invite(3), current_uses: 5 }]
+                    : i === 3
+                      ? [{ ...invite(4), expires_at: '2026-08-01T12:00:00Z' }]
+                      : []
               })),
-              clusterInvites: [invite(1)]
+              clusterInvites: []
             })
       case '/api/guild/check-status':
         return Response.json({ exists: false })

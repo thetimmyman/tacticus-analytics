@@ -1,0 +1,8 @@
+root = Stack([title,one,two,check])
+title = StudyHeading("Discord server links","Choose a guild, check its server connection and hand an officer a usable invite.","Keep guild-specific invitations distinct from Discord commands that can link several guilds.")
+one = StudyPanel("Separate sets of invitation codes","Lead with cluster code creation and repeat the guild invites in a table and card list.","Alternative",[risk])
+risk = StudyNote("The service creates codes only for individual guilds. Starting with a cluster request leads to a predictable refusal. A code can also be exhausted or expired even when stored as active.")
+two = StudyPanel("Start from the guild","Search by guild and connection state. Show each connection and its codes together with dates and usage.","Chosen",[flow,footer])
+flow = StudyTable(["Task","Approach"],[["Choose a command","Explain the difference between linking this guild and every enabled guild. Tell the officer which invite field to use."],["Create","Name the source guild, validity window and number of uses before creating a code. Show the response or let the user retry."],["Review","Keep server details available. Mark expired or exhausted codes. Pair copy and disable with the intended code and give feedback nearby."]])
+footer = StudyNote("Reusing a compact row on phones keeps expiry, uses and labels aligned. A rejected action must preserve the previous data and its target. Distinguish a failed request from a successful change followed by a failed refresh.")
+check = StudyNote("Verify with example labels and codes, unlinked and linked guilds, multiple codes, expiry, exhausted limits and interrupted reads and writes. Inspect narrow phone, keyboard, dark and light theme behavior with simulated requests only.")
