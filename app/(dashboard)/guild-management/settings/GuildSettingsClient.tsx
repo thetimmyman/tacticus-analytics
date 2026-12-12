@@ -38,7 +38,7 @@ import { LinkifiedText } from '@/app/components/ui/LinkifiedText'
 import type { ExplorePrivacyModes } from '@tacticus/app-core/explore-privacy'
 import type { GuildSettingsRecord } from '@/app/lib/services/guild-settings-service'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
-import { saveGuildSettingsAction } from './actions'
+import { saveGuildSettingsAction } from '@/app/(dashboard)/guild-management/settings/actions'
 import { IdentitySettingsPanel } from './IdentitySettingsPanel'
 import {
   IntegrationSettingsPanel,

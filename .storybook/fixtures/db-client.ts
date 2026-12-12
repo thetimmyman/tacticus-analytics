@@ -11,6 +11,7 @@ import {
   performanceTable,
   performanceRpc
 } from './performance'
+import { settingsScene, settingsTable } from './guild-settings'
 import { memberScene, memberTable, memberRpc } from './guild-members'
 import { trendsScene, trendsTable, trendsRpc } from './guild-trends'
 import { usageStory, usageRpc } from './token-usage'
@@ -39,6 +40,7 @@ function scene() {
     !standingsStory() &&
     !performanceStory() &&
     !usageStory() &&
+    !settingsScene() &&
     !memberScene() &&
     !trendsScene() &&
     !guildTeamsScene() &&
@@ -48,20 +50,22 @@ function scene() {
     return null
   const inactive = id.endsWith('--inactive-account')
   const role =
-    id.startsWith('ui-guild-briefing--officer') ||
-    id.endsWith('--officer') ||
-    (Boolean(standingsStory()) && !id.endsWith('--member')) ||
-    Boolean(usageStory()) ||
-    Boolean(memberScene()) ||
-    (Boolean(trendsScene()) && !id.endsWith('--member')) ||
-    (Boolean(performanceStory()) && !id.endsWith('--member')) ||
-    (Boolean(guildTeamsScene()) && !id.endsWith('--local')) ||
-    id === 'ui-player-reports--lookup' ||
-    id === 'ui-player-reports--comparison' ||
-    id === 'ui-guild-briefing--daily' ||
-    id === 'ui-roster-collection--member'
-      ? 'officer'
-      : 'member'
+    settingsScene() && !id.endsWith('--officer')
+      ? 'leader'
+      : id.startsWith('ui-guild-briefing--officer') ||
+          id.endsWith('--officer') ||
+          (Boolean(standingsStory()) && !id.endsWith('--member')) ||
+          Boolean(usageStory()) ||
+          Boolean(memberScene()) ||
+          (Boolean(trendsScene()) && !id.endsWith('--member')) ||
+          (Boolean(performanceStory()) && !id.endsWith('--member')) ||
+          (Boolean(guildTeamsScene()) && !id.endsWith('--local')) ||
+          id === 'ui-player-reports--lookup' ||
+          id === 'ui-player-reports--comparison' ||
+          id === 'ui-guild-briefing--daily' ||
+          id === 'ui-roster-collection--member'
+        ? 'officer'
+        : 'member'
   return {
     inactive,
     role,
@@ -150,6 +154,10 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (settingsScene()) {
+      const fixture = settingsTable(table)
+      if (fixture) return fixture
+    }
     if (memberScene()) {
       const fixture = memberTable(table)
       if (fixture) return fixture

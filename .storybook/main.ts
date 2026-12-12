@@ -26,6 +26,13 @@ const config: StorybookConfig = {
       resolve: {
         alias: [
           {
+            find: '@/app/(dashboard)/guild-management/settings/actions',
+            replacement: resolve(
+              process.cwd(),
+              '.storybook/fixtures/guild-settings.ts'
+            )
+          },
+          {
             find: '@/app/(dashboard)/player-stats/search/[searchName]/actions',
             replacement: resolve(
               process.cwd(),

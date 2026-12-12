@@ -10,7 +10,7 @@ export function ExampleShell({
   seed,
   inactive = false
 }: {
-  role: 'member' | 'officer'
+  role: 'member' | 'officer' | 'leader'
   seed?: (client: QueryClient) => void
   inactive?: boolean
   children?: React.ReactNode

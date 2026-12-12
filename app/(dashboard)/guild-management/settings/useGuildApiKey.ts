@@ -9,7 +9,7 @@ import {
 import { useToast } from '@/app/hooks/useToast'
 import { extractErrorMessage } from '@/app/lib/utils/error-message'
 import type { GuildSettingsRecord } from '@/app/lib/services/guild-settings-service'
-import { markApiKeyValidatedAction } from './actions'
+import { markApiKeyValidatedAction } from '@/app/(dashboard)/guild-management/settings/actions'
 import type { SummaryDetail } from './IntegrationSettingsPanel'
 
 export type ApiKeyValidationStatus = 'valid' | 'invalid' | 'checking' | null
