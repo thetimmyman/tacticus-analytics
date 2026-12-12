@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import {
+  createContext,
+  useContext,
   isValidElement,
   cloneElement,
   type ReactNode,
@@ -10,17 +12,41 @@ import {
 import { usePathname } from 'next/navigation'
 import { useMemberLabels } from '@/app/hooks/useMemberLabels'
 
+// The personal stats route always shows the signed-in player. Only
+// officer and leader searches resolve to a different player's report.
+// This controls navigation only. The destination enforces its own access.
+const LookupLinks = createContext(true)
+
+export function PlayerLinkScope({
+  role,
+  children
+}: {
+  role?: string | null
+  children: ReactNode
+}) {
+  return (
+    <LookupLinks.Provider value={role === 'officer' || role === 'leader'}>
+      {children}
+    </LookupLinks.Provider>
+  )
+}
+
 interface PlayerLinkProps {
   playerName: string
+  season?: string
+  guild?: string
   className?: string
   children?: React.ReactNode
 }
 
 export function PlayerLink({
   playerName,
+  season,
+  guild,
   className = '',
   children
 }: PlayerLinkProps) {
+  const canLookup = useContext(LookupLinks)
   const pathname = usePathname()
   const { labelFor } = useMemberLabels()
 
@@ -42,13 +68,22 @@ export function PlayerLink({
   }
   const labelledText = relabel(children)
 
-  if (pathname === '/player-stats' || pathname === '/guild-ops/player-lookup') {
+  if (
+    !canLookup ||
+    pathname === '/player-stats' ||
+    pathname === '/guild-ops/player-lookup'
+  ) {
     return <span className={className}>{labelledText}</span>
   }
 
+  const href =
+    '/player-stats?search=' +
+    encodeURIComponent(playerName) +
+    (season ? '&season=' + encodeURIComponent(season) : '') +
+    (guild ? '&guild=' + encodeURIComponent(guild) : '')
   return (
     <Link
-      href={`/player-stats?search=${encodeURIComponent(playerName)}`}
+      href={href}
       className={`hover:underline hover:text-(--accent) transition-colors ${className}`}
       title={`View stats for ${friendlyLabel}`}
     >

@@ -4,7 +4,7 @@
 // with `href` renders as a Link and does not fire `onValueChange`.
 
 import { ChromeLink as Link } from './ChromeLink'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { cn } from '@/app/lib/utils/cn'
 
 export interface PageTab {
@@ -12,6 +12,9 @@ export interface PageTab {
   label: string
   icon?: ReactNode
   badge?: ReactNode
+  /** Optional paired ids for same-page tab panels. */
+  id?: string
+  controls?: string
   /** Renders as `next/link` instead of firing `onValueChange`; active state follows `value`. */
   href?: string
   disabled?: boolean
@@ -35,16 +38,62 @@ export function PageTabsSubnav({
 }: PageTabsSubnavProps) {
   if (tabs.length === 0) return null
 
+  const enabled = tabs.filter((tab) => !tab.disabled)
+  const focusValue =
+    enabled.find((tab) => tab.value === value)?.value ?? enabled[0]?.value
+
+  // Manual activation keeps arrowing across remote reports cheap. Browser
+  // activation still owns buttons and links, including opening a new tab.
+  function moveFocus(event: KeyboardEvent<HTMLElement>) {
+    if (
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    )
+      return
+    const { key } = event
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', ' '].includes(key)) return
+    const nodes = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(
+        '[role="tab"]:not(:disabled)'
+      )
+    )
+    const index = nodes.indexOf(event.target as HTMLElement)
+    if (index < 0) return
+    if (key === ' ') {
+      if (nodes[index].tagName === 'A') {
+        event.preventDefault()
+        nodes[index].click()
+      }
+      return
+    }
+    event.preventDefault()
+    const forward =
+      getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1
+    const next =
+      key === 'Home'
+        ? 0
+        : key === 'End'
+          ? nodes.length - 1
+          : (index +
+              nodes.length +
+              (key === 'ArrowRight' ? forward : -forward)) %
+            nodes.length
+    nodes[next].focus({ preventScroll: true })
+    nodes[next].scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
   return (
     <div
       className={cn(
         'border-b border-(--card-border) overflow-x-auto scrollbar-hide',
-        '-mx-4 px-4 md:mx-0 md:px-0',
+        'min-w-0 max-w-full',
         className
       )}
     >
       <nav
         aria-label={ariaLabel}
+        onKeyDown={moveFocus}
         className="-mb-px flex space-x-1 min-w-max"
         role="tablist"
       >
@@ -52,9 +101,9 @@ export function PageTabsSubnav({
           const active = tab.value === value
           const baseCls = cn(
             'min-h-[44px] px-2.5 md:px-4 py-2 text-xs md:text-sm font-medium transition-colors duration-200',
-            'border-b-2 whitespace-nowrap shrink-0 inline-flex items-center gap-2',
+            'border-b-2 focus-visible:outline-offset-[-3px] whitespace-nowrap shrink-0 inline-flex items-center gap-2',
             active
-              ? 'border-accent-wh40k text-(--accent)'
+              ? 'border-accent-wh40k text-primary-wh40k font-semibold bg-(--hover-bg) rounded-t-lg'
               : 'border-transparent text-secondary-wh40k hover:text-primary-wh40k hover:border-(--text-secondary)',
             tab.disabled && 'opacity-40 pointer-events-none'
           )
@@ -82,16 +131,18 @@ export function PageTabsSubnav({
             </>
           )
 
-          if (tab.href) {
+          if (tab.href && !tab.disabled) {
             return (
               <Link
                 key={tab.value}
                 href={tab.href}
                 className={baseCls}
+                id={tab.id}
+                aria-controls={tab.controls}
                 role="tab"
                 aria-selected={active}
                 aria-current={active ? 'page' : undefined}
-                tabIndex={active ? 0 : -1}
+                tabIndex={tab.value === focusValue ? 0 : -1}
                 data-testid={`page-tab-${tab.value}`}
               >
                 {inner}
@@ -105,10 +156,12 @@ export function PageTabsSubnav({
               type="button"
               onClick={() => !tab.disabled && onValueChange?.(tab.value)}
               className={baseCls}
+              id={tab.id}
+              aria-controls={tab.controls}
               role="tab"
               aria-selected={active}
               aria-current={active ? 'page' : undefined}
-              tabIndex={active ? 0 : -1}
+              tabIndex={tab.value === focusValue ? 0 : -1}
               disabled={tab.disabled}
               data-testid={`page-tab-${tab.value}`}
             >

@@ -1,3 +1,4 @@
+import { PlayerLinkScope } from '@/app/components/ui/PlayerLink'
 import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 import type { PlayerMapping } from '@tacticus/app-core/types'
 import type { AppUser } from '@/app/types'
@@ -47,7 +48,13 @@ export default function DashboardShell({
               id="main-content"
               className="mx-auto w-full max-w-[1680px] min-w-0 px-3 py-4 sm:px-4 sm:py-5 lg:px-6 xl:px-8"
             >
-              <ErrorBoundary>{children}</ErrorBoundary>
+              <PlayerLinkScope
+                role={
+                  user.membershipStatus === 'inactive' ? null : profile?.role
+                }
+              >
+                <ErrorBoundary>{children}</ErrorBoundary>
+              </PlayerLinkScope>
             </main>
             {hosted && <MonitorTelemetryStrip />}
             <Footer />

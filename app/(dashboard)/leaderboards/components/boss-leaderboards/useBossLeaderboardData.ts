@@ -1,7 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Rarity } from '@tacticus/app-core/rarity-utils'
+import { useMemo, useEffect, useRef, useState } from 'react'
+import { lapNumbering } from '@/app/components/dashboard-summary/lap-numbering'
+import { normalizeRarity, type Rarity } from '@tacticus/app-core/rarity-utils'
 
 import { dbClient } from '@/app/lib/db/client'
 import { loadHeroCatalog } from '@/app/lib/catalogs'
@@ -21,87 +22,82 @@ import {
   categorizeBossLeaderboardRows,
   resolveBossHeroMappings,
   type BossCatalogRecord,
+  type BossCatalogModel,
+  type BossLeaderboardRowsModel,
   type RawBossLeaderboardRecord
 } from './data-model'
-import {
-  findSelectedBoss,
-  type BossLeaderboardEntry,
-  type BossSummary
-} from './model'
+import { findSelectedBoss, getBossId } from './model'
 
 const logger = createComponentLogger(
   'leaderboards.components.useBossLeaderboardData'
 )
 
-type CachedLeaderboard = {
-  leaderboardData: BossLeaderboardEntry[]
-  avgLeaderboardData: BossLeaderboardEntry[]
-  heroMappings: Map<string, HeroMapping> | null
+type Results = {
+  rows: BossLeaderboardRowsModel
+  mappings: Map<string, HeroMapping>
+  missingAverages: boolean
 }
+interface CatalogState {
+  scope: string
+  model: BossCatalogModel
+  displayLap: ReturnType<typeof lapNumbering>
+  failed: boolean
+}
+const emptyCatalog = buildBossCatalogModel([])
+const emptyMappings = new Map<string, HeroMapping>()
 
-export function useBossLeaderboardData(season: string) {
+/** The catalog, current target and optional category data resolve independently.
+ * Key every result by the encounter and scope before presenting it. */
+export function useBossLeaderboardData(
+  season: string,
+  includeSinglePass = false
+) {
   const { measureAsync } = useAsyncPerformance()
   const { context, loading: contextLoading } = useDataContext()
+  const { clusterCode, guildCode } = context
+  const allowed = Boolean(clusterCode || guildCode)
   const supabase = dbClient()
-  const seasonKey = season ?? '__global__'
-  const [selectedBossIdsBySeason, setSelectedBossIdsBySeason] = useState<
-    Record<string, string>
-  >({})
-  const selectedBossId = selectedBossIdsBySeason[seasonKey] ?? ''
-  const setSelectedBossId = useCallback(
-    (bossId: string) => {
-      setSelectedBossIdsBySeason((previous) =>
-        previous[seasonKey] === bossId
-          ? previous
-          : { ...previous, [seasonKey]: bossId }
-      )
-    },
-    [seasonKey]
-  )
-  const [availableBosses, setAvailableBosses] = useState<BossSummary[]>([])
-  const [singlePassBosses, setSinglePassBosses] = useState<BossSummary[]>([])
-  const [availableRarities, setAvailableRarities] = useState<Rarity[]>([])
-  const [defaultRarities, setDefaultRarities] = useState<Rarity[]>([])
-  const [selectedRarities, setSelectedRaritiesState] = useState<Rarity[]>([])
-  const [leaderboardData, setLeaderboardData] = useState<
-    BossLeaderboardEntry[]
-  >([])
-  const [avgLeaderboardData, setAvgLeaderboardData] = useState<
-    BossLeaderboardEntry[]
-  >([])
-  const [heroMappings, setHeroMappings] = useState<Map<string, HeroMapping>>(
-    new Map()
-  )
+  const [target, setSelectedBossId] = useState('')
+  const [rarities, setRarities] = useState<Rarity[] | null>(null)
   const [guildLabels, setGuildLabels] = useState<Record<string, string>>({})
   const [metaTeams, setMetaTeams] = useState<
     ReturnType<typeof normalizeMetaTeams>
   >([])
-  const [loading, setLoading] = useState(true)
-  const rarityOverrideRef = useRef(false)
-  const selectedRaritiesRef = useRef<Rarity[]>([])
-  const cacheRef = useRef<Map<string, CachedLeaderboard>>(new Map())
-  const requestRef = useRef(0)
+  const [catalog, setCatalog] = useState<CatalogState | null>(null)
+  const [record, setRecord] = useState<{
+    key: string
+    results: Results | null
+  } | null>(null)
+  const [catalogAttempt, setCatalogAttempt] = useState(0)
+  const [resultAttempt, setResultAttempt] = useState(0)
+  const cache = useRef(new Map<string, Results>())
+  const scope = JSON.stringify([season, clusterCode, guildCode, catalogAttempt])
 
   useEffect(() => {
-    selectedRaritiesRef.current = selectedRarities
-  }, [selectedRarities])
-
-  useEffect(() => {
-    void (async () => {
+    if (!allowed || contextLoading) return
+    let cancelled = false
+    async function fetchCategories() {
       const { data, error } = await supabase
         .from('meta_teams')
         .select('team_name, trigger_heroes, match_type')
         .order('sort_order')
-      if (!error && data) setMetaTeams(normalizeMetaTeams(data))
-      else logger.error({ err: error }, 'Error fetching meta teams')
-    })()
-  }, [supabase])
+      if (error) throw error
+      if (!cancelled) setMetaTeams(normalizeMetaTeams(data ?? []))
+    }
+    void fetchCategories().catch((err) =>
+      logger.warn({ err }, 'Category labels unavailable')
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [supabase, allowed, contextLoading])
 
   useEffect(() => {
-    if (contextLoading || !season) return
+    if (contextLoading || !allowed || !season) return
+    let cancelled = false
     void measureAsync('loadBosses', async () => {
       void loadHeroCatalog().catch((error) =>
-        logger.error({ err: error }, 'Failed to warm hero catalog')
+        logger.warn({ error }, 'Failed to warm hero catalog')
       )
       let query = supabase
         .from('EOT_GR_data')
@@ -111,75 +107,92 @@ export function useBossLeaderboardData(season: string) {
         .eq('Season', season)
         .not('Name', 'is', null)
         .order('startedOn', { ascending: false })
-      if (context.clusterCode)
-        query = query.eq('cluster_code', context.clusterCode)
-      else if (context.guildCode) query = query.eq('Guild', context.guildCode)
+      if (clusterCode) query = query.eq('cluster_code', clusterCode)
+      else if (guildCode) query = query.eq('Guild', guildCode)
       const { data, error } = await query
-      if (!error && data && data.length > 0) {
-        const model = buildBossCatalogModel(
-          data as unknown as BossCatalogRecord[]
-        )
-        setAvailableBosses(model.availableBosses)
-        setSinglePassBosses(model.singlePassBosses)
-        setAvailableRarities(model.availableRarities)
-        setDefaultRarities(model.defaultRarities)
-        if (!rarityOverrideRef.current) {
-          setSelectedRaritiesState(model.defaultRarities)
-        } else {
-          setSelectedRaritiesState((current) =>
-            current.filter((rarity) => model.availableRarities.includes(rarity))
-          )
-        }
-        if (!selectedBossId && model.defaultBossId) {
-          setSelectedBossId(model.defaultBossId)
-        }
-      }
-      setLoading(false)
+
+      if (cancelled) return
+      if (error) throw error
+      const rows = (data ?? []) as unknown as BossCatalogRecord[]
+      const raw = rows.flatMap((row) =>
+        row.loopIndex == null ? [] : [row.loopIndex]
+      )
+      setCatalog({
+        scope,
+        model: buildBossCatalogModel(rows),
+        displayLap: lapNumbering(raw),
+        failed: false
+      })
+    }).catch((err) => {
+      if (cancelled) return
+      logger.error({ err }, 'Error loading boss encounters')
+      setCatalog({
+        scope,
+        model: emptyCatalog,
+        displayLap: lapNumbering([]),
+        failed: true
+      })
     })
+    return () => {
+      cancelled = true
+    }
   }, [
-    context,
     contextLoading,
-    measureAsync,
+    allowed,
     season,
-    selectedBossId,
-    setSelectedBossId,
+    scope,
+    clusterCode,
+    guildCode,
+    measureAsync,
     supabase
   ])
 
-  useEffect(() => {
-    const requestId = ++requestRef.current
-    const isCurrent = () => requestRef.current === requestId
-    if (!selectedBossId) {
-      void Promise.resolve().then(() => {
-        if (isCurrent()) setLoading(false)
-      })
-      return () => {
-        if (isCurrent()) requestRef.current += 1
-      }
-    }
-    const selectedBoss = findSelectedBoss(
-      [...availableBosses, ...singlePassBosses],
-      selectedBossId
-    )
-    if (!selectedBoss) {
-      setLeaderboardData([])
-      setAvgLeaderboardData([])
-      setLoading(false)
-      return
-    }
-    const cacheKey = `${season}|${selectedBossId}|${context.clusterCode ?? ''}|${context.guildCode ?? ''}`
-    const cached = cacheRef.current.get(cacheKey)
-    if (cached) {
-      setLeaderboardData(cached.leaderboardData)
-      setAvgLeaderboardData(cached.avgLeaderboardData)
-      if (cached.heroMappings) setHeroMappings(cached.heroMappings)
-      setLoading(false)
-      return
-    }
-    if (contextLoading || metaTeams.length === 0) return
+  const current = catalog?.scope === scope ? catalog : null
+  const model = current?.model ?? emptyCatalog
+  const {
+    availableBosses,
+    singlePassBosses,
+    availableRarities,
+    defaultRarities
+  } = model
+  const selectedRarities = rarities?.length ? rarities : defaultRarities
+  const filteredBosses = useMemo(() => {
+    const bosses = includeSinglePass
+      ? [...availableBosses, ...singlePassBosses]
+      : availableBosses
+    return bosses.filter((boss) => {
+      const rarity = normalizeRarity(boss.rarity)
+      // A single-pass-only difficulty has no separate rarity switch.
+      return (
+        !selectedRarities.length ||
+        (!!rarity &&
+          (selectedRarities.includes(rarity) ||
+            !availableRarities.includes(rarity)))
+      )
+    })
+  }, [
+    availableBosses,
+    singlePassBosses,
+    availableRarities,
+    includeSinglePass,
+    selectedRarities
+  ])
+  const selectedBoss =
+    findSelectedBoss(filteredBosses, target) ??
+    findSelectedBoss(filteredBosses, model.defaultBossId ?? '') ??
+    filteredBosses[0] ??
+    null
+  const selectedBossId = selectedBoss ? getBossId(selectedBoss) : ''
+  const key = JSON.stringify([scope, selectedBossId, resultAttempt])
 
-    setLoading(true)
-    void measureAsync('loadLeaderboardData', async () => {
+  useEffect(() => {
+    if (!selectedBoss || contextLoading || !allowed) return
+    let cancelled = false
+    const cacheKey = JSON.stringify([scope, selectedBossId])
+    async function loadResults() {
+      const hit = cache.current.get(cacheKey)
+      if (hit) return hit
+      if (!selectedBoss) throw new Error('No target')
       let leaderboardQuery = supabase
         .from('EOT_GR_data')
         .select(
@@ -194,7 +207,6 @@ export function useBossLeaderboardData(season: string) {
         .gt('damageDealt', 0)
         .order('damageDealt', { ascending: false })
         .limit(100)
-      const hasScope = Boolean(context.clusterCode || context.guildCode)
       let statsQuery = supabase
         .from('EOT_GR_data')
         .select('displayName, userId, Guild, damageDealt, remainingHp, maxHp')
@@ -206,81 +218,79 @@ export function useBossLeaderboardData(season: string) {
         .eq('damageType', 'Battle')
         .gt('damageDealt', 0)
         .order('startedOn', { ascending: false })
-      if (context.clusterCode) {
-        leaderboardQuery = leaderboardQuery.eq(
-          'cluster_code',
-          context.clusterCode
-        )
-        statsQuery = statsQuery.eq('cluster_code', context.clusterCode)
-      } else if (context.guildCode) {
-        leaderboardQuery = leaderboardQuery.eq('Guild', context.guildCode)
-        statsQuery = statsQuery.eq('Guild', context.guildCode)
+      if (clusterCode) {
+        leaderboardQuery = leaderboardQuery.eq('cluster_code', clusterCode)
+        statsQuery = statsQuery.eq('cluster_code', clusterCode)
+      } else if (guildCode) {
+        leaderboardQuery = leaderboardQuery.eq('Guild', guildCode)
+        statsQuery = statsQuery.eq('Guild', guildCode)
       }
       const [leaderboardResult, statsResult] = await Promise.all([
         leaderboardQuery,
-        hasScope
-          ? statsQuery
-          : Promise.resolve({ data: null, error: null } as const)
+        Promise.resolve(statsQuery).catch(() => ({ data: null, error: true }))
       ])
-      if (!isCurrent()) return
-      if (leaderboardResult.error) {
-        logger.error(
-          { err: leaderboardResult.error },
-          'Error fetching leaderboard'
-        )
-        setLoading(false)
-        return
-      }
-      if (statsResult.error) {
-        logger.error({ err: statsResult.error }, 'Error fetching boss averages')
-      }
+
+      if (leaderboardResult.error) throw leaderboardResult.error
       const statsRows = (statsResult.data ?? []) as unknown as BossStatsRow[]
-      const usableStats = statsRows.length >= 10_000 ? [] : statsRows
-      if (statsRows.length >= 10_000) {
-        logger.warn(
-          { rowCount: statsRows.length },
-          'Boss stats hit row cap; omitting averages'
-        )
-      }
+      const missingAverages =
+        Boolean(statsResult.error) || statsRows.length >= 10000
+      if (missingAverages)
+        logger.warn({ rowCount: statsRows.length }, 'Boss averages unavailable')
       const rows = buildBossLeaderboardRows(
         (leaderboardResult.data ?? []) as unknown as RawBossLeaderboardRecord[],
-        usableStats,
+        missingAverages ? [] : statsRows,
         selectedBoss
       )
       const mappings = await resolveBossHeroMappings(
         rows.heroIds,
         loadHeroCatalog
-      )
-      if (!isCurrent()) return
-      const categorized = categorizeBossLeaderboardRows(
-        rows,
-        mappings,
-        metaTeams
-      )
-      setLeaderboardData(categorized.maxRows)
-      setAvgLeaderboardData(categorized.averageRows)
-      if (rows.heroIds.size > 0) setHeroMappings(mappings)
-      cacheRef.current.set(cacheKey, {
-        leaderboardData: categorized.maxRows,
-        avgLeaderboardData: categorized.averageRows,
-        heroMappings: rows.heroIds.size > 0 ? mappings : null
+      ).catch((err) => {
+        logger.warn({ err }, 'Team portraits unavailable')
+        return emptyMappings
       })
-      setLoading(false)
-    })
+      const results = { rows, mappings, missingAverages }
+      if (!cancelled && !missingAverages) cache.current.set(cacheKey, results)
+      return results
+    }
+    void measureAsync('loadLeaderboardData', loadResults)
+      .then((results) => {
+        if (!cancelled) setRecord({ key, results })
+      })
+      .catch((err) => {
+        if (cancelled) return
+        logger.error({ err }, 'Error fetching leaderboard')
+        setRecord({ key, results: null })
+      })
     return () => {
-      if (isCurrent()) requestRef.current += 1
+      cancelled = true
     }
   }, [
-    availableBosses,
-    context,
-    contextLoading,
-    measureAsync,
-    metaTeams,
-    season,
+    selectedBoss,
     selectedBossId,
-    singlePassBosses,
-    supabase
+    scope,
+    key,
+    contextLoading,
+    allowed,
+    season,
+    supabase,
+    measureAsync,
+    clusterCode,
+    guildCode
   ])
+
+  const snapshot = selectedBoss && record?.key === key ? record : null
+  const results = snapshot?.results
+  const { maxRows: leaderboardData, averageRows: avgLeaderboardData } = useMemo(
+    () =>
+      results
+        ? categorizeBossLeaderboardRows(
+            results.rows,
+            results.mappings,
+            metaTeams
+          )
+        : { maxRows: [], averageRows: [] },
+    [results, metaTeams]
+  )
 
   useEffect(() => {
     const guilds = [
@@ -314,36 +324,40 @@ export function useBossLeaderboardData(season: string) {
         }
         return next
       })
-    })()
+    })().catch((error) => logger.warn({ error }, 'Guild labels unavailable'))
     return () => {
       cancelled = true
     }
   }, [avgLeaderboardData, guildLabels, leaderboardData, supabase])
 
-  const setSelectedRarities = (rarities: Rarity[]) => {
-    rarityOverrideRef.current = true
-    setSelectedRaritiesState(rarities)
+  const retry = () => {
+    if (current?.failed) setCatalogAttempt((n) => n + 1)
+    else setResultAttempt((n) => n + 1)
   }
-  const resetSelectedRarities = () => {
-    rarityOverrideRef.current = false
-    setSelectedRaritiesState(defaultRarities)
-  }
-
   return {
     context,
     selectedBossId,
+    selectedBoss,
     setSelectedBossId,
+    filteredBosses,
     availableBosses,
     singlePassBosses,
     availableRarities,
     defaultRarities,
     selectedRarities,
-    setSelectedRarities,
-    resetSelectedRarities,
+    setSelectedRarities: setRarities,
+    resetSelectedRarities: () => setRarities(null),
     leaderboardData,
     avgLeaderboardData,
-    heroMappings,
+    heroMappings: results?.mappings ?? emptyMappings,
     guildLabels,
-    loading
+    loading:
+      contextLoading ||
+      (allowed && !!season && (!current || Boolean(selectedBoss && !snapshot))),
+    displayLap: current?.displayLap,
+    noAccess: !contextLoading && !allowed,
+    failed: Boolean(current?.failed) || snapshot?.results === null,
+    missingAverages: results?.missingAverages ?? false,
+    retry
   }
 }

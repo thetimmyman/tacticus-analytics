@@ -1,11 +1,16 @@
 'use client'
 
-import { DebouncedInput } from '@/app/components/performance/PerformanceWrapper'
+import { useRef } from 'react'
+import { Search, X } from 'lucide-react'
+import { cn, Panel } from '@tacticus/ui-kit'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import type { UserDataContext } from '@/app/lib/utils/data-access'
 import type { ScoringMode, ScoringPresentation } from './types'
 
 interface OverallLeaderboardControlsProps {
+  onReset?: () => void
+  tokenProxy?: boolean
+  loading?: boolean
   season: string
   context: UserDataContext
   contextGuildLabel: string
@@ -22,6 +27,9 @@ interface OverallLeaderboardControlsProps {
 
 export function OverallLeaderboardControls({
   season,
+  onReset,
+  tokenProxy,
+  loading,
   context,
   contextGuildLabel,
   totalPlayers,
@@ -34,108 +42,127 @@ export function OverallLeaderboardControls({
   onSearchChange,
   onGuildChange
 }: OverallLeaderboardControlsProps) {
+  const search = useRef<HTMLInputElement>(null)
+  const active = selectedGuild !== 'all' || searchTerm !== ''
+  const modes = [
+    {
+      key: 'battle',
+      label: 'Battle Weighted',
+      available: true,
+      selected: !scoring.isTokenModeActive
+    },
+    {
+      key: 'token-max',
+      label: 'Token Weighted (Max)',
+      available: scoring.tokenMaxAvailable,
+      selected:
+        scoring.isTokenModeActive && scoring.tokenWeightingMode === 'max'
+    },
+    {
+      key: 'token-average',
+      label: 'Token Weighted (Avg)',
+      available: scoring.tokenAverageAvailable,
+      selected:
+        scoring.isTokenModeActive && scoring.tokenWeightingMode === 'average'
+    }
+  ] as const
   return (
-    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[auto_1fr_auto] lg:items-center lg:gap-6">
-      <div className="flex flex-col gap-1">
-        <h3 className="text-xl font-bold text-primary-wh40k">
-          Top Players -{' '}
-          {context.accessLevel === 'cluster'
-            ? `${context.clusterCode} Cluster`
-            : `${context.guildLabel || contextGuildLabel} Guild`}{' '}
-          - Season {season}
-        </h3>
-        <div className="text-sm text-secondary-wh40k">
-          Showing {totalPlayers} players
+    <Panel aria-label="Leaderboard controls">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-primary-wh40k wrap-anywhere">
+            {context.accessLevel === 'cluster'
+              ? context.clusterCode + ' Cluster'
+              : context.guildLabel || contextGuildLabel || 'Guild'}{' '}
+            · Season {season}
+          </h2>
+          <p className="text-xs text-secondary-wh40k" role="status">
+            {loading
+              ? 'Loading standings…'
+              : totalPlayers +
+                ' ' +
+                (totalPlayers === 1 ? 'result' : 'results')}
+          </p>
         </div>
-      </div>
-
-      <div className="flex flex-col items-center gap-2 lg:px-4">
-        <div className="flex flex-col items-center leading-tight">
-          <span className="text-secondary-wh40k text-xs uppercase tracking-wide">
-            Scoring Basis
-          </span>
-          <span className="text-sm font-semibold text-primary-wh40k">
-            {scoring.label}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => onScoringModeChange('battle')}
-            className={`px-3 py-1.5 rounded-md border text-xs sm:text-sm font-semibold transition-all ${
-              !scoring.isTokenModeActive
-                ? 'bg-primary-wh40k text-on-primary-wh40k border-primary-wh40k shadow-md'
-                : 'bg-(--card-bg) border-(--card-border) text-primary-wh40k hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)]'
-            }`}
-          >
-            Battle Weighted
-            <span
-              className={`ml-1.5 rounded px-1 text-[11px] font-medium uppercase tracking-wide ${
-                !scoring.isTokenModeActive
-                  ? 'bg-black/15 text-(--bg-primary)'
-                  : 'bg-[color-mix(in_srgb,var(--primary)_15%,transparent)] text-secondary-wh40k'
-              }`}
-            >
-              Default
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onScoringModeChange('token-max')}
-            disabled={!scoring.tokenMaxAvailable}
-            className={`px-3 py-1.5 rounded-md border text-xs sm:text-sm font-semibold transition-all ${
-              scoring.isTokenModeActive && scoring.tokenWeightingMode === 'max'
-                ? 'bg-primary-wh40k text-on-primary-wh40k border-primary-wh40k shadow-md'
-                : 'bg-(--card-bg) border-(--card-border) text-primary-wh40k hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)]'
-            } ${!scoring.tokenMaxAvailable ? 'opacity-50 cursor-not-allowed hover:border-(--card-border)' : ''}`}
-          >
-            Token Weighted (Max)
-          </button>
-          <button
-            type="button"
-            onClick={() => onScoringModeChange('token-average')}
-            disabled={!scoring.tokenAverageAvailable}
-            className={`px-3 py-1.5 rounded-md border text-xs sm:text-sm font-semibold transition-all ${
-              scoring.isTokenModeActive &&
-              scoring.tokenWeightingMode === 'average'
-                ? 'bg-primary-wh40k text-on-primary-wh40k border-primary-wh40k shadow-md'
-                : 'bg-(--card-bg) border-(--card-border) text-primary-wh40k hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)]'
-            } ${!scoring.tokenAverageAvailable ? 'opacity-50 cursor-not-allowed hover:border-(--card-border)' : ''}`}
-          >
-            Token Weighted (Avg)
-          </button>
-        </div>
-        <p
-          className={`text-xs text-center ${scoring.hasAnyTokenMode ? 'text-secondary-wh40k' : 'text-red-400'}`}
+        <div
+          role="group"
+          aria-label="Scoring basis"
+          className="grid w-full grid-cols-3 gap-1 rounded-lg bg-(--bg-secondary) p-1 sm:w-auto sm:min-w-80"
         >
-          {scoring.statusMessage}
-        </p>
-      </div>
-
-      <div className="flex flex-col gap-2 w-full lg:w-auto lg:items-end">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-          <DebouncedInput
-            type="text"
-            placeholder="Search player..."
-            value={searchTerm}
-            onChange={onSearchChange}
-            delay={300}
-            className="w-full sm:w-48 lg:w-56 px-3 py-1.5 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k placeholder-(--text-secondary) text-sm"
-          />
-          <select
-            value={selectedGuild}
-            onChange={(event) => onGuildChange(event.target.value)}
-            className="w-full sm:w-40 lg:w-44 px-3 py-1.5 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k text-sm"
-          >
-            <option value="all">All Guilds</option>
-            {uniqueGuilds.map((guild) => (
-              <option key={guild} value={guild}>
-                {guildLabels[guild] ?? formatGuildDisplayLabel(null, guild)}
-              </option>
-            ))}
-          </select>
+          {modes.map((mode) => (
+            <button
+              key={mode.key}
+              type="button"
+              onClick={() => onScoringModeChange(mode.key)}
+              aria-pressed={mode.selected}
+              disabled={!mode.available}
+              title={mode.label}
+              className={cn(
+                'min-h-11 min-w-0 rounded-md px-1 text-xs font-semibold sm:px-3 lg:text-sm disabled:cursor-not-allowed disabled:opacity-60',
+                mode.selected
+                  ? 'bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) text-on-cta-wh40k hover:filter-none'
+                  : 'text-secondary-wh40k enabled:hover:inset-ring-1 enabled:hover:text-primary-wh40k'
+              )}
+            >
+              {mode.label}
+            </button>
+          ))}
         </div>
       </div>
-    </div>
+      {!loading && (
+        <p className="mt-1.5 text-xs text-secondary-wh40k">
+          {scoring.statusMessage}{' '}
+          {scoring.isTokenModeActive && (
+            <>
+              {tokenProxy && 'Battle count estimates token use. '}History uses
+              battle ranks.
+            </>
+          )}
+        </p>
+      )}
+      <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-1.5 sm:flex sm:items-center sm:gap-2">
+        <label className="relative min-w-0 sm:flex-1">
+          <span className="sr-only">Search players</span>
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-secondary-wh40k"
+            aria-hidden
+          />
+          <input
+            ref={search}
+            type="search"
+            placeholder="Find player"
+            value={searchTerm}
+            onChange={(e) => onSearchChange(e.target.value)}
+            className="h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) pl-8 pr-1.5 text-base text-(--input-text) placeholder:text-secondary-wh40k sm:text-sm"
+          />
+        </label>
+        <select
+          aria-label="Filter by guild"
+          value={selectedGuild}
+          onChange={(e) => onGuildChange(e.target.value)}
+          className="h-11 min-w-0 max-w-full rounded-lg border border-(--card-border) bg-(--input-bg) px-1.5 text-base text-(--input-text) sm:w-52 sm:text-sm"
+        >
+          <option value="all">All guilds</option>
+          {uniqueGuilds.map((guild) => (
+            <option key={guild} value={guild}>
+              {guildLabels[guild] ?? formatGuildDisplayLabel(null, guild)}
+            </option>
+          ))}
+        </select>
+        {active && onReset && (
+          <button
+            type="button"
+            onClick={() => {
+              onReset()
+              search.current?.focus()
+            }}
+            className="col-span-full inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-(--card-border) px-2 text-sm text-primary-wh40k hover:bg-(--hover-bg)"
+          >
+            <X aria-hidden className="size-4" />
+            Reset filters
+          </button>
+        )}
+      </div>
+    </Panel>
   )
 }

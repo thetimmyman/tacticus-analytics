@@ -7,11 +7,15 @@ import {
 import { PlayerLink } from '@/app/components/ui/PlayerLink'
 import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
-import { getGuildColor, getLeaderboardRowKey, getRankBadge } from './model'
+import { getLeaderboardRowKey } from './model'
+import { RankHistoryButton, RankBadge, RankChange } from './RankHistory'
 import type { EnhancedPlayerStats, SortDirection, SortField } from './types'
 
 interface OverallLeaderboardDesktopTableProps {
+  season?: string
   rows: EnhancedPlayerStats[]
+  scoreRange?: number
+  onHistory?: (player: EnhancedPlayerStats) => void
   userGuild: string
   guildLabels: Record<string, string>
   scoringBasisLabel: string
@@ -22,7 +26,10 @@ interface OverallLeaderboardDesktopTableProps {
 }
 
 export function OverallLeaderboardDesktopTable({
+  season,
   rows,
+  onHistory,
+  scoreRange,
   userGuild,
   guildLabels,
   scoringBasisLabel,
@@ -33,154 +40,148 @@ export function OverallLeaderboardDesktopTable({
 }: OverallLeaderboardDesktopTableProps) {
   const columns: DataTableColumn<EnhancedPlayerStats, SortField>[] = [
     {
+      key: 'name',
+      header: 'Player',
+      className: 'w-44',
+      render: (player) => (
+        <PlayerLink
+          guild={player.Guild}
+          season={season}
+          playerName={player.displayName}
+          className="inline-flex min-h-11 items-center font-semibold text-primary-wh40k wrap-anywhere"
+        >
+          {player.displayName}
+        </PlayerLink>
+      )
+    },
+    {
       key: 'rank',
       header: 'Rank',
-      className: 'w-16',
-      render: (player) => {
-        const rank = player.scoreRank ?? player.currentRank
-        return (
-          <span
-            className={`font-bold ${rank && rank <= 3 ? 'text-2xl text-primary-wh40k' : 'text-secondary-wh40k'}`}
-          >
-            {getRankBadge(rank)}
-          </span>
-        )
-      }
+      className: 'w-20',
+      render: (player) => <RankBadge rank={player.scoreRank} />
+    },
+    {
+      key: 'percentVsCluster',
+      header: scoringBasisTableLabel,
+      headerTitle: scoringBasisLabel,
+      className: 'w-36',
+      render: (player) => (
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-bold text-primary-wh40k">
+          {player.performanceValue == null ? (
+            '—'
+          ) : (
+            <>
+              <span className="inline-block min-w-14 text-right">
+                {formatPercentageDiff(player.performanceValue, 1)}
+              </span>
+              <span
+                aria-hidden
+                className="relative block h-1.5 w-14 rounded-full bg-(--card-border)"
+              >
+                <span className="absolute left-1/2 -top-0.5 h-2.5 border-l border-(--text-secondary)" />
+                <span
+                  className="absolute h-full rounded-full"
+                  style={{
+                    width:
+                      (Math.abs(player.performanceValue) /
+                        (scoreRange ?? 100)) *
+                        50 +
+                      '%',
+                    ...(player.performanceValue >= 0
+                      ? { left: '50%', backgroundColor: 'var(--accent)' }
+                      : { right: '50%', backgroundColor: 'var(--warning)' })
+                  }}
+                />
+              </span>
+            </>
+          )}
+        </div>
+      )
     },
     {
       key: 'rankChange',
-      header: '+/- Prior',
-      className: 'w-21',
+      header: 'Rank change',
+      headerTitle: 'Battle rank change from the previous season',
+      className: 'w-40',
       render: (player) =>
-        player.rankChange !== undefined ? (
-          <div className="flex items-center gap-1">
-            {player.rankChange > 0 ? (
-              <>
-                <span className="text-green-500">↑</span>
-                <span className="text-green-500 font-medium">
-                  +{player.rankChange}
-                </span>
-              </>
-            ) : player.rankChange < 0 ? (
-              <>
-                <span className="text-red-500">↓</span>
-                <span className="text-red-500 font-medium">
-                  {player.rankChange}
-                </span>
-              </>
-            ) : (
-              <span className="text-secondary-wh40k">-</span>
-            )}
-          </div>
+        onHistory ? (
+          <RankHistoryButton player={player} onHistory={onHistory} />
         ) : (
-          <span className="text-secondary-wh40k text-sm">NEW</span>
+          <RankChange change={player.rankChange} />
         )
     },
     {
       key: 'fiveSeasonAvg',
-      header: '5-Season Avg',
-      className: 'w-29',
+      header: '5-season avg',
+      headerTitle: 'Average battle rank in the previous five seasons',
+      className: 'w-32',
       render: (player) =>
-        player.fiveSeasonAvgRank ? (
-          <span className="font-medium">
-            #{Math.round(player.fiveSeasonAvgRank)}
-          </span>
-        ) : (
-          <span className="text-secondary-wh40k">-</span>
-        )
+        player.fiveSeasonAvgRank == null
+          ? '—'
+          : '#' + player.fiveSeasonAvgRank.toFixed(1)
     },
     {
-      key: 'name',
-      header: 'Player',
-      className: 'w-35',
-      render: (player) => (
-        <span
-          className={`font-medium ${getGuildColor(player.Guild, userGuild)}`}
-        >
-          <PlayerLink playerName={player.displayName}>
-            {player.displayName}
-          </PlayerLink>
-        </span>
-      )
+      key: 'totalDamage',
+      header: 'Total damage',
+      className: 'w-32',
+      render: (player) => <strong>{formatNumber(player.totalDamage)}</strong>
+    },
+    {
+      key: 'avgDamage',
+      header: 'Avg damage',
+      className: 'w-32',
+      render: (player) => formatNumber(player.avgDamage)
     },
     {
       key: 'guild',
       header: 'Guild',
-      className: 'w-45 whitespace-nowrap',
-      render: (player) =>
-        guildLabels[player.Guild] ?? formatGuildDisplayLabel(null, player.Guild)
-    },
-    {
-      key: 'totalDamage',
-      header: 'Total Damage',
-      className: 'w-30',
+      className: 'w-40',
       render: (player) => (
-        <span className="text-(--primary) font-bold">
-          {formatNumber(player.totalDamage)}
+        <span className="wrap-anywhere">
+          {player.Guild === userGuild && (
+            <span
+              title="Your guild"
+              className="mr-1.5 inline-block size-2 rounded-full bg-(--accent)"
+            >
+              <span className="sr-only">Your guild</span>
+            </span>
+          )}
+          {guildLabels[player.Guild] ??
+            formatGuildDisplayLabel(null, player.Guild)}
         </span>
       )
     },
     {
       key: 'battles',
       header: 'Battles',
-      className: 'w-21',
+      className: 'w-24',
       render: (player) => player.allBattleCount
-    },
-    {
-      key: 'avgDamage',
-      header: 'Avg Damage',
-      className: 'w-28',
-      render: (player) => formatNumber(player.avgDamage)
-    },
-    {
-      key: 'percentVsCluster',
-      header: scoringBasisTableLabel,
-      headerTitle: scoringBasisLabel,
-      className: 'w-34 whitespace-nowrap',
-      render: (player) => (
-        <span
-          className={`font-medium ${
-            typeof player.performanceValue === 'number' &&
-            player.performanceValue > 0
-              ? 'text-green-500'
-              : typeof player.performanceValue === 'number' &&
-                  player.performanceValue < 0
-                ? 'text-red-500'
-                : 'text-secondary-wh40k'
-          }`}
-        >
-          {typeof player.performanceValue === 'number'
-            ? formatPercentageDiff(player.performanceValue, 0)
-            : '0%'}
-        </span>
-      )
     },
     {
       key: 'bombs',
       header: 'Bombs',
-      className: 'w-19',
+      className: 'w-24',
       render: (player) => player.bombsUsed
     },
     {
       key: 'kills',
       header: 'Kills',
-      className: 'w-16',
-      render: (player) => (
-        <span className="text-(--accent-wh40k)">{player.allBossesKilled}</span>
-      )
+      className: 'w-20',
+      render: (player) => player.allBossesKilled
     }
   ]
-
   return (
-    <div className="hidden lg:block bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg overflow-hidden">
+    <div className="hidden min-w-0 lg:block">
       <DataTable
         rows={rows}
         columns={columns}
-        rowKey={getLeaderboardRowKey}
         sort={{ key: sortField, direction: sortDirection }}
         onSortChange={onSortChange}
         externallySorted
-        tableClassName="min-w-[1180px] table-fixed"
+        rowKey={getLeaderboardRowKey}
+        density="compact"
+        stickyHeader
+        tableClassName="min-w-[1312px] table-fixed"
         empty={<></>}
       />
     </div>

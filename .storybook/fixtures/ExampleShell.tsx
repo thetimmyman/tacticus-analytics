@@ -1,3 +1,4 @@
+import { PlayerLinkScope } from '@/app/components/ui/PlayerLink'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { DesktopChrome } from '@/app/components/navigation/DesktopChrome'
@@ -50,30 +51,36 @@ export function ExampleShell({
         currentSeason="112"
         onLogout={() => undefined}
       />
-      <main
-        id="main-content"
-        className="mx-auto w-full max-w-[1680px] min-w-0 px-3 py-4 sm:px-4 sm:py-5 mobile-page-bottom-reserve lg:px-6 xl:px-8"
-      >
-        {children ?? (
-          <>
-            <h1 className="text-lg font-semibold">Example guild overview</h1>
-            <p className="mt-2 text-sm">
-              Synthetic shell fixture. No live account or data source is
-              connected.
-            </p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {[1, 2, 3, 4].map((n) => (
-                <div
-                  key={n}
-                  className="rounded-lg border border-(--card-border) bg-(--card-bg) p-3 text-sm"
-                >
-                  Example card {n}
+      <div className="mobile-page-bottom-reserve">
+        <main
+          id="main-content"
+          className="mx-auto w-full max-w-[1680px] min-w-0 px-3 py-4 sm:px-4 sm:py-5 lg:px-6 xl:px-8"
+        >
+          <PlayerLinkScope role={profile?.role}>
+            {children ?? (
+              <>
+                <h1 className="text-lg font-semibold">
+                  Example guild overview
+                </h1>
+                <p className="mt-2 text-sm">
+                  Synthetic shell fixture. No live account or data source is
+                  connected.
+                </p>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {[1, 2, 3, 4].map((n) => (
+                    <div
+                      key={n}
+                      className="rounded-lg border border-(--card-border) bg-(--card-bg) p-3 text-sm"
+                    >
+                      Example card {n}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </>
-        )}
-      </main>
+              </>
+            )}
+          </PlayerLinkScope>
+        </main>
+      </div>
     </QueryClientProvider>
   )
 }

@@ -136,14 +136,21 @@ export function DataTable<Row, Key extends string = string>({
 }: DataTableProps<Row, Key>) {
   // Edge shadows show that more of a wide table lies beyond the visible edge.
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const [edges, setEdges] = useState({ start: false, end: false })
+  const [edges, setEdges] = useState({
+    start: false,
+    end: false,
+    vertical: false
+  })
   const updateEdges = useCallback(() => {
     const node = scrollerRef.current
     if (!node) return
     const start = node.scrollLeft > 1
     const end = node.scrollLeft + node.clientWidth < node.scrollWidth - 1
+    const vertical = node.scrollHeight > node.clientHeight + 1
     setEdges((prev) =>
-      prev.start === start && prev.end === end ? prev : { start, end }
+      prev.start === start && prev.end === end && prev.vertical === vertical
+        ? prev
+        : { start, end, vertical }
     )
   }, [])
   useEffect(() => {
@@ -341,6 +348,7 @@ export function DataTable<Row, Key extends string = string>({
 
   const activeColumn = sortableColumns.find((column) => column.key === sortKey)
   const overflowing = edges.start || edges.end
+  const scrollable = overflowing || edges.vertical
   const scrollColumns = (sign: -1 | 1) => {
     const scroller = scrollerRef.current
     if (!scroller) return
@@ -503,9 +511,9 @@ export function DataTable<Row, Key extends string = string>({
             if (hidden > 0)
               event.currentTarget.scrollBy({ left: -Math.ceil(hidden) })
           }}
-          role={overflowing ? 'region' : undefined}
-          aria-label={overflowing ? 'Scrollable data table' : undefined}
-          tabIndex={overflowing ? 0 : undefined}
+          role={scrollable ? 'region' : undefined}
+          aria-label={scrollable ? 'Scrollable data table' : undefined}
+          tabIndex={scrollable ? 0 : undefined}
         >
           {mobileCard && (
             <div
@@ -646,7 +654,7 @@ export function DataTable<Row, Key extends string = string>({
                         )}
                       >
                         {stickyFirstColumn && colIndex === 0 ? (
-                          <div className="w-max max-w-[min(13rem,32vw)] wrap-anywhere">
+                          <div className="w-max max-w-[min(100%,13rem,32vw)] wrap-anywhere">
                             {col.render(row)}
                           </div>
                         ) : (

@@ -7,8 +7,13 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
 
 import { exampleTeam } from './officer-review'
+import { standingRpc, standingTable } from './standings'
 import { raidLog } from './raid-log'
 
+function standingsStory() {
+  const id = new URLSearchParams(window.location.search).get('id')
+  return id?.startsWith('ui-season-standings--') ? id : null
+}
 const raidStory = () => {
   const id = new URLSearchParams(window.location.search).get('id')
   return id?.startsWith('ui-raid-command--') ? id : null
@@ -21,6 +26,7 @@ function scene() {
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
+    !standingsStory() &&
     id !== 'ui-mobile-primitives--corner-stack'
   )
     return null
@@ -120,6 +126,11 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    const standings = standingsStory()
+    if (standings) {
+      const fixture = standingTable(standings, table)
+      if (fixture) return fixture
+    }
     if (
       table === 'hero_mappings' &&
       new URLSearchParams(window.location.search)
@@ -162,7 +173,8 @@ const client = {
       select(fields: string) {
         if (
           fields !==
-          'guild_code, cluster_code, role, display_name, theme_preference'
+            'guild_code, cluster_code, role, display_name, theme_preference' &&
+          !(standings && fields === 'cluster_code, guild_code')
         )
           return unsupported()
         return chain
@@ -174,11 +186,11 @@ const client = {
       single() {
         const current = scene()
         return resolved(
-          !current || current.inactive
+          !current || current.inactive || standings?.endsWith('--no-guild')
             ? null
             : {
                 guild_code: 'EXAMPLE',
-                cluster_code: null,
+                cluster_code: standings ? 'EX' : null,
                 role: current.role,
                 display_name: 'Example Vanguard with a long display name',
                 theme_preference: 'dark'
@@ -190,6 +202,11 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    const standings = standingsStory()
+    if (standings) {
+      const fixture = standingRpc(standings, name)
+      if (fixture) return fixture
+    }
     if (raidStory() && name === 'get_player_boss_performance')
       return resolved([])
     if (

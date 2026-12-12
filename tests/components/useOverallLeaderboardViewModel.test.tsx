@@ -70,4 +70,26 @@ describe('useOverallLeaderboardViewModel', () => {
       label: 'Token Weighted (Max)'
     })
   })
+
+  it('starts at the first page after the scoring basis changes, and resets search and guild together', () => {
+    const setCurrentPage = vi.fn()
+    const { result } = renderHook(() =>
+      useOverallLeaderboardViewModel({
+        players: PLAYERS,
+        rpcTokenStats: null,
+        currentPage: 2,
+        setCurrentPage
+      })
+    )
+    act(() => result.current.handleScoringModeChange('token-average'))
+    expect(setCurrentPage).toHaveBeenCalledWith(1)
+    act(() => {
+      result.current.handleGuildChange('AAA')
+      result.current.handleSearchChange('zzz')
+    })
+    expect(result.current.totalPlayers).toBe(0)
+    act(() => result.current.resetFilters())
+    expect(result.current.totalPlayers).toBe(20)
+    expect(result.current.scoring.label).toBe('Token Weighted (Avg)')
+  })
 })

@@ -20,13 +20,18 @@ export function BossLeaderboardTeam({
   const mow = parseMachineOfWarDetails(entry.machineOfWarDetails)
   const mowMapping = mow ? heroMappings.get(mow) : undefined
 
-  if (variant === 'mobile' && heroes.length === 0 && !mow) return null
+  if (!heroes.length && !mow)
+    return (
+      <span className="text-xs text-secondary-wh40k wrap-anywhere">
+        Team unavailable
+      </span>
+    )
 
-  const size = variant === 'mobile' ? 48 : 60
+  const size = variant === 'mobile' ? 40 : 34
   const heroKeyPrefix = variant === 'mobile' ? 'hero' : 'table-hero'
 
   const team = (
-    <div className="flex items-center gap-0.5">
+    <div className="flex flex-wrap items-center gap-1">
       {heroes.map((heroId) => {
         const mapping = heroMappings.get(heroId)
         const heroKey = `${heroKeyPrefix}-${heroId}`
@@ -38,12 +43,13 @@ export function BossLeaderboardTeam({
             title={mapping.display_name || heroId}
             width={size}
             height={size}
-            className="rounded-sm"
+            loading="lazy"
+            className="aspect-square rounded-md object-cover"
           />
         ) : (
           <span
             key={heroKey}
-            className="text-xs text-secondary-wh40k"
+            className="text-xs text-secondary-wh40k wrap-anywhere"
             title={heroId}
           >
             {heroId}
@@ -60,14 +66,20 @@ export function BossLeaderboardTeam({
               title={mowMapping.display_name || mow}
               width={size}
               height={size}
-              className="rounded-sm border border-primary-wh40k"
+              loading="lazy"
+              className="aspect-square rounded-md object-cover border border-primary-wh40k"
             />
           ) : variant === 'mobile' ? (
-            <span className="text-xs text-secondary-wh40k" title={mow}>
+            <span
+              className="text-xs text-secondary-wh40k wrap-anywhere"
+              title={mow}
+            >
               {mow}
             </span>
           ) : (
-            <span className="text-xs text-secondary-wh40k">MoW</span>
+            <span className="text-xs text-secondary-wh40k wrap-anywhere">
+              MoW
+            </span>
           )}
         </>
       )}
@@ -77,8 +89,8 @@ export function BossLeaderboardTeam({
   if (variant === 'desktop') return team
 
   return (
-    <div className="pt-2 border-t border-(--card-border)">
-      <div className="text-xs text-secondary-wh40k mb-1">Team Composition:</div>
+    <div className="min-w-0">
+      <span className="sr-only">Team composition</span>
       {team}
     </div>
   )

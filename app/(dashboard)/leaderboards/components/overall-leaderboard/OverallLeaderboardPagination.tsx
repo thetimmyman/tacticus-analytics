@@ -8,14 +8,6 @@ interface OverallLeaderboardPaginationProps {
   setCurrentPage: Dispatch<SetStateAction<number>>
 }
 
-function mobilePageNumbers(currentPage: number, totalPages: number): number[] {
-  return Array.from({ length: Math.min(3, totalPages) }, (_, index) => {
-    if (totalPages <= 3 || currentPage === 1) return index + 1
-    if (currentPage === totalPages) return totalPages - 2 + index
-    return currentPage - 1 + index
-  })
-}
-
 function desktopPageNumbers(currentPage: number, totalPages: number): number[] {
   return Array.from({ length: Math.min(5, totalPages) }, (_, index) => {
     if (totalPages <= 5 || currentPage <= 3) return index + 1
@@ -31,112 +23,68 @@ export function OverallLeaderboardPagination({
 }: OverallLeaderboardPaginationProps) {
   if (totalPages <= 1) return null
 
+  const base =
+    'inline-flex h-11 min-w-11 items-center justify-center rounded-lg border border-(--card-border) bg-(--card-bg) px-2 text-sm text-primary-wh40k enabled:hover:inset-ring-1 disabled:opacity-50'
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
-      <div className="sm:hidden flex items-center justify-center gap-2 w-full">
-        <button
-          onClick={() =>
-            setCurrentPage((previous) => Math.max(1, previous - 1))
-          }
-          disabled={currentPage === 1}
-          className="px-3 py-2 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k disabled:opacity-50"
-        >
-          ←
-        </button>
-
-        <div className="flex items-center gap-1 flex-1 justify-center">
-          {mobilePageNumbers(currentPage, totalPages).map((pageNumber) => (
-            <button
-              key={pageNumber}
-              onClick={() => setCurrentPage(pageNumber)}
-              className={`px-3 py-2 rounded text-sm ${
-                currentPage === pageNumber
-                  ? 'bg-primary-wh40k text-on-primary-wh40k font-bold'
-                  : 'bg-(--card-bg) border border-(--card-border) text-primary-wh40k'
-              }`}
-            >
-              {pageNumber}
-            </button>
-          ))}
-          {currentPage < totalPages - 1 && totalPages > 3 && (
-            <span className="text-secondary-wh40k px-2">...</span>
-          )}
-          {currentPage < totalPages - 1 && totalPages > 3 && (
-            <button
-              onClick={() => setCurrentPage(totalPages)}
-              className="px-3 py-2 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k text-sm"
-            >
-              {totalPages}
-            </button>
-          )}
-        </div>
-
-        <button
-          onClick={() =>
-            setCurrentPage((previous) => Math.min(totalPages, previous + 1))
-          }
-          disabled={currentPage === totalPages}
-          className="px-3 py-2 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k disabled:opacity-50"
-        >
-          →
-        </button>
+    <nav
+      aria-label="Standings pages"
+      className="flex flex-wrap items-center justify-center gap-1.5"
+    >
+      <button
+        type="button"
+        className={base}
+        onClick={() => setCurrentPage(1)}
+        disabled={currentPage === 1}
+      >
+        First
+      </button>
+      <button
+        type="button"
+        className={base}
+        onClick={() => setCurrentPage(currentPage - 1)}
+        disabled={currentPage <= 1}
+      >
+        Previous
+      </button>
+      <div className="hidden items-center gap-1.5 sm:flex">
+        {desktopPageNumbers(currentPage, totalPages).map((n) => (
+          <button
+            key={n}
+            type="button"
+            aria-current={currentPage === n ? 'page' : undefined}
+            className={
+              currentPage === n
+                ? 'inline-flex size-11 items-center justify-center rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) text-sm font-semibold text-on-cta-wh40k hover:filter-none'
+                : base
+            }
+            onClick={() => setCurrentPage(n)}
+          >
+            {n}
+          </button>
+        ))}
       </div>
-
-      <div className="hidden sm:flex items-center justify-center gap-2">
-        <button
-          onClick={() => setCurrentPage(1)}
-          disabled={currentPage === 1}
-          className="px-3 py-1 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k disabled:opacity-50"
-        >
-          First
-        </button>
-        <button
-          onClick={() =>
-            setCurrentPage((previous) => Math.max(1, previous - 1))
-          }
-          disabled={currentPage === 1}
-          className="px-3 py-1 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k disabled:opacity-50"
-        >
-          Previous
-        </button>
-
-        <div className="flex items-center gap-1">
-          {desktopPageNumbers(currentPage, totalPages).map((pageNumber) => (
-            <button
-              key={pageNumber}
-              onClick={() => setCurrentPage(pageNumber)}
-              className={`px-3 py-1 rounded ${
-                currentPage === pageNumber
-                  ? 'bg-primary-wh40k text-on-primary-wh40k font-bold'
-                  : 'bg-(--card-bg) border border-(--card-border) text-primary-wh40k'
-              }`}
-            >
-              {pageNumber}
-            </button>
-          ))}
-        </div>
-
-        <button
-          onClick={() =>
-            setCurrentPage((previous) => Math.min(totalPages, previous + 1))
-          }
-          disabled={currentPage === totalPages}
-          className="px-3 py-1 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k disabled:opacity-50"
-        >
-          Next
-        </button>
-        <button
-          onClick={() => setCurrentPage(totalPages)}
-          disabled={currentPage === totalPages}
-          className="px-3 py-1 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k disabled:opacity-50"
-        >
-          Last
-        </button>
-      </div>
-
-      <div className="sm:hidden text-center text-sm text-secondary-wh40k mt-2">
+      <button
+        type="button"
+        className={base}
+        onClick={() => setCurrentPage(currentPage + 1)}
+        disabled={currentPage >= totalPages}
+      >
+        Next
+      </button>
+      <button
+        type="button"
+        className={base}
+        onClick={() => setCurrentPage(totalPages)}
+        disabled={currentPage === totalPages}
+      >
+        Last
+      </button>
+      <span
+        className="basis-full text-center text-xs text-secondary-wh40k"
+        role="status"
+      >
         Page {currentPage} of {totalPages}
-      </div>
-    </div>
+      </span>
+    </nav>
   )
 }

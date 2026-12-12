@@ -26,6 +26,8 @@ export interface PlayerStats {
   priorSeasonRank?: number
   rankChange?: number
   fiveSeasonAvgRank?: number
+  /** Previous five battle ranks, oldest first, followed by the selected season. */
+  rankHistory?: Array<number | null>
 }
 
 export interface EnhancedPlayerStats extends PlayerStats {

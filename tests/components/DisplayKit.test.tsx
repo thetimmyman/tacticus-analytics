@@ -229,6 +229,33 @@ describe('DataTable affordances', () => {
     expect(header.className).not.toContain('sticky')
   })
 
+  it('makes tall results keyboard-scrollable without offering horizontal controls', () => {
+    render(
+      <DataTable
+        stickyHeader
+        rows={rows}
+        columns={columns}
+        rowKey={(r) => r.id}
+      />
+    )
+    const scroller = screen.getByRole('table').parentElement as HTMLElement
+    Object.defineProperties(scroller, {
+      clientWidth: { value: 800 },
+      scrollWidth: { value: 800 },
+      clientHeight: { value: 240 },
+      scrollHeight: { value: 940, configurable: true }
+    })
+    fireEvent.scroll(scroller)
+    expect(screen.getByRole('region', { name: 'Scrollable data table' })).toBe(
+      scroller
+    )
+    expect(scroller).toHaveAttribute('tabindex', '0')
+    expect(screen.queryByRole('button', { name: 'Next columns' })).toBeNull()
+    Object.defineProperty(scroller, 'scrollHeight', { value: 240 })
+    fireEvent.scroll(scroller)
+    expect(scroller).not.toHaveAttribute('tabindex')
+  })
+
   it('offers column controls only on an overflowing table and stops at the edges', () => {
     render(<DataTable rows={rows} columns={columns} rowKey={(r) => r.id} />)
     const scroller = screen.getByRole('table').parentElement as HTMLElement
