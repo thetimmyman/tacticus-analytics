@@ -6,20 +6,23 @@ import { MobileNav } from '@/app/components/navigation/MobileNav'
 export function ExampleShell({
   role,
   children,
+  seed,
   inactive = false
 }: {
   role: 'member' | 'officer'
+  seed?: (client: QueryClient) => void
   inactive?: boolean
   children?: React.ReactNode
 }) {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: { retry: false, refetchOnWindowFocus: false }
-        }
-      })
-  )
+  const [client] = useState(() => {
+    const store = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, refetchOnWindowFocus: false }
+      }
+    })
+    seed?.(store)
+    return store
+  })
   const user = { id: `example-${inactive ? 'inactive' : role}-user` }
   const profile = inactive
     ? null

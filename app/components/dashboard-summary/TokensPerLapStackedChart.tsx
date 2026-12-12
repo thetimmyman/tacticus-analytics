@@ -10,122 +10,151 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Legend,
   BarChart,
-  Bar,
-  LabelList
+  Bar
 } from '@/app/components/RechartsWrapper'
+import { Panel } from '@tacticus/ui-kit'
+import { ReportStatus, type ReportState } from './ReportStatus'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { ChartErrorBoundary } from '@/app/components/error'
-import { COLORS } from '@/app/components/dashboard-summary/chart-config'
+import {
+  COLORS,
+  axisStyles
+} from '@/app/components/dashboard-summary/chart-config'
 import type { LoopTokenSetData } from '@/app/components/dashboard-summary/types'
 
 interface TokensPerLapStackedChartProps {
-  loadBarChart: boolean
+  state: ReportState
+  retry: () => void
   loopTokenDataBySet: LoopTokenSetData | null
 }
 
+const levelColors: Record<string, string> = {
+  L1: '#10B981', // Green
+  L2: '#3B82F6', // Blue
+  L3: '#F59E0B', // Amber
+  L4: '#8B5CF6', // Violet
+  L5: '#EF4444', // Red
+  M1: '#9333EA', // Purple
+  M2: '#A855F7',
+  M3: '#C084FC',
+  M4: '#D8B4FE',
+  M5: '#E9D5FF'
+}
+const swatch = (key: string, i: number) =>
+  levelColors[key] || COLORS[i % COLORS.length]
+
 export function TokensPerLapStackedChart({
-  loadBarChart,
+  state,
+  retry,
   loopTokenDataBySet
 }: TokensPerLapStackedChartProps) {
+  const keys = loopTokenDataBySet?.levelKeys ?? []
+  const rows = loopTokenDataBySet?.chartData ?? []
   return (
-    <>
-      {/* Combined Tokens per Lap Stacked Bar Chart */}
-      <div className="card-wh40k chart-card p-3 sm:p-4 hover:shadow-xl hover:shadow-[color-mix(in_srgb,var(--primary)_20%,transparent)] hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)] transition-all duration-300">
-        <h3 className="subheading-wh40k mb-4">
-          Combined Tokens per Lap (Stacked by Set)
-        </h3>
-        <ChartErrorBoundary chartName="Tokens per Lap Chart">
-          {loadBarChart ? (
-            <ResponsiveContainer width="100%" height={420}>
+    <Panel
+      title="Tokens by stage"
+      meta="Legendary and Mythic sets in the selected rarities"
+      headingLevel={2}
+    >
+      {state !== 'ready' || !keys.length || !rows.length ? (
+        <ReportStatus
+          name="Token breakdown"
+          state={state}
+          retry={retry}
+          empty="No Legendary or Mythic stages to compare"
+        />
+      ) : (
+        <>
+          <ChartErrorBoundary chartName="Tokens per lap">
+            <ResponsiveContainer width="100%" height={270}>
               <BarChart
-                data={loopTokenDataBySet?.chartData ?? []}
-                margin={{ top: 24, right: 20, left: 20, bottom: 20 }}
+                data={rows}
+                margin={{ top: 8, right: 10, bottom: 0, left: 0 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#444" />
+                <CartesianGrid
+                  vertical={false}
+                  stroke="var(--card-border)"
+                  strokeDasharray="3 3"
+                />
                 <XAxis
+                  {...axisStyles}
                   dataKey="lap"
-                  stroke="#888"
-                  tickFormatter={(value: number) => `Lap ${value}`}
+                  tickFormatter={(n: number) => `Lap ${n}`}
                 />
                 <YAxis
-                  stroke="#888"
-                  tickFormatter={(value: number) => formatNumber(value, 0)}
+                  {...axisStyles}
+                  width={38}
+                  tickFormatter={(n: number) => formatNumber(n, 0)}
                 />
                 <Tooltip
                   contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
                   labelFormatter={(value) => `Lap ${String(value)}`}
-                  formatter={asNumericTooltipFormatter((value) => [
+                  formatter={asNumericTooltipFormatter((value, name) => [
                     value == null ? '—' : formatNumber(value, 0),
-                    ''
+                    name
                   ])}
                 />
-                <Legend />
-
-                {/* Dynamic bars for each level - L1 at bottom, M1 at top */}
-                {(loopTokenDataBySet?.levelKeys ?? []).map(
-                  (levelKey: string, index: number, arr: string[]) => {
-                    const levelColors: Record<string, string> = {
-                      L1: '#10B981', // Green
-                      L2: '#3B82F6', // Blue
-                      L3: '#F59E0B', // Amber
-                      L4: '#8B5CF6', // Violet
-                      L5: '#EF4444', // Red
-                      M1: '#9333EA', // Purple
-                      M2: '#A855F7',
-                      M3: '#C084FC',
-                      M4: '#D8B4FE',
-                      M5: '#E9D5FF'
-                    }
-                    const color =
-                      levelColors[levelKey] || COLORS[index % COLORS.length]
-                    const isTopBar = index === arr.length - 1
-
-                    return (
-                      <Bar
-                        key={levelKey}
-                        dataKey={levelKey}
-                        stackId="a"
-                        fill={color}
-                        name={levelKey}
-                      >
-                        <LabelList
-                          dataKey={levelKey}
-                          position="center"
-                          fill="#ffffff"
-                          fontSize={10}
-                          fontWeight="bold"
-                          formatter={(value: unknown) =>
-                            Number(value ?? 0) > 0
-                              ? `${levelKey}: ${formatNumber(Number(value), 0)}`
-                              : ''
-                          }
-                        />
-                        {isTopBar && (
-                          <LabelList
-                            dataKey="total"
-                            position="top"
-                            fill="#ffffff"
-                            fontSize={11}
-                            formatter={(value: unknown) =>
-                              `Total: ${formatNumber(Number(value ?? 0), 0)}`
-                            }
-                          />
-                        )}
-                      </Bar>
-                    )
-                  }
-                )}
+                {keys.map((key, i) => (
+                  <Bar
+                    key={key}
+                    dataKey={key}
+                    stackId="a"
+                    fill={swatch(key, i)}
+                    name={key}
+                    isAnimationActive={false}
+                    maxBarSize={68}
+                  />
+                ))}
               </BarChart>
             </ResponsiveContainer>
-          ) : (
-            <div className="flex items-center justify-center h-[400px]">
-              <div className="animate-pulse bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-sm w-full h-full"></div>
-            </div>
-          )}
-        </ChartErrorBoundary>
-      </div>
-    </>
+          </ChartErrorBoundary>
+          <ul
+            aria-label="Stage totals"
+            className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm"
+          >
+            {keys.map((key, i) => (
+              <li key={key} className="flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="size-2.5 rounded-sm"
+                  style={{ backgroundColor: swatch(key, i) }}
+                />
+                {key}
+                <strong className="tabular-nums">
+                  {formatNumber(
+                    rows.reduce((sum, row) => sum + Number(row[key] ?? 0), 0),
+                    0
+                  )}
+                </strong>
+              </li>
+            ))}
+          </ul>
+          <details className="mt-2 border-t border-(--card-border)">
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
+              View stage counts by lap
+            </summary>
+            <ul className="divide-y divide-(--card-border) text-sm">
+              {rows.map((row) => (
+                <li
+                  key={row.lap}
+                  className="flex flex-wrap gap-x-4 gap-y-1 py-2 tabular-nums"
+                >
+                  <strong>Lap {row.lap}</strong>
+                  {keys.map((key) => (
+                    <span key={key} className="text-secondary-wh40k">
+                      {key}{' '}
+                      <b className="text-primary-wh40k">
+                        {formatNumber(Number(row[key] ?? 0), 0)}
+                      </b>
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+    </Panel>
   )
 }

@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo, CSSProperties } from 'react'
+import { useMemo } from 'react'
+import { Check, RotateCcw } from 'lucide-react'
 import {
   Rarity,
   RARITY_HIERARCHY,
@@ -62,9 +63,7 @@ export function RarityFilterControls({
     return null
   }
 
-  const pillSizeClasses = compact
-    ? 'px-2.5 py-1 text-xs'
-    : 'px-3 py-1.5 text-sm'
+  const pillSizeClasses = compact ? 'px-2 text-xs' : 'px-3 text-sm'
 
   const toggleRarity = (rarity: Rarity) => {
     const exists = normalizedSelected.includes(rarity)
@@ -87,8 +86,12 @@ export function RarityFilterControls({
   }
 
   return (
-    <div className={`flex flex-wrap items-center gap-2 ${className}`}>
-      <span className="text-xs font-semibold uppercase tracking-wide text-(--text-tertiary)">
+    <div
+      role="group"
+      aria-label={label}
+      className={`flex min-w-0 flex-wrap items-center gap-1.5 ${className}`}
+    >
+      <span className="mr-1 text-xs font-medium text-secondary-wh40k max-sm:basis-full">
         {label}
       </span>
       {sortedAvailable.map((rarity) => {
@@ -96,27 +99,27 @@ export function RarityFilterControls({
         const isActive =
           normalizedSelected.length === 0 || normalizedSelected.includes(rarity)
         const count = counts?.[rarity]
-
         return (
           <button
             key={rarity}
             type="button"
             onClick={() => toggleRarity(rarity)}
-            className={`rarity-pill ${pillSizeClasses} ${isActive ? 'is-active' : ''}`.trim()}
+            className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border font-semibold text-primary-wh40k hover:bg-(--hover-bg) ${pillSizeClasses} ${isActive ? 'border-(--primary) bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]' : 'border-(--card-border)'}`}
             aria-pressed={isActive}
             data-rarity={rarity}
-            style={
-              {
-                borderColor: config.color,
-                color: isActive ? config.color : undefined,
-                '--rarity-pill-color': config.color
-              } as CSSProperties
-            }
           >
-            <span className="font-semibold">{config.prefix}</span>
-            <span className="hidden sm:inline ml-1">{rarity}</span>
+            {isActive ? (
+              <Check aria-hidden size={13} strokeWidth={3} />
+            ) : (
+              <span
+                aria-hidden
+                className="mx-0.5 size-2 rounded-full ring-1 ring-(--card-border)"
+                style={{ backgroundColor: config.color }}
+              />
+            )}
+            {rarity}
             {typeof count === 'number' && (
-              <span className="ml-2 text-(--text-tertiary)">{count}</span>
+              <span className="tabular-nums text-secondary-wh40k">{count}</span>
             )}
           </button>
         )
@@ -126,16 +129,15 @@ export function RarityFilterControls({
           <button
             type="button"
             onClick={handleReset}
-            className={`rarity-pill reset ${pillSizeClasses}`}
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg font-medium text-secondary-wh40k hover:bg-(--hover-bg) ${pillSizeClasses}`}
             aria-label="Reset rarity filters"
           >
+            <RotateCcw aria-hidden size={14} />
             Reset
           </button>
         )}
       {normalizedSelected.length === 0 && normalizedDefault.length > 0 && (
-        <span className="text-(--text-tertiary) text-xs italic">
-          Showing defaults
-        </span>
+        <span className="text-xs text-secondary-wh40k">Showing defaults</span>
       )}
     </div>
   )

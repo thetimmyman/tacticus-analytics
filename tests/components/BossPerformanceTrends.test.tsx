@@ -272,16 +272,27 @@ describe('BossPerformanceTrends', () => {
 
     render(<BossPerformanceTrends selectedGuild="TEST" selectedSeason="1" />)
 
-    expect(screen.queryByText('Perf. Well')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByTitle('Click to toggle detailed loop analysis'))
-    expect(screen.getByText('Perf. Well')).toBeInTheDocument()
-    expect(screen.getByText('Loop 1')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'Performing well' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Compare laps' }))
+    expect(
+      screen.getByRole('columnheader', { name: 'Performing well' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('Lap 1')).toBeInTheDocument()
 
-    expect(screen.queryByText('Total Dmg')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByText('L1 Mortar'))
-    expect(screen.getByText('Total Dmg')).toBeInTheDocument()
-    expect(screen.getAllByText('Loop 1')).toHaveLength(2)
-    expect(screen.getByText('720s')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('columnheader', { name: 'Total damage' })
+    ).not.toBeInTheDocument()
+    const trigger = screen.getByRole('button', { name: /^L1 Mortar/ })
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      screen.getByRole('columnheader', { name: 'Total damage' })
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('Lap 1')).toHaveLength(2)
+    expect(screen.getByRole('cell', { name: '720s' })).toBeInTheDocument()
   })
 
   it('suppresses fallback ML metrics so synthetic scores are never displayed', () => {
@@ -353,5 +364,11 @@ describe('BossPerformanceTrends', () => {
     expect(screen.queryByText('Consistency: 91/100')).not.toBeInTheDocument()
     expect(screen.queryByText('Trend: improving')).not.toBeInTheDocument()
     expect(screen.getByText(/Variance:/)).toBeInTheDocument()
+    fireEvent.change(screen.getByDisplayValue('All Targets'), {
+      target: { value: 'primes' }
+    })
+    expect(screen.getByText('No matching targets')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all targets' }))
+    expect(screen.getByDisplayValue('All Targets')).toBeInTheDocument()
   })
 })

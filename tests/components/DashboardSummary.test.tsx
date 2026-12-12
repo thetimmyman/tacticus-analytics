@@ -191,6 +191,57 @@ describe('DashboardSummary', () => {
     })
   })
 
+  it('marks season damage by scope and keeps an actual zero distinct from missing data', () => {
+    mockedQueries.useTotalDamage.mockReturnValue(queryResult(0))
+    const { unmount } = render(
+      <DashboardSummary selectedGuild="TESTGUILD" selectedSeason="81" />
+    )
+    const summary = screen.getByRole('region', { name: 'Raid season summary' })
+    expect(summary).toHaveTextContent('Season damage')
+    expect(summary).toHaveTextContent('All rarities')
+    expect(within(summary).getByText('0')).toBeVisible()
+    expect(
+      screen.getByRole('combobox', { name: 'Jump to report' })
+    ).toBeInTheDocument()
+    unmount()
+    const retry = vi.fn()
+    mockedQueries.useTotalDamage.mockReturnValue({
+      ...queryResult(0),
+      data: undefined,
+      isError: true,
+      refetch: retry
+    } as unknown as UseQueryResult<number, Error>)
+    render(<DashboardSummary selectedGuild="TESTGUILD" selectedSeason="81" />)
+    const missing = within(
+      screen.getByRole('region', { name: 'Raid season summary' })
+    )
+    expect(missing.getByText('Unavailable')).toBeInTheDocument()
+    missing.getByRole('button', { name: 'Retry season damage' }).click()
+    expect(retry).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Lap ledger')).toBeVisible()
+  })
+
+  it('labels the final lap in a past season without calling it current', () => {
+    mockedQueries.useDamageByBossLoop.mockReturnValue(
+      queryResult({
+        data: [{ loop: 2, 'Example target': 240 }],
+        bosses: ['Example target'],
+        detailedData: []
+      })
+    )
+    render(
+      <DashboardSummary
+        selectedGuild="TESTGUILD"
+        selectedSeason="81"
+        isLatestSeason={false}
+      />
+    )
+    const summary = screen.getByRole('region', { name: 'Raid season summary' })
+    expect(summary).toHaveTextContent('Last lap')
+    expect(summary).not.toHaveTextContent('Current lap')
+    expect(summary).toHaveTextContent('1 of 1')
+  })
+
   it('renders without cluster support', async () => {
     render(
       <DashboardSummary
@@ -219,6 +270,25 @@ describe('DashboardSummary', () => {
     })
   })
 
+  it('offers a targeted retry when the hit report fails', () => {
+    vi.useFakeTimers()
+    const retry = vi.fn()
+    mockedQueries.useBossPerformanceMetrics.mockReturnValue({
+      ...queryResult([]),
+      data: undefined,
+      isError: true,
+      refetch: retry
+    } as unknown as ReturnType<typeof queryHooks.useBossPerformanceMetrics>)
+    render(<DashboardSummary selectedGuild="TESTGUILD" selectedSeason="81" />)
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.getByText('Target results unavailable')).toBeVisible()
+    screen.getByRole('button', { name: 'Retry target results' }).click()
+    expect(retry).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('No boss hits')).toBeNull()
+  })
+
   it('shows empty states when charts load without boss data', () => {
     vi.useFakeTimers()
 
@@ -234,8 +304,8 @@ describe('DashboardSummary', () => {
       vi.runAllTimers()
     })
 
-    expect(screen.getByText('No Boss data Available')).toBeInTheDocument()
-    expect(screen.getByText('No Prime data Available')).toBeInTheDocument()
+    expect(screen.getByText('No boss hits')).toBeInTheDocument()
+    expect(screen.getByText('No prime hits')).toBeInTheDocument()
   })
 
   it('renders progress bars and charts when data is available', () => {

@@ -1,5 +1,8 @@
 'use client'
 
+import { useState } from 'react'
+import { Panel } from '@tacticus/ui-kit'
+import { ReportStatus, type ReportState } from './ReportStatus'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import {
   XAxis,
@@ -10,8 +13,7 @@ import {
   PieChart,
   Pie,
   LineChart,
-  Line,
-  Legend
+  Line
 } from '@/app/components/RechartsWrapper'
 import {
   formatNumber,
@@ -31,203 +33,225 @@ import {
   gridStyles,
   lineChartMargins
 } from '@/app/components/dashboard-summary/chart-config'
-import {
-  resolveLoopBossLabel,
-  toNumber
-} from '@/app/components/dashboard-summary/coerce'
+import { resolveLoopBossLabel } from '@/app/components/dashboard-summary/coerce'
 import { CustomPieTooltip } from '@/app/components/dashboard-summary/CustomPieTooltip'
 import type { BossPerformanceSummary } from '@/app/components/dashboard-summary/types'
 
 interface ChartsRowProps {
-  loadPieChart: boolean
-  loadLineChart: boolean
+  targetState: ReportState
+  damageState: ReportState
+  retryDamage: () => void
   bossPerformance: BossPerformanceSummary[]
   processedDamageByBossLoop: Array<Record<string, unknown> & { loop: number }>
   damageBossSeries: string[]
 }
 
 export function ChartsRow({
-  loadPieChart,
-  loadLineChart,
+  targetState,
+  damageState,
+  retryDamage,
   bossPerformance,
   processedDamageByBossLoop,
   damageBossSeries
 }: ChartsRowProps) {
+  const [chosen, setChosen] = useState<string | null>(null)
+  const focused = chosen && damageBossSeries.includes(chosen) ? chosen : null
+  const total = bossPerformance.reduce((sum, row) => sum + row.hitCount, 0)
+  const targets = bossPerformance.map((row, i) => {
+    const rarity = normalizeRarity(row.rarity)
+    const stage = (rarity ? getRarityPrefix(rarity) : '') + row.tier
+    return {
+      name: stage + ' ' + getBossDisplayName(row.boss),
+      value: row.hitCount,
+      fill: COLORS[i % COLORS.length]
+    }
+  })
   return (
-    <>
-      {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        {/* Token Distribution Pie Chart */}
-        <div className="card-wh40k p-3 sm:p-4 hover:shadow-xl hover:shadow-[color-mix(in_srgb,var(--primary)_20%,transparent)] hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)] transition-all duration-300">
-          <h3 className="subheading-wh40k mb-3 sm:mb-4">
-            Token Distribution by Boss
-          </h3>
-          <div className="flex flex-col sm:flex-row gap-4">
-            {/* Pie Chart */}
-            <div className="flex-1 min-h-[200px] sm:min-h-[280px]">
-              <ChartErrorBoundary chartName="Boss Performance Chart">
-                {loadPieChart && bossPerformance.length > 0 ? (
-                  <ResponsiveContainer
-                    width="100%"
-                    height="100%"
-                    minHeight={200}
-                  >
-                    <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
-                      <Pie
-                        data={bossPerformance.map((b, i) => ({
-                          name: `${normalizeRarity(b.rarity) ? getRarityPrefix(normalizeRarity(b.rarity)!) : 'L'}${b.tier} ${getBossDisplayName(b.boss)}`,
-                          shortName: `${normalizeRarity(b.rarity) ? getRarityPrefix(normalizeRarity(b.rarity)!) : 'L'}${b.tier}`,
-                          value: b.hitCount || 0,
-                          percentage: 0, // Will be calculated
-                          fill: COLORS[i % COLORS.length]
-                        }))}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={40}
-                        outerRadius={80}
-                        dataKey="value"
-                        label={(entry: unknown) => {
-                          const value =
-                            typeof entry === 'object' &&
-                            entry !== null &&
-                            'value' in entry
-                              ? toNumber(
-                                  (entry as Record<string, unknown>).value,
-                                  0
-                                )
-                              : 0
-                          return value > 0 ? formatNumber(value) : ''
-                        }}
-                      />
-                      {/* Colors come from each item's `fill` (Recharts 3 ignores Cell inside Pie). */}
-                      <Tooltip content={<CustomPieTooltip />} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="flex items-center justify-center h-full">
-                    <div className="animate-pulse bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-full w-48 h-48"></div>
-                  </div>
-                )}
-              </ChartErrorBoundary>
-            </div>
-
-            {/* Legend with values */}
-            <div className="flex-1 lg:max-w-[200px]">
-              <div className="space-y-2">
-                {bossPerformance.map((boss, index) => {
-                  const totalTokens = bossPerformance.reduce(
-                    (sum, b) => sum + (b.hitCount || 0),
-                    0
-                  )
-                  const percentage =
-                    totalTokens > 0
-                      ? formatPercentage((boss.hitCount || 0) / totalTokens)
-                      : '0%'
-                  const bossKey = `legend-${boss.rarity}-${boss.tier}-${boss.boss}`
-                  return (
-                    <div
-                      key={bossKey}
-                      className="flex items-center justify-between"
-                    >
-                      <div className="flex items-center gap-2">
-                        <div
-                          className="w-3 h-3 rounded-full"
-                          style={{
-                            backgroundColor: COLORS[index % COLORS.length]
-                          }}
-                        />
-                        <span className="text-xs sm:text-sm text-secondary-wh40k">
-                          {normalizeRarity(boss.rarity)
-                            ? getRarityPrefix(normalizeRarity(boss.rarity)!)
-                            : 'L'}
-                          {boss.tier} {getBossDisplayName(boss.boss)}
-                        </span>
-                      </div>
-                      <span className="text-xs sm:text-sm font-mono text-primary-wh40k">
-                        {percentage}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-
-              {/* Total tokens */}
-              <div className="mt-4 pt-4 border-t border-(--card-border)">
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-semibold text-secondary-wh40k">
-                    Total
-                  </span>
-                  <span className="text-sm font-mono font-bold text-accent-wh40k">
-                    {formatNumber(
-                      bossPerformance.reduce(
-                        (sum, b) => sum + (b.hitCount || 0),
-                        0
-                      )
-                    )}
-                  </span>
+    <div className="grid min-w-0 grid-cols-1 gap-(--kit-gap) lg:grid-cols-2">
+      <Panel
+        title="Tokens by boss"
+        meta="Selected rarities · boss hits only"
+        headingLevel={2}
+      >
+        {targetState !== 'ready' || !total ? (
+          <ReportStatus
+            state={targetState}
+            name="Boss distribution"
+            empty="No boss tokens to compare"
+          />
+        ) : (
+          <div className="grid min-w-0 items-center gap-3 sm:grid-cols-[2fr_3fr]">
+            <ChartErrorBoundary chartName="Boss distribution">
+              <div className="relative min-w-0">
+                <ResponsiveContainer width="100%" height={200}>
+                  <PieChart margin={{ top: 2, left: 2, right: 2, bottom: 2 }}>
+                    <Pie
+                      data={targets}
+                      dataKey="value"
+                      innerRadius="68%"
+                      outerRadius="96%"
+                      stroke="var(--card-bg)"
+                      strokeWidth={2}
+                      isAnimationActive={false}
+                    />
+                    <Tooltip
+                      content={<CustomPieTooltip />}
+                      wrapperStyle={{ zIndex: 2 }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"
+                >
+                  <strong className="text-xl tabular-nums text-primary-wh40k">
+                    {formatNumber(total, 0)}
+                  </strong>
+                  <span className="text-xs text-secondary-wh40k">tokens</span>
                 </div>
               </div>
-            </div>
+            </ChartErrorBoundary>
+            <ul
+              aria-label="Share of boss tokens"
+              className="min-w-0 divide-y divide-(--card-border) text-sm"
+            >
+              {targets.map((row) => (
+                <li
+                  key={row.name}
+                  className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-2 py-2"
+                >
+                  <span
+                    aria-hidden
+                    className="size-2.5 rounded-sm"
+                    style={{ backgroundColor: row.fill }}
+                  />
+                  <span className="wrap-anywhere">{row.name}</span>
+                  <strong className="tabular-nums">
+                    {formatNumber(row.value, 0)}
+                  </strong>
+                  <span className="w-13 text-right text-xs tabular-nums text-secondary-wh40k">
+                    {formatPercentage(row.value / total)}
+                  </span>
+                </li>
+              ))}
+              <li className="flex items-center justify-between pt-2 font-semibold">
+                Total{' '}
+                <span className="tabular-nums">{formatNumber(total, 0)}</span>
+              </li>
+            </ul>
           </div>
-        </div>
-
-        {/* Damage Trend Chart */}
-        <div className="card-wh40k chart-card p-3 sm:p-4 hover:shadow-xl hover:shadow-[color-mix(in_srgb,var(--primary)_20%,transparent)] hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)] transition-all duration-300 overflow-hidden">
-          <h3 className="subheading-wh40k">Average Damage per Loop</h3>
-          <ChartErrorBoundary chartName="Damage Trend Chart">
-            {loadLineChart ? (
-              <ResponsiveContainer width="100%" height={340}>
+        )}
+      </Panel>
+      <Panel
+        title="Average damage by lap"
+        meta="Choose a target to isolate its line. Choose it again to restore all lines."
+        headingLevel={2}
+      >
+        {damageState !== 'ready' ||
+        !damageBossSeries.length ||
+        !processedDamageByBossLoop.length ? (
+          <ReportStatus
+            name="Damage chart"
+            state={damageState}
+            retry={retryDamage}
+            empty="No damage history to compare"
+          />
+        ) : (
+          <>
+            <ChartErrorBoundary chartName="Damage trend">
+              <ResponsiveContainer width="100%" height={214}>
                 <LineChart
                   data={processedDamageByBossLoop}
-                  margin={{ ...lineChartMargins, bottom: 60 }}
+                  margin={{
+                    ...lineChartMargins,
+                    bottom: 0,
+                    right: 12,
+                    left: 0,
+                    top: 12
+                  }}
                 >
-                  <CartesianGrid {...gridStyles} />
-                  {damageBossSeries.map((boss, index) => (
-                    <Line
-                      key={boss}
-                      type="monotone"
-                      dataKey={boss}
-                      stroke={COLORS[index % COLORS.length]}
-                      name={resolveLoopBossLabel(boss)}
-                      strokeWidth={2}
-                      connectNulls={false}
-                    />
-                  ))}
+                  <CartesianGrid {...gridStyles} vertical={false} />
+                  {damageBossSeries.map((boss, i) =>
+                    !focused || focused === boss ? (
+                      <Line
+                        key={boss}
+                        type="linear"
+                        dataKey={boss}
+                        stroke={COLORS[i % COLORS.length]}
+                        name={resolveLoopBossLabel(boss)}
+                        strokeWidth={2.5}
+                        connectNulls={false}
+                        isAnimationActive={false}
+                      />
+                    ) : null
+                  )}
                   <XAxis
                     dataKey="loop"
                     {...axisStyles}
-                    tickFormatter={(value: number) => `Loop ${value}`}
+                    tickFormatter={(value: number) => `Lap ${value}`}
                   />
                   <YAxis
+                    width={50}
                     {...axisStyles}
                     tickFormatter={(value: number) => formatDamage(value)}
                   />
                   <Tooltip
                     contentStyle={tooltipStyles}
-                    labelFormatter={(value) => `Loop ${String(value)}`}
-                    formatter={asNumericTooltipFormatter((value) => [
+                    labelFormatter={(value) => `Lap ${String(value)}`}
+                    formatter={asNumericTooltipFormatter((value, name) => [
                       value == null ? '—' : formatDamage(value, 2),
-                      ''
+                      name
                     ])}
-                  />
-                  <Legend
-                    verticalAlign="bottom"
-                    wrapperStyle={{
-                      paddingTop: 8,
-                      fontSize: '12px',
-                      lineHeight: '1.4'
-                    }}
                   />
                 </LineChart>
               </ResponsiveContainer>
-            ) : (
-              <div className="flex items-center justify-center h-[340px]">
-                <div className="animate-pulse bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-sm w-full h-full"></div>
-              </div>
+            </ChartErrorBoundary>
+            <div
+              role="group"
+              aria-label="Isolate a damage series"
+              className="flex flex-wrap gap-1.5"
+            >
+              {damageBossSeries.map((boss, i) => (
+                <button
+                  type="button"
+                  key={boss}
+                  aria-pressed={focused === boss}
+                  onClick={() => setChosen(focused === boss ? null : boss)}
+                  className="inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-lg border border-(--card-border) px-2 text-left text-xs font-medium wrap-anywhere text-primary-wh40k hover:bg-(--hover-bg) aria-pressed:border-(--primary) aria-pressed:bg-(--hover-bg)"
+                >
+                  <span
+                    aria-hidden
+                    className="size-2.5 shrink-0 rounded-sm"
+                    style={{ backgroundColor: COLORS[i % COLORS.length] }}
+                  />
+                  {resolveLoopBossLabel(boss)}
+                </button>
+              ))}
+            </div>
+            {focused && (
+              <ul
+                aria-label="Average hit by lap"
+                className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-secondary-wh40k"
+                aria-live="polite"
+              >
+                {processedDamageByBossLoop.map((row) => {
+                  const value = row[focused]
+                  return (
+                    <li key={row.loop}>
+                      Lap {row.loop}{' '}
+                      <strong className="tabular-nums text-primary-wh40k">
+                        {typeof value === 'number'
+                          ? formatDamage(value, 2)
+                          : '—'}
+                      </strong>
+                    </li>
+                  )
+                })}
+              </ul>
             )}
-          </ChartErrorBoundary>
-        </div>
-      </div>
-    </>
+          </>
+        )}
+      </Panel>
+    </div>
   )
 }

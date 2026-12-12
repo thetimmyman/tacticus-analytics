@@ -1,8 +1,10 @@
+import { lapNumbering } from '@/app/components/dashboard-summary/lap-numbering'
 import { describe, expect, it } from 'vitest'
 
 import {
   buildBossPerformanceSummaries,
   buildDashboardLoopAggregates,
+  buildLapLedger,
   buildDamageLoopModel,
   buildLoopTokenData,
   buildLoopTokenDataBySet,
@@ -113,6 +115,80 @@ describe('dashboard summary model', () => {
       avgDamagePerBoss: 100,
       trend: 'stable'
     })
+  })
+
+  it.each([
+    [0, 1, 2],
+    [1, 2, 3],
+    [0, 2, 4]
+  ])(
+    'keeps lap totals aligned across the ledger and the chart from %i, %i, %i',
+    (a, b, c) => {
+      const indices = [a, b, c]
+      const damage = {
+        data: indices.map((loop) => ({ loop, Boss: 10 })),
+        bosses: ['Boss']
+      }
+      const raw = Object.fromEntries(
+        indices.map((key, index) => [key, { bosses: 4 + index, primes: 1 }])
+      )
+      const tokens = buildLoopTokenData(raw, c)
+      const model = buildDamageLoopModel(damage)
+      const chart = buildDashboardLoopAggregates(
+        model.processed,
+        model.bosses,
+        model.primeStatus,
+        tokens
+      )
+      expect(chart.map((row) => [row.loopIndex, row.totalTokens])).toEqual(
+        buildLapLedger(damage, raw).map((row) => [row.lap, row.tokens])
+      )
+      expect(chart.map((row) => row.totalTokens)).toEqual([5, 6, 7])
+    }
+  )
+
+  it('keeps the season numbering for a selection that omits the first lap', () => {
+    const display = lapNumbering([2, 0, 4])
+    const tokens = buildLoopTokenData(
+      { 2: { bosses: 1, primes: 1 } },
+      4,
+      display
+    )
+    expect(tokens.map((row) => row.loop)).toEqual([2])
+    const levels = buildLoopTokenDataBySet(
+      { 2: { total: 2, L1: 2 } },
+      4,
+      display
+    )
+    expect(levels?.chartData.map((row) => row.lap)).toEqual([2])
+  })
+
+  it('keeps prime damage but counts only main bosses reached, and excludes the aggregate from individual targets', () => {
+    const damage = {
+      data: [{ loop: 0, Alpha: 90, Guard: 20, 'All Primes': 20 }],
+      bosses: ['Alpha', 'Guard', 'All Primes'],
+      detailedData: [
+        { bossName: 'Alpha', isPrime: false, totalDamage: 900, loop: 0 },
+        { bossName: 'Guard', isPrime: true, totalDamage: 200, loop: 0 }
+      ]
+    }
+    const model = buildDamageLoopModel(damage)
+    const chart = buildDashboardLoopAggregates(
+      model.processed,
+      model.bosses,
+      model.primeStatus,
+      []
+    )
+    expect(buildLapLedger(damage, {}).at(0)).toMatchObject({
+      bossesHit: 1,
+      bossesInLap: 1,
+      totalDamage: 1100
+    })
+    expect(chart.at(0)?.bosses.map((row) => row.name)).toEqual([
+      'Alpha',
+      'Guard'
+    ])
+    expect(chart.at(0)?.totalAvgDamage).toBe(110)
   })
 
   it('builds stacked token data with ordered Legendary and Mythic levels', () => {

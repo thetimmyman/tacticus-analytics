@@ -1,5 +1,6 @@
 'use client'
 
+import { lapNumbering } from '../dashboard-summary/lap-numbering'
 import { useMemo, useState } from 'react'
 import {
   useBossDifficultyAnalysis,
@@ -7,7 +8,7 @@ import {
   useDamageByBossLoop,
   useTokenUsageByLoop
 } from '@/app/lib/hooks/queries'
-import { HelpCircle } from 'lucide-react'
+import { Panel, EmptyState } from '@tacticus/ui-kit'
 import { usePerformanceMonitor } from '@/app/lib/hooks/usePerformanceOptimized'
 import { buildBossMlInsight } from '@/app/lib/ml/performance-predictor'
 import type { BossHistoricalSample } from '@/app/lib/ml/types'
@@ -16,7 +17,7 @@ import {
   type BossMetrics,
   type TargetFilter
 } from './boss-performance-trends-types'
-import { Tooltip } from './BossPerformanceTrendsTooltip'
+import { ReportStatus } from '../dashboard-summary/ReportStatus'
 import { BossPerformanceSummaryStats } from './BossPerformanceSummaryStats'
 import { BossPerformanceLoopTable } from './BossPerformanceLoopTable'
 import { BossPerformanceBossList } from './BossPerformanceBossList'
@@ -60,11 +61,14 @@ export function BossPerformanceTrends({
     'BossPerformanceTrends.calculation'
   )
 
-  const { data: bossPerformanceData, isLoading } = useBossPerformanceMetrics(
-    selectedGuild,
-    selectedSeason,
-    { enabled: !!selectedGuild && !!selectedSeason }
-  )
+  const {
+    data: bossPerformanceData,
+    isLoading,
+    isError,
+    refetch
+  } = useBossPerformanceMetrics(selectedGuild, selectedSeason, {
+    enabled: !!selectedGuild && !!selectedSeason
+  })
 
   const { data: bossTimeData } = useBossDifficultyAnalysis(
     selectedGuild,
@@ -329,6 +333,10 @@ export function BossPerformanceTrends({
     endCalc
   ])
 
+  const displayLap = useMemo(
+    () => lapNumbering((damageByLoopData?.data ?? []).map((row) => row.loop)),
+    [damageByLoopData]
+  )
   const loopMetrics = useMemo(() => {
     if (!damageByLoopData?.data || !tokenByLoopData || !bossMetrics.length)
       return []
@@ -385,6 +393,7 @@ export function BossPerformanceTrends({
 
         return {
           loopIndex,
+          lap: displayLap(loopIndex),
           problemCount: problemBossesList.length,
           performingWellCount: performingWellList.length,
           avgTokensPerBoss,
@@ -443,7 +452,7 @@ export function BossPerformanceTrends({
         } as Record<string, TrendDirection>
       }
     })
-  }, [damageByLoopData, tokenByLoopData, bossMetrics])
+  }, [damageByLoopData, tokenByLoopData, bossMetrics, displayLap])
 
   const getDetailedLoopStats = (bossName: string, level: string) => {
     if (!damageByLoopData?.detailedData) return []
@@ -466,6 +475,7 @@ export function BossPerformanceTrends({
 
       return {
         ...stat,
+        lap: displayLap(stat.loop),
         trend,
         durationMinutes:
           stat.startTime && stat.endTime
@@ -477,30 +487,20 @@ export function BossPerformanceTrends({
     })
   }
 
-  if (isLoading) {
+  if (isLoading || isError || !bossPerformanceData?.length) {
     return (
-      <div className={`card-wh40k p-4 ${className}`}>
-        <h3 className="subheading-wh40k mb-4">Boss Performance Trends</h3>
-        <div className="animate-pulse space-y-3">
-          {['a', 'b', 'c', 'd', 'e', 'f'].map((id) => (
-            <div
-              key={`boss-trend-skeleton-${id}`}
-              className="h-16 bg-card/50 rounded-sm"
-            ></div>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  if (!bossMetrics.length) {
-    return (
-      <div className={`card-wh40k p-4 ${className}`}>
-        <h3 className="subheading-wh40k mb-4">Boss Performance Trends</h3>
-        <div className="text-center py-8 text-secondary-wh40k">
-          No boss performance data available for this season
-        </div>
-      </div>
+      <Panel
+        title="Boss Performance Trends"
+        headingLevel={2}
+        className={className}
+      >
+        <ReportStatus
+          name="Boss trends"
+          state={isLoading ? 'pending' : isError ? 'failed' : 'ready'}
+          retry={() => void refetch()}
+          empty="No boss performance data available for this season"
+        />
+      </Panel>
     )
   }
 
@@ -524,39 +524,22 @@ export function BossPerformanceTrends({
     : 0
 
   return (
-    <div
-      className={`card-wh40k p-4 hover:shadow-xl hover:shadow-[color-mix(in_srgb,var(--primary)_20%,transparent)] hover:border-[color-mix(in_srgb,var(--primary)_60%,transparent)] transition-all duration-300 ${className}`}
-    >
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <h3 className="subheading-wh40k">
-            Boss Performance Analysis
-            {(bossFilter || levelFilter) && (
-              <span className="text-sm font-normal text-(--accent) ml-2">
-                {levelFilter && `• ${levelFilter}`}
-                {bossFilter && `• ${bossFilter}`}
-              </span>
-            )}
-          </h3>
-          <Tooltip
-            content={`Real-time analysis of boss performance using current season damage and token data. Shows which bosses are underperforming and need attention.${bossFilter ? ' Currently showing both main boss and prime encounters for the selected boss.' : ''}`}
-          >
-            <HelpCircle className="h-4 w-4 text-secondary-wh40k cursor-help" />
-          </Tooltip>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 sm:gap-4 mt-2 sm:mt-0">
-          <div className="flex items-center gap-1 sm:gap-2">
-            <div className="text-xs sm:text-sm text-secondary-wh40k">Show:</div>
+    <Panel
+      title="Boss Performance Analysis"
+      headingLevel={2}
+      className={className}
+      meta={['Legendary and Mythic', levelFilter, bossFilter]
+        .filter(Boolean)
+        .join(' · ')}
+      actions={
+        <>
+          <label className="inline-flex min-w-0 items-center gap-2 text-xs font-medium text-secondary-wh40k">
+            Show
             <select
               value={targetFilter}
               onChange={(e) => setTargetFilter(e.target.value as TargetFilter)}
               disabled={!!bossFilter}
-              className={`px-2 py-1 text-xs bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k ${bossFilter ? 'opacity-50 cursor-not-allowed' : ''}`}
-              title={
-                bossFilter
-                  ? 'Target filter disabled when boss filter is active - showing both main boss and primes'
-                  : ''
-              }
+              className="min-h-11 min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-sm text-primary-wh40k disabled:cursor-not-allowed"
             >
               <option value="all">
                 {bossFilter ? 'Boss + Primes' : 'All Targets'}
@@ -564,57 +547,71 @@ export function BossPerformanceTrends({
               <option value="bosses">Bosses Only</option>
               <option value="primes">Primes Only</option>
             </select>
-          </div>
-          <div className="flex items-center gap-1 sm:gap-2">
-            <div className="text-xs sm:text-sm text-secondary-wh40k">
-              Sort by:
-            </div>
+          </label>
+          <label className="inline-flex min-w-0 items-center gap-2 text-xs font-medium text-secondary-wh40k">
+            <span className="shrink-0">Sort by</span>
             <select
               value={sortBy}
-              onChange={(e) =>
-                setSortBy(
-                  e.target.value as
-                    'problems' | 'damage' | 'tokens' | 'duration'
-                )
-              }
-              className="px-2 py-1 text-xs bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k"
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="min-h-11 min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-sm text-primary-wh40k"
             >
               <option value="problems">Performance Issues</option>
               <option value="damage">Damage Efficiency</option>
               <option value="tokens">Token Usage</option>
               <option value="duration">Time to Kill</option>
             </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Summary Stats */}
-      <BossPerformanceSummaryStats
-        problemBosses={problemBosses}
-        improvingBosses={improvingBosses}
-        averageTokensPerBoss={averageTokensPerBoss}
-        averageDamagePerHitAcross={averageDamagePerHitAcross}
-        averageEfficiencyPct={averageEfficiencyPct}
-        isLoopTableOpen={isLoopTableOpen}
-        setIsLoopTableOpen={setIsLoopTableOpen}
-      />
-
-      {/* Loop Analysis Table */}
-      {isLoopTableOpen && loopMetrics.length > 0 && (
-        <BossPerformanceLoopTable
-          loopMetrics={loopMetrics}
-          expandedLoopIndex={expandedLoopIndex}
-          setExpandedLoopIndex={setExpandedLoopIndex}
+          </label>
+        </>
+      }
+    >
+      {!bossMetrics.length ? (
+        <EmptyState
+          title="No matching targets"
+          action={
+            !bossFilter &&
+            targetFilter !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setTargetFilter('all')}
+                className="min-h-11 rounded-lg border border-(--card-border) px-3 font-medium text-primary-wh40k hover:bg-(--hover-bg)"
+              >
+                Show all targets
+              </button>
+            )
+          }
         />
-      )}
+      ) : (
+        <>
+          {/* Summary Stats */}
+          <BossPerformanceSummaryStats
+            hasLaps={loopMetrics.length > 0}
+            problemBosses={problemBosses}
+            improvingBosses={improvingBosses}
+            averageTokensPerBoss={averageTokensPerBoss}
+            averageDamagePerHitAcross={averageDamagePerHitAcross}
+            averageEfficiencyPct={averageEfficiencyPct}
+            isLoopTableOpen={isLoopTableOpen}
+            setIsLoopTableOpen={setIsLoopTableOpen}
+          />
 
-      {/* Boss Performance List */}
-      <BossPerformanceBossList
-        bossMetrics={bossMetrics}
-        expandedBosses={expandedBosses}
-        toggleBossExpansion={toggleBossExpansion}
-        getDetailedLoopStats={getDetailedLoopStats}
-      />
-    </div>
+          {/* Loop Analysis Table */}
+          {isLoopTableOpen && loopMetrics.length > 0 && (
+            <BossPerformanceLoopTable
+              loopMetrics={loopMetrics}
+              expandedLoopIndex={expandedLoopIndex}
+              setExpandedLoopIndex={setExpandedLoopIndex}
+            />
+          )}
+
+          {/* Boss Performance List */}
+          <BossPerformanceBossList
+            bossMetrics={bossMetrics}
+            expandedBosses={expandedBosses}
+            toggleBossExpansion={toggleBossExpansion}
+            getDetailedLoopStats={getDetailedLoopStats}
+          />
+        </>
+      )}
+    </Panel>
   )
 }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState, memo, useEffect, useCallback } from 'react'
+import { lapNumbering } from './dashboard-summary/lap-numbering'
 import { Loader2 } from 'lucide-react'
 import { useDebounce } from '@/app/hooks/useDebounce'
 import {
@@ -33,6 +34,8 @@ import {
 } from '@/app/components/dashboard-summary/model'
 import { CommandCenterHeader } from '@/app/components/dashboard-summary/CommandCenterHeader'
 import { PerformanceColumns } from '@/app/components/dashboard-summary/PerformanceColumns'
+import { Panel } from '@tacticus/ui-kit'
+import { ReportStatus, reportState } from './dashboard-summary/ReportStatus'
 import { ChartsRow } from '@/app/components/dashboard-summary/ChartsRow'
 import { LoopAnalysisSection } from '@/app/components/dashboard-summary/LoopAnalysisSection'
 import {
@@ -85,11 +88,13 @@ function DashboardSummary({
   const debouncedGuild = useDebounce(selectedGuild, 300)
   const debouncedSeason = useDebounce(selectedSeason, 300)
 
-  const { data: totalDamageData } = useTotalDamage(
-    debouncedGuild || '',
-    debouncedSeason || '',
-    { enabled: !!debouncedGuild && !!debouncedSeason }
-  )
+  const {
+    data: totalDamageData,
+    isError: damageUnavailable,
+    refetch: retryDamage
+  } = useTotalDamage(debouncedGuild || '', debouncedSeason || '', {
+    enabled: !!debouncedGuild && !!debouncedSeason
+  })
   const { data: maxLoopData } = useMaxLoop(
     debouncedGuild || '',
     debouncedSeason || '',
@@ -111,22 +116,16 @@ function DashboardSummary({
       rarities: selectedRarities
     }
   )
-  const { data: tokenUsageByLoopAndSet } = useTokenUsageByLoopAndSet(
-    debouncedGuild || '',
-    debouncedSeason || '',
-    {
+  const { data: tokenUsageByLoopAndSet, ...setQuery } =
+    useTokenUsageByLoopAndSet(debouncedGuild || '', debouncedSeason || '', {
       enabled: loadBarChart && !!debouncedGuild && !!debouncedSeason,
       rarities: selectedRarities
-    }
-  )
-  const { data: bossPerformanceData } = useBossPerformanceMetrics(
-    debouncedGuild || '',
-    debouncedSeason || '',
-    {
+    })
+  const { data: bossPerformanceData, ...performanceQuery } =
+    useBossPerformanceMetrics(debouncedGuild || '', debouncedSeason || '', {
       enabled: loadPieChart && !!debouncedGuild && !!debouncedSeason,
       rarities: selectedRarities
-    }
-  )
+    })
   const { data: clusterComparison } = useGuildVsClusterBoss(
     debouncedGuild || '',
     debouncedSeason || '',
@@ -158,16 +157,20 @@ function DashboardSummary({
     () => buildDamageLoopModel(damageByBossLoop),
     [damageByBossLoop]
   )
+  const seasonLap = useMemo(() => {
+    const rows = damageByBossLoop?.data
+    return Array.isArray(rows) && rows.length
+      ? lapNumbering(rows.map((row) => row.loop))
+      : undefined
+  }, [damageByBossLoop])
   const processedDamageByBossLoop = damageLoopModel.processed
   const damageBossSeries = damageLoopModel.bosses
   const primeStatusLookup = damageLoopModel.primeStatus
 
-  const totalDamage = totalDamageData ?? 0
-
   // Must precede the early return (hooks rules).
   const loopTokenData = useMemo(
-    () => buildLoopTokenData(tokenUsageByLoop, maxLoopData ?? 0),
-    [tokenUsageByLoop, maxLoopData]
+    () => buildLoopTokenData(tokenUsageByLoop, maxLoopData ?? 0, seasonLap),
+    [tokenUsageByLoop, maxLoopData, seasonLap]
   )
 
   // Must be declared after loopTokenData (TDZ in production).
@@ -225,11 +228,21 @@ function DashboardSummary({
 
   // Must precede the early return.
   const loopTokenDataBySet = useMemo(
-    () => buildLoopTokenDataBySet(tokenUsageByLoopAndSet, maxLoopData ?? 0),
-    [tokenUsageByLoopAndSet, maxLoopData]
+    () =>
+      buildLoopTokenDataBySet(
+        tokenUsageByLoopAndSet,
+        maxLoopData ?? 0,
+        seasonLap
+      ),
+    [tokenUsageByLoopAndSet, maxLoopData, seasonLap]
   )
 
-  if (!selectedGuild || !selectedSeason) {
+  if (
+    !selectedGuild ||
+    !selectedSeason ||
+    selectedGuild !== debouncedGuild ||
+    selectedSeason !== debouncedSeason
+  ) {
     return (
       <div className="min-h-screen bg-wh40k flex items-center justify-center">
         <div className="text-center">
@@ -244,24 +257,34 @@ function DashboardSummary({
   }
 
   return (
-    <div className="min-h-screen bg-wh40k text-primary-wh40k relative overflow-hidden">
-      <div className="absolute inset-0 pattern-scales opacity-5"></div>
-      <div className="container-modern space-y-6 relative z-10">
-        <CommandCenterHeader
-          selectedSeason={selectedSeason}
-          totalDamage={totalDamage}
-          availableRarities={availableRarities}
-          selectedRarities={selectedRarities}
-          setSelectedRarities={setSelectedRarities}
-        />
+    <div className="kit-stack min-w-0 text-primary-wh40k">
+      <CommandCenterHeader
+        guild={guildDisplayLabel}
+        selectedSeason={selectedSeason}
+        isLatestSeason={isLatestSeason}
+        totalDamage={totalDamageData}
+        damageUnavailable={damageUnavailable}
+        retryDamage={() => void retryDamage()}
+        laps={lapLedgerRows}
+        lapState={lapLedgerState}
+        tokensUnavailable={tokenUsageQuery.isError}
+        availableRarities={availableRarities}
+        selectedRarities={selectedRarities}
+        setSelectedRarities={setSelectedRarities}
+      />
 
-        {/* API key health banner */}
-        {/* Disabled on user request. */}
-        {/* <ApiKeyHealthBanner /> */}
+      {/* API key health banner */}
+      {/* Disabled on user request. */}
+      {/* <ApiKeyHealthBanner /> */}
 
-        {/* System health: shown on an issue or to leaders */}
-        <SystemHealthWidget />
+      {/* System health: shown on an issue or to leaders */}
+      <SystemHealthWidget />
 
+      <div
+        id="raid-laps"
+        tabIndex={-1}
+        className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-(--primary)"
+      >
         <LapLedger
           state={lapLedgerState}
           rows={lapLedgerRows}
@@ -269,70 +292,116 @@ function DashboardSummary({
           isLatestSeason={isLatestSeason}
           rarities={selectedRarities}
         />
+      </div>
 
+      <div
+        id="raid-targets"
+        tabIndex={-1}
+        className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-(--primary)"
+      >
         <PerformanceColumns
-          loadPieChart={loadPieChart}
-          bossPerformanceData={bossPerformanceData}
+          targetState={reportState(performanceQuery)}
+          retryTargets={() => void performanceQuery.refetch()}
+          tokenState={reportState(tokenUsageQuery)}
+          retryTokens={() => void tokenUsageQuery.refetch()}
           bossPerformance={bossPerformance}
           primePerformance={primePerformance}
           hasCluster={hasCluster}
           loopTokenData={loopTokenData}
         />
+      </div>
 
+      <div
+        id="raid-charts"
+        tabIndex={-1}
+        className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-(--primary)"
+      >
         <ChartsRow
-          loadPieChart={loadPieChart}
-          loadLineChart={loadLineChart}
+          targetState={reportState(performanceQuery)}
+          damageState={reportState(damageByBossLoopQuery)}
+          retryDamage={() => void damageByBossLoopQuery.refetch()}
           bossPerformance={bossPerformance}
           processedDamageByBossLoop={processedDamageByBossLoop}
           damageBossSeries={damageBossSeries}
         />
+      </div>
 
-        <LoopAnalysisSection
-          dashboardLoopAggregates={dashboardLoopAggregates}
-          selectedDashboardBoss={selectedDashboardBoss}
-          setSelectedDashboardBoss={setSelectedDashboardBoss}
-          showPrimesOnly={showPrimesOnly}
-          setShowPrimesOnly={setShowPrimesOnly}
-          showLoopAnalysisTable={showLoopAnalysisTable}
-          setShowLoopAnalysisTable={setShowLoopAnalysisTable}
-          expandedDashboardLoops={expandedDashboardLoops}
-          toggleDashboardLoopExpanded={toggleDashboardLoopExpanded}
-        />
-
-        {/* Season forecast strip (alpha-gated), above the per-lap chart. */}
-        {isAlpha && initialForecast && (
-          <SeasonForecastStrip
-            season={initialForecast.season}
-            tokens={initialForecast.tokens}
-            bombs={initialForecast.bombs}
-            outlook={initialOutlook}
-            totalPlayers={initialForecast.per_player.length}
+      <div
+        id="raid-analysis"
+        tabIndex={-1}
+        className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-(--primary)"
+      >
+        {!dashboardLoopAggregates.length ? (
+          <Panel title="Lap analysis" headingLevel={2}>
+            <ReportStatus
+              state={reportState(damageByBossLoopQuery)}
+              retry={() => void damageByBossLoopQuery.refetch()}
+              empty="No laps to compare"
+              name="Lap analysis"
+            />
+          </Panel>
+        ) : (
+          <LoopAnalysisSection
+            dashboardLoopAggregates={dashboardLoopAggregates}
+            selectedDashboardBoss={selectedDashboardBoss}
+            setSelectedDashboardBoss={setSelectedDashboardBoss}
+            showPrimesOnly={showPrimesOnly}
+            setShowPrimesOnly={setShowPrimesOnly}
+            showLoopAnalysisTable={showLoopAnalysisTable}
+            setShowLoopAnalysisTable={setShowLoopAnalysisTable}
+            expandedDashboardLoops={expandedDashboardLoops}
+            toggleDashboardLoopExpanded={toggleDashboardLoopExpanded}
           />
         )}
+      </div>
 
-        <TokensPerLapStackedChart
-          loadBarChart={loadBarChart}
-          loopTokenDataBySet={loopTokenDataBySet}
+      {/* Season forecast strip (alpha-gated), above the per-lap chart. */}
+      {isAlpha && initialForecast && (
+        <SeasonForecastStrip
+          season={initialForecast.season}
+          tokens={initialForecast.tokens}
+          bombs={initialForecast.bombs}
+          outlook={initialOutlook}
+          totalPlayers={initialForecast.per_player.length}
         />
+      )}
 
-        {/* Lap projection summary panel (alpha-gated). */}
-        {isAlpha && initialForecast?.lap_projection && (
-          <LapProjectionOverlay
-            lapProjection={initialForecast.lap_projection}
-            tokens={initialForecast.tokens}
-          />
-        )}
+      <TokensPerLapStackedChart
+        state={reportState(setQuery)}
+        retry={() => void setQuery.refetch()}
+        loopTokenDataBySet={loopTokenDataBySet}
+      />
 
-        {/* Boss performance trends */}
+      {/* Lap projection summary panel (alpha-gated). */}
+      {isAlpha && initialForecast?.lap_projection && (
+        <LapProjectionOverlay
+          lapProjection={initialForecast.lap_projection}
+          tokens={initialForecast.tokens}
+        />
+      )}
+
+      {/* Boss performance trends */}
+      <div
+        id="raid-trends"
+        tabIndex={-1}
+        className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-(--primary)"
+      >
         <BossPerformanceTrends
           selectedGuild={selectedGuild}
           selectedSeason={selectedSeason}
           className="mb-6"
         />
+      </div>
 
-        {/* Battle log, lazy loaded */}
+      {/* Battle log, lazy loaded */}
+      <div
+        id="raid-log"
+        tabIndex={-1}
+        className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-(--primary)"
+      >
         <DataErrorBoundary fallbackMessage="Failed to load battle log">
           <LazyBattleLog
+            seasonLap={seasonLap}
             selectedGuild={selectedGuild}
             selectedSeason={selectedSeason}
           />

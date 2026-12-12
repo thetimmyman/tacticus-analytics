@@ -1,5 +1,6 @@
 'use client'
 
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { type ReactNode } from 'react'
 import {
   MechanicusEmptyState as EmptyState,
@@ -46,16 +47,21 @@ export function BattleLogControls<T extends string>({
   pageSizes
 }: BattleLogControlsProps<T>) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div
+        role="group"
+        aria-label="Battle type"
+        className="flex flex-wrap gap-1"
+      >
         {options.map((option) => {
           const active = value === option.value
           return (
             <button
               key={option.value}
               type="button"
+              aria-pressed={active}
               onClick={() => onChange(option.value)}
-              className={`rounded-sm px-2 py-1 text-xs transition-all ${active ? `${option.activeClassName} font-medium` : 'bg-(--card-bg) text-secondary-wh40k hover:inset-ring-1'}`}
+              className={`min-h-11 min-w-11 rounded-lg px-3 py-1 text-sm transition-colors ${active ? `${option.activeClassName} font-medium` : 'bg-(--card-bg) text-secondary-wh40k hover:inset-ring-1'}`}
             >
               {option.label}
             </button>
@@ -70,14 +76,7 @@ export function BattleLogControls<T extends string>({
         <select
           value={pageSize}
           onChange={(event) => onPageSizeChange(Number(event.target.value))}
-          className="min-w-[60px] cursor-pointer appearance-none rounded-sm border border-(--card-border) bg-(--card-bg) px-2 py-1 text-xs text-primary-wh40k focus:border-primary-wh40k focus:outline-hidden"
-          // appearance-none strips the native arrow, so paint one back.
-          style={{
-            backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`,
-            backgroundPosition: 'right 6px center',
-            backgroundRepeat: 'no-repeat',
-            backgroundSize: '12px'
-          }}
+          className="min-h-11 min-w-20 cursor-pointer rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-sm text-primary-wh40k"
         >
           {pageSizes.map((size) => (
             <option key={size} value={size}>
@@ -109,28 +108,35 @@ export function BattleLogPagination({
   const totalPages = Math.ceil(totalCount / pageSize)
 
   return (
-    <div className="flex items-center justify-between mb-3 p-2 bg-card/50 rounded-sm border border-(--card-border) gap-2">
-      <div className="text-xs text-secondary-wh40k shrink-0">
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-1 border-b border-(--card-border) pb-2">
+      <div
+        role="status"
+        className="text-xs tabular-nums text-secondary-wh40k shrink-0"
+      >
         {Math.min(page * pageSize + 1, totalCount)}-
         {Math.min((page + 1) * pageSize, totalCount)} of {totalCount}
       </div>
       <div className="flex items-center gap-1">
         <button
+          type="button"
+          aria-label="Previous battles"
           onClick={() => setPage(Math.max(0, page - 1))}
           disabled={page === 0 || loading}
-          className="px-2 py-1 text-xs rounded-sm bg-(--card-bg) text-secondary-wh40k hover:bg-(--bg-tertiary) disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+          className="grid size-11 place-items-center rounded-lg border border-(--card-border) text-primary-wh40k hover:bg-(--hover-bg) disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          &lsaquo;
+          <ChevronLeft size={17} aria-hidden />
         </button>
         <span className="text-xs text-primary-wh40k px-2">
           {page + 1}/{totalPages}
         </span>
         <button
+          type="button"
+          aria-label="Next battles"
           onClick={() => setPage(page + 1)}
           disabled={page >= totalPages - 1 || loading}
-          className="px-2 py-1 text-xs rounded-sm bg-(--card-bg) text-secondary-wh40k hover:bg-(--bg-tertiary) disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+          className="grid size-11 place-items-center rounded-lg border border-(--card-border) text-primary-wh40k hover:bg-(--hover-bg) disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          &rsaquo;
+          <ChevronRight size={17} aria-hidden />
         </button>
       </div>
     </div>
@@ -228,16 +234,23 @@ export function BattleLogEntryRow({
 
   return (
     <div
-      className={`rounded-sm border px-3 py-2 transition-all sm:py-1 ${isKillingBlow(entry) ? 'border-red-600 bg-red-900/30 hover:border-red-500' : 'border-(--card-border) bg-slate-800/50 hover:border-accent-wh40k'}`}
+      className={`rounded-lg border px-3 py-2 transition-colors tabular-nums sm:py-1 ${isKillingBlow(entry) ? 'border-red-600 bg-[color-mix(in_srgb,var(--danger)_8%,var(--card-bg))] hover:border-red-500' : 'border-(--card-border) bg-(--card-bg) hover:border-accent-wh40k'}`}
     >
       <div
         className={`hidden items-center gap-2 text-sm sm:grid ${desktopGridClassName}`}
       >
-        <span className="text-lg">{getDamageTypeIcon(entry.damageType)}</span>
+        <span
+          role="img"
+          aria-label={entry.damageType ?? 'Battle'}
+          className="text-lg"
+        >
+          {getDamageTypeIcon(entry.damageType)}
+        </span>
         {desktopPrimary}
         {desktopSecondary}
         <div className="flex min-h-[24px] items-center justify-start">
-          {entry.categories && entry.categories.length > 0 ? (
+          {entry.categories &&
+          entry.categories.some((category) => category !== 'Other') ? (
             <MultipleCategoryBadges categories={entry.categories} />
           ) : (
             <span className="text-transparent">-</span>
@@ -258,7 +271,13 @@ export function BattleLogEntryRow({
         <div className={`text-right font-bold ${damageClassName}`}>
           {formatDamage(entry.damageDealt)}
           {isKillingBlow(entry) && (
-            <span className="ml-1 text-yellow-400">{'\uD83D\uDC80'}</span>
+            <span
+              role="img"
+              aria-label="Killing blow"
+              className="ml-1 text-yellow-400"
+            >
+              {'\uD83D\uDC80'}
+            </span>
           )}
         </div>
         <div
@@ -284,24 +303,34 @@ export function BattleLogEntryRow({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 sm:hidden">
+      <div className="flex flex-col gap-1 sm:hidden">
         <div className="flex items-center justify-between">
-          <span className="shrink-0 text-lg">
-            {getDamageTypeIcon(entry.damageType)}
+          <span className="flex items-center gap-1.5 text-xs font-medium text-secondary-wh40k">
+            <span aria-hidden>{getDamageTypeIcon(entry.damageType)}</span>
+            {entry.damageType ?? 'Battle'}
+            {isKillingBlow(entry) && ' · Killing blow'}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span className={`font-bold ${damageClassName}`}>
               {formatDamage(entry.damageDealt)}
               {isKillingBlow(entry) && (
-                <span className="ml-1 text-yellow-400">{'\uD83D\uDC80'}</span>
+                <span
+                  role="img"
+                  aria-label="Killing blow"
+                  className="ml-1 text-yellow-400"
+                >
+                  {'\uD83D\uDC80'}
+                </span>
               )}
             </span>
-            <span
-              className={`text-xs font-medium ${getDamagePercentageColor(guildPct)}`}
-              title="vs Guild (player stats)"
-            >
-              {formatDamagePercentage(guildPct)}
-            </span>
+            {guildPct !== null && (
+              <span
+                className={`text-xs font-medium ${getDamagePercentageColor(guildPct)}`}
+                title="vs Guild (player stats)"
+              >
+                {formatDamagePercentage(guildPct)}
+              </span>
+            )}
           </div>
         </div>
         {mobileIdentity}
@@ -316,11 +345,12 @@ export function BattleLogEntryRow({
             {formatBattleLogTime(entry.completedOn, hasMounted)}
           </span>
         </div>
-        {entry.categories && entry.categories.length > 0 && (
-          <div className="flex items-center">
-            <MultipleCategoryBadges categories={entry.categories} />
-          </div>
-        )}
+        {entry.categories &&
+          entry.categories.some((category) => category !== 'Other') && (
+            <div className="flex items-center">
+              <MultipleCategoryBadges categories={entry.categories} />
+            </div>
+          )}
         {hasUnits && (
           <div className="mt-2 w-full border-t border-(--card-border) pt-2">
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -339,6 +369,7 @@ export function BattleLogEntryRow({
 }
 
 interface BattleLogTableProps {
+  onRetry?: () => void
   loading: boolean
   isEmpty: boolean
   totalCount: number
@@ -354,6 +385,7 @@ interface BattleLogTableProps {
 }
 
 export function BattleLogTable({
+  onRetry,
   loading,
   isEmpty,
   totalCount,
@@ -377,17 +409,35 @@ export function BattleLogTable({
       />
 
       {loading ? (
-        <div className="py-6">
+        <div role="status" className="py-6">
           <TableSkeleton rows={Math.min(pageSize, 6)} columns={6} />
           <p className="mt-4 text-center text-secondary-wh40k">
             {page > 0 ? `Loading page ${page + 1}...` : loadingMessage}
           </p>
+        </div>
+      ) : onRetry ? (
+        <div
+          role="status"
+          className="grid justify-items-center gap-2 py-5 text-sm"
+        >
+          <p className="font-semibold">Battle log unavailable</p>
+          <button
+            type="button"
+            className="min-h-11 rounded-lg border border-(--card-border) px-3 font-medium hover:bg-(--hover-bg)"
+            aria-label="Retry battle log"
+            onClick={onRetry}
+          >
+            Retry
+          </button>
         </div>
       ) : isEmpty ? (
         <EmptyState title={emptyTitle} description={emptyDescription} />
       ) : (
         <div
           className="space-y-1"
+          tabIndex={maxHeight === 'none' ? undefined : 0}
+          role={maxHeight === 'none' ? undefined : 'region'}
+          aria-label={maxHeight === 'none' ? undefined : 'Battle results'}
           style={
             maxHeight === 'none' ? undefined : { maxHeight, overflowY: 'auto' }
           }

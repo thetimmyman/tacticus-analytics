@@ -14,6 +14,7 @@ import { getTrendIcon } from './boss-performance-trend-visuals'
 
 export type LoopMetric = {
   loopIndex: number
+  lap: number
   problemCount: number
   performingWellCount: number
   avgTokensPerBoss: number
@@ -41,15 +42,20 @@ export function BossPerformanceLoopTable({
   setExpandedLoopIndex: Dispatch<SetStateAction<number | null>>
 }) {
   return (
-    <div className="mb-4 overflow-x-auto animate-in fade-in slide-in-from-top-2 duration-300">
-      <table className="w-full text-sm text-left border-collapse">
+    <div
+      role="region"
+      tabIndex={0}
+      aria-label="Lap results by priority"
+      className="mb-4 overflow-x-auto animate-in fade-in slide-in-from-top-2 duration-300"
+    >
+      <table className="w-full text-sm text-left border-collapse tabular-nums">
         <thead className="text-xs text-secondary-wh40k uppercase bg-card/50">
           <tr>
-            <th className="px-3 py-2 rounded-tl-lg">Loop</th>
-            <th className="px-3 py-2 text-center">Problems</th>
-            <th className="px-3 py-2 text-center">Perf. Well</th>
-            <th className="px-3 py-2 text-right">Avg Tokens</th>
-            <th className="px-3 py-2 text-right rounded-tr-lg">Avg Dmg/Hit</th>
+            <th className="px-3 py-2 rounded-tl-lg">Lap</th>
+            <th className="px-3 py-2 text-center">Needs attention</th>
+            <th className="px-3 py-2 text-center">Performing well</th>
+            <th className="px-3 py-2 text-right">Avg. tokens</th>
+            <th className="px-3 py-2 text-right rounded-tr-lg">Avg. hit</th>
           </tr>
         </thead>
         <tbody>
@@ -63,20 +69,29 @@ export function BossPerformanceLoopTable({
                   )
                 }
               >
-                <td className="px-3 py-2 font-medium text-primary-wh40k flex items-center gap-2">
-                  {expandedLoopIndex === loop.loopIndex ? (
-                    <ChevronUp className="h-3 w-3" />
-                  ) : (
-                    <ChevronDown className="h-3 w-3 text-secondary-wh40k group-hover/row:text-primary-wh40k" />
-                  )}
-                  Loop {loop.loopIndex + 1}
-                </td>
+                <th
+                  scope="row"
+                  className="sticky left-0 bg-(--dropdown-bg-solid) font-medium"
+                >
+                  <button
+                    type="button"
+                    aria-expanded={expandedLoopIndex === loop.loopIndex}
+                    className="flex min-h-11 items-center gap-1 whitespace-nowrap px-3 text-primary-wh40k"
+                  >
+                    {expandedLoopIndex === loop.loopIndex ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3 text-secondary-wh40k group-hover/row:text-primary-wh40k" />
+                    )}
+                    Lap {loop.lap}
+                  </button>
+                </th>
                 <td className="px-3 py-2 text-center">
                   <div className="flex items-center justify-center gap-1">
                     <span
                       className={
                         loop.problemCount > 0
-                          ? 'text-red-400 font-bold'
+                          ? 'text-primary-wh40k font-bold'
                           : 'text-secondary-wh40k'
                       }
                     >
@@ -87,7 +102,7 @@ export function BossPerformanceLoopTable({
                 </td>
                 <td className="px-3 py-2 text-center">
                   <div className="flex items-center justify-center gap-1">
-                    <span className="text-green-400 font-bold">
+                    <span className="text-primary-wh40k font-bold">
                       {loop.performingWellCount}
                     </span>
                     {getTrendIcon(loop.trends.performingWellCount ?? 'stable')}
@@ -95,7 +110,7 @@ export function BossPerformanceLoopTable({
                 </td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex items-center justify-end gap-1">
-                    <span className="text-yellow-400 font-mono">
+                    <span className="text-primary-wh40k font-mono">
                       {formatNumber(loop.avgTokensPerBoss, 1)}
                     </span>
                     {getTrendIcon(loop.trends.avgTokensPerBoss ?? 'stable')}
@@ -103,7 +118,7 @@ export function BossPerformanceLoopTable({
                 </td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex items-center justify-end gap-1">
-                    <span className="text-blue-400 font-mono">
+                    <span className="text-primary-wh40k font-mono">
                       {formatDamage(loop.avgDamagePerHit)}
                     </span>
                     {getTrendIcon(loop.trends.avgDamagePerHit ?? 'stable')}
@@ -119,7 +134,7 @@ export function BossPerformanceLoopTable({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {/* Problems List */}
                       <div>
-                        <h4 className="text-xs font-semibold text-red-400 mb-2 flex items-center gap-1">
+                        <h4 className="text-xs font-semibold text-primary-wh40k mb-2 flex items-center gap-1">
                           <AlertTriangle className="h-3 w-3" /> Problem Bosses
                         </h4>
                         {loop.problemBossesList.length > 0 ? (
@@ -130,7 +145,7 @@ export function BossPerformanceLoopTable({
                                 className="flex justify-between text-xs text-secondary-wh40k"
                               >
                                 <span>{boss.name}</span>
-                                <span className="text-red-400 font-mono">
+                                <span className="text-primary-wh40k font-mono">
                                   {Math.round(boss.efficiency)}%
                                 </span>
                               </li>
@@ -145,7 +160,7 @@ export function BossPerformanceLoopTable({
 
                       {/* Performing Well List */}
                       <div>
-                        <h4 className="text-xs font-semibold text-green-400 mb-2 flex items-center gap-1">
+                        <h4 className="text-xs font-semibold text-primary-wh40k mb-2 flex items-center gap-1">
                           <TrendingUpAlt className="h-3 w-3" /> Performing Well
                         </h4>
                         {loop.performingWellList.length > 0 ? (
@@ -156,7 +171,7 @@ export function BossPerformanceLoopTable({
                                 className="flex justify-between text-xs text-secondary-wh40k"
                               >
                                 <span>{boss.name}</span>
-                                <span className="text-green-400 font-mono">
+                                <span className="text-primary-wh40k font-mono">
                                   {Math.round(boss.efficiency)}%
                                 </span>
                               </li>

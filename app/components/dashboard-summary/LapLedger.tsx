@@ -44,10 +44,22 @@ export function LapLedger({
   rarities = []
 }: LapLedgerProps) {
   const markerLabel = isLatestSeason ? 'Current' : 'Last lap'
+  // The damage-by-lap report covers Legendary and Mythic even when the
+  // token request changes scope. A ratio requires the same set of battles.
+  const comparable =
+    !rarities.length ||
+    (rarities.length === 2 &&
+      rarities.includes('Legendary') &&
+      rarities.includes('Mythic'))
   const meta = (
     <>
-      Season {season}
+      Season {season} · Legendary and Mythic damage
       {rarities.length > 0 && ` · tokens counted for ${rarities.join(', ')}`}
+      {!comparable && (
+        <span className="mt-1 block">
+          Per-token damage requires only Legendary and Mythic together.
+        </span>
+      )}
     </>
   )
 
@@ -156,7 +168,11 @@ export function LapLedger({
       <div className="p-(--kit-pad) lg:p-0">
         <DataTable
           rows={rows}
-          columns={columns}
+          columns={
+            comparable
+              ? columns
+              : columns.filter((column) => column.key !== 'perToken')
+          }
           rowKey={(row) => `lap-${row.lap}`}
           defaultSort={{ key: 'lap', direction: 'asc' }}
           tableClassName="[&_td]:py-1.5"
@@ -187,11 +203,15 @@ export function LapLedger({
                   label: 'Tokens',
                   value: tokenText(row.tokens)
                 },
-                {
-                  key: 'perToken',
-                  label: 'Per token',
-                  value: perTokenText(row.damagePerToken)
-                }
+                ...(comparable
+                  ? [
+                      {
+                        key: 'perToken',
+                        label: 'Per token',
+                        value: perTokenText(row.damagePerToken)
+                      }
+                    ]
+                  : [])
               ]}
             />
           )}

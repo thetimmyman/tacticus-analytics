@@ -1464,3 +1464,9 @@
 html:has(nav[data-public-navigation]) {
   scroll-padding-top: 4.5rem;
 }
+
+/* Keep keyboard focus and report links clear of both fixed navigation rows. */
+html:has([data-app-chrome]) {
+  scroll-padding-top: calc(3.5rem + env(safe-area-inset-top));
+  scroll-padding-bottom: calc(var(--mobile-navigation-offset) + 0.5rem);
+}

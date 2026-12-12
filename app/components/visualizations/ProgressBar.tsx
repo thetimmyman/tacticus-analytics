@@ -81,17 +81,17 @@ export function ProgressBar({
 
   return (
     <div className="space-y-1">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-x-2 gap-y-0.5">
         <div className="flex flex-col">
-          <span className="text-sm font-medium text-primary-wh40k">
+          <span className="text-sm font-medium wrap-anywhere text-primary-wh40k">
             {label}
           </span>
           {sublabel && (
             <span className="text-xs text-secondary-wh40k">{sublabel}</span>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-(--accent)">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+          <span className="text-xs font-medium text-primary-wh40k">
             {`AVG: ${formattedAvg}`}
           </span>
           <span className="text-xs text-secondary-wh40k">
@@ -113,7 +113,7 @@ export function ProgressBar({
         aria-valuenow={Math.round(filled)}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="w-full bg-(--card-bg) transition-colors duration-200 rounded-full h-6 overflow-hidden relative"
+        className="w-full bg-[color-mix(in_srgb,var(--text-primary)_8%,var(--card-bg))] transition-colors duration-200 rounded-full h-5 overflow-hidden relative"
       >
         <div
           className={`relative h-full overflow-hidden ${paint.fill} transition-all ${
@@ -174,7 +174,7 @@ export function StackedProgressBar({
 
   return (
     <div className="space-y-2">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap justify-between items-center gap-x-2 gap-y-0.5">
         <span className="text-sm font-medium text-secondary-wh40k">
           {label}
         </span>
@@ -213,7 +213,7 @@ export function StackedProgressBar({
           </span>
         </span>
       </div>
-      <div className="w-full bg-(--card-bg) transition-colors duration-200 rounded-full h-8 overflow-hidden relative">
+      <div className="w-full bg-[color-mix(in_srgb,var(--text-primary)_8%,var(--card-bg))] transition-colors duration-200 rounded-full h-5 overflow-hidden relative">
         {segments.map((segment, idx) => {
           const percentage = total > 0 ? (segment.value / total) * 100 : 0
           const leftPosition = cumulativePercent
@@ -222,7 +222,7 @@ export function StackedProgressBar({
           return (
             <div
               key={idx}
-              className={`h-full ${showLabels ? BAR_PAINT[segment.color].fill : PLAIN_FILL[segment.color]} transition-all ${
+              className={`h-full ${!showLabels && idx > 0 ? 'border-l-2 border-(--card-bg) after:absolute after:inset-0 after:bg-[repeating-linear-gradient(125deg,transparent_0_4px,color-mix(in_srgb,var(--card-bg)_60%,transparent)_4px_6px)]' : ''} ${showLabels ? BAR_PAINT[segment.color].fill : PLAIN_FILL[segment.color]} transition-all ${
                 animate ? 'duration-500' : ''
               } absolute flex items-center justify-center overflow-hidden`}
               style={{

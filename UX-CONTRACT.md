@@ -117,3 +117,17 @@ that also works with Tab. Clear restores the list, and Escape restores focus.
   Full token balances, refill times and sync failures have text labels.
 - A missing target comparison is distinct from meeting or exceeding the
   target. Target source and guild average stay visible on small screens.
+
+## Raid reports
+
+- The season selector in the navigation owns the season. Jumping to a report
+  brings its heading into view and moves keyboard focus to that section.
+- The headline covers all rarities. The ledger states the damage scope and the
+  selected token scope. It shows a per-token value only for comparable totals.
+- Lap numbers follow the whole season even when the first lap has no results
+  for the selected rarities. The ledger, chart, analysis and battle groups
+  must agree. The prime summary line is not an extra encounter.
+- Selecting a line in the damage legend also lists its lap values. A second
+  selection restores all lines. The lap table and chart follow the same target.
+- Battle filters, search and page size survive a failed read. Retry leaves
+  them intact. Reset clears search and filters and keeps the chosen page size.

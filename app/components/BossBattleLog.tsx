@@ -152,6 +152,8 @@ export default function BossBattleLog({
   const {
     entries,
     loading,
+    failed,
+    retry,
     totalCount,
     heroMappings,
     guildPerformancePctMap,
@@ -181,9 +183,9 @@ export default function BossBattleLog({
     .sort((a, b) => b - a)
 
   return (
-    <div className="card-wh40k p-3 sm:p-4 md:p-6">
+    <div className="min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)">
       <div className="mb-3 sm:mb-4">
-        <h3 className="heading-wh40k mb-2 sm:mb-3">
+        <h3 className="text-base font-semibold wrap-anywhere text-primary-wh40k mb-2 sm:mb-3">
           Battle History - {level} {bossName || ''}
         </h3>
         <BattleLogControls
@@ -197,6 +199,7 @@ export default function BossBattleLog({
       </div>
 
       <BattleLogTable
+        onRetry={failed ? retry : undefined}
         loading={loading}
         isEmpty={entries.length === 0}
         loadingMessage="Loading battle history..."

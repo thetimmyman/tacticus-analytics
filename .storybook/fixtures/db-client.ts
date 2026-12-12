@@ -6,12 +6,20 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
 
+import { raidLog } from './raid-log'
+
+const raidStory = () => {
+  const id = new URLSearchParams(window.location.search).get('id')
+  return id?.startsWith('ui-raid-command--') ? id : null
+}
+
 function scene() {
   const id = new URLSearchParams(window.location.search).get('id') ?? ''
   if (
     !id.startsWith('navigation-mobile-nav--') &&
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
+    !id.startsWith('ui-raid-command--') &&
     id !== 'ui-mobile-primitives--corner-stack'
   )
     return null
@@ -110,6 +118,24 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    const raid = raidStory()
+    if (raid) {
+      if (table === 'EOT_GR_data') return raidLog(raid)
+      if (table === 'meta_teams')
+        return { select: () => ({ order: () => resolved([]) }) }
+      if (table === 'guild_config')
+        return {
+          select: () => ({ eq: () => ({ single: () => resolved(null) }) })
+        }
+      if (table === 'player_mapping')
+        return {
+          select: () => ({
+            eq: () => ({ eq: () => ({ in: () => resolved([]) }) })
+          })
+        }
+      if (table === 'player_avatar_frames')
+        return { select: () => resolved([]) }
+    }
     if (
       new URLSearchParams(window.location.search)
         .get('id')
@@ -155,6 +181,8 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    if (raidStory() && name === 'get_player_boss_performance')
+      return resolved([])
     if (
       name === 'get_duplicate_display_labels' &&
       Object.keys(args).length === 0
@@ -176,4 +204,6 @@ export function dbClient(): SupabaseClient<Database> {
 
 export const storageClient = unsupported
 export const authenticatedDbClient = unsupported
-export const assertClientSession = unsupported
+export async function assertClientSession() {
+  if (!raidStory()) return unsupported()
+}
