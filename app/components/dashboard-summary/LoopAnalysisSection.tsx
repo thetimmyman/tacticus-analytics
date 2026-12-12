@@ -176,7 +176,7 @@ export function LoopAnalysisSection({
               contentStyle={tooltipStyles}
               formatter={asNumericTooltipFormatter((value, name) => [
                 value == null ? '—' : formatNumber(value),
-                name
+                name ?? 'Value'
               ])}
             />
             <Legend

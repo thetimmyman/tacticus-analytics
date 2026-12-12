@@ -200,7 +200,7 @@ export function ChartsRow({
                     labelFormatter={(value) => `Lap ${String(value)}`}
                     formatter={asNumericTooltipFormatter((value, name) => [
                       value == null ? '—' : formatDamage(value, 2),
-                      name
+                      name ?? 'Damage'
                     ])}
                   />
                 </LineChart>

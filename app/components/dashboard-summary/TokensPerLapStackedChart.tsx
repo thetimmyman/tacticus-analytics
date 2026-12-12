@@ -92,7 +92,7 @@ export function TokensPerLapStackedChart({
                   labelFormatter={(value) => `Lap ${String(value)}`}
                   formatter={asNumericTooltipFormatter((value, name) => [
                     value == null ? '—' : formatNumber(value, 0),
-                    name
+                    name ?? 'Tokens'
                   ])}
                 />
                 {keys.map((key, i) => (
