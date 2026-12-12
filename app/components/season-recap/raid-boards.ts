@@ -6,6 +6,7 @@ import type {
 } from '../performance/types'
 import type { PlayerAggregateRow } from '@/app/lib/boss-assignments/performance-leaderboard-aggregate'
 import type { RaidReport } from './raid'
+import type { BossReport } from './single-boss'
 import type { PlayerTokens } from '../token-usage/types'
 import { memberName } from './labels'
 import { amount, byRelative, versus, type Board } from './board'
@@ -227,5 +228,59 @@ export function seasonBoard(
     })),
     benchmark: 'vs guild',
     note: 'Ranked by % vs guild on scored hits against the same encounters. Tokens include side bosses and finishes. Bombs excluded.'
+  }
+}
+
+export function bossBoard(
+  guild: string,
+  season: string,
+  boss: BossReport,
+  loopNumber?: number
+): Board {
+  const loop = boss.loops.find((l) => l.number === loopNumber)
+  if (loopNumber != null && !loop)
+    throw Error('Boss was not fought on the selected loop')
+  const data = loop?.stats ?? boss.season
+  const phase = loop
+    ? 'Loop ' + loop.number + (loop.complete ? '' : ' · Partial')
+    : 'Overall season'
+  const level = boss.level + (boss.id ? ' · Side ' + boss.id : '')
+  return {
+    guild,
+    mode: 'Guild Raid',
+    title: boss.name,
+    period: ['Season ' + season, level, phase].join(' · '),
+    stats: [
+      {
+        label: boss.id ? 'Side tokens' : 'Boss tokens',
+        value: amount(data.tokens)
+      },
+      { label: 'Damage', value: amount(data.damage) },
+      {
+        label: 'Guild avg hit',
+        value: data.avg == null ? '—' : amount(data.avg)
+      },
+      { label: 'Members', value: amount(data.players.length) }
+    ],
+    columns: ['Tokens', 'Scored', 'Avg hit', 'Best hit', 'Damage'],
+    rows: data.players.map((p) => ({
+      name: p.name,
+      relative: p.relative,
+      values: [p.tokens, p.scored, p.average, p.best, p.damage].map((v) =>
+        v == null ? '—' : amount(v)
+      )
+    })),
+    benchmark: 'vs guild',
+    focus: {
+      title: boss.name,
+      assetName: boss.assetName,
+      level,
+      squad: data.squad,
+      usage: data.usage,
+      median: data.median,
+      best: data.best,
+      sides: data.sides
+    },
+    note: 'Ranked by scored hit average vs guild on this encounter. All attacks cost tokens. Zero damage and low finishing hits are unscored.'
   }
 }

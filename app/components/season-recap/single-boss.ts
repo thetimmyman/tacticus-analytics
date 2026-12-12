@@ -15,7 +15,7 @@ import {
   topSquad,
   type RaidHit
 } from './raid-hits'
-import { amount, versus, type Board } from './board'
+import { versus } from './board'
 
 type Loop = { number: number; complete: boolean }
 
@@ -173,57 +173,3 @@ export function seasonEncounters(
 }
 
 export type BossReport = ReturnType<typeof seasonEncounters>['bosses'][number]
-
-export function bossBoard(
-  guild: string,
-  season: string,
-  boss: BossReport,
-  loopNumber?: number
-): Board {
-  const loop = boss.loops.find((l) => l.number === loopNumber)
-  if (loopNumber != null && !loop)
-    throw Error('Boss was not fought on the selected loop')
-  const data = loop?.stats ?? boss.season
-  const phase = loop
-    ? 'Loop ' + loop.number + (loop.complete ? '' : ' · Partial')
-    : 'Overall season'
-  const level = boss.level + (boss.id ? ' · Side ' + boss.id : '')
-  return {
-    guild,
-    mode: 'Guild Raid',
-    title: boss.name,
-    period: ['Season ' + season, level, phase].join(' · '),
-    stats: [
-      {
-        label: boss.id ? 'Side tokens' : 'Boss tokens',
-        value: amount(data.tokens)
-      },
-      { label: 'Damage', value: amount(data.damage) },
-      {
-        label: 'Guild avg hit',
-        value: data.avg == null ? '—' : amount(data.avg)
-      },
-      { label: 'Members', value: amount(data.players.length) }
-    ],
-    columns: ['Tokens', 'Scored', 'Avg hit', 'Best hit', 'Damage'],
-    rows: data.players.map((p) => ({
-      name: p.name,
-      relative: p.relative,
-      values: [p.tokens, p.scored, p.average, p.best, p.damage].map((v) =>
-        v == null ? '—' : amount(v)
-      )
-    })),
-    benchmark: 'vs guild',
-    focus: {
-      title: boss.name,
-      assetName: boss.assetName,
-      level,
-      squad: data.squad,
-      usage: data.usage,
-      median: data.median,
-      best: data.best,
-      sides: data.sides
-    },
-    note: 'Ranked by scored hit average vs guild on this encounter. All attacks cost tokens. Zero damage and low finishing hits are unscored.'
-  }
-}

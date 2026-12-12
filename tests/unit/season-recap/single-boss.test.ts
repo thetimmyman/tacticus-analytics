@@ -1,13 +1,15 @@
 import { expect, it } from 'vitest'
 import { raidReport, type RaidHit } from '@/app/components/season-recap/raid'
-import { bossBoard } from '@/app/components/season-recap/single-boss'
 import {
   pagesFor,
   withNames,
   discordText,
   raidPages
 } from '@/app/components/season-recap/pages'
-import { seasonBoard } from '@/app/components/season-recap/raid-boards'
+import {
+  bossBoard,
+  seasonBoard
+} from '@/app/components/season-recap/raid-boards'
 
 function attack(
   name: string,
