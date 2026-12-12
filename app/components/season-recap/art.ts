@@ -19,7 +19,7 @@ export async function portraits(page: RecapPage) {
   const stages = page.kind === 'loops' ? page.raid.stages : page.stages
   for (const stage of stages) {
     const path = resolveBossAssetPath(
-      stage.name,
+      stage.assetName,
       page.kind === 'loops' ? 'icon' : 'portrait'
     )
     if (path?.startsWith('/images/')) paths.set(stage.level, path)

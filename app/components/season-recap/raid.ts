@@ -5,6 +5,7 @@ import {
   toLoopObservations
 } from '@/app/lib/boss-assignments/loop-window'
 import { parseHeroDetails } from '@/app/lib/utils/battle-log-helpers'
+import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import { memberName } from './labels'
 import type { Database } from '@tacticus/app-core/types'
 
@@ -185,10 +186,12 @@ export function raidReport(
     const completed = groups.flatMap((g, i) =>
       loops[i]?.complete && g ? g : []
     )
+    const assetName =
+      groups.flat().find((hit) => hit && main(hit) && hit.Name)?.Name ?? ''
     return {
       level,
-      name:
-        groups.flat().find((hit) => hit && main(hit) && hit.Name)?.Name ?? '',
+      assetName,
+      name: assetName ? getBossDisplayName(assetName) : '',
       tokens,
       clears,
       median: median(completed.filter(main)),
