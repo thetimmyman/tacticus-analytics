@@ -60,7 +60,12 @@ export function ProjectedPlayers({
                 <button
                   type="button"
                   key={String(show)}
-                  className="min-h-11 rounded-md px-1 text-sm font-medium hover:bg-(--hover-bg) aria-pressed:bg-linear-to-r/srgb aria-pressed:from-(--cta-from) aria-pressed:to-(--cta-to) aria-pressed:text-on-cta-wh40k"
+                  className={
+                    'min-h-11 rounded-md px-1 text-sm font-medium ' +
+                    (show === all
+                      ? 'bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) text-on-cta-wh40k hover:filter-none'
+                      : 'hover:bg-(--hover-bg)')
+                  }
                   aria-pressed={show === all}
                   onClick={() => setAll(show)}
                 >

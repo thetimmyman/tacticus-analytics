@@ -45,7 +45,7 @@ function SummaryStats({
     ['default', 'Default']
   ].map(([key, name]) => ({
     name,
-    count: players.filter((p) => p.dataSource === key).length
+    count: players.filter((p) => (p.dataSource ?? 'default') === key).length
   }))
   const recorded = players.filter((p) => p.timeOverCapSeconds != null).length
   const measured = players.filter((p) => p.burnedTokensUsage != null).length
