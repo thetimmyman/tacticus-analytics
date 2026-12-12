@@ -165,18 +165,30 @@ export const DELETE = withErrorHandler(async (request: NextRequest) => {
     throw Errors.forbidden('Only officers can release a boss for someone else')
   }
 
-  const { data, error } = await actor.supabase
+  // A member can move to another boss while an officer reviews a release.
+  // Older clients send neither field. A partial match must never be used.
+  const tier = request.nextUrl.searchParams.get('tier')
+  const set = request.nextUrl.searchParams.get('set')
+  const scoped = tier !== null || set !== null
+  if (scoped && (!/^[1-3]$/.test(tier ?? '') || !/^[0-4]$/.test(set ?? ''))) {
+    throw Errors.validation('Choose an opening boss to release')
+  }
+
+  let removal = actor.supabase
     .from('season_start_claims')
     .delete()
     .eq('guild_code', actor.guildCode)
     .eq('season', season)
     .eq('player_id', target)
-    .select('tier')
-    .maybeSingle()
+  if (scoped)
+    removal = removal.eq('tier', Number(tier)).eq('set_index', Number(set))
+  const { data, error } = await removal.select('tier').maybeSingle()
   if (error) {
     logger.error({ error }, 'Season start release failed')
     throw Errors.internal('Failed to release the boss')
   }
+  if (!data && scoped)
+    throw Errors.conflict('That claim has changed. Check the updated board.')
   if (!data) throw Errors.notFound('Claim')
 
   return NextResponse.json({ ok: true }, { headers: PRIVATE })

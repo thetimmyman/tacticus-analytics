@@ -9,6 +9,6 @@ export const metadata = {
 }
 
 export default async function SeasonStartPage() {
-  await requireBossAssignmentsAccess()
-  return <SeasonStartBoardPanel />
+  const { profile } = await requireBossAssignmentsAccess()
+  return <SeasonStartBoardPanel guildCode={profile.guild_code ?? ''} />
 }
