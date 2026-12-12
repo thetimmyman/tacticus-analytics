@@ -1,5 +1,7 @@
 'use client'
 
+import { RaidSeasonRecap } from '@/app/components/season-recap/RaidSeasonRecap'
+
 import { useMemo, useState, memo, useEffect, useCallback } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useDebounce } from '@/app/hooks/useDebounce'
@@ -44,6 +46,7 @@ import { TokensPerLapStackedChart } from '@/app/components/dashboard-summary/Tok
 function DashboardSummary({
   selectedGuild,
   selectedSeason,
+  recapLevels,
   hasCluster = true,
   isAlpha = false,
   initialForecast = null,
@@ -248,6 +251,14 @@ function DashboardSummary({
       <div className="absolute inset-0 pattern-scales opacity-5"></div>
       <div className="container-modern space-y-6 relative z-10">
         <CommandCenterHeader
+          actions={
+            <RaidSeasonRecap
+              guild={selectedGuild}
+              guildLabel={guildDisplayLabel}
+              season={selectedSeason}
+              levels={recapLevels}
+            />
+          }
           selectedSeason={selectedSeason}
           totalDamage={totalDamage}
           availableRarities={availableRarities}

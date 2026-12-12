@@ -499,6 +499,19 @@ export function usePlayerPerformanceData({
     [targetWeightedFilteredRaw]
   )
 
+  // Keep recap token counts on the same filtered encounters as the target score.
+  const recapTargets = useMemo(
+    () =>
+      targetWeightedFilteredRaw
+        ? new Map(
+            targetWeightedAggregateRows.map(
+              (row) => [targetAggregateCalculationId(row), row] as const
+            )
+          )
+        : undefined,
+    [targetWeightedFilteredRaw, targetWeightedAggregateRows]
+  )
+
   const targetWeightedScoresByPlayer = useMemo(() => {
     const map = new Map<string, number>()
     targetWeightedAggregateRows.forEach((row) => {
@@ -678,6 +691,7 @@ export function usePlayerPerformanceData({
     targetIncludePrimes,
     setTargetIncludePrimes,
     // The heatmap is per season, so the pooled view has none.
+    recapTargets,
     targetWeightedRaw: show5SeasonAvg
       ? null
       : (targetWeightedFilteredRaw ?? null)

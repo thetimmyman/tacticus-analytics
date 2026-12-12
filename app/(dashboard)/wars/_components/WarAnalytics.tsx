@@ -1,5 +1,8 @@
 'use client'
 
+import { SeasonRecap } from '@/app/components/season-recap/SeasonRecap'
+import { warBoard } from '@/app/lib/war/war-recap'
+
 import { useCallback, useMemo, useState } from 'react'
 import {
   Badge,
@@ -326,7 +329,7 @@ export default function WarAnalytics({ guildCode }: WarAnalyticsProps) {
               and opponent (defense) attacks.
             </p>
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
             <span className="text-xs uppercase tracking-wide text-(--text-tertiary)">
               Range
             </span>
@@ -345,8 +348,25 @@ export default function WarAnalytics({ guildCode }: WarAnalyticsProps) {
                 <SelectItem value="12">Last 12 wars</SelectItem>
                 <SelectItem value="24">Last 24 wars</SelectItem>
                 <SelectItem value="all">All wars</SelectItem>
+                {data?.seasons?.map((season) => (
+                  <SelectItem key={season} value={`season:${season}`}>
+                    Season {season}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
+            <SeasonRecap
+              guildCode={guildCode}
+              disabled={!filteredWarPoints.totalAttempts}
+              build={(guild) =>
+                warBoard(
+                  guild,
+                  wars.filter((w) => !deselectedWarIds.has(w.war_id)),
+                  wars.length,
+                  filteredWarPoints.players
+                )
+              }
+            />
           </div>
         </div>
 
@@ -490,13 +510,15 @@ export default function WarAnalytics({ guildCode }: WarAnalyticsProps) {
                 const diffClass = diff >= 0 ? 'text-green-400' : 'text-red-400'
                 const isDeselected = deselectedWarIds.has(war.war_id)
                 return (
-                  <div
+                  <button
+                    type="button"
+                    aria-pressed={!isDeselected}
                     key={war.war_id}
                     onClick={() => toggleWarId(war.war_id)}
                     title={
                       isDeselected
-                        ? 'Click to include in War Points Score'
-                        : 'Click to exclude from War Points Score'
+                        ? 'Include in War Points Score and recap'
+                        : 'Exclude from War Points Score and recap'
                     }
                     className={`flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs cursor-pointer select-none transition-opacity ${
                       isDeselected
@@ -512,7 +534,7 @@ export default function WarAnalytics({ guildCode }: WarAnalyticsProps) {
                       {formatNumber(war.guild_score)}-
                       {formatNumber(war.opponent_score)}
                     </span>
-                  </div>
+                  </button>
                 )
               })}
             </div>

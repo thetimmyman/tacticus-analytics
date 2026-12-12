@@ -1,5 +1,8 @@
 'use client'
 
+import { SeasonRecap } from '@/app/components/season-recap/SeasonRecap'
+import { performanceBoard } from '@/app/components/season-recap/raid-boards'
+
 import { memo } from 'react'
 import {
   MechanicusEmptyState as EmptyState,
@@ -86,6 +89,7 @@ function PlayerPerformanceClient({
     setTargetLoopRange,
     targetIncludePrimes,
     setTargetIncludePrimes,
+    recapTargets,
     targetWeightedRaw
   } = usePlayerPerformanceData({
     selectedGuild,
@@ -171,6 +175,34 @@ function PlayerPerformanceClient({
         />
       )}
 
+      {playerSummariesArray.length > 0 && (
+        <div className="flex justify-end">
+          <SeasonRecap
+            disabled={
+              performanceMode === 'target-weighted' && !recapTargets?.size
+            }
+            build={() =>
+              performanceBoard({
+                guild: guildDisplayLabel,
+                season: selectedSeason,
+                history: show5SeasonAvg,
+                rarities: selectedRarities,
+                mode:
+                  performanceMode === 'token-weighted' && !tokenModeActive
+                    ? 'battle-weighted'
+                    : performanceMode,
+                targets: recapTargets,
+                compareMode,
+                approximate: tokenModeUsesApproximation,
+                weighting: tokenWeightingMode,
+                loopRange: targetLoopRange,
+                includePrimes: targetIncludePrimes,
+                players: playerSummariesArray
+              })
+            }
+          />
+        </div>
+      )}
       {playerSummariesArray.length > 0 && (
         <PerformanceChart
           compareMode={compareMode}

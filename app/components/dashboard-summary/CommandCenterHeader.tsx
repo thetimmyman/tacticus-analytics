@@ -8,6 +8,7 @@ import { RarityFilterControls } from '@/app/components/filters/RarityFilterContr
 import SeasonSelector from '@/app/components/SeasonSelector'
 
 interface CommandCenterHeaderProps {
+  actions?: React.ReactNode
   selectedSeason: string
   totalDamage: number
   availableRarities: Rarity[]
@@ -16,6 +17,7 @@ interface CommandCenterHeaderProps {
 }
 
 export function CommandCenterHeader({
+  actions,
   selectedSeason,
   totalDamage,
   availableRarities,
@@ -31,10 +33,11 @@ export function CommandCenterHeader({
           aria-hidden="true"
         />
         <div className="flex flex-col gap-3">
-          <div>
+          <div className="relative flex flex-wrap items-center justify-between gap-2">
             <h1 className="heading-wh40k text-lg sm:text-2xl text-glow-accent">
               Command Center
             </h1>
+            {actions}
           </div>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-4">
