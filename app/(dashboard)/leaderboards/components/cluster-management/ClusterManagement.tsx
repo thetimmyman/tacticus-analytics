@@ -1,139 +1,74 @@
 'use client'
 
-import { useState } from 'react'
-import { Button } from '@tacticus/ui-kit'
-import { TableSkeleton } from '@tacticus/ui-kit/loading'
-import { AlertCircle, Palette, Eye, EyeOff } from 'lucide-react'
+import { useId, useState } from 'react'
+import { Button, PageHeader, SegmentedToggle } from '@tacticus/ui-kit'
+import { Plus } from 'lucide-react'
+import { ModalShell } from '@/app/components/ui/ModalShell'
 import { isClusterLeaderRole } from '@/app/lib/auth/role-predicates'
+import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import ClusterIdentityManager from '../ClusterIdentityManager'
 import UnifiedWebhookManager from '../UnifiedWebhookManager'
+import InlineWebhookManager from '../InlineWebhookManager'
 import { useClusterData } from './hooks/useClusterData'
 import { useGuildActions } from './hooks/useGuildActions'
 import { useDiscordInvites } from './hooks/useDiscordInvites'
 import {
-  ClusterHeader,
-  LeaderWarningBanner,
   AddGuildForm,
   DeleteConfirmDialog,
   GuildTable,
-  GuildCards,
   DiscordBotSection
 } from './components'
-import type { ClusterManagementProps, Guild } from './types'
+import { primaryStyle } from './components/GuildDialog'
+import { GuildEditor } from './components/GuildEditor'
+import type { ClusterManagementProps } from './types'
 
-interface WebhookManagementSectionProps {
-  clusterId: string
-  clusterCode: string
-  guildCode: string | null
-  expanded: boolean
-  onExpandedChange: (expanded: boolean) => void
-}
+const sections = [
+  { value: 'guilds', label: 'Guilds' },
+  { value: 'identity', label: 'Identity' },
+  { value: 'discord', label: 'Discord' },
+  { value: 'webhooks', label: 'Webhooks' }
+] as const
+type Section = (typeof sections)[number]['value']
 
-function WebhookManagementSection({
-  clusterId,
-  clusterCode,
-  guildCode,
-  expanded,
-  onExpandedChange
-}: WebhookManagementSectionProps) {
+export default function ClusterManagement(props: ClusterManagementProps) {
+  if (!props.clusterCode || !isClusterLeaderRole(props.userRole)) {
+    return (
+      <p role="alert" className="text-sm text-primary-wh40k">
+        Cluster management requires a cluster leader.
+      </p>
+    )
+  }
   return (
-    <div
-      id="discord-webhook-management"
-      className="bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] backdrop-blur-xs rounded-lg border border-amber-400/30 p-6"
-    >
-      <div className="mb-4 flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-xl font-bold text-(--primary)">
-            Discord Webhook Management
-          </h2>
-          <p className="text-sm text-secondary-wh40k mt-1">
-            Configure all Discord notifications in one place
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => onExpandedChange(!expanded)}
-          aria-expanded={expanded}
-          aria-controls="discord-webhook-management"
-          className="flex shrink-0 items-center gap-2 self-start sm:self-auto"
-        >
-          {expanded ? (
-            <EyeOff className="w-4 h-4" />
-          ) : (
-            <Eye className="w-4 h-4" />
-          )}
-          {expanded ? 'Hide Settings' : 'Show Settings'}
-        </Button>
-      </div>
-
-      {expanded && (
-        <UnifiedWebhookManager
-          clusterId={clusterId}
-          clusterCode={clusterCode}
-          guildCode={guildCode}
-          userRole="leader"
-        />
-      )}
-    </div>
+    <Directory
+      key={props.clusterCode}
+      {...props}
+      clusterCode={props.clusterCode}
+    />
   )
 }
 
-export default function ClusterManagement({
+function Directory({
   userGuildCode,
-  userRole,
-  clusterCode
-}: ClusterManagementProps) {
-  const [webhooksExpanded, setWebhooksExpanded] = useState(false)
+  clusterCode,
+  initialTab
+}: ClusterManagementProps & { clusterCode: string }) {
+  const id = useId()
+  const first =
+    sections.find((item) => item.value === initialTab)?.value ?? 'guilds'
+  const [section, setSection] = useState<Section>(first)
+  const [opened, setOpened] = useState<Section[]>([first])
   const [expandedWebhooks, setExpandedWebhooks] = useState<string | null>(null)
-  const isLeader = isClusterLeaderRole(userRole)
-
+  const data = useClusterData({ clusterCode })
   const {
     guilds,
     loading,
     clusterId,
     currentUserDisplayName,
-    discordLinks,
-    discordLinksLoading,
-    discordLinksError,
-    clusterInvites,
-    setGuilds,
     fetchGuilds,
-    fetchDiscordLinks,
-    setDiscordLinksError: _setDiscordLinksError
-  } = useClusterData({ clusterCode })
-
-  const {
-    editingGuild,
-    editedGuild,
-    addingGuild,
-    newGuild,
-    addingGuildPending,
-    validatingKey,
-    deleteConfirmOpen,
-    guildToDelete,
-    deleteConfirmText,
-    setEditingGuild: _setEditingGuild,
-    setEditedGuild,
-    setAddingGuild,
-    setNewGuild,
-    setDeleteConfirmOpen,
-    setGuildToDelete,
-    setDeleteConfirmText,
-    handleEdit,
-    handleCancelEdit,
-    handleSaveEdit,
-    handleDelete,
-    handleDeleteConfirmed,
-    handleAddGuild,
-    checkGuildExists,
-    resetClaimMode,
-    claimMode,
-    claimGuildInfo,
-    checkingGuild,
-    validateApiKey,
-    getApiKeyStatus
-  } = useGuildActions({
+    setGuilds,
+    fetchDiscordLinks
+  } = data
+  const edit = useGuildActions({
     clusterCode,
     clusterId,
     guilds,
@@ -141,176 +76,219 @@ export default function ClusterManagement({
     setGuilds,
     fetchGuilds
   })
-
-  const {
-    copiedInvite,
-    generatingInviteFor,
-    inviteSuccessMessage,
-    deletingInviteId,
-    handleCopyInvite,
-    handleGenerateInvite,
-    handleDeleteInvite
-  } = useDiscordInvites({ fetchDiscordLinks })
-
-  if (loading) {
-    return (
-      <div className="py-6">
-        <TableSkeleton rows={4} columns={5} />
-        <p className="mt-4 text-center text-secondary-wh40k">
-          Loading guild configurations...
-        </p>
-      </div>
+  const invitations = useDiscordInvites({ fetchDiscordLinks })
+  const target = guilds.find((g) => g.guild_code === edit.guildToDelete)
+  const original = guilds.find((g) => g.guild_code === edit.editingGuild)
+  const webhooks = guilds.find((g) => g.guild_code === expandedWebhooks)
+  function cancelDisable() {
+    if (edit.disabling) return
+    edit.setDeleteConfirmOpen(false)
+    edit.setGuildToDelete(null)
+    edit.setDeleteConfirmText('')
+  }
+  function navigate(value: Section) {
+    setSection(value)
+    setOpened((previous) =>
+      previous.includes(value) ? previous : [...previous, value]
     )
   }
-
+  const clusterFailed = data.clusterLoadFailed && (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-2 text-sm text-primary-wh40k"
+    >
+      Webhook settings are unavailable.
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11"
+        onClick={data.fetchClusterId}
+      >
+        Retry settings
+      </Button>
+    </div>
+  )
   return (
-    <div className="space-y-6">
-      <ClusterHeader
-        guilds={guilds}
-        addingGuild={addingGuild}
-        onAddGuildClick={() => setAddingGuild(true)}
+    <div className="min-w-0 space-y-(--kit-gap)">
+      <PageHeader
+        title="Cluster Management"
+        actions={
+          section === 'guilds' && (
+            <Button
+              type="button"
+              className={primaryStyle + ' gap-1.5 max-sm:w-full'}
+              aria-haspopup="dialog"
+              onClick={() => edit.setAddingGuild(true)}
+            >
+              <Plus aria-hidden className="size-4" />
+              Add guild
+            </Button>
+          )
+        }
       />
-
-      <LeaderWarningBanner />
-
-      {addingGuild && (
-        <AddGuildForm
-          newGuild={newGuild}
-          addingGuildPending={addingGuildPending}
-          claimMode={claimMode}
-          claimGuildInfo={claimGuildInfo}
-          checkingGuild={checkingGuild}
-          onNewGuildChange={setNewGuild}
-          onCheckGuild={checkGuildExists}
-          onCancel={() => {
-            setAddingGuild(false)
-            resetClaimMode()
-            setNewGuild({
-              enabled: true,
-              token_offender_threshold: 10,
-              token_abuser_threshold: 15
-            })
-          }}
-          onSubmit={handleAddGuild}
-        />
-      )}
-
-      <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6">
-        <h2 className="text-xl font-semibold text-primary-wh40k mb-4 flex items-center gap-2">
-          <Palette className="h-5 w-5" />
-          Cluster Identity & Branding
-        </h2>
-        {clusterCode ? (
-          <ClusterIdentityManager
-            clusterCode={clusterCode}
-            isAdmin={userRole === 'leader'}
-          />
-        ) : (
-          <div className="bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] border border-[color-mix(in_srgb,var(--primary)_30%,transparent)] rounded-lg p-4">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="w-6 h-6 text-(--primary) mt-0.5 shrink-0" />
-              <div>
-                <h3 className="text-lg font-semibold text-(--primary) mb-2">
-                  Cluster Access Required
-                </h3>
-                <p className="text-secondary-wh40k mb-4">
-                  You need proper cluster access to manage cluster identity and
-                  branding. This typically means you need to be:
-                </p>
-                <ul className="list-disc list-inside text-secondary-wh40k text-sm space-y-1 mb-4">
-                  <li>A Guild Leader in a cluster-enabled guild</li>
-                  <li>
-                    Assigned to a guild that belongs to a specific cluster
-                  </li>
-                  <li>
-                    Have the cluster configuration properly set up in the
-                    database
-                  </li>
-                </ul>
-                <p className="text-secondary-wh40k text-sm">
-                  If you believe you should have cluster access, please contact
-                  your system administrator or check your guild configuration.
-                </p>
+      <SegmentedToggle<Section>
+        idPrefix={id}
+        semantics="tab"
+        label="Cluster management sections"
+        options={sections.map((item) => ({
+          ...item,
+          controls: id + '-' + item.value + '-panel'
+        }))}
+        value={section}
+        onChange={navigate}
+        className="w-full sm:w-auto [&>button]:min-h-11 [&>button]:px-1 [&>button]:text-xs sm:[&>button]:px-4 sm:[&>button]:text-sm"
+      />
+      {sections.map(({ value }) => (
+        <div
+          role="tabpanel"
+          key={value}
+          aria-labelledby={id + '-' + value}
+          id={id + '-' + value + '-panel'}
+          hidden={section !== value}
+        >
+          {opened.includes(value) &&
+            (value === 'guilds' ? (
+              <div className="min-w-0 space-y-(--kit-gap)">
+                {data.guildLoadFailed && (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-2 text-sm text-primary-wh40k"
+                  >
+                    {guilds.length
+                      ? 'Couldn’t refresh the directory. Showing the last loaded guilds.'
+                      : 'Couldn’t load the guild directory.'}
+                    <Button
+                      type="button"
+                      className="min-h-11"
+                      variant="outline"
+                      onClick={fetchGuilds}
+                    >
+                      Retry guilds
+                    </Button>
+                  </div>
+                )}
+                {clusterFailed}
+                {loading && (
+                  <p
+                    role="status"
+                    className="py-3 text-sm text-secondary-wh40k"
+                  >
+                    {guilds.length ? 'Refreshing guilds…' : 'Loading guilds…'}
+                  </p>
+                )}
+                {((!loading && !data.guildLoadFailed) || guilds.length > 0) && (
+                  <GuildTable
+                    guilds={guilds}
+                    userGuildCode={userGuildCode}
+                    clusterId={clusterId}
+                    expandedWebhooks={expandedWebhooks}
+                    onEdit={edit.handleEdit}
+                    onDelete={edit.handleDelete}
+                    onToggleWebhooks={setExpandedWebhooks}
+                    getApiKeyStatus={edit.getApiKeyStatus}
+                  />
+                )}
               </div>
-            </div>
+            ) : value === 'identity' ? (
+              <ClusterIdentityManager clusterCode={clusterCode} isAdmin />
+            ) : value === 'discord' ? (
+              <DiscordBotSection
+                clusterCode={clusterCode}
+                discordLinks={data.discordLinks}
+                discordLinksLoading={data.discordLinksLoading}
+                discordLinksError={data.discordLinksError}
+                clusterInvites={data.clusterInvites}
+                copiedInvite={invitations.copiedInvite}
+                generatingInviteFor={invitations.generatingInviteFor}
+                inviteSuccessMessage={invitations.inviteSuccessMessage}
+                deletingInviteId={invitations.deletingInviteId}
+                onRefresh={fetchDiscordLinks}
+                onGenerateInvite={invitations.handleGenerateInvite}
+                onCopyInvite={invitations.handleCopyInvite}
+                onDeleteInvite={invitations.handleDeleteInvite}
+              />
+            ) : clusterId ? (
+              <UnifiedWebhookManager
+                clusterId={clusterId}
+                clusterCode={clusterCode}
+                guildCode={userGuildCode ?? null}
+                userRole="leader"
+              />
+            ) : (
+              clusterFailed || (
+                <p role="status" className="py-3 text-sm text-secondary-wh40k">
+                  Loading webhook settings…
+                </p>
+              )
+            ))}
+        </div>
+      ))}
+      {original && edit.editedGuild && (
+        <GuildEditor
+          key={original.guild_code}
+          guild={original}
+          editedGuild={edit.editedGuild}
+          onEditedGuildChange={edit.setEditedGuild}
+          saving={edit.saving}
+          validatingKey={edit.validatingKey}
+          onValidateKey={edit.validateApiKey}
+          onSaveEdit={edit.handleSaveEdit}
+          onCancelEdit={edit.handleCancelEdit}
+          error={edit.editError}
+          validationMessage={edit.validationMessage}
+        />
+      )}
+      {webhooks && clusterId && (
+        <ModalShell
+          size="lg"
+          titleId={id + '-delivery'}
+          onClose={() => setExpandedWebhooks(null)}
+          closeOnBackdropClick={false}
+          contentClassName="bg-(--dropdown-bg-solid)! p-3! sm:p-4!"
+        >
+          <h2
+            id={id + '-delivery'}
+            className="flex min-h-10 items-center text-lg font-bold wrap-anywhere"
+          >
+            {formatGuildDisplayLabel(webhooks)} webhooks
+          </h2>
+          <div id={'guild-webhooks-' + webhooks.guild_code}>
+            <InlineWebhookManager
+              guildCode={webhooks.guild_code}
+              guildName={formatGuildDisplayLabel(webhooks)}
+              clusterId={clusterId}
+              compact={false}
+            />
           </div>
-        )}
-      </div>
-
-      {clusterId && isLeader && clusterCode && (
-        <WebhookManagementSection
-          clusterId={clusterId}
-          clusterCode={clusterCode}
-          guildCode={userGuildCode ?? null}
-          expanded={webhooksExpanded}
-          onExpandedChange={setWebhooksExpanded}
+        </ModalShell>
+      )}
+      {edit.addingGuild && (
+        <AddGuildForm
+          newGuild={edit.newGuild}
+          addingGuildPending={edit.addingGuildPending}
+          claimMode={edit.claimMode}
+          claimGuildInfo={edit.claimGuildInfo}
+          checkingGuild={edit.checkingGuild}
+          feedback={edit.guildFeedback}
+          onNewGuildChange={edit.setNewGuild}
+          onCheckGuild={edit.checkGuildExists}
+          onCancel={edit.cancelAdding}
+          onSubmit={edit.handleAddGuild}
         />
       )}
-
-      <GuildTable
-        guilds={guilds}
-        editingGuild={editingGuild}
-        editedGuild={editedGuild}
-        validatingKey={validatingKey}
-        expandedWebhooks={expandedWebhooks}
-        clusterId={clusterId}
-        onEdit={handleEdit}
-        onCancelEdit={handleCancelEdit}
-        onSaveEdit={handleSaveEdit}
-        onDelete={handleDelete}
-        onValidateKey={validateApiKey}
-        onToggleWebhooks={setExpandedWebhooks}
-        onEditedGuildChange={setEditedGuild as (guild: Guild) => void}
-        getApiKeyStatus={getApiKeyStatus}
-      />
-
-      {clusterCode && (
-        <DiscordBotSection
-          clusterCode={clusterCode}
-          discordLinks={discordLinks}
-          discordLinksLoading={discordLinksLoading}
-          discordLinksError={discordLinksError}
-          clusterInvites={clusterInvites}
-          copiedInvite={copiedInvite}
-          generatingInviteFor={generatingInviteFor}
-          inviteSuccessMessage={inviteSuccessMessage}
-          deletingInviteId={deletingInviteId}
-          onRefresh={fetchDiscordLinks}
-          onGenerateInvite={handleGenerateInvite}
-          onCopyInvite={handleCopyInvite}
-          onDeleteInvite={handleDeleteInvite}
-        />
-      )}
-
-      <GuildCards
-        guilds={guilds}
-        editingGuild={editingGuild}
-        editedGuild={editedGuild}
-        validatingKey={validatingKey}
-        expandedWebhooks={expandedWebhooks}
-        clusterId={clusterId}
-        onEdit={handleEdit}
-        onCancelEdit={handleCancelEdit}
-        onSaveEdit={handleSaveEdit}
-        onDelete={handleDelete}
-        onValidateKey={validateApiKey}
-        onToggleWebhooks={setExpandedWebhooks}
-        onEditedGuildChange={setEditedGuild as (guild: Guild) => void}
-        getApiKeyStatus={getApiKeyStatus}
-      />
-
       <DeleteConfirmDialog
-        open={deleteConfirmOpen}
-        guildCode={guildToDelete}
-        confirmText={deleteConfirmText}
-        onOpenChange={setDeleteConfirmOpen}
-        onConfirmTextChange={setDeleteConfirmText}
-        onConfirm={handleDeleteConfirmed}
-        onCancel={() => {
-          setDeleteConfirmOpen(false)
-          setGuildToDelete(null)
-          setDeleteConfirmText('')
+        open={edit.deleteConfirmOpen}
+        guildCode={edit.guildToDelete}
+        name={target ? formatGuildDisplayLabel(target) : undefined}
+        error={edit.disableError}
+        busy={edit.disabling}
+        confirmText={edit.deleteConfirmText}
+        onOpenChange={(open) => {
+          if (!open) cancelDisable()
         }}
+        onConfirmTextChange={edit.setDeleteConfirmText}
+        onConfirm={edit.handleDeleteConfirmed}
+        onCancel={cancelDisable}
       />
     </div>
   )

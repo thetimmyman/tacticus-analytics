@@ -16,6 +16,8 @@ const EXPECTED_CREDENTIAL_FORM_FILES = [
   // Raid tokens are game resources. Keep the broad form check for token fields.
   'app/(dashboard)/boss-assignments/targets/_components/TargetDialogs.tsx',
   'app/(dashboard)/guild-management/settings/GuildSettingsClient.tsx',
+  'app/(dashboard)/leaderboards/components/cluster-management/components/AddGuildForm.tsx',
+  'app/(dashboard)/leaderboards/components/cluster-management/components/GuildEditor.tsx',
   'app/(dashboard)/profile/edit/EditProfileClient.tsx',
   'app/(dashboard)/profile/change-password/ChangePasswordClient.tsx',
   'app/(public)/onboarding/dashboard/OnboardingDashboardClient.tsx',

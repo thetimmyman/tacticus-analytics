@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Database } from '@tacticus/app-core/types'
 
 import { dbClient } from '@/app/lib/db/client'
@@ -32,18 +32,18 @@ interface Options {
 
 function getGuildApiKeyStatus(guild: Guild) {
   if (!guild.has_api_key) {
-    return { text: 'Not set', color: 'text-secondary-wh40k' }
+    return { text: 'No check', color: 'text-secondary-wh40k' }
   }
   if (guild.guild_code === 'TEST') {
-    return { text: 'Test Key', color: 'text-(--accent)' }
+    return { text: 'Test Key', color: 'text-primary-wh40k' }
   }
   if (guild.api_key_is_valid === true) {
-    return { text: 'Valid', color: 'text-green-400' }
+    return { text: 'Valid', color: 'text-primary-wh40k' }
   }
   if (guild.api_key_is_valid === false) {
-    return { text: 'Invalid', color: 'text-(--accent)' }
+    return { text: 'Invalid', color: 'text-primary-wh40k' }
   }
-  return { text: '? Unverified', color: 'text-(--primary)' }
+  return { text: 'Unverified', color: 'text-secondary-wh40k' }
 }
 
 export function useGuildEditingActions({
@@ -61,11 +61,22 @@ export function useGuildEditingActions({
   const [guildToDelete, setGuildToDelete] = useState<string | null>(null)
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
 
+  const [editError, setEditError] = useState<string | null>(null)
+  const [validationMessage, setValidationMessage] = useState<string | null>(
+    null
+  )
+  const [disableError, setDisableError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [disabling, setDisabling] = useState(false)
+  const writing = useRef(false)
   const handleEdit = (guild: Guild) => {
+    setEditError(null)
+    setValidationMessage(null)
     setEditingGuild(guild.guild_code)
     setEditedGuild({ ...guild })
   }
   const handleCancelEdit = () => {
+    if (writing.current) return
     setEditingGuild(null)
     setEditedGuild(null)
   }
@@ -76,6 +87,9 @@ export function useGuildEditingActions({
       toast.warning('No API key to validate')
       return
     }
+    if (writing.current) return
+    writing.current = true
+    setValidationMessage(null)
     setValidatingKey(guildCode)
     try {
       const response = await fetch('/api/validate-api-key', {
@@ -85,26 +99,34 @@ export function useGuildEditingActions({
       })
       if (!response.ok) {
         logger.error(
-          { status: response.status, body: await response.text() },
+          { status: response.status },
           'API key validation request failed'
         )
+        setValidationMessage('Couldn’t check the saved key. Try again.')
         toast.error(`Validation request failed: ${response.status}`)
         return
       }
 
       const result = await response.json()
+      if (typeof result?.valid !== 'boolean')
+        throw new Error('Incomplete validation result')
       const validatedAt = new Date().toISOString()
       const isValid = result.valid === true
       const update: GuildConfigUpdate = {
         api_key_is_valid: isValid,
         api_key_last_validated: validatedAt
       }
-      const { error } = await supabase
+      const { data: checked, error } = await supabase
         .from('guild_config')
         .update(update)
         .eq('guild_code', guildCode)
-
-      if (error) {
+        .select('guild_code')
+      const saved = !error && !!checked?.length
+      setValidationMessage(
+        (isValid ? 'The saved key is valid.' : 'The saved key is invalid.') +
+          (saved ? '' : ' This result could not be saved.')
+      )
+      if (!saved) {
         setGuilds((current) =>
           current.map((entry) =>
             entry.guild_code === guildCode
@@ -123,40 +145,59 @@ export function useGuildEditingActions({
       if (isValid) {
         toast.success(
           'API key is valid and working!',
-          error
+          !saved
             ? 'Note: Database update failed due to permissions, but the key is working'
             : undefined
         )
       } else {
-        toast.error(
-          `API key is invalid: ${result.error || result.message || 'Unknown error'}`
-        )
+        toast.error('The saved key is invalid.')
       }
     } catch (error) {
+      setValidationMessage('Couldn’t check the saved key. Try again.')
       logger.error({ err: error }, 'Error validating API key:')
       toast.error(`Failed to validate API key: ${extractErrorMessage(error)}`)
     } finally {
+      writing.current = false
       setValidatingKey(null)
     }
   }
 
-  const handleSaveEdit = async () => {
-    if (!editedGuild) return
+  const handleSaveEdit = async (confirmation = '') => {
+    if (!editedGuild || writing.current) return
+    setEditError(null)
     // Only a changed name is validated, so legacy names don't block other edits.
     const original = guilds.find(
       (candidate) => candidate.guild_code === editedGuild.guild_code
     )
+    if (!original) {
+      setEditError(
+        'This guild is no longer in the directory. Refresh before editing.'
+      )
+      return
+    }
+    if (
+      original.enabled &&
+      !editedGuild.enabled &&
+      confirmation !== DISABLE_GUILD_CONFIRM_PHRASE
+    ) {
+      setEditError('Type the confirmation phrase exactly to disable syncing.')
+      return
+    }
     let displayName = original?.display_name ?? null
     const nameChanged =
       (editedGuild.display_name ?? '') !== (original?.display_name ?? '')
     if (nameChanged) {
       const check = validateGuildDisplayName(editedGuild.display_name)
       if (!check.ok) {
+        setEditError(check.error)
         toast.error(check.error)
         return
       }
       displayName = check.value
     }
+    let keySaved = false
+    writing.current = true
+    setSaving(true)
     try {
       const apiKeyChanged = Boolean(editedGuild.api_key?.trim())
       if (apiKeyChanged && editedGuild.api_key) {
@@ -165,14 +206,17 @@ export function useGuildEditingActions({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             guild_code: editedGuild.guild_code,
-            api_key: editedGuild.api_key,
+            api_key: editedGuild.api_key.trim(),
             api_owner: editedGuild.API_Owner || currentUserDisplayName
           })
         })
-        if (!response.ok) {
-          const body = await response.json()
-          throw new Error(body.details || body.error || 'Update failed')
-        }
+        const body = await response.json().catch(() => null)
+        if (!response.ok || body?.success !== true)
+          throw new Error(
+            'Couldn’t update the API key. Check the key and your guild permissions.'
+          )
+        keySaved = true
+        setEditedGuild({ ...editedGuild, api_key: '' })
       }
 
       const update: GuildConfigUpdate = {
@@ -180,7 +224,11 @@ export function useGuildEditingActions({
         token_offender_threshold: editedGuild.token_offender_threshold,
         token_abuser_threshold: editedGuild.token_abuser_threshold
       }
-      if (!apiKeyChanged && editedGuild.API_Owner !== undefined) {
+      if (
+        !apiKeyChanged &&
+        editedGuild.API_Owner !== undefined &&
+        editedGuild.API_Owner !== original.API_Owner
+      ) {
         update.API_Owner = editedGuild.API_Owner
       }
       if (nameChanged && displayName) update.display_name = displayName
@@ -207,52 +255,78 @@ export function useGuildEditingActions({
           editedGuild.guild_code
         )} updated successfully!`
       )
+      setEditedGuild(null)
+      setEditingGuild(null)
       await fetchGuilds()
-      handleCancelEdit()
     } catch (error) {
-      logger.error({ err: error }, 'Error saving guild:')
-      toast.error(
-        error instanceof Error
+      const message = keySaved
+        ? 'The API key was saved. Other guild settings could not be saved. Review permissions and retry those settings.'
+        : error instanceof Error && error.message.includes('permission')
           ? error.message
-          : `Failed to update guild: ${extractErrorMessage(error)}`
-      )
+          : 'Couldn’t save guild settings. Check your permissions and try again.'
+      setEditError(message)
+      toast.error(message)
+      if (keySaved) await fetchGuilds()
+    } finally {
+      writing.current = false
+      setSaving(false)
     }
   }
 
   const handleDelete = (guildCode: string) => {
+    setDisableError(null)
     setGuildToDelete(guildCode)
     setDeleteConfirmOpen(true)
     setDeleteConfirmText('')
   }
 
   const handleDeleteConfirmed = async () => {
-    if (!guildToDelete) return
+    if (!guildToDelete || writing.current) return
     if (deleteConfirmText !== DISABLE_GUILD_CONFIRM_PHRASE) {
       toast.warning('Confirmation text did not match. Nothing was disabled.')
       return
     }
 
     const guildCode = guildToDelete
-    setDeleteConfirmOpen(false)
-    setGuildToDelete(null)
-    setDeleteConfirmText('')
+    const target = guilds.find((g) => g.guild_code === guildCode)
+    setDisableError(null)
+    writing.current = true
+    setDisabling(true)
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('guild_config')
         .update({ enabled: false } satisfies GuildConfigUpdate)
         .eq('guild_code', guildCode)
-      if (error) throw error
+        .select('guild_code')
+      if (error || !data?.length) {
+        setDisableError(
+          'Couldn’t confirm this change. Check your guild permissions and try again.'
+        )
+        return
+      }
+      setDeleteConfirmOpen(false)
+      setGuildToDelete(null)
+      setDeleteConfirmText('')
       toast.success(
-        `${formatGuildDisplayLabel(null, guildCode)} is disabled: it stays in the cluster but no longer syncs.`
+        'Disabled syncing for ' + formatGuildDisplayLabel(target, guildCode)
       )
       await fetchGuilds()
-    } catch (error) {
-      logger.error({ err: error }, 'Error disabling guild:')
-      toast.error(`Failed to disable guild: ${extractErrorMessage(error)}`)
+    } catch {
+      setDisableError(
+        'Couldn’t confirm this change. Refresh the directory before retrying.'
+      )
+    } finally {
+      writing.current = false
+      setDisabling(false)
     }
   }
 
   return {
+    saving,
+    disabling,
+    editError,
+    validationMessage,
+    disableError,
     editingGuild,
     setEditingGuild,
     editedGuild,

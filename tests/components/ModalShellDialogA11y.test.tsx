@@ -176,3 +176,25 @@ it('keeps the overlay outside transformed tab panels and unlocks scrolling on cl
   unmount()
   expect(document.body.style.overflow).toBe(previous)
 })
+
+it('keeps keyboard focus on the active choice when a draft remains hidden', () => {
+  render(
+    <ModalShell ariaLabel="Confirm changes" showCloseButton={false}>
+      <div hidden>
+        <input aria-label="Draft" />
+      </div>
+      <button type="button">Keep editing</button>
+      <button type="button">Discard changes</button>
+      <div hidden>
+        <button type="button">Save</button>
+      </div>
+    </ModalShell>
+  )
+  const keep = screen.getByText('Keep editing')
+  const discard = screen.getByText('Discard changes')
+  discard.focus()
+  fireEvent.keyDown(discard, { key: 'Tab' })
+  expect(keep).toHaveFocus()
+  fireEvent.keyDown(keep, { key: 'Tab', shiftKey: true })
+  expect(discard).toHaveFocus()
+})

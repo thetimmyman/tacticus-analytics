@@ -59,7 +59,7 @@ describe('useGuildOnboardingActions', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
-        const path = url.split('?')[0]
+        const path = url.split('?')[0] ?? url
         calls.push({
           path,
           body: init?.body ? JSON.parse(String(init.body)) : undefined
@@ -279,5 +279,56 @@ describe('useGuildOnboardingActions', () => {
       expect(result.current.claimMode).toBe(true)
       expect(result.current.claimGuildInfo?.display_name).toBe('Existing Guild')
     })
+  })
+
+  it('drops a claim and its connection draft when the leader types a different code', async () => {
+    routes['/api/guild/check-status'] = existing(null)
+    const { result } = setup()
+    act(() =>
+      result.current.setNewGuild({
+        guild_code: 'EXIST',
+        api_key: 'example',
+        display_name: 'Old guild'
+      })
+    )
+    await act(async () => {
+      await result.current.checkGuildExists('EXIST')
+    })
+    expect(result.current.claimMode).toBe(true)
+    act(() =>
+      result.current.setNewGuild({
+        ...result.current.newGuild,
+        guild_code: 'NEWG'
+      })
+    )
+    expect(result.current.claimMode).toBe(false)
+    expect(result.current.newGuild.api_key).toBeFalsy()
+    expect(result.current.claimGuildInfo).toBeNull()
+  })
+
+  it('ignores a lookup that arrives after the draft has been cancelled', async () => {
+    let finish!: (value: Response) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((done) => {
+            finish = done
+          })
+      )
+    )
+    const { result } = setup()
+    let pending!: Promise<void>
+    act(() => {
+      pending = result.current.checkGuildExists('EXIST')
+    })
+    act(() => result.current.cancelAdding())
+    await act(async () => {
+      finish(json(200, existing(null)().body))
+      await pending
+    })
+    expect(result.current.claimMode).toBe(false)
+    expect(result.current.checkingGuild).toBe(false)
+    expect(result.current.guildFeedback).toBeNull()
   })
 })

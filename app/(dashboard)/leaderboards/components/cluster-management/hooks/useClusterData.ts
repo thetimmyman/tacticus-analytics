@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { dbClient } from '@/app/lib/db/client'
 import { extractErrorMessage as extractCanonicalErrorMessage } from '@/app/lib/utils/error-message'
 import { createComponentLogger } from '@/app/lib/logging/client'
@@ -49,6 +49,9 @@ type ClusterGuildRow = {
 interface UseClusterDataReturn {
   guilds: Guild[]
   loading: boolean
+  guildLoadFailed: boolean
+  clusterLoadFailed: boolean
+  fetchClusterId: () => Promise<void>
   clusterId: string | null
   currentUserDisplayName: string | null
   discordLinks: GuildDiscordLink[]
@@ -72,11 +75,13 @@ function hasGuildApiKey(
 export function useClusterData({
   clusterCode
 }: UseClusterDataOptions): UseClusterDataReturn {
-  const supabase = dbClient()
   const { displayName: contextDisplayName } = useClusterContext()
 
   const [guilds, setGuilds] = useState<Guild[]>([])
   const [loading, setLoading] = useState(true)
+  const [guildLoadFailed, setGuildLoadFailed] = useState(false)
+  const [clusterLoadFailed, setClusterLoadFailed] = useState(false)
+  const requests = useRef({ directory: 0, discord: 0 })
   const [clusterId, setClusterId] = useState<string | null>(null)
 
   const [discordLinks, setDiscordLinks] = useState<GuildDiscordLink[]>([])
@@ -86,24 +91,27 @@ export function useClusterData({
   )
   const [clusterInvites, setClusterInvites] = useState<ClusterInvite[]>([])
 
-  const fetchClusterId = async () => {
+  const fetchClusterId = useCallback(async () => {
+    setClusterLoadFailed(false)
     if (!clusterCode) return
     try {
-      const { data, error } = await supabase
+      const { data, error } = await dbClient()
         .from('clusters')
         .select('id')
         .eq('cluster_code', clusterCode)
         .single()
 
-      if (data?.id && !error) {
-        setClusterId(data.id)
-      }
+      if (!data?.id || error) throw new Error('Cluster details unavailable')
+      setClusterId(data.id)
     } catch (error) {
       logger.error({ err: error }, 'Error fetching cluster ID:')
+      setClusterLoadFailed(true)
     }
-  }
+  }, [clusterCode])
 
-  const fetchGuilds = async () => {
+  const fetchGuilds = useCallback(async () => {
+    const request = ++requests.current.directory
+    setGuildLoadFailed(false)
     if (!clusterCode) {
       setGuilds([])
       setLoading(false)
@@ -112,8 +120,6 @@ export function useClusterData({
 
     setLoading(true)
     try {
-      logger.debug({ clusterCode: clusterCode }, 'Fetching guilds for cluster:')
-
       // API_Owner (an email) is not granted to authenticated, so read via /api/cluster/guilds.
       const response = await fetch(
         `/api/cluster/guilds?cluster=${encodeURIComponent(clusterCode)}`,
@@ -131,13 +137,11 @@ export function useClusterData({
           : null
       const data = payload?.data?.guilds
 
-      logger.debug({ data, error, clusterCode }, 'Guild Response:')
-
-      if (error) {
-        logger.error({ err: error }, 'Error fetching guilds:')
-        setGuilds([])
+      if (request !== requests.current.directory) return
+      if (error || !Array.isArray(data)) {
+        setGuildLoadFailed(true)
       } else {
-        const guildRows = Array.isArray(data) ? (data as ClusterGuildRow[]) : []
+        const guildRows = data as ClusterGuildRow[]
 
         // Show player display names rather than the raw (sometimes email) API_Owner.
         const ownerUserIds = Array.from(
@@ -150,7 +154,7 @@ export function useClusterData({
 
         const playerNameByUserId = new Map<string, string>()
         if (ownerUserIds.length > 0) {
-          const { data: mappingData, error: mappingError } = await supabase
+          const { data: mappingData, error: mappingError } = await dbClient()
             .rpc('get_guild_members_browser_safe')
             .in('user_id', ownerUserIds)
 
@@ -189,22 +193,19 @@ export function useClusterData({
           token_abuser_threshold: guild.token_abuser_threshold,
           cluster_code: guild.cluster_code
         }))
-        logger.debug(
-          { guild_count: guildData.length, cluster_code: clusterCode },
-          'Fetched guilds successfully'
-        )
-        setGuilds(guildData)
+        if (request === requests.current.directory) setGuilds(guildData)
       }
     } catch (error) {
       logger.error({ err: error }, 'Exception in fetchGuilds:')
-      setGuilds([])
+      if (request === requests.current.directory) setGuildLoadFailed(true)
     } finally {
-      setLoading(false)
+      if (request === requests.current.directory) setLoading(false)
     }
-  }
+  }, [clusterCode])
 
   const fetchDiscordLinks = useCallback(async () => {
     if (!clusterCode) return
+    const request = ++requests.current.discord
 
     try {
       setDiscordLinksLoading(true)
@@ -218,7 +219,12 @@ export function useClusterData({
       )
       const payload: DiscordLinksResponse = await response.json()
 
-      if (!response.ok || !payload?.success) {
+      if (request !== requests.current.discord) return
+      if (
+        !response.ok ||
+        !payload?.success ||
+        !Array.isArray(payload.data?.guilds)
+      ) {
         throw new Error(payload?.error ?? 'Failed to load Discord link data')
       }
 
@@ -254,24 +260,30 @@ export function useClusterData({
       ).map(mapInvite)
       setClusterInvites(clusterInviteRecords)
     } catch (error) {
-      setDiscordLinksError(extractErrorMessage(error))
+      if (request === requests.current.discord)
+        setDiscordLinksError(extractErrorMessage(error))
     } finally {
-      setDiscordLinksLoading(false)
+      if (request === requests.current.discord) setDiscordLinksLoading(false)
     }
   }, [clusterCode])
 
   useEffect(() => {
-    fetchGuilds()
-    fetchClusterId()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    fetchDiscordLinks()
-  }, [fetchDiscordLinks])
+    const current = requests.current
+    void fetchGuilds()
+    void fetchClusterId()
+    void fetchDiscordLinks()
+    return () => {
+      current.directory++
+      current.discord++
+    }
+  }, [fetchGuilds, fetchClusterId, fetchDiscordLinks])
 
   return {
     guilds,
     loading,
+    guildLoadFailed,
+    clusterLoadFailed,
+    fetchClusterId,
     clusterId,
     currentUserDisplayName: contextDisplayName,
     discordLinks,

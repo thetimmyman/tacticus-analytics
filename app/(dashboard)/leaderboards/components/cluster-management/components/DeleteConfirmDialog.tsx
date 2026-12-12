@@ -18,6 +18,9 @@ export const DISABLE_GUILD_CONFIRM_PHRASE = 'disable this guild'
 interface DeleteConfirmDialogProps {
   open: boolean
   guildCode: string | null
+  name?: string
+  busy?: boolean
+  error?: string | null
   confirmText: string
   onOpenChange: (open: boolean) => void
   onConfirmTextChange: (text: string) => void
@@ -28,53 +31,69 @@ interface DeleteConfirmDialogProps {
 export function DeleteConfirmDialog({
   open,
   guildCode,
+  name,
+  busy = false,
+  error,
   confirmText,
   onOpenChange,
   onConfirmTextChange,
   onConfirm,
   onCancel
 }: DeleteConfirmDialogProps) {
-  const guildLabel = formatGuildDisplayLabel(null, guildCode)
+  const guildLabel = name || formatGuildDisplayLabel(null, guildCode)
 
   return (
-    <RadixDialog open={open} onOpenChange={onOpenChange}>
-      <RadixDialogContent className="sm:max-w-md">
+    <RadixDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!busy) onOpenChange(next)
+      }}
+    >
+      <RadixDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
         <RadixDialogHeader>
-          <RadixDialogTitle className="text-red-400">
+          <RadixDialogTitle className="text-primary-wh40k">
             Disable guild syncing
           </RadixDialogTitle>
           <RadixDialogDescription className="text-secondary-wh40k">
-            This stops syncing <strong>{guildLabel}</strong>. The guild stays in
-            this cluster and its members keep their access. You can switch it
-            back on from Edit at any time.
+            Disabling <strong>{guildLabel}</strong> stops scheduled sync and
+            prevents new members from joining through onboarding. The guild
+            stays in this cluster. You can enable it again from Edit.
             <br />
             <br />
             To take a guild out of the cluster, its leader uses Leave cluster in
             Guild Settings.
             <br />
             <br />
-            To confirm, type exactly:{' '}
-            <strong>{DISABLE_GUILD_CONFIRM_PHRASE}</strong>
+            To confirm, type <strong>{DISABLE_GUILD_CONFIRM_PHRASE}</strong>
           </RadixDialogDescription>
         </RadixDialogHeader>
 
-        <div className="py-4">
+        <div className="space-y-2 py-1">
           <Input
+            aria-label="Confirmation phrase"
+            disabled={busy}
+            autoComplete="off"
+            spellCheck={false}
             value={confirmText}
             onChange={(e) => onConfirmTextChange(e.target.value)}
-            placeholder={`Type: ${DISABLE_GUILD_CONFIRM_PHRASE}`}
-            className="w-full"
+            placeholder={DISABLE_GUILD_CONFIRM_PHRASE}
+            className="min-h-11 w-full"
           />
+          {error && (
+            <p role="alert" className="text-sm text-primary-wh40k">
+              {error}
+            </p>
+          )}
         </div>
 
-        <RadixDialogFooter>
-          <Button variant="outline" onClick={onCancel}>
+        <RadixDialogFooter className="[&>button]:min-h-11">
+          <Button variant="outline" disabled={busy} onClick={onCancel}>
             Cancel
           </Button>
           <Button
             variant="danger"
             onClick={onConfirm}
-            disabled={confirmText !== DISABLE_GUILD_CONFIRM_PHRASE}
+            disabled={busy || confirmText !== DISABLE_GUILD_CONFIRM_PHRASE}
           >
             Disable Guild
           </Button>

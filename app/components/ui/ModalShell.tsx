@@ -48,6 +48,16 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])'
 ].join(',')
 
+function focusableControls(dialog: HTMLElement) {
+  return Array.from(
+    dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+  ).filter(
+    (el) =>
+      !el.matches(':disabled,[disabled]') &&
+      !el.closest('[hidden],[inert],[aria-hidden="true"]')
+  )
+}
+
 // A transformed tab panel or card becomes the containing block for fixed children.
 // Keep every backdrop anchored to the viewport, including in long reports.
 export function ModalShell(props: ModalShellProps) {
@@ -95,7 +105,7 @@ function ModalFrame({
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const focusTimer = window.setTimeout(() => {
-      const focusable = dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+      const focusable = focusableControls(dialog)[0]
       if (focusable) {
         focusable.focus()
       } else {
@@ -116,13 +126,7 @@ function ModalFrame({
     if (event.key !== 'Tab') return
     const dialog = dialogRef.current
     if (!dialog) return
-    const focusables = Array.from(
-      dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-    ).filter(
-      (el) =>
-        !el.hasAttribute('disabled') &&
-        el.getAttribute('aria-hidden') !== 'true'
-    )
+    const focusables = focusableControls(dialog)
     if (focusables.length === 0) {
       // A busy confirmation can temporarily disable every button.
       event.preventDefault()

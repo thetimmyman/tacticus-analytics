@@ -24,6 +24,7 @@ import {
   clusterReportTable,
   clusterReportRpc
 } from './cluster-analytics'
+import { managementStory, exampleCluster } from './cluster-management'
 import { guideTeams } from './boss-guide'
 import { raidLog } from './raid-log'
 
@@ -43,6 +44,7 @@ function scene() {
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
+    !managementStory() &&
     !clusterScene() &&
     !standingsStory() &&
     !performanceStory() &&
@@ -57,7 +59,9 @@ function scene() {
     return null
   const inactive = id.endsWith('--inactive-account')
   const role =
-    clusterScene() || (settingsScene() && !id.endsWith('--officer'))
+    managementStory() ||
+    clusterScene() ||
+    (settingsScene() && !id.endsWith('--officer'))
       ? 'leader'
       : id.startsWith('ui-guild-briefing--officer') ||
           id.endsWith('--officer') ||
@@ -161,6 +165,21 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (managementStory() && table === 'clusters') {
+      return {
+        select: () => ({
+          eq: () => ({
+            single: () =>
+              managementStory() === 'identity-error'
+                ? Promise.resolve({
+                    data: null,
+                    error: { message: 'Example interrupted' }
+                  })
+                : resolved(exampleCluster)
+          })
+        })
+      }
+    }
     if (clusterScene()) {
       const result = clusterReportTable(clusterScene(), table)
       if (result) return result
@@ -271,6 +290,7 @@ const client = {
             : {
                 guild_code: 'EXAMPLE',
                 cluster_code:
+                  managementStory() ||
                   clusterScene() ||
                   standings ||
                   report ||

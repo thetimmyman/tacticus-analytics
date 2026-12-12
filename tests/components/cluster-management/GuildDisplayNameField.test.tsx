@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { GuildTableRow } from '@/app/(dashboard)/leaderboards/components/cluster-management/components/GuildTableRow'
-import { GuildCard } from '@/app/(dashboard)/leaderboards/components/cluster-management/components/GuildCard'
+import { GuildEditor } from '@/app/(dashboard)/leaderboards/components/cluster-management/components/GuildEditor'
 import type { Guild } from '@/app/(dashboard)/leaderboards/components/cluster-management/types'
 import { GUILD_DISPLAY_NAME_MAX_LENGTH } from '@/app/lib/validation/guild-display-name'
 
@@ -37,17 +36,10 @@ const commonProps = {
 }
 
 describe('guild display name field in edit mode', () => {
-  it('GuildTableRow lets the display name be edited', () => {
+  it('keeps the name, length limit and update behavior in the shared editor', () => {
     const onEditedGuildChange = vi.fn()
     render(
-      <table>
-        <tbody>
-          <GuildTableRow
-            {...commonProps}
-            onEditedGuildChange={onEditedGuildChange}
-          />
-        </tbody>
-      </table>
+      <GuildEditor {...commonProps} onEditedGuildChange={onEditedGuildChange} />
     )
     const input = screen.getByLabelText('Guild display name')
     expect(input).toHaveValue('Old Name')
@@ -61,20 +53,20 @@ describe('guild display name field in edit mode', () => {
     )
   })
 
-  it('GuildCard lets the display name be edited', () => {
-    const onEditedGuildChange = vi.fn()
+  it('does not submit a private address as a public name', () => {
     render(
-      <GuildCard
+      <GuildEditor
         {...commonProps}
-        clusterId={null}
-        onEditedGuildChange={onEditedGuildChange}
+        editedGuild={{ ...guild, display_name: 'example@example.org' }}
+        onEditedGuildChange={vi.fn()}
       />
     )
-    const input = screen.getByLabelText('Guild display name')
-    expect(input).toHaveValue('Old Name')
-    fireEvent.change(input, { target: { value: 'New Name' } })
-    expect(onEditedGuildChange).toHaveBeenCalledWith(
-      expect.objectContaining({ display_name: 'New Name' })
+    expect(screen.getByLabelText('Guild display name')).toHaveAttribute(
+      'aria-invalid',
+      'true'
     )
+    expect(
+      screen.getByRole('button', { name: 'Save guild changes' })
+    ).toBeDisabled()
   })
 })
