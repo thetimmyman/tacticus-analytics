@@ -9,6 +9,7 @@ import type { LapLedgerRow } from './model'
 import type { LapLedgerState } from './LapLedger'
 
 interface CommandCenterHeaderProps {
+  actions?: React.ReactNode
   guild: string
   selectedSeason: string
   isLatestSeason: boolean
@@ -28,7 +29,7 @@ function ReportJump() {
     <select
       aria-label="Jump to report"
       defaultValue=""
-      className="min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-3 text-sm font-medium text-primary-wh40k sm:w-auto"
+      className="min-h-11 w-full min-w-0 flex-1 sm:flex-initial rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-3 text-sm font-medium text-primary-wh40k sm:w-auto"
       onChange={(event) => {
         const control = event.currentTarget
         const section = document.getElementById(control.value)
@@ -84,6 +85,7 @@ function RecentLaps({
 }
 
 export function CommandCenterHeader({
+  actions,
   guild,
   selectedSeason,
   isLatestSeason,
@@ -113,7 +115,12 @@ export function CommandCenterHeader({
             {guild} · Season {selectedSeason}
           </span>
         }
-        actions={<ReportJump />}
+        actions={
+          <>
+            <ReportJump />
+            {actions}
+          </>
+        }
         className="mb-0"
       />
       <Panel as="section" aria-label="Raid season summary" flush>

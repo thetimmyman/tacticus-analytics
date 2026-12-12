@@ -58,8 +58,12 @@ export function raidLog(story: string) {
       return chain
     },
     order: () => chain,
-    range: (first: number, last: number) =>
-      Promise.resolve({ ...result(), data: rows.slice(first, last + 1) }),
+    range: (first: number, last: number) => {
+      const value = { ...result(), data: rows.slice(first, last + 1) }
+      return Object.assign(Promise.resolve(value), {
+        abortSignal: () => Promise.resolve(value)
+      })
+    },
     then(resolve: (value: ReturnType<typeof result>) => void) {
       resolve(result())
     }

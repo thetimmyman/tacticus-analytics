@@ -4,6 +4,7 @@ import type { SeasonOutlookProjection } from '@/app/lib/season-forecast/season-o
 export interface DashboardSummaryProps {
   selectedGuild: string
   selectedSeason: string
+  recapLevels?: string[]
   hasCluster?: boolean
   /** The season shown is the newest, so its last lap is still being played. */
   isLatestSeason?: boolean

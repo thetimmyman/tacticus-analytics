@@ -207,6 +207,9 @@ const client = {
       const fixture = standingRpc(standings, name)
       if (fixture) return fixture
     }
+    if (raidStory() && name === 'get_player_performance_summary') {
+      return { abortSignal: () => resolved([]) }
+    }
     if (raidStory() && name === 'get_player_boss_performance')
       return resolved([])
     if (

@@ -105,3 +105,11 @@ _Avoid_: Delete guild, remove guild
 A cluster leader stops a guild's syncing. The guild stays in the cluster and its members
 keep their access; it can be switched back on.
 _Avoid_: Delete guild, leave cluster
+
+## Season recaps
+
+**Raid loop**
+A pass through the repeating sets of one Guild Raid season. Its token cost includes side bosses and finishing attacks. Only complete passes contribute to the loop average.
+
+**War participation**
+An attack recorded for a member in a selected Guild War. A roster entry alone does not establish eligibility for every war.

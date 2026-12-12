@@ -1,5 +1,6 @@
 'use client'
 
+import { loadWarRange, loadWarAttempts } from '@/app/lib/war/war-range'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 
 import { useQuery } from '@tanstack/react-query'
@@ -302,6 +303,7 @@ export const EMPTY_WAR_POINTS_SUMMARY: WarPointsSummary = buildWarPointsScore(
 )
 
 export type WarAnalyticsData = {
+  seasons: number[]
   wars: WarRow[]
   players: PlayerAgg[]
   offenseZones: ZoneAgg[]
@@ -318,30 +320,14 @@ export function useWarAnalyticsData(guildCode: string, range: RangeOption) {
     queryFn: async () => {
       const supabase = dbClient()
 
-      const { data: warRows, error: warError } = await supabase
-        .from('guild_war_matches')
-        .select(
-          'war_id, opponent_guild_name, war_result, guild_score, opponent_score, war_start_date, war_end_date, war_season, battlefield_level, raw_loki_data'
-        )
-        .eq('guild_code', guildCode)
-        .eq('war_status', 'completed')
-        .order('war_end_date', { ascending: false })
-        .limit(50)
-
-      if (warError) throw warError
-
-      const allWars = (warRows ?? []) as unknown as WarRow[]
-      const requestedCount =
-        range === 'all'
-          ? allWars.length
-          : Math.min(parseInt(range, 10), allWars.length)
-      const wars = allWars.slice(0, requestedCount)
+      const { wars, seasons } = await loadWarRange(supabase, guildCode, range)
 
       const warIds = wars
         .map((w) => w.war_id)
         .filter((id): id is string => typeof id === 'string' && id.length > 0)
       if (warIds.length === 0) {
         return {
+          seasons,
           wars: [],
           players: [],
           offenseZones: [],
@@ -367,18 +353,8 @@ export function useWarAnalyticsData(guildCode: string, range: RangeOption) {
         if (zone?.id) zoneById.set(zone.id, zone)
       })
 
-      const { data: attemptRows, error: attemptError } = await supabase
-        .from('guild_war_battles')
-        .select(
-          'war_id, player_id:attacker_player_id, player_name:attacker_player_name, is_guild_member, zone_id, damage_dealt, score_earned, attempt_result, attempt_status, buffs, raw_loki_data, attacker_units_json, defender_units_json, attacker_units_lost, attempt_end_time'
-        )
-        .eq('guild_code', guildCode)
-        .in('war_id', warIds)
-        .eq('attempt_status', 'completed')
-
-      if (attemptError) throw attemptError
-
-      const attempts = (attemptRows ?? []) as unknown as AttemptRow[]
+      const attemptRows = await loadWarAttempts(supabase, guildCode, warIds)
+      const attempts = attemptRows as unknown as AttemptRow[]
 
       const { data: memberRows, error: memberError } = await guildRosterQuery(
         supabase,
@@ -592,6 +568,7 @@ export function useWarAnalyticsData(guildCode: string, range: RangeOption) {
       const warPoints = buildWarPointsScore(attempts, allMembers)
 
       return {
+        seasons,
         wars,
         players,
         offenseZones,

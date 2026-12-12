@@ -128,7 +128,11 @@ export function generateParticipationSummary(
   avgParticipation: number | null,
   labelFor: (name: string | null | undefined) => string
 ): string {
-  const rangeLabel = range === 'all' ? 'All Wars' : `Last ${range} Wars`
+  const rangeLabel = range.startsWith('season:')
+    ? 'Season ' + range.slice(7)
+    : range === 'all'
+      ? 'All Wars'
+      : `Last ${range} Wars`
   const avgLabel =
     avgParticipation !== null ? `${Math.round(avgParticipation)}%` : 'N/A'
   const highlyInactive = playerActivity.filter((p) => p.warsInactive >= 3)

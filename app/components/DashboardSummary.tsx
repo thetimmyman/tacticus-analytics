@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState, memo, useEffect, useCallback } from 'react'
+import { RaidSeasonRecap } from '@/app/components/season-recap/RaidSeasonRecap'
 import { lapNumbering } from './dashboard-summary/lap-numbering'
 import { Loader2 } from 'lucide-react'
 import { useDebounce } from '@/app/hooks/useDebounce'
@@ -47,6 +48,7 @@ import { TokensPerLapStackedChart } from '@/app/components/dashboard-summary/Tok
 function DashboardSummary({
   selectedGuild,
   selectedSeason,
+  recapLevels,
   hasCluster = true,
   isAlpha = false,
   initialForecast = null,
@@ -259,6 +261,14 @@ function DashboardSummary({
   return (
     <div className="kit-stack min-w-0 text-primary-wh40k">
       <CommandCenterHeader
+        actions={
+          <RaidSeasonRecap
+            guild={selectedGuild}
+            guildLabel={guildDisplayLabel}
+            season={selectedSeason}
+            levels={recapLevels}
+          />
+        }
         guild={guildDisplayLabel}
         selectedSeason={selectedSeason}
         isLatestSeason={isLatestSeason}

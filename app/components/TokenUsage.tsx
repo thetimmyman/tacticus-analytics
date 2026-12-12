@@ -1,5 +1,8 @@
 'use client'
 
+import { SeasonRecap } from '@/app/components/season-recap/SeasonRecap'
+import { usageBoard } from '@/app/components/season-recap/raid-boards'
+
 import { useState, useMemo, memo } from 'react'
 import { logRender } from '@tacticus/app-core/performance-monitor'
 import GRAvailability from '@/app/components/GRAvailability'
@@ -230,6 +233,19 @@ function TokenUsage({
           )
         ) : (
           <>
+            <div className="flex justify-end">
+              <SeasonRecap
+                disabled={Boolean(error) || !players.length}
+                build={() =>
+                  usageBoard(
+                    guildDisplayLabel,
+                    selectedSeason,
+                    selectedRarities,
+                    players
+                  )
+                }
+              />
+            </div>
             <SummaryStats
               totalStats={totalStats}
               totalTokensAvailable={totalTokensAvailable}

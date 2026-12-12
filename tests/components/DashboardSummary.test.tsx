@@ -203,6 +203,7 @@ describe('DashboardSummary', () => {
     expect(
       screen.getByRole('combobox', { name: 'Jump to report' })
     ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Share recap' })).toBeEnabled()
     unmount()
     const retry = vi.fn()
     mockedQueries.useTotalDamage.mockReturnValue({
