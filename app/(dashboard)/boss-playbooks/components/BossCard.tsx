@@ -26,6 +26,10 @@ const BANNED_FACTION_DISPLAY: Record<string, string> = {
   ImperialFists: 'Imperial Fists'
 }
 
+export function excludedFaction(boss: Boss) {
+  return BANNED_FACTION_DISPLAY[boss.bannedFaction] || boss.bannedFaction
+}
+
 export function BossCard({
   boss,
   separateWindow
@@ -33,8 +37,7 @@ export function BossCard({
   boss: Boss
   separateWindow: boolean
 }) {
-  const bannedDisplay =
-    BANNED_FACTION_DISPLAY[boss.bannedFaction] || boss.bannedFaction
+  const bannedDisplay = excludedFaction(boss)
   const Action = separateWindow ? ExternalLink : ArrowUpRight
   return (
     <Link

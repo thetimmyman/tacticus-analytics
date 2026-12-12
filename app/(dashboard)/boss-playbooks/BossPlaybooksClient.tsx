@@ -15,6 +15,7 @@ import {
 } from './utils/playbook-helpers'
 
 interface BossPlaybooksClientProps {
+  initialView?: 'season' | 'library'
   currentSeasonIndex: number
   allSeasons: SeasonConfigInfo[]
   playbooks: PlaybooksData
@@ -37,6 +38,7 @@ export function BossPlaybooksClient({
   return (
     <PlaybooksWorkspace
       key={JSON.stringify([
+        library.initialView,
         guildCode,
         canManageHerald,
         canManageTargets,
@@ -53,10 +55,13 @@ type LibraryProps = Omit<BossPlaybooksClientProps, 'seasonalHub'>
 
 function PlaybooksWorkspace({
   data,
+  initialView,
   ...library
 }: LibraryProps & { data: SeasonalBossHubData }) {
   const id = useId()
-  const [view, setView] = useState<'season' | 'library'>('season')
+  const [view, setView] = useState<'season' | 'library'>(
+    initialView ?? 'season'
+  )
   const [dirty, setDirty] = useState(false)
   return (
     <div className="min-w-0 space-y-(--kit-gap)">

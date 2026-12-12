@@ -1,65 +1,33 @@
-import { Loader2 } from 'lucide-react'
-
+import { Panel } from '@tacticus/ui-kit'
 export default function BossPlaybookDetailLoading() {
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="h-5 w-32 bg-(--bg-secondary) rounded-sm animate-pulse" />
-        <div className="h-8 w-36 bg-(--bg-secondary) rounded-md animate-pulse" />
-      </div>
-
-      <div className="card-wh40k p-3 h-10 animate-pulse bg-purple-500/5" />
-
-      <div className="card-wh40k overflow-hidden">
-        <div className="flex items-start gap-4 p-4 border-b border-(--card-border)">
-          <div className="h-20 w-20 bg-(--bg-secondary) rounded-lg animate-pulse" />
-          <div className="flex-1 space-y-2">
-            <div className="h-6 w-48 bg-(--bg-secondary) rounded-sm animate-pulse" />
-            <div className="h-4 w-32 bg-(--bg-secondary) rounded-sm animate-pulse" />
-            <div className="h-5 w-40 bg-(--bg-secondary) rounded-sm animate-pulse" />
+    <div role="status" className="min-w-0 space-y-(--kit-gap)">
+      <p className="flex min-h-11 items-center text-sm font-medium text-secondary-wh40k">
+        Loading playbook…
+      </p>
+      <div
+        aria-hidden
+        className="min-w-0 space-y-(--kit-gap) motion-safe:animate-pulse"
+      >
+        <Panel as="div">
+          <div className="flex items-center gap-(--kit-gap)">
+            <div className="size-24 shrink-0 rounded-xl bg-(--bg-secondary)" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="h-3 w-1/4 rounded bg-(--bg-secondary)" />
+              <div className="h-6 w-2/3 rounded bg-(--bg-secondary)" />
+              <div className="h-4 w-4/5 rounded bg-(--bg-secondary)" />
+            </div>
           </div>
-        </div>
-        <div className="grid grid-cols-2 divide-x divide-(--card-border)">
-          <div className="p-3 flex flex-col items-center">
-            <div className="h-4 w-12 bg-(--bg-secondary) rounded-sm animate-pulse mb-1" />
-            <div className="h-6 w-8 bg-(--bg-secondary) rounded-sm animate-pulse" />
-          </div>
-          <div className="p-3 flex flex-col items-center">
-            <div className="h-4 w-12 bg-(--bg-secondary) rounded-sm animate-pulse mb-1" />
-            <div className="h-6 w-8 bg-(--bg-secondary) rounded-sm animate-pulse" />
-          </div>
-        </div>
-      </div>
-
-      <div className="card-wh40k p-4 space-y-3">
-        <div className="h-5 w-36 bg-(--bg-secondary) rounded-sm animate-pulse" />
-        <div className="flex flex-wrap gap-2">
-          {['tag-a', 'tag-b', 'tag-c', 'tag-d'].map((id) => (
+        </Panel>
+        <div className="h-12 max-w-sm rounded-lg border border-(--card-border) bg-(--card-bg)" />
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-(--kit-gap)">
+          {[1, 2, 3].map((n) => (
             <div
-              key={id}
-              className="h-8 w-32 bg-(--bg-secondary) rounded-md animate-pulse"
+              key={n}
+              className="h-56 rounded-xl border border-(--card-border) bg-(--card-bg)"
             />
           ))}
         </div>
-      </div>
-
-      <div className="card-wh40k p-4 space-y-3">
-        <div className="h-5 w-32 bg-(--bg-secondary) rounded-sm animate-pulse" />
-        <div className="space-y-2">
-          {['line-a', 'line-b', 'line-c', 'line-d', 'line-e'].map((id) => (
-            <div
-              key={id}
-              className="h-4 w-full bg-(--bg-secondary) rounded-sm animate-pulse"
-            />
-          ))}
-        </div>
-      </div>
-
-      <div className="flex items-center justify-center py-4">
-        <Loader2 className="h-5 w-5 animate-spin text-(--accent)" />
-        <span className="ml-2 text-sm text-secondary-wh40k">
-          Loading playbook...
-        </span>
       </div>
     </div>
   )

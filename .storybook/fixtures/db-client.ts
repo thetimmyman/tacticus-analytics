@@ -19,6 +19,7 @@ import { guildTeamsScene, rosterResult } from './guild-teams'
 import { reportStory, reportTable, reportRpc } from './player-reports'
 import { exampleTeam } from './officer-review'
 import { standingRpc, standingTable } from './standings'
+import { guideTeams } from './boss-guide'
 import { raidLog } from './raid-log'
 
 function standingsStory() {
@@ -154,6 +155,18 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (
+      table === 'meta_teams' &&
+      new URLSearchParams(window.location.search)
+        .get('id')
+        ?.startsWith('ui-boss-guide--')
+    ) {
+      return {
+        select: () => ({
+          order: () => ({ order: () => ({ eq: () => resolved(guideTeams) }) })
+        })
+      }
+    }
     if (settingsScene()) {
       const fixture = settingsTable(table)
       if (fixture) return fixture

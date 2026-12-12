@@ -34,21 +34,22 @@ import { ReadOnlyRequirementsView } from './min-requirements/ReadOnlyRequirement
 type MinimumRequirementsEditorProps = {
   bossId: string
   canEdit: boolean
+  raidTeams: RaidTeam[]
 }
 
 export function MinimumRequirementsEditor({
   bossId,
-  canEdit
+  canEdit,
+  raidTeams
 }: MinimumRequirementsEditorProps) {
   const { data: heroCatalog } = useHeroCatalog()
-  const { metaTeams } = useMetaTeams()
+  const { metaTeams } = useMetaTeams(canEdit)
   const [viewMode, setViewMode] = useState<'cards' | 'form'>('cards')
   const [requirements, setRequirements] = useState<RequirementEntry[]>([])
   const [guildRequirements, setGuildRequirements] = useState<
     RequirementEntry[]
   >([])
   const [userGuildCode, setUserGuildCode] = useState<string | null>(null)
-  const [raidTeams, setRaidTeams] = useState<RaidTeam[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [selectedMetaTeamId, setSelectedMetaTeamId] = useState('')
@@ -68,14 +69,10 @@ export function MinimumRequirementsEditor({
     setLoading(true)
     setError(null)
     try {
-      const [requirementsRes, teamsRes] = await Promise.all([
-        fetch(`/api/playbooks/${bossId}/requirements`),
-        fetch(`/api/playbooks/${bossId}/teams`)
-      ])
-
+      const requirementsRes = await fetch(
+        `/api/playbooks/${bossId}/requirements`
+      )
       const requirementsPayload = await requirementsRes.json().catch(() => null)
-      const teamsPayload = await teamsRes.json().catch(() => null)
-
       if (!requirementsRes.ok) {
         throw new Error(
           extractErrorMessage(
@@ -91,18 +88,6 @@ export function MinimumRequirementsEditor({
         (requirementsPayload?.guild_requirements as RequirementEntry[]) || []
       )
       setUserGuildCode(requirementsPayload?.user_guild_code ?? null)
-
-      if (teamsPayload?.rarity_teams) {
-        const allTeams: RaidTeam[] = []
-        for (const group of teamsPayload.rarity_teams) {
-          if (group.teams) {
-            for (const team of group.teams) {
-              allTeams.push({ ...team, rarity_set: group.rarity_set })
-            }
-          }
-        }
-        setRaidTeams(allTeams)
-      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to load requirements'
