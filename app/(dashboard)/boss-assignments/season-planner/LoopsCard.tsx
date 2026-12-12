@@ -1,5 +1,6 @@
 'use client'
 
+import { passName } from './plan-controls'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
 import { formatDateTime } from '@/app/(dashboard)/boss-assignments/season-planner/planner-format'
@@ -27,7 +28,7 @@ export default function LoopsCard({
       header: 'Loop',
       sortable: false,
       render: (row) => (
-        <span className="text-primary-wh40k">{row.loopIndex}</span>
+        <span className="text-primary-wh40k">{passName(row.loopIndex)}</span>
       )
     },
     {
@@ -63,9 +64,9 @@ export default function LoopsCard({
   ]
 
   return (
-    <div className="rounded-lg border border-(--card-border) bg-card/40 p-4">
+    <div className="min-w-0 rounded-lg">
       <h4 className="text-sm font-semibold text-primary-wh40k">
-        Loops ({scheduleWindow})
+        Loops ({scheduleWindow === 'all' ? 'full plan' : scheduleWindow})
       </h4>
       {loopTimelineWindow.length === 0 ? (
         <div className="mt-3 text-sm text-secondary-wh40k">

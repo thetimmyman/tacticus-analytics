@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { render, within } from '@testing-library/react'
+import { fireEvent, render, within } from '@testing-library/react'
 import BossFeasibilityTable from '@/app/(dashboard)/boss-assignments/season-planner/BossFeasibilityTable'
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
 
@@ -218,7 +218,7 @@ describe('BossFeasibilityTable — DataTable migration', () => {
     ])
 
     const first = rowFor(container, 'L1')
-    expect(first.textContent).toContain('L0')
+    expect(first.textContent).toContain('First pass')
     expect(first.textContent).toContain('now')
     expect(first.textContent).toContain('+1')
   })
@@ -246,7 +246,7 @@ describe('BossFeasibilityTable — DataTable migration', () => {
     expect(first.textContent).toContain('medium')
   })
 
-  it('tints the current stage and dims only the out-of-reach rows', () => {
+  it('tints the current stage and labels out-of-reach rows without hiding their values', () => {
     // Budget 20 clears L1 (12) but not L1 + L2 (52).
     const { container } = render(
       <BossFeasibilityTable
@@ -260,7 +260,8 @@ describe('BossFeasibilityTable — DataTable migration', () => {
     expect(current.className).not.toContain('opacity-40')
 
     const beyond = rowFor(container, 'L2')
-    expect(beyond.className).toContain('opacity-40')
+    expect(beyond.className).not.toContain('opacity-40')
+    expect(beyond.textContent).toContain('Over budget')
     expect(beyond.className).not.toContain('color-mix')
   })
 
@@ -287,4 +288,29 @@ describe('BossFeasibilityTable — DataTable migration', () => {
     expect(rowFor(container, 'L1').className).toContain('color-mix')
     expect(rowFor(container, 'L2').className).not.toContain('color-mix')
   })
+})
+
+it('opens on the last affordable stage and shows what the next one costs', () => {
+  const { getByRole, getByText } = render(
+    <BossFeasibilityTable
+      sequence={[stage('L1', 12, 'medium'), stage('L2', 40, 'hard')]}
+      tokensSpendable={20}
+    />
+  )
+  expect(getByText('8 tokens left')).toBeTruthy()
+  const slider = getByRole('slider', { name: 'Inspect a remaining stage' })
+  expect(slider.getAttribute('aria-valuetext')).toContain('L1')
+  fireEvent.change(slider, { target: { value: '2' } })
+  expect(slider.getAttribute('aria-valuetext')).toContain('L2')
+  expect(getByText('32 tokens short')).toBeTruthy()
+})
+it('avoids predicting a free pass over a stage with missing information', () => {
+  const { getByText, queryByText } = render(
+    <BossFeasibilityTable
+      sequence={[stage('L1', 0, 'hard'), stage('L2', 40, 'hard')]}
+      tokensSpendable={40}
+    />
+  )
+  expect(getByText(/Some stages have no token estimate/)).toBeTruthy()
+  expect(queryByText(/tokens left/)).toBeNull()
 })

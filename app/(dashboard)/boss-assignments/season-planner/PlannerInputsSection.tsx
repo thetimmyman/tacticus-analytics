@@ -1,14 +1,27 @@
 'use client'
 
 import type { Dispatch, SetStateAction } from 'react'
-import { Filter } from 'lucide-react'
+import { useId } from 'react'
+import { RefreshCw, CalendarDays, Save } from 'lucide-react'
+import { Panel } from '@tacticus/ui-kit'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { InlineAlert } from '@/app/components/ui/InlineAlert'
+import {
+  validTime,
+  validLookback,
+  validSeason,
+  fieldClass,
+  quietClass,
+  primaryClass,
+  passName
+} from './plan-controls'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import type { PlanFromNowSnapshot } from '@/app/lib/boss-assignments/season-planner/snapshot-types'
 import type { SeasonConfigInfo } from '@/app/(dashboard)/boss-playbooks/types'
 import {
   IS_DEV,
-  parseBoundedIntInput
+  formatDateTime
 } from '@/app/(dashboard)/boss-assignments/season-planner/planner-format'
 import type { GeneratedSeasonPlanPayload } from '@/app/(dashboard)/boss-assignments/season-planner/planner-types'
 
@@ -21,10 +34,7 @@ interface PlannerInputsSectionProps {
   snapshot: PlanFromNowSnapshot | null
   snapshotLoading: boolean
   snapshotError: string | null
-  loadSnapshot: (options?: {
-    configId?: string | null
-    selectedConfig?: string
-  }) => Promise<void>
+  loadSnapshot: () => Promise<void>
   clearGeneratedPlanState: (options?: { clearSnapshot?: boolean }) => void
   selectedSeasonConfig: string
   setSelectedSeasonConfig: Dispatch<SetStateAction<string>>
@@ -34,8 +44,8 @@ interface PlannerInputsSectionProps {
   setSeason: Dispatch<SetStateAction<string>>
   liveConfigId?: string | null
   seasonConfigByNumber: Map<number, string>
-  lookbackDays: number
-  setLookbackDays: Dispatch<SetStateAction<number>>
+  lookbackDays: string
+  setLookbackDays: Dispatch<SetStateAction<string>>
   sessionsPerDay: number
   setSessionsPerDay: Dispatch<SetStateAction<number>>
   timeZone: string
@@ -45,14 +55,11 @@ interface PlannerInputsSectionProps {
   planLoading: boolean
   loadingSavedPlanId: string | null
   canEdit: boolean
-  savePlan: () => Promise<void>
   saveLoading: boolean
   plan: GeneratedSeasonPlanPayload | null
   showRaw: boolean
   setShowRaw: Dispatch<SetStateAction<boolean>>
   planError: string | null
-  saveError: string | null
-  saveSuccess: string | null
 }
 
 export default function PlannerInputsSection({
@@ -85,299 +92,341 @@ export default function PlannerInputsSection({
   planLoading,
   loadingSavedPlanId,
   canEdit,
-  savePlan,
   saveLoading,
   plan,
   showRaw,
   setShowRaw,
-  planError,
-  saveError,
-  saveSuccess
+  planError
 }: PlannerInputsSectionProps) {
+  const badLookback = !validLookback(lookbackDays)
+  const badSeason = !validSeason(season)
+  const badTime = desktopMode && !validTime(planningSnapshotAt)
+  const member = desktopMode && !canEdit
+  const canGenerate =
+    !badLookback &&
+    !badSeason &&
+    !badTime &&
+    !saveLoading &&
+    !planLoading &&
+    !loadingSavedPlanId &&
+    !snapshotLoading &&
+    !!snapshot
+  const boss = snapshot?.encounters.main
+  const name = boss ? getBossDisplayName(boss.bossName) : ''
+  const hp =
+    boss && boss.maxHp > 0
+      ? Math.min(100, Math.max(0, (boss.remainingHp / boss.maxHp) * 100))
+      : null
+  const field = 'min-w-0 space-y-1 text-xs font-medium text-secondary-wh40k'
+  const message = 'mt-1 block text-xs font-medium text-primary-wh40k'
+  const errorId = useId()
   return (
-    <div className="rounded-lg border border-(--card-border) bg-(--card-bg) p-6 space-y-4">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h3 className="text-lg font-semibold text-primary-wh40k">Inputs</h3>
-          <p className="text-sm text-secondary-wh40k">
-            {desktopMode
-              ? 'Generate a plan from the selected saved season. Edit the settings and generate again before saving changes.'
-              : 'Tune the generation settings and create a new plan from the latest synced data.'}
-          </p>
-        </div>
-        <button
-          onClick={() => void loadSnapshot()}
-          disabled={snapshotLoading || (desktopMode && !canEdit)}
-          className="px-3 py-2 rounded-md border border-(--card-border) bg-(--card-bg) text-sm text-primary-wh40k hover:bg-card/80 disabled:opacity-50"
-        >
-          {snapshotLoading ? 'Refreshing…' : 'Refresh Snapshot'}
-        </button>
-      </div>
-
-      {snapshotError && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-          {snapshotError}
-        </div>
-      )}
-
-      {snapshot && (
-        <div
-          className="rounded-lg border border-(--card-border) bg-card/40 p-4 text-sm text-secondary-wh40k"
-          // Tests wait on this for a refreshed snapshot; the enabled buttons could race the refresh.
-          data-testid="snapshot-panel"
-          data-snapshot-at={snapshot.snapshotAt}
-        >
-          <div className="flex flex-wrap gap-6">
-            <div>
-              <div className="text-xs uppercase tracking-wide text-secondary-wh40k">
-                Season
+    <Panel className="@container/inputs" aria-label="Plan settings">
+      <div className="space-y-(--kit-gap)">
+        {!member && (
+          <div className="flex items-center gap-2.5">
+            {snapshot && boss ? (
+              <div
+                data-testid="snapshot-panel"
+                data-snapshot-at={snapshot.snapshotAt}
+                className="flex min-w-0 flex-1 items-center gap-3"
+              >
+                <div aria-hidden="true" className="shrink-0">
+                  <BossPortrait
+                    size="medium"
+                    bossName={name}
+                    className="size-14! @min-[32rem]/inputs:size-16!"
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium text-secondary-wh40k">
+                    Season {snapshot.season} · {snapshot.stageCode} ·{' '}
+                    {passName(snapshot.loopIndex)}
+                  </p>
+                  <div className="mt-0.5 flex min-w-0 flex-wrap items-center justify-between gap-x-2">
+                    <strong className="text-base leading-snug text-primary-wh40k wrap-anywhere">
+                      {name}
+                    </strong>
+                    <span className="text-xs text-secondary-wh40k tabular-nums">
+                      {hp === null
+                        ? 'Health unavailable'
+                        : formatNumber(boss.remainingHp) +
+                          ' / ' +
+                          formatNumber(boss.maxHp) +
+                          ' HP'}
+                    </span>
+                  </div>
+                  {hp !== null ? (
+                    <div
+                      aria-hidden="true"
+                      className="mt-1 h-1.5 overflow-hidden rounded-full bg-(--hover-bg)"
+                    >
+                      <div
+                        className="h-full rounded-full bg-(--accent)"
+                        style={{ width: hp + '%' }}
+                      />
+                    </div>
+                  ) : null}
+                  <p className="mt-1 text-xs text-secondary-wh40k">
+                    Snapshot ·{' '}
+                    {formatDateTime(snapshot.snapshotAt, timeZone, true)}{' '}
+                    {timeZone}
+                  </p>
+                </div>
               </div>
-              <div className="text-primary-wh40k">{snapshot.season}</div>
-            </div>
-            <div>
-              <div className="text-xs uppercase tracking-wide text-secondary-wh40k">
-                Stage
+            ) : (
+              <div
+                role="status"
+                className="min-w-0 flex-1 text-sm text-secondary-wh40k"
+              >
+                {snapshotLoading
+                  ? 'Loading the raid snapshot…'
+                  : snapshotError || 'Enter a season to see its opening stage.'}
               </div>
-              <div className="text-primary-wh40k">
-                {snapshot.stageCode} (Loop {snapshot.loopIndex})
-              </div>
-            </div>
-            <div>
-              <div className="text-xs uppercase tracking-wide text-secondary-wh40k">
-                Main Boss
-              </div>
-              <div className="text-primary-wh40k">
-                {getBossDisplayName(snapshot.encounters.main.bossName)} (
-                {formatNumber(snapshot.encounters.main.remainingHp)} /{' '}
-                {formatNumber(snapshot.encounters.main.maxHp)})
-              </div>
-            </div>
-          </div>
-          {snapshot.warnings?.length > 0 && (
-            <div className="mt-3 text-xs text-amber-300">
-              Snapshot warnings: {snapshot.warnings.join(' · ')}
-            </div>
-          )}
-        </div>
-      )}
-
-      {desktopMode && canEdit && (
-        <label className="block space-y-1">
-          <span className="text-xs text-secondary-wh40k">
-            Snapshot time (UTC)
-          </span>
-          <input
-            aria-label="Snapshot time (UTC)"
-            value={planningSnapshotAt}
-            onChange={(event) => {
-              clearGeneratedPlanState()
-              setSnapshotAt?.(event.target.value)
-            }}
-            placeholder="YYYY-MM-DDTHH:mm:ssZ (empty uses current time)"
-            className="w-full rounded-md border p-2 text-sm"
-          />
-        </label>
-      )}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-        <label className="space-y-1">
-          <span className="text-xs text-secondary-wh40k">Boss Rotation</span>
-          <div className="relative">
-            <Filter className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-(--text-tertiary)" />
-            <select
-              disabled={desktopMode}
-              value={selectedSeasonConfig}
-              onChange={(e) => {
-                const newConfig = e.target.value
-                clearGeneratedPlanState({ clearSnapshot: true })
-                setSelectedSeasonConfig(newConfig)
-                void loadSnapshot({
-                  configId: newConfig === 'current' ? null : newConfig,
-                  selectedConfig: newConfig
-                })
-              }}
-              className="w-full pl-10 pr-3 py-2 rounded-md border border-(--card-border) bg-(--card-bg) text-sm text-primary-wh40k appearance-none cursor-pointer"
+            )}
+            <button
+              type="button"
+              className={quietClass + ' @min-[44rem]/inputs:self-start'}
+              aria-label={
+                snapshotLoading ? 'Refreshing snapshot' : 'Refresh snapshot'
+              }
+              title="Refresh snapshot"
+              disabled={snapshotLoading || badSeason || badTime || saveLoading}
+              onClick={() => void loadSnapshot()}
             >
-              {allSeasons.map((seasonCfg) => (
-                <option key={seasonCfg.id} value={seasonCfg.id}>
-                  Config {seasonCfg.index}
-                  {seasonCfg.id === detectedConfigId ? ' (Detected)' : ''}
-                </option>
-              ))}
-            </select>
+              <RefreshCw
+                aria-hidden="true"
+                size={17}
+                className={snapshotLoading ? 'motion-safe:animate-spin' : ''}
+              />
+              <span className="@max-[34rem]/inputs:sr-only">
+                {snapshotLoading ? 'Refreshing…' : 'Refresh'}
+              </span>
+            </button>
           </div>
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-secondary-wh40k">
-            Season (optional)
-          </span>
-          {desktopMode ? (
-            <select
-              aria-label="Saved season"
-              value={season}
+        )}
+        {!!snapshot?.warnings?.length && (
+          <InlineAlert tone="warning" title="Snapshot notes">
+            {snapshot.warnings.join(' · ')}
+          </InlineAlert>
+        )}
+        {desktopMode && canEdit ? (
+          <label className={'block ' + field}>
+            <span>Snapshot time (UTC)</span>
+            <input
+              className={fieldClass}
+              aria-label="Snapshot time (UTC)"
+              value={planningSnapshotAt}
+              aria-invalid={badTime}
+              aria-describedby={badTime ? errorId + '-time' : undefined}
               onChange={(event) => {
-                clearGeneratedPlanState({ clearSnapshot: true })
-                setSeason(event.target.value)
-                const config = seasonConfigByNumber.get(
-                  Number(event.target.value)
-                )
-                if (config) setSelectedSeasonConfig(config)
+                clearGeneratedPlanState()
+                setSnapshotAt?.(event.target.value)
               }}
-              className="w-full rounded-md border p-2"
+              placeholder="Use current time"
+            />
+            {badTime ? (
+              <span id={errorId + '-time'} className={message} role="alert">
+                Enter an ISO timestamp such as 2026-07-03T12:00:00Z or leave
+                blank.
+              </span>
+            ) : null}
+          </label>
+        ) : null}
+        <div
+          className={
+            'grid min-w-0 grid-cols-2 items-start gap-2 ' +
+            (member
+              ? ''
+              : '@min-[44rem]/inputs:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]')
+          }
+        >
+          <label className={field}>
+            <span>{desktopMode ? 'Saved season' : 'Season (optional)'}</span>
+            {desktopMode ? (
+              <select
+                className={fieldClass}
+                aria-label="Saved season"
+                value={season}
+                onChange={(event) => {
+                  clearGeneratedPlanState({ clearSnapshot: true })
+                  setSnapshotAt?.('')
+                  setSeason(event.target.value)
+                  const config = seasonConfigByNumber.get(
+                    Number(event.target.value)
+                  )
+                  if (config) setSelectedSeasonConfig(config)
+                }}
+              >
+                {savedSeasons.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                className={fieldClass}
+                inputMode="numeric"
+                value={season}
+                placeholder="Latest"
+                aria-invalid={badSeason}
+                aria-describedby={badSeason ? errorId + '-season' : undefined}
+                onChange={(event) => {
+                  const raw = event.target.value.trim()
+                  clearGeneratedPlanState({ clearSnapshot: true })
+                  setSeason(raw)
+                  if (!raw)
+                    setSelectedSeasonConfig(
+                      liveConfigId ?? detectedConfigId ?? 'current'
+                    )
+                  else if (validSeason(raw)) {
+                    const config = seasonConfigByNumber.get(Number(raw))
+                    if (config) setSelectedSeasonConfig(config)
+                  }
+                }}
+              />
+            )}
+            {badSeason ? (
+              <span id={errorId + '-season'} className={message} role="alert">
+                Enter a positive whole season number or leave blank.
+              </span>
+            ) : null}
+          </label>
+          {!member ? (
+            <>
+              <label className={field}>
+                <span>Boss rotation</span>
+                <select
+                  disabled={desktopMode}
+                  className={fieldClass}
+                  value={selectedSeasonConfig}
+                  aria-label="Boss rotation"
+                  onChange={(event) => {
+                    clearGeneratedPlanState({ clearSnapshot: true })
+                    setSelectedSeasonConfig(event.target.value)
+                  }}
+                >
+                  {selectedSeasonConfig === 'current' ? (
+                    <option value="current">Automatic</option>
+                  ) : null}
+                  {allSeasons.map((rotation) => (
+                    <option key={rotation.id} value={rotation.id}>
+                      Rotation {rotation.index}
+                      {rotation.id === detectedConfigId ? ' · Detected' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={field}>
+                <span>Lookback days</span>
+                <input
+                  className={fieldClass}
+                  aria-label="Lookback days"
+                  inputMode="numeric"
+                  value={lookbackDays}
+                  aria-invalid={badLookback}
+                  aria-describedby={badLookback ? errorId + '-days' : undefined}
+                  onChange={(event) => {
+                    clearGeneratedPlanState()
+                    setLookbackDays(event.target.value)
+                  }}
+                />
+                {badLookback ? (
+                  <span className={message} role="alert" id={errorId + '-days'}>
+                    Use 1 to 180 whole days.
+                  </span>
+                ) : null}
+              </label>
+              <label className={field}>
+                <span>Sessions/day</span>
+                <select
+                  className={fieldClass}
+                  value={sessionsPerDay}
+                  aria-label="Sessions/day"
+                  onChange={(event) => {
+                    clearGeneratedPlanState()
+                    setSessionsPerDay(Number(event.target.value))
+                  }}
+                >
+                  {[1, 2, 3].map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : null}
+          <label
+            className={
+              field +
+              (member ? '' : ' col-span-2 @min-[44rem]/inputs:col-span-1')
+            }
+          >
+            <span>Time zone</span>
+            <select
+              className={fieldClass}
+              aria-label="Time zone"
+              value={timeZone}
+              onChange={(event) => {
+                if (!member) clearGeneratedPlanState()
+                setTimeZone(event.target.value)
+              }}
             >
-              {savedSeasons.map((value) => (
-                <option key={value} value={value}>
-                  Saved · S{value}
+              {timeZoneOptions.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
                 </option>
               ))}
             </select>
-          ) : (
-            <input
-              type="number"
-              min={1}
-              step={1}
-              inputMode="numeric"
-              value={season}
-              onChange={(e) => {
-                // Positive integers only; empty = latest.
-                const raw = e.target.value.trim()
-                if (raw === '') {
-                  clearGeneratedPlanState({ clearSnapshot: true })
-                  setSeason('')
-                  setSelectedSeasonConfig(
-                    liveConfigId ?? detectedConfigId ?? 'current'
-                  )
-                  return
-                }
-                const parsed = Number.parseInt(raw, 10)
-                if (Number.isFinite(parsed) && parsed > 0) {
-                  clearGeneratedPlanState({ clearSnapshot: true })
-                  const configIdForSeason = seasonConfigByNumber.get(parsed)
-                  if (configIdForSeason) {
-                    setSelectedSeasonConfig(configIdForSeason)
-                  }
-                  setSeason(String(parsed))
-                }
-              }}
-              placeholder="latest"
-              className="w-full rounded-md border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-primary-wh40k"
-            />
-          )}
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-secondary-wh40k">Lookback days</span>
-          <input
-            type="number"
-            min={1}
-            max={180}
-            value={lookbackDays}
-            onChange={(e) => {
-              clearGeneratedPlanState()
-              setLookbackDays(parseBoundedIntInput(e.target.value, 30, 1, 180))
-            }}
-            className="w-full rounded-md border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-primary-wh40k"
-          />
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-secondary-wh40k">Sessions/day</span>
-          <select
-            value={sessionsPerDay}
-            onChange={(e) => {
-              clearGeneratedPlanState()
-              setSessionsPerDay(Number(e.target.value))
-            }}
-            className="w-full rounded-md border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-primary-wh40k"
-          >
-            <option value={1}>1</option>
-            <option value={2}>2</option>
-            <option value={3}>3</option>
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-xs text-secondary-wh40k">Time zone</span>
-          <select
-            value={timeZone}
-            onChange={(e) => {
-              clearGeneratedPlanState()
-              setTimeZone(e.target.value)
-            }}
-            className="w-full rounded-md border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-primary-wh40k cursor-pointer"
-          >
-            {timeZoneOptions.map((zone) => (
-              <option key={zone} value={zone}>
-                {zone}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        {(!desktopMode || canEdit) && (
-          <button
-            onClick={() => void generatePlan()}
-            disabled={
-              planLoading ||
-              loadingSavedPlanId !== null ||
-              (desktopMode && !canEdit)
-            }
-            className="px-4 py-2 rounded-md bg-[color-mix(in_srgb,var(--primary)_20%,transparent)] text-(--accent) border border-[color-mix(in_srgb,var(--primary)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--primary)_30%,transparent)] disabled:opacity-50 text-sm font-medium"
-          >
-            {planLoading ? 'Generating…' : 'Generate Plan'}
-          </button>
-        )}
-        {canEdit && (
-          <button
-            onClick={() => void savePlan()}
-            disabled={saveLoading || !plan}
-            className="px-4 py-2 rounded-md bg-green-500/20 text-green-300 border border-green-500/30 hover:bg-green-500/30 disabled:opacity-50 text-sm font-medium"
-          >
-            {saveLoading
-              ? 'Saving…'
-              : editingPlanId
-                ? 'Save Changes'
-                : 'Save Plan'}
-          </button>
-        )}
-        {IS_DEV && (
-          <label className="flex items-center gap-2 text-sm text-secondary-wh40k">
-            <input
-              type="checkbox"
-              checked={showRaw}
-              onChange={(e) => setShowRaw(e.target.checked)}
-              className="h-4 w-4"
-            />
-            Show raw JSON
           </label>
-        )}
+        </div>
+        {!member ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={primaryClass + ' flex-1 @min-[32rem]/inputs:flex-none'}
+              onClick={() => void generatePlan()}
+              disabled={!canGenerate}
+            >
+              <CalendarDays aria-hidden="true" size={16} />
+              {planLoading ? 'Generating…' : 'Generate Plan'}
+            </button>
+            {canEdit && !plan ? (
+              <button type="button" className={quietClass} disabled>
+                <Save size={16} aria-hidden="true" />
+                {editingPlanId ? 'Save Changes' : 'Save Plan'}
+              </button>
+            ) : null}
+            {IS_DEV && plan ? (
+              <label className="inline-flex min-h-11 items-center gap-2 text-xs text-secondary-wh40k">
+                <input
+                  type="checkbox"
+                  className="size-6"
+                  checked={showRaw}
+                  onChange={(event) => setShowRaw(event.target.checked)}
+                />
+                Show raw JSON
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+        {editingPlanId ? (
+          <p className="text-xs font-semibold text-primary-wh40k">
+            Editing a saved plan. Generate again to apply new settings.
+          </p>
+        ) : null}
+        {planError ? (
+          <div
+            role="alert"
+            aria-label="Season plan generation error"
+            className="text-sm font-medium text-primary-wh40k"
+          >
+            {planError}
+          </div>
+        ) : null}
       </div>
-
-      {planError && (
-        <div
-          role="alert"
-          aria-label="Season plan generation error"
-          className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300"
-        >
-          {planError}
-        </div>
-      )}
-      {saveError && (
-        <div
-          role="alert"
-          aria-label="Season plan save error"
-          className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300"
-        >
-          {saveError}
-        </div>
-      )}
-      {saveSuccess && (
-        <div
-          role="status"
-          aria-label="Season plan save result"
-          className="rounded-lg border border-green-500/30 bg-green-500/10 p-4 text-sm text-green-300"
-        >
-          {saveSuccess}
-        </div>
-      )}
-    </div>
+    </Panel>
   )
 }

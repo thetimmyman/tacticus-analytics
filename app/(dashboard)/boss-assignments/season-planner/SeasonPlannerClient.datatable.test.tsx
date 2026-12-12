@@ -326,7 +326,7 @@ async function renderWithPlanAndStrategy() {
       ).disabled
     ).toBe(false)
   )
-  await waitFor(() => expect(screen.getByText(/Loops \(/i)).toBeTruthy())
+  await waitFor(() => expect(screen.getByText(/^Sessions \(/i)).toBeTruthy())
 
   await waitFor(() =>
     expect(
@@ -403,29 +403,30 @@ describe('SeasonPlannerClient — DataTable migration smoke tests', () => {
   it('renders the Saved Plans table with the expected headers and first row', async () => {
     await renderWithPlanAndStrategy()
 
-    await waitFor(() => expect(screen.getByText('replan')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Replan')).toBeTruthy())
 
-    const table = screen.getByText('replan').closest('table') as HTMLElement
+    const table = screen.getByText('Replan').closest('table') as HTMLElement
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((h) => h.textContent?.trim())
     expect(headers).toEqual([
       'Created',
       'Kind',
-      'Trigger',
+      'Source',
       'Snapshot',
       'Actions'
     ])
 
     const firstRow = rowAt(table, 1)
-    expect(within(firstRow).getByText('replan')).toBeTruthy()
-    expect(within(firstRow).getByText('ui_generate')).toBeTruthy()
+    expect(within(firstRow).getByText('Replan')).toBeTruthy()
+    expect(within(firstRow).getByText('Generated')).toBeTruthy()
     expect(within(firstRow).getByRole('button', { name: 'Load' })).toBeTruthy()
   })
 
   it('renders the Loops table with the expected headers and first row', async () => {
     await renderWithPlanAndStrategy()
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Loops' }))
     const table = tableNearHeading(/Loops \(/i)
     const headers = within(table)
       .getAllByRole('columnheader')
@@ -443,7 +444,7 @@ describe('SeasonPlannerClient — DataTable migration smoke tests', () => {
     const cells = within(firstRow)
       .getAllByRole('cell')
       .map((c) => c.textContent?.trim())
-    expect(cells[0]).toBe('0')
+    expect(cells[0]).toBe('First pass')
     expect(cells[3]).toBe('1')
     expect(cells[4]).toBe('3')
     expect(cells[5]).toBe('2')
@@ -452,6 +453,7 @@ describe('SeasonPlannerClient — DataTable migration smoke tests', () => {
   it('renders the Stage timeline table with the expected headers and first row', async () => {
     await renderWithPlanAndStrategy()
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Stages' }))
     const table = tableNearHeading(/Stage timeline \(/i)
     const headers = within(table)
       .getAllByRole('columnheader')
@@ -474,6 +476,7 @@ describe('SeasonPlannerClient — DataTable migration smoke tests', () => {
   it('renders the Per-player totals table with the expected headers and first row', async () => {
     await renderWithPlanAndStrategy()
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Players' }))
     const table = tableNearHeading('Per-player totals')
     const headers = within(table)
       .getAllByRole('columnheader')
@@ -503,6 +506,6 @@ describe('SeasonPlannerClient — DataTable migration smoke tests', () => {
     expect(within(firstRow).getByText('Alice')).toBeTruthy()
     expect(cells[2]).toBe('2')
     expect(cells[3]).toBe('0')
-    expect(cells[4]).toBe(getBossDisplayName('boss-main'))
+    expect(cells[4]).toContain(getBossDisplayName('boss-main'))
   })
 })

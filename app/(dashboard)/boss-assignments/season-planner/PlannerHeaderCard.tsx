@@ -1,32 +1,47 @@
 'use client'
 
-import Link from 'next/link'
+import { Archive, CalendarDays, Users } from 'lucide-react'
+import { Jump } from './plan-controls'
 
-export default function PlannerHeaderCard() {
-  const seasonPlannerLink = (
-    <Link
-      href="/boss-assignments/current"
-      className="text-sm text-secondary-wh40k hover:text-primary-wh40k"
-    >
-      Back to Assignments
-    </Link>
-  )
-
+export default function PlannerHeaderCard({
+  hasStrategy,
+  hasResults,
+  savedCount
+}: {
+  hasStrategy: boolean
+  hasResults: boolean
+  savedCount: number
+}) {
   return (
-    <div className="rounded-lg border border-(--card-border) bg-(--card-bg) p-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-semibold text-primary-wh40k">
-            Season Planner
-          </h2>
-          <p className="mt-2 text-sm text-secondary-wh40k">
-            Generates a season-long attack schedule using token regen, inferred
-            availability windows, and expected damage across main and prime
-            bosses.
-          </p>
-        </div>
-        {seasonPlannerLink}
-      </div>
+    <div
+      id="planner-setup"
+      tabIndex={-1}
+      className="flex flex-wrap items-center justify-between gap-x-2"
+    >
+      <h2 className="text-lg font-bold tracking-tight text-primary-wh40k">
+        Season planner
+      </h2>
+      <nav
+        aria-label="Season planner"
+        className="flex min-w-0 items-center gap-0.5"
+      >
+        {hasResults ? (
+          <Jump to="schedule">
+            <CalendarDays size={15} aria-hidden="true" />
+            Results
+          </Jump>
+        ) : null}
+        <Jump to="saved">
+          <Archive size={15} aria-hidden="true" />
+          Saved{savedCount ? ' ' + savedCount : ''}
+        </Jump>
+        {hasStrategy ? (
+          <Jump to="strategy">
+            <Users size={15} aria-hidden="true" />
+            Roster
+          </Jump>
+        ) : null}
+      </nav>
     </div>
   )
 }

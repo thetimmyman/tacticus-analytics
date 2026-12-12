@@ -18,7 +18,8 @@ exports.captureSeasonPlanning = async (window, config) => {
   const button = (label) =>
     run((text) => {
       const element = [...document.querySelectorAll('button')].find(
-        (b) => b.textContent.trim() === text
+        (b) =>
+          b.textContent.trim() === text || b.getAttribute('aria-label') === text
       )
       if (!element || element.disabled)
         throw new Error('Expected saved-plan action unavailable')
@@ -27,7 +28,9 @@ exports.captureSeasonPlanning = async (window, config) => {
   const read = () => {
     const output = document.querySelector('[aria-label="Season plan results"]')
     const saved = document.querySelector('[aria-label="Saved season plans"]')
-    const rows = saved ? [...saved.querySelectorAll('tbody tr')] : []
+    const rows = saved
+      ? [...saved.querySelectorAll('[data-saved-plan-row]')]
+      : []
     return {
       nodeAccess:
         typeof require !== 'undefined' || typeof process !== 'undefined',
@@ -46,6 +49,8 @@ exports.captureSeasonPlanning = async (window, config) => {
           'Generate Plan',
           'Save Plan',
           'Save Changes',
+          'Plan saved',
+          'Delete plan',
           'Edit',
           'Delete'
         ].includes(e.textContent.trim())
@@ -71,7 +76,7 @@ exports.captureSeasonPlanning = async (window, config) => {
         document.querySelector('[aria-label="Snapshot time (UTC)"]') &&
         [...document.querySelectorAll('button')].some(
           (element) =>
-            element.textContent.trim() === 'Refresh Snapshot' &&
+            element.getAttribute('aria-label') === 'Refresh snapshot' &&
             !element.disabled
         )
       )
@@ -89,7 +94,7 @@ exports.captureSeasonPlanning = async (window, config) => {
   const firstRowAction = async (label) => {
     await run((text) => {
       const row = document.querySelector(
-        '[aria-label="Saved season plans"] tbody tr'
+        '[aria-label="Saved season plans"] [data-saved-plan-row]'
       )
       const action =
         row &&
@@ -124,7 +129,7 @@ exports.captureSeasonPlanning = async (window, config) => {
       const config = document.querySelector('[data-testid="snapshot-panel"]')
       if (!config) throw new Error('Saved snapshot missing')
       const selected = [...document.querySelectorAll('select')].find(
-        (element) => element.labels?.[0]?.textContent.includes('Boss Rotation')
+        (element) => element.getAttribute('aria-label') === 'Boss rotation'
       )?.value
       const response = await fetch(
         '/api/guild-raid/season-plan?' +
@@ -151,7 +156,7 @@ exports.captureSeasonPlanning = async (window, config) => {
         ).set.call(input, value)
         input.dispatchEvent(new Event('input', { ['bub' + 'bles']: true }))
       }, config.snapshotAt)
-      await button('Refresh Snapshot')
+      await button('Refresh snapshot')
       await wait(
         (at) =>
           document.querySelector('[data-testid="snapshot-panel"]')?.dataset
@@ -172,8 +177,9 @@ exports.captureSeasonPlanning = async (window, config) => {
     await button('Save Plan')
     await wait(
       (n) =>
-        document.querySelectorAll('[aria-label="Saved season plans"] tbody tr')
-          .length === n,
+        document.querySelectorAll(
+          '[aria-label="Saved season plans"] [data-saved-plan-row]'
+        ).length === n,
       initial.savedPlans + 1
     )
     const created = await readSaved()
@@ -199,16 +205,14 @@ exports.captureSeasonPlanning = async (window, config) => {
     await button('Save Changes')
     await wait((id) => {
       const action = [...document.querySelectorAll('button')].find(
-        (element) => element.textContent.trim() === 'Save Changes'
+        (element) => element.textContent.trim() === 'Plan saved'
       )
       return (
         action &&
-        !action.disabled &&
+        action.disabled &&
         !document.querySelector('[aria-label="Season plan save error"]') &&
-        document
-          .querySelector('[aria-label="Season plan save result"]')
-          ?.textContent.trim() ===
-          'Saved plan ' + id
+        document.querySelector('[aria-label="Season plan save result"]')
+          ?.dataset.savedPlanId === id
       )
     }, created.id)
     assert.equal(
@@ -248,10 +252,17 @@ exports.captureSeasonPlanning = async (window, config) => {
     )
     results.push({ step: 'edited-loaded', ...(await run(read)) })
     await firstRowAction('Delete')
+    await wait(() =>
+      document
+        .querySelector('[role="dialog"]')
+        ?.textContent.includes('Delete saved plan?')
+    )
+    await button('Delete plan')
     await wait(
       (n) =>
-        document.querySelectorAll('[aria-label="Saved season plans"] tbody tr')
-          .length === n,
+        document.querySelectorAll(
+          '[aria-label="Saved season plans"] [data-saved-plan-row]'
+        ).length === n,
       initial.savedPlans
     )
     results.push({ step: 'deleted', ...(await run(read)) })
@@ -260,8 +271,9 @@ exports.captureSeasonPlanning = async (window, config) => {
     await button('Save Plan')
     await wait(
       (n) =>
-        document.querySelectorAll('[aria-label="Saved season plans"] tbody tr')
-          .length === n,
+        document.querySelectorAll(
+          '[aria-label="Saved season plans"] [data-saved-plan-row]'
+        ).length === n,
       initial.savedPlans + 1
     )
     results.push({ step: 'saved-for-reopen', ...(await run(read)) })
@@ -269,8 +281,9 @@ exports.captureSeasonPlanning = async (window, config) => {
     const expected = config.expectedSavedPlans ?? 1
     await wait(
       (n) =>
-        document.querySelectorAll('[aria-label="Saved season plans"] tbody tr')
-          .length === n,
+        document.querySelectorAll(
+          '[aria-label="Saved season plans"] [data-saved-plan-row]'
+        ).length === n,
       expected
     )
     await firstRowAction('Load')
