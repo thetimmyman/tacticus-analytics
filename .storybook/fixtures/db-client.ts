@@ -11,6 +11,7 @@ import {
   performanceTable,
   performanceRpc
 } from './performance'
+import { usageStory, usageRpc } from './token-usage'
 import { guildTeamsScene, rosterResult } from './guild-teams'
 import { reportStory, reportTable, reportRpc } from './player-reports'
 import { exampleTeam } from './officer-review'
@@ -35,6 +36,7 @@ function scene() {
     !id.startsWith('ui-raid-command--') &&
     !standingsStory() &&
     !performanceStory() &&
+    !usageStory() &&
     !guildTeamsScene() &&
     !reportStory() &&
     id !== 'ui-mobile-primitives--corner-stack'
@@ -45,6 +47,7 @@ function scene() {
     id.startsWith('ui-guild-briefing--officer') ||
     id.endsWith('--officer') ||
     (Boolean(standingsStory()) && !id.endsWith('--member')) ||
+    Boolean(usageStory()) ||
     (Boolean(performanceStory()) && !id.endsWith('--member')) ||
     (Boolean(guildTeamsScene()) && !id.endsWith('--local')) ||
     id === 'ui-player-reports--lookup' ||
@@ -235,6 +238,10 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    if (usageStory()) {
+      const fixture = usageRpc(name)
+      if (fixture) return fixture
+    }
     if (performanceStory()) {
       const fixture = performanceRpc(performanceStory(), name, args)
       if (fixture) return fixture
