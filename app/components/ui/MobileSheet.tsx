@@ -1,13 +1,9 @@
 'use client'
 
-/**
- * Bottom sheet on small screens, centred dialog above the breakpoint. Its `[&_button]`
- * min-height rules out-specify children; a child's full-screen modal should portal to
- * `document.body`.
- */
-
 import { X } from 'lucide-react'
 import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 
 export interface MobileSheetProps {
   isOpen: boolean
@@ -30,95 +26,96 @@ export function MobileSheet({
   contentClassName = '',
   outerProps
 }: MobileSheetProps) {
+  const mounted = useHasMounted()
   const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!isOpen) return
-    const previouslyFocused =
+    if (!isOpen || !mounted) return
+    const previous =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null
-    dialogRef.current?.focus()
-    return () => previouslyFocused?.focus()
-  }, [isOpen])
-
-  if (!isOpen) return null
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    dialogRef.current?.querySelector('button')?.focus()
+    return () => {
+      document.body.style.overflow = overflow
+      previous?.focus()
+    }
+  }, [isOpen, mounted])
+  if (!isOpen || !mounted) return null
 
   const handleDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Child editors portal to the body. Their keyboard events also bubble through React.
+    if (
+      event.defaultPrevented ||
+      !event.currentTarget.contains(event.target as Node)
+    )
+      return
     if (event.key === 'Escape') {
       event.preventDefault()
       onClose()
       return
     }
     if (event.key !== 'Tab') return
-
     const focusable = Array.from(
       event.currentTarget.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
       )
-    )
-    if (focusable.length === 0) {
-      event.preventDefault()
-      event.currentTarget.focus()
-      return
-    }
-
-    const first = focusable[0]
-    const last = focusable.at(-1)
+    ).filter((el) => el.getClientRects().length > 0)
+    const first = focusable[0] ?? event.currentTarget
+    const last = focusable.at(-1) ?? event.currentTarget
     if (
       event.shiftKey &&
       (document.activeElement === first ||
         document.activeElement === event.currentTarget)
     ) {
       event.preventDefault()
-      last?.focus()
+      last.focus()
     } else if (!event.shiftKey && document.activeElement === last) {
       event.preventDefault()
-      first?.focus()
+      first.focus()
     }
   }
-
   const breakpointClass =
     desktopBreakpoint === 'none'
       ? ''
       : desktopBreakpoint === 'xl'
         ? 'xl:hidden'
         : 'lg:hidden'
-
-  return (
+  return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-end xl:items-center xl:justify-center xl:p-6 ${outerClassName} ${breakpointClass}`}
+      className={`fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4 ${outerClassName} ${breakpointClass}`}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
       {...outerProps}
     >
-      <button
-        className="absolute inset-0 bg-black/60"
-        onClick={onClose}
-        aria-label={`Close ${title.toLowerCase()}`}
-        tabIndex={-1}
-      />
       <div
-        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        ref={dialogRef}
         tabIndex={-1}
         onKeyDown={handleDialogKeyDown}
-        className={`relative w-full max-h-[85vh] bg-(--bg-secondary) border border-(--card-border) rounded-t-2xl xl:max-w-2xl xl:rounded-2xl p-4 overflow-y-auto [&_button]:min-h-[44px] [&_button]:min-w-[44px] [&_input]:min-h-[44px] [&_select]:min-h-[44px] [&_textarea]:min-h-[44px] ${contentClassName}`}
+        className={`relative flex max-h-[92dvh] w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-t-2xl border border-(--card-border) bg-(--dropdown-bg-solid) text-primary-wh40k shadow-2xl sm:rounded-2xl ${contentClassName}`}
       >
-        <div className="flex items-center justify-between mb-4">
-          <div className="text-xs font-bold uppercase tracking-wider text-secondary-wh40k">
-            {title}
-          </div>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-(--card-border) py-1 pr-1 pl-4">
+          <h2 className="min-w-0 text-base font-bold wrap-anywhere">{title}</h2>
           <button
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] p-2 rounded-full bg-(--card-bg) text-primary-wh40k"
-            aria-label={`Close ${title.toLowerCase()}`}
+            type="button"
+            className="inline-grid size-11 shrink-0 place-items-center rounded-lg hover:bg-(--hover-bg)"
+            aria-label={'Close ' + title}
           >
-            <X size={14} />
+            <X size={18} aria-hidden />
           </button>
         </div>
-        {children}
+        <div className="min-h-0 overflow-y-auto overscroll-contain px-(--kit-pad) pt-2 pb-[max(var(--kit-pad),env(safe-area-inset-bottom))]">
+          {children}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

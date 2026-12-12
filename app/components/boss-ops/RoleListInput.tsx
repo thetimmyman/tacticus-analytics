@@ -1,15 +1,20 @@
 'use client'
 
-/** Discord ping-role rows ({id,label}) with a reuse menu. */
-import { useEffect, useRef, useState } from 'react'
-import { Minus, Plus } from 'lucide-react'
+import { useId, useState } from 'react'
+import { Plus, Pencil, Trash2 } from 'lucide-react'
+import { ModalShell } from '@/app/components/ui/ModalShell'
 import {
+  DISCORD_ROLE_ID_REGEX,
   newDraftRole,
   roleRowKey,
   sanitizeRoleIdInput
 } from '@/app/lib/boss-ops/roles'
 import type { OpsRoleEntry, ReusableRole } from './types'
 
+const control =
+  'min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--bg-primary) px-2 text-base font-normal text-primary-wh40k'
+const action =
+  'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-sm font-semibold hover:bg-(--hover-bg)'
 export function RoleListInput({
   label,
   roles,
@@ -23,201 +28,255 @@ export function RoleListInput({
   reusableRoles: ReusableRole[]
   disabled: boolean
   onRememberRoles: (roles: OpsRoleEntry[]) => void
-  onChange: (roles: OpsRoleEntry[]) => void
+  onChange: (roles: OpsRoleEntry[]) => void | Promise<void>
 }) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [roleSearch, setRoleSearch] = useState('')
-  const menuRootRef = useRef<HTMLDivElement | null>(null)
-  const visibleRoles = roles.length > 0 ? roles : []
-  const selectedIds = new Set(roles.map((role) => role.id).filter(Boolean))
-  const normalizedSearch = roleSearch.trim().toLowerCase()
-  const filteredReusableRoles = reusableRoles
-    .filter((role) => !selectedIds.has(role.id))
-    .filter((role) => {
-      if (!normalizedSearch) return true
-      return (
-        role.id.includes(normalizedSearch) ||
-        role.label.toLowerCase().includes(normalizedSearch)
-      )
-    })
-    .slice(0, 10)
-
-  useEffect(() => {
-    if (!menuOpen) return
-
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      const target = event.target
-      if (target instanceof Node && menuRootRef.current?.contains(target)) {
-        return
-      }
-      setMenuOpen(false)
+  const [editing, select] = useState<number | null>(null)
+  const [draft, edit] = useState<OpsRoleEntry | null>(null)
+  const [error, fail] = useState('')
+  const [saving, save] = useState(false)
+  const [query, search] = useState('')
+  const [remove, confirm] = useState(false)
+  const title = useId()
+  const hint = useId()
+  const otherIds = new Set(
+    roles.filter((_, index) => index !== editing).map((r) => r.id)
+  )
+  const available = reusableRoles.filter((role) => !otherIds.has(role.id))
+  const filtered = available.filter(
+    (role) =>
+      role.label.toLowerCase().includes(query.trim().toLowerCase()) ||
+      role.id.includes(query.trim())
+  )
+  const begin = (index: number | null) => {
+    if (disabled) return
+    select(index)
+    edit(index == null ? newDraftRole() : (roles[index] ?? null))
+    search('')
+    fail('')
+    confirm(false)
+  }
+  const submit = async () => {
+    if (!draft || disabled || saving) return
+    const id = draft.id.trim()
+    if (!remove && !DISCORD_ROLE_ID_REGEX.test(id)) {
+      fail('Enter a Discord role ID with 17 to 20 digits.')
+      return
     }
-
-    document.addEventListener('pointerdown', closeOnOutsidePointer)
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+    if (!remove && otherIds.has(id)) {
+      fail('This role is already on the list.')
+      return
     }
-  }, [menuOpen])
-
-  const commit = (next: OpsRoleEntry[]) => {
-    const cleaned = next
-      .map((role) => ({
-        id: sanitizeRoleIdInput(role.id),
-        label: role.label,
-        clientKey: role.clientKey
-      }))
-      .filter((role) => role.id.length > 0 || role.label.trim().length > 0)
-    const seen = new Set<string>()
-    const deduped: OpsRoleEntry[] = []
-    for (const role of cleaned) {
-      if (!role.id) {
-        deduped.push(role)
-        continue
-      }
-      if (seen.has(role.id)) continue
-      seen.add(role.id)
-      deduped.push(role)
+    const next = [...roles]
+    const replacement = { ...draft, id, label: draft.label.trim() }
+    if (editing === null) next.push(replacement)
+    else if (remove) next.splice(editing, 1)
+    else next[editing] = replacement
+    save(true)
+    fail('')
+    try {
+      await onChange(next)
+      onRememberRoles(next)
+      edit(null)
+    } catch {
+      fail('The role change could not be saved. Try again.')
+    } finally {
+      save(false)
     }
-    onRememberRoles(deduped)
-    onChange(deduped)
   }
-
-  const patchAt = (index: number, patch: Partial<OpsRoleEntry>) => {
-    const next = visibleRoles.map((role, i) =>
-      i === index ? { ...role, ...patch } : role
-    )
-    commit(next)
-  }
-
-  const removeAt = (index: number) => {
-    commit(visibleRoles.filter((_, i) => i !== index))
-  }
-
-  const addRole = () => {
-    onChange([...roles, newDraftRole()])
-    setRoleSearch('')
-    setMenuOpen(false)
-  }
-
-  const selectReusableRole = (role: ReusableRole) => {
-    commit([
-      ...roles,
-      {
-        id: role.id,
-        label: role.label,
-        clientKey: `role-${role.id}`
-      }
-    ])
-    setRoleSearch('')
-    setMenuOpen(false)
-  }
-
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-          {label}
-        </div>
+    <div className="min-w-0 space-y-1">
+      <div className="flex min-h-11 items-center justify-between gap-1">
+        <span className="text-sm font-semibold wrap-anywhere">{label}</span>
         {!disabled && (
-          <div ref={menuRootRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((open) => !open)}
-              aria-expanded={menuOpen}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-(--card-border) bg-black/15 px-2 text-xs font-semibold text-secondary-wh40k hover:border-[color-mix(in_srgb,var(--accent)_55%,transparent)] hover:text-(--accent)"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Role
-            </button>
-            {menuOpen && (
-              <div className="absolute right-0 top-8 z-50 w-72 rounded-md border border-[color-mix(in_srgb,var(--card-border)_85%,var(--text-primary)_15%)] bg-(--dropdown-bg-solid) p-2 shadow-2xl shadow-black/60">
-                <input
-                  value={roleSearch}
-                  onChange={(event) => setRoleSearch(event.target.value)}
-                  placeholder="Search saved roles"
-                  className="mb-2 h-8 w-full rounded-md border border-(--card-border) bg-(--input-bg) px-2 text-xs text-primary-wh40k placeholder-[color-mix(in_srgb,var(--text-secondary)_65%,transparent)] focus:border-[color-mix(in_srgb,var(--accent)_60%,transparent)] focus:outline-hidden"
-                />
-                <button
-                  type="button"
-                  onClick={addRole}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs font-semibold text-primary-wh40k hover:bg-(--hover-bg)"
-                >
-                  <Plus className="h-3.5 w-3.5 text-(--accent)" />
-                  Create new role
-                </button>
-                {filteredReusableRoles.length > 0 && (
-                  <div className="mt-1 max-h-56 space-y-1 overflow-auto border-t border-(--card-border) pt-1">
-                    {filteredReusableRoles.map((role) => (
-                      <button
-                        key={role.id}
-                        type="button"
-                        onClick={() => selectReusableRole(role)}
-                        className="block w-full rounded-md px-2 py-2 text-left hover:bg-(--hover-bg)"
-                      >
-                        <span className="block truncate text-xs font-semibold text-primary-wh40k">
-                          {role.label || role.id}
-                        </span>
-                        <span className="mt-0.5 block truncate font-mono text-[11px] text-(--text-tertiary)">
-                          {role.id}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <button
+            className={action}
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => begin(null)}
+          >
+            <Plus className="size-4" aria-hidden />
+            Add role
+          </button>
         )}
       </div>
-      {visibleRoles.length === 0 ? (
-        <div className="rounded-md border border-(--card-border) bg-black/20 px-3 py-2 text-xs italic text-(--text-tertiary)">
-          No roles configured.
-        </div>
+      {roles.length ? (
+        roles.map((role, index) => (
+          <div
+            key={roleRowKey(role)}
+            className="flex min-w-0 items-center justify-between gap-1 rounded-lg bg-(--hover-bg) px-2 py-1 text-sm"
+          >
+            <span className="min-w-0 wrap-anywhere">
+              {role.label && <strong className="block">{role.label}</strong>}
+              <span className="text-xs text-secondary-wh40k tabular-nums">
+                {role.id || 'Role ID needed'}
+              </span>
+            </span>
+            {!disabled && (
+              <button
+                className={action}
+                aria-haspopup="dialog"
+                type="button"
+                aria-label={'Edit role ' + (role.label || String(index + 1))}
+                onClick={() => begin(index)}
+              >
+                <Pencil aria-hidden className="size-4" />
+                Edit
+              </button>
+            )}
+          </div>
+        ))
       ) : (
-        <div className="space-y-2">
-          {visibleRoles.map((role, index) => (
-            <div
-              key={roleRowKey(role)}
-              className="grid grid-cols-1 gap-2 rounded-md border border-(--card-border) bg-black/20 p-2 sm:grid-cols-[minmax(120px,0.38fr)_minmax(0,1fr)_2rem]"
-            >
-              <input
-                value={role.label}
-                disabled={disabled}
-                onChange={(event) =>
-                  patchAt(index, { label: event.target.value })
-                }
-                placeholder="Label"
-                className="h-9 min-w-0 rounded-md border border-(--card-border) bg-black/20 px-2 text-sm text-primary-wh40k placeholder-[color-mix(in_srgb,var(--text-secondary)_50%,transparent)] focus:border-[color-mix(in_srgb,var(--accent)_60%,transparent)] focus:outline-hidden disabled:opacity-50"
-              />
-              <div className="flex h-9 min-w-0 items-center gap-2 rounded-md border border-(--card-border) bg-black/20 px-2 focus-within:border-[color-mix(in_srgb,var(--accent)_60%,transparent)]">
-                <span className="font-mono text-sm text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)]">
-                  @
-                </span>
-                <input
-                  value={role.id}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    patchAt(index, {
-                      id: sanitizeRoleIdInput(event.target.value)
-                    })
-                  }
-                  placeholder="Discord role ID"
-                  inputMode="numeric"
-                  className="min-w-0 flex-1 bg-transparent font-mono text-sm text-primary-wh40k placeholder-[color-mix(in_srgb,var(--text-secondary)_50%,transparent)] focus:outline-hidden disabled:opacity-50"
-                />
-              </div>
+        <p className="text-sm text-secondary-wh40k">No roles configured.</p>
+      )}
+      {draft && (
+        <ModalShell
+          size="sm"
+          titleId={title}
+          onClose={saving ? undefined : () => edit(null)}
+          closeOnBackdropClick={false}
+          showCloseButton={false}
+        >
+          <header>
+            <h2 id={title} className="text-lg font-bold">
+              {remove
+                ? 'Remove role?'
+                : editing == null
+                  ? 'Add role'
+                  : 'Edit role'}
+            </h2>
+            <p className="text-sm text-secondary-wh40k">
+              {label} · All seasons
+            </p>
+          </header>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void submit()
+            }}
+          >
+            {remove ? (
+              <p className="text-sm wrap-anywhere">
+                Remove {draft.label || draft.id} from the ping list for this
+                encounter?
+              </p>
+            ) : (
+              <>
+                <label className="grid min-w-0 gap-1 text-sm font-medium">
+                  Discord role ID
+                  <input
+                    disabled={saving}
+                    aria-describedby={hint}
+                    inputMode="numeric"
+                    value={draft.id}
+                    onChange={(e) => {
+                      edit({
+                        ...draft,
+                        id: sanitizeRoleIdInput(e.target.value)
+                      })
+                      fail('')
+                    }}
+                    className={control + ' tabular-nums'}
+                  />
+                </label>
+                <p id={hint} className="text-xs text-secondary-wh40k">
+                  Paste a role ID or mention. The ID contains 17 to 20 digits.
+                </p>
+                <label className="grid gap-1 text-sm font-medium">
+                  Label (optional)
+                  <input
+                    disabled={saving}
+                    value={draft.label}
+                    onChange={(e) => edit({ ...draft, label: e.target.value })}
+                    className={control}
+                  />
+                </label>
+                {available.length > 0 && (
+                  <details>
+                    <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">
+                      Use a saved role
+                    </summary>
+                    <input
+                      type="search"
+                      aria-label="Search saved roles"
+                      placeholder="Role name or ID"
+                      className={control + ' placeholder:text-secondary-wh40k'}
+                      disabled={saving}
+                      value={query}
+                      onChange={(e) => search(e.target.value)}
+                    />
+                    <div className="mt-2 max-h-40 space-y-1 overflow-auto">
+                      {filtered.length ? (
+                        filtered.map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            disabled={saving}
+                            onClick={() => {
+                              edit({ ...draft, id: r.id, label: r.label })
+                              fail('')
+                            }}
+                            className="block min-h-11 w-full rounded-lg px-2 text-left text-sm wrap-anywhere hover:bg-(--hover-bg)"
+                          >
+                            {r.label}{' '}
+                            <span className="block text-xs text-secondary-wh40k">
+                              {r.id}
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="text-sm text-secondary-wh40k">
+                          No matching roles
+                        </p>
+                      )}
+                    </div>
+                  </details>
+                )}
+              </>
+            )}
+            {error && (
+              <p role="alert" className="text-sm font-semibold">
+                {error}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-end gap-2 text-sm">
+              {editing != null && !remove && (
+                <button
+                  className={action + ' mr-auto'}
+                  type="button"
+                  disabled={saving}
+                  aria-label="Remove role"
+                  onClick={() => {
+                    confirm(true)
+                    fail('')
+                  }}
+                >
+                  <Trash2 aria-hidden className="size-4" />
+                </button>
+              )}
               <button
                 type="button"
-                disabled={disabled}
-                onClick={() => removeAt(index)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-(--card-border) bg-black/15 text-secondary-wh40k hover:border-red-300/50 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-35"
-                aria-label={`Remove ${label} ${index + 1}`}
+                className={action + ' border border-(--card-border)'}
+                disabled={saving}
+                onClick={() => {
+                  if (remove) {
+                    confirm(false)
+                    fail('')
+                  } else edit(null)
+                }}
               >
-                <Minus className="h-4 w-4" />
+                {remove ? 'Back' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                className="min-h-11 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-3 text-sm font-semibold text-on-cta-wh40k hover:filter-none disabled:opacity-60"
+                disabled={disabled || saving}
+              >
+                {saving ? 'Applying…' : remove ? 'Remove role' : 'Apply role'}
               </button>
             </div>
-          ))}
-        </div>
+          </form>
+        </ModalShell>
       )}
     </div>
   )

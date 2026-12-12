@@ -1,17 +1,18 @@
 'use client'
 
 /** Kill / threshold / skip selector for a prime encounter. */
-import clsx from 'clsx'
 import { Ban, Crosshair, Gauge } from 'lucide-react'
 import type { SideBehaviour } from '@/app/lib/boss-ops/encounter-ops-types'
 
 export function BehaviourToggle({
   value,
   disabled,
+  busy = false,
   onChange
 }: {
   value: SideBehaviour
   disabled: boolean
+  busy?: boolean
   onChange: (value: SideBehaviour) => void
 }) {
   const options: Array<{
@@ -24,7 +25,11 @@ export function BehaviourToggle({
     { value: 'skip', label: 'Skip', Icon: Ban }
   ]
   return (
-    <div className="grid grid-cols-3 gap-1 rounded-md border border-(--card-border) bg-black/20 p-1">
+    <div
+      role="group"
+      aria-label="Prime rule"
+      className="@container/rule grid grid-cols-[1fr_1.25fr_1fr] gap-1 rounded-xl border border-(--card-border) bg-(--card-bg) p-1"
+    >
       {options.map(({ value: optionValue, label, Icon }) => {
         const active = value === optionValue
         return (
@@ -32,20 +37,15 @@ export function BehaviourToggle({
             key={optionValue}
             type="button"
             disabled={disabled}
-            onClick={() => onChange(optionValue)}
-            className={clsx(
-              'inline-flex min-h-[34px] items-center justify-center gap-1 rounded-sm border px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-              active
-                ? optionValue === 'skip'
-                  ? 'border-(--card-border) bg-(--card-bg) text-primary-wh40k'
-                  : optionValue === 'threshold'
-                    ? 'border-[color-mix(in_srgb,var(--warning)_80%,transparent)] bg-(--warning-bg) text-(--warning)'
-                    : 'border-[color-mix(in_srgb,var(--accent)_75%,transparent)] bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-(--accent)'
-                : 'border-transparent text-secondary-wh40k hover:bg-[color-mix(in_srgb,var(--card-bg)_70%,transparent)] hover:text-primary-wh40k'
-            )}
+            aria-disabled={busy || disabled}
+            aria-pressed={active}
+            onClick={() => {
+              if (!busy && !active) onChange(optionValue)
+            }}
+            className="no-transition inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg text-xs font-medium text-primary-wh40k hover:bg-(--hover-bg) disabled:cursor-not-allowed aria-pressed:bg-accent-wh40k aria-pressed:text-on-accent-wh40k @[22rem]/rule:text-sm"
           >
-            <Icon className="h-3.5 w-3.5" />
-            <span className="truncate">{label}</span>
+            <Icon aria-hidden className="hidden size-4 @[22rem]/rule:inline" />
+            {label}
           </button>
         )
       })}
