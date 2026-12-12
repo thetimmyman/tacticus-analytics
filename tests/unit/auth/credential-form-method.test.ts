@@ -13,6 +13,8 @@ interface CredentialForm {
 const EXPECTED_CREDENTIAL_FORM_FILES = [
   'app/(auth)/auth/reset-password/ClientPage.tsx',
   'app/(auth)/auth/signup/SimplifiedSignupForm.tsx',
+  // Raid tokens are game resources. Keep the broad form check for token fields.
+  'app/(dashboard)/boss-assignments/targets/_components/TargetDialogs.tsx',
   'app/(dashboard)/guild-management/settings/GuildSettingsClient.tsx',
   'app/(dashboard)/profile/edit/EditProfileClient.tsx',
   'app/(dashboard)/profile/change-password/ChangePasswordClient.tsx',

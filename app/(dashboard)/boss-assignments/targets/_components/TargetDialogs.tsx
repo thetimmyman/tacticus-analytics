@@ -84,6 +84,7 @@ export function TokenEditor({
         title="Token target"
       />
       <form
+        method="post"
         noValidate
         className="space-y-3"
         onSubmit={(e) => {
