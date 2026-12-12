@@ -54,7 +54,7 @@ export function TeamEditor({
   const editor = useRef<HTMLFormElement>(null)
   const [draft, update] = useState(initial)
   const [original, setOriginal] = useState(initial)
-  const [open, setOpen] = useState(draft.heroes[0]?.key)
+  const [open, setOpen] = useState<string | undefined>(draft.heroes[0]?.key)
   const [pending, setPending] = useState<Action | null>(null)
   const [removed, setRemoved] = useState<{
     hero: HeroDraft

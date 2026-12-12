@@ -275,3 +275,13 @@ it('makes a changed destination visible, keeps the user’s text and retains nav
   )
   expect(field('Team notes')).toHaveValue('Recover me')
 })
+
+it('collapses all hero fields and reopens a row without dropping changes', async () => {
+  view()
+  await edit('Melee guild')
+  change('Active', '35')
+  click(/Bellator.*Collapse minimums/i)
+  expect(screen.queryByLabelText('Active')).toBeNull()
+  click(/Bellator.*Edit minimums/i)
+  expect(field('Active')).toHaveValue('35')
+})
