@@ -120,7 +120,7 @@ export function SegmentedToggle<T extends string>({
             disabled={off}
             onClick={() => onChange(option.value)}
             className={cn(
-              'min-h-11 min-w-0 flex-1 rounded-md px-2.5 text-micro sm:min-h-8 sm:px-3 sm:text-xs sm:pointer-coarse:min-h-11',
+              'min-h-11 min-w-0 flex-auto rounded-md px-2 py-1 text-xs wrap-break-word sm:min-h-9 sm:px-3 sm:pointer-coarse:min-h-11',
               'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--primary)',
               selected
                 ? 'bg-accent-wh40k font-bold text-on-accent-wh40k'

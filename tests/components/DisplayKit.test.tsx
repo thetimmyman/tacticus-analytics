@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   Chip,
   DataTable,
@@ -227,6 +227,68 @@ describe('DataTable affordances', () => {
     render(<DataTable rows={rows} columns={columns} rowKey={(r) => r.id} />)
     const header = screen.getByRole('columnheader', { name: /Name/u })
     expect(header.className).not.toContain('sticky')
+  })
+
+  it('offers column controls only on an overflowing table and stops at the edges', () => {
+    render(<DataTable rows={rows} columns={columns} rowKey={(r) => r.id} />)
+    const scroller = screen.getByRole('table').parentElement as HTMLElement
+    expect(screen.queryByRole('button', { name: 'Next columns' })).toBeNull()
+    const scrollBy = vi.fn()
+    Object.defineProperties(scroller, {
+      clientWidth: { value: 300 },
+      scrollWidth: { value: 900, configurable: true },
+      scrollBy: { value: scrollBy }
+    })
+    fireEvent.scroll(scroller)
+    const next = screen.getByRole('button', { name: 'Next columns' })
+    const prev = screen.getByRole('button', { name: 'Previous columns' })
+    expect(next).toHaveAttribute('aria-controls', scroller.id)
+    expect(prev).toBeDisabled()
+    fireEvent.click(next)
+    expect(scrollBy).toHaveBeenCalledWith(
+      expect.objectContaining({ left: expect.any(Number) })
+    )
+    expect(scrollBy.mock.calls[0]?.[0].left).toBeGreaterThan(0)
+    scroller.scrollLeft = 600
+    fireEvent.scroll(scroller)
+    expect(next).toBeDisabled()
+    fireEvent.click(prev)
+    expect(scrollBy.mock.calls[1]?.[0].left).toBeLessThan(0)
+    scroller.scrollLeft = 0
+    Object.defineProperty(scroller, 'scrollWidth', { value: 300 })
+    fireEvent.scroll(scroller)
+    expect(screen.queryByRole('button', { name: 'Next columns' })).toBeNull()
+  })
+
+  it('gives a rich header a distinct name and announces the resolved mobile order', () => {
+    render(
+      <DataTable
+        rows={rows}
+        columns={[
+          { ...columns[0]!, header: <span>Player</span>, headerTitle: 'Player' }
+        ]}
+        rowKey={(r) => r.id}
+        mobileCard="auto"
+      />
+    )
+    const field = screen.getByRole('combobox', { name: 'Sort by' })
+    expect(within(field).getByRole('option', { name: 'Player' })).toHaveValue(
+      'name'
+    )
+    fireEvent.change(field, { target: { value: 'name' } })
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Sorted by Player, descending'
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Sort Player ascending' })
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Sorted by Player, ascending'
+    )
+    expect(screen.getByRole('columnheader')).toHaveAttribute(
+      'aria-sort',
+      'ascending'
+    )
   })
 
   it('shows an edge shadow only on a side with more content', () => {

@@ -278,7 +278,6 @@ export default function TokenAvailability({
         {lastSync && (
           <span className="text-xs tabular-nums text-secondary-wh40k">
             {error ? 'Last successful sync: ' : 'Last synced: '}
-            { }
             {hasMounted ? lastSync.toLocaleTimeString() : '—'}
           </span>
         )}

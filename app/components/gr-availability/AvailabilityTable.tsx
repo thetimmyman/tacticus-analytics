@@ -54,13 +54,11 @@ export const AvailabilityTable = ({
             header: 'Player',
             sortable: true,
             sortValue: (player) => player.display_name,
-            className:
-              'text-left py-0.5 sm:py-1 px-0.5 sm:px-2 max-w-[90px] sm:max-w-none',
-            headerClassName:
-              'text-left py-1 px-0.5 sm:px-2 font-medium text-[9px] sm:text-[10px] uppercase tracking-wider text-(--text-tertiary)',
+            className: 'text-left py-1 px-1 sm:px-2',
+            headerClassName: 'text-left text-xs',
             render: (player) => (
               <div className="flex items-center gap-0.5 sm:gap-2">
-                <span className="font-medium text-primary-wh40k text-[11px] sm:text-sm truncate max-w-[80px] sm:max-w-none">
+                <span className="font-medium text-primary-wh40k text-xs sm:text-sm min-w-0 wrap-anywhere">
                   <PlayerLink playerName={player.display_name}>
                     {player.display_name}
                   </PlayerLink>
@@ -90,12 +88,11 @@ export const AvailabilityTable = ({
             sortable: true,
             sortValue: (player) => player.tokens_available,
             className: 'text-center py-0.5 sm:py-1 px-0.5 sm:px-2',
-            headerClassName:
-              'text-center py-1 px-0.5 sm:px-2 font-medium text-[9px] sm:text-[10px] uppercase tracking-wider text-(--text-tertiary)',
+            headerClassName: 'text-center text-xs',
             render: (player) => (
               <div className="flex items-center justify-center gap-0.5">
                 <span
-                  className={`font-bold text-[11px] sm:text-sm ${
+                  className={`font-bold text-xs sm:text-sm ${
                     player.tokens_available >= 3
                       ? 'text-(--primary)'
                       : player.tokens_available === 0
@@ -123,9 +120,8 @@ export const AvailabilityTable = ({
             sortable: true,
             sortValue: (player) => player.nextTokenDisplay ?? '',
             className:
-              'text-center py-0.5 sm:py-1 px-0.5 sm:px-2 text-(--text-tertiary) text-[10px] sm:text-xs',
-            headerClassName:
-              'text-center py-1 px-0.5 sm:px-2 font-medium text-[9px] sm:text-[10px] uppercase tracking-wider text-(--text-tertiary)',
+              'text-center py-0.5 sm:py-1 px-0.5 sm:px-2 text-secondary-wh40k text-xs',
+            headerClassName: 'text-center text-xs',
             render: (player) => {
               const display = player.nextTokenDisplay || '--'
               const compactDisplay = display.replace(/\s/g, '').substring(0, 5)
@@ -143,15 +139,15 @@ export const AvailabilityTable = ({
             sortable: true,
             sortValue: (player) => player.bombs_available,
             className: 'text-center py-0.5 sm:py-1 px-0.5 sm:px-2',
-            headerClassName:
-              'text-center py-1 px-0.5 sm:px-2 font-medium text-[9px] sm:text-[10px] uppercase tracking-wider text-(--text-tertiary)',
+            headerClassName: 'text-center text-xs',
             render: (player) =>
               player.bombs_available > 0 ? (
-                <span className="text-green-400 font-medium text-[11px] sm:text-sm">
-                  <Check className="h-3 w-3 sm:h-4 sm:w-4" />
+                <span className="text-green-400 font-medium text-xs sm:text-sm">
+                  <Check aria-hidden="true" className="mx-auto size-4" />
+                  <span className="sr-only">Available</span>
                 </span>
               ) : (
-                <span className="text-(--text-tertiary) text-[11px] sm:text-sm">
+                <span className="text-secondary-wh40k text-xs sm:text-sm">
                   -
                 </span>
               )
@@ -162,9 +158,8 @@ export const AvailabilityTable = ({
             sortable: true,
             sortValue: (player) => player.nextBombDisplay,
             className:
-              'hidden lg:table-cell text-center py-0.5 sm:py-1 px-2 text-(--text-tertiary)',
-            headerClassName:
-              'hidden lg:table-cell text-center py-1 px-2 font-medium text-[10px] uppercase tracking-wider text-(--text-tertiary)',
+              'hidden lg:table-cell text-center py-0.5 sm:py-1 px-2 text-secondary-wh40k',
+            headerClassName: 'hidden lg:table-cell text-center text-xs',
             render: (player) => player.nextBombDisplay
           },
           {
@@ -172,9 +167,8 @@ export const AvailabilityTable = ({
             header: 'Last Battle',
             sortable: true,
             className:
-              'hidden lg:table-cell text-center py-0.5 sm:py-1 px-2 text-(--text-tertiary)',
-            headerClassName:
-              'hidden lg:table-cell text-center py-1 px-2 font-medium text-[10px] uppercase tracking-wider text-(--text-tertiary)',
+              'hidden lg:table-cell text-center py-0.5 sm:py-1 px-2 text-secondary-wh40k',
+            headerClassName: 'hidden lg:table-cell text-center text-xs',
             sortValue: (player) => player.last_battle_time || '',
             render: (player) => player.lastBattleDisplay
           },
@@ -184,11 +178,10 @@ export const AvailabilityTable = ({
             sortable: true,
             sortValue: (player) => player.battles_with_damage,
             className: 'text-center py-0.5 sm:py-1 px-0.5 sm:px-2',
-            headerClassName:
-              'text-center py-1 px-0.5 sm:px-2 font-medium text-[9px] sm:text-[10px] uppercase tracking-wider text-(--text-tertiary)',
+            headerClassName: 'text-center text-xs',
             render: (player) => (
               <span
-                className={`font-medium text-[11px] sm:text-sm ${
+                className={`font-medium text-xs sm:text-sm ${
                   player.battles_with_damage === 0
                     ? 'text-(--accent)'
                     : player.battles_with_damage < 10

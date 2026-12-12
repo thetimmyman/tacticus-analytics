@@ -53,7 +53,7 @@ describe('AvailabilityTable DataTable migration', () => {
     const activeHeader = screen.getByRole('button', {
       name: 'Sort Tkn ascending'
     })
-    expect(activeHeader.className).toContain('text-[9px]')
+    expect(activeHeader).toHaveClass('text-xs', 'min-h-11')
     expect(firstPlayer()).toContain('Beta')
   })
 

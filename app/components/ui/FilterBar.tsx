@@ -9,7 +9,7 @@
  * only when the caller knows what the count covers.
  */
 
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, RotateCcw } from 'lucide-react'
 
 export interface FilterBarProps {
@@ -61,6 +61,7 @@ export function FilterBar({
 }: FilterBarProps) {
   const [open, setOpen] = useState(false)
   const secondaryId = useId()
+  const toggle = useRef<HTMLButtonElement>(null)
   // Reset shows whenever anything is active, not only when the collapsed group is.
   const hasActive = (activeCount ?? activeSecondaryCount) > 0
   const wideOpen = secondaryOpenOnWide || secondaryInlineOnWide
@@ -68,6 +69,14 @@ export function FilterBar({
   const secondaryGroup = secondaryFilters && (open || wideOpen) && (
     <div
       id={secondaryId}
+      onKeyDown={(event) => {
+        if (!open || event.defaultPrevented || event.key !== 'Escape') return
+        if (wideOpen && window.matchMedia('(min-width: 40rem)').matches) return
+        event.preventDefault()
+        event.stopPropagation()
+        setOpen(false)
+        toggle.current?.focus()
+      }}
       className={
         inline
           ? open
@@ -83,7 +92,7 @@ export function FilterBar({
   )
 
   return (
-    <div className="space-y-2" data-testid="filter-bar">
+    <div className="min-w-0 space-y-2" data-testid="filter-bar">
       {search && (
         <div className="flex flex-wrap items-center gap-2">{search}</div>
       )}
@@ -95,7 +104,8 @@ export function FilterBar({
           {secondaryFilters && (
             <button
               type="button"
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-(--card-border) px-3 text-sm ${wideOpen ? 'sm:hidden' : ''}`}
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-(--card-border) px-3 text-sm text-primary-wh40k hover:bg-(--hover-bg) aria-expanded:bg-(--hover-bg) ${wideOpen ? 'sm:hidden' : ''}`}
+              ref={toggle}
               aria-expanded={open}
               aria-controls={secondaryId}
               onClick={() => setOpen((previous) => !previous)}
@@ -106,7 +116,7 @@ export function FilterBar({
                   <>
                     {' '}
                     <span
-                      className="font-semibold"
+                      className="font-bold tabular-nums"
                       data-testid="filter-bar-active-count"
                     >
                       ({activeSecondaryCount} active)
@@ -124,21 +134,23 @@ export function FilterBar({
           {hasActive && onReset && (
             <button
               type="button"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-(--card-border) px-3 text-sm font-semibold"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-(--card-border) px-3 text-sm text-primary-wh40k hover:bg-(--hover-bg) aria-expanded:bg-(--hover-bg) font-semibold"
               onClick={onReset}
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
               <span>Reset</span>
             </button>
           )}
-          {actions && <div className="ml-auto">{actions}</div>}
+          {actions && <div className="ml-auto max-w-full">{actions}</div>}
         </div>
       )}
       {!inline && secondaryGroup}
-      {resultCount && (
+      {resultCount != null && resultCount !== false && (
         <p
           className="text-sm text-secondary-wh40k"
           data-testid="filter-bar-count"
+          aria-live="polite"
+          aria-atomic="true"
         >
           {resultCount}
         </p>

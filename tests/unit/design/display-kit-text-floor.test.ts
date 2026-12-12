@@ -10,9 +10,8 @@ import tailwindConfig from '@/tailwind.config'
 const FLOOR_PX = 10.5
 const ROOT_FONT_PX = 16
 
-// DataTable's dense header (9px/10px, pinned by AvailabilityTable.test.tsx) predates
-// the floor and is deliberately not covered yet.
 const KIT_FILES = [
+  'packages/ui-kit/src/DataTable.tsx',
   'packages/ui-kit/src/Panel.tsx',
   'packages/ui-kit/src/Stat.tsx',
   'packages/ui-kit/src/Chip.tsx',

@@ -14,8 +14,8 @@ export interface EmptyStateProps {
 
 const sizeClass = {
   sm: 'p-4 gap-2',
-  md: 'p-8 gap-3',
-  lg: 'p-12 gap-4'
+  md: 'px-4 py-6 gap-2 sm:p-8 sm:gap-3',
+  lg: 'px-4 py-8 gap-3 sm:p-12 sm:gap-4'
 } as const
 
 export function EmptyState({
@@ -35,16 +35,17 @@ export function EmptyState({
       )}
     >
       {EmptyIcon && (
-        <EmptyIcon
-          className="h-8 w-8 text-(--text-tertiary)"
-          aria-hidden="true"
-        />
+        <EmptyIcon className="size-9 text-secondary-wh40k" aria-hidden="true" />
       )}
       {title && (
-        <p className="text-sm font-medium text-primary-wh40k">{title}</p>
+        <p className="max-w-full text-sm font-semibold wrap-anywhere text-primary-wh40k">
+          {title}
+        </p>
       )}
-      {children && <div className="text-sm">{children}</div>}
-      {action && <div className="pt-1">{action}</div>}
+      {children && (
+        <div className="max-w-prose text-sm wrap-anywhere">{children}</div>
+      )}
+      {action && <div className="max-w-full pt-1">{action}</div>}
     </div>
   )
 }

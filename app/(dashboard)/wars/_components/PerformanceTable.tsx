@@ -13,13 +13,11 @@ const columns: DataTableColumn<UnitPerformance, SortKey>[] = [
     header: 'Unit',
     sortValue: (row) => row.unit.name,
     render: (row) => (
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
         <UnitRow units={[row.unit]} size="sm" />
-        <div>
+        <div className="min-w-0 max-w-full wrap-anywhere">
           <div className="font-medium text-primary-wh40k">{row.unit.name}</div>
-          <div className="text-xs text-(--text-tertiary)">
-            {row.unit.faction}
-          </div>
+          <div className="text-xs text-secondary-wh40k">{row.unit.faction}</div>
         </div>
       </div>
     )
@@ -27,24 +25,28 @@ const columns: DataTableColumn<UnitPerformance, SortKey>[] = [
   {
     key: 'uses',
     header: 'Uses',
+    align: 'right',
     sortValue: (row) => row.uses,
     render: (row) => formatNumber(row.uses)
   },
   {
     key: 'winRate',
     header: 'Win rate',
+    align: 'right',
     sortValue: (row) => row.winRate,
     render: (row) => formatPercent(row.winRate)
   },
   {
     key: 'avgScore',
     header: 'Avg score',
+    align: 'right',
     sortValue: (row) => row.avgScore,
     render: (row) => formatNumber(row.avgScore)
   },
   {
     key: 'avgKills',
     header: 'Avg kills',
+    align: 'right',
     sortValue: (row) => row.avgKills,
     render: (row) => (row.avgKills > 0 ? row.avgKills.toFixed(1) : '—')
   }

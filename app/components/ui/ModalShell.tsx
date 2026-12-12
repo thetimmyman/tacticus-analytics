@@ -71,7 +71,7 @@ export function ModalShell({
   useEffect(() => {
     if (!onClose) return undefined
     const handler = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
         event.stopPropagation()
         onClose()
       }
@@ -111,12 +111,17 @@ export function ModalShell({
         !el.hasAttribute('disabled') &&
         el.getAttribute('aria-hidden') !== 'true'
     )
-    if (focusables.length === 0) return
+    if (focusables.length === 0) {
+      // A busy confirmation can temporarily disable every button.
+      event.preventDefault()
+      dialog.focus()
+      return
+    }
     const first = focusables[0]!
     const last = focusables[focusables.length - 1]!
     const active = document.activeElement as HTMLElement | null
     if (event.shiftKey) {
-      if (active === first || !dialog.contains(active)) {
+      if (active === first || active === dialog || !dialog.contains(active)) {
         event.preventDefault()
         last.focus()
       }
@@ -146,7 +151,7 @@ export function ModalShell({
   return (
     <div
       className={clsx(
-        'fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4',
+        'fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4',
         className
       )}
       onMouseDown={handleBackdropMouseDown}
@@ -161,7 +166,8 @@ export function ModalShell({
         {...labelledProps}
         aria-describedby={descriptionId}
         className={clsx(
-          'card-wh40k w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 relative outline-hidden',
+          'card-wh40k relative max-h-[calc(100dvh_-_2rem)] w-full min-w-0 space-y-4 overflow-y-auto overscroll-contain p-4 text-primary-wh40k shadow-xl outline-hidden sm:p-6',
+          renderClose && onClose && '[&>button:first-child+*]:pr-11',
           sizeClass[size],
           contentClassName
         )}
@@ -171,7 +177,7 @@ export function ModalShell({
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="absolute top-3 right-3 inline-flex h-11 w-11 items-center justify-center rounded-sm text-secondary-wh40k hover:text-primary-wh40k hover:bg-(--bg-secondary) transition-colors duration-fast focus:outline-hidden focus:ring-2 focus:ring-(--accent)"
+            className="absolute top-1.5 right-1.5 inline-flex h-11 w-11 items-center justify-center rounded-lg sm:top-3 sm:right-3 text-secondary-wh40k hover:text-primary-wh40k hover:bg-(--bg-secondary) transition-colors duration-fast focus:outline-hidden focus:ring-2 focus:ring-(--accent)"
           >
             <span aria-hidden="true" className="text-2xl leading-none">
               ×

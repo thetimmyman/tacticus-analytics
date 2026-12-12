@@ -182,7 +182,12 @@ component, the new one is canonical for new work:
 | Table                            | `DataTable`, always               | none; no second table is added                  |
 
 `DataTable` also takes `stickyHeader` (with `maxHeight`) and always shows an edge
-shadow on a side that has more columns beyond it.
+shadow on a side that has more columns beyond it. The column arrows appear
+only when the table overflows. Give a rich header a short `sortLabel` so its
+mobile option, sort control and announcement use the same words. Keep any
+longer explanation in `headerTitle`. Sortable headers use 12px type and at
+least 44px of height. For wide comparisons, leave the first column available
+for a row identifier that can wrap while the other columns move.
 
 ### Compact phone tier
 

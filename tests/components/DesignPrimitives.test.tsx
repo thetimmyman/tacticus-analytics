@@ -147,6 +147,28 @@ describe('Design primitives accessibility', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps keyboard focus inside a busy confirmation with no enabled action', () => {
+    const onCancel = vi.fn()
+    render(
+      <ConfirmDialog
+        open
+        busy
+        title="Saving example"
+        onCancel={onCancel}
+        onConfirm={vi.fn()}
+      />
+    )
+    const dialog = screen.getByRole('dialog', { name: 'Saving example' })
+    dialog.focus()
+    expect(fireEvent.keyDown(dialog, { key: 'Tab' })).toBe(false)
+    expect(fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })).toBe(
+      false
+    )
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(dialog).toHaveFocus()
+  })
+
   it('supports keyboard sorting while preserving native row semantics', () => {
     const onRowClick = vi.fn()
     type Row = { id: string; name: string; score: number }
