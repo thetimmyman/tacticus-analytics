@@ -1,286 +1,183 @@
 'use client'
 
-import { memo, useState } from 'react'
-import { X, Edit2, Check } from 'lucide-react'
-import { useHeroCatalog } from '@/app/lib/catalogs'
-import { resolveHeroPortrait } from '@/app/lib/catalogs/hero-portrait-resolver'
-import { StarDisplayFromCount } from '@/app/components/StarDisplay'
-import type { HeroRequirement } from './HeroRequirementRow'
-import { abbreviateRank, formatAbilities } from './requirement-formatters'
+import { useId } from 'react'
+import { ChevronDown, Trash2 } from 'lucide-react'
+import { getRankIndexFromName, RANK_NAMES } from '@/app/lib/tacticus/ranks'
+import { HeroSummary } from './RequirementCard'
+import {
+  levelFields,
+  RARITY_OPTIONS,
+  type HeroDraft
+} from './min-requirements/requirements-shared'
 
-type HeroRequirementCardProps = {
-  value: HeroRequirement
-  onChange: (next: HeroRequirement) => void
-  onRemove: () => void
-  rankOptions: Array<{ label: string; index: number }>
-  rarityOptions: string[]
-  isEditing?: boolean
+const field =
+  'mt-1 min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--card-bg) px-2 text-sm font-normal text-primary-wh40k placeholder:text-secondary-wh40k aria-invalid:border-(--danger)'
+const menu =
+  field +
+  ' [--select-arrow-space:1.4rem] [background-size:16px_16px] [background-position:right_4px_center]'
+type Props = {
+  hero: HeroDraft
+  expanded: boolean
+  error: { field: string; message: string } | null
+  listId: string
+  toggle: () => void
+  update: (next: HeroDraft) => void
+  remove: () => void
 }
-
-function HeroRequirementCard({
-  value,
-  onChange,
-  onRemove,
-  rankOptions,
-  rarityOptions,
-  isEditing: initialEditing = false
-}: HeroRequirementCardProps) {
-  const { data: heroCatalog } = useHeroCatalog()
-  const [isEditing, setIsEditing] = useState(initialEditing)
-
-  const resolved = resolveHeroPortrait(value.hero_name, heroCatalog)
-  const displayName = resolved.displayName || 'Unknown Hero'
-  const portraitUrl = resolved.portraitUrl
-  const fallbackBadge = resolved.fallbackBadge || '?'
-
-  const setField = <K extends keyof HeroRequirement>(
-    key: K,
-    nextValue: HeroRequirement[K]
-  ) => {
-    onChange({ ...value, [key]: nextValue })
-  }
-
-  if (isEditing) {
-    return (
-      <div className="rounded-lg border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] p-3 space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            {portraitUrl ? (
-              <img
-                src={portraitUrl}
-                alt={displayName}
-                className="h-8 w-8 rounded-full object-cover border border-(--card-border)"
-              />
-            ) : (
-              <div className="h-8 w-8 rounded-full bg-(--card-bg) border border-(--card-border) flex items-center justify-center text-xs font-bold text-(--text-tertiary)">
-                {fallbackBadge}
-              </div>
-            )}
-            <input
-              value={value.hero_name}
-              onChange={(e) => setField('hero_name', e.target.value)}
-              className="w-32 rounded-sm border border-(--card-border) bg-(--bg-secondary) px-2 py-1 text-xs text-primary-wh40k"
-              placeholder="Hero name"
-            />
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setIsEditing(false)}
-              className="p-1 text-(--accent) hover:text-[color-mix(in_srgb,var(--accent)_80%,transparent)]"
-              title="Done editing"
-            >
-              <Check className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onRemove}
-              className="p-1 text-red-400 hover:text-red-300"
-              title="Remove hero"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          <label className="text-[11px] text-(--text-tertiary) space-y-0.5">
-            <span>Min Rank</span>
-            <select
-              value={value.min_rank ?? ''}
-              onChange={(e) => {
-                const label = e.target.value || null
-                const selected =
-                  rankOptions.find((o) => o.label === label) || null
-                onChange({
-                  ...value,
-                  min_rank: label,
-                  min_rank_index: selected?.index ?? null
-                })
-              }}
-              className="w-full rounded-sm border border-(--card-border) bg-(--bg-secondary) px-1 py-0.5 text-[11px] text-primary-wh40k"
-            >
-              <option value="">-</option>
-              {rankOptions.map((opt) => (
-                <option key={opt.label} value={opt.label}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="text-[11px] text-(--text-tertiary) space-y-0.5">
-            <span>Stars</span>
-            <input
-              type="number"
-              min={0}
-              max={10}
-              value={value.min_stars ?? ''}
-              onChange={(e) => {
-                const parsed = Number(e.target.value)
-                setField('min_stars', Number.isFinite(parsed) ? parsed : null)
-              }}
-              className="w-full rounded-sm border border-(--card-border) bg-(--bg-secondary) px-1 py-0.5 text-[11px] text-primary-wh40k"
-              placeholder="0"
-            />
-          </label>
-
-          <label className="text-[11px] text-(--text-tertiary) space-y-0.5">
-            <span>Rarity</span>
-            <select
-              value={value.min_rarity ?? ''}
-              onChange={(e) => setField('min_rarity', e.target.value || null)}
-              className="w-full rounded-sm border border-(--card-border) bg-(--bg-secondary) px-1 py-0.5 text-[11px] text-primary-wh40k"
-            >
-              <option value="">-</option>
-              {rarityOptions.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          <label className="text-[11px] text-(--text-tertiary) space-y-0.5">
-            <span>Active</span>
-            <input
-              type="number"
-              min={0}
-              value={value.min_ability_active ?? ''}
-              onChange={(e) => {
-                const parsed = Number(e.target.value)
-                setField(
-                  'min_ability_active',
-                  Number.isFinite(parsed) ? parsed : null
-                )
-              }}
-              className="w-full rounded-sm border border-(--card-border) bg-(--bg-secondary) px-1 py-0.5 text-[11px] text-primary-wh40k"
-              placeholder="55"
-            />
-          </label>
-
-          <label className="text-[11px] text-(--text-tertiary) space-y-0.5">
-            <span>Passive</span>
-            <input
-              type="number"
-              min={0}
-              value={value.min_ability_passive ?? ''}
-              onChange={(e) => {
-                const parsed = Number(e.target.value)
-                setField(
-                  'min_ability_passive',
-                  Number.isFinite(parsed) ? parsed : null
-                )
-              }}
-              className="w-full rounded-sm border border-(--card-border) bg-(--bg-secondary) px-1 py-0.5 text-[11px] text-primary-wh40k"
-              placeholder="55"
-            />
-          </label>
-
-          <label className="text-[11px] text-(--text-tertiary) space-y-0.5">
-            <span>Mythic</span>
-            <input
-              type="number"
-              min={0}
-              max={4}
-              value={value.min_ability_mythic ?? ''}
-              onChange={(e) => {
-                const parsed = Number(e.target.value)
-                setField(
-                  'min_ability_mythic',
-                  Number.isFinite(parsed) ? parsed : null
-                )
-              }}
-              className="w-full rounded-sm border border-(--card-border) bg-(--bg-secondary) px-1 py-0.5 text-[11px] text-primary-wh40k"
-              placeholder="0-4"
-            />
-          </label>
-        </div>
-
-        <label className="text-[11px] text-(--text-tertiary) space-y-0.5">
-          <span>Notes</span>
-          <input
-            value={value.notes ?? ''}
-            onChange={(e) => setField('notes', e.target.value || null)}
-            className="w-full rounded-sm border border-(--card-border) bg-(--bg-secondary) px-1 py-0.5 text-[11px] text-primary-wh40k"
-            placeholder="Equipment, strategy notes..."
-          />
-        </label>
-      </div>
-    )
-  }
-
+export default function HeroRequirementCard({
+  hero,
+  expanded,
+  error,
+  listId,
+  toggle,
+  update,
+  remove
+}: Props) {
+  const id = useId()
+  const invalid = (name: string) =>
+    error?.field === name
+      ? { 'aria-invalid': true, 'aria-describedby': id + '-error' }
+      : {}
   return (
-    <div className="group relative flex items-center gap-2 rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-2 hover:border-(--card-border-hover) transition-colors">
-      {/* Portrait */}
-      {portraitUrl ? (
-        <img
-          src={portraitUrl}
-          alt={displayName}
-          className="h-10 w-10 rounded-full object-cover border-2 border-(--card-border) shrink-0"
+    <li className="min-w-0 rounded-lg border border-(--card-border) bg-(--bg-secondary)">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={toggle}
+        className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg p-2 hover:bg-(--hover-bg)"
+      >
+        <HeroSummary hero={hero} />
+        <span className="sr-only">
+          {expanded ? 'Collapse minimums' : 'Edit minimums'}
+        </span>
+        <ChevronDown
+          aria-hidden
+          className={
+            'size-4 shrink-0 text-secondary-wh40k ' +
+            (expanded ? 'rotate-180' : '')
+          }
         />
-      ) : (
-        <div className="h-10 w-10 rounded-full bg-(--card-bg) border-2 border-(--card-border) flex items-center justify-center text-sm font-bold text-(--text-tertiary) shrink-0">
-          {fallbackBadge}
-        </div>
-      )}
-
-      {/* Details */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-xs font-semibold text-primary-wh40k truncate">
-            {displayName}
-          </span>
-          {value.min_stars != null && value.min_stars > 0 && (
-            <StarDisplayFromCount stars={value.min_stars} size="sm" showLabel />
-          )}
-        </div>
-        <div className="flex items-center gap-2 text-[11px] text-secondary-wh40k">
-          {value.min_rank && (
-            <span className="font-mono">{abbreviateRank(value.min_rank)}</span>
-          )}
-          {(value.min_ability_active != null ||
-            value.min_ability_passive != null ||
-            value.min_ability_mythic != null) && (
-            <span className="font-mono">
-              {formatAbilities(
-                value.min_ability_active,
-                value.min_ability_passive,
-                value.min_ability_mythic
-              )}
-            </span>
-          )}
-        </div>
-        {value.notes && (
-          <div className="text-[11px] text-(--text-tertiary) italic truncate mt-0.5">
-            {value.notes}
+      </button>
+      <div id={id} hidden={!expanded}>
+        {expanded && (
+          <div className="@container/unit grid min-w-0 gap-2 border-t border-(--card-border) p-2 text-xs font-medium text-secondary-wh40k">
+            <div className="grid min-w-0 grid-cols-1 gap-2 @min-[15rem]/unit:grid-cols-2 @min-[27rem]/unit:grid-cols-[1.2fr_1fr_1fr]">
+              <label className="min-w-0 @min-[15rem]/unit:col-span-2 @min-[27rem]/unit:col-span-1">
+                Hero name
+                <input
+                  type="text"
+                  autoComplete="off"
+                  list={listId}
+                  className={field}
+                  value={hero.hero_name}
+                  {...invalid('hero_name')}
+                  onChange={(event) =>
+                    update({ ...hero, hero_name: event.currentTarget.value })
+                  }
+                />
+              </label>
+              <label className="min-w-0">
+                Rank
+                <select
+                  className={menu}
+                  value={hero.min_rank ?? ''}
+                  onChange={(event) => {
+                    const next = event.currentTarget.value
+                    update({
+                      ...hero,
+                      min_rank: next || null,
+                      min_rank_index: getRankIndexFromName(next)
+                    })
+                  }}
+                >
+                  <option value="">No minimum</option>
+                  {hero.min_rank && !RANK_NAMES.includes(hero.min_rank) && (
+                    <option>{hero.min_rank}</option>
+                  )}
+                  {RANK_NAMES.map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="min-w-0">
+                Rarity
+                <select
+                  className={menu}
+                  value={hero.min_rarity ?? ''}
+                  onChange={(event) =>
+                    update({
+                      ...hero,
+                      min_rarity: event.currentTarget.value || null
+                    })
+                  }
+                >
+                  <option value="">No minimum</option>
+                  {hero.min_rarity &&
+                    !RARITY_OPTIONS.includes(hero.min_rarity) && (
+                      <option>{hero.min_rarity}</option>
+                    )}
+                  {RARITY_OPTIONS.map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="grid min-w-0 grid-cols-2 gap-2 @min-[17rem]/unit:grid-cols-4">
+              {levelFields.map(({ key, label, max }) => (
+                <label key={key} className="min-w-0">
+                  {label}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder={max === null ? 'None' : '0–' + max}
+                    className={field + ' tabular-nums'}
+                    value={hero[key]}
+                    {...invalid(key)}
+                    onChange={(event) =>
+                      update({ ...hero, [key]: event.currentTarget.value })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="grid min-w-0 grid-cols-1 items-end gap-2 @min-[27rem]/unit:grid-cols-[1fr_auto]">
+              <label className="min-w-0">
+                Hero notes
+                <textarea
+                  rows={2}
+                  className={field + ' block resize-y py-2'}
+                  value={hero.notes ?? ''}
+                  onChange={(event) =>
+                    update({
+                      ...hero,
+                      notes: event.currentTarget.value || null
+                    })
+                  }
+                />
+              </label>
+              <button
+                type="button"
+                onClick={remove}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-(--card-border) px-3 text-sm font-medium text-primary-wh40k hover:bg-(--hover-bg)"
+              >
+                <Trash2 className="size-4" aria-hidden />
+                Remove hero
+              </button>
+            </div>
           </div>
         )}
       </div>
-
-      {/* Actions (visible on hover) */}
-      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-        <button
-          type="button"
-          onClick={() => setIsEditing(true)}
-          className="p-1 text-(--text-tertiary) hover:text-(--accent)"
-          title="Edit"
+      {error && (
+        <p
+          role="status"
+          id={id + '-error'}
+          className="px-2 pb-2 text-sm font-semibold text-primary-wh40k"
         >
-          <Edit2 className="h-3 w-3" />
-        </button>
-        <button
-          type="button"
-          onClick={onRemove}
-          className="p-1 text-(--text-tertiary) hover:text-red-400"
-          title="Remove"
-        >
-          <X className="h-3 w-3" />
-        </button>
-      </div>
-    </div>
+          {error.message}
+        </p>
+      )}
+    </li>
   )
 }
-
-export default memo(HeroRequirementCard)

@@ -71,7 +71,7 @@ it('loads each default stage once and shares its result with the requirements ed
   })
   expect(teamCalls()).toEqual(['/api/playbooks/magnus/teams'])
   tab('Requirements')
-  await screen.findAllByText(/Open with the marked squad/)
+  await screen.findByText(/Open with the marked squad/)
   expect(teamCalls()).toHaveLength(1)
 })
 it('explains the actual tactic and distinguishes average, P75 and P90 from a missing median', async () => {
@@ -159,7 +159,7 @@ it('loads a read-only guide on request from performance, preserves the chosen se
     '/boss-playbooks/magnus'
   )
   tab('Requirements')
-  await screen.findAllByText(/Open with the marked squad/)
+  await screen.findByText(/Open with the marked squad/)
   expect(screen.queryByRole('button', { name: /Add|Edit|Set up/ })).toBeNull()
   expand()
   expect(screen.queryByRole('tab')).toBeNull()

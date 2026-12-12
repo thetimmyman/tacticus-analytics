@@ -33,7 +33,7 @@ function requirement(index: number, guild: boolean): RequirementEntry {
     is_verified: index === 0,
     updated_at: '2026-07-02T00:00:00Z',
     guild_code: guild ? 'EXAMPLE' : null,
-    cluster_code: guild ? null : 'EXAMPLE',
+    cluster_code: 'EXAMPLE',
     hero_requirements: units
       .slice(0, index === 0 ? 5 : 2)
       .map((hero_name, i) => {
@@ -100,6 +100,7 @@ export function guideApi(mode: string) {
       const next = {
         ...requirement(0, Boolean(input.guild_specific)),
         ...input,
+        boss_id: 'magnus',
         id: index === -1 ? 'example-' + input.meta_team_id : dest[index]!.id
       }
       if (index === -1) dest.push(next)
@@ -112,7 +113,8 @@ export function guideApi(mode: string) {
       return Response.json({
         requirements: shared,
         guild_requirements: guild,
-        user_guild_code: 'EXAMPLE'
+        user_guild_code: 'EXAMPLE',
+        shared_scope: 'cluster'
       })
     if (endpoint === 'maps')
       return Response.json({

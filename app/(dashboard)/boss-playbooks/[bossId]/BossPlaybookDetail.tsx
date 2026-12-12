@@ -35,6 +35,8 @@ function Guide({
   const [view, setView] = useState<GuideView>('teams')
   const [opened, setOpened] = useState<GuideView[]>(['teams'])
   const teams = useGuideTeams(boss.id)
+  const [dirty, setDirty] = useState(false)
+  const separate = dirty ? { target: '_blank', rel: 'noopener noreferrer' } : {}
   const options = [
     { value: 'teams', label: 'Teams' },
     { value: 'tactics', label: 'Tactics' },
@@ -50,12 +52,17 @@ function Guide({
             Full playbook <ArrowUpRight className="size-4" aria-hidden />
           </Link>
         ) : (
-          <Link className={linkClass} href="/boss-playbooks?view=library">
+          <Link
+            {...separate}
+            className={linkClass}
+            href="/boss-playbooks?view=library"
+          >
             <ArrowLeft aria-hidden className="size-4" />
             All playbooks
           </Link>
         )}
         <Link
+          {...separate}
           className={linkClass}
           href={'/meta-atlas?boss=' + encodeURIComponent(boss.name)}
         >
@@ -64,6 +71,11 @@ function Guide({
           <ArrowUpRight aria-hidden className="size-3.5" />
         </Link>
       </div>
+      {dirty && (
+        <p role="status" className="text-xs font-medium text-secondary-wh40k">
+          Unsaved requirements · Guide links open in a new tab.
+        </p>
+      )}
       <QuickStatsCard boss={boss} />
       <SegmentedToggle<GuideView>
         label="Playbook sections"
@@ -101,6 +113,7 @@ function Guide({
                 bossId={boss.id}
                 canEdit={canEdit}
                 raidTeams={teams.lineups}
+                onDirtyChange={setDirty}
               />
             ) : (
               <MapsBoardsSection bossId={boss.id} />
