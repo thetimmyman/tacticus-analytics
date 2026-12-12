@@ -434,7 +434,7 @@ async function loadCompletedSeasonsIndex(
 
   const index = new Map<number, SeasonIndexEntry>()
   seasons.forEach((season, idx) => {
-    const totalAttempts = counts[idx]
+    const totalAttempts = counts[idx] ?? 0
     if (totalAttempts <= 0) return
     const bucket = grouped.get(season)!
     index.set(season, {
