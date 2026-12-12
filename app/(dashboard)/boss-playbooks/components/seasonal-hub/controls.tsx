@@ -125,6 +125,8 @@ export function EncounterCommandRow({
   return (
     <section
       id={sectionId}
+      tabIndex={-1}
+      aria-label={title}
       className="scroll-mt-32 rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)]"
     >
       <div className="flex items-start justify-between gap-3 border-b border-(--card-border) px-4 py-4">
@@ -158,9 +160,10 @@ export function EncounterCommandRow({
           <button
             type="button"
             onClick={() => setMobileOpsOpen(true)}
-            aria-label={`Expand ops settings for ${title}`}
+            aria-expanded={mobileOpsOpen}
             className="block w-full border-b border-(--card-border) px-4 py-3 text-left xl:hidden"
           >
+            <span className="sr-only">Edit instructions for {title}</span>
             {mobileSummary}
           </button>
         ) : (

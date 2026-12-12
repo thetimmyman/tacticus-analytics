@@ -96,7 +96,7 @@ export function EncounterReplays({
         {availableReplayCount > 0 && (
           <Link
             href={encounterCatalogHref(encounter)}
-            className="text-[11px] font-semibold uppercase tracking-[0.14em] text-(--accent) hover:underline"
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-wh40k hover:underline"
           >
             {availableReplayCount === 1
               ? 'View 1 replay'

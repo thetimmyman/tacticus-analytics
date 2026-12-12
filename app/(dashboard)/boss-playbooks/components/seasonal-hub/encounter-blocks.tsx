@@ -148,23 +148,15 @@ export function EncounterTitle({
     </div>
   )
   const heading = (
-    <h3 className="truncate text-xl font-semibold text-primary-wh40k">
+    <h3 className="text-base leading-tight font-bold wrap-anywhere text-primary-wh40k sm:text-xl">
       {title}
     </h3>
   )
   return (
     <div className="flex min-w-0 items-center gap-3">
-      {href ? (
-        <Link
-          href={href}
-          className="shrink-0"
-          aria-label={`Open ${title} playbook`}
-        >
-          {portrait}
-        </Link>
-      ) : (
-        portrait
-      )}
+      <div className="shrink-0" aria-hidden>
+        {portrait}
+      </div>
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {href ? (
@@ -330,18 +322,18 @@ export function OpsSummaryRow({
 export function StatusPill({ card }: { card: SeasonalBossCardData }) {
   const ready = bossReady(card)
   const label = ready
-    ? 'All updates applied'
-    : 'Please update target token allocation and/or assigned role.'
+    ? 'Main role and token target set'
+    : 'Main role or token target missing'
   return (
     <span
       role="img"
       title={label}
       aria-label={label}
       className={clsx(
-        'inline-flex h-6 w-6 items-center justify-center rounded-full border',
+        'inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-primary-wh40k',
         ready
-          ? 'border-emerald-300/35 bg-emerald-300/10 text-emerald-300'
-          : 'border-amber-300/40 bg-amber-300/10 text-amber-300'
+          ? 'border-(--success) bg-[color-mix(in_srgb,var(--success)_14%,transparent)]'
+          : 'border-(--warning) bg-[color-mix(in_srgb,var(--warning)_14%,transparent)]'
       )}
     >
       {ready ? (

@@ -494,8 +494,8 @@ export function OpsPanel({
   const canExpandOps = canManageHerald || canManageTargets
 
   const mainSubtitle = (
-    <div className="text-xs uppercase tracking-wide text-(--text-tertiary)">
-      {card.boardId}
+    <div title={card.boardId} className="text-sm text-secondary-wh40k">
+      {card.boardLabel}
     </div>
   )
 
@@ -522,7 +522,7 @@ export function OpsPanel({
     <OpsCard
       title="Main Ops"
       description="Main stays kill-only. Prime behavior is configured per side."
-      status={<StatusPill card={card} />}
+      status={canManageHerald ? <StatusPill card={card} /> : undefined}
     >
       <div className="flex items-center justify-between gap-2">
         <div>
@@ -633,6 +633,9 @@ export function OpsPanel({
 
   return (
     <div className="space-y-4">
+      <span role="status" className="sr-only">
+        {state.saveStatus === 'saved' && !state.dirty && 'Herald changes saved'}
+      </span>
       <EncounterCommandRow
         encounter={card.mainEncounter}
         title={card.bossName}
@@ -647,15 +650,12 @@ export function OpsPanel({
       >
         <span
           className={clsx(
-            'rounded-md border px-2 py-1 text-xs font-semibold',
-            card.rarity === 'Mythic'
-              ? 'border-amber-400/40 bg-amber-400/10 text-amber-200'
-              : 'border-sky-300/40 bg-sky-300/10 text-sky-200'
+            'rounded-md border border-(--card-border) bg-(--hover-bg) px-2 py-1 text-xs font-semibold text-primary-wh40k'
           )}
         >
           {card.difficultyCode}
         </span>
-        <StatusPill card={card} />
+        {canManageHerald && <StatusPill card={card} />}
       </EncounterCommandRow>
 
       {card.sideEncounters.map((encounter, index) => {
@@ -774,8 +774,11 @@ export function OpsPanel({
             title={encounter.bossName}
             sectionId={encounterSectionId(card.key, encounter.key)}
             subtitle={
-              <div className="text-xs uppercase tracking-wide text-(--text-tertiary)">
-                {encounter.boardId}
+              <div
+                title={encounter.boardId}
+                className="text-sm wrap-anywhere text-secondary-wh40k"
+              >
+                {encounter.boardLabel}
               </div>
             }
             ops={primeOps}
@@ -804,7 +807,7 @@ export function OpsPanel({
       })}
 
       {/* Sticky save bar, kept clear of the bottom-right widget stack (corner-stack.ts). */}
-      {saveFooter && (
+      {saveFooter && (state.dirty || state.saveStatus === 'saving') && (
         <div
           className={`sticky ${CORNER_STACK_MOBILE_CLEARANCE_CLASS} z-30 mt-2 flex ${CORNER_STACK_INLINE_CLEARANCE_CLASS} ${CORNER_STACK_RIGHT_GUTTER_CLASS}`}
         >

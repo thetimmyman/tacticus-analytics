@@ -12,10 +12,20 @@ export const buildSeasonCanonicalMap = (
 ): Map<string, Set<string>> => {
   const map = new Map<string, Set<string>>()
   allSeasons.forEach((season) => {
-    map.set(season.id, new Set(season.canonicals))
+    // Both rotation identifiers have the same Cawl playbook.
+    const entries = new Set(season.canonicals)
+    if (entries.has('belisariusrw')) entries.add('belisarius')
+    map.set(season.id, entries)
   })
   return map
 }
+
+/** Keep name searches tolerant of apostrophes, accents, and spacing on phones. */
+export const playbookSearchKey = (value: string) =>
+  value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\p{M}\p{P}\s]/gu, '')
 
 export const filterBosses = ({
   bosses,
@@ -28,7 +38,7 @@ export const filterBosses = ({
   selectedSeason: string
   searchQuery: string
 }): Boss[] => {
-  const normalizedQuery = searchQuery.toLowerCase()
+  const normalizedQuery = playbookSearchKey(searchQuery)
   return bosses.filter((boss) => {
     const canonical = canonicalizeBossId(boss.id)
 
@@ -37,12 +47,9 @@ export const filterBosses = ({
       if (!seasonCanonicals?.has(canonical)) return false
     }
 
-    const matchesSearch =
-      boss.name.toLowerCase().includes(normalizedQuery) ||
-      boss.faction.toLowerCase().includes(normalizedQuery) ||
-      (boss.strain && boss.strain.toLowerCase().includes(normalizedQuery))
-
-    return matchesSearch
+    return [boss.name, boss.faction, boss.strain ?? '', boss.id].some((value) =>
+      playbookSearchKey(value).includes(normalizedQuery)
+    )
   })
 }
 
