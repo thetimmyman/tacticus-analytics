@@ -2,7 +2,8 @@
 
 import { formatPercentageDiff } from '@tacticus/app-core/formatters'
 import { formatDuration } from './format-duration'
-import { lapScore, relativeChange, type LapRecord } from './report-laps'
+import { relativeChange, precise } from '../report-values'
+import { lapScore, type LapRecord } from './report-laps'
 import type { BossStatDetail } from '../types'
 
 export function Change({ value }: { value: number | null }) {
@@ -25,12 +26,6 @@ export function Change({ value }: { value: number | null }) {
       {formatPercentageDiff(value, 1)}
     </span>
   )
-}
-
-export function precise(value: number | null | undefined) {
-  return value == null || !Number.isFinite(value)
-    ? '—'
-    : Math.round(value).toLocaleString('en-US')
 }
 
 export function LapBreakdown({

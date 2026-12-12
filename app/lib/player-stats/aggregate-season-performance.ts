@@ -95,6 +95,7 @@ export function aggregateSeasonPerformance(
           vsGuild: 0,
           vsCluster: 0,
           hasGuildComparison: false,
+          hasClusterComparison: false,
           bossDetails: [],
           guild: guildCode
         }
@@ -253,6 +254,7 @@ export function aggregateSeasonPerformance(
       vsGuild: seasonVsGuildAvg,
       vsCluster: seasonVsClusterAvg,
       hasGuildComparison: totalGuildWeight > 0,
+      hasClusterComparison: totalClusterWeight > 0,
       bossDetails,
       guild: seasonGuild
     }

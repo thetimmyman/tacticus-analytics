@@ -1,5 +1,6 @@
 'use client'
 
+import { recordedSeasons } from './season-history'
 import { useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -103,41 +104,7 @@ export function PlayerStatsPage({
     const stats = controllerState.stats
     if (!stats?.historicalPerformance) return null
 
-    const seasons = Object.keys(stats.historicalPerformance)
-      .filter(Boolean)
-      .sort((a, b) => Number(b) - Number(a))
-
-    if (seasons.length === 0) return null
-
-    const radarData = seasons.map((seasonKey) => {
-      const entry = stats.historicalPerformance?.[seasonKey]
-      return {
-        season: `S${seasonKey}`,
-        seasonNumber: Number(seasonKey),
-        vsGuild: entry?.vsGuild ?? 0,
-        vsCluster: entry?.vsCluster ?? 0,
-        clusterRank: entry?.clusterRank,
-        clusterTotal: entry?.totalPlayersInCluster,
-        guildRank: entry?.guildRank,
-        guildTotal: entry?.totalPlayersInGuild,
-        tokens: stats.historicalTokens?.[seasonKey] ?? 0,
-        totalDamage: stats.historicalTotalDamage?.[seasonKey] ?? 0,
-        reliability: stats.historicalReliability?.[seasonKey] ?? null
-      }
-    })
-
-    const recent = radarData.slice(0, 5)
-    const average = (values: typeof radarData, key: 'vsGuild' | 'vsCluster') =>
-      values.length > 0
-        ? values.reduce((sum, item) => sum + (item[key] ?? 0), 0) /
-          values.length
-        : 0
-
-    return {
-      fiveSeasonAvgGuild: average(recent, 'vsGuild'),
-      fiveSeasonAvgCluster: average(recent, 'vsCluster'),
-      radarData
-    }
+    return { seasons: recordedSeasons(stats) }
   }, [controllerState.stats])
 
   const isLoading = status === 'loading'

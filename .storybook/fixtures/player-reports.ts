@@ -1,4 +1,5 @@
 // Synthetic report reads. The server action is replaced only in Storybook.
+import { damageHistoryTrends } from '@/app/lib/player-stats/damage-history'
 import type { PlayerStats } from '@/app/components/playerstats/types'
 
 export const reportStory = () => {
@@ -317,9 +318,14 @@ export function reportResponse(id: string, url: URL) {
       seasonEnd: Date.now() + 3 * 86400000
     })
   const partial = id.endsWith('--partial')
+  const gaps = id.endsWith('--gaps')
   const numbers = id.endsWith('--empty')
     ? []
-    : [112, 111, 110, 109, 108, 107, 106, 105]
+    : id.endsWith('--first-season')
+      ? [112]
+      : gaps
+        ? [112, 110, 109, 107, 104]
+        : [112, 111, 110, 109, 108, 107, 106, 105]
   const delta = [
     0, -880000, -560000, -2405000, -1710000, -2420000, -3750000, -3120000
   ]
@@ -330,7 +336,8 @@ export function reportResponse(id: string, url: URL) {
     avg_damage_per_attack: (current + (delta[i] ?? 0)) / 20,
     bosses_fought: 5,
     best_boss: 'Magnus',
-    best_boss_damage: 720000
+    best_boss_damage:
+      (699000 - offset * 9000 + (delta[i] ?? 0) / 20 - 2 * i * 5500) * 4
   }))
   if (path === '/api/player-stats/historical-performance') {
     if (partial) return failed()
@@ -348,14 +355,21 @@ export function reportResponse(id: string, url: URL) {
         totalPlayersInGuild: 24,
         totalPlayersInCluster: id.endsWith('--guild-only') ? 0 : 86,
         guild: 'EXAMPLE',
-        hasGuildComparison: true
+        hasGuildComparison: !gaps || i !== 1,
+        hasClusterComparison: !id.endsWith('--guild-only') && (!gaps || i !== 2)
       })),
       tokens: pairs(() => 20),
       totalDamage: pairs((i) => values[i]?.avg_damage_per_attack),
-      reliability: pairs((i) => 92 - 3 * i)
+      reliability: pairs((i) =>
+        gaps && i === 2
+          ? undefined
+          : ([92, 88, 91, 78, 80, 77, 82, 71][i] ?? 92)
+      )
     })
   }
   if (path === '/api/meta/player-history') {
+    if (id.endsWith('--restricted') || id.endsWith('--comparison'))
+      return new Response(null, { status: 403 })
     if (partial) return failed()
     return Response.json({
       player_name: name,
@@ -379,15 +393,7 @@ export function reportResponse(id: string, url: URL) {
           }
         })
       ),
-      trends: {
-        direction: 'improving',
-        change_pct: Math.round(88000000 / (current - 880000)),
-        cagr: 4.3,
-        cagr_periods: 7,
-        regression_r2: 0.87,
-        trendline_points: values.map((_, i) => current - 3410000 + i * 470000),
-        has_enough_data: true
-      }
+      trends: damageHistoryTrends(values)
     })
   }
   return failed()

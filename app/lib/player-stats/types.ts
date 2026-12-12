@@ -17,6 +17,7 @@ export interface HistoricalPerformanceEntry {
   vsCluster: number
   /** `vsGuild: 0` alone is ambiguous: exact match or the no-comparison fallback. */
   hasGuildComparison?: boolean
+  hasClusterComparison?: boolean
   clusterRank?: number
   guildRank?: number
   guild?: string

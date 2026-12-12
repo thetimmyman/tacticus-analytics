@@ -124,6 +124,7 @@ export function PlayerStatsDisplay({
       case 'damage':
         return (
           <DamageTrendsChart
+            selectedSeason={selectedSeason}
             playerName={playerName}
             guildCode={resolvedGuildCode}
           />
@@ -164,9 +165,14 @@ export function PlayerStatsDisplay({
               </EmptyState>
             </Panel>
           )
-        if (historicalPerformanceData?.radarData.length)
+        if (historicalPerformanceData?.seasons.length)
           return (
             <HistoricalPerformanceSection
+              key={JSON.stringify([
+                resolvedGuildCode,
+                playerName,
+                selectedSeason
+              ])}
               data={historicalPerformanceData}
               hasValidCluster={hasValidCluster}
               selectedSeason={selectedSeason}

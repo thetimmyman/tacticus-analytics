@@ -35,14 +35,6 @@ function interval(rows: GuildLap[]) {
   return end >= start ? (end - start) / 1000 : null
 }
 
-export function relativeChange(
-  current: number | null,
-  previous?: number | null
-) {
-  if (current == null || !previous || previous <= 0) return null
-  return (current / previous - 1) * 100
-}
-
 function group<T extends GuildLap>(rows: T[]) {
   const grouped = new Map<number, T[]>()
   for (const row of rows) {

@@ -65,6 +65,7 @@ describe('aggregateSeasonPerformance', () => {
         vsGuild: 0,
         vsCluster: 0,
         hasGuildComparison: false,
+        hasClusterComparison: false,
         bossDetails: [],
         guild: 'GUILD1'
       })
@@ -472,6 +473,7 @@ describe('aggregateSeasonPerformance', () => {
       )
 
       expect(result.performanceData['25'].vsCluster).toBeCloseTo(20, 1)
+      expect(result.performanceData['25'].hasClusterComparison).toBe(true)
     })
   })
 })

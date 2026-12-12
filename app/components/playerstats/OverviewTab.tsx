@@ -90,9 +90,11 @@ export function PlayerOverview({
         (seasonEntry?.hasGuildComparison === false && !playerStats.vsGuildAvg)
       ? null
       : playerStats.vsGuildAvg || seasonEntry?.vsGuild || 0
-  const effectiveVsCluster = hasHits
-    ? playerStats.vsClusterAvg || seasonEntry?.vsCluster || 0
-    : null
+  const effectiveVsCluster =
+    !hasHits ||
+    (seasonEntry?.hasClusterComparison === false && !playerStats.vsClusterAvg)
+      ? null
+      : playerStats.vsClusterAvg || seasonEntry?.vsCluster || 0
 
   const effectiveClusterRank =
     playerStats.clusterRanking && playerStats.clusterRanking > 0

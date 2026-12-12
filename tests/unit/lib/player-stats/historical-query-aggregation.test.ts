@@ -89,6 +89,22 @@ async function queryAndAggregate(rows: HistoricalDataRow[]) {
 }
 
 describe('historical query results consumed by season aggregation', () => {
+  it('surfaces failed player reads so a report can be retried', async () => {
+    const client = createSupabaseMock(() =>
+      createChainedMock(null, { message: 'Read failed' }, ['gt'])
+    )
+    client.rpc.mockResolvedValue({ data: [], error: null })
+    await expect(
+      executeBulkQueries(
+        client as unknown as SupabaseClient,
+        'synthetic-player-a',
+        'SYN001',
+        ['SYN001'],
+        ['9999'],
+        null
+      )
+    ).rejects.toThrow('Could not read player battles')
+  })
   it('keeps only qualifying sweeps in the performance numerator after projection', async () => {
     const result = await queryAndAggregate([
       battle(100, 900),

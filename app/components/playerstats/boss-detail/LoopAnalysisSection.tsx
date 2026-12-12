@@ -22,10 +22,10 @@ import {
   type PlayerLaps,
   type LapSummary,
   type TargetLap,
-  relativeChange,
   lapTargetLabel
 } from './report-laps'
-import { Change, precise } from './LapBreakdown'
+import { relativeChange, precise } from '../report-values'
+import { Change } from './LapBreakdown'
 import { formatDuration } from './format-duration'
 
 const targetId = (row: TargetLap) =>

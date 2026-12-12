@@ -95,3 +95,7 @@ export const LapFailure: Story = {}
 export const GuildOnly: Story = {}
 export const Interrupted: Story = {}
 export const Empty: Story = {}
+
+export const Gaps: Story = {}
+export const FirstSeason: Story = {}
+export const Restricted: Story = {}

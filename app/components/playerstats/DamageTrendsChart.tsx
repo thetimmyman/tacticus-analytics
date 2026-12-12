@@ -1,520 +1,372 @@
 'use client'
 
-import {
-  DEFAULT_RECHARTS_TOOLTIP_PROPS,
-  asNumericTooltipFormatter
-} from '@tacticus/charting/tooltip'
-import { DEFAULT_AXIS_STYLES } from '@tacticus/charting/styles'
-import { useState, useEffect, type ComponentType } from 'react'
-import { Card, CardContent } from '@tacticus/ui-kit'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
-import { formatNumber, formatDamage } from '@tacticus/app-core/formatters'
+import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend
-} from '@/app/components/RechartsWrapper'
-import {
-  TrendingUp,
-  TrendingDown,
-  Minus,
-  AlertCircle,
-  BarChart3
-} from 'lucide-react'
-
-type RechartsComponent = ComponentType<Record<string, unknown>>
-const AnyLine = Line as unknown as RechartsComponent
-
-interface SeasonSummary {
-  season: string
-  total_damage: number
-  total_attacks: number
-  avg_damage_per_attack: number
-  bosses_fought: number
-  best_boss: string | null
-  best_boss_damage: number
-}
-
-interface SeasonPerformance {
-  season: string
-  boss_type: string
-  avg_damage: number
-  total_damage: number
-  total_attacks: number
-  best_damage: number
-}
-
-interface TrendData {
-  direction: 'improving' | 'declining' | 'stable'
-  change_pct: number
-  cagr: number
-  cagr_periods: number
-  regression_r2: number
-  trendline_points: number[]
-  has_enough_data: boolean
-}
-
-interface HistoryResponse {
-  player_name: string
-  guild_code: string
-  seasons: SeasonSummary[]
-  boss_breakdown: SeasonPerformance[]
-  trends: TrendData
-  message?: string
-}
+import { ArrowDownRight, ChartLine, LockKeyhole, RotateCw } from 'lucide-react'
+import { formatDamage } from '@tacticus/app-core/formatters'
+import { type HistoryResponse } from '@/app/lib/player-stats/damage-history'
+import { SeasonPlot, type Series } from './SeasonPlot'
+import { seasonTimeline } from './season-history'
+import { precise, signed } from './report-values'
+import { BossHistory, DamageDetails } from './DamageHistoryDetails'
 
 interface DamageTrendsChartProps {
   playerName: string
   guildCode: string
+  selectedSeason?: string
 }
 
-export function DamageTrendsChart({
-  playerName,
-  guildCode
-}: DamageTrendsChartProps) {
-  const [data, setData] = useState<HistoryResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [selectedBosses, setSelectedBosses] = useState<Set<string>>(new Set())
-  const [viewMode, setViewMode] = useState<'summary' | 'bosses'>('summary')
+type Result =
+  | { kind: 'pending' | 'expired' | 'restricted' | 'failed' | 'empty' }
+  | { kind: 'success'; data: HistoryResponse }
 
-  useEffect(() => {
-    const fetchHistory = async () => {
-      setLoading(true)
-      setError(null)
+const surface =
+  'min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)'
+const heading = 'text-base font-semibold'
 
-      try {
-        const params = new URLSearchParams({
-          player_name: playerName,
-          guild_code: guildCode,
-          limit: '10'
-        })
-
-        const response = await fetch(`/api/meta/player-history?${params}`)
-        const result: HistoryResponse = await response.json()
-
-        if (!response.ok) {
-          throw new Error(result.message || 'Failed to fetch history')
-        }
-
-        setData(result)
-
-        const bosses = new Set(result.boss_breakdown.map((b) => b.boss_type))
-        const topBosses = Array.from(bosses).slice(0, 5)
-        setSelectedBosses(new Set(topBosses))
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load history')
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    if (playerName && guildCode) {
-      fetchHistory()
-    }
-  }, [playerName, guildCode])
-
-  const getTrendIcon = () => {
-    if (!data) return null
-    switch (data.trends.direction) {
-      case 'improving':
-        return <TrendingUp className="w-5 h-5 text-green-400" />
-      case 'declining':
-        return <TrendingDown className="w-5 h-5 text-red-400" />
-      default:
-        return <Minus className="w-5 h-5 text-secondary-wh40k" />
-    }
-  }
-
-  const getTrendColor = () => {
-    if (!data) return 'text-secondary-wh40k'
-    switch (data.trends.direction) {
-      case 'improving':
-        return 'text-green-400'
-      case 'declining':
-        return 'text-red-400'
-      default:
-        return 'text-secondary-wh40k'
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="flex justify-center py-12">
-        <LoadingSpinner message="Loading damage trends..." />
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <Card className="bg-red-500/10 border-red-500/30">
-        <CardContent className="py-6">
-          <div className="flex items-center gap-3 text-red-400">
-            <AlertCircle className="w-5 h-5" />
-            <span>{error}</span>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  if (!data || data.seasons.length === 0) {
-    return (
-      <Card className="bg-(--card-bg) border-(--card-border)">
-        <CardContent className="py-8 text-center">
-          <BarChart3 className="w-12 h-12 text-(--accent) mx-auto mb-4" />
-          <h3 className="text-lg font-semibold text-primary-wh40k mb-2">
-            No Historical Data
-          </h3>
-          <p className="text-secondary-wh40k max-w-md mx-auto">
-            We couldn't find enough historical data to show damage trends.
-          </p>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  const chartData = [...data.seasons].reverse().map((s, idx) => ({
-    ...s,
-    season: `S${s.season}`,
-    trendline: data.trends.trendline_points[idx] ?? null
-  }))
-  const allBosses = Array.from(
-    new Set(data.boss_breakdown.map((b) => b.boss_type))
-  )
-
-  const rawSeasons = [...data.seasons].reverse()
-  const bossChartData = rawSeasons.map((season) => {
-    const result: Record<string, any> = { season: `S${season.season}` }
-
-    for (const boss of allBosses) {
-      const bossData = data.boss_breakdown.find(
-        (b) => b.season === season.season && b.boss_type === boss
-      )
-      result[boss] = bossData?.avg_damage || null
-    }
-
-    return result
-  })
-
-  const bossColors = [
-    '#3b82f6',
-    '#10b981',
-    '#f59e0b',
-    '#ef4444',
-    '#8b5cf6',
-    '#ec4899',
-    '#06b6d4',
-    '#84cc16',
-    '#f97316',
-    '#6366f1'
-  ]
-
+export function DamageTrendsChart(props: DamageTrendsChartProps) {
   return (
-    <div className="space-y-4">
-      <Card className="bg-linear-to-r from-blue-500/10 to-purple-500/10 border-blue-500/30">
-        <CardContent className="py-3 md:py-4">
-          <div className="flex flex-col gap-3 md:gap-4">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div className="flex items-center gap-2 md:gap-3 min-w-0">
-                {getTrendIcon()}
-                <div className="min-w-0">
-                  <h4 className="text-sm md:text-base font-medium text-primary-wh40k">
-                    Trend:{' '}
-                    <span className={getTrendColor()}>
-                      {data.trends.direction}
-                    </span>
-                  </h4>
-                  <p className="text-xs md:text-sm text-secondary-wh40k">
-                    {data.trends.change_pct > 0 ? '+' : ''}
-                    {data.trends.change_pct}% vs previous
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {data.trends.has_enough_data && (
-                  <div className="px-2 md:px-3 py-1 rounded-lg bg-(--card-bg) border border-(--card-border) whitespace-nowrap">
-                    <span
-                      className={`text-xs md:text-sm font-semibold ${data.trends.cagr >= 0 ? 'text-green-400' : 'text-red-400'}`}
-                    >
-                      {data.trends.cagr > 0 ? '+' : ''}
-                      {data.trends.cagr}%
-                    </span>
-                    <span className="text-[11px] md:text-xs text-secondary-wh40k ml-1">
-                      CAGR
-                    </span>
-                  </div>
-                )}
-                <div className="flex gap-1 md:gap-2">
-                  <button
-                    onClick={() => setViewMode('summary')}
-                    className={`px-2 md:px-3 py-1 text-xs md:text-sm rounded ${
-                      viewMode === 'summary'
-                        ? 'bg-primary-wh40k text-on-primary-wh40k'
-                        : 'bg-(--bg-secondary) text-secondary-wh40k'
-                    }`}
-                  >
-                    Summary
-                  </button>
-                  <button
-                    onClick={() => setViewMode('bosses')}
-                    className={`px-2 md:px-3 py-1 text-xs md:text-sm rounded ${
-                      viewMode === 'bosses'
-                        ? 'bg-primary-wh40k text-on-primary-wh40k'
-                        : 'bg-(--bg-secondary) text-secondary-wh40k'
-                    }`}
-                  >
-                    By Boss
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+    <HistoryRequest
+      key={JSON.stringify([props.guildCode, props.playerName])}
+      {...props}
+    />
+  )
+}
 
-      {viewMode === 'summary' && (
-        <Card className="bg-(--card-bg) border-(--card-border) chart-card">
-          <CardContent className="py-3 md:py-4">
-            <div className="flex items-center justify-between mb-3 md:mb-4">
-              <h4 className="text-xs md:text-sm font-medium text-secondary-wh40k">
-                Avg Damage per Attack
-              </h4>
-              {data.trends.has_enough_data && (
-                <span className="text-[11px] md:text-xs text-secondary-wh40k">
-                  R² = {data.trends.regression_r2.toFixed(2)}
-                </span>
+function HistoryRequest({
+  playerName,
+  guildCode,
+  selectedSeason
+}: DamageTrendsChartProps) {
+  const [result, setResult] = useState<Result>({ kind: 'pending' })
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    if (!playerName || !guildCode) return
+    const controller = new AbortController()
+    async function load(): Promise<Result> {
+      const params = new URLSearchParams({
+        player_name: playerName,
+        guild_code: guildCode,
+        limit: '10'
+      })
+      const response = await fetch('/api/meta/player-history?' + params, {
+        signal: controller.signal
+      })
+      if (response.status === 403) return { kind: 'restricted' }
+      if (response.status === 401) return { kind: 'expired' }
+      if (!response.ok) return { kind: 'failed' }
+      const data: HistoryResponse = await response.json()
+      if (!Array.isArray(data?.seasons)) return { kind: 'failed' }
+      if (!data.seasons.length) return { kind: 'empty' }
+      if (
+        !Array.isArray(data.boss_breakdown) ||
+        !Array.isArray(data.trends?.trendline_points)
+      )
+        return { kind: 'failed' }
+      return { kind: 'success', data }
+    }
+    function settle(response: Result) {
+      if (!controller.signal.aborted) setResult(response)
+    }
+    void load().then(settle, () => settle({ kind: 'failed' }))
+    return () => controller.abort()
+  }, [playerName, guildCode, attempt])
+  if (!playerName || !guildCode)
+    return (
+      <p className={surface}>
+        Choose a player and guild to see attack history.
+      </p>
+    )
+  if (result.kind === 'pending')
+    return (
+      <p role="status" className={surface + ' text-sm text-secondary-wh40k'}>
+        Loading damage trends...
+      </p>
+    )
+  if (result.kind === 'success')
+    return <DamageReport data={result.data} selectedSeason={selectedSeason} />
+  const restricted = result.kind === 'restricted'
+  const expired = result.kind === 'expired'
+  const empty = result.kind === 'empty'
+  const Icon = restricted || expired ? LockKeyhole : ChartLine
+  return (
+    <section className={surface + ' flex items-start gap-3'}>
+      <Icon
+        aria-hidden
+        className="mt-0.5 size-5 shrink-0 text-secondary-wh40k"
+      />
+      <div>
+        <h3 className={heading}>
+          {empty
+            ? 'No Historical Data'
+            : restricted
+              ? 'Damage history is restricted'
+              : expired
+                ? 'Sign in to see damage history'
+                : 'No history available'}
+        </h3>
+        <p
+          role={result.kind === 'failed' ? 'alert' : 'status'}
+          className="mt-1 text-sm text-secondary-wh40k"
+        >
+          {empty
+            ? 'No battles or bombs were recorded for this player in this guild.'
+            : restricted
+              ? 'Damage history requires Meta Atlas access for this guild. You can still view the other report sections.'
+              : expired
+                ? 'Your session has ended.'
+                : 'We couldn’t load attack history. Your other report sections are still available.'}
+        </p>
+        {expired && (
+          <Link
+            className="mt-1 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+            href="/auth/login"
+          >
+            Sign in
+          </Link>
+        )}
+        {result.kind === 'failed' && (
+          <button
+            type="button"
+            className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-(--card-border) px-3 text-sm font-semibold hover:bg-(--hover-bg)"
+            onClick={() => {
+              setResult({ kind: 'pending' })
+              retry((n) => n + 1)
+            }}
+          >
+            <RotateCw aria-hidden className="size-4" />
+            Retry damage history
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function DamageReport({
+  data,
+  selectedSeason
+}: {
+  data: HistoryResponse
+  selectedSeason?: string
+}) {
+  const latestDetails = useRef<HTMLDetailsElement>(null)
+  function jumpToLatest() {
+    const details = latestDetails.current
+    if (!details) return
+    details.open = true
+    const summary = details.querySelector('summary')
+    summary?.focus({ preventScroll: true })
+    summary?.scrollIntoView?.({ block: 'start' })
+  }
+  const [byBoss, setByBoss] = useState(false)
+  const { trends, boss_breakdown: breakdown } = data
+  const seasons = [...data.seasons].sort(
+    (a, b) => Number(b.season) - Number(a.season)
+  )
+  const [latest, prior] = seasons
+  const start = seasons.at(-1)
+  if (!latest || !start) return null
+  const comparable = prior && prior.avg_damage_per_attack > 0
+  const selectionInRange = seasons.some((s) => s.season === selectedSeason)
+  const period = prior
+    ? 'S' + start.season + '–S' + latest.season
+    : 'S' + latest.season
+  const history = [...seasons]
+    .reverse()
+    .map((row, i) => ({ ...row, fit: trends.trendline_points[i] }))
+  const points = seasonTimeline(history).map(({ row, period, season }) => ({
+    season,
+    period,
+    average: row?.avg_damage_per_attack ?? null,
+    total: row?.total_damage ?? null,
+    fit: row?.fit ?? null
+  }))
+  const fitted =
+    trends.has_enough_data &&
+    history.some(
+      (row) => row.avg_damage_per_attack !== latest.avg_damage_per_attack
+    )
+  const lines: Series[] = [{ key: 'average', name: 'Avg per attack' }]
+  if (fitted)
+    lines.push({
+      key: 'fit',
+      name: 'Trend',
+      fit: true,
+      color: 'var(--text-secondary)'
+    })
+  return (
+    <div className="min-w-0 space-y-(--kit-gap) text-primary-wh40k">
+      <div className={surface}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className={heading}>
+              Attack history{' '}
+              <span className="ml-1 inline-block text-sm font-medium text-secondary-wh40k">
+                {period}
+              </span>
+            </h3>
+            <p className="text-xs text-secondary-wh40k">
+              Battles and bombs · {seasons.length} recorded{' '}
+              {prior ? 'seasons' : 'season'} in this guild
+            </p>
+          </div>
+          <div
+            role="group"
+            aria-label="Damage view"
+            className="flex w-full rounded-xl border border-(--card-border) p-0.5 sm:w-auto"
+          >
+            {['Summary', 'By Boss'].map((name, i) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={byBoss === (i === 1)}
+                onClick={() => setByBoss(i === 1)}
+                className="min-h-11 flex-1 whitespace-nowrap rounded-lg px-3 text-sm font-semibold text-secondary-wh40k hover:bg-(--hover-bg) aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k"
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </div>
+        {selectedSeason && selectedSeason !== latest.season && (
+          <p className="mt-2 text-sm text-secondary-wh40k">
+            This report shows the latest recorded attacks.{' '}
+            {selectionInRange
+              ? 'See S' + selectedSeason + ' in Season Details.'
+              : 'S' + selectedSeason + ' is outside this history.'}
+          </p>
+        )}
+        <div className="mt-3 flex min-w-0 flex-col justify-between gap-2 border-t border-(--card-border) pt-2 md:flex-row md:items-center md:gap-4">
+          <dl className="grid flex-1 grid-cols-[1.15fr_1fr_0.7fr] items-start gap-1 text-xs tabular-nums text-secondary-wh40k sm:gap-x-4 sm:text-sm">
+            <div>
+              <dt>S{latest.season} per attack</dt>
+              <dd className="mt-0.5 text-lg font-bold text-primary-wh40k sm:text-2xl">
+                {formatDamage(latest.avg_damage_per_attack)}
+              </dd>
+              {comparable && (
+                <dd className="flex flex-wrap gap-x-1">
+                  <strong
+                    className={
+                      trends.change_pct < 0
+                        ? 'text-(--danger)'
+                        : trends.change_pct > 0
+                          ? 'text-(--success)'
+                          : ''
+                    }
+                  >
+                    {signed(trends.change_pct)}
+                  </strong>
+                  vs S{prior.season}
+                </dd>
               )}
             </div>
-            <div className="h-48 md:h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData}>
-                  <CartesianGrid
-                    stroke="var(--card-border)"
-                    strokeDasharray="3 3"
-                  />
-                  <XAxis dataKey="season" tick={DEFAULT_AXIS_STYLES.tick} />
-                  <YAxis
-                    tick={DEFAULT_AXIS_STYLES.tick}
-                    tickFormatter={(v: number) => formatNumber(v)}
-                  />
-                  <Tooltip
-                    formatter={asNumericTooltipFormatter((value, name) => [
-                      value == null ? '—' : formatNumber(value),
-                      name === 'trendline' ? 'Trendline' : 'Avg Damage'
-                    ])}
-                    contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-                  />
-                  <Legend />
-                  <Line
-                    type="monotone"
-                    dataKey="avg_damage_per_attack"
-                    name="Avg Damage/Attack"
-                    stroke="#3b82f6"
-                    strokeWidth={2}
-                    dot={{ r: 4 }}
-                    activeDot={{ r: 6 }}
-                  />
-                  {data.trends.has_enough_data && (
-                    <AnyLine
-                      type="linear"
-                      dataKey="trendline"
-                      name="Trendline"
-                      stroke={data.trends.cagr >= 0 ? '#22c55e' : '#ef4444'}
-                      strokeWidth={2}
-                      strokeDasharray="5 5"
-                      dot={false}
-                      legendType="line"
-                    />
-                  )}
-                </LineChart>
-              </ResponsiveContainer>
+            <div>
+              <dt>Total damage</dt>
+              <dd className="mt-0.5 text-lg font-semibold text-primary-wh40k sm:text-2xl">
+                {formatDamage(latest.total_damage)}
+              </dd>
+              <dd>
+                {latest.bosses_fought}{' '}
+                {latest.bosses_fought === 1 ? 'target' : 'targets'}
+              </dd>
             </div>
-
-            <div className="mt-4 md:mt-6">
-              <h4 className="text-xs md:text-sm font-medium text-secondary-wh40k mb-3 md:mb-4">
+            <div>
+              <dt>Attacks</dt>
+              <dd className="mt-0.5 text-lg font-semibold text-primary-wh40k sm:text-2xl">
+                {precise(latest.total_attacks)}
+              </dd>
+            </div>
+          </dl>
+          {latest.best_boss && (
+            <button
+              type="button"
+              onClick={jumpToLatest}
+              className="group flex min-h-11 scroll-mt-24 min-w-0 items-center gap-3 rounded-xl border border-(--card-border) bg-linear-to-r/srgb from-[color-mix(in_srgb,var(--accent)_15%,transparent)] to-transparent p-2 text-left hover:border-(--accent) md:w-[38%] md:max-w-80"
+            >
+              <span className="sr-only">
+                Open S{latest.season} attack details.{' '}
+              </span>
+              <span aria-hidden className="shrink-0">
+                <BossPortrait
+                  bossName={latest.best_boss}
+                  size="medium"
+                  className="size-11! sm:size-14!"
+                />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs text-secondary-wh40k">
+                  Top target · {formatDamage(latest.best_boss_damage)} damage
+                </span>
+                <span className="mt-0.5 block text-sm font-semibold wrap-anywhere sm:text-base">
+                  {getBossDisplayName(latest.best_boss)}
+                </span>
+              </span>
+              <ArrowDownRight
+                className="size-4 shrink-0 text-secondary-wh40k group-hover:text-primary-wh40k"
+                aria-hidden
+              />
+            </button>
+          )}
+        </div>
+      </div>
+      {byBoss ? (
+        <BossHistory seasons={seasons} breakdown={breakdown} />
+      ) : (
+        prior && (
+          <div className="grid min-w-0 gap-(--kit-gap) lg:grid-cols-2">
+            <section className={surface}>
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <h4 className="text-sm font-semibold sm:text-base">
+                  Avg Damage per Attack
+                </h4>
+                {fitted && (
+                  <span className="text-xs tabular-nums text-secondary-wh40k">
+                    R² {trends.regression_r2.toFixed(2)}
+                  </span>
+                )}
+              </div>
+              {trends.cagr_periods > 0 && (
+                <p className="mt-1 text-xs text-secondary-wh40k">
+                  <strong className="text-primary-wh40k">
+                    {signed(trends.cagr)}
+                  </strong>{' '}
+                  compound growth per season
+                </p>
+              )}
+              <SeasonPlot points={points} lines={lines} unit="damage" />
+              {fitted && (
+                <p className="text-xs text-secondary-wh40k">
+                  The dashed line shows the trend. R² near 1 means recorded
+                  averages follow that line closely.
+                </p>
+              )}
+            </section>
+            <section className={surface}>
+              <h4 className="text-sm font-semibold sm:text-base">
                 Total Damage by Season
               </h4>
-              <div className="h-40 md:h-48">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData}>
-                    <CartesianGrid
-                      stroke="var(--card-border)"
-                      strokeDasharray="3 3"
-                    />
-                    <XAxis dataKey="season" tick={DEFAULT_AXIS_STYLES.tick} />
-                    <YAxis
-                      tick={DEFAULT_AXIS_STYLES.tick}
-                      tickFormatter={(v: number) => formatDamage(v, 0)}
-                    />
-                    <Tooltip
-                      formatter={asNumericTooltipFormatter((value) => [
-                        value == null ? '—' : formatDamage(value),
-                        'Total Damage'
-                      ])}
-                      contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-                    />
-                    <Bar
-                      dataKey="total_damage"
-                      name="Total Damage"
-                      fill="#10b981"
-                      radius={[4, 4, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {viewMode === 'bosses' && (
-        <Card className="bg-(--card-bg) border-(--card-border) chart-card">
-          <CardContent className="py-3 md:py-4">
-            <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between mb-3 md:mb-4">
-              <h4 className="text-xs md:text-sm font-medium text-secondary-wh40k">
-                Avg Damage by Boss
-              </h4>
-              <div className="flex flex-wrap gap-1 overflow-x-auto scrollbar-hide -mx-1 px-1">
-                {allBosses.map((boss, idx) => (
-                  <button
-                    key={boss}
-                    onClick={() => {
-                      const newSelected = new Set(selectedBosses)
-                      if (newSelected.has(boss)) {
-                        newSelected.delete(boss)
-                      } else {
-                        newSelected.add(boss)
-                      }
-                      setSelectedBosses(newSelected)
-                    }}
-                    className={`px-1.5 md:px-2 py-0.5 text-[11px] md:text-xs rounded transition-colors shrink-0 ${
-                      selectedBosses.has(boss)
-                        ? 'text-white'
-                        : 'bg-(--bg-secondary) text-secondary-wh40k'
-                    }`}
-                    style={{
-                      backgroundColor: selectedBosses.has(boss)
-                        ? bossColors[idx % bossColors.length]
-                        : undefined
-                    }}
-                  >
-                    {getBossDisplayName(boss).slice(0, 6)}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="h-64 md:h-80">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={bossChartData}>
-                  <CartesianGrid
-                    stroke="var(--card-border)"
-                    strokeDasharray="3 3"
-                  />
-                  <XAxis dataKey="season" tick={DEFAULT_AXIS_STYLES.tick} />
-                  <YAxis
-                    tick={DEFAULT_AXIS_STYLES.tick}
-                    tickFormatter={(v: number) => formatNumber(v)}
-                  />
-                  <Tooltip
-                    formatter={asNumericTooltipFormatter((value, name) => [
-                      value == null ? 'N/A' : formatNumber(value),
-                      name ?? ''
-                    ])}
-                    contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-                  />
-                  <Legend />
-                  {allBosses.map(
-                    (boss, idx) =>
-                      selectedBosses.has(boss) && (
-                        <Line
-                          key={boss}
-                          type="monotone"
-                          dataKey={boss}
-                          name={getBossDisplayName(boss)}
-                          stroke={bossColors[idx % bossColors.length]}
-                          strokeWidth={2}
-                          dot={{ r: 3 }}
-                          connectNulls
-                        />
-                      )
-                  )}
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <Card className="bg-(--card-bg) border-(--card-border)">
-        <CardContent className="py-3">
-          <h4 className="text-sm font-medium text-secondary-wh40k mb-3">
-            Season Details
-          </h4>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-(--card-border)">
-                  <th className="text-left py-2 px-2 text-secondary-wh40k">
-                    Season
-                  </th>
-                  <th className="text-right py-2 px-2 text-secondary-wh40k">
-                    Total Damage
-                  </th>
-                  <th className="text-right py-2 px-2 text-secondary-wh40k">
-                    Attacks
-                  </th>
-                  <th className="text-right py-2 px-2 text-secondary-wh40k">
-                    Avg/Attack
-                  </th>
-                  <th className="text-right py-2 px-2 text-secondary-wh40k">
-                    Bosses
-                  </th>
-                  <th className="text-left py-2 px-2 text-secondary-wh40k">
-                    Best Boss
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.seasons.map((season) => (
-                  <tr
-                    key={season.season}
-                    className="border-b border-card-border/50"
-                  >
-                    <td className="py-2 px-2 text-primary-wh40k font-medium">
-                      S{season.season}
-                    </td>
-                    <td className="py-2 px-2 text-right text-primary-wh40k">
-                      {formatDamage(season.total_damage)}
-                    </td>
-                    <td className="py-2 px-2 text-right text-primary-wh40k">
-                      {season.total_attacks}
-                    </td>
-                    <td className="py-2 px-2 text-right text-(--accent)">
-                      {formatNumber(season.avg_damage_per_attack)}
-                    </td>
-                    <td className="py-2 px-2 text-right text-primary-wh40k">
-                      {season.bosses_fought}
-                    </td>
-                    <td className="py-2 px-2 text-secondary-wh40k">
-                      {season.best_boss || '-'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              <p className="mt-1 text-xs text-secondary-wh40k">
+                All attacks, including bombs
+              </p>
+              <SeasonPlot
+                points={points}
+                lines={[]}
+                unit="damage"
+                bars={{ key: 'total', name: 'Total damage' }}
+              />
+            </section>
           </div>
-        </CardContent>
-      </Card>
+        )
+      )}
+      <DamageDetails
+        latestDetails={latestDetails}
+        seasons={seasons}
+        breakdown={breakdown}
+        selected={selectedSeason}
+      />
     </div>
   )
 }

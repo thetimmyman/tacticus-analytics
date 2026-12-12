@@ -12,7 +12,8 @@ import { BossLink } from '@/app/components/ui/BossLink'
 import type { BossStatDetail } from '../types'
 import { VS_GUILD_NA } from '../hooks/useGuildComparisonOverlay'
 import { type PlayerLaps, targetName } from './report-laps'
-import { LapBreakdown, precise } from './LapBreakdown'
+import { precise } from '../report-values'
+import { LapBreakdown } from './LapBreakdown'
 
 interface BossPerformanceTableProps {
   title: string

@@ -106,6 +106,10 @@ export async function executeBulkQueries(
     })
   ])
 
+  // Optional benchmarks can be missing. Without the player's battles we
+  // cannot tell a season with no activity from an interrupted read.
+  if (playerDataResult.error || playerTokenResult.error)
+    throw new Error('Could not read player battles')
   const playerData: HistoricalDataRow[] = playerDataResult.data || []
 
   const guildAvgRpcData: GuildAvgRpcRow[] = guildAvgRpcResult.data || []

@@ -1,8 +1,8 @@
+import { relativeChange } from '@/app/components/playerstats/report-values'
 import { describe, it, expect } from 'vitest'
 import {
   lapScore,
   playerLaps,
-  relativeChange,
   targetName,
   type TargetLap
 } from '@/app/components/playerstats/boss-detail/report-laps'

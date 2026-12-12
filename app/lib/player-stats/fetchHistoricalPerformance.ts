@@ -149,6 +149,6 @@ export async function fetchHistoricalPerformance(
       },
       'Error fetching historical performance'
     )
-    return { performance: {}, tokens: {}, totalDamage: {}, reliability: {} }
+    throw error
   }
 }
