@@ -39,6 +39,18 @@ describe('onboarding claim — invite code entry', () => {
     expect((await inviteInput()).value).toBe(LIVE_CODE)
   })
 
+  it('checks the invite once on Enter and leaves the claim for the final step', async () => {
+    const user = userEvent.setup()
+    render(<ClaimPage />)
+    await user.type(await inviteInput(), LIVE_CODE)
+    await user.keyboard('{Enter}')
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(rpc).toHaveBeenCalledWith('get_invite_code_info', {
+      p_code: LIVE_CODE
+    })
+    expect(await screen.findByRole('alert')).toBeVisible()
+  })
+
   it('sends the whole code to the lookup RPC', async () => {
     const user = userEvent.setup()
     render(<ClaimPage />)

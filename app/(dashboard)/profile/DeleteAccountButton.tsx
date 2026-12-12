@@ -84,7 +84,7 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
     <>
       <button
         onClick={() => setShowConfirm(true)}
-        className="btn-wh40k bg-red-900/20 border-red-500/30 hover:bg-red-900/30 text-red-400"
+        className="inline-flex min-h-11 items-center rounded-lg border border-(--danger)/60 px-3 text-sm font-semibold text-primary-wh40k hover:bg-(--danger)/10"
       >
         Delete Account
       </button>
@@ -93,9 +93,9 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
         open={showConfirm}
         onOpenChange={(open) => !isDeleting && setShowConfirm(open)}
       >
-        <RadixDialogContent className="max-w-md">
+        <RadixDialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
           <RadixDialogHeader>
-            <RadixDialogTitle className="flex items-center gap-2 text-red-400">
+            <RadixDialogTitle className="flex items-center gap-2 text-primary-wh40k">
               <AlertTriangle className="h-5 w-5" />
               Delete Account
             </RadixDialogTitle>
@@ -105,12 +105,12 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
             </RadixDialogDescription>
           </RadixDialogHeader>
 
-          <div className="my-6 space-y-4">
+          <div className="my-3 space-y-4">
             {error && (
-              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-sm text-sm text-red-400">
+              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-sm text-sm text-primary-wh40k">
                 <LinkifiedText
                   text={error}
-                  linkClassName="text-red-300 hover:text-red-200 underline"
+                  linkClassName="text-primary-wh40k underline underline-offset-2"
                 />
               </div>
             )}
@@ -133,7 +133,7 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
                     className="block text-sm font-medium text-secondary-wh40k mb-2"
                   >
                     Type{' '}
-                    <span className="font-mono font-bold text-red-400">
+                    <span className="font-mono font-bold text-primary-wh40k">
                       DELETE
                     </span>{' '}
                     to confirm
@@ -145,7 +145,7 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
                     onChange={(e) =>
                       setConfirmText(e.target.value.toUpperCase())
                     }
-                    className="input-wh40k w-full"
+                    className="input-wh40k min-h-11 w-full"
                     placeholder="Type DELETE"
                     disabled={isDeleting}
                     autoFocus
@@ -153,18 +153,21 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
                 </div>
 
                 <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-sm">
-                  <p className="text-xs text-yellow-400">
-                    <strong>Warning:</strong> You will lose access to: • All
-                    battle history and statistics • Guild membership and
-                    assignments • Profile settings and preferences • Token
-                    tracking data
+                  <p className="text-sm font-semibold text-primary-wh40k">
+                    You will lose access to
                   </p>
+                  <ul className="mt-1 list-disc space-y-1 pl-4 text-sm text-primary-wh40k">
+                    <li>All battle history and statistics</li>
+                    <li>Guild membership and assignments</li>
+                    <li>Profile settings and preferences</li>
+                    <li>Token tracking data</li>
+                  </ul>
                 </div>
               </>
             )}
           </div>
 
-          <RadixDialogFooter>
+          <RadixDialogFooter className="gap-y-2">
             <button
               onClick={() => {
                 setShowConfirm(false)
@@ -172,14 +175,14 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
                 setError(null)
               }}
               disabled={isDeleting}
-              className="btn-wh40k"
+              className="btn-wh40k min-h-11"
             >
               Cancel
             </button>
             <button
               onClick={handleDelete}
               disabled={isDeleting || confirmText !== 'DELETE'}
-              className="btn-wh40k bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              className="btn-wh40k min-h-11 bg-red-700 hover:bg-red-800 text-white disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               {isDeleting ? (
                 <>

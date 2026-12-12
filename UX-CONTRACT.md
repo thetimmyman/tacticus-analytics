@@ -98,3 +98,13 @@ Inactive sessions keep their limited menu.
 The field starts empty. Type words in any order, then press Enter to follow the
 first match. Up and Down move between results and the field. Each row is a link
 that also works with Tab. Clear restores the list, and Escape restores focus.
+
+## Account and guild setup
+
+- A combined sign-in and registration view has one selected tab and a labelled
+  panel. Arrows, Home and End move focus and change the visible form.
+- Password reveal controls affect only their own field. They preserve the value
+  and do not submit the form. Delivery, verification and redirects stay with
+  the account flow.
+- Enter in the invite field checks that code once. Claiming a roster entry
+  requires the existing validation steps and a separate action.

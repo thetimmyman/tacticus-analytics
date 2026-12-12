@@ -14,6 +14,7 @@ interface FormFieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
   error?: string
   hint?: string
   showPasswordToggle?: boolean
+  passwordToggleTarget?: string
   showCopyButton?: boolean
   validation?: (value: string) => ValidationResult
 }
@@ -25,6 +26,7 @@ export const FormField = React.forwardRef<HTMLInputElement, FormFieldProps>(
       error,
       hint,
       showPasswordToggle = false,
+      passwordToggleTarget = 'password',
       showCopyButton = false,
       validation,
       className = '',
@@ -79,7 +81,9 @@ export const FormField = React.forwardRef<HTMLInputElement, FormFieldProps>(
       }
     }
 
-    const inputType = showPasswordToggle && showPassword ? 'text' : type
+    const hasPasswordToggle = showPasswordToggle && type === 'password'
+    const toggleLabel = `${showPassword ? 'Hide' : 'Show'} ${passwordToggleTarget}`
+    const inputType = hasPasswordToggle && showPassword ? 'text' : type
 
     return (
       <div className="space-y-1">
@@ -103,12 +107,13 @@ export const FormField = React.forwardRef<HTMLInputElement, FormFieldProps>(
               describedByIds.length > 0 ? describedByIds.join(' ') : undefined
             }
             className={`
-            w-full px-4 py-3
+            w-full pl-4 py-3
+            ${hasPasswordToggle || showCopyButton ? 'pr-16' : 'pr-4'}
             bg-(--input-bg) rounded-lg
             text-(--input-text) placeholder:text-secondary-wh40k
             focus:outline-hidden focus:ring-2 focus:ring-(--success) focus:border-(--success)
             disabled:bg-(--card-bg) disabled:opacity-50 disabled:cursor-not-allowed
-            transition-all duration-base
+            transition-shadow duration-base
             ${hasError ? 'border-2 border-(--danger) bg-[color-mix(in_srgb,var(--danger)_15%,transparent)]' : 'border-2 border-(--input-border)'}
             ${className}
           `}
@@ -117,11 +122,12 @@ export const FormField = React.forwardRef<HTMLInputElement, FormFieldProps>(
           />
 
           {/* Password toggle button */}
-          {showPasswordToggle && type === 'password' && (
+          {hasPasswordToggle && (
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-controls={inputId}
+              aria-label={toggleLabel}
               aria-pressed={showPassword}
               className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex h-11 w-11 items-center justify-center text-secondary-wh40k hover:text-primary-wh40k transition-colors focus:outline-hidden focus:ring-2 focus:ring-(--accent) rounded-sm"
             >
@@ -130,9 +136,6 @@ export const FormField = React.forwardRef<HTMLInputElement, FormFieldProps>(
               ) : (
                 <Eye size={18} aria-hidden="true" />
               )}
-              <ScreenReaderOnly>
-                {showPassword ? 'Hide password' : 'Show password'}
-              </ScreenReaderOnly>
             </button>
           )}
 

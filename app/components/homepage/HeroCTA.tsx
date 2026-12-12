@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { ArrowRight, Globe2 } from 'lucide-react'
 import { RaidPreview } from './RaidPreview'
-import styles from './entry.module.css'
+import styles from '../entry.module.css'
 
 export function HeroCTA() {
   return (

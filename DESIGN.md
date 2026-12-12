@@ -234,3 +234,15 @@ totals, with a date for the fallback snapshot. The player ranking toggle
 reorders only the public set returned by the existing reader. Keep rounded
 damage marked, show unavailable and empty states separately, and keep creator
 resources accessible from the community section.
+
+### Account access
+
+Sign-in, registration, verification and recovery share one reading column. The
+brand links home. In the combined view the brand owns the page heading and the
+form sits below a keyboard-operated tab list. Password visibility belongs to
+each field. Recovery stays next to the password, before alternative providers.
+
+Guild setup leads with linking a roster entry. The invite code, leadership and
+roadmap routes are whole links. Account management sits outside that list and
+retains its separate confirmation. A short or rejected code keeps the invite
+field and its error together.

@@ -1,5 +1,7 @@
 'use client'
 
+import { AccountFrame } from '@/app/components/auth/AccountFrame'
+
 import { useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -16,6 +18,7 @@ import {
   TRANSIENT_AUTH_USER_MESSAGE
 } from '@/app/lib/auth/retry-transient'
 import { Button } from '@tacticus/ui-kit'
+import { FormField } from '@/app/components/ui/FormField'
 import { ValidationError } from '@/app/components/ui/ValidationError'
 import { SITE_CONFIG } from '@/app/lib/config/constants'
 import {
@@ -92,105 +95,92 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4">
-      <div className="max-w-md w-full space-y-8">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold text-primary-wh40k">
-            Forgot Password?
-          </h1>
-          <p className="mt-2 text-secondary-wh40k">
-            Enter your email and we&apos;ll send you a reset link
-          </p>
-        </div>
+    <AccountFrame>
+      <div className="text-center">
+        <h1 className="text-2xl font-bold tracking-tight text-primary-wh40k">
+          Forgot Password?
+        </h1>
+        <p className="mt-1 text-sm text-secondary-wh40k">
+          Enter your email and we&apos;ll send you a reset link
+        </p>
+      </div>
 
-        <div className="card-wh40k p-8">
-          {success ? (
+      {success ? (
+        <div role="status" aria-live="polite" className="text-center space-y-4">
+          <div className="w-16 h-16 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
+            <svg
+              className="w-8 h-8 text-primary-wh40k"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
+              />
+            </svg>
+          </div>
+          <h2 className="text-xl font-semibold text-primary-wh40k">
+            Check Your Email
+          </h2>
+          <p className="text-secondary-wh40k wrap-anywhere">
+            We&apos;ve sent a password reset link to {email}
+          </p>
+          <Link
+            href="/auth"
+            className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4"
+          >
+            Back to Login
+          </Link>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {resetLinkUnusable && !error && (
             <div
               role="status"
-              aria-live="polite"
-              className="text-center space-y-4"
+              className="bg-amber-500/10 border border-amber-500/30 rounded-md p-3 text-sm text-primary-wh40k"
             >
-              <div className="w-16 h-16 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
-                <svg
-                  className="w-8 h-8 text-emerald-400"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"
-                  />
-                </svg>
-              </div>
-              <h2 className="text-xl font-semibold text-primary-wh40k">
-                Check Your Email
-              </h2>
-              <p className="text-secondary-wh40k">
-                We&apos;ve sent a password reset link to {email}
-              </p>
-              <Link href="/auth" className="btn-wh40k inline-block mt-4">
-                Back to Login
-              </Link>
+              {RESET_LINK_UNUSABLE_NOTICE}
             </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {resetLinkUnusable && !error && (
-                <div
-                  role="status"
-                  className="bg-amber-500/10 border border-amber-500/30 rounded-md p-3 text-sm text-amber-300"
-                >
-                  {RESET_LINK_UNUSABLE_NOTICE}
-                </div>
-              )}
-              {error && <ValidationError key={submitCount} message={error} />}
-
-              <div>
-                <label
-                  htmlFor="email"
-                  className="block text-sm font-medium text-secondary-wh40k"
-                >
-                  Email Address
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="input-wh40k w-full mt-1"
-                  placeholder="Enter your email"
-                  required
-                  disabled={loading}
-                />
-              </div>
-
-              <div>
-                <Button
-                  type="submit"
-                  disabled={loading}
-                  className="btn-accent-wh40k w-full"
-                  loading={loading}
-                  loadingText="🔒 Transmitting reset protocols..."
-                  tooltip="Send a password reset link to your registered email"
-                >
-                  Send Reset Link
-                </Button>
-              </div>
-
-              <div className="text-center">
-                <Link
-                  href="/auth"
-                  className="text-sm text-secondary-wh40k hover:text-(--accent)"
-                >
-                  Back to login
-                </Link>
-              </div>
-            </form>
           )}
-        </div>
-      </div>
-    </div>
+          {error && <ValidationError key={submitCount} message={error} />}
+
+          <FormField
+            id="email"
+            label="Email Address"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Enter your email"
+            required
+            disabled={loading}
+          />
+          <div className="grid">
+            <Button
+              type="submit"
+              size="lg"
+              disabled={loading}
+              className="w-full"
+              loading={loading}
+              loadingText="Sending reset link…"
+            >
+              Send Reset Link
+            </Button>
+          </div>
+
+          <div className="text-center">
+            <Link
+              href="/auth"
+              className="inline-flex min-h-11 items-center text-sm text-primary-wh40k underline underline-offset-4"
+            >
+              Back to login
+            </Link>
+          </div>
+        </form>
+      )}
+    </AccountFrame>
   )
 }

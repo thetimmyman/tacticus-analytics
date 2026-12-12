@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { Fragment, useState, useEffect, useRef, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { AccountFrame } from '@/app/components/auth/AccountFrame'
 import Link from 'next/link'
 import { dbClient } from '@/app/lib/db/client'
 import { authConfig } from '@/app/lib/auth/config'
@@ -90,6 +91,7 @@ export default function LoginForm({
   timeoutMs = DEFAULT_LOGIN_TIMEOUT_MS,
   titleLevel = 1
 }: LoginFormProps = {}) {
+  const Frame = titleLevel === 1 ? AccountFrame : Fragment
   const Title = titleLevel === 1 ? 'h1' : 'h2'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -348,33 +350,42 @@ export default function LoginForm({
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md mx-auto space-y-8">
+    <Frame>
+      <div className="space-y-4">
         {/* Header */}
         <div className="text-center">
-          <Title className="text-2xl sm:text-3xl font-extrabold text-primary-wh40k mb-2">
+          <Title className="text-2xl font-bold tracking-tight text-primary-wh40k mb-1">
             Welcome Back
           </Title>
-          <p className="text-sm sm:text-base text-secondary-wh40k">
-            Sign in to access the Command Deck
+          <p className="text-sm text-secondary-wh40k">
+            Sign in to see your guild and raid reports.
           </p>
         </div>
 
         {/* Show reason for redirect */}
         {reason === 'required' && (
-          <div className="bg-blue-900/20 border border-blue-500/50 text-blue-200 px-4 py-3 rounded-lg text-sm">
+          <div
+            role="status"
+            className="bg-(--bg-secondary) border-l-2 border-(--primary) text-primary-wh40k px-4 py-3 rounded-md text-sm"
+          >
             Please sign in to access this page.
           </div>
         )}
 
         {reason === 'expired' && (
-          <div className="bg-yellow-900/20 border border-yellow-500/50 text-yellow-200 px-4 py-3 rounded-lg text-sm">
+          <div
+            role="status"
+            className="bg-(--bg-secondary) border-l-2 border-(--primary) text-primary-wh40k px-4 py-3 rounded-md text-sm"
+          >
             Your session has expired. Please sign in again.
           </div>
         )}
 
         {reason === 'reset' && (
-          <div className="bg-amber-900/20 border border-amber-500/50 text-amber-200 px-4 py-3 rounded-lg text-sm">
+          <div
+            role="status"
+            className="bg-(--bg-secondary) border-l-2 border-(--primary) text-primary-wh40k px-4 py-3 rounded-md text-sm"
+          >
             We reset your session to resolve a login issue. Please sign in
             again.
           </div>
@@ -383,7 +394,7 @@ export default function LoginForm({
         {/* Error Display */}
         {error && <ValidationError message={error} />}
 
-        <form method="post" onSubmit={handleSubmit} className="space-y-6">
+        <form method="post" onSubmit={handleSubmit}>
           <div className="space-y-4">
             {/* Email Field */}
             <FormField
@@ -407,6 +418,7 @@ export default function LoginForm({
               type="password"
               label="Password"
               autoComplete="current-password"
+              showPasswordToggle
               required
               value={password}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
@@ -417,11 +429,11 @@ export default function LoginForm({
           </div>
 
           {/* Forgot password */}
-          <div className="flex justify-end pt-2">
+          <div className="flex justify-end">
             <div className="text-sm">
               <Link
                 href="/auth/forgot-password"
-                className="font-medium text-(--accent) hover:brightness-110 underline"
+                className="inline-flex min-h-11 items-center font-medium text-primary-wh40k underline underline-offset-4"
               >
                 Forgot password?
               </Link>
@@ -429,7 +441,7 @@ export default function LoginForm({
           </div>
 
           {/* Submit Button */}
-          <div className="grid w-full pt-4">
+          <div className="grid w-full">
             <Button
               type="submit"
               size="lg"
@@ -445,26 +457,18 @@ export default function LoginForm({
           {/* Social Login Options */}
           {isAnyOAuthEnabled && (
             <>
-              <div className="pt-4">
-                <div className="relative">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-(--card-border)" />
-                  </div>
-                  <div className="relative flex justify-center text-sm">
-                    <span className="px-2 bg-(--bg-primary) text-secondary-wh40k">
-                      Or continue with
-                    </span>
-                  </div>
-                </div>
+              <div className="my-3 flex items-center gap-3 text-sm text-secondary-wh40k">
+                <span className="grow border-t border-(--card-border)" />
+                Or continue with
+                <span className="grow border-t border-(--card-border)" />
               </div>
-
-              <div className="pt-4 space-y-3">
+              <div className="space-y-2">
                 {isDiscordAuthEnabled && (
                   <button
                     type="button"
                     onClick={() => handleOAuthLogin('discord')}
                     disabled={isLoading}
-                    className="w-full flex justify-center items-center px-6 py-3 rounded-lg text-sm font-medium transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed border"
+                    className="w-full flex justify-center items-center px-4 py-3 rounded-lg text-sm font-medium min-h-11 hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed border"
                     style={{
                       backgroundColor: brandColors.discord.primary,
                       color: brandColors.discord.text,
@@ -512,12 +516,7 @@ export default function LoginForm({
                     type="button"
                     onClick={() => handleOAuthLogin('google')}
                     disabled={isLoading}
-                    className="w-full flex justify-center items-center px-6 py-3 rounded-lg text-sm font-medium transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed border hover:brightness-110"
-                    style={{
-                      backgroundColor: brandColors.google.primary,
-                      color: brandColors.google.text,
-                      borderColor: brandColors.google.primary
-                    }}
+                    className="w-full flex justify-center items-center px-4 py-3 rounded-lg text-sm font-medium min-h-11 disabled:opacity-50 disabled:cursor-not-allowed border border-slate-300 bg-white text-slate-900 hover:bg-slate-100"
                   >
                     <span className="inline-flex shrink-0" aria-hidden="true">
                       {isLoading ? (
@@ -553,30 +552,30 @@ export default function LoginForm({
           )}
 
           {/* Signup Link */}
-          <div className="text-center pt-6 border-t border-(--card-border)">
-            <p className="text-sm text-secondary-wh40k pt-6">
-              New to the cluster?{' '}
+          <div className="text-center mt-4 border-t border-(--card-border)">
+            <p className="text-sm text-secondary-wh40k pt-1">
+              New here?{' '}
               <Link
                 href="/auth/signup"
-                className="text-(--accent) hover:brightness-110 font-medium underline"
+                className="inline-flex items-center min-h-11 text-primary-wh40k font-semibold underline underline-offset-4"
               >
                 Create an account
               </Link>
             </p>
 
             {/* Privacy Policy and Terms Links */}
-            <p className="text-xs text-secondary-wh40k mt-4">
+            <p className="text-xs text-secondary-wh40k leading-5">
               By signing in, you agree to our{' '}
               <Link
                 href="/terms"
-                className="text-(--accent) hover:brightness-110 underline"
+                className="text-primary-wh40k underline underline-offset-2"
               >
                 Terms
               </Link>{' '}
               and{' '}
               <Link
                 href="/privacy"
-                className="text-(--accent) hover:brightness-110 underline"
+                className="text-primary-wh40k underline underline-offset-2"
               >
                 Privacy Policy
               </Link>
@@ -584,6 +583,6 @@ export default function LoginForm({
           </div>
         </form>
       </div>
-    </div>
+    </Frame>
   )
 }
