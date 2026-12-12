@@ -235,6 +235,7 @@ function TokenUsage({
           <>
             <div className="flex justify-end">
               <SeasonRecap
+                guildCode={normalizedGuild}
                 disabled={Boolean(error) || !players.length}
                 build={() =>
                   usageBoard(

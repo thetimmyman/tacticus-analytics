@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { discordText, raidPages } from '@/app/components/season-recap/pages'
+import {
+  discordText,
+  pagesFor,
+  raidPages
+} from '@/app/components/season-recap/pages'
 import { seasonBoard } from '@/app/components/season-recap/raid-boards'
 import { raidReport, type RaidHit } from '@/app/components/season-recap/raid'
 
@@ -15,6 +19,7 @@ function hit(patch: Partial<RaidHit> = {}): RaidHit {
     Name: 'Sentinel',
     loopIndex: 0,
     remainingHp: 0,
+    maxHp: null,
     startedOn: null,
     completedOn: null,
     heroDetails: null,
@@ -23,6 +28,44 @@ function hit(patch: Partial<RaidHit> = {}): RaidHit {
 }
 
 describe('Guild Raid recap', () => {
+  it('ranks by signed performance before damage, leaving unscored members last in both exports', () => {
+    const members = [
+      ['No score', 900, null],
+      ['Low', 820, -35],
+      ['Even', 300, 0],
+      ['Ahead', 110, 5],
+      ['Close', 290, -2],
+      ['Leader', 90, 12],
+      ['Tied', 200, 5]
+    ] as const
+    const report = raidReport(
+      members.map(([displayName, damageDealt], index) =>
+        hit({ displayName, userId: 'fixture-' + index, damageDealt })
+      ),
+      ['L4'],
+      members.map(([, , avg_vs_guild], index) => ({
+        playerId: 'fixture-' + index,
+        total_battles: 1,
+        avg_vs_guild
+      }))
+    )
+    const board = seasonBoard('Starforge', '42', report)
+    const expected = [
+      'Leader',
+      'Tied',
+      'Ahead',
+      'Even',
+      'Close',
+      'Low',
+      'No score'
+    ]
+    expect(board.rows.map((row) => row.name)).toEqual(expected)
+    const message = discordText(pagesFor(board)[0]!)
+    expected.forEach((name, i) =>
+      expect(message).toContain(i + 1 + ' ' + name + ' ')
+    )
+  })
+
   it('prints the dashboard boss names in each export and keeps the original art lookup key', () => {
     const report = raidReport(
       [
@@ -153,7 +196,7 @@ it('compares main hits, teams and elapsed time to clears without mixing in side 
   })
   expect(report.loops.map((loop) => loop.minutes)).toEqual([20, null])
 })
-it('picks the most recent completed loop for bosses, while the heatmap includes the next partial pass', () => {
+it('opens all bosses for the season and still offers complete and unfinished loops', () => {
   const raid = raidReport(
     [hit(), hit({ loopIndex: 1, remainingHp: 123 })],
     ['L4']
@@ -163,7 +206,10 @@ it('picks the most recent completed loop for bosses, while the heatmap includes 
   expect(discordText(heatmap)).toContain('1+')
   expect(discordText(heatmap)).toContain('L4 Sentinel')
   const boss = raidPages(board, raid, 'bosses')[0]!
-  expect(discordText(boss)).toContain('Loop 1 · Complete')
+  expect(discordText(boss)).toContain('Overall season')
+  expect(discordText(raidPages(board, raid, 'bosses', 1)[0]!)).toContain(
+    'Loop 1 · Complete'
+  )
   expect(discordText(boss)).toContain('400')
   expect(discordText(raidPages(board, raid, 'bosses', 2)[0]!)).toContain(
     'Loop 2 · Partial'

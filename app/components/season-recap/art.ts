@@ -1,39 +1,59 @@
 import { resolveBossAssetPath } from '@/app/lib/resolvers/boss-assets'
 import type { RecapPage } from './pages'
+import type { GuildStyle } from './identity'
 import { fill, ink, label, type Paint } from './canvas'
 
 export type Art = Map<string, HTMLImageElement>
 
-// Resolve only the application's portraits. Missing art never blocks sharing the data.
 async function load(path: string) {
   const image = new Image()
+  image.crossOrigin = 'anonymous'
+  image.referrerPolicy = 'no-referrer'
   image.src = path
   await image.decode()
+  if (!image.naturalWidth || !image.naturalHeight)
+    throw new Error('Image unavailable')
   return image
 }
 
-export async function portraits(page: RecapPage) {
+export async function portraits(page: RecapPage, style: GuildStyle) {
   const art: Art = new Map()
-  if (page.kind === 'standings') return art
   const paths = new Map<string, string>()
-  const stages = page.kind === 'loops' ? page.raid.stages : page.stages
-  for (const stage of stages) {
-    const path = resolveBossAssetPath(
-      stage.assetName,
-      page.kind === 'loops' ? 'icon' : 'portrait'
-    )
-    if (path?.startsWith('/images/')) paths.set(stage.level, path)
-    if (page.kind === 'bosses') {
-      const clear = stage.clears[page.index]!
-      clear.sides.forEach(({ name }, i) => {
-        const side = resolveBossAssetPath(name, 'icon')
-        if (side?.startsWith('/images/')) paths.set(stage.level + ':' + i, side)
-      })
-      const heroes = clear.squad
-      for (const id of heroes)
-        paths.set(id, '/images/portraits/' + id + '.webp')
-    }
+  if (style.logo) paths.set('$crest', style.logo)
+  if (style.fallbackLogo) paths.set('$fallback', style.fallbackLogo)
+  if (style.banner) paths.set('$banner', style.banner)
+  function encounter(key: string, asset: string, kind: 'icon' | 'portrait') {
+    if (!asset) return
+    const path = resolveBossAssetPath(asset, kind)
+    if (path?.startsWith('/images/')) paths.set(key, path)
   }
+  function heroes(squad: string[]) {
+    for (const id of squad) paths.set(id, '/images/portraits/' + id + '.webp')
+  }
+  if (page.kind === 'standings') {
+    const focus = page.board.focus
+    if (focus) {
+      encounter('$boss', focus.assetName, 'portrait')
+      heroes(focus.squad)
+      focus.sides.forEach((side, i) =>
+        encounter('$side' + i, side.name, 'icon')
+      )
+    }
+  } else if (page.kind === 'bosses') {
+    for (const stage of page.stages) {
+      encounter(stage.level, stage.assetName, 'portrait')
+      const clear = stage.clears[page.index]!
+      clear.sides.forEach(({ name }, i) =>
+        encounter(stage.level + ':' + i, name, 'icon')
+      )
+      heroes(clear.squad)
+    }
+  } else {
+    const stages = page.kind === 'loops' ? page.raid.stages : page.sets
+    for (const stage of stages) encounter(stage.level, stage.assetName, 'icon')
+  }
+  // Missing portraits, a failed CORS check or an offline store must never
+  // prevent sharing the report. Load independent artwork concurrently.
   const images = Promise.allSettled(
     Array.from(paths, async ([key, path]) => {
       art.set(key, await load(path))

@@ -115,6 +115,7 @@ it('shares season-wide recorded token costs separately from the standard guild c
         displayName: 'Indigo',
         damageType: 'Battle',
         damageDealt: 1200000,
+        maxHp: 1200000,
         rarity: 'Epic',
         set: 1,
         Name: 'FixtureBossTwo',

@@ -16,7 +16,7 @@ async function seasonLog(
       const query = db
         .from('EOT_GR_data')
         .select(
-          'id,userId,displayName,damageType,damageDealt,rarity,set,encounterId,Name,loopIndex,remainingHp,startedOn,completedOn,heroDetails',
+          'id,userId,displayName,damageType,damageDealt,rarity,set,encounterId,Name,loopIndex,remainingHp,maxHp,startedOn,completedOn,heroDetails',
           { count: 'exact' }
         )
         .eq('Guild', guild)

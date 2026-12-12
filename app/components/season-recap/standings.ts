@@ -1,3 +1,6 @@
+import type { Palette } from './identity'
+import type { Art } from './art'
+import { focusHeight, focusPanel } from './focus'
 import { percent } from './board'
 import {
   bodyY,
@@ -7,10 +10,8 @@ import {
   white,
   muted,
   gold,
-  ice,
   red,
   green,
-  rule,
   ink,
   type Paint
 } from './canvas'
@@ -21,11 +22,16 @@ const rowHeight = 52
 const top = bodyY + 58
 
 export function standingsHeight(page: Standings) {
-  return top + rowHeight * page.board.rows.length + 12
+  return (
+    top +
+    focusHeight(page.board.focus) +
+    rowHeight * page.board.rows.length +
+    12
+  )
 }
 
-function rank(c: Paint, n: number, y: number) {
-  const medal = [gold, '#d5e0f3', '#edaa76'][n - 1]
+function rank(c: Paint, n: number, y: number, scored: boolean) {
+  const medal = scored && [gold, '#d5e0f3', '#edaa76'][n - 1]
   if (medal) {
     c.save()
     c.translate(63, y)
@@ -37,9 +43,10 @@ function rank(c: Paint, n: number, y: number) {
 }
 
 function comparison(c: Paint, value: number | null, y: number, scale: number) {
-  const color = !value ? white : value > 0 ? green : red
+  const delta = value == null ? 0 : Math.round(value * 10) / 10
+  const color = !delta ? white : delta > 0 ? green : red
   fill(c, '#263951', 952, y - 5, 92, 10)
-  if (value)
+  if (value && delta)
     fill(
       c,
       color,
@@ -61,12 +68,19 @@ function comparison(c: Paint, value: number | null, y: number, scale: number) {
   )
 }
 
-export function standings(c: Paint, { board: b, offset, total }: Standings) {
+export function standings(
+  c: Paint,
+  { board: b, offset, total }: Standings,
+  art: Art,
+  p: Palette
+) {
+  const gap = focusHeight(b.focus)
+  if (b.focus) focusPanel(c, b.focus, art, p)
   const start = Math.min(468, 941 - 85 * b.columns.length)
   const stride = (941 - start) / b.columns.length
   const columnX = (i: number) => start + (i + 0.5) * stride
   const peak = Math.max(1, ...b.rows.map((r) => Math.abs(r.relative ?? 0)))
-  const y = bodyY + 24
+  const y = bodyY + gap + 24
   label(c, '#', 63, y, 40, 21, muted, 'center')
   const range =
     total > b.rows.length
@@ -85,22 +99,22 @@ export function standings(c: Paint, { board: b, offset, total }: Standings) {
       'center'
     )
   )
-  label(c, b.benchmark.toUpperCase(), 1160, y, 190, 21, ice, 'right')
+  label(c, b.benchmark.toUpperCase(), 1160, y, 190, 21, p.light, 'right')
   b.rows.forEach(({ name, values, relative }, i) => {
     const n = offset + i + 1
-    const y = top + i * rowHeight
-    fill(c, i % 2 ? '#0d1c32' : '#13243b', 28, y, 1144, rowHeight - 2)
-    if (n <= 3)
+    const y = top + gap + i * rowHeight
+    fill(c, i % 2 ? p.stripe : p.panel, 28, y, 1144, rowHeight - 2)
+    if (n <= 3 && relative != null)
       fill(
         c,
-        fade(c, 28, start, n === 1 ? '#66522b' : '#30415b', '#11223a00'),
+        fade(c, 28, start, n === 1 ? p.trim + '47' : p.wash, p.panel + '00'),
         28,
         y,
         start - 28,
         rowHeight - 2
       )
     const mid = y + rowHeight / 2
-    rank(c, n, mid)
+    rank(c, n, mid, relative != null)
     label(c, name, 103, mid, start - 114, 27)
     values.forEach((v, j) =>
       label(
@@ -110,11 +124,11 @@ export function standings(c: Paint, { board: b, offset, total }: Standings) {
         mid,
         stride - 10,
         27,
-        j === values.length - 1 ? gold : white,
+        j === values.length - 1 ? p.trim : white,
         'center'
       )
     )
     comparison(c, relative, mid, peak)
   })
-  fill(c, rule, 28, top - 3, 1144, 2)
+  fill(c, p.rule, 28, top + gap - 3, 1144, 2)
 }

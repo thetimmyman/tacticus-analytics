@@ -13,13 +13,10 @@ import {
 import { useMemberLabels } from '@/app/hooks/useMemberLabels'
 import { useGuildDisplayLabel } from '@/app/lib/hooks/useGuildDisplayLabel'
 import { ExportPage } from './ExportPage'
-import {
-  featuredLoop,
-  pagesFor,
-  raidPages,
-  withNames,
-  type RecapPage
-} from './pages'
+import { pagesFor, raidPages, withNames, type RecapPage } from './pages'
+import { bossBoard } from './raid-boards'
+import { useGuildStyle } from './useGuildStyle'
+import { GuildStyleControls, type Overrides } from './GuildStyleControls'
 import type { Board } from './board'
 import type { RaidReport } from './raid'
 
@@ -78,54 +75,95 @@ function pageLabel(page: RecapPage) {
       '–' +
       page.raid.loops[page.indices.at(-1)!]!.number
     )
+  if (page.kind === 'overall')
+    return page.sets[0]!.level + '–' + page.sets.at(-1)!.level
   return page.stages.map((s) => s.level).join(' · ')
 }
 
-export function RecapPreview({
-  board,
-  raid
-}: {
+interface PreviewProps {
+  guildCode: string
   board: Board
-  raid?: RaidReport
-}) {
+  raid?: { season: string; data: RaidReport }
+}
+
+type View = 'standings' | 'loops' | 'bosses' | 'single'
+const choices = {
+  standings: 'Season',
+  loops: 'Loops',
+  bosses: 'Bosses',
+  single: 'Single boss'
+} as const
+const selector =
+  'max-w-full min-h-9 min-w-0 appearance-none rounded-md border border-(--card-border) bg-(--dropdown-bg-solid) pl-2 pr-8 py-1.5 text-sm'
+
+export function RecapPreview(props: PreviewProps) {
+  return <Preview key={props.guildCode + '|' + props.raid?.season} {...props} />
+}
+
+function Preview({ board, guildCode, raid }: PreviewProps) {
   const { labelFor, isLoading } = useMemberLabels()
+  const { style, loading } = useGuildStyle(guildCode)
+  const [overrides, change] = useState<Overrides>({})
+  const appearance = useMemo(
+    () => ({ ...style, ...overrides }),
+    [style, overrides]
+  )
   const [hidden, setHidden] = useState(false)
-  const [view, setView] = useState<RecapPage['kind']>('standings')
+  const [view, setView] = useState<View>('standings')
   const [part, setPart] = useState(0)
-  const [loopNumber, setLoopNumber] = useState(
-    raid && featuredLoop(raid)?.number
-  )
-  const pages = useMemo(
-    () =>
-      view === 'standings' || !raid
-        ? pagesFor(withNames(board, hidden, labelFor))
-        : raidPages(board, raid, view, loopNumber),
-    [board, raid, view, hidden, labelFor, loopNumber]
-  )
-  if (isLoading && !hidden && view === 'standings')
+  const [loop, setLoop] = useState<number>()
+  const [target, setTarget] = useState('')
+  const data = raid?.data
+  const bosses = data?.bosses
+  const boss =
+    bosses?.find((b) => b.key === target) ??
+    bosses?.find((b) => !b.id) ??
+    bosses?.[0]
+  const periods = view === 'single' ? boss?.loops : data?.loops
+  const selected = periods?.find((pass) => pass.number === loop)?.number
+  const roster = view === 'standings' || view === 'single'
+  const pages = useMemo(() => {
+    if (raid && (view === 'loops' || view === 'bosses'))
+      return raidPages(board, raid.data, view, selected)
+    const report =
+      view === 'single' && raid && boss
+        ? bossBoard(board.guild, raid.season, boss, selected)
+        : board
+    return pagesFor(withNames(report, hidden, labelFor))
+  }, [board, raid, view, hidden, labelFor, selected, boss])
+  if (loading) return <p role="status">Preparing guild style…</p>
+  if (isLoading && !hidden && roster)
     return <p role="status">Preparing member names…</p>
   const page = pages[part]
-  const selector =
-    'appearance-none rounded-md border border-(--card-border) bg-(--dropdown-bg-solid) px-2 py-1.5 text-sm'
+  const views: View[] = ['standings']
+  if (data?.loops.length) views.push('loops')
+  if (data?.sets.length) views.push('bosses', 'single')
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        {raid?.loops.length ? (
-          <div role="group" aria-label="Report" className="flex gap-1">
-            {(['standings', 'loops', 'bosses'] as const).map((key) => (
+        {views.length > 1 ? (
+          <div
+            role="group"
+            aria-label="Report"
+            className="flex w-full flex-wrap gap-1 sm:w-auto"
+          >
+            {views.map((key) => (
               <Button
                 type="button"
                 key={key}
-                className="min-h-9"
+                className="min-h-9 grow px-1.5! whitespace-nowrap sm:grow-0 sm:px-3!"
                 size="sm"
                 variant={view === key ? 'default' : 'outline'}
                 aria-pressed={view === key}
                 onClick={() => {
-                  setView(key)
-                  setPart(0)
+                  if (key !== view) {
+                    setView(key)
+                    setLoop(undefined)
+                    setPart(0)
+                  }
                 }}
               >
-                {{ standings: 'Season', loops: 'Loops', bosses: 'Bosses' }[key]}
+                {choices[key]}
               </Button>
             ))}
           </div>
@@ -134,7 +172,7 @@ export function RecapPreview({
             {board.title} · {board.period}
           </p>
         )}
-        {view === 'standings' && (
+        {roster && (
           <label className="inline-flex cursor-pointer items-center gap-2 py-1 text-sm">
             <input
               type="checkbox"
@@ -145,20 +183,40 @@ export function RecapPreview({
             Hide names
           </label>
         )}
-        {view === 'bosses' && raid && (
+        {view === 'single' && boss && bosses && (
           <select
-            className={selector}
-            aria-label="Boss loop"
-            value={loopNumber}
+            className={selector + ' grow sm:max-w-[60%]'}
+            aria-label="Raid boss"
+            value={boss.key}
             onChange={(e) => {
-              setLoopNumber(Number(e.target.value))
+              setTarget(e.target.value)
+              setLoop(undefined)
               setPart(0)
             }}
           >
-            {raid.loops.map((loop) => (
-              <option key={loop.number} value={loop.number}>
-                Loop {loop.number}
-                {loop.complete ? '' : ' · Partial'}
+            {bosses.map((b) => (
+              <option key={b.key} value={b.key}>
+                {b.level}
+                {b.id ? ' · Side ' + b.id : ''} · {b.name}
+              </option>
+            ))}
+          </select>
+        )}
+        {(view === 'single' || view === 'bosses') && (
+          <select
+            className={selector}
+            aria-label={view === 'single' ? 'Boss period' : 'Boss loop'}
+            value={selected ?? ''}
+            onChange={(e) => {
+              setLoop(Number(e.target.value) || undefined)
+              setPart(0)
+            }}
+          >
+            <option value="">Overall season</option>
+            {periods?.map((pass) => (
+              <option key={pass.number} value={pass.number}>
+                Loop {pass.number}
+                {pass.complete ? '' : ' · Partial'}
               </option>
             ))}
           </select>
@@ -177,12 +235,14 @@ export function RecapPreview({
             ))}
           </select>
         )}
+        <GuildStyleControls style={appearance} change={change} />
       </div>
       {page ? (
         <ExportPage
-          key={[view, loopNumber, hidden, part].join('-')}
+          key={[view, selected, hidden, part, boss?.key].join('-')}
           page={page}
           part={part + 1}
+          style={appearance}
         />
       ) : (
         <p role="status">No records for this selection.</p>
@@ -190,17 +250,16 @@ export function RecapPreview({
     </>
   )
 }
-
 interface Props {
   build: (guildLabel: string) => Board
-  guildCode?: string
+  guildCode: string
   disabled?: boolean
 }
 
 function SelectedBoard({ build, guildCode }: Props) {
   const guild = useGuildDisplayLabel(guildCode)
   const board = useMemo(() => build(guild), [guild, build])
-  return <RecapPreview board={board} />
+  return <RecapPreview guildCode={guildCode} board={board} />
 }
 
 export function SeasonRecap(props: Props) {
