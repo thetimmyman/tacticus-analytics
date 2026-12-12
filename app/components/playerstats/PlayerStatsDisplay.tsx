@@ -1,44 +1,36 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import Link from 'next/link'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
-import { PageTabsSubnav } from '@/app/components/navigation/PageTabsSubnav'
-import { Users, ExternalLink } from 'lucide-react'
+import { useId, useState } from 'react'
+import { Button, EmptyState, Panel } from '@tacticus/ui-kit'
 import {
-  PlayerOverview,
-  HistoricalPerformanceSection
-} from '@/app/components/playerstats/OverviewTab'
-import { ProfileTab } from '@/app/components/playerstats/ProfileTab'
-import { RaidTeamsTab } from '@/app/components/playerstats/RaidTeamsTab'
-import { DamageTrendsChart } from '@/app/components/playerstats/DamageTrendsChart'
-import { MemberName } from '@/app/components/ui/MemberName'
+  ChartColumn,
+  Clock3,
+  History,
+  LayoutDashboard,
+  Users,
+  UserRound
+} from 'lucide-react'
+import { PageTabsSubnav } from '@/app/components/navigation/PageTabsSubnav'
+import { PlayerOverview, HistoricalPerformanceSection } from './OverviewTab'
+import type { HistoricalPerformanceData } from './HistoricalPerformanceSection'
+import { ProfileTab } from './ProfileTab'
+import { RaidTeamsTab } from './RaidTeamsTab'
+import { DamageTrendsChart } from './DamageTrendsChart'
 import type {
   PlayerStats,
   TokenAvailability,
   BossAssignmentDetails,
-  PlayerMapping
-} from '@/app/components/playerstats/types'
+  PlayerMapping,
+  LoadingStatus
+} from './types'
 
-interface HistoricalPerformancePoint {
-  season: string
-  seasonNumber: number
-  vsGuild: number
-  vsCluster: number
-  clusterRank?: number
-  clusterTotal?: number
-  guildRank?: number
-  guildTotal?: number
-  tokens: number
-  totalDamage: number
-  reliability: number | null
-}
-
-interface HistoricalPerformanceData {
-  fiveSeasonAvgGuild: number
-  fiveSeasonAvgCluster: number
-  radarData: HistoricalPerformancePoint[]
-}
+const sections = [
+  { value: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { value: 'seasons', label: 'Seasons', icon: History },
+  { value: 'damage', label: 'Damage', icon: ChartColumn },
+  { value: 'teams', label: 'Teams', icon: Users },
+  { value: 'profile', label: 'Profile', icon: UserRound }
+] as const
 
 interface PlayerStatsDisplayProps {
   playerStats: PlayerStats
@@ -52,6 +44,8 @@ interface PlayerStatsDisplayProps {
   userRole: string
   clusterCode: string
   historicalPerformanceData: HistoricalPerformanceData | null
+  historyStatus?: LoadingStatus
+  retryHistory?: () => void
   userGuildCode?: string
   userGuildName?: string
 }
@@ -68,6 +62,8 @@ export function PlayerStatsDisplay({
   userRole,
   clusterCode,
   historicalPerformanceData,
+  historyStatus,
+  retryHistory,
   userGuildCode = '',
   userGuildName = ''
 }: PlayerStatsDisplayProps) {
@@ -76,132 +72,140 @@ export function PlayerStatsDisplay({
     playerStats.vsClusterAvg != null ||
     (playerStats.totalPlayersInCluster ?? 0) > 0 ||
     (playerStats.clusterRanking ?? 0) > 0
-  const showClusterMetrics = true // Show cluster metrics when available
 
   const [activeTab, setActiveTab] = useState('overview')
-  const tabs = useMemo(() => {
-    const base = [
-      { value: 'overview', label: 'Overview' },
-      { value: 'performance-trends', label: 'Performance Trends' },
-      { value: 'raid-teams', label: 'Raid Teams' },
-      { value: 'profile', label: 'Profile & Assignments' },
-      { value: 'damage-trends', label: 'Damage Trends' }
-    ]
-    return base
-  }, [])
+  const group = useId()
+  const tabs = sections.map(({ icon: Icon, ...section }) => ({
+    ...section,
+    id: group + '-tab-' + section.value,
+    controls: group + '-panel-' + section.value,
+    icon: <Icon aria-hidden className="size-4" />
+  }))
+  function showHistory() {
+    setActiveTab('seasons')
+    const target = document.getElementById(group + '-tab-seasons')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'nearest' })
+  }
 
-  const hasQuickLinks =
-    playerMapping &&
-    (playerMapping.player_id || playerMapping.tacticus_share_url)
-  const showRosterLink =
-    playerMapping?.player_id && ['officer', 'leader'].includes(userRole)
-
-  return (
-    <Card className="border border-(--card-border) bg-(--card-bg)">
-      <CardHeader className="space-y-1">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <CardTitle className="text-xl font-semibold text-primary-wh40k">
-            Performance Insights • Season {selectedSeason}
-          </CardTitle>
-          {hasQuickLinks && (
-            <div className="flex flex-wrap items-center gap-2">
-              {showRosterLink && (
-                <Link
-                  href={`/roster/${encodeURIComponent(playerMapping.player_id!)}`}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] rounded-md text-(--accent) transition-colors"
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">View</span> Roster
-                </Link>
-              )}
-              {playerMapping?.tacticus_share_url && (
-                <a
-                  href={playerMapping.tacticus_share_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 rounded-md text-purple-400 transition-colors"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Tacticus</span> Planner
-                </a>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="text-sm text-secondary-wh40k">
-          <MemberName value={playerName} /> • {guildName}
-          {hasValidCluster &&
-            showClusterMetrics &&
-            (clusterCode
-              ? ` • Cluster ${clusterCode}`
-              : ' • Cluster metrics available')}
-        </div>
-      </CardHeader>
-      <CardContent>
-        <div className="space-y-4">
-          <PageTabsSubnav
-            ariaLabel="Player Stats sections"
-            value={activeTab}
-            onValueChange={setActiveTab}
-            tabs={tabs}
+  function currentReport() {
+    switch (activeTab) {
+      case 'overview':
+        return (
+          <PlayerOverview
+            onSeeHistory={showHistory}
+            playerStats={playerStats}
+            tokenAvailability={tokenAvailability}
+            hasValidCluster={hasValidCluster}
+            selectedSeason={selectedSeason}
+            playerName={playerName}
+            guildCode={resolvedGuildCode}
+            userGuildCode={userGuildCode}
+            userGuildName={userGuildName}
+            guildName={guildName}
           />
-          {activeTab === 'overview' && (
-            <PlayerOverview
-              playerStats={playerStats}
-              tokenAvailability={tokenAvailability}
-              hasValidCluster={hasValidCluster && showClusterMetrics}
+        )
+      case 'teams':
+        return (
+          <RaidTeamsTab playerName={playerName} guildCode={resolvedGuildCode} />
+        )
+      case 'profile':
+        return (
+          <ProfileTab
+            playerMapping={playerMapping}
+            assignments={assignments}
+            tokenAvailability={tokenAvailability}
+            playerStats={playerStats}
+            resolvedGuildCode={resolvedGuildCode}
+            resolvedGuildName={guildName}
+            userRole={userRole}
+            hasValidCluster={hasValidCluster}
+          />
+        )
+      case 'damage':
+        return (
+          <DamageTrendsChart
+            playerName={playerName}
+            guildCode={resolvedGuildCode}
+          />
+        )
+      case 'seasons':
+        if (historyStatus === 'loading')
+          return (
+            <Panel>
+              <p role="status" className="text-sm text-secondary-wh40k">
+                Loading season history…
+              </p>
+            </Panel>
+          )
+        if (historyStatus === 'error')
+          return (
+            <Panel>
+              <EmptyState
+                icon={Clock3}
+                size="sm"
+                title="Season history unavailable"
+                action={
+                  retryHistory && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="min-h-11"
+                      onClick={retryHistory}
+                    >
+                      Retry history
+                    </Button>
+                  )
+                }
+              >
+                <span role="alert">
+                  Could not load past results. This season’s report is still
+                  available in Overview.
+                </span>
+              </EmptyState>
+            </Panel>
+          )
+        if (historicalPerformanceData?.radarData.length)
+          return (
+            <HistoricalPerformanceSection
+              data={historicalPerformanceData}
+              hasValidCluster={hasValidCluster}
               selectedSeason={selectedSeason}
-              playerName={playerName}
-              guildCode={resolvedGuildCode}
-              userGuildCode={userGuildCode}
-              userGuildName={userGuildName}
-              guildName={guildName}
             />
-          )}
-          {activeTab === 'performance-trends' &&
-            (historicalPerformanceData &&
-            historicalPerformanceData.radarData.length > 0 ? (
-              <HistoricalPerformanceSection
-                data={historicalPerformanceData}
-                hasValidCluster={hasValidCluster && showClusterMetrics}
-                selectedSeason={selectedSeason}
-              />
-            ) : (
-              <div className="space-y-4 animate-pulse">
-                <div className="h-6 w-64 bg-(--card-border) rounded-sm" />
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  <div className="h-64 bg-(--card-border) rounded-lg" />
-                  <div className="h-64 bg-(--card-border) rounded-lg" />
-                </div>
-                <div className="h-48 bg-(--card-border) rounded-lg" />
-              </div>
-            ))}
-          {activeTab === 'raid-teams' && (
-            <RaidTeamsTab
-              playerName={playerName}
-              guildCode={resolvedGuildCode}
-            />
-          )}
-          {activeTab === 'profile' && (
-            <ProfileTab
-              playerMapping={playerMapping}
-              assignments={assignments}
-              tokenAvailability={tokenAvailability}
-              playerStats={playerStats}
-              resolvedGuildCode={resolvedGuildCode}
-              resolvedGuildName={guildName}
-              userRole={userRole}
-              hasValidCluster={hasValidCluster && showClusterMetrics}
-            />
-          )}
-          {activeTab === 'damage-trends' && (
-            <DamageTrendsChart
-              playerName={playerName}
-              guildCode={resolvedGuildCode}
-            />
-          )}
-        </div>
-      </CardContent>
-    </Card>
+          )
+        return (
+          <Panel>
+            <EmptyState icon={History} title="No season history" size="sm">
+              Recorded seasons will appear here once the player has qualifying
+              battles.
+            </EmptyState>
+          </Panel>
+        )
+      default:
+        return null
+    }
+  }
+  return (
+    <div className="min-w-0 space-y-(--kit-gap)">
+      <PageTabsSubnav
+        ariaLabel="Player Stats sections"
+        value={activeTab}
+        onValueChange={setActiveTab}
+        tabs={tabs}
+        className="max-sm:[&_nav]:min-w-0 max-sm:[&_nav]:space-x-0 max-sm:[&_button]:flex-auto max-sm:[&_button]:justify-center max-sm:[&_button]:px-1 max-sm:[&_button>span:first-child]:hidden"
+      />
+      {tabs.map((tab) => (
+        <section
+          role="tabpanel"
+          aria-labelledby={tab.id}
+          id={tab.controls}
+          key={tab.value}
+          className="min-w-0"
+          hidden={tab.value !== activeTab}
+        >
+          {tab.value === activeTab && currentReport()}
+        </section>
+      ))}
+    </div>
   )
 }

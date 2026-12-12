@@ -1,19 +1,21 @@
 'use client'
 
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
-import { Button } from '@tacticus/ui-kit'
-import { Input } from '@tacticus/ui-kit'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
+import { useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import {
-  MechanicusEmptyState as EmptyState,
-  LoadingSpinner,
-  Skeleton
-} from '@tacticus/ui-kit/loading'
+  ArrowUpRight,
+  BookOpen,
+  ChevronDown,
+  Users,
+  UserRound
+} from 'lucide-react'
+import { Button, EmptyState, Panel } from '@tacticus/ui-kit'
+import { Skeleton } from '@tacticus/ui-kit/loading'
+import { PlayerPicker } from './PlayerPicker'
 import PlayerBattleLog from '@/app/components/PlayerBattleLog'
 import TokenAlertNudgeCard from '@/app/components/token-usage/TokenAlertNudgeCard'
 import { usePlayerStatsController } from '@/app/components/playerstats/hooks/usePlayerStatsController'
 import { PlayerStatsDisplay } from './PlayerStatsDisplay'
-import { usePlayerSearchOptimized } from '@/app/lib/hooks/usePerformanceOptimized'
 import { useGuildDisplayLabel } from '@/app/lib/hooks/useGuildDisplayLabel'
 import { canManageHeraldRole } from '@/app/lib/auth/role-predicates'
 import { StickyPlayerHeader } from './StickyPlayerHeader'
@@ -22,8 +24,6 @@ import {
   PLAYER_STATS_AUDIENCE,
   PLAYER_STATS_AUDIENCE_FOOTNOTE
 } from './player-stats-audience'
-
-const EMPTY_PLAYERS: string[] = []
 
 interface PlayerStatsPageProps {
   userRole: string
@@ -53,29 +53,26 @@ export function PlayerStatsPage({
   const canSearchOthers =
     enableSearch && canManageHeraldRole(normalizedUserRole)
   const isRestricted = !canSearchOthers
-  const [showDropdown, setShowDropdown] = useState(false)
-  const dropdownRef = useRef<HTMLDivElement | null>(null)
-  const inputRef = useRef<HTMLInputElement | null>(null)
-
+  const battleLog = useRef<HTMLDivElement>(null)
+  const reportStart = useRef<HTMLDivElement>(null)
   const controller = usePlayerStatsController({
-    selectedGuild: initialGuildCode || userGuild,
+    selectedGuild: canSearchOthers ? initialGuildCode || userGuild : userGuild,
     selectedSeason,
     userRole: normalizedUserRole,
     userDisplayName,
     clusterCode,
-    initialSearch: initialPlayerName || userDisplayName || '',
+    initialSearch:
+      (canSearchOthers && initialPlayerName) || userDisplayName || '',
     isRestricted
   })
 
   const {
     state: controllerState,
-    setSearchTerm,
     selectPlayer,
     fetchPlayerStats,
     clusterCode: resolvedClusterCodeFromController
   } = controller
 
-  const searchTerm = controllerState.searchTerm ?? ''
   const selectedPlayer = controllerState.selection.player ?? ''
   const selectedSeasonValue = controllerState.selection.season ?? selectedSeason
   const playerStats = controllerState.stats
@@ -101,97 +98,6 @@ export function PlayerStatsPage({
     controllerState.context?.resolvedClusterCode ??
     resolvedClusterCodeFromController ??
     clusterCode
-
-  const availablePlayers = useMemo(() => {
-    const players = controllerState.availablePlayers
-    return Array.isArray(players) ? players : EMPTY_PLAYERS
-  }, [controllerState.availablePlayers])
-
-  const playerObjects = useMemo(() => {
-    return availablePlayers.map((player) => ({ display_name: player }))
-  }, [availablePlayers])
-
-  const optimizedResults = usePlayerSearchOptimized(
-    playerObjects,
-    searchTerm,
-    10 // Limit to 10 results for UI
-  )
-
-  const filteredPlayers = useMemo(() => {
-    const term = searchTerm.trim()
-    if (!term) return availablePlayers
-
-    if (term.length >= 2) {
-      return optimizedResults.map((result) => result.display_name ?? '')
-    }
-
-    return availablePlayers.filter((player) =>
-      player.toLowerCase().includes(term.toLowerCase())
-    )
-  }, [availablePlayers, searchTerm, optimizedResults])
-
-  const handleSearchTermChange = useCallback(
-    (value: string) => {
-      if (isRestricted) return
-      setSearchTerm(value)
-      setShowDropdown(value.trim().length > 0)
-    },
-    [isRestricted, setSearchTerm]
-  )
-
-  const handlePlayerSelect = useCallback(
-    (player: string) => {
-      if (!player) return
-      selectPlayer(player)
-      setShowDropdown(false)
-    },
-    [selectPlayer]
-  )
-
-  const handleClear = useCallback(() => {
-    setSearchTerm('')
-    setShowDropdown(false)
-    if (!isRestricted) {
-      selectPlayer('')
-    }
-  }, [isRestricted, selectPlayer, setSearchTerm])
-
-  const handleSubmit = useCallback(
-    (event: React.FormEvent<HTMLFormElement>) => {
-      event.preventDefault()
-      if (isRestricted) return
-      if (filteredPlayers.length === 1) {
-        handlePlayerSelect(filteredPlayers[0]!)
-        return
-      }
-      const exactMatch = filteredPlayers.find(
-        (player) => player.toLowerCase() === searchTerm.trim().toLowerCase()
-      )
-      if (exactMatch) {
-        handlePlayerSelect(exactMatch)
-      }
-    },
-    [filteredPlayers, handlePlayerSelect, isRestricted, searchTerm]
-  )
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (!showDropdown) return
-      const target = event.target as Node
-      if (dropdownRef.current && dropdownRef.current.contains(target)) return
-      if (inputRef.current && inputRef.current.contains(target)) return
-      setShowDropdown(false)
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [showDropdown])
-
-  useEffect(() => {
-    if (selectedPlayer) {
-      setShowDropdown(false)
-    }
-  }, [selectedPlayer])
 
   const historicalPerformanceData = useMemo(() => {
     const stats = controllerState.stats
@@ -236,204 +142,164 @@ export function PlayerStatsPage({
 
   const isLoading = status === 'loading'
   const showInitialSkeleton = isLoading && !playerStats
-  const showEmptyState = status === 'success' && !playerStats
+  const showEmptyState =
+    !isLoading &&
+    !playerStats &&
+    !supabaseError &&
+    (!selectedPlayer || status === 'success' || !resolvedGuild)
 
   const currentPlayerId = playerMapping?.player_id?.trim() || null
   const currentPlayerName =
     playerMapping?.display_name?.trim() ||
     selectedPlayer ||
     userDisplayName ||
-    'Unknown Player'
+    'Player report'
   const playerComponentKey = currentPlayerId || currentPlayerName
   const showBackToMyStats =
     canSearchOthers &&
-    Boolean(selectedPlayer) &&
+    Boolean(selectedPlayer && userDisplayName) &&
     selectedPlayer !== (userDisplayName || '')
 
+  const rosterId = canManageHeraldRole(normalizedUserRole)
+    ? playerMapping?.player_id
+    : null
+  const planner = playerMapping?.tacticus_share_url
+  const linkClass =
+    'inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) bg-(--card-bg) px-2 text-xs font-semibold text-primary-wh40k hover:bg-(--hover-bg) sm:px-3 sm:text-sm'
   return (
-    <>
-      {/* No key: remounting would reset the condensed scroll state. */}
+    <div className="min-w-0" ref={reportStart}>
       <StickyPlayerHeader
+        title={canSearchOthers ? 'Player lookup' : 'Your stats'}
         playerName={currentPlayerName}
         guildName={resolvedGuildName}
         season={selectedSeasonValue}
+        clusterCode={resolvedClusterCode}
         showBackButton={showBackToMyStats}
-        onBackClick={() => handlePlayerSelect(userDisplayName || '')}
+        onBackClick={() => {
+          if (userDisplayName) selectPlayer(userDisplayName)
+          reportStart.current?.scrollIntoView?.({ block: 'start' })
+        }}
       />
-
-      <div className="container mx-auto p-6 space-y-6">
-        <PageAudienceNotice
-          audience={PLAYER_STATS_AUDIENCE}
-          footnote={PLAYER_STATS_AUDIENCE_FOOTNOTE}
-        />
-
-        {canSearchOthers && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Player Search</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form
-                onSubmit={handleSubmit}
-                className="flex flex-col gap-4 md:flex-row md:items-center"
-              >
-                <div className="relative flex-1">
-                  <Input
-                    ref={inputRef}
-                    type="text"
-                    value={searchTerm}
-                    onChange={(event) =>
-                      handleSearchTermChange(event.target.value)
-                    }
-                    placeholder="Search player name..."
-                    className="w-full"
-                  />
-                  {showDropdown && filteredPlayers.length > 0 && (
-                    <div
-                      ref={dropdownRef}
-                      className="absolute z-50 w-full mt-1 rounded-lg max-h-60 overflow-y-auto dropdown-menu"
-                    >
-                      {filteredPlayers.slice(0, 10).map((player, index) => (
-                        <button
-                          key={player}
-                          type="button"
-                          onClick={() => handlePlayerSelect(player)}
-                          className={`w-full px-4 py-2 text-left text-sm hover:bg-(--card-hover) text-primary-wh40k font-medium transition-colors ${
-                            index === 0 ? 'rounded-t-lg' : ''
-                          } ${
-                            index === Math.min(filteredPlayers.length, 10) - 1
-                              ? 'rounded-b-lg'
-                              : ''
-                          }`}
-                          style={{ color: 'var(--text-primary)', opacity: 1 }}
-                        >
-                          <span className="block truncate">{player}</span>
-                        </button>
-                      ))}
-                      {filteredPlayers.length === 0 && (
-                        <div className="px-4 py-2 text-sm text-secondary-wh40k">
-                          No players found
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label="Select player"
-                    value={selectedPlayer}
-                    onChange={(event) => handlePlayerSelect(event.target.value)}
-                    className="min-w-[200px] px-3 py-2 border border-(--card-border) rounded-md bg-(--card-bg) text-primary-wh40k"
-                    disabled={availablePlayers.length === 0}
+      <div className="min-w-0 space-y-(--kit-gap) [&_:is(button,a,summary,input,select,[tabindex])]:scroll-mt-16">
+        <div className="min-w-0 rounded-b-xl border border-t-0 border-(--card-border) bg-(--card-bg) px-(--kit-pad)">
+          <h2 className="sr-only">
+            {canSearchOthers ? 'Player Search' : 'Player Statistics'}
+          </h2>
+          {canSearchOthers && (
+            <div className="pt-2">
+              <PlayerPicker
+                players={controllerState.availablePlayers ?? []}
+                guildMap={controllerState.playerGuildMap}
+                onSelect={selectPlayer}
+              />
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-x-3">
+            <PageAudienceNotice
+              compact
+              label="Visible to"
+              audience={PLAYER_STATS_AUDIENCE}
+              footnote={PLAYER_STATS_AUDIENCE_FOOTNOTE}
+              className="min-w-0 flex-auto"
+            />
+            {playerStats && (
+              <div className="flex max-w-full flex-wrap items-center gap-1.5 py-1.5">
+                <button
+                  type="button"
+                  className={linkClass}
+                  onClick={() => {
+                    battleLog.current?.focus({ preventScroll: true })
+                    battleLog.current?.scrollIntoView?.({ block: 'start' })
+                  }}
+                >
+                  <BookOpen aria-hidden size={15} />
+                  Battle log
+                </button>
+                {rosterId && (
+                  <Link
+                    href={`/roster/${encodeURIComponent(rosterId)}`}
+                    className={linkClass}
                   >
-                    <option value="">Select a player</option>
-                    {availablePlayers.map((player) => (
-                      <option key={player} value={player}>
-                        {player}
-                      </option>
-                    ))}
-                  </select>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleClear}
+                    <Users size={15} aria-hidden />
+                    Roster
+                  </Link>
+                )}
+                {planner && (
+                  <a
+                    href={planner}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={linkClass}
                   >
-                    Clear
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        )}
-
-        {!canSearchOthers && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Player Statistics</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-sm text-muted-foreground">
-                Viewing statistics for {userDisplayName || 'your account'} •
-                Season {selectedSeasonValue}
+                    Planner
+                    <ArrowUpRight size={15} aria-hidden />
+                    <span className="sr-only"> (opens in a new tab)</span>
+                  </a>
+                )}
               </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Gated on `!enableSearch`, outside the `playerStats` gate so members without battles see it. */}
-        {!enableSearch && <TokenAlertNudgeCard />}
+            )}
+          </div>
+        </div>
         {supabaseError && (
-          <Card className="border-red-700 bg-red-950/40">
-            <CardHeader>
-              <CardTitle className="text-red-300 text-sm">
-                Supabase Warning
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm text-red-100 space-y-2">
-              <div>
-                {supabaseError.message ||
-                  'An unexpected error occurred while fetching data.'}
-              </div>
-              <div className="text-xs opacity-70">
-                The rest of the page remains available so you can inspect
-                current data. You can retry the request if needed.
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="border-red-500 text-red-200 hover:bg-red-900/30"
-                onClick={() => {
-                  fetchPlayerStats()
-                }}
-              >
-                Retry Fetch
-              </Button>
-            </CardContent>
-          </Card>
+          <Panel>
+            <EmptyState
+              icon={UserRound}
+              title="Player report unavailable"
+              size="sm"
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={fetchPlayerStats}
+                >
+                  Retry player report
+                </Button>
+              }
+            >
+              <span role="alert">
+                Could not load {currentPlayerName} for season{' '}
+                {selectedSeasonValue}.
+                {canSearchOthers
+                  ? ' Choose another player or retry.'
+                  : ' Try again in a moment.'}
+              </span>
+            </EmptyState>
+          </Panel>
         )}
-
         {isLoading && playerStats && (
-          <Card>
-            <CardContent className="flex items-center gap-2 text-sm text-secondary-wh40k">
-              <LoadingSpinner size="sm" />
-              <span>Refreshing player data…</span>
-            </CardContent>
-          </Card>
+          <p role="status" className="text-sm text-secondary-wh40k">
+            Refreshing player data…
+          </p>
         )}
-
         {showInitialSkeleton && (
-          <Card>
-            <CardContent className="space-y-4">
-              <Skeleton className="h-48" />
-              <Skeleton className="h-64" />
-            </CardContent>
-          </Card>
+          <div className="space-y-3" aria-busy="true">
+            <p role="status" className="text-sm text-secondary-wh40k">
+              Loading {currentPlayerName}…
+            </p>
+            <Skeleton className="h-28" />
+            <Skeleton className="h-36" />
+          </div>
         )}
-
         {showEmptyState && (
-          <EmptyState
-            title="Select a player to begin"
-            description="Choose a guild member to view performance, reliability, and token history. Use the player search to load their dashboard."
-            action={
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setShowDropdown(true)
-                  inputRef.current?.focus()
-                }}
-              >
-                Open player search
-              </Button>
-            }
-          />
+          <Panel>
+            <EmptyState
+              icon={UserRound}
+              size="sm"
+              title={canSearchOthers ? 'Choose a player' : 'No report yet'}
+            >
+              {canSearchOthers
+                ? 'Find a player by name or browse the list above.'
+                : 'Your report will appear when your account has recorded raid activity.'}
+            </EmptyState>
+          </Panel>
         )}
-
         {playerStats && (
           <PlayerStatsDisplay
             key={playerComponentKey}
             playerStats={playerStats}
+            historyStatus={controller.historyStatus}
+            retryHistory={controller.retryHistory}
             tokenAvailability={tokenAvailability}
             assignments={assignments}
             playerMapping={playerMapping}
@@ -448,65 +314,53 @@ export function PlayerStatsPage({
             userGuildName={displayUserGuildName}
           />
         )}
-
+        {!enableSearch && <TokenAlertNudgeCard />}
         {playerStats && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Battle Log</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <PlayerBattleLog
-                playerName={selectedPlayer}
-                selectedGuild={resolvedGuild}
-                selectedSeason={selectedSeasonValue}
-                showAllGuilds={false}
-              />
-            </CardContent>
-          </Card>
+          <div
+            ref={battleLog}
+            role="region"
+            aria-label="Battle log"
+            tabIndex={-1}
+            className="min-w-0 scroll-mt-16 rounded-xl"
+          >
+            <PlayerBattleLog
+              key={playerComponentKey}
+              playerName={selectedPlayer}
+              selectedGuild={resolvedGuild}
+              selectedSeason={selectedSeasonValue}
+              showAllGuilds={false}
+            />
+          </div>
         )}
-
-        <Card>
-          <CardContent>
-            <HowThisWorksSection />
-          </CardContent>
-        </Card>
+        <HowThisWorksSection />
       </div>
-    </>
+    </div>
   )
 }
 
 function HowThisWorksSection() {
   const [isOpen, setIsOpen] = useState(false)
   return (
-    <div className="space-y-4">
+    <Panel>
       <button
         type="button"
+        aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}
-        className="flex w-full items-center justify-between text-left"
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg text-left text-sm font-semibold text-primary-wh40k"
       >
-        <h3 className="text-lg font-semibold text-primary-wh40k">
-          How This Works
-        </h3>
-        <svg
-          className={`h-5 w-5 text-secondary-wh40k transition-transform ${isOpen ? 'rotate-180' : ''}`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M19 9l-7 7-7-7"
-          />
-        </svg>
+        How player statistics work
+        <ChevronDown
+          size={18}
+          aria-hidden
+          className={isOpen ? 'rotate-180' : ''}
+        />
       </button>
       {isOpen && (
-        <div className="space-y-4 text-sm text-secondary-wh40k">
+        <div className="space-y-4 border-t border-(--card-border) pt-3 text-sm text-secondary-wh40k">
           <div>
-            <h4 className="text-base font-semibold text-(--accent)">
+            <h3 className="text-sm font-semibold text-primary-wh40k">
               Overview Statistics
-            </h4>
+            </h3>
             <ul className="list-disc space-y-1 pl-5">
               <li>
                 Vs averages compare your damage output to guild and cluster
@@ -523,9 +377,9 @@ function HowThisWorksSection() {
             </ul>
           </div>
           <div>
-            <h4 className="text-base font-semibold text-(--accent)">
+            <h3 className="text-sm font-semibold text-primary-wh40k">
               Historical Trends
-            </h4>
+            </h3>
             <ul className="list-disc space-y-1 pl-5">
               <li>
                 Charts track season over season progress with optional
@@ -542,9 +396,9 @@ function HowThisWorksSection() {
             </ul>
           </div>
           <div>
-            <h4 className="text-base font-semibold text-(--accent)">
+            <h3 className="text-sm font-semibold text-primary-wh40k">
               Assignments
-            </h4>
+            </h3>
             <ul className="list-disc space-y-1 pl-5">
               <li>
                 Primary and secondary assignments mirror roster planning to keep
@@ -558,6 +412,6 @@ function HowThisWorksSection() {
           </div>
         </div>
       )}
-    </div>
+    </Panel>
   )
 }

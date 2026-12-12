@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useState } from 'react'
 import { dbClient } from '@/app/lib/db/client'
 import { createComponentLogger } from '@/app/lib/logging/client'
 const logger = createComponentLogger(
@@ -128,8 +128,12 @@ export function useFetchPlayerStats({
   playerStatsKey,
   weightedAveragesRef,
   bossRankingsFetchedRef
-}: UseFetchPlayerStatsOptions): void {
-  const lastFetchedKeyRef = useRef<string>('')
+}: UseFetchPlayerStatsOptions) {
+  const [attempt, setAttempt] = useState(0)
+  const [history, setHistory] = useState<{
+    key: string
+    status: 'success' | 'error'
+  } | null>(null)
 
   // Stable signature so the effect fires when context is set.
   const context = state.context
@@ -137,31 +141,15 @@ export function useFetchPlayerStats({
     ? `${context.resolvedGuild}|${context.resolvedClusterCode ?? ''}|${context.mapping?.id ?? 'no-map'}`
     : null
 
+  const historyKey = JSON.stringify([playerStatsKey, contextSignature, attempt])
+  const resolvedGuild = context?.resolvedGuild
+  const effectiveClusterCode = context?.resolvedClusterCode ?? clusterCode
+  const season = state.selection.season || selectedSeason
+
+  // A retry of the seasonal readings must not repeat the slower token lookup.
   useEffect(() => {
-    if (!selectedPlayerName) return
-
-    const currentContext = stateRef.current.context
-    if (!currentContext) return // wait for useServerStats to set context
-
-    const season = stateRef.current.selection.season || selectedSeason
-    const resolvedGuild = currentContext.resolvedGuild
-    const resolvedClusterCode = currentContext.resolvedClusterCode
-    const mapping = currentContext.mapping
-    const effectiveClusterCode = resolvedClusterCode ?? clusterCode
-
-    const fetchKey = `${playerStatsKey}|${resolvedGuild}|${resolvedClusterCode ?? ''}`
-    if (lastFetchedKeyRef.current === fetchKey) return
-    lastFetchedKeyRef.current = fetchKey
-
-    bossRankingsFetchedRef.current = '' // allow boss rankings to re-run
-
-    const supabaseClient = supabaseRef.current
-    if (!supabaseClient) return
-
-    const bossNamesToFetch: string[] = []
-    if (mapping?.primary_boss) bossNamesToFetch.push(mapping.primary_boss)
-    if (mapping?.secondary_boss) bossNamesToFetch.push(mapping.secondary_boss)
-
+    if (!selectedPlayerName || !resolvedGuild) return
+    let cancelled = false
     // Token fetch is independent: it calls Tacticus (~30s) and must not block render.
     fetchTokenAvailabilityAsync({
       playerName: selectedPlayerName,
@@ -172,7 +160,7 @@ export function useFetchPlayerStats({
       effectiveClusterCode: effectiveClusterCode || ''
     })
       .then((tokenAvailability) => {
-        if (lastFetchedKeyRef.current !== fetchKey) return
+        if (cancelled) return
         if (tokenAvailability) {
           dispatch({ type: 'SET_TOKENS', payload: tokenAvailability })
         }
@@ -180,6 +168,40 @@ export function useFetchPlayerStats({
       .catch((err) => {
         logger.error({ err: err }, 'Token availability fetch failed')
       })
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    selectedPlayerName,
+    resolvedGuild,
+    season,
+    selectedGuild,
+    userRole,
+    effectiveClusterCode,
+    dispatch
+  ])
+
+  useEffect(() => {
+    if (!selectedPlayerName) return
+
+    const currentContext = stateRef.current.context
+    if (!currentContext) return // wait for useServerStats to set context
+
+    const resolvedGuild = currentContext.resolvedGuild
+    const resolvedClusterCode = currentContext.resolvedClusterCode
+    const mapping = currentContext.mapping
+    const abort = new AbortController()
+    let failed = false
+
+    bossRankingsFetchedRef.current = '' // allow boss rankings to re-run
+
+    const supabaseClient = supabaseRef.current
+    if (!supabaseClient) return
+
+    const bossNamesToFetch: string[] = []
+    if (mapping?.primary_boss) bossNamesToFetch.push(mapping.primary_boss)
+    if (mapping?.secondary_boss) bossNamesToFetch.push(mapping.secondary_boss)
 
     Promise.all([
       (async (): Promise<HistoricalDataSets> => {
@@ -192,15 +214,15 @@ export function useFetchPlayerStats({
           if (resolvedClusterCode)
             params.set('cluster_code', resolvedClusterCode)
           const res = await fetch(
-            `/api/player-stats/historical-performance?${params}`
+            `/api/player-stats/historical-performance?${params}`,
+            { signal: abort.signal }
           )
           if (!res.ok) throw new Error(`HTTP ${res.status}`)
           return await res.json()
         } catch (err) {
-          logger.warn(
-            { err: err },
-            'Historical performance API failed, returning empty:'
-          )
+          if (abort.signal.aborted) throw err
+          failed = true
+          logger.warn({ err }, 'Historical performance unavailable')
           return {
             performance: {},
             tokens: {},
@@ -271,7 +293,7 @@ export function useFetchPlayerStats({
           reliabilityResult,
           bossAssignmentsResult
         ]) => {
-          if (lastFetchedKeyRef.current !== fetchKey) return
+          if (abort.signal.aborted) return
 
           let clusterRanking = 0
           let totalPlayersInCluster = 0
@@ -342,7 +364,13 @@ export function useFetchPlayerStats({
           }
 
           const currentStats = stateRef.current.stats
-          if (!currentStats) return // core stats not yet set by useServerStats
+          if (
+            !currentStats ||
+            (currentStats.playerKey &&
+              currentStats.playerKey !== playerStatsKey)
+          )
+            return
+          setHistory({ key: historyKey, status: failed ? 'error' : 'success' })
 
           const appliedVsGuildAvg =
             weightedAveragesRef.current[playerStatsKey]?.vsGuild ??
@@ -431,21 +459,25 @@ export function useFetchPlayerStats({
         }
       )
       .catch((err) => {
-        if (lastFetchedKeyRef.current !== fetchKey) return
+        if (abort.signal.aborted) return
+        setHistory({ key: historyKey, status: 'error' })
         logger.error({ err: err }, 'Supplemental player stats fetch failed')
       })
+    return () => abort.abort()
   }, [
     playerStatsKey,
-    contextSignature,
+    historyKey,
     selectedPlayerName,
-    selectedGuild,
-    selectedSeason,
-    clusterCode,
-    userRole,
+    season,
     dispatch,
     stateRef,
     supabaseRef,
     weightedAveragesRef,
     bossRankingsFetchedRef
   ])
+  return {
+    historyStatus:
+      history?.key === historyKey ? history.status : ('loading' as const),
+    retryHistory: () => setAttempt((n) => n + 1)
+  }
 }

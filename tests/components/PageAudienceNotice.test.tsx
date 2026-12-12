@@ -35,14 +35,17 @@ describe('PLAYER_STATS_AUDIENCE', () => {
     // The gate admits officers from any guild in the viewer's cluster.
     render(
       <PageAudienceNotice
+        compact
+        label="Visible to"
         audience={PLAYER_STATS_AUDIENCE}
         footnote={PLAYER_STATS_AUDIENCE_FOOTNOTE}
       />
     )
 
     const notice = screen.getByTestId('page-audience-notice')
-    expect(notice).toHaveTextContent('The player themselves')
-    expect(notice).toHaveTextContent('Officers & leaders in their cluster')
-    expect(notice).toHaveTextContent(/Cluster-wide, not guild-only/)
+    expect(notice.querySelector('summary')).toHaveTextContent(
+      'Visible to the player and all officers and leaders in their cluster'
+    )
+    expect(notice).toHaveTextContent('every guild in the same cluster')
   })
 })

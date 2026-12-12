@@ -60,6 +60,7 @@ export function BattleLogControls<T extends string>({
               key={option.value}
               type="button"
               aria-pressed={active}
+              disabled={options.length === 1}
               onClick={() => onChange(option.value)}
               className={`min-h-11 min-w-11 rounded-lg px-3 py-1 text-sm transition-colors ${active ? `${option.activeClassName} font-medium` : 'bg-(--card-bg) text-secondary-wh40k hover:inset-ring-1'}`}
             >
@@ -234,10 +235,10 @@ export function BattleLogEntryRow({
 
   return (
     <div
-      className={`rounded-lg border px-3 py-2 transition-colors tabular-nums sm:py-1 ${isKillingBlow(entry) ? 'border-red-600 bg-[color-mix(in_srgb,var(--danger)_8%,var(--card-bg))] hover:border-red-500' : 'border-(--card-border) bg-(--card-bg) hover:border-accent-wh40k'}`}
+      className={`@container/entry min-w-0 rounded-lg border px-3 py-2 transition-colors tabular-nums ${isKillingBlow(entry) ? 'border-red-600 bg-[color-mix(in_srgb,var(--danger)_8%,var(--card-bg))] hover:border-red-500' : 'border-(--card-border) bg-(--card-bg) hover:border-accent-wh40k'}`}
     >
       <div
-        className={`hidden items-center gap-2 text-sm sm:grid ${desktopGridClassName}`}
+        className={`hidden min-w-0 items-center gap-2 text-sm @min-[62rem]/entry:grid ${desktopGridClassName}`}
       >
         <span
           role="img"
@@ -248,7 +249,7 @@ export function BattleLogEntryRow({
         </span>
         {desktopPrimary}
         {desktopSecondary}
-        <div className="flex min-h-[24px] items-center justify-start">
+        <div className="flex min-h-[24px] min-w-0 items-center justify-start">
           {entry.categories &&
           entry.categories.some((category) => category !== 'Other') ? (
             <MultipleCategoryBadges categories={entry.categories} />
@@ -256,7 +257,7 @@ export function BattleLogEntryRow({
             <span className="text-transparent">-</span>
           )}
         </div>
-        <div className="flex min-h-[24px] flex-nowrap items-center gap-0.5">
+        <div className="flex min-h-[24px] min-w-0 flex-wrap items-center gap-0.5">
           {hasUnits ? (
             <HeroTeamIcons
               heroes={heroes}
@@ -303,8 +304,8 @@ export function BattleLogEntryRow({
         </div>
       </div>
 
-      <div className="flex flex-col gap-1 sm:hidden">
-        <div className="flex items-center justify-between">
+      <div className="flex min-w-0 flex-col gap-1 @min-[62rem]/entry:hidden">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-1">
           <span className="flex items-center gap-1.5 text-xs font-medium text-secondary-wh40k">
             <span aria-hidden>{getDamageTypeIcon(entry.damageType)}</span>
             {entry.damageType ?? 'Battle'}
@@ -334,7 +335,7 @@ export function BattleLogEntryRow({
           </div>
         </div>
         {mobileIdentity}
-        <div className="flex items-center justify-between text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-x-1 text-xs">
           <span className="text-secondary-wh40k">
             HP Left:{' '}
             <span className="text-red-400">

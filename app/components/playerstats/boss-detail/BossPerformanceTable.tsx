@@ -191,7 +191,12 @@ export function BossPerformanceTable({
     <div className="space-y-3">
       <h3 className="text-lg font-semibold text-primary-wh40k">{title}</h3>
       <div className="hidden lg:block">
-        <div className="overflow-x-auto border border-(--card-border) rounded-lg">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={title + ' results'}
+          className="overflow-x-auto border border-(--card-border) rounded-lg"
+        >
           <table className="min-w-full text-sm">
             <thead className="bg-(--card-bg)">
               <tr className="text-left text-xs uppercase tracking-wide text-secondary-wh40k">

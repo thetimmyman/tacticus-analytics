@@ -27,13 +27,13 @@ const PLAYER_BATTLE_FILTERS = [
   },
   {
     value: 'battles',
-    label: '\u2694\uFE0F Battles',
+    label: 'Battles',
     activeClassName: 'bg-primary-wh40k text-on-primary-wh40k'
   },
   {
     value: 'bombs',
-    label: '\uD83D\uDCA3',
-    activeClassName: 'bg-red-600 text-primary-wh40k'
+    label: 'Bombs',
+    activeClassName: 'bg-accent-wh40k text-on-accent-wh40k'
   }
 ] as const satisfies readonly {
   value: PlayerBattleType
@@ -68,9 +68,8 @@ export default function PlayerBattleLog({
     guildLabels?.[code] ?? formatGuildDisplayLabel(null, code)
   const hasMounted = useHasMounted()
   const { clusterCode, isLoading: isClusterLoading } = useClusterContext()
-  const [showType, setShowType] = useState<PlayerBattleType>(
-    bombsOnly ? 'bombs' : 'all'
-  )
+  const [filter, setShowType] = useState<PlayerBattleType>('all')
+  const showType = bombsOnly ? 'bombs' : filter
   const [searchTerm, setSearchTerm] = useState('')
   const [page, setPage] = useState(0)
   const filterValuesRef = useRef('')
@@ -93,8 +92,8 @@ export default function PlayerBattleLog({
     if (playerName) query = query.eq('displayName', playerName)
     if (bossFilter) query = query.eq('Name', bossFilter)
     if (searchTerm) query = query.ilike('Name', `%${searchTerm}%`)
-    if (showType === 'battles' || bombsOnly) {
-      query = query.eq('damageType', bombsOnly ? 'Bomb' : 'Battle')
+    if (showType === 'battles') {
+      query = query.eq('damageType', 'Battle')
     } else if (showType === 'bombs') {
       query = query.eq('damageType', 'Bomb')
     }
@@ -140,13 +139,13 @@ export default function PlayerBattleLog({
     <div className="min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)">
       <div className="mb-3 sm:mb-4">
         <h3 className="text-base font-semibold wrap-anywhere text-primary-wh40k mb-2">
-          {showAllGuilds
+          {showAllGuilds || !playerName
             ? 'Complete Battle Log'
             : `${playerName || 'Player'}'s Battle Log`}
         </h3>
         <div className="mb-3">
           <input
-            type="text"
+            type="search"
             aria-label="Search boss names"
             placeholder="Search boss names..."
             value={searchTerm}
@@ -155,7 +154,11 @@ export default function PlayerBattleLog({
           />
         </div>
         <BattleLogControls
-          options={PLAYER_BATTLE_FILTERS}
+          options={
+            bombsOnly
+              ? PLAYER_BATTLE_FILTERS.filter(({ value }) => value === 'bombs')
+              : PLAYER_BATTLE_FILTERS
+          }
           value={showType}
           onChange={setShowType}
           pageSize={pageSize}
@@ -189,15 +192,26 @@ export default function PlayerBattleLog({
             clusterPerformancePctMap={clusterPerformancePctMap}
             clusterCode={clusterCode}
             hasMounted={hasMounted}
-            desktopGridClassName="grid-cols-[32px_60px_160px_160px_1fr_90px_40px_40px_80px_auto]"
+            desktopGridClassName={
+              playerName
+                ? 'grid-cols-[28px_0px_176px_140px_1fr_80px_52px_52px_80px_auto]'
+                : 'grid-cols-[28px_124px_150px_116px_1fr_80px_52px_52px_80px_auto]'
+            }
             desktopPrimary={
-              <div className="truncate">
-                {showAllGuilds && entry.Guild ? (
-                  <span className="font-bold text-(--primary)">
-                    [{renderGuildTag(entry.Guild)}]
-                  </span>
-                ) : (
-                  <span className="text-transparent">-</span>
+              <div className="min-w-0 truncate">
+                {!playerName && (
+                  <>
+                    {showAllGuilds && entry.Guild && (
+                      <div className="truncate text-xs text-secondary-wh40k">
+                        {renderGuildTag(entry.Guild)}
+                      </div>
+                    )}
+                    <PlayerLink
+                      playerName={entry.displayName ?? ''}
+                      season={actualSeason}
+                      guild={entry.Guild ?? undefined}
+                    />
+                  </>
                 )}
               </div>
             }
@@ -206,32 +220,36 @@ export default function PlayerBattleLog({
                 <span className="shrink-0">{getBossLevel(entry)}</span>
                 <BossLink
                   bossName={entry.Name ?? ''}
-                  className="min-w-0 truncate text-primary-wh40k"
-                >
-                  <span className="truncate">{entry.Name}</span>
-                </BossLink>
+                  season={actualSeason}
+                  showPortrait
+                  className="min-h-11 min-w-0 inline-flex items-center truncate text-primary-wh40k [&_span]:min-w-0 [&_span]:truncate"
+                />
               </div>
             }
             mobileIdentity={
-              <div className="flex items-center text-xs">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm">
                 <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-secondary-wh40k">
                   <span className="shrink-0">{getBossLevel(entry)}</span>
                   <BossLink
                     bossName={entry.Name ?? ''}
-                    className="min-w-0 truncate text-primary-wh40k"
-                  >
-                    <span className="truncate">{entry.Name}</span>
-                  </BossLink>
+                    season={actualSeason}
+                    showPortrait
+                    className="min-h-11 min-w-0 inline-flex items-center truncate text-primary-wh40k [&_span]:min-w-0 [&_span]:truncate"
+                  />
                 </div>
-                {showAllGuilds && (
-                  <div className="flex shrink-0 items-center gap-2">
-                    {entry.Guild && (
+                {!playerName && (
+                  <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 text-xs wrap-anywhere">
+                    {showAllGuilds && entry.Guild && (
                       <span className="font-bold text-(--primary)">
                         [{renderGuildTag(entry.Guild)}]
                       </span>
                     )}
                     <span className="text-primary-wh40k">
-                      <PlayerLink playerName={entry.displayName ?? ''}>
+                      <PlayerLink
+                        playerName={entry.displayName ?? ''}
+                        season={actualSeason}
+                        guild={entry.Guild ?? undefined}
+                      >
                         {entry.displayName}
                       </PlayerLink>
                     </span>

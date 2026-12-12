@@ -29,7 +29,7 @@ const BOSS_BATTLE_FILTERS = [
   },
   {
     value: 'battles',
-    label: '\u2694\uFE0F Battles',
+    label: 'Battles',
     activeClassName: 'bg-primary-wh40k text-on-primary-wh40k'
   },
   {
@@ -44,8 +44,8 @@ const BOSS_BATTLE_FILTERS = [
   },
   {
     value: 'bombs',
-    label: '\uD83D\uDCA3',
-    activeClassName: 'bg-red-600 text-primary-wh40k'
+    label: 'Bombs',
+    activeClassName: 'bg-accent-wh40k text-on-accent-wh40k'
   }
 ] as const satisfies readonly {
   value: BossBattleType
@@ -95,7 +95,11 @@ interface BossBattleLogProps {
   bossName: string
 }
 
-function renderBossLink(entry: BattleLogEntry, portrait: boolean) {
+function renderBossLink(
+  entry: BattleLogEntry,
+  portrait: boolean,
+  season: string
+) {
   const isPrime = (entry.encounterId ?? 0) > 0
   const label = entry.Name || (isPrime ? `Prime #${entry.encounterId}` : 'Boss')
   if (!entry.Name && !isPrime) {
@@ -104,6 +108,7 @@ function renderBossLink(entry: BattleLogEntry, portrait: boolean) {
   return (
     <BossLink
       bossName={label}
+      season={season}
       className={isPrime ? 'text-(--accent)' : 'text-(--primary)'}
       showPortrait={portrait}
       portraitSize="small"
@@ -231,7 +236,11 @@ export default function BossBattleLog({
                     desktopPrimary={
                       <div className="truncate">
                         <span className="font-medium text-primary-wh40k">
-                          <PlayerLink playerName={entry.displayName ?? ''}>
+                          <PlayerLink
+                            playerName={entry.displayName ?? ''}
+                            season={selectedSeason}
+                            guild={selectedGuild}
+                          >
                             {entry.displayName}
                           </PlayerLink>
                         </span>
@@ -240,20 +249,24 @@ export default function BossBattleLog({
                     desktopSecondary={
                       <div className="truncate text-xs">
                         <span className="flex items-center gap-1">
-                          vs {renderBossLink(entry, true)}
+                          vs {renderBossLink(entry, true, selectedSeason)}
                         </span>
                       </div>
                     }
                     mobileIdentity={
-                      <div className="flex items-center justify-between text-xs">
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 text-xs wrap-anywhere">
                         <span className="truncate font-medium text-primary-wh40k">
-                          <PlayerLink playerName={entry.displayName ?? ''}>
+                          <PlayerLink
+                            playerName={entry.displayName ?? ''}
+                            season={selectedSeason}
+                            guild={selectedGuild}
+                          >
                             {entry.displayName}
                           </PlayerLink>
                         </span>
                         <div className="flex items-center gap-1">
                           <span className="text-secondary-wh40k">vs</span>
-                          {renderBossLink(entry, false)}
+                          {renderBossLink(entry, false, selectedSeason)}
                         </div>
                       </div>
                     }
