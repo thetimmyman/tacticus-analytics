@@ -13,6 +13,7 @@ export interface FiveSeasonPlayerRow {
   battle_count?: number | null
   encounter_id?: number | null
   boss_name?: string | null
+  rarity?: string | null
   vs_guild_pct?: number | null
   vs_cluster_pct?: number | null
 }
@@ -226,9 +227,6 @@ export function useRecalculatedSummaries({
     selectedGuild
   ])
 
-  if (computedSummaries.length > 0) {
-    return computedSummaries
-  }
-
-  return fallbackSummaries
+  // An empty or pending historical window has no ranking of its own.
+  return showFiveSeasonAvg ? computedSummaries : fallbackSummaries
 }

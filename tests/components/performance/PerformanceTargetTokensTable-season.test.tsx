@@ -42,10 +42,14 @@ const PRIME_SLOT = {
   encounter_id: 2
 }
 
+let failNextSave = false
+let savedValue = 5
 let scheduleSlots: (typeof SLOT)[] = [SLOT]
 
 beforeEach(() => {
   fetchCalls = []
+  savedValue = 5
+  failNextSave = false
   scheduleSlots = [SLOT]
   global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : String(input)
@@ -71,7 +75,7 @@ beforeEach(() => {
             rarity: 'Legendary',
             set: 3,
             encounter_id: 0,
-            target_tokens: 5,
+            target_tokens: savedValue,
             source: 'officer_manual',
             seeded_from_seasons: null,
             notes: null,
@@ -81,6 +85,11 @@ beforeEach(() => {
       })
     }
     if (url.includes('/target-tokens') && method === 'PUT') {
+      if (failNextSave) {
+        failNextSave = false
+        return { ok: false, status: 503 } as Response
+      }
+      savedValue = JSON.parse(init?.body as string).target_tokens
       return jsonResponse({ ok: true })
     }
     throw new Error(`unexpected fetch ${method} ${url}`)
@@ -93,6 +102,8 @@ afterEach(() => {
 
 function renderTable(
   props: {
+    canManage?: boolean
+    selectedSeason?: string
     showPrimes?: boolean
     onShowPrimesChange?: (next: boolean) => void
   } = {}
@@ -174,5 +185,63 @@ describe('PerformanceTargetTokensTable — showPrimes prop', () => {
     const checkbox = screen.getByRole('checkbox')
     fireEvent.click(checkbox)
     expect(onChange).toHaveBeenCalledWith(false)
+  })
+})
+
+describe('Performance target editor', () => {
+  it('rejects partial numbers, non-positive values and infinities before any write', async () => {
+    renderTable()
+    const input = await screen.findByRole('textbox')
+    const save = screen.getByRole('button', { name: /save target tokens/i })
+    for (const value of ['9oops', '2.3.4', '', '0', '-1', 'Infinity', '1e9']) {
+      fireEvent.change(input, { target: { value } })
+      expect(input).toHaveAttribute('aria-invalid', 'true')
+      expect(save).toBeDisabled()
+      fireEvent.keyDown(input, { key: 'Enter' })
+    }
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(input).toHaveValue('5')
+    expect(input).not.toHaveAttribute('aria-invalid', 'true')
+    expect(fetchCalls.filter((call) => call.method === 'PUT')).toHaveLength(0)
+  })
+  it('keeps decimal drafts after errors and saves only the requested guild target on retry', async () => {
+    failNextSave = true
+    renderTable()
+    const input = await screen.findByRole('textbox')
+    fireEvent.change(input, { target: { value: '7.5' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn.t save/i)
+    expect(input).toHaveValue('7.5')
+    fireEvent.click(screen.getByRole('button', { name: /save target tokens/i }))
+    expect(await screen.findByText(/^saved$/i)).toBeVisible()
+    await waitFor(() => expect(input).toHaveValue('7.5'))
+    const puts = fetchCalls.filter((c) => c.method === 'PUT')
+    expect(puts).toHaveLength(2)
+    for (const put of puts) {
+      expect(put.url).toContain('guild_code=ABCD')
+      expect(JSON.parse(put.body!)).toEqual({
+        boss_name: SLOT.boss_type,
+        rarity: SLOT.rarity,
+        set: 3,
+        encounter_id: 0,
+        season_number: '102',
+        target_tokens: 7.5
+      })
+    }
+    expect(
+      screen.getByRole('button', { name: /save target tokens/i })
+    ).toBeDisabled()
+  })
+  it('lets members see the allocation without editing it', async () => {
+    renderTable({ canManage: false })
+    expect(await screen.findByText(/Hive Tyrant/)).toBeVisible()
+    expect(screen.getByText('5')).toBeVisible()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: /save target/i })).toBeNull()
+  })
+  it('keeps current edits out of a historical report', async () => {
+    renderTable({ selectedSeason: '98' })
+    expect(await screen.findByText(/Season 98/)).toBeVisible()
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
 })

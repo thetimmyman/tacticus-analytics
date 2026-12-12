@@ -51,7 +51,7 @@ const playerResults = members.flatMap(({ display_name, player_id }, i) =>
       encounter_id,
       tier: j < 2 ? 5 : 4,
       rarity,
-      set
+      set: set - 1
     }
   })
 )
@@ -131,7 +131,7 @@ export function performanceRpc(
         .map((s, i) => ({
           boss_name: s.boss_type,
           encounter_type: s.encounter_id ? 'Prime' : 'Boss',
-          set: s.set,
+          set: s.set - 1,
           rarity: s.rarity,
           guild_avg_damage: s.average,
           cluster_avg_damage: Math.round(s.average / (1 + (i - 2) * 0.07)),
@@ -197,11 +197,10 @@ function targets(params: URLSearchParams): TokenPerformanceData {
             })
           )
           return [
-            s.boss_type +
+            (s.encounter_id ? 'Prime' + s.encounter_id : s.boss_type) +
               '_' +
               s.rarity[0] +
-              s.set +
-              (s.encounter_id ? '_P' + s.encounter_id : ''),
+              s.set,
             {
               playerId,
               displayName,
