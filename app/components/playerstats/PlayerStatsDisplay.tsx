@@ -1,5 +1,7 @@
 'use client'
 
+import { VS_GUILD_NA } from '@/app/lib/player-stats/display-scores'
+
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
@@ -20,25 +22,7 @@ import type {
   PlayerMapping
 } from '@/app/components/playerstats/types'
 
-interface HistoricalPerformancePoint {
-  season: string
-  seasonNumber: number
-  vsGuild: number
-  vsCluster: number
-  clusterRank?: number
-  clusterTotal?: number
-  guildRank?: number
-  guildTotal?: number
-  tokens: number
-  totalDamage: number
-  reliability: number | null
-}
-
-interface HistoricalPerformanceData {
-  fiveSeasonAvgGuild: number
-  fiveSeasonAvgCluster: number
-  radarData: HistoricalPerformancePoint[]
-}
+import type { HistoricalPerformanceData } from './HistoricalPerformanceSection'
 
 interface PlayerStatsDisplayProps {
   playerStats: PlayerStats
@@ -73,7 +57,8 @@ export function PlayerStatsDisplay({
 }: PlayerStatsDisplayProps) {
   const hasValidCluster =
     Boolean(clusterCode) ||
-    playerStats.vsClusterAvg != null ||
+    (playerStats.vsClusterAvg != null &&
+      playerStats.vsClusterAvg !== VS_GUILD_NA) ||
     (playerStats.totalPlayersInCluster ?? 0) > 0 ||
     (playerStats.clusterRanking ?? 0) > 0
   const showClusterMetrics = true // Show cluster metrics when available

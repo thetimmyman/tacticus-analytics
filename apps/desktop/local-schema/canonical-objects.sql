@@ -4154,10 +4154,29 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.get_player_stats_comprehensive(p_guild_code text, p_season text, p_display_name text) RETURNS jsonb
-    LANGUAGE sql
+CREATE OR REPLACE FUNCTION public.get_player_stats_comprehensive(p_guild_code text, p_season text, p_display_name text) RETURNS jsonb
+    LANGUAGE sql SECURITY INVOKER
+    SET search_path = pg_catalog, public, pg_temp
     AS $$
-WITH cluster_info AS (
+WITH roster AS (
+    SELECT pm.player_id
+    FROM public.player_mapping pm
+    WHERE pm.guild_code = p_guild_code AND pm.is_current
+      AND pm.display_name = p_display_name
+  ),
+  subject AS (
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM roster)
+      THEN (SELECT min(player_id) FROM roster HAVING count(*) = 1)
+      ELSE (
+        SELECT min(log."userId") FROM public."EOT_GR_data" log
+        WHERE log."Guild" = p_guild_code AND log."Season" = p_season
+          AND log."damageType" = 'Battle' AND log."displayName" = p_display_name
+        HAVING count(DISTINCT log."userId") = 1
+           AND count(nullif(log."userId", '')) = count(*)
+      )
+    END AS player_id
+  ),
+cluster_info AS (
   SELECT cluster_code
   FROM guild_config
   WHERE guild_code = p_guild_code
@@ -4175,13 +4194,13 @@ battle AS (
     "remainingHp" AS remaining_hp,
     rarity,
     "loopIndex" AS loop_index,
-    ( "remainingHp" = 0 AND "maxHp" > 0 AND "damageDealt" < "maxHp" AND "damageType" = 'Battle' ) AS is_sweep,
+    ( "remainingHp" = 0 AND "maxHp" > 0 AND "damageDealt" > 0 AND "damageDealt" < "maxHp" AND "damageType" = 'Battle' ) AS is_sweep,
     ( "remainingHp" = 0 AND "damageDealt" >= "maxHp" AND "damageType" = 'Battle' ) AS is_one_shot,
     ( "damageType" = 'Battle' AND "damageDealt" = 0 ) AS is_crash
   FROM "EOT_GR_data"
   WHERE "Guild" = p_guild_code
     AND "Season" = p_season
-    AND "displayName" = p_display_name
+    AND "userId" = (SELECT player_id FROM subject)
 ),
 agg AS (
   SELECT
@@ -4248,6 +4267,7 @@ bosses AS (
     min(encounter_id) AS encounter_id,
     sum(damage_dealt) FILTER ( WHERE NOT is_sweep ) AS damage,
     count(*) FILTER ( WHERE damage_type = 'Battle' AND NOT is_sweep ) AS tokens,
+    count(*) FILTER (WHERE NOT is_sweep AND damage_dealt > 0) AS scored,
     max(damage_dealt) AS biggest_hit,
     count(*) FILTER (WHERE is_sweep) AS sweeps,
     count(*) FILTER (WHERE is_one_shot) AS one_shots,
@@ -4261,84 +4281,52 @@ bosses AS (
   GROUP BY name, rarity, set
 ),
 boss_with_vs AS (
-  SELECT
-    b.*,
-    coalesce(qualifying_sweep_count(b.sweep_damages, GREATEST(b.player_avg, ga.avg_damage)), 0) AS qualifying_sweeps_guild,
-    coalesce(qualifying_sweep_count(b.sweep_damages, GREATEST(b.player_avg, ca.avg_damage)), 0) AS qualifying_sweeps_cluster,
-    coalesce(b.damage, 0) + coalesce(qualifying_sweep_sum(b.sweep_damages, GREATEST(b.player_avg, ga.avg_damage)), 0) AS adj_damage_guild,
-    (coalesce(b.tokens, 0) + coalesce(qualifying_sweep_count(b.sweep_damages, GREATEST(b.player_avg, ga.avg_damage)), 0)) AS adj_count_guild,
-    ROUND(COALESCE(calc_boss_performance_pct(b.damage, b.tokens, b.sweep_damages, ga.avg_damage, b.player_avg), 0)::numeric, 1) AS vs_guild,
-    ROUND(COALESCE(calc_boss_performance_pct(b.damage, b.tokens, b.sweep_damages, ca.avg_damage, b.player_avg), 0)::numeric, 1) AS vs_cluster
+  SELECT b.*,
+    calc_effective_battle_count(b.scored, b.sweep_damages, ga.avg_damage, b.player_avg) AS guild_weight,
+    calc_effective_battle_count(b.scored, b.sweep_damages, ca.avg_damage, b.player_avg) AS cluster_weight,
+    calc_boss_performance_pct(b.damage, b.scored, b.sweep_damages, ga.avg_damage, b.player_avg) AS vs_guild,
+    calc_boss_performance_pct(b.damage, b.scored, b.sweep_damages, ca.avg_damage, b.player_avg) AS vs_cluster,
+    coalesce(b.damage, 0) + coalesce(qualifying_sweep_sum(b.sweep_damages, greatest(b.player_avg, ga.avg_damage)), 0) AS adj_damage_guild
   FROM bosses b
   LEFT JOIN guild_avg ga ON ga.name = b.name AND ga.rarity = b.rarity AND ga.set_val = b.set_val AND ga.kind = b.kind
   LEFT JOIN cluster_avg ca ON ca.name = b.name AND ca.rarity = b.rarity AND ca.set_val = b.set_val AND ca.kind = b.kind
 ),
 overall_weighted AS (
   SELECT
-    CASE WHEN sum(coalesce(tokens, 0) + qualifying_sweeps_guild) > 0
-      THEN sum(vs_guild * (coalesce(tokens, 0) + qualifying_sweeps_guild)) / sum(coalesce(tokens, 0) + qualifying_sweeps_guild)
-      ELSE 0 END AS weighted_vs_guild,
-    CASE WHEN sum(coalesce(tokens, 0) + qualifying_sweeps_cluster) > 0
-      THEN sum(vs_cluster * (coalesce(tokens, 0) + qualifying_sweeps_cluster)) / sum(coalesce(tokens, 0) + qualifying_sweeps_cluster)
-      ELSE 0 END AS weighted_vs_cluster
+    sum(vs_guild * guild_weight) / nullif(sum(guild_weight), 0) AS weighted_vs_guild,
+    sum(vs_cluster * cluster_weight) / nullif(sum(cluster_weight), 0) AS weighted_vs_cluster
   FROM boss_with_vs
-  WHERE (coalesce(tokens, 0) + qualifying_sweeps_guild) > 0
-     OR (coalesce(tokens, 0) + qualifying_sweeps_cluster) > 0
+),
+targets AS (
+  SELECT b.kind, b.boss_key,
+      jsonb_build_object(
+        'damage', coalesce(b.damage,0),
+        'tokens', coalesce(b.tokens,0),
+        'avgDamage', CASE WHEN b.guild_weight > 0 THEN b.adj_damage_guild::float / b.guild_weight ELSE 0 END,
+        'biggestHit', coalesce(b.biggest_hit,0),
+        'sweeps', coalesce(b.sweeps,0),
+        'oneShots', coalesce(b.one_shots,0),
+        'crashes', coalesce(b.crashes,0),
+        'totalTokens', coalesce(b.total_tokens,0),
+        'totalDamageWithSweeps', coalesce(b.total_damage_with_sweeps,0),
+        'avgDamageWithSweeps', CASE WHEN b.total_tokens > 0 THEN b.total_damage_with_sweeps::float / b.total_tokens ELSE 0 END,
+        'set', b.set_val,
+        'tier', b.tier_max,
+        'rarity', b.rarity,
+        'encounterId', b.encounter_id,
+        'vsGuildAvg', coalesce(b.vs_guild, 0),
+        'hasGuildComparison', b.guild_weight > 0,
+        'vsClusterAvg', coalesce(b.vs_cluster, 0),
+        'hasClusterComparison', b.cluster_weight > 0,
+        'qualifyingSweepsGuild', greatest(0, b.guild_weight - b.scored),
+        'qualifyingSweepsCluster', greatest(0, b.cluster_weight - b.scored)
+      ) AS detail
+  FROM boss_with_vs b
 ),
 boss_map AS (
-  SELECT coalesce(
-    jsonb_object_agg(
-      b.boss_key,
-      jsonb_build_object(
-        'damage', coalesce(b.damage,0),
-        'tokens', coalesce(b.tokens,0),
-        'avgDamage', CASE WHEN b.adj_count_guild > 0 THEN b.adj_damage_guild::float / b.adj_count_guild ELSE 0 END,
-        'biggestHit', coalesce(b.biggest_hit,0),
-        'sweeps', coalesce(b.sweeps,0),
-        'oneShots', coalesce(b.one_shots,0),
-        'crashes', coalesce(b.crashes,0),
-        'totalTokens', coalesce(b.total_tokens,0),
-        'totalDamageWithSweeps', coalesce(b.total_damage_with_sweeps,0),
-        'avgDamageWithSweeps', CASE WHEN b.total_tokens > 0 THEN b.total_damage_with_sweeps::float / b.total_tokens ELSE 0 END,
-        'set', b.set_val,
-        'tier', b.tier_max,
-        'rarity', b.rarity,
-        'encounterId', b.encounter_id,
-        'vsGuildAvg', b.vs_guild,
-        'vsClusterAvg', b.vs_cluster,
-        'qualifyingSweepsGuild', coalesce(b.qualifying_sweeps_guild, 0),
-        'qualifyingSweepsCluster', coalesce(b.qualifying_sweeps_cluster, 0)
-      )
-    ) FILTER (WHERE b.kind = 'boss'),
-    '{}'::jsonb
-  ) AS boss_stats,
-  coalesce(
-    jsonb_object_agg(
-      b.boss_key,
-      jsonb_build_object(
-        'damage', coalesce(b.damage,0),
-        'tokens', coalesce(b.tokens,0),
-        'avgDamage', CASE WHEN b.adj_count_guild > 0 THEN b.adj_damage_guild::float / b.adj_count_guild ELSE 0 END,
-        'biggestHit', coalesce(b.biggest_hit,0),
-        'sweeps', coalesce(b.sweeps,0),
-        'oneShots', coalesce(b.one_shots,0),
-        'crashes', coalesce(b.crashes,0),
-        'totalTokens', coalesce(b.total_tokens,0),
-        'totalDamageWithSweeps', coalesce(b.total_damage_with_sweeps,0),
-        'avgDamageWithSweeps', CASE WHEN b.total_tokens > 0 THEN b.total_damage_with_sweeps::float / b.total_tokens ELSE 0 END,
-        'set', b.set_val,
-        'tier', b.tier_max,
-        'rarity', b.rarity,
-        'encounterId', b.encounter_id,
-        'vsGuildAvg', b.vs_guild,
-        'vsClusterAvg', b.vs_cluster,
-        'qualifyingSweepsGuild', coalesce(b.qualifying_sweeps_guild, 0),
-        'qualifyingSweepsCluster', coalesce(b.qualifying_sweeps_cluster, 0)
-      )
-    ) FILTER (WHERE b.kind = 'prime'),
-    '{}'::jsonb
-  ) AS prime_stats
-  FROM boss_with_vs b
+  SELECT jsonb_object_agg(boss_key, detail) FILTER (WHERE kind = 'boss') AS boss_stats,
+         jsonb_object_agg(boss_key, detail) FILTER (WHERE kind = 'prime') AS prime_stats
+  FROM targets
 ),
 historical_tokens AS (
   SELECT coalesce(
@@ -4349,7 +4337,7 @@ historical_tokens AS (
     SELECT "Season" AS season, count(*) AS token_count
     FROM "EOT_GR_data"
     WHERE "Guild" = p_guild_code
-      AND "displayName" = p_display_name
+      AND "userId" = (SELECT player_id FROM subject)
       AND "damageType" = 'Battle'
       AND "damageDealt" > 0
     GROUP BY "Season"
@@ -4370,8 +4358,10 @@ SELECT jsonb_build_object(
   'sweeps', agg.sweeps,
   'oneShots', agg.one_shots,
   'crashes', agg.crashes,
-  'vsClusterAvg', coalesce(round(ow.weighted_vs_cluster::numeric, 1), 0),
-  'vsGuildAvg', coalesce(round(ow.weighted_vs_guild::numeric, 1), 0),
+  'vsClusterAvg', coalesce(ow.weighted_vs_cluster, 0),
+  'hasClusterComparison', ow.weighted_vs_cluster IS NOT NULL,
+  'vsGuildAvg', coalesce(ow.weighted_vs_guild, 0),
+  'hasGuildComparison', ow.weighted_vs_guild IS NOT NULL,
   'weightedContribution', 0,
   'bossStats', coalesce(boss_map.boss_stats, '{}'::jsonb),
   'primeStats', coalesce(boss_map.prime_stats, '{}'::jsonb),
@@ -4383,47 +4373,65 @@ CROSS JOIN historical_tokens
 CROSS JOIN overall_weighted ow;
 $$;
 
-CREATE FUNCTION public.get_player_boss_rankings(p_player_name text, p_guild_code text, p_cluster_code text, p_season text) RETURNS TABLE(boss_name text, encounter_id integer, player_rank integer, total_players integer)
-    LANGUAGE plpgsql
+CREATE OR REPLACE FUNCTION public.get_player_boss_rankings(p_player_name text, p_guild_code text, p_cluster_code text, p_season text) RETURNS TABLE(boss_name text, encounter_id integer, player_rank integer, total_players integer)
+    LANGUAGE plpgsql SECURITY INVOKER
+    SET search_path = pg_catalog, public, pg_temp
     AS $$
 BEGIN
   RETURN QUERY
-  WITH boss_performances AS (
-    SELECT
-      CONCAT(COALESCE(resolve_boss_name(e."Name"), e."Name"), '_', e.rarity, '_', e.set) as boss_name,
-      e."encounterId" as encounter_id,
-      e."displayName" as player_name,
-      e."Guild" as guild,
-      AVG(e."damageDealt") as avg_damage
-    FROM "EOT_GR_data" e
-    LEFT JOIN guild_config gc ON gc.guild_code = e."Guild"
-    WHERE e."Season" = p_season
-      AND e."damageType" = 'Battle'
-      AND e.rarity IN ('Legendary', 'Mythic')
-      AND e."damageDealt" > 0
-      AND gc.cluster_code = p_cluster_code
-      AND NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-    GROUP BY COALESCE(resolve_boss_name(e."Name"), e."Name"), e.rarity, e.set, e."encounterId", e."displayName", e."Guild"
+  WITH roster AS (
+    SELECT pm.player_id
+    FROM public.player_mapping pm
+    WHERE pm.guild_code = p_guild_code AND pm.is_current
+      AND pm.display_name = p_player_name
   ),
-  ranked_performances AS (
-    SELECT
-      bp.boss_name,
-      bp.encounter_id,
-      bp.player_name,
-      bp.guild,
-      bp.avg_damage,
-      RANK() OVER (PARTITION BY bp.boss_name, bp.encounter_id ORDER BY bp.avg_damage DESC) as rank,
-      COUNT(*) OVER (PARTITION BY bp.boss_name, bp.encounter_id) as total_players
-    FROM boss_performances bp
+  subject AS (
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM roster)
+      THEN (SELECT min(player_id) FROM roster HAVING count(*) = 1)
+      ELSE (
+        SELECT min(log."userId") FROM public."EOT_GR_data" log
+        WHERE log."Guild" = p_guild_code AND log."Season" = p_season
+          AND log."damageType" = 'Battle' AND log."displayName" = p_player_name
+        HAVING count(DISTINCT log."userId") = 1
+           AND count(nullif(log."userId", '')) = count(*)
+      )
+    END AS player_id
+  ),
+  attacks AS (
+    SELECT e."Name" AS name, e.rarity, e.set, e."encounterId" AS encounter,
+           e."userId" AS uid, e."Guild" AS guild, e."damageDealt" AS dealt,
+           (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp") AS finish
+    FROM public."EOT_GR_data" e
+    JOIN public.guild_config g ON e."Guild" = g.guild_code
+    WHERE g.cluster_code = p_cluster_code AND e."Season" = p_season
+      AND e."damageType" = 'Battle' AND e."damageDealt" > 0
+      AND e.rarity IN ('Legendary','Mythic')
+  ),
+  target_averages AS (
+    SELECT *, avg(dealt) FILTER (WHERE NOT finish)
+      OVER (PARTITION BY name, rarity, set, encounter) AS baseline
+    FROM attacks
+  ),
+  results AS (
+    SELECT name, rarity, set, encounter, uid, bool_or(guild = p_guild_code) AS played_here,
+      public.calc_boss_performance_pct(
+        sum(dealt) FILTER (WHERE NOT finish),
+        count(*) FILTER (WHERE NOT finish),
+        array_agg(dealt::numeric) FILTER (WHERE finish),
+        max(baseline), avg(dealt) FILTER (WHERE NOT finish)
+      ) AS score
+    FROM target_averages
+    WHERE uid IS NOT NULL
+    GROUP BY name, rarity, set, encounter, uid
+  ),
+  places AS (
+    SELECT *, rank() OVER (target ORDER BY score DESC) AS place,
+           count(*) OVER target AS participants
+    FROM results WHERE score IS NOT NULL
+    WINDOW target AS (PARTITION BY name, rarity, set, encounter)
   )
-  SELECT
-    rp.boss_name,
-    rp.encounter_id,
-    rp.rank::INTEGER as player_rank,
-    rp.total_players::INTEGER
-  FROM ranked_performances rp
-  WHERE rp.player_name = p_player_name
-    AND rp.guild = p_guild_code;
+  SELECT concat(name, '_', rarity, '_', set), encounter, place::int, participants::int
+  FROM places WHERE played_here AND uid = (SELECT player_id FROM subject);
 END;
 $$;
 

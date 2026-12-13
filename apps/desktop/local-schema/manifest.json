@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 17,
+  "schemaVersion": 18,
   "purpose": "Selected native desktop analytics, local snapshot jobs and local file imports; not the complete application schema",
   "sourceCommit": "5d41a8776f3e216c04dae14d1bfa09fd48ca730a",
   "objects": [
@@ -378,14 +378,14 @@
     {
       "kind": "FUNCTION",
       "name": "get_player_stats_comprehensive",
-      "canonicalStatementSha256": "8ef14210d52c52750aba82fea1011c7d8cd519c3cfc5aa55707c108f4fbd694c",
-      "sourceFileSha256": "868403b65e648bae6d8de2f9b7c358f0235a9a3aacb9846e839a993b05e6d32a"
+      "canonicalStatementSha256": "d5a5a3b77b32f4bf09be3c104233543ab080c6012507a1a3bc2b19ee500e19cf",
+      "sourceFileSha256": "7d584fcb960f4e5823f8a1c2d75e8015dbe43f0d50553d1e9a032c3fe245ebec"
     },
     {
       "kind": "FUNCTION",
       "name": "get_player_boss_rankings",
-      "canonicalStatementSha256": "fd024f8d9740e1c86d016b135ee79dfb1d4f96ced077431fddd9e7f7a7197f44",
-      "sourceFileSha256": "868403b65e648bae6d8de2f9b7c358f0235a9a3aacb9846e839a993b05e6d32a"
+      "canonicalStatementSha256": "095ea3ab9531c4fe11296856aaf1ece93845e80a4f0890fc85e0a4813bb9b30d",
+      "sourceFileSha256": "7d584fcb960f4e5823f8a1c2d75e8015dbe43f0d50553d1e9a032c3fe245ebec"
     },
     {
       "kind": "FUNCTION",

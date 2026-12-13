@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import { readMigrationSql } from './schema-lifecycle.mjs'
 
 const root = new URL('../local-schema/', import.meta.url)
 const baseline = await readFile(
@@ -65,10 +66,10 @@ test('saved assignment constraints, indexes, triggers and role policies retain c
     assert.equal(pin.sourceFileSha256, hash(baseline))
   }
 })
-test('all admitted schema histories add assignment storage exactly once and target the complete current schema', async () => {
-  assert.equal(manifest.schemaVersion, 17)
-  assert.equal(registry.length, 17)
-  assert.equal(new Set(registry.map((entry) => entry.from)).size, 17)
+test('all admitted schema histories preserve one copy of assignment storage and target the complete current schema', async () => {
+  assert.equal(manifest.schemaVersion, 18)
+  assert.equal(registry.length, 18)
+  assert.equal(new Set(registry.map((entry) => entry.from)).size, 18)
   assert.equal(
     registry.filter(
       (entry) =>
@@ -78,17 +79,21 @@ test('all admitted schema histories add assignment storage exactly once and targ
     1
   )
   for (const entry of registry) {
-    const sql = await readFile(
-      new URL('migrations/' + entry.file, root),
-      'utf8'
-    )
+    const sql = await readMigrationSql(root, entry)
     assert.equal(entry.to, hash(canonical + authority))
     assert.equal(entry.sha256, hash(sql))
+    const installed =
+      entry.from ===
+      '4968901996948d0e961c016818e1277e162b3dcf9f04800c47430d359aaf726e'
     for (const [kind, name] of [
       ['TABLE', 'upcoming_season_assignments'],
       ['FUNCTION', 'manage_season_assignments'],
       ['FUNCTION', 'clear_season_assignments']
     ]) {
+      if (installed) {
+        assert.equal(statement(sql, kind, name), undefined)
+        continue
+      }
       assert.equal(statement(sql, kind, name), statement(canonical, kind, name))
       assert.equal(
         [

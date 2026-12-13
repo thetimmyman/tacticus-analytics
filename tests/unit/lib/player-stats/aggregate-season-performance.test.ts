@@ -15,9 +15,8 @@ function makeInput(
     playerData: [],
     playerTokenData: [],
     guildAvgRpcData: [],
-    additionalGuildAvgData: [],
+    transferHistory: [],
     guildPlayerScoresData: [],
-    additionalGuildScoresData: [],
     clusterAvgData: [],
     guildCode: 'GUILD1',
     resolvedPlayerId: 'player-1',
@@ -65,6 +64,7 @@ describe('aggregateSeasonPerformance', () => {
         vsGuild: 0,
         vsCluster: 0,
         hasGuildComparison: false,
+        hasClusterComparison: false,
         bossDetails: [],
         guild: 'GUILD1'
       })
@@ -84,6 +84,8 @@ describe('aggregateSeasonPerformance', () => {
       )
 
       expect(result.performanceData['25'].vsGuild).toBeGreaterThan(0)
+      expect(result.performanceData['25'].hasGuildComparison).toBe(true)
+      expect(result.performanceData['25'].hasClusterComparison).toBe(false)
       expect(result.performanceData['25'].bossDetails).toHaveLength(1)
       expect(result.performanceData['25'].bossDetails![0].bossName).toBe(
         'Mortarion_Legendary_1'
@@ -334,6 +336,7 @@ describe('aggregateSeasonPerformance', () => {
 
       const bossDetail = result.performanceData['25'].bossDetails![0]
       expect(bossDetail.vsCluster).toBeCloseTo(23.33, 1)
+      expect(result.performanceData['25'].hasClusterComparison).toBe(true)
     })
   })
 

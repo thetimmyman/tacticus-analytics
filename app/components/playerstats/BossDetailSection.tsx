@@ -249,7 +249,10 @@ export function BossDetailSection({
         displayLabel: level ? `${label} (${level})` : label,
         playerVsGuild:
           stats.vsGuildAvg === VS_GUILD_NA ? null : stats.vsGuildAvg,
-        playerVsCluster: hasValidCluster ? stats.vsClusterAvg : null,
+        playerVsCluster:
+          hasValidCluster && stats.vsClusterAvg !== VS_GUILD_NA
+            ? stats.vsClusterAvg
+            : null,
         guildBaseline: 0,
         sortKey: stats.set ?? 999
       }

@@ -75,8 +75,7 @@ export function useBossRankings(options: UseBossRankingsOptions): void {
           clusterCode: resolvedClusterCode,
           season: resolvedSeason,
           currentStats,
-          mappingPlayerId: stateRef.current.context?.mapping?.player_id,
-          mappingUserId: stateRef.current.context?.mapping?.user_id
+          mappingPlayerId: stateRef.current.context?.mapping?.player_id
         })
 
         if (cancelled || !result) return

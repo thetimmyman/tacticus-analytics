@@ -159,12 +159,16 @@ export function BossPerformanceTable({
                   <div className="text-xs text-secondary-wh40k">vs Cluster</div>
                   <div
                     className={
-                      stats.vsClusterAvg >= 0
-                        ? 'text-green-400'
-                        : 'text-red-400'
+                      stats.vsClusterAvg === VS_GUILD_NA
+                        ? 'text-secondary-wh40k'
+                        : stats.vsClusterAvg >= 0
+                          ? 'text-green-400'
+                          : 'text-red-400'
                     }
                   >
-                    {formatPercentageDiff(stats.vsClusterAvg ?? 0, 0)}
+                    {stats.vsClusterAvg === VS_GUILD_NA
+                      ? 'N/A'
+                      : formatPercentageDiff(stats.vsClusterAvg, 0)}
                   </div>
                 </div>
               )}
@@ -300,9 +304,11 @@ export function BossPerformanceTable({
                       </td>
                       {hasValidCluster && (
                         <td
-                          className={`px-4 py-2 text-right ${stats.vsClusterAvg >= 0 ? 'text-green-400' : 'text-red-400'}`}
+                          className={`px-4 py-2 text-right ${stats.vsClusterAvg === VS_GUILD_NA ? 'text-secondary-wh40k' : stats.vsClusterAvg >= 0 ? 'text-green-400' : 'text-red-400'}`}
                         >
-                          {formatPercentageDiff(stats.vsClusterAvg ?? 0, 0)}
+                          {stats.vsClusterAvg === VS_GUILD_NA
+                            ? 'N/A'
+                            : formatPercentageDiff(stats.vsClusterAvg, 0)}
                         </td>
                       )}
                       {hasValidCluster && (

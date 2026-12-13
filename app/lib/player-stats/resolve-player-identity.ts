@@ -10,18 +10,42 @@ export interface PlayerIdentityResult {
 export async function resolvePlayerIdentity(
   supabase: SupabaseClient,
   playerName: string,
-  guildCode: string
+  guildCode: string,
+  season?: string
 ): Promise<PlayerIdentityResult> {
   try {
-    const { data: playerMapping } = await supabase
+    const { data: playerMapping, error: mappingError } = await supabase
       .from('player_mapping')
       .select('player_id')
       .eq('display_name', playerName)
       .eq('is_current', true)
-      .or(`guild_code.eq.${guildCode},guild_code.is.null`)
+      .eq('guild_code', guildCode)
       .maybeSingle()
 
-    if (!playerMapping?.player_id) {
+    if (!playerMapping && !mappingError && season) {
+      // A former member can be selected from the season's battle list.
+      // Never choose among namesakes or infer an ID from a partial page.
+      const { data, count, error } = await supabase
+        .from('EOT_GR_data')
+        .select('userId', { count: 'exact' })
+        .eq('Guild', guildCode)
+        .eq('Season', season)
+        .eq('displayName', playerName)
+        .eq('damageType', 'Battle')
+        .order('startedOn', { ascending: false })
+      const first = data?.[0]?.userId?.trim()
+      if (
+        !error &&
+        first &&
+        data &&
+        count === data.length &&
+        data.every((row) => row.userId?.trim() === first)
+      ) {
+        return { playerId: first, displayNames: [playerName] }
+      }
+    }
+
+    if (!playerMapping?.player_id || mappingError) {
       return { playerId: null, displayNames: [playerName] }
     }
 

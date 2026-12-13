@@ -211,6 +211,8 @@ export function PlayerStatsPage({
         seasonNumber: Number(seasonKey),
         vsGuild: entry?.vsGuild ?? 0,
         vsCluster: entry?.vsCluster ?? 0,
+        hasGuildComparison: entry?.hasGuildComparison ?? !!entry,
+        hasClusterComparison: entry?.hasClusterComparison ?? !!entry,
         clusterRank: entry?.clusterRank,
         clusterTotal: entry?.totalPlayersInCluster,
         guildRank: entry?.guildRank,
@@ -222,15 +224,18 @@ export function PlayerStatsPage({
     })
 
     const recent = radarData.slice(0, 5)
-    const average = (values: typeof radarData, key: 'vsGuild' | 'vsCluster') =>
-      values.length > 0
-        ? values.reduce((sum, item) => sum + (item[key] ?? 0), 0) /
-          values.length
-        : 0
+    const average = (key: 'vsGuild' | 'vsCluster') => {
+      const values = recent.filter((item) =>
+        key === 'vsGuild' ? item.hasGuildComparison : item.hasClusterComparison
+      )
+      return values.length
+        ? values.reduce((sum, item) => sum + item[key], 0) / values.length
+        : null
+    }
 
     return {
-      fiveSeasonAvgGuild: average(recent, 'vsGuild'),
-      fiveSeasonAvgCluster: average(recent, 'vsCluster'),
+      fiveSeasonAvgGuild: average('vsGuild'),
+      fiveSeasonAvgCluster: average('vsCluster'),
       radarData
     }
   }, [controllerState.stats])

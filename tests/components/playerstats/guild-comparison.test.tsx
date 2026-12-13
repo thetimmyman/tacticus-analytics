@@ -3,6 +3,13 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { PlayerOverview } from '@/app/components/playerstats/OverviewTab'
 import type { PlayerStats } from '@/app/components/playerstats/types'
+import { displayScores } from '@/app/lib/player-stats/display-scores'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  createChainedMock,
+  createSupabaseMock
+} from '@/tests/helpers/supabase-mock'
+import { fetchBossRankings } from '@/app/components/playerstats/hooks/data-fetchers/fetchBossRankings'
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('@/app/lib/db/client', () => ({ dbClient: () => ({ rpc }) }))
@@ -196,6 +203,90 @@ it('uses the same qualifying battle average as season history for the selected g
   expect(table.getByRole('columnheader', { name: 'Guild Rank' })).toBeVisible()
 })
 
+it('excludes a zero-damage attempt from the selected target average and overall weight', async () => {
+  const second = 'Secondary_Mythic_1'
+  rpc.mockImplementation(async (method: string) => ({
+    data:
+      method === 'get_guild_boss_averages_batch'
+        ? [blueAverage, { ...blueAverage, boss_key: second, avg_damage: 400 }]
+        : []
+  }))
+  openReport({
+    ...player,
+    bossStats: {
+      [bossTarget]: { ...attack, tokens: 2, totalTokens: 2, crashes: 1 }
+    },
+    primeStats: {
+      [second]: { ...attack, encounterId: 1, rarity: 'Mythic', set: 1 }
+    }
+  })
+  await screen.findByRole('cell', { name: '-20%' })
+  expect(screen.getByText('Avg Score').parentElement).toHaveTextContent('1.40')
+})
+
+it('ranks a qualified finisher by player ID and awards the same place for tied damage', async () => {
+  const base = {
+    Name: 'FixtureBossOne',
+    rarity: 'Legendary',
+    set: 2,
+    encounterId: 0,
+    damageType: 'Battle',
+    maxHp: 5000
+  }
+  const rows = [
+    {
+      ...base,
+      userId: 'synthetic-a',
+      displayName: 'Sample',
+      damageDealt: 1200,
+      remainingHp: 3800
+    },
+    {
+      ...base,
+      userId: 'synthetic-b',
+      displayName: 'Beta',
+      damageDealt: 600,
+      remainingHp: 4400
+    },
+    {
+      ...base,
+      userId: 'synthetic-c',
+      displayName: 'Gamma',
+      damageDealt: 950,
+      remainingHp: 0
+    },
+    {
+      ...base,
+      userId: 'synthetic-d',
+      displayName: 'Prior',
+      damageDealt: 950,
+      remainingHp: 0
+    },
+    {
+      ...base,
+      userId: 'synthetic-e',
+      displayName: 'Other',
+      damageDealt: 60,
+      remainingHp: 0
+    }
+  ]
+  const client = createSupabaseMock(() => createChainedMock(rows, null, ['gt']))
+  client.rpc.mockResolvedValue({ data: [], error: null })
+  const rankings = await fetchBossRankings({
+    supabase: client as unknown as SupabaseClient,
+    guildCode: 'red',
+    season: '42',
+    playerName: 'Sample',
+    mappingPlayerId: 'synthetic-d',
+    clusterCode: 'sample-group',
+    currentStats: player
+  })
+  expect(rankings?.bossStats[bossTarget]).toMatchObject({
+    guildRank: 2,
+    totalPlayersOnBossGuild: 4
+  })
+})
+
 it('recomputes which finishes count and weights the overall score by scored hits', async () => {
   const prime = 'Sky_Guard_Mythic_0'
   rpc.mockImplementation(async (name: string) => ({
@@ -269,6 +360,28 @@ it('recomputes which finishes count and weights the overall score by scored hits
   expect(screen.getByRole('cell', { name: '+40%' })).toBeVisible()
   expect(screen.getByRole('cell', { name: /Sky_Guard/ })).toBeVisible()
   expect(screen.getByText('Avg Score').parentElement).toHaveTextContent('1.10')
+})
+
+it('shows unscored cluster targets as unavailable and does not overwrite a measured home zero', async () => {
+  rpc.mockResolvedValue({ data: [blueAverage] })
+  const reported = {
+    ...player,
+    vsClusterAvg: 0,
+    vsGuildAvg: 0,
+    hasGuildComparison: true,
+    hasClusterComparison: false
+  }
+  const unscored = { ...attack, vsClusterAvg: 0, hasClusterComparison: false }
+  openReport({
+    ...reported,
+    ...displayScores(reported),
+    bossStats: { [bossTarget]: { ...unscored, ...displayScores(unscored) } }
+  })
+  await screen.findByRole('cell', { name: '-20%' })
+  expect(screen.getByRole('cell', { name: 'N/A' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Red' }))
+  expect(screen.getByText('+0%').parentElement).toHaveTextContent('vs Red')
+  expect(document.body).not.toHaveTextContent('-9999')
 })
 
 it('keeps a measured tie instead of substituting the home percentage', async () => {

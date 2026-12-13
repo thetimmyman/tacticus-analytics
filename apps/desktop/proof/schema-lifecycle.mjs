@@ -9,6 +9,7 @@ import {
   unlink
 } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createHash, randomUUID } from 'node:crypto'
 import { withEntry, copyRegularTree } from './safe-files.mjs'
 
@@ -17,6 +18,24 @@ const pendingFormat = 'desktop-schema-transition-v1'
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const incompatible = () =>
   new Error('Incompatible local schema; activation refused')
+
+// An upgrade may finish with a shared SQL file. The receipt pins the
+// complete transaction body, including the separator and both files.
+export async function readMigrationSql(directory, migration) {
+  const root = directory instanceof URL ? fileURLToPath(directory) : directory
+  const files = [migration.file]
+  if (migration.append !== undefined) files.push(migration.append)
+  const parts = []
+  for (const file of files) {
+    if (typeof file !== 'string' || !/^[a-z0-9-]+\.sql$/.test(file))
+      throw incompatible()
+    parts.push(await readFile(join(root, 'migrations', file), 'utf8'))
+  }
+  const sql = parts.join('\n')
+  if (digest(sql) !== migration.sha256) throw incompatible()
+  return sql
+}
+
 export async function writeAtomic(path, value) {
   const temp = `${path}.${randomUUID()}.pending`
   try {
@@ -158,15 +177,10 @@ export async function prepareSchema({
     if (
       !hashPattern.test(migration.from) ||
       migration.to !== target ||
-      !hashPattern.test(migration.sha256) ||
-      !/^[a-z0-9-]+\.sql$/.test(migration.file)
+      !hashPattern.test(migration.sha256)
     )
       throw incompatible()
-    const sql = await readFile(
-      join(schemaDirectory, 'migrations', migration.file),
-      'utf8'
-    )
-    if (digest(sql) !== migration.sha256) throw incompatible()
+    await readMigrationSql(schemaDirectory, migration)
   }
   const marker = join(state, 'schema-version')
   let value
@@ -282,11 +296,7 @@ export async function completeSchema({
     throw incompatible()
   let sql = bootstrapSql
   if (plan.kind === 'upgrade') {
-    sql = await readFile(
-      join(schemaDirectory, 'migrations', plan.migration.file),
-      'utf8'
-    )
-    if (digest(sql) !== plan.migration.sha256) throw incompatible()
+    sql = await readMigrationSql(schemaDirectory, plan.migration)
   }
   if (!sql) throw incompatible()
   const source = plan.transition.from ? `'${plan.transition.from}'` : 'NULL'

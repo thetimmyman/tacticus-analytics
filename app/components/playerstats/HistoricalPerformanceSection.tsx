@@ -10,7 +10,6 @@ import { useState, type ComponentType } from 'react'
 import {
   formatDamage,
   formatNumber,
-  formatPercentage,
   formatPercentageDiff
 } from '@tacticus/app-core/formatters'
 import {
@@ -41,12 +40,14 @@ type RechartsComponent = ComponentType<Record<string, unknown>>
 const AnyLine = Line as unknown as RechartsComponent
 
 export interface HistoricalPerformanceData {
-  fiveSeasonAvgGuild: number
-  fiveSeasonAvgCluster: number
+  fiveSeasonAvgGuild: number | null
+  fiveSeasonAvgCluster: number | null
   radarData: Array<{
     season: string
     vsGuild: number
     vsCluster: number
+    hasGuildComparison?: boolean
+    hasClusterComparison?: boolean
     clusterRank?: number
     clusterTotal?: number
     guildRank?: number
@@ -66,6 +67,39 @@ interface HistoricalPerformanceSectionProps {
   isLoading?: boolean
 }
 
+function comparisonText(value: number | null) {
+  if (value == null) return <span className="text-secondary-wh40k">—</span>
+  return (
+    <span className={value >= 0 ? 'text-green-400' : 'text-red-400'}>
+      {formatPercentageDiff(value, 0)}
+    </span>
+  )
+}
+
+// Fit only observed seasons, retaining the actual season distance between them.
+function seasonTrend<T extends { season: string }>(
+  rows: T[],
+  value: (row: T) => number | null
+) {
+  const observations = rows.filter((row) => value(row) != null)
+  const trend = generateTrendlineData(observations, value, seasonNumberX)
+  const first = observations[0]
+  const last = observations.at(-1)
+  if (!trend || !first || !last) return null
+  const start = seasonNumberX(first)
+  const end = seasonNumberX(last)
+  if (start == null || end == null) return null
+  return {
+    ...trend,
+    at(row: T) {
+      const x = seasonNumberX(row)
+      return x != null && x >= start && x <= end
+        ? trend.startY + trend.slope * (x - start)
+        : undefined
+    }
+  }
+}
+
 export function HistoricalPerformanceSection({
   data,
   hasValidCluster,
@@ -76,7 +110,20 @@ export function HistoricalPerformanceSection({
   const [mobileViewMode, setMobileViewMode] = useState<'guild' | 'cluster'>(
     'guild'
   )
-  const chronologicalData = [...data.radarData].slice().reverse()
+  const seasons = data.radarData.map((row) => ({
+    ...row,
+    vsGuild: row.hasGuildComparison === false ? null : row.vsGuild,
+    vsCluster: row.hasClusterComparison === false ? null : row.vsCluster
+  }))
+  const chronologicalData = [...seasons].reverse()
+  const peak = Math.max(
+    50,
+    ...seasons.flatMap((row) => [
+      Math.abs(row.vsGuild ?? 0),
+      hasValidCluster ? Math.abs(row.vsCluster ?? 0) : 0
+    ])
+  )
+  const span = Math.ceil(peak / 50) * 50
 
   const basePerformanceData = chronologicalData.map((row) => ({
     season: row.season,
@@ -105,62 +152,30 @@ export function HistoricalPerformanceSection({
   }))
 
   // Trendlines use x = season number so rates stay honest across history gaps.
-  const vsGuildTrend = generateTrendlineData(
-    basePerformanceData,
-    (d) => d.vsGuild,
-    seasonNumberX
-  )
-  const vsClusterTrend = generateTrendlineData(
-    basePerformanceData,
-    (d) => d.vsCluster,
-    seasonNumberX
-  )
-  const reliabilityTrend = generateTrendlineData(
+  const vsGuildTrend = seasonTrend(basePerformanceData, (d) => d.vsGuild)
+  const vsClusterTrend = seasonTrend(basePerformanceData, (d) => d.vsCluster)
+  const reliabilityTrend = seasonTrend(
     baseReliabilityData,
-    (d) => d.reliability,
-    seasonNumberX
+    (d) => d.reliability
   )
-  const damageTrend = generateTrendlineData(
+  const damageTrend = seasonTrend(
     baseConsistencyData,
-    (d) => d.avgDamagePerToken,
-    seasonNumberX
+    (d) => d.avgDamagePerToken
   )
 
-  const performanceTrendData = basePerformanceData.map((row, i) => {
-    const n = basePerformanceData.length - 1
-    return {
-      ...row,
-      vsGuildTrend: vsGuildTrend
-        ? vsGuildTrend.startY +
-          (vsGuildTrend.endY - vsGuildTrend.startY) * (i / Math.max(n, 1))
-        : undefined,
-      vsClusterTrend: vsClusterTrend
-        ? vsClusterTrend.startY +
-          (vsClusterTrend.endY - vsClusterTrend.startY) * (i / Math.max(n, 1))
-        : undefined
-    }
-  })
-  const reliabilityTrendData = baseReliabilityData.map((row, i) => {
-    const n = baseReliabilityData.length - 1
-    return {
-      ...row,
-      reliabilityTrend: reliabilityTrend
-        ? reliabilityTrend.startY +
-          (reliabilityTrend.endY - reliabilityTrend.startY) *
-            (i / Math.max(n, 1))
-        : undefined
-    }
-  })
-  const consistencyTrendData = baseConsistencyData.map((row, i) => {
-    const n = baseConsistencyData.length - 1
-    return {
-      ...row,
-      damageTrend: damageTrend
-        ? damageTrend.startY +
-          (damageTrend.endY - damageTrend.startY) * (i / Math.max(n, 1))
-        : undefined
-    }
-  })
+  const performanceTrendData = basePerformanceData.map((row) => ({
+    ...row,
+    vsGuildTrend: vsGuildTrend?.at(row),
+    vsClusterTrend: vsClusterTrend?.at(row)
+  }))
+  const reliabilityTrendData = baseReliabilityData.map((row) => ({
+    ...row,
+    reliabilityTrend: reliabilityTrend?.at(row)
+  }))
+  const consistencyTrendData = baseConsistencyData.map((row) => ({
+    ...row,
+    damageTrend: damageTrend?.at(row)
+  }))
 
   const maxTokenValue = performanceTrendData.reduce((max, row) => {
     const value = Number.isFinite(row.tokens) ? row.tokens : 0
@@ -191,51 +206,62 @@ export function HistoricalPerformanceSection({
         </div>
         <div className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="h-64 lg:h-80">
-              <ResponsiveContainer width="100%" height="100%">
-                <RadarChart
-                  data={data.radarData}
-                  margin={{ top: 20, right: 20, bottom: 20, left: 20 }}
-                >
-                  <PolarGrid stroke="var(--card-border)" />
-                  <PolarAngleAxis
-                    dataKey="season"
-                    tick={DEFAULT_AXIS_STYLES.tick}
-                  />
-                  <PolarRadiusAxis
-                    domain={[-50, 50]}
-                    tick={DEFAULT_AXIS_STYLES.tick}
-                    tickFormatter={(value: number) => `${value}%`}
-                  />
-                  <Radar
-                    name={guildLabel}
-                    dataKey="vsGuild"
-                    stroke="#10b981"
-                    fill="#10b981"
-                    fillOpacity={0.3}
-                  />
-                  {hasValidCluster && (
+            <div className="min-w-0">
+              <div className="h-64 lg:h-80">
+                <ResponsiveContainer width="100%" height="100%">
+                  <RadarChart
+                    data={seasons}
+                    cy="44%"
+                    margin={{ top: 8, right: 10, bottom: 20, left: 10 }}
+                  >
+                    <PolarGrid stroke="var(--card-border)" />
+                    <PolarAngleAxis
+                      dataKey="season"
+                      tick={DEFAULT_AXIS_STYLES.tick}
+                    />
+                    <PolarRadiusAxis
+                      domain={[-span, span]}
+                      ticks={[-span, -span / 2, 0, span / 2, span]}
+                      tick={false}
+                      axisLine={false}
+                    />
                     <Radar
-                      name="vs Cluster"
-                      dataKey="vsCluster"
-                      stroke="#3b82f6"
-                      fill="#3b82f6"
+                      name={guildLabel}
+                      dataKey="vsGuild"
+                      dot={{ r: 3 }}
+                      strokeWidth={2}
+                      stroke="#10b981"
+                      fill="#10b981"
                       fillOpacity={0.3}
                     />
-                  )}
-                  <Legend
-                    wrapperStyle={{ fontSize: '12px' }}
-                    iconType="circle"
-                  />
-                  <Tooltip
-                    contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-                    formatter={asNumericTooltipFormatter((value, name) => {
-                      if (value == null) return ['N/A', name ?? '']
-                      return [formatPercentage(value / 100), name ?? '']
-                    })}
-                  />
-                </RadarChart>
-              </ResponsiveContainer>
+                    {hasValidCluster && (
+                      <Radar
+                        name="vs Cluster"
+                        dataKey="vsCluster"
+                        dot={{ r: 2 }}
+                        strokeWidth={2}
+                        stroke="#3b82f6"
+                        fill="#3b82f6"
+                        fillOpacity={0.3}
+                      />
+                    )}
+                    <Legend
+                      wrapperStyle={{ fontSize: '12px', paddingTop: 18 }}
+                      iconType="circle"
+                    />
+                    <Tooltip
+                      contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
+                      formatter={asNumericTooltipFormatter((value, name) => {
+                        if (value == null) return ['N/A', name ?? '']
+                        return [formatPercentageDiff(value, 0), name ?? '']
+                      })}
+                    />
+                  </RadarChart>
+                </ResponsiveContainer>
+              </div>
+              <p className="text-center text-xs text-secondary-wh40k">
+                Middle ring = average · Range ±{span}%
+              </p>
             </div>
             <div className="bg-(--card-bg) rounded-lg p-3">
               {hasValidCluster && (
@@ -300,7 +326,7 @@ export function HistoricalPerformanceSection({
                     </tr>
                   </thead>
                   <tbody>
-                    {data.radarData.map((row) => (
+                    {seasons.map((row) => (
                       <tr
                         key={row.season}
                         className="border-b border-card-border/50"
@@ -309,14 +335,9 @@ export function HistoricalPerformanceSection({
                           {row.season}
                         </td>
                         <td
-                          className={`py-2 px-1 text-right ${row.vsGuild >= 0 ? 'text-green-400' : 'text-red-400'} ${hasValidCluster && mobileViewMode === 'cluster' ? 'hidden md:table-cell' : ''}`}
+                          className={`py-2 px-1 text-right ${hasValidCluster && mobileViewMode === 'cluster' ? 'hidden md:table-cell' : ''}`}
                         >
-                          <span className="md:hidden">
-                            {Math.abs(row.vsGuild).toFixed(0)}%
-                          </span>
-                          <span className="hidden md:inline">
-                            {formatPercentageDiff(row.vsGuild, 0)}
-                          </span>
+                          {comparisonText(row.vsGuild)}
                         </td>
                         <td
                           className={`py-2 px-1 text-right text-primary-wh40k ${hasValidCluster && mobileViewMode === 'cluster' ? 'hidden md:table-cell' : ''}`}
@@ -336,14 +357,9 @@ export function HistoricalPerformanceSection({
                         </td>
                         {hasValidCluster && (
                           <td
-                            className={`py-2 px-1 text-right ${row.vsCluster >= 0 ? 'text-green-400' : 'text-red-400'} ${mobileViewMode === 'guild' ? 'hidden md:table-cell' : ''}`}
+                            className={`py-2 px-1 text-right ${mobileViewMode === 'guild' ? 'hidden md:table-cell' : ''}`}
                           >
-                            <span className="md:hidden">
-                              {Math.abs(row.vsCluster).toFixed(0)}%
-                            </span>
-                            <span className="hidden md:inline">
-                              {formatPercentageDiff(row.vsCluster, 0)}
-                            </span>
+                            {comparisonText(row.vsCluster)}
                           </td>
                         )}
                         {hasValidCluster && (
@@ -368,7 +384,7 @@ export function HistoricalPerformanceSection({
                           {row.tokens}
                         </td>
                         <td className="py-2 px-1 text-right text-primary-wh40k">
-                          {formatDamage(row.totalDamage)}
+                          {row.tokens > 0 ? formatDamage(row.totalDamage) : '—'}
                         </td>
                         <td className="py-2 px-1 text-right text-primary-wh40k hidden md:table-cell">
                           {row.reliability != null &&
@@ -388,7 +404,7 @@ export function HistoricalPerformanceSection({
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <div className="bg-(--card-bg) border border-(--card-border) rounded-lg chart-card p-4 space-y-3">
-          <div className="flex items-start justify-between">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h4 className="text-sm font-semibold text-primary-wh40k">
                 Performance Trend Analysis
@@ -397,23 +413,25 @@ export function HistoricalPerformanceSection({
                 Token usage with performance trends over time.
               </p>
             </div>
-            {vsGuildTrend && (
-              <div className="text-right text-[11px] space-y-0.5">
-                <div
-                  className="flex items-center gap-1 justify-end"
-                  title="Change per season of the vs-Guild regression trendline, in percentage points."
-                >
-                  <span className="text-secondary-wh40k">Guild Trend:</span>
-                  <span
-                    className={
-                      vsGuildTrend.slope >= 0
-                        ? 'text-green-400'
-                        : 'text-red-400'
-                    }
+            {(vsGuildTrend || (hasValidCluster && vsClusterTrend)) && (
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs sm:flex-col sm:items-end">
+                {vsGuildTrend && (
+                  <div
+                    className="flex items-center gap-1 justify-end"
+                    title="Change per season of the vs-Guild regression trendline, in percentage points."
                   >
-                    {formatTrendPerSeason(vsGuildTrend.slope, '%')}
-                  </span>
-                </div>
+                    <span className="text-secondary-wh40k">Guild Trend:</span>
+                    <span
+                      className={
+                        vsGuildTrend.slope >= 0
+                          ? 'text-green-400'
+                          : 'text-red-400'
+                      }
+                    >
+                      {formatTrendPerSeason(vsGuildTrend.slope, '%')}
+                    </span>
+                  </div>
+                )}
                 {hasValidCluster && vsClusterTrend && (
                   <div
                     className="flex items-center gap-1 justify-end"
@@ -445,7 +463,7 @@ export function HistoricalPerformanceSection({
                   <XAxis dataKey="season" tick={DEFAULT_AXIS_STYLES.tick} />
                   <YAxis
                     yAxisId="left"
-                    domain={[-50, 50]}
+                    domain={[-span, span]}
                     tick={DEFAULT_AXIS_STYLES.tick}
                     tickFormatter={(value: number) => `${value}%`}
                   />
@@ -459,10 +477,10 @@ export function HistoricalPerformanceSection({
                     formatter={asNumericTooltipFormatter((value, name) => {
                       if (value == null) return ['—', name ?? '']
                       if (name === guildLabel) {
-                        return [formatPercentage(value / 100), guildLabel]
+                        return [formatPercentageDiff(value, 0), guildLabel]
                       }
                       if (name === 'vs Cluster') {
-                        return [formatPercentage(value / 100), 'vs Cluster']
+                        return [formatPercentageDiff(value, 0), 'vs Cluster']
                       }
                       if (name === 'Tokens Used') {
                         return [`${formatNumber(value)}`, 'Tokens Used']
