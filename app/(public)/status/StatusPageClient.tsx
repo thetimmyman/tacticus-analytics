@@ -273,8 +273,7 @@ export default function StatusPageClient() {
 
   const formattedUpdatedTime = lastUpdated
     ? hasMounted
-      ?  
-        lastUpdated.toLocaleTimeString()
+      ? lastUpdated.toLocaleTimeString()
       : '—'
     : null
 
