@@ -1,5 +1,10 @@
 import { sampleHeroes } from './war-activity'
-import { profileGrants, profileTable } from './personal-profile'
+import {
+  profileGrants,
+  profileTable,
+  profileScene,
+  profilePasswordResult
+} from './personal-profile'
 /** Synthetic data for explicitly declared native stories.
  * This module is selected only by Storybook's resolver. Production uses the
  * real client. Unknown operations are unsupported. Simulated changes stay in
@@ -134,7 +139,9 @@ const mfaApi = {
   listFactors: async () => {
     const scene = mfaScene() ?? ''
     const enrolled =
-      scene.startsWith('enrolled') || scene.startsWith('challenge')
+      scene.startsWith('enrolled') ||
+      scene.startsWith('challenge') ||
+      profileScene() === 'password-code'
     const factors = enrolled ? [exampleFactor] : []
     return {
       data: { all: factors, totp: factors, phone: [], webauthn: [] },
@@ -179,6 +186,9 @@ const client = {
       error: null
     }),
     mfa: mfaApi,
+    updateUser: async () => profilePasswordResult('change') ?? unsupported(),
+    resetPasswordForEmail: async () =>
+      profilePasswordResult('reset') ?? unsupported(),
     oauth: {
       listGrants: async () => profileGrants() ?? unsupported()
     },

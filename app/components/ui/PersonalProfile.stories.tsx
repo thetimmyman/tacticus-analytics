@@ -1,3 +1,4 @@
+import ChangePasswordClient from '@/app/(dashboard)/profile/change-password/ChangePasswordClient'
 import { EditProfileView } from '@/app/(dashboard)/profile/edit/EditProfileClient'
 import type { PlayerMapping } from '@tacticus/app-core/types'
 import { ThemeProvider } from '@/app/components/ThemeProvider'
@@ -236,3 +237,21 @@ export const EditorRetry = editor()
 export const EditorPending = editor()
 export const EditorPartial = editor()
 export const EditorDesktop = editor()
+
+const password = (): Story => ({
+  parameters: {
+    nextjs: { navigation: { pathname: '/profile/change-password' } }
+  },
+  render: () => (
+    <ExampleShell role="member">
+      <RadixTooltipProvider>
+        <ChangePasswordClient userEmail="example@example.invalid" />
+      </RadixTooltipProvider>
+    </ExampleShell>
+  )
+})
+export const PasswordChange = password()
+export const PasswordCode = password()
+export const PasswordFailure = password()
+export const PasswordRetry = password()
+export const PasswordPending = password()

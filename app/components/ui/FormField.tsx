@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useId, useState } from 'react'
-import { Eye, EyeOff, Copy, Check } from 'lucide-react'
+import { Eye, EyeOff, Copy, Check, CircleAlert } from 'lucide-react'
 import { ScreenReaderOnly } from './ScreenReaderOnly'
 
 interface ValidationResult {
@@ -111,7 +111,7 @@ export const FormField = React.forwardRef<HTMLInputElement, FormFieldProps>(
             ${hasPasswordToggle || showCopyButton ? 'pr-16' : 'pr-4'}
             bg-(--input-bg) rounded-lg
             text-(--input-text) placeholder:text-secondary-wh40k
-            focus:outline-hidden focus:ring-2 focus:ring-(--success) focus:border-(--success)
+            focus:outline-hidden focus:ring-2 ${hasError ? 'focus:ring-(--danger) focus:border-(--danger)' : 'focus:ring-(--accent) focus:border-(--accent)'}
             disabled:bg-(--card-bg) disabled:opacity-50 disabled:cursor-not-allowed
             transition-shadow duration-base
             ${hasError ? 'border-2 border-(--danger) bg-[color-mix(in_srgb,var(--danger)_15%,transparent)]' : 'border-2 border-(--input-border)'}
@@ -169,9 +169,10 @@ export const FormField = React.forwardRef<HTMLInputElement, FormFieldProps>(
             id={errorId}
             role="alert"
             aria-live="polite"
-            className="mt-2 p-2 bg-[color-mix(in_srgb,var(--danger)_20%,transparent)] border border-(--danger) rounded-sm"
+            className="mt-2 flex items-start gap-2 rounded-lg border border-(--danger) bg-(--card-bg) p-2 text-primary-wh40k"
           >
-            <p className="text-sm text-(--danger) font-medium">
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <p className="min-w-0 wrap-anywhere text-sm font-medium">
               {errorMessage}
             </p>
           </div>

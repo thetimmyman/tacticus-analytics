@@ -123,6 +123,16 @@ export function profileTable(table: string) {
   }
 }
 
+export function profilePasswordResult(action: 'change' | 'reset') {
+  const scene = profileScene()
+  if (!scene.startsWith('password-')) return null
+  if (scene === 'password-failure')
+    return {
+      error: { code: action === 'reset' ? 'unavailable' : 'weak_password' }
+    }
+  return { error: null }
+}
+
 export function profileApi() {
   grantAttempts = 0
   const scene = profileScene()
@@ -154,6 +164,26 @@ export function profileApi() {
         { status: 503 }
       )
 
+    if (scene.startsWith('password-') && init?.method === 'POST') {
+      if (path === '/api/auth/login') {
+        if (scene === 'password-retry' && attempt === 1)
+          return Response.json({ success: false }, { status: 401 })
+        if (scene === 'password-pending')
+          await new Promise((resolve) => setTimeout(resolve, 3200))
+        return Response.json({
+          success: true,
+          mfaRequired: scene === 'password-code'
+        })
+      }
+      if (path === '/api/auth/mfa/verify') {
+        if (attempt === 1)
+          return Response.json(
+            { error: { code: 'mfa_verification_failed' } },
+            { status: 400 }
+          )
+        return Response.json({ success: true })
+      }
+    }
     if (path === '/api/user/token-alerts') {
       if (scene === 'desktop' || scene === 'alerts-off')
         return Response.json({ available: false })
