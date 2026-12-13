@@ -104,9 +104,6 @@ vi.mock('@/app/(dashboard)/profile/LifetimeStats', () => ({
 vi.mock('@/app/(dashboard)/profile/MentionsReceivedChart', () => ({
   MentionsReceivedChart: () => null
 }))
-vi.mock('@tacticus/ui-kit', () => ({
-  ClientDate: () => null
-}))
 vi.mock('next/image', () => ({
   default: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} />
 }))
@@ -286,6 +283,7 @@ describe('Dashboard profile API-key presence', () => {
       expect(reweaveLinkSpy).toHaveBeenCalledWith({
         hasKey: expected,
         keyValid: expectedValid,
+        unavailable: Boolean(rpcError),
         lastVerified
       })
       expect(screen.getByTestId('edit-profile-client')).toBeInTheDocument()
