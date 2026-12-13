@@ -38,6 +38,7 @@ export type CommunityReplay = {
 
 export type CommunityReplayFilters = {
   boss?: string | null
+  unit?: string | null
   board?: string | null
   difficulty?: string | null
   season?: string | null
@@ -53,10 +54,124 @@ export type CommunityReplayPage = {
   page: number
   pageSize: number
   loadFailed: boolean
+  outOfRange?: boolean
 }
 
+export type ReplayOption = { value: string; count: number; label?: string }
 export type CommunityReplayFacets = {
+  loadFailed?: boolean
+  boards?: ReplayOption[]
+  units?: ReplayOption[]
+  roles?: ReplayOption[]
+  featured?: number
   bosses: { value: string; label: string; count: number }[]
   difficulties: { value: string; count: number }[]
   seasons: { value: string; count: number }[]
+}
+
+export const REPLAY_FILTERS = [
+  'q',
+  'boss',
+  'unit',
+  'season',
+  'difficulty',
+  'board',
+  'role',
+  'video',
+  'featured'
+] as const
+export type ReplayFilter = (typeof REPLAY_FILTERS)[number]
+export type ReplayChange = Partial<
+  Record<ReplayFilter | 'sort' | 'page', string | null>
+>
+
+export function readReplayQuery(query: URLSearchParams) {
+  const text = (name: ReplayFilter) => query.get(name)?.trim() || null
+  const filters: CommunityReplayFilters = {
+    boss: text('boss'),
+    unit: text('unit'),
+    role: text('role'),
+    season: text('season'),
+    board: text('board'),
+    difficulty: text('difficulty'),
+    featuredOnly: text('featured') === '1',
+    withVideoOnly: text('video') === '1',
+    search: text('q')?.slice(0, 80) ?? null
+  }
+  const sort = query.get('sort')?.trim()
+  const requested = Number(query.get('page'))
+  const page =
+    requested > 0 &&
+    Number.isSafeInteger(requested) &&
+    Number.isSafeInteger(requested * CATALOG_PAGE_SIZE)
+      ? requested
+      : 1
+  return {
+    filters,
+    page,
+    sort: isCatalogSort(sort) ? sort : ('damage' as CatalogSort)
+  }
+}
+
+export function changeReplayQuery(query: string, changes: ReplayChange) {
+  const next = new URLSearchParams(query)
+  if (!('page' in changes)) next.delete('page')
+  for (const [key, value] of Object.entries(changes)) {
+    if (
+      !value?.trim() ||
+      (key === 'page' && value === '1') ||
+      (key === 'sort' && value === 'damage')
+    )
+      next.delete(key)
+    else next.set(key, value.trim())
+  }
+  return next.toString()
+}
+
+export function resetReplayQuery(query: string) {
+  const next = new URLSearchParams(query)
+  for (const key of REPLAY_FILTERS) next.delete(key)
+  next.delete('page')
+  return next.toString()
+}
+
+export function boardLabel(raw: string) {
+  return (
+    raw
+      .replace(/^GB_/i, '')
+      .replace(/_/g, ' ')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .trim() || raw
+  )
+}
+
+export function roleLabel(value: string) {
+  if (value === 'boss') return 'Main boss'
+  if (value === 'prime') return 'Prime'
+  if (value === 'sideboss') return 'Side boss'
+  return value
+}
+
+export function stageLabel(replay: CommunityReplay) {
+  return replay.raritySet || replay.difficulty || null
+}
+
+export function replayComparison(
+  a: CommunityReplay,
+  b: CommunityReplay
+): { reason: string } | { difference: number } {
+  if (a.damage === null || b.damage === null)
+    return { reason: 'Damage unavailable' }
+  const context = [
+    [a.bossId, b.bossId, 'Different bosses'],
+    [a.encounterRole, b.encounterRole, 'Different encounter roles'],
+    [stageLabel(a), stageLabel(b), 'Different stages'],
+    [a.mapId, b.mapId, 'Different maps'],
+    [a.season, b.season, 'Different seasons']
+  ] as const
+  for (const [left, right, reason] of context) {
+    if (!left || !right) return { reason: 'Incomplete encounter details' }
+    if (left !== right) return { reason }
+  }
+  return { difference: a.damage - b.damage }
 }
