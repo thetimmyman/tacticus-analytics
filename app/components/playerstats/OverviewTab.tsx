@@ -4,6 +4,7 @@ import {
   weightedGuildDelta,
   VS_GUILD_NA
 } from './hooks/useGuildComparisonOverlay'
+import { useGuildStanding } from './hooks/useGuildStanding'
 import {
   formatDamage,
   formatNumber,
@@ -31,6 +32,7 @@ interface PlayerOverviewProps {
   hasValidCluster: boolean
   selectedSeason: string
   playerName: string
+  playerId?: string | null
   guildCode?: string
   userGuildCode?: string
   userGuildName?: string
@@ -43,6 +45,7 @@ export function PlayerOverview({
   hasValidCluster,
   selectedSeason,
   playerName,
+  playerId,
   guildCode,
   userGuildCode = '',
   userGuildName = '',
@@ -228,6 +231,13 @@ export function PlayerOverview({
     ? effectiveStats.vsGuildAvg
     : weightedGuildDelta(playerStats)
   const avgScoreTile = scoreDelta === VS_GUILD_NA ? null : 1 + scoreDelta / 100
+  const standing = useGuildStanding({
+    playerId,
+    guildCode: userGuildCode,
+    season: selectedSeason,
+    percentage:
+      showingUserGuild && scoreDelta !== VS_GUILD_NA ? scoreDelta : null
+  })
 
   return (
     <div className="space-y-6">
@@ -250,9 +260,34 @@ export function PlayerOverview({
                     : formatPercentageDiff(effectiveVsGuild, 0)
                 }
                 positive={effectiveVsGuild >= 0}
-                rank={effectiveGuildRank}
-                total={effectiveGuildTotal}
-                scope={showingUserGuild ? `in ${playerGuildLabel}` : 'in guild'}
+                rank={showingUserGuild ? standing.rank : effectiveGuildRank}
+                total={showingUserGuild ? standing.total : effectiveGuildTotal}
+                scope={showingUserGuild ? 'projected' : 'in guild'}
+                rankStatus={
+                  showingUserGuild &&
+                  scoreDelta !== VS_GUILD_NA &&
+                  !standing.rank && (
+                    <span
+                      role="status"
+                      className="text-sm text-secondary-wh40k"
+                    >
+                      <span>
+                        {standing.loading
+                          ? 'Loading rank…'
+                          : 'Rank unavailable'}
+                      </span>
+                      {standing.retry && (
+                        <button
+                          type="button"
+                          className="ml-2 underline"
+                          onClick={() => void standing.retry?.()}
+                        >
+                          Retry rank
+                        </button>
+                      )}
+                    </span>
+                  )
+                }
               />
               {hasValidCluster && (
                 <StandingTile
@@ -545,7 +580,8 @@ interface StandingTileProps {
   positive: boolean
   rank?: number
   total?: number
-  scope: string
+  scope: 'in guild' | 'in cluster' | 'projected'
+  rankStatus?: ReactNode
 }
 
 // Rank headline with the vs-avg delta as support; delta when no rank.
@@ -555,7 +591,8 @@ function StandingTile({
   positive,
   rank,
   total,
-  scope
+  scope,
+  rankStatus
 }: StandingTileProps) {
   const hasRank = Boolean(rank && total)
   const deltaClass =
@@ -576,11 +613,16 @@ function StandingTile({
         <div className="mt-1 flex items-baseline gap-2">
           <span className="text-3xl font-bold text-(--accent)">#{rank}</span>
           <span className="text-sm text-secondary-wh40k">
-            of {total} {scope}
+            {scope === 'projected'
+              ? `projected vs ${total} ${total === 1 ? 'player' : 'players'}`
+              : `of ${total} ${scope}`}
           </span>
         </div>
       ) : (
-        <div className={`mt-1 text-3xl font-bold ${deltaClass}`}>{delta}</div>
+        <div className="mt-1 flex flex-wrap items-baseline gap-2">
+          <div className={`text-3xl font-bold ${deltaClass}`}>{delta}</div>
+          {rankStatus}
+        </div>
       )}
     </div>
   )
