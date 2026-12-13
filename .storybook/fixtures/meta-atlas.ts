@@ -102,6 +102,70 @@ function resultsFor(boss: string, season: string, scene: string) {
   return { boss_type, boss_name, error: null, recommendations }
 }
 
+function trendComparison(scene: string, url: URL, attempt: number) {
+  const current_season = url.searchParams.get('current_season') ?? '112'
+  const previous_season = url.searchParams.get('previous_season') ?? '111'
+  const stage = url.searchParams.get('rarity_set')
+  const empty = scene === 'empty-trends'
+  const trends = empty
+    ? []
+    : archetypes.map((meta_team, i) => {
+        const previous_usage = i === 3 ? 0 : 120 + 35 * i
+        const current_usage = i === 4 ? 0 : 180 + 49 * i
+        const previous_avg_p90 = i === 3 || i === 6 ? 0 : 1000000 - i * 84500
+        const current_avg_p90 =
+          i === 4
+            ? 0
+            : i === 2
+              ? previous_avg_p90
+              : i === 0
+                ? 930000
+                : 1000000 - i * 73311 + (stage ? 56135 : 0)
+        return {
+          meta_team,
+          current_season,
+          previous_season,
+          previous_usage,
+          current_usage,
+          previous_avg_p90,
+          current_avg_p90,
+          current_lineups: Math.floor(current_usage / 58),
+          previous_lineups: Math.floor(previous_usage / 52),
+          damage_delta: current_avg_p90 - previous_avg_p90,
+          usage_delta: current_usage - previous_usage
+        }
+      })
+  const off_meta_unavailable = scene === 'partial-trends' && attempt === 1
+  const off_meta_gems =
+    empty || off_meta_unavailable
+      ? []
+      : encounters
+          .flatMap(([boss]) =>
+            resultsFor(boss, current_season, scene)
+              .recommendations.filter(
+                (row) =>
+                  row.attack_count >= 10 &&
+                  row.attack_count < 50 &&
+                  (!stage || row.rarity_set === stage)
+              )
+              .map((row) => ({
+                ...row,
+                boss_type: boss,
+                efficiency_score:
+                  row.damage_p90 / Math.log2(1 + row.attack_count)
+              }))
+          )
+          .sort((a, b) => b.efficiency_score - a.efficiency_score)
+          .slice(0, 15)
+  return Response.json({
+    current_season,
+    previous_season,
+    trends,
+    off_meta_gems,
+    off_meta_unavailable
+  })
+}
+
 export async function atlasResponse(
   scene: string,
   url: URL,
@@ -109,6 +173,13 @@ export async function atlasResponse(
   attempt: number
 ) {
   const path = url.pathname
+  if (path === '/api/meta/trends') {
+    if (scene === 'retry-trends' && attempt === 1)
+      return Response.json({ error: 'Unavailable' }, { status: 503 })
+    if (scene === 'slow-trends' && attempt === 1)
+      await new Promise((resolve) => setTimeout(resolve, 1700))
+    return trendComparison(scene, url, attempt)
+  }
   if (path === '/api/meta/filters') {
     if (scene === 'retry-seasons' && attempt === 1)
       return Response.json({ error: 'Unavailable' }, { status: 503 })

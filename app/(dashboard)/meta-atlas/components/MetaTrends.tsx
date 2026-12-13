@@ -1,222 +1,175 @@
 'use client'
 
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Button, EmptyState, Panel, SegmentedToggle } from '@tacticus/ui-kit'
 import {
-  DEFAULT_RECHARTS_TOOLTIP_PROPS,
-  asNumericTooltipFormatter
-} from '@tacticus/charting/tooltip'
-import { DEFAULT_AXIS_STYLES } from '@tacticus/charting/styles'
-import { useState, useEffect, useMemo } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
-import { BarChart3 } from 'lucide-react'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend
-} from '@/app/components/RechartsWrapper'
-import { TrendingTeamsGrid } from './TrendingTeams'
-
-interface MetaTrend {
-  meta_team: string
-  current_season: string
-  previous_season: string
-  current_avg_p90: number
-  previous_avg_p90: number
-  current_usage: number
-  previous_usage: number
-  damage_delta: number
-  damage_delta_pct: number
-  usage_delta: number
-  usage_delta_pct: number
-  trend: 'rising' | 'falling' | 'stable'
-}
-
-interface OffMetaGem {
-  team_hash: string
-  team_composition: string
-  meta_team: string | null
-  boss_type: string
-  rarity: string
-  damage_p90: number
-  attack_count: number
-  efficiency_score: number
-}
-
-interface TrendsData {
-  current_season: string
-  previous_season: string
-  rarity: string | null
-  rarity_set: string | null
-  trends: MetaTrend[]
-  rising_stars: MetaTrend[]
-  falling_off: MetaTrend[]
-  off_meta_gems: OffMetaGem[]
-  error?: string
-}
+  type TrendMetric,
+  type TrendsResponse
+} from '@/app/lib/meta/season-trends'
+import type { HeroMapping } from '../utils/hero-mapping'
+import { TrendRows, SampleLineups } from './TrendingTeams'
 
 interface MetaTrendsProps {
   currentSeason: string
   previousSeason: string
-  raritySet: string
-}
-
-function TrendsComparisonChart({ trends }: { trends: MetaTrend[] }) {
-  const chartData = useMemo(
-    () =>
-      trends
-        .filter((t) => t.current_avg_p90 > 0 && t.previous_avg_p90 > 0)
-        .slice(0, 8)
-        .map((t) => ({
-          name: t.meta_team,
-          current: Math.round(t.current_avg_p90),
-          previous: Math.round(t.previous_avg_p90),
-          delta: t.damage_delta_pct
-        })),
-    [trends]
-  )
-
-  if (chartData.length === 0) return null
-
-  const truncateName = (name: string, maxLength: number) => {
-    if (name.length <= maxLength) return name
-    return name.substring(0, maxLength - 1) + '…'
-  }
-
-  return (
-    <Card className="bg-(--card-bg) border-(--card-border) chart-card w-full">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm flex items-center gap-2">
-          <BarChart3 className="w-4 h-4 text-purple-400" />
-          Season-over-Season P90 Comparison
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="px-2 sm:px-6">
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={chartData}
-              layout="vertical"
-              margin={{ left: 0, right: 8, top: 5, bottom: 5 }}
-            >
-              <CartesianGrid
-                strokeDasharray="3 3"
-                stroke="var(--card-border)"
-                horizontal
-                vertical={false}
-              />
-              <XAxis
-                type="number"
-                tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`}
-                tick={DEFAULT_AXIS_STYLES.tick}
-                axisLine={{ stroke: 'var(--card-border)' }}
-              />
-              <YAxis
-                type="category"
-                dataKey="name"
-                tick={DEFAULT_AXIS_STYLES.tick}
-                width={90}
-                tickFormatter={(name) => truncateName(name, 14)}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                formatter={asNumericTooltipFormatter((value, name) => [
-                  value == null ? '—' : formatNumber(value),
-                  name === 'current' ? 'Current Season' : 'Previous Season'
-                ])}
-                labelFormatter={(label) =>
-                  chartData.find((d) => d.name === label)?.name || label
-                }
-                contentStyle={DEFAULT_RECHARTS_TOOLTIP_PROPS.contentStyle}
-              />
-              <Legend wrapperStyle={{ paddingTop: '8px' }} />
-              <Bar
-                dataKey="previous"
-                name="Previous"
-                fill="#6b7280"
-                radius={[0, 4, 4, 0]}
-              />
-              <Bar
-                dataKey="current"
-                name="Current"
-                fill="#8b5cf6"
-                radius={[0, 4, 4, 0]}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </CardContent>
-    </Card>
-  )
+  heroMappings: Map<string, HeroMapping>
+  stage: string
+  stages: string[]
+  onStageChange: (stage: string) => void
 }
 
 export function MetaTrends({
   currentSeason,
   previousSeason,
-  raritySet
+  stage,
+  stages,
+  onStageChange,
+  heroMappings
 }: MetaTrendsProps) {
-  const [trends, setTrends] = useState<TrendsData | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    if (!currentSeason || !previousSeason) return
-
-    const params = new URLSearchParams({
-      current_season: currentSeason,
-      previous_season: previousSeason
-    })
-    if (raritySet) params.set('rarity_set', raritySet)
-
-    fetch(`/api/meta/trends?${params}`)
-      .then((res) => res.json())
-      .then((data) => {
-        setTrends(data)
-        setLoading(false)
+  const [metric, setMetric] = useState<TrendMetric>('damage')
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+    queryKey: ['meta-atlas', 'trends', currentSeason, previousSeason, stage],
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    queryFn: async ({ signal }): Promise<TrendsResponse> => {
+      const params = new URLSearchParams({
+        current_season: currentSeason,
+        previous_season: previousSeason,
+        min_attacks: '30'
       })
-      .catch(() => setLoading(false))
-  }, [currentSeason, previousSeason, raritySet])
-
-  if (loading) {
-    return (
-      <div className="flex justify-center py-12">
-        <LoadingSpinner />
-      </div>
-    )
-  }
-
-  if (!trends || trends.error) {
-    return (
-      <Card className="bg-(--card-bg) border-(--card-border)">
-        <CardContent className="py-8 text-center text-gray-400">
-          Unable to load meta trends. Try again later.
-        </CardContent>
-      </Card>
-    )
-  }
+      if (stage !== 'all') params.set('rarity_set', stage)
+      const res = await fetch('/api/meta/trends?' + params, { signal })
+      if (!res.ok) throw new Error('Season comparison unavailable')
+      const result: TrendsResponse = await res.json()
+      if (!Array.isArray(result.trends) || !Array.isArray(result.off_meta_gems))
+        throw new Error('Incomplete season comparison')
+      return result
+    }
+  })
+  const retry = (
+    <Button
+      variant="outline"
+      className="min-h-11 gap-2 text-sm"
+      disabled={isFetching}
+      onClick={() => void refetch()}
+    >
+      {isFetching ? 'Retrying…' : 'Retry comparison'}
+    </Button>
+  )
 
   return (
-    <div className="space-y-6">
-      <div className="text-sm text-gray-400">
-        Comparing Season {previousSeason} → Season {currentSeason}
-        {raritySet && ` (${raritySet})`}
-      </div>
-
-      {trends.trends.length > 0 && (
-        <TrendsComparisonChart trends={trends.trends} />
+    <div className="grid min-w-0 gap-(--kit-gap)">
+      <Panel
+        flush
+        title={`Season ${currentSeason} vs ${previousSeason}`}
+        headingLevel={2}
+        meta={
+          Number(currentSeason) - Number(previousSeason) > 1
+            ? `Season ${previousSeason} is the closest earlier season with records.`
+            : 'All guilds · At least 30 attacks per lineup and encounter'
+        }
+        actions={
+          <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+            <label className="flex min-w-0 grow items-center gap-2 text-sm font-medium">
+              Stage
+              <select
+                value={stage}
+                onChange={(event) => onStageChange(event.target.value)}
+                className="min-h-11 flex-1 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) pl-3 text-sm text-primary-wh40k"
+              >
+                <option value="all">All stages</option>
+                {stages.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <SegmentedToggle<TrendMetric>
+              label="Comparison metric"
+              options={[
+                { value: 'damage', label: 'Average P90' },
+                { value: 'usage', label: 'Attacks' }
+              ]}
+              value={metric}
+              onChange={setMetric}
+              className="min-w-[12rem] grow [&>button]:min-h-11 [&>button]:flex-1 [&>button]:whitespace-nowrap"
+            />
+          </div>
+        }
+      >
+        <details className="border-b border-(--card-border) px-(--kit-pad) text-sm">
+          <summary className="min-h-11 cursor-pointer py-3 font-medium text-(--accent)">
+            How to read these changes
+          </summary>
+          <div className="max-w-prose space-y-2 pb-3 leading-relaxed text-secondary-wh40k">
+            <p>
+              Each result covers one lineup in one encounter with at least 30
+              attacks. P90 is the damage reached or exceeded by about 1 in 10
+              attacks. We average those P90 values equally across results and
+              add up their attacks.
+            </p>
+            <p>
+              The list starts with the biggest percentage gain. Gaps mean a
+              season has no qualifying result for that category. Different
+              bosses, lineups or players can move the average.
+            </p>
+          </div>
+        </details>
+        {isError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 p-(--kit-pad) text-sm"
+          >
+            {data
+              ? 'Couldn’t refresh the comparison. Showing the last results.'
+              : 'Couldn’t load the season comparison.'}
+            {retry}
+          </div>
+        )}
+        {isLoading ? (
+          <p role="status" className="p-(--kit-pad) text-sm">
+            Comparing seasons…
+          </p>
+        ) : (
+          data &&
+          (data.trends.length ? (
+            <TrendRows data={data} metric={metric} />
+          ) : (
+            <EmptyState title="No qualifying categories">
+              {stage !== 'all'
+                ? 'Try all stages or another season.'
+                : 'Choose another season to compare lineups with at least 30 attacks.'}
+            </EmptyState>
+          ))
+        )}
+      </Panel>
+      {data && (
+        <Panel
+          title={`Smaller samples in season ${currentSeason}`}
+          headingLevel={2}
+          flush
+          meta="10–49 attacks per result · Treat these as ideas to try"
+        >
+          {data.off_meta_unavailable ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-(--kit-pad) text-sm">
+              <span role="status">Smaller samples couldn’t load.</span>
+              {!isError && retry}
+            </div>
+          ) : data.off_meta_gems.length ? (
+            <SampleLineups
+              gems={data.off_meta_gems}
+              season={currentSeason}
+              heroMappings={heroMappings}
+            />
+          ) : (
+            <p className="p-(--kit-pad) text-sm text-secondary-wh40k">
+              No smaller samples for this selection.
+            </p>
+          )}
+        </Panel>
       )}
-
-      <TrendingTeamsGrid
-        risingStars={trends.rising_stars || []}
-        fallingOff={trends.falling_off || []}
-        offMetaGems={trends.off_meta_gems || []}
-        showOffMeta={true}
-      />
     </div>
   )
 }

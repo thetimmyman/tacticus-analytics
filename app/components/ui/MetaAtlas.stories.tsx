@@ -117,3 +117,24 @@ export const NoSeasons: Story = { render: () => <Example /> }
 export const NoMatches: Story = {
   render: () => <Example selection="rarity=M2&teams=Custodes" />
 }
+
+export const Trends: Story = {
+  render: () => <Example selection="tab=trends" />
+}
+export const StageTrends: Story = {
+  render: () => (
+    <Example selection="tab=trends&season=111&trendStage=L2&rarity=L1" />
+  )
+}
+export const EmptyTrends: Story = {
+  render: () => <Example selection="tab=trends" />
+}
+export const RetryTrends: Story = {
+  render: () => <Example selection="tab=trends" />
+}
+export const PartialTrends: Story = {
+  render: () => <Example selection="tab=trends" />
+}
+export const SlowTrends: Story = {
+  render: () => <Example selection="tab=trends" />
+}

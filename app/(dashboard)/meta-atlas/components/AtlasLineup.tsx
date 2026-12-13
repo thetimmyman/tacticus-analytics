@@ -43,7 +43,7 @@ export function AtlasLineup({
   label = 'Top team composition'
 }: {
   label?: string
-  rec: BossRecommendation
+  rec: Pick<BossRecommendation, 'team_composition'>
   heroMappings: HeroMappings
 }) {
   const { heroes, mow } = useMemo(() => {

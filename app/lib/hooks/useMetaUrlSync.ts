@@ -11,6 +11,7 @@ type MetaUrlSyncState = {
   allRaritySets?: readonly string[]
   /** Undefined preserves the URL's season; a value equal to implicitSeason is removed. */
   season?: string
+  trendStage?: string
   implicitSeason?: string | null
   /** Mirrored as `?tab=` so shared links open the same tab; omitted when it equals defaultTabId. */
   activeTab?: string
@@ -69,6 +70,11 @@ export function useMetaUrlSync(state: MetaUrlSyncState) {
       }
     }
 
+    if (state.trendStage !== undefined) {
+      if (state.trendStage) params.set('trendStage', state.trendStage)
+      else params.delete('trendStage')
+    }
+
     if (state.activeTab && state.activeTab !== state.defaultTabId) {
       params.set('tab', state.activeTab)
     } else {
@@ -86,6 +92,7 @@ export function useMetaUrlSync(state: MetaUrlSyncState) {
     state.metaTeams,
     state.raritySets,
     state.season,
+    state.trendStage,
     state.showAllBosses
   ])
 

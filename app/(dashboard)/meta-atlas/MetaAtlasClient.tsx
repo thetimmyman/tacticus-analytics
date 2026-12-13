@@ -10,6 +10,7 @@ import type { ReleaseStage } from '@/app/lib/utils/release-stage'
 import { BestTeamsTab, type DensityMode } from './components/BestTeamsTab'
 import { MetaAtlasTeamsTab } from './components/MetaAtlasTeamsTab'
 import { ContextualMetaScopeLinks } from './components/MetaScopeLinks'
+import { chooseTrendStage } from '@/app/lib/meta/season-trends'
 import { MetaTrends } from './components/MetaTrends'
 import { PersonalBenchmarksSection } from './components/PersonalBenchmarksSection'
 import MyGuildTab from './components/MyGuildTab'
@@ -80,6 +81,8 @@ export function MetaAtlasClient({
 
   const {
     selectedSeason,
+    trendStage,
+    setTrendStage,
     availableSeasons,
     availableRaritySets,
     selectedRaritySets,
@@ -211,10 +214,12 @@ export function MetaAtlasClient({
     currentSeason
   }
 
-  const firstSelectedRaritySet =
-    selectedRaritySets.size > 0
-      ? (Array.from(selectedRaritySets)[0] ?? '')
-      : (availableRaritySets[0] ?? '')
+  const trendStages = Array.from(
+    new Set([
+      ...availableRaritySets,
+      ...(filters?.rarity_sets_by_season?.[previousSeason] ?? [])
+    ])
+  ).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
 
   const bestTeamsContent = (
     <BestTeamsTab
@@ -248,7 +253,10 @@ export function MetaAtlasClient({
           key={currentSeason}
           currentSeason={currentSeason}
           previousSeason={previousSeason}
-          raritySet={firstSelectedRaritySet}
+          heroMappings={heroMappings}
+          stages={trendStages}
+          stage={chooseTrendStage(trendStage, trendStages, selectedRaritySets)}
+          onStageChange={setTrendStage}
         />
       ) : (
         <EmptyState title="No earlier season to compare">

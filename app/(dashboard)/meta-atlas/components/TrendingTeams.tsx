@@ -1,231 +1,269 @@
 'use client'
 
-import { formatNumber } from '@tacticus/app-core/formatters'
+import Link from 'next/link'
+import { ArrowUpRight } from 'lucide-react'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
-import { TrendingUp, TrendingDown, Star, Sparkles } from 'lucide-react'
-import clsx from 'clsx'
+import {
+  seasonChanges,
+  type OffMetaGem,
+  type TrendMetric,
+  type TrendsResponse
+} from '@/app/lib/meta/season-trends'
+import type { HeroMapping } from '../utils/hero-mapping'
+import { AtlasLineup } from './AtlasLineup'
 
-interface MetaTrend {
-  meta_team: string
-  current_season: string
-  previous_season: string
-  current_avg_p90: number
-  previous_avg_p90: number
-  current_usage: number
-  previous_usage: number
-  damage_delta: number
-  damage_delta_pct: number
-  usage_delta: number
-  usage_delta_pct: number
-  trend: 'rising' | 'falling' | 'stable'
-}
+const number = new Intl.NumberFormat('en-US')
+const fraction = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+const sign = (value: number) => (value > 0 ? '+' : value < 0 ? '−' : '')
 
-interface OffMetaGem {
-  team_hash: string
-  team_composition: string
-  meta_team: string | null
-  boss_type: string
-  rarity: string
-  damage_p90: number
-  attack_count: number
-  efficiency_score: number
-}
-
-interface TrendingTeamCardProps {
-  trend: MetaTrend
-  type: 'rising' | 'falling'
-}
-
-export function TrendingTeamCard({ trend, type }: TrendingTeamCardProps) {
-  const isRising = type === 'rising'
-  const Icon = isRising ? TrendingUp : TrendingDown
-  const colorClass = isRising ? 'text-green-400' : 'text-red-400'
-  const bgClass = isRising
-    ? 'bg-green-500/10 border-green-500/30'
-    : 'bg-red-500/10 border-red-500/30'
-
+function Change({
+  percent,
+  delta
+}: {
+  percent: number | null
+  delta: number | null
+}) {
+  if (delta === null)
+    return <span className="text-xs text-secondary-wh40k">One season only</span>
+  if (!delta)
+    return (
+      <span className="text-sm font-medium text-secondary-wh40k">
+        No change
+      </span>
+    )
+  const amount = sign(delta) + number.format(Math.abs(delta))
+  const percentText =
+    percent !== null
+      ? sign(percent) +
+        (Math.abs(percent) < 0.1
+          ? '<0.1'
+          : fraction.format(Math.abs(percent))) +
+        '%'
+      : null
   return (
-    <div className={clsx('rounded-lg border p-3 sm:p-4', bgClass)}>
-      <div className="flex items-center justify-between mb-2">
-        <span className="font-semibold text-white text-sm sm:text-base">
-          {trend.meta_team}
-        </span>
-        <span
-          className={clsx(
-            'text-xs sm:text-sm font-medium flex items-center gap-1',
-            colorClass
-          )}
-        >
-          <Icon className="w-3 h-3 sm:w-4 sm:h-4" />
-          {isRising ? '+' : ''}
-          {trend.damage_delta_pct}%
-        </span>
-      </div>
-      <div className="grid grid-cols-2 gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
-        <div>
-          <div className="text-secondary-wh40k">P90 Damage</div>
-          <div className="text-white font-medium">
-            {formatNumber(trend.current_avg_p90)}
-          </div>
-        </div>
-        <div>
-          <div className="text-secondary-wh40k">Usage</div>
-          <div className="text-white font-medium">
-            {formatNumber(trend.current_usage)} attacks
-          </div>
-        </div>
-        <div>
-          <div className="text-secondary-wh40k">Previous P90</div>
-          <div className="text-secondary-wh40k">
-            {formatNumber(trend.previous_avg_p90)}
-          </div>
-        </div>
-        <div>
-          <div className="text-secondary-wh40k">Usage Change</div>
+    <div className="flex flex-wrap items-baseline justify-end gap-x-2 tabular-nums sm:justify-start">
+      <strong className={delta > 0 ? 'text-(--success)' : 'text-(--danger)'}>
+        {percentText ?? amount}
+      </strong>
+      <span className="text-xs text-secondary-wh40k">
+        {percentText ? amount : 'From zero'}
+      </span>
+    </div>
+  )
+}
+
+function SeasonBar({
+  season,
+  value,
+  scale,
+  current = false
+}: {
+  season: string
+  value: number | null
+  scale: number
+  current?: boolean
+}) {
+  return (
+    <div
+      className={`grid grid-cols-[max-content_1fr_minmax(5.5rem,auto)] items-center gap-2 tabular-nums ${current ? 'text-sm font-semibold' : 'text-xs text-secondary-wh40k'}`}
+    >
+      <span className="w-10">
+        <span className="sr-only">Season </span>
+        <span aria-hidden>S</span>
+        {season}
+      </span>
+      <div aria-hidden className="rounded-full bg-(--hover-bg)">
+        {value !== null && value > 0 ? (
           <div
             className={
-              trend.usage_delta >= 0 ? 'text-green-400' : 'text-red-400'
+              current
+                ? 'h-2.5 min-w-px rounded-full bg-(--accent)'
+                : 'h-1.5 min-w-px rounded-full bg-(--text-secondary)'
             }
-          >
-            {trend.usage_delta >= 0 ? '+' : ''}
-            {trend.usage_delta_pct}%
-          </div>
-        </div>
+            style={{ width: `${(100 * value) / scale}%` }}
+          />
+        ) : (
+          <div className="h-2" />
+        )}
       </div>
+      <span className="text-right text-sm">
+        {value === null ? 'No result' : number.format(value)}
+      </span>
     </div>
   )
 }
 
-interface OffMetaGemCardProps {
-  gem: OffMetaGem
-  rank: number
+function SampleSize({
+  season,
+  attacks,
+  lineups
+}: {
+  season: string
+  attacks: number
+  lineups?: number
+}) {
+  if (!attacks) return null
+  return (
+    <span>
+      <span className="sr-only">Season </span>
+      <span aria-hidden>S</span>
+      {season} · {number.format(attacks)} attacks
+      {lineups != null &&
+        ` in ${number.format(lineups)} ${lineups === 1 ? 'result' : 'results'}`}
+    </span>
+  )
 }
 
-export function OffMetaGemCard({ gem, rank }: OffMetaGemCardProps) {
+export function TrendRows({
+  data,
+  metric
+}: {
+  data: TrendsResponse
+  metric: TrendMetric
+}) {
+  const points = seasonChanges(data.trends, metric)
+  const max = Math.max(
+    1,
+    ...points.map(({ current, previous }) =>
+      Math.max(current ?? 0, previous ?? 0)
+    )
+  )
+  const comparable = points.filter(({ delta }) => delta !== null).length
   return (
-    <div className="rounded-lg border bg-amber-500/10 border-amber-500/30 p-3 sm:p-4">
-      <div className="flex items-start justify-between mb-2">
-        <div className="flex items-center gap-2">
-          <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-amber-500/20 flex items-center justify-center">
-            <Sparkles className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-400" />
-          </div>
-          <div>
-            <div className="font-semibold text-white text-xs sm:text-sm">
-              {gem.meta_team || 'Custom Team'}
-            </div>
-            <div className="text-[11px] sm:text-xs text-secondary-wh40k">
-              {getBossDisplayName(gem.boss_type)}
-            </div>
-          </div>
-        </div>
-        <span className="text-[11px] sm:text-xs text-amber-400 font-medium">
-          #{rank}
+    <>
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-x-2 bg-(--hover-bg) px-(--kit-pad) py-2 text-xs text-secondary-wh40k"
+      >
+        <span className="font-semibold text-primary-wh40k">
+          {metric === 'damage' ? 'Average P90 damage' : 'Qualifying attacks'} ·
+          Highest gain first
+        </span>
+        <span>
+          {comparable} of {points.length}{' '}
+          {points.length === 1 ? 'category' : 'categories'} in both seasons
         </span>
       </div>
-      <div
-        className="text-[11px] sm:text-xs text-secondary-wh40k mb-2 truncate"
-        title={gem.team_composition}
+      <ol
+        aria-label="Team categories"
+        className="divide-y divide-(--card-border)"
       >
-        {gem.team_composition}
-      </div>
-      <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
-        <div>
-          <div className="text-secondary-wh40k">P90</div>
-          <div className="text-purple-400 font-medium">
-            {formatNumber(gem.damage_p90)}
-          </div>
-        </div>
-        <div>
-          <div className="text-secondary-wh40k">Attacks</div>
-          <div className="text-white">{gem.attack_count}</div>
-        </div>
-        <div>
-          <div className="text-secondary-wh40k">Efficiency</div>
-          <div className="text-amber-400">
-            {formatNumber(gem.efficiency_score)}
-          </div>
-        </div>
-      </div>
-      <div className="mt-2 pt-2 border-t border-white/10 text-[11px] sm:text-xs text-amber-300/70">
-        Low usage, high damage - hidden value!
-      </div>
-    </div>
+        {points.map(({ team, current, previous, delta, percent, row }) => (
+          <li
+            key={team}
+            className="grid min-w-0 items-center gap-x-4 gap-y-1 px-(--kit-pad) py-2.5 sm:grid-cols-[minmax(9rem,25%)_1fr] xl:grid-cols-[minmax(11rem,22%)_1fr_minmax(12rem,24%)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-3 sm:block">
+              <h3 className="text-sm font-semibold wrap-anywhere">{team}</h3>
+              <Change delta={delta} percent={percent} />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <SeasonBar
+                season={data.current_season}
+                value={current}
+                scale={max}
+                current
+              />
+              <SeasonBar
+                season={data.previous_season}
+                value={previous}
+                scale={max}
+              />
+            </div>
+            <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-secondary-wh40k tabular-nums sm:col-start-2 xl:col-start-3 xl:flex-col">
+              <SampleSize
+                season={data.current_season}
+                attacks={row.current_usage}
+                lineups={row.current_lineups}
+              />
+              <SampleSize
+                season={data.previous_season}
+                attacks={row.previous_usage}
+                lineups={row.previous_lineups}
+              />
+            </p>
+          </li>
+        ))}
+      </ol>
+    </>
   )
 }
 
-interface TrendingTeamsGridProps {
-  risingStars: MetaTrend[]
-  fallingOff: MetaTrend[]
-  offMetaGems: OffMetaGem[]
-  showOffMeta?: boolean
-}
-
-export function TrendingTeamsGrid({
-  risingStars,
-  fallingOff,
-  offMetaGems,
-  showOffMeta = true
-}: TrendingTeamsGridProps) {
+export function SampleLineups({
+  gems,
+  season,
+  heroMappings
+}: {
+  gems: OffMetaGem[]
+  season: string
+  heroMappings: Map<string, HeroMapping>
+}) {
   return (
-    <div className="space-y-6">
-      {risingStars.length > 0 && (
-        <div>
-          <h3 className="text-sm sm:text-md font-semibold text-green-400 flex items-center gap-2 mb-2 sm:mb-3">
-            <TrendingUp className="w-3 h-3 sm:w-4 sm:h-4" />
-            Rising Stars
-          </h3>
-          <div className="grid gap-2 sm:gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-            {risingStars.map((trend) => (
-              <TrendingTeamCard
-                key={trend.meta_team}
-                trend={trend}
-                type="rising"
+    <>
+      <details className="px-(--kit-pad) text-sm">
+        <summary className="min-h-11 cursor-pointer py-3 font-medium text-(--accent)">
+          How these teams are picked
+        </summary>
+        <p className="max-w-prose pb-3 text-secondary-wh40k">
+          We take the 100 highest P90 results in this attack range, divide P90
+          by log₂(attacks + 1) and show up to 15 in score order. This favors
+          unusual results in smaller samples. Damage may vary widely.
+        </p>
+      </details>
+      <ol className="grid gap-px border-t border-(--card-border) bg-(--card-border) md:grid-cols-2 2xl:grid-cols-3">
+        {gems.map((gem, i) => {
+          const name = getBossDisplayName(gem.boss_type)
+          const stage = gem.rarity_set || gem.rarity
+          const query = new URLSearchParams({ boss: gem.boss_type, season })
+          if (gem.rarity_set) query.set('rarity', gem.rarity_set)
+          const encounter =
+            gem.encounter_index === 0
+              ? 'Main boss'
+              : `Prime ${gem.encounter_index}${gem.sub_boss_name ? ' · ' + getBossDisplayName(gem.sub_boss_name) : ''}`
+          return (
+            <li
+              key={[
+                season,
+                gem.boss_type,
+                gem.rarity,
+                gem.set_num,
+                gem.encounter_index,
+                gem.team_hash
+              ].join(':')}
+              className="grid min-w-0 content-start gap-2 bg-(--card-bg) px-(--kit-pad) py-2.5 text-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <h3 className="font-semibold wrap-anywhere">
+                  <span className="mr-2 text-secondary-wh40k">#{i + 1}</span>
+                  {gem.meta_team || 'Other'}
+                </h3>
+                <span className="text-xs tabular-nums">
+                  <strong className="text-base text-(--accent)">
+                    {number.format(gem.damage_p90)}
+                  </strong>{' '}
+                  P90 · {gem.attack_count} attacks
+                </span>
+              </div>
+              <AtlasLineup
+                rec={gem}
+                heroMappings={heroMappings}
+                label={`Sample ${i + 1} lineup`}
               />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {fallingOff.length > 0 && (
-        <div>
-          <h3 className="text-sm sm:text-md font-semibold text-red-400 flex items-center gap-2 mb-2 sm:mb-3">
-            <TrendingDown className="w-3 h-3 sm:w-4 sm:h-4" />
-            Falling Off
-          </h3>
-          <div className="grid gap-2 sm:gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-            {fallingOff.map((trend) => (
-              <TrendingTeamCard
-                key={trend.meta_team}
-                trend={trend}
-                type="falling"
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {showOffMeta && offMetaGems.length > 0 && (
-        <div>
-          <h3 className="text-sm sm:text-md font-semibold text-amber-400 flex items-center gap-2 mb-2 sm:mb-3">
-            <Star className="w-3 h-3 sm:w-4 sm:h-4" />
-            Off-Meta Gems
-            <span className="text-[11px] sm:text-xs text-secondary-wh40k font-normal">
-              (high damage, low usage)
-            </span>
-          </h3>
-          <div className="grid gap-2 sm:gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-            {offMetaGems.slice(0, 6).map((gem, i) => (
-              <OffMetaGemCard key={gem.team_hash} gem={gem} rank={i + 1} />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {risingStars.length === 0 && fallingOff.length === 0 && (
-        <div className="text-center py-8 text-secondary-wh40k">
-          Not enough data to show meta trends between these seasons.
-        </div>
-      )}
-    </div>
+              <Link
+                href={'/meta-atlas?' + query}
+                prefetch={false}
+                className="flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-md bg-(--hover-bg) px-2 py-1 font-medium text-(--accent) hover:underline"
+              >
+                <span className="min-w-0 wrap-anywhere">
+                  <span className="sr-only">See boss teams for </span>
+                  {stage} {name} · {encounter}
+                </span>
+                <ArrowUpRight aria-hidden className="size-4 shrink-0" />
+              </Link>
+            </li>
+          )
+        })}
+      </ol>
+    </>
   )
 }
