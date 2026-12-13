@@ -152,6 +152,7 @@ export function PlayerStatsDisplay({
               hasValidCluster={hasValidCluster && showClusterMetrics}
               selectedSeason={selectedSeason}
               playerName={playerName}
+              playerId={playerMapping?.player_id}
               guildCode={resolvedGuildCode}
               userGuildCode={userGuildCode}
               userGuildName={userGuildName}
