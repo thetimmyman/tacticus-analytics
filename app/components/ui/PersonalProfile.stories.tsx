@@ -1,3 +1,9 @@
+import type { PlayerMapping } from '@tacticus/app-core/types'
+import { ThemeProvider } from '@/app/components/ThemeProvider'
+import {
+  WinterThemeProvider,
+  BossEasterEggProvider
+} from '@/app/components/seasonal'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
@@ -79,7 +85,6 @@ function ProfileExample() {
           }}
           userId="example-user"
           guildCode={empty ? null : 'EXAMPLE'}
-          theme="dark"
           googleAuth={!local}
           linkRequired={scene === 'link-required'}
           returnTo="/home"
@@ -132,3 +137,29 @@ export const BossMissing = profile()
 export const BossLegacy = profile()
 export const BossPending = profile()
 export const NoBosses = profile()
+
+function ThemeExample() {
+  const profile = {
+    user_id: 'example-user',
+    role: 'member',
+    guild_code: profileScene() === 'themes-guild' ? 'IW' : 'EXAMPLE',
+    theme_preference: 'dark'
+  } as PlayerMapping
+  return (
+    <ThemeProvider profile={profile}>
+      <WinterThemeProvider>
+        <BossEasterEggProvider>
+          <ProfileExample />
+        </BossEasterEggProvider>
+      </WinterThemeProvider>
+    </ThemeProvider>
+  )
+}
+const themeExample = (): Story => ({
+  parameters: { dashboardTheme: true },
+  render: () => <ThemeExample />
+})
+export const Themes = themeExample()
+export const ThemesRetry = themeExample()
+export const ThemesGuild = themeExample()
+export const ThemesPending = themeExample()

@@ -8,6 +8,7 @@ import React, {
   useCallback
 } from 'react'
 import { createPortal } from 'react-dom'
+import { useMediaQuery } from '@/app/lib/hooks/useMediaQuery'
 import { useLocalStorage } from '@/app/lib/hooks/useLocalStorage'
 // The global style block stays here: this provider mounts everything it styles.
 import {
@@ -72,6 +73,8 @@ export function WinterThemeProvider({
       showElves: true
     }
   )
+  const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const showEffects = mounted && settings.active && !reduceMotion
   const [fireworks, setFireworks] = useState<Firework[]>([])
   const clickCountRef = React.useRef(0)
   const CLICKS_FOR_FIREWORK = 5
@@ -119,7 +122,7 @@ export function WinterThemeProvider({
   }, [])
 
   useEffect(() => {
-    if (!mounted || !settings.active) return
+    if (!showEffects) return
 
     const handleClick = (e: MouseEvent) => {
       clickCountRef.current++
@@ -132,7 +135,7 @@ export function WinterThemeProvider({
 
     document.addEventListener('click', handleClick)
     return () => document.removeEventListener('click', handleClick)
-  }, [mounted, settings.active, spawnFirework])
+  }, [showEffects, spawnFirework])
 
   const toggleWinterTheme = useCallback(() => {
     setSettings((prev) => ({ ...prev, active: !prev.active }))
@@ -179,6 +182,7 @@ export function WinterThemeProvider({
   >([])
 
   useEffect(() => {
+    if (!showEffects) return
     const chars = ['*', '+', '.', 'x']
     const newSnowflakes = Array.from({ length: snowflakeCount }).map(
       (_, i) => ({
@@ -199,7 +203,7 @@ export function WinterThemeProvider({
       setSnowflakes(newSnowflakes)
     })
     return () => cancelAnimationFrame(frame)
-  }, [snowflakeCount])
+  }, [snowflakeCount, showEffects])
 
   const contextValue: WinterThemeContextType = {
     isWinterThemeActive: settings.active,
@@ -218,8 +222,7 @@ export function WinterThemeProvider({
     <WinterThemeContext.Provider value={contextValue}>
       {children}
 
-      {mounted &&
-        settings.active &&
+      {showEffects &&
         createPortal(
           <div className="winter-theme-overlay" aria-hidden="true">
             {/* Snow */}
@@ -242,7 +245,7 @@ export function WinterThemeProvider({
             {/* Floating Gifts */}
             <FloatingGifts />
 
-            {/* Clickable Presents */}
+            {/* Collectible presents */}
             <RandomPresents />
 
             {/* Santa Easter Egg */}
@@ -277,11 +280,16 @@ export function WinterThemeProvider({
           position: fixed;
           inset: 0;
           pointer-events: none;
-          z-index: 9999;
+          /* Keep navigation, pinned actions and dialogs in front. */
+          z-index: 3;
           overflow: hidden;
         }
 
+        .winter-theme-overlay * {
+          pointer-events: none;
+        }
         .winter-snow-container {
+          opacity: 0.52;
           position: absolute;
           inset: 0;
           overflow: hidden;
@@ -312,6 +320,12 @@ export function WinterThemeProvider({
           right: 0;
           height: 30px;
           z-index: 10000;
+        }
+
+        body:has([data-app-chrome]) .winter-lights-container {
+          top: calc(env(safe-area-inset-top) + 2.9rem);
+          transform-origin: top;
+          transform: scaleY(0.38);
         }
 
         .winter-lights-wire {
@@ -434,30 +448,21 @@ export function WinterThemeProvider({
         .winter-hidden-elf {
           position: fixed;
           z-index: 10000;
-          pointer-events: auto;
-          cursor: pointer;
-        }
-
-        .winter-hidden-elf:hover {
-          animation: winter-elf-wave 0.3s ease-in-out infinite;
-        }
-
-        @keyframes winter-elf-wave {
-          0%,
-          100% {
-            transform: rotate(-5deg);
-          }
-          50% {
-            transform: rotate(5deg);
-          }
+          pointer-events: none;
         }
 
         .winter-corner-decoration {
           position: fixed;
           z-index: 9998;
+          opacity: 0.42;
           pointer-events: none;
         }
 
+        @media (max-width: 63.99rem) {
+          .winter-corner-decoration {
+            display: none;
+          }
+        }
         .winter-corner-bl {
           bottom: 20px;
           left: 20px;
@@ -529,6 +534,7 @@ export function WinterThemeProvider({
           animation: gift-float linear forwards;
           pointer-events: none;
           z-index: 9997;
+          opacity: 0.32;
           filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
         }
 
@@ -550,11 +556,12 @@ export function WinterThemeProvider({
           }
         }
 
-        /* Clickable Presents */
-        .winter-clickable-present {
+        /* Collectible presents */
+        .winter-collectible-present {
           position: fixed;
           z-index: 10000;
-          pointer-events: auto;
+          pointer-events: none;
+          opacity: 0.5;
           animation: present-bob 2s ease-in-out infinite;
           filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.4));
         }
@@ -569,22 +576,10 @@ export function WinterThemeProvider({
           }
         }
 
-        .winter-clickable-present:hover {
-          animation: present-shake 0.3s ease-in-out infinite;
-        }
-
-        @keyframes present-shake {
-          0%,
-          100% {
-            transform: rotate(-5deg);
-          }
-          50% {
-            transform: rotate(5deg);
-          }
-        }
-
         .winter-present-burst {
           position: fixed;
+          width: 20px;
+          height: 20px;
           z-index: 10001;
           pointer-events: none;
         }

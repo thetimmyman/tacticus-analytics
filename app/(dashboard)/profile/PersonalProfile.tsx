@@ -21,7 +21,6 @@ interface Props {
   details: ProfileDetails
   userId: string
   guildCode: string | null
-  theme?: string | null
   linkRequired: boolean
   googleAuth: boolean
   returnTo?: string
@@ -32,7 +31,6 @@ export function PersonalProfile({
   details,
   userId,
   guildCode,
-  theme,
   linkRequired,
   googleAuth,
   returnTo,
@@ -73,13 +71,14 @@ export function PersonalProfile({
           </>
         }
         appearance={
-          <>
-            <Panel>
-              <ThemePreviewPanel currentTheme={theme || guildCode || 'dark'} />
-            </Panel>
-            <WinterThemeSection />
-            <BossEasterEggSection />
-          </>
+          <ThemePreviewPanel
+            effects={
+              <>
+                <WinterThemeSection />
+                <BossEasterEggSection />
+              </>
+            }
+          />
         }
         access={
           desktopMode ? null : (

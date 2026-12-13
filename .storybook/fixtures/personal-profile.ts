@@ -52,6 +52,17 @@ export function profileTable(table: string) {
   const scene = profileScene()
   if (!scene) return null
   const failure = { data: null, error: { message: 'Example failure' } }
+  if (table === 'guild_config' || table === 'guild_themes') {
+    const lookup = {
+      eq: () => lookup,
+      maybeSingle: async () => {
+        if (scene === 'themes-pending')
+          await new Promise((resolve) => setTimeout(resolve, 2000))
+        return { data: null, error: null }
+      }
+    }
+    return { select: () => lookup }
+  }
   if (table === 'boss_mapping') {
     const data =
       scene === 'no-bosses'
@@ -82,13 +93,20 @@ export function profileTable(table: string) {
   return {
     select: () => read,
     update: ({
-      boss_preferences
+      boss_preferences,
+      theme_preference
     }: {
-      boss_preferences: Record<string, string>
+      theme_preference?: string
+      boss_preferences?: Record<string, string>
     }) => {
       const write = {
         eq: () => write,
         select: async () => {
+          if (theme_preference) {
+            if (scene === 'themes-retry' && writes++ === 0)
+              return { data: [], error: null }
+            return { data: [{ theme_preference }], error: null }
+          }
           if (scene === 'boss-save-retry' && writes++ === 0) return failure
           if (scene === 'boss-missing') return { data: [], error: null }
           preferences = { ...boss_preferences }

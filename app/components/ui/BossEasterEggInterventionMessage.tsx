@@ -1,77 +1,79 @@
 'use client'
 
-import { Cog, Zap } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type {
   BossEasterEggConfig,
   BossIntervention
 } from '@/app/lib/config/boss-easter-eggs'
+import { BossEasterEggVisualEffectsPartOne } from './BossEasterEggVisualEffectsPartOne'
+import { BossEasterEggVisualEffectsPartTwo } from './BossEasterEggVisualEffectsPartTwo'
 
-interface BossEasterEggMessageTheme {
-  border: string
-  bg: string
-  title: string
-  titleColor: string
-  iconColor: string
-}
-
-interface BossEasterEggInterventionMessageProps {
-  config: BossEasterEggConfig
-  currentIntervention: BossIntervention
-  theme: BossEasterEggMessageTheme
-}
-
+// Scope the playful language and graphics to this notice. Report text,
+// including fresh data that arrives during an effect, stays in React's care.
 export function BossEasterEggInterventionMessage({
   config,
   currentIntervention,
-  theme
-}: BossEasterEggInterventionMessageProps) {
-  const renderDisplayPattern = () => {
-    return (
-      <>
-        {config.displayPattern.map((text, index) => (
-          <span
-            key={index}
-            className="animate-pulse"
-            style={{ animationDelay: `${index * 100}ms` }}
-          >
-            {text}
-          </span>
-        ))}
-      </>
-    )
-  }
-
+  effect
+}: {
+  config: BossEasterEggConfig
+  currentIntervention: BossIntervention
+  effect?: BossEasterEggConfig['visualEffects'][number]
+}) {
+  const Icon = currentIntervention.icon
+  const [animate, setAnimate] = useState(Boolean(effect))
+  useEffect(() => {
+    if (!effect) return
+    const timer = setTimeout(() => setAnimate(false), effect.duration)
+    return () => clearTimeout(timer)
+  }, [effect])
+  const term = 'Damage'
+  const translation = config.translations.reduce(
+    (text, entry) => text.replace(entry.original, entry.translation),
+    term
+  )
   return (
-    <div className="fixed z-50 top-4 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md sm:w-auto">
-      <div
-        className={`scheme-dark bg-black/95 border-2 rounded-lg p-4 shadow-2xl backdrop-blur-xs animate-pulse
-            ${theme.border} ${theme.bg}`}
-      >
-        <div className="flex items-center space-x-3">
-          <div className="relative">
-            <currentIntervention.icon
-              className={`w-6 h-6 ${currentIntervention.color} animate-pulse`}
+    <div
+      className="pointer-events-none fixed inset-x-3 bottom-[calc(var(--mobile-navigation-height)+env(safe-area-inset-bottom)+0.75rem)] z-20 mx-auto max-w-sm sm:right-4 sm:left-auto lg:bottom-4"
+      role="status"
+      aria-atomic="true"
+    >
+      <div className="relative isolate overflow-hidden rounded-xl border border-(--card-border) bg-(--dropdown-bg-solid) shadow-xl">
+        {animate && effect && (
+          <div
+            className="absolute inset-0 -z-10 overflow-hidden opacity-20 [transform:translateZ(0)]"
+            aria-hidden
+          >
+            <BossEasterEggVisualEffectsPartOne
+              activeVisualEffect={effect.type}
             />
-            <Zap className="absolute inset-0 w-6 h-6 text-yellow-400 animate-ping" />
+            <BossEasterEggVisualEffectsPartTwo
+              activeVisualEffect={effect.type}
+            />
           </div>
-          <div className="flex-1">
-            <p className={`font-mono text-xs font-bold ${theme.titleColor}`}>
-              {theme.title}
+        )}
+        <div className="flex items-start gap-3 p-3">
+          <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-(--accent)/15 text-primary-wh40k">
+            <Icon aria-hidden className="size-5" />
+          </div>
+          <div className="min-w-0 space-y-1 wrap-anywhere text-primary-wh40k">
+            <p className="font-mono text-xs font-bold tracking-wide">
+              {config.titleOverride}
             </p>
-            <p
-              className={`font-mono text-xs mt-1 ${currentIntervention.color}`}
-            >
+            <p className="text-sm leading-snug">
               {currentIntervention.message}
             </p>
+            {translation !== term && (
+              <p className="text-xs text-secondary-wh40k">
+                {term} → {translation}
+              </p>
+            )}
           </div>
-          <Cog className={`w-4 h-4 ${theme.iconColor} animate-spin`} />
         </div>
-
-        {/* Pattern display */}
         <div
-          className={`mt-2 flex justify-center space-x-1 text-xs font-mono ${theme.titleColor} opacity-60`}
+          aria-hidden
+          className="flex flex-wrap justify-center gap-x-2 border-t border-(--card-border) px-3 py-1 font-mono text-xs wrap-anywhere text-secondary-wh40k"
         >
-          {renderDisplayPattern()}
+          {config.displayPattern.join(' ')}
         </div>
       </div>
     </div>

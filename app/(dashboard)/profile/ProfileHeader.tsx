@@ -1,3 +1,4 @@
+import { ProfileThemeValue } from './ProfileThemeValue'
 import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowUpRight, ChevronDown, Pencil, Shield } from 'lucide-react'
@@ -42,7 +43,10 @@ export function ProfileHeader({ details }: { details: ProfileDetails }) {
     },
     { label: 'Email', value: details.email },
     { label: 'Time zone', value: details.timezone ?? 'Not set' },
-    { label: 'Theme preference', value: details.theme },
+    {
+      label: 'Theme preference',
+      value: <ProfileThemeValue fallback={details.theme} />
+    },
     {
       label: 'Status',
       value:

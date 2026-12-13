@@ -103,30 +103,39 @@ export function FloatingGifts() {
   )
 }
 
-function ClickablePresent({
-  x,
+function CollectiblePresent({
+  side,
   y,
   onCollect
 }: {
-  x: number
+  side: 'left' | 'right'
   y: number
   onCollect: () => void
 }) {
   const [isCollected, setIsCollected] = useState(false)
 
-  const handleClick = () => {
-    if (!isCollected) {
+  // The gifts are decorative. React to nearby touches and pointer motion
+  // without ever taking the tap away from a link or control underneath.
+  useEffect(() => {
+    if (isCollected) return
+    const collect = (event: PointerEvent) => {
+      const dx = event.clientX - (side === 'left' ? 11 : window.innerWidth - 11)
+      const dy = event.clientY - ((window.innerHeight * y) / 100 + 10)
+      if (Math.abs(dx) > 28 || Math.abs(dy) > 32) return
       setIsCollected(true)
       onCollect()
     }
-  }
+    window.addEventListener('pointermove', collect, { passive: true })
+    window.addEventListener('pointerdown', collect, { passive: true })
+    return () => {
+      window.removeEventListener('pointermove', collect)
+      window.removeEventListener('pointerdown', collect)
+    }
+  }, [isCollected, side, y, onCollect])
 
   if (isCollected) {
     return (
-      <div
-        className="winter-present-burst"
-        style={{ left: `${x}%`, top: `${y}%` }}
-      >
+      <div className="winter-present-burst" style={{ [side]: 1, top: `${y}%` }}>
         {[
           { key: 'sparkle', Icon: Sparkles },
           { key: 'star', Icon: Star },
@@ -147,31 +156,33 @@ function ClickablePresent({
 
   return (
     <div
-      className="winter-clickable-present"
-      style={{ left: `${x}%`, top: `${y}%` }}
-      onClick={handleClick}
+      className="winter-collectible-present"
+      style={{ [side]: 1, top: `${y}%` }}
     >
-      <Gift className="h-10 w-10 cursor-pointer text-red-300 hover:scale-125 transition-transform" />
+      <Gift className="size-5 text-red-300" />
     </div>
   )
 }
 
 export function RandomPresents() {
   const [presents, setPresents] = useState<
-    Array<{ id: number; x: number; y: number }>
+    Array<{ id: number; side: 'left' | 'right'; y: number }>
   >([])
   const timeoutsRef = React.useRef<Set<NodeJS.Timeout>>(new Set())
 
   useEffect(() => {
     const currentTimeouts = timeoutsRef.current
     const spawnPresent = () => {
-      if (presents.length < 3 && Math.random() < 0.2) {
+      if (Math.random() < 0.2) {
         const newPresent = {
           id: Date.now(),
-          x: 10 + Math.random() * 80,
+          side:
+            window.innerWidth < 1024 && Math.random() < 0.5
+              ? ('left' as const)
+              : ('right' as const),
           y: 20 + Math.random() * 60
         }
-        setPresents((prev) => [...prev, newPresent])
+        setPresents((prev) => (prev.length < 3 ? [...prev, newPresent] : prev))
       }
     }
 
@@ -184,7 +195,7 @@ export function RandomPresents() {
       currentTimeouts.forEach(clearTimeout)
       currentTimeouts.clear()
     }
-  }, [presents.length])
+  }, [])
 
   const collectPresent = (id: number) => {
     const timeout = setTimeout(() => {
@@ -197,9 +208,9 @@ export function RandomPresents() {
   return (
     <>
       {presents.map((present) => (
-        <ClickablePresent
+        <CollectiblePresent
           key={present.id}
-          x={present.x}
+          side={present.side}
           y={present.y}
           onCollect={() => collectPresent(present.id)}
         />

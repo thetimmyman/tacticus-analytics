@@ -124,7 +124,10 @@ export function ProfileSections(props: Props) {
           tabIndex={-1}
           className="min-w-0 scroll-mt-20 space-y-(--kit-gap) rounded-lg focus-visible:outline-2 focus-visible:outline-(--primary)"
         >
-          {(opened.includes(value) || selected === value) && props[value]}
+          {/* Retain drafts, but leave a theme preview when its tab closes. */}
+          {(selected === value ||
+            (value !== 'appearance' && opened.includes(value))) &&
+            props[value]}
         </div>
       ))}
     </>

@@ -152,7 +152,6 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
       }}
       userId={user.id}
       guildCode={profile.guild_code ?? null}
-      theme={theme}
       linkRequired={linkRequired}
       googleAuth={featureFlags.googleAuth}
       returnTo={redirectAfterLink}

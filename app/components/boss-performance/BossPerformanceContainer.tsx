@@ -1,7 +1,6 @@
 'use client'
 
-import { memo, useRef } from 'react'
-import type { RefObject } from 'react'
+import { memo } from 'react'
 import { BossEasterEgg } from '@/app/components/ui/BossEasterEgg'
 import {
   MechanicusEmptyState as EmptyState,
@@ -25,14 +24,9 @@ import {
 import type { BossPerformanceParams } from '@/app/components/boss-performance/types'
 
 function BossPerformanceContainer(props: BossPerformanceParams) {
-  const desktopTitleRef = useRef<HTMLHeadingElement>(null)
-  const mobileTitleRef = useRef<HTMLHeadingElement>(null)
-
   return (
     <BossPerformanceDataProvider {...props}>
       <BossPerformanceContent
-        desktopTitleRef={desktopTitleRef}
-        mobileTitleRef={mobileTitleRef}
         selectedGuild={props.selectedGuild}
         selectedSeason={props.selectedSeason}
         level={props.level}
@@ -41,18 +35,11 @@ function BossPerformanceContainer(props: BossPerformanceParams) {
   )
 }
 
-interface BossPerformanceContentProps extends BossPerformanceParams {
-  desktopTitleRef: RefObject<HTMLHeadingElement | null>
-  mobileTitleRef: RefObject<HTMLHeadingElement | null>
-}
-
 function BossPerformanceContent({
-  desktopTitleRef,
-  mobileTitleRef,
   selectedGuild,
   selectedSeason,
   level
-}: BossPerformanceContentProps) {
+}: BossPerformanceParams) {
   const { loading, bossName, displayBossName, playerBossStats, error } =
     useBossPerformanceOverview()
 
@@ -73,15 +60,9 @@ function BossPerformanceContent({
   }
 
   return (
-    <BossEasterEgg
-      bossName={displayBossName}
-      triggerRefs={[desktopTitleRef, mobileTitleRef]}
-    >
+    <BossEasterEgg bossName={displayBossName}>
       <div className="space-y-6">
-        <BossPerformanceHeader
-          desktopTitleRef={desktopTitleRef}
-          mobileTitleRef={mobileTitleRef}
-        />
+        <BossPerformanceHeader />
 
         {error && (
           <EmptyState

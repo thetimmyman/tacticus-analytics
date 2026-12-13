@@ -30,15 +30,22 @@ const preview: Preview = {
     layout: 'centered'
   },
   decorators: [
-    (Story, context) => (
-      <PublicThemeProvider>
-        <div
-          className={`min-h-screen w-full bg-[var(--bg-primary)] text-[var(--text-primary)] ${context.parameters.layout === 'fullscreen' ? '' : 'p-6'}`}
-        >
-          <Story />
-        </div>
-      </PublicThemeProvider>
-    )
+    (Story, context) => {
+      // Dashboard preview stories own the document palette. A second
+      // provider would pin their immediate wrapper to the public colors.
+      const Wrapper = context.parameters.dashboardTheme
+        ? React.Fragment
+        : PublicThemeProvider
+      return (
+        <Wrapper>
+          <div
+            className={`min-h-screen w-full bg-[var(--bg-primary)] text-[var(--text-primary)] ${context.parameters.layout === 'fullscreen' ? '' : 'p-6'}`}
+          >
+            <Story />
+          </div>
+        </Wrapper>
+      )
+    }
   ]
 }
 
