@@ -116,7 +116,7 @@ describe('RecentActivityClient Load all', () => {
       screen.queryByRole('button', { name: 'Load all' })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('button', { name: /Load 50 more/ })
+      screen.queryByRole('button', { name: /Load more/ })
     ).not.toBeInTheDocument()
   })
 

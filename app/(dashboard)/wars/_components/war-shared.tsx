@@ -161,6 +161,16 @@ export function UnitPortrait({
   )
 }
 
+/** A lineup can contain more than one instance of the same unit. */
+export function lineupEntries(units: Unit[]) {
+  const occurrences = new Map<string, number>()
+  return units.map((unit) => {
+    const copy = (occurrences.get(unit.id) ?? 0) + 1
+    occurrences.set(unit.id, copy)
+    return { unit, key: unit.id + '-' + copy }
+  })
+}
+
 export function UnitRow({
   units,
   size = 'md',
@@ -177,12 +187,12 @@ export function UnitRow({
 
   return (
     <div className="flex items-center gap-1.5">
-      {units.map((unit) => {
+      {lineupEntries(units).map(({ unit, key }) => {
         const defeatedById = defeatedUnitIds?.includes(unit.id) ?? false
         const defeatedByHp = isUnitDefeatedByHp(unit, anyHasHpAfter)
         return (
           <UnitPortrait
-            key={unit.id}
+            key={key}
             unit={unit}
             size={size}
             isDefeated={allDefeated || defeatedById || defeatedByHp}

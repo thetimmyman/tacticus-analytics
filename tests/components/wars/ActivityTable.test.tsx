@@ -51,7 +51,7 @@ const rows: RecentAttempt[] = [
 ]
 
 describe('ActivityTable', () => {
-  it('renders headers in order and the first row content', () => {
+  it('keeps the players, result and zone before the two wide lineup columns', () => {
     render(<ActivityTable rows={rows} />)
 
     const headers = screen
@@ -59,14 +59,14 @@ describe('ActivityTable', () => {
       .map((h) => h.textContent)
     expect(headers).toEqual([
       'Attacker',
-      'Attack Team',
       'Defender',
-      'Defender Team',
+      'Score',
       'Zone',
+      'Attack Team',
+      'Defender Team',
       'Kills',
       'Deaths',
-      'Score',
-      'Buff',
+      'Debuff',
       'Time'
     ])
 
@@ -76,16 +76,38 @@ describe('ActivityTable', () => {
 
     expect(cells[0]?.textContent).toContain('Argent Vex')
     expect(cells[0]?.textContent).toContain('ARGV')
-    expect(cells[2]?.textContent).toContain('Nullhold')
-    expect(cells[2]?.textContent).toContain('NULL')
-    expect(cells[4]?.textContent).toBe('Left Frontline')
-    expect(cells[5]?.textContent).toBe('3')
-    expect(cells[6]?.textContent).toBe('0')
-    expect(cells[7]?.textContent).toContain('12.5K')
-    expect(cells[7]?.textContent).toContain('Perfect')
-    expect(cells[8]?.textContent).toBe('Buff 2')
+    expect(cells[1]?.textContent).toContain('Nullhold')
+    expect(cells[1]?.textContent).toContain('NULL')
+    expect(cells[3]?.textContent).toBe('Left Frontline')
+    expect(cells[6]?.textContent).toBe('3')
+    expect(cells[7]?.textContent).toBe('0')
+    expect(cells[2]?.textContent).toContain('12,500')
+    expect(cells[2]?.textContent).toContain('Perfect')
+    expect(cells[8]?.textContent).toBe('2')
   })
 
+  it('keeps an explicit zero separate from missing data and uses the recorded result', () => {
+    render(
+      <ActivityTable
+        rows={[
+          {
+            ...rows[0]!,
+            score: 0,
+            kills: 0,
+            isPerfect: false,
+            isFailed: false,
+            time: ''
+          }
+        ]}
+      />
+    )
+    const row = screen.getAllByRole('row')[1]!
+    const cells = within(row).getAllByRole('cell')
+    expect(cells[6]).toHaveTextContent('0')
+    expect(cells[2]).not.toHaveTextContent('Failed')
+    expect(row).toHaveTextContent('Time unavailable')
+    expect(row).not.toHaveTextContent('Invalid Date')
+  })
   it('renders no data rows when there are no attempts', () => {
     render(<ActivityTable rows={[]} />)
     expect(screen.getAllByRole('row')).toHaveLength(2)

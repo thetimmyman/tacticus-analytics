@@ -127,14 +127,14 @@ export type RecentAttempt = {
   attackerUnits: Unit[]
   defenderUnits: Unit[]
   zoneType: string
-  score: number
-  kills: number
-  buffLevel: number
+  score: number | null
+  kills: number | null
+  buffLevel: number | null
   time: string
   isGuildMember: boolean
   /** Null = unavailable (older syncs). */
   isPerfect: boolean | null
-  isFailed: boolean
+  isFailed: boolean | null
 }
 
 export type MapStats = {

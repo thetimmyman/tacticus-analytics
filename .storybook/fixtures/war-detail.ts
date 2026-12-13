@@ -1,3 +1,4 @@
+import { activityReads } from './war-activity'
 import type {
   PlayerStats,
   WarInfo,
@@ -254,6 +255,9 @@ export function examplePlayers(
 }
 
 export function warDetailReads(test: string) {
+  const activity = test.startsWith('activity-')
+    ? activityReads(test)
+    : undefined
   const board = test.startsWith('board-')
   const players = test.startsWith('players-')
   const scene = test.replace(/^(board|players)-/, '')
@@ -276,6 +280,9 @@ export function warDetailReads(test: string) {
     switch (path) {
       case '':
         return Response.json(exampleWar(scene))
+      case '/recent':
+        if (activity) return activity(url)
+        return new Response(null, { status: 404 })
       case '/board':
         return Response.json(exampleBoard(scene))
       case '/players':

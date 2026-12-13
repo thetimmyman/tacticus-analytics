@@ -1,3 +1,4 @@
+import { sampleHeroes } from './war-activity'
 /** Read-only synthetic data for explicitly declared native navigation stories.
  * This module is selected only by Storybook's resolver. Production uses the
  * real client. Unknown reads and every write are unsupported; no network or
@@ -230,6 +231,8 @@ const client = {
       const fixture = standingTable(standings, table)
       if (fixture) return fixture
     }
+    if (detailScene().startsWith('activity-') && table === 'hero_mappings')
+      return { select: () => ({ order: () => resolved(sampleHeroes) }) }
     if (
       table === 'hero_mappings' &&
       new URLSearchParams(window.location.search)

@@ -103,11 +103,11 @@ export function useWarRecentActivity(
 export function useRecentActivity(warId: string, filter: RecentActivityFilter) {
   return useInfiniteQuery({
     queryKey: ['war-recent-activity', warId, filter],
-    queryFn: async ({ pageParam }) => {
+    queryFn: async ({ pageParam, signal }) => {
       const params = new URLSearchParams({ limit: '50' })
       if (filter !== 'all') params.set('filter', filter)
       if (pageParam) params.set('cursor', pageParam)
-      const res = await fetch(`/api/wars/${warId}/recent?${params}`)
+      const res = await fetch(`/api/wars/${warId}/recent?${params}`, { signal })
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
         throw new Error(
@@ -120,7 +120,13 @@ export function useRecentActivity(warId: string, filter: RecentActivityFilter) {
       }>
     },
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    getNextPageParam: ({ nextCursor }, pages, _last, requested) => {
+      // Never silently repeat a page. A remaining cursor at this boundary
+      // makes the report explicitly partial until a successful refresh.
+      if (!nextCursor || requested.includes(nextCursor) || pages.length >= 200)
+        return undefined
+      return nextCursor
+    },
     staleTime: 60 * 1000,
     enabled: !!warId
   })

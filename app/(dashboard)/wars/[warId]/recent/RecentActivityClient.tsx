@@ -1,216 +1,198 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Button
-} from '@tacticus/ui-kit'
+import { useEffect, useMemo, useState } from 'react'
+import { Button, Panel, Skeleton } from '@tacticus/ui-kit'
 import { RefreshCw } from 'lucide-react'
-import type { RecentActivityFilter } from '../../_hooks'
-import { useRecentActivity } from '../../_hooks'
+import { useRecentActivity, type RecentActivityFilter } from '../../_hooks'
+import { WarReadNotice } from '../../_components/WarReadNotice'
 import ActivityTable from '../../_components/ActivityTable'
 import ActivityFilterBar, {
   DEFAULT_FILTERS,
-  applyActivityFilters
+  applyActivityFilters,
+  type ActivityFilters
 } from '../../_components/ActivityFilterBar'
-import type { ActivityFilters } from '../../_components/ActivityFilterBar'
 
-const FILTER_LABELS: Record<RecentActivityFilter, string> = {
+const scopes: Record<RecentActivityFilter, string> = {
   all: 'All',
-  guild: 'Our Attacks',
+  guild: 'Our attacks',
   opponent: 'Opponent',
   perfect: 'Perfect',
   failed: 'Failed'
 }
 
-const FILTER_OPTIONS: RecentActivityFilter[] = [
-  'all',
-  'guild',
-  'opponent',
-  'perfect',
-  'failed'
-]
-
 export default function RecentActivityClient({ warId }: { warId: string }) {
-  const [filter, setFilter] = useState<RecentActivityFilter>('all')
-  const [activityFilters, setActivityFilters] =
-    useState<ActivityFilters>(DEFAULT_FILTERS)
-
+  const [scope, choose] = useState<RecentActivityFilter>('all')
+  const [filters, change] = useState<ActivityFilters>(DEFAULT_FILTERS)
+  const query = useRecentActivity(warId, scope)
   const {
     data,
+    error,
     isFetching,
-    error,
-    refetch,
+    isLoading,
+    hasNextPage,
     fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage
-  } = useRecentActivity(warId, filter)
-
-  const attempts = data?.pages.flatMap((p) => p.attempts) ?? []
-  const filteredAttempts = applyActivityFilters(attempts, activityFilters)
-
-  const [isLoadAllActive, setIsLoadAllActive] = useState(false)
-
-  // A new war or filter abandons an in-progress load-all; reset at render so no effect sets state.
-  const loadAllKey = `${warId}|${filter}`
-  const [activeLoadAllKey, setActiveLoadAllKey] = useState(loadAllKey)
-  if (loadAllKey !== activeLoadAllKey) {
-    setActiveLoadAllKey(loadAllKey)
-    setIsLoadAllActive(false)
-  }
-
-  // An active search fetches all pages so the filter covers the full set. fetchNextPage only fires
-  // when idle, so pages cannot duplicate.
-  const isSearchActive = activityFilters.playerSearch.trim().length > 0
-  const shouldAutoLoad = isSearchActive || isLoadAllActive
-  // Keeps the loop advancing when the isFetchingNextPage toggle collapses into one commit.
-  const loadedPageCount = data?.pages.length ?? 0
-  // Guards against a cursor that returns no rows forever.
-  const drainExhausted = loadedPageCount >= 200
-  // Drop the latch so a later refetch does not silently re-drain.
-  if (isLoadAllActive && (!hasNextPage || drainExhausted)) {
-    setIsLoadAllActive(false)
-  }
-  useEffect(() => {
-    if (!shouldAutoLoad || error || !hasNextPage || drainExhausted) return
-    if (!isFetchingNextPage) {
-      fetchNextPage()
-    }
-  }, [
-    drainExhausted,
-    shouldAutoLoad,
-    error,
-    hasNextPage,
     isFetchingNextPage,
-    fetchNextPage,
-    loadedPageCount
-  ])
+    isFetchNextPageError,
+    refetch
+  } = query
+  const [loadAll, setLoadAll] = useState(false)
+  const filtering =
+    !!filters.playerSearch.trim() || filters.selectedZone !== 'all'
+  const all = useMemo(() => {
+    const rows = data?.pages.flatMap((page) => page.attempts) ?? []
+    return [...new Map(rows.map((row) => [row.id, row])).values()]
+  }, [data])
+  const rows = applyActivityFilters(all, filters)
+  const count = data?.pages.length ?? 0
+  const stalled = !!data?.pages.at(-1)?.nextCursor && !hasNextPage
+  const complete = !hasNextPage && !stalled && !error
+  const drain = loadAll || filtering
+  useEffect(() => {
+    if (drain && !error && !isFetching && hasNextPage)
+      void fetchNextPage({ cancelRefetch: false })
+  }, [count, drain, error, isFetching, hasNextPage, fetchNextPage])
 
-  if (error) {
-    return (
-      <div className="text-center py-12">
-        <p className="text-red-400 mb-4">
-          {error instanceof Error ? error.message : 'Failed to load activity'}
-        </p>
-        <Button onClick={() => refetch()} variant="outline">
-          <RefreshCw className="w-4 h-4 mr-2" />
-          Retry
-        </Button>
-      </div>
-    )
-  }
-
+  const next = () => void fetchNextPage({ cancelRefetch: false })
+  const refresh = () => void refetch({ cancelRefetch: false })
+  const ourOnly = scope === 'failed' || scope === 'perfect'
   return (
-    <Card className="border-(--border) bg-(--bg-primary)">
-      <CardHeader className="pb-2">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <CardTitle className="text-lg text-primary-wh40k flex items-center gap-3">
-            <span>Recent Activity</span>
-            {attempts.length > 0 && (
-              <span className="text-xs font-normal text-secondary-wh40k">
-                {attempts.length}
-                {hasNextPage ? '+' : ''} entries
-              </span>
-            )}
-          </CardTitle>
-          <div className="flex items-center gap-2 flex-wrap">
-            {FILTER_OPTIONS.map((f) => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
-                  filter === f
-                    ? 'bg-primary-wh40k text-on-primary-wh40k'
-                    : 'bg-(--bg-secondary) text-secondary-wh40k hover:text-primary-wh40k'
-                }`}
-              >
-                {FILTER_LABELS[f]}
-              </button>
-            ))}
+    <Panel title="Recent activity" headingLevel={2}>
+      <div className="space-y-3 text-primary-wh40k">
+        <div
+          role="group"
+          aria-label="Battle type"
+          className="grid grid-cols-3 items-stretch gap-1.5 sm:flex sm:flex-wrap sm:items-center"
+        >
+          {(Object.keys(scopes) as RecentActivityFilter[]).map((value) => (
             <button
-              onClick={() => refetch()}
-              disabled={isFetching}
-              className="p-1 rounded-sm text-secondary-wh40k hover:text-primary-wh40k transition-colors disabled:opacity-50"
-              aria-label="Refresh"
+              key={value}
+              type="button"
+              aria-pressed={scope === value}
+              onClick={() => {
+                if (value !== scope) {
+                  choose(value)
+                  setLoadAll(false)
+                }
+              }}
+              className="inline-flex min-h-11 min-w-11 flex-auto items-center justify-center rounded-lg border border-(--card-border) px-2 text-sm font-medium hover:bg-(--hover-bg) aria-pressed:border-(--accent) aria-pressed:bg-accent-wh40k aria-pressed:font-bold aria-pressed:text-on-accent-wh40k sm:flex-none sm:px-3"
             >
-              <RefreshCw
-                className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`}
-              />
+              {scopes[value]}
             </button>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {isFetching && attempts.length === 0 ? (
-          <div className="flex items-center justify-center py-12">
-            <RefreshCw className="w-6 h-6 animate-spin text-secondary-wh40k" />
-          </div>
-        ) : attempts.length === 0 ? (
-          <div className="py-12 text-center text-secondary-wh40k">
-            No activity found for the selected filter.
-          </div>
-        ) : (
-          <>
-            <ActivityFilterBar
-              filters={activityFilters}
-              onChange={setActivityFilters}
-              attempts={attempts}
+          ))}
+          <button
+            type="button"
+            className="grid min-h-11 min-w-11 shrink-0 place-items-center sm:ml-auto sm:size-11 rounded-lg border border-(--card-border) hover:bg-(--hover-bg) disabled:opacity-60"
+            onClick={refresh}
+            disabled={isFetching}
+            aria-label="Refresh battles"
+          >
+            <RefreshCw
+              className={
+                'size-4 ' + (isFetching ? 'motion-safe:animate-spin' : '')
+              }
+              aria-hidden="true"
             />
-            <ActivityTable rows={filteredAttempts} />
-            <div className="mt-4 flex items-center justify-center gap-4">
-              <span className="text-xs text-(--text-tertiary)">
-                Showing {filteredAttempts.length}
-                {!isSearchActive &&
-                activityFilters.selectedZone === 'all' &&
-                hasNextPage
-                  ? '+'
-                  : ''}{' '}
-                entries
-              </span>
-              {hasNextPage && isSearchActive ? (
-                <span className="text-xs text-secondary-wh40k flex items-center gap-1.5">
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                  Loading all entries to search…
-                </span>
-              ) : hasNextPage && isLoadAllActive ? (
-                <span className="text-xs text-secondary-wh40k flex items-center gap-1.5">
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                  Loading all… {attempts.length} loaded
-                </span>
-              ) : hasNextPage ? (
-                <>
-                  <Button
-                    onClick={() => fetchNextPage()}
-                    variant="outline"
-                    size="sm"
-                    disabled={isFetchingNextPage}
-                  >
-                    {isFetchingNextPage ? (
-                      <>
-                        <RefreshCw className="w-3 h-3 mr-2 animate-spin" />
-                        Loading...
-                      </>
-                    ) : (
-                      'Load 50 more'
-                    )}
-                  </Button>
-                  <Button
-                    onClick={() => setIsLoadAllActive(true)}
-                    variant="outline"
-                    size="sm"
-                    disabled={isFetchingNextPage}
-                  >
-                    Load all
-                  </Button>
-                </>
-              ) : null}
-            </div>
+          </button>
+        </div>
+        {ourOnly && (
+          <p className="text-sm text-secondary-wh40k">
+            Only your guild’s attacks are included.
+          </p>
+        )}
+        {isLoading && (
+          <div role="status">
+            <span className="sr-only">Loading battles…</span>
+            <Skeleton className="h-44 rounded-lg" />
+          </div>
+        )}
+        {error && !isFetchNextPageError && (
+          <WarReadNotice
+            area="activity"
+            stale={!!data}
+            retry={refresh}
+            busy={isFetching}
+          />
+        )}
+        {data && (
+          <>
+            {(all.length > 0 || filtering || hasNextPage) && (
+              <ActivityFilterBar
+                attempts={all}
+                partial={hasNextPage || stalled}
+                filters={filters}
+                onChange={change}
+              />
+            )}
+            {(stalled || isFetchNextPageError) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--card-border) p-2">
+                <p role="alert" className="min-w-0 flex-1 basis-48 text-sm">
+                  Results are incomplete. {all.length} battles loaded.{' '}
+                  {stalled
+                    ? 'The feed stopped advancing.'
+                    : 'The next page didn’t load.'}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={stalled ? refresh : next}
+                  disabled={isFetching}
+                >
+                  {stalled ? 'Reload feed' : 'Retry page'}
+                </Button>
+              </div>
+            )}
+            <p
+              role="status"
+              aria-atomic="true"
+              className="text-sm text-secondary-wh40k"
+            >
+              {complete
+                ? all.length === 0
+                  ? 'No battles recorded for this selection.'
+                  : rows.length === 0
+                    ? 'No matching battles. Try another name or zone.'
+                    : filtering
+                      ? rows.length + ' of ' + all.length + ' battles'
+                      : all.length + (all.length === 1 ? ' battle' : ' battles')
+                : rows.length +
+                  ' shown · ' +
+                  all.length +
+                  ' loaded' +
+                  (isFetching
+                    ? drain
+                      ? ' · Loading all…'
+                      : ' · Loading…'
+                    : hasNextPage && !error
+                      ? ' · More available'
+                      : '')}
+            </p>
+            {rows.length > 0 && <ActivityTable rows={rows} />}
+            {hasNextPage && !error && !drain && (
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={next}
+                  disabled={isFetching}
+                  className="min-h-11"
+                >
+                  {isFetchingNextPage ? 'Loading…' : 'Load more'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setLoadAll(true)}
+                  disabled={isFetching}
+                  className="min-h-11"
+                >
+                  Load all
+                </Button>
+              </div>
+            )}
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   )
 }

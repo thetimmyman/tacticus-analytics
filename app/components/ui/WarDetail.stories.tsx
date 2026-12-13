@@ -1,3 +1,6 @@
+import RecentActivityClient from '@/app/(dashboard)/wars/[warId]/recent/RecentActivityClient'
+import PerfectHitsClient from '@/app/(dashboard)/wars/[warId]/perfect/PerfectHitsClient'
+import FailedAttemptsClient from '@/app/(dashboard)/wars/[warId]/failed/FailedAttemptsClient'
 import WarPlayerStatsClient from '@/app/(dashboard)/wars/_components/WarPlayerStatsClient'
 import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import BoardClient from '@/app/(dashboard)/wars/[warId]/board/BoardClient'
@@ -130,3 +133,36 @@ export const PlayersDefenders: Story = playersPage('guild')
 export const PlayersAttackers: Story = playersPage('opponent')
 export const PlayersRetry: Story = playersPage('guild')
 export const PlayersEmpty: Story = playersPage('opponent')
+
+function activityView(path: 'recent' | 'perfect' | 'failed' = 'recent'): Story {
+  const Client =
+    path === 'recent'
+      ? RecentActivityClient
+      : path === 'perfect'
+        ? PerfectHitsClient
+        : FailedAttemptsClient
+  return {
+    parameters: {
+      nextjs: {
+        navigation: {
+          pathname: '/wars/example-war/' + path,
+          query: { season: '112' }
+        }
+      }
+    },
+    render: () => (
+      <MatchReport>
+        <Client warId="example-war" />
+      </MatchReport>
+    )
+  }
+}
+export const ActivityAll: Story = activityView()
+export const ActivityPerfect: Story = activityView('perfect')
+export const ActivityFailed: Story = activityView('failed')
+export const ActivityEmpty: Story = activityView()
+export const ActivityLongName: Story = activityView()
+export const ActivityOlder: Story = activityView()
+export const ActivityRetry: Story = activityView()
+export const ActivityPartial: Story = activityView()
+export const ActivityStalled: Story = activityView()
