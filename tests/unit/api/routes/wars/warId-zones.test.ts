@@ -297,7 +297,7 @@ describe('GET /api/wars/[warId]/zones', () => {
           zone_name: 'Zone 1',
           zone_type: 'Trenches1',
           zone_status: 'in_progress',
-          assigned_players: ['PlayerA'],
+          assigned_players: ['PlayerA', 'PlayerB'],
           zone_score: 100,
           opponent_zone_score: 0,
           zone_result: null,
@@ -358,6 +358,7 @@ describe('GET /api/wars/[warId]/zones', () => {
       id: 'zone-1',
       zoneType: 'Trenches1',
       assignedPlayer: 'PlayerA',
+      assignedPlayers: ['PlayerA', 'PlayerB'],
       status: 'assigned',
       offense: { attacks: 3, winRate: 66.7, avgScore: 100 },
       defense: { defends: 0, holdRate: 0, avgConceded: 0 }
@@ -366,6 +367,7 @@ describe('GET /api/wars/[warId]/zones', () => {
       id: 'zone-2',
       zoneType: 'ComsStation',
       assignedPlayer: null,
+      assignedPlayers: [],
       status: 'destroyed',
       offense: { attacks: 0, winRate: 0, avgScore: 0 },
       defense: { defends: 1, holdRate: 100, avgConceded: 200 }

@@ -1,14 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-import Image from 'next/image'
 import { useSearchParams } from 'next/navigation'
-import { ArrowUpRight, LandPlot } from 'lucide-react'
+import { ArrowUpRight } from 'lucide-react'
 import { Panel, Stat, Skeleton } from '@tacticus/ui-kit'
 import { BarMeter } from '@/app/components/ui/BarMeter'
 import { useWarStats, useWarZones } from '../_hooks'
-import { zoneDisplayName, zoneVisualId } from '@/app/lib/war/war-naming'
-import { zoneIconUrl } from '../maps/_data/guild-war-map'
+import { zoneDisplayName } from '@/app/lib/war/war-naming'
+import { WarZoneIcon } from '../_components/WarZoneIcon'
 import { getHrefWithSeason } from '@/app/lib/utils/navigation'
 import type { WarStats, ZoneCell } from '../_types'
 import { WarReadNotice } from '../_components/WarReadNotice'
@@ -109,27 +108,13 @@ function Zones({ zones }: { zones: ZoneCell[] }) {
           </div>
           <ul className="divide-y divide-(--card-border) border-t border-(--card-border)">
             {rows.map((row) => {
-              const src = zoneIconUrl(zoneVisualId(row.type))
               return (
                 <li
                   key={row.type}
                   className="grid grid-cols-[minmax(0,1.65fr)_1fr_1fr] items-center gap-2 px-(--kit-pad) py-1.5 text-sm"
                 >
                   <span className="flex min-w-0 items-center gap-2 font-medium wrap-anywhere">
-                    {src ? (
-                      <Image
-                        src={src}
-                        alt=""
-                        width={44}
-                        height={44}
-                        className="size-9 shrink-0 object-contain sm:size-11"
-                      />
-                    ) : (
-                      <LandPlot
-                        className="size-8 shrink-0"
-                        aria-hidden="true"
-                      />
-                    )}
+                    <WarZoneIcon zoneType={row.type} />
                     {zoneDisplayName(row.type)}
                   </span>
                   {[row.attacks, row.defends].map((n, index) => (

@@ -1,105 +1,137 @@
-import { Badge } from '@tacticus/ui-kit'
-import type { ZoneCell } from '../_types'
-import { formatNumber, getRateTone } from './war-shared'
-import ZoneImageTooltip from './ZoneImageTooltip'
+'use client'
+
+import { useId, useState } from 'react'
+import Image from 'next/image'
+import { ZoomIn } from 'lucide-react'
+import { Chip, Panel } from '@tacticus/ui-kit'
+import { ModalShell } from '@/app/components/ui/ModalShell'
+import { BarMeter } from '@/app/components/ui/BarMeter'
 import { zoneDisplayName } from '@/app/lib/war/war-naming'
+import type { ZoneCell } from '../_types'
+import { getZoneImageUrl } from '../_utils/zone-images'
+import { WarZoneIcon } from './WarZoneIcon'
 
-interface MetricPanelProps {
-  title: string
-  rows: { label: string; value: string; tone?: string }[]
-}
-
-function MetricPanel({ title, rows }: MetricPanelProps) {
+const format = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+function ZoneRate({
+  zone,
+  defense = false
+}: {
+  zone: ZoneCell
+  defense?: boolean
+}) {
+  const count = defense ? zone.defense.defends : zone.offense.attacks
+  const pct = defense ? zone.defense.holdRate : zone.offense.winRate
+  const average = defense ? zone.defense.avgConceded : zone.offense.avgScore
+  const rate = defense ? 'held' : 'captured'
   return (
-    <div className="rounded-md border border-(--border) bg-(--bg-secondary) p-3 space-y-1">
-      <div className="font-semibold text-secondary-wh40k uppercase">
-        {title}
-      </div>
-      {rows.map(({ label, value, tone }) => (
-        <div key={label} className="flex items-center justify-between">
-          <span>{label}</span>
-          <span
-            className={
-              tone ? `font-semibold ${tone}` : 'font-mono text-secondary-wh40k'
-            }
-          >
-            {value}
-          </span>
-        </div>
-      ))}
+    <div className="min-w-0 space-y-1">
+      <h4 className="text-xs font-semibold text-secondary-wh40k">
+        {defense ? 'Defense' : 'Offense'}
+      </h4>
+      {count === 0 ? (
+        <p className="text-sm text-secondary-wh40k">No attempts</p>
+      ) : (
+        <>
+          <p className="text-sm font-semibold tabular-nums">
+            {format.format(pct)}% {rate}
+          </p>
+          <BarMeter
+            size="sm"
+            tone={defense ? 'success' : 'accent'}
+            animate={false}
+            value={pct}
+            ariaLabel={zoneDisplayName(zone.zoneType) + ' · ' + rate}
+          />
+          <p className="text-xs text-secondary-wh40k">
+            {format.format(count)} {count === 1 ? 'attack' : 'attacks'} ·{' '}
+            {format.format(average)} {defense ? 'conceded' : 'points'} per
+            attack
+          </p>
+        </>
+      )}
     </div>
   )
 }
 
 export default function ZoneStatsGrid({ zones }: { zones: ZoneCell[] }) {
+  const [preview, show] = useState<{ src: string; name: string } | null>(null)
+  const title = useId()
   return (
-    <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-      {zones.map((zone) => {
-        const offenseTone = getRateTone(zone.offense.winRate)
-        const defenseTone = getRateTone(zone.defense.holdRate, 50, 30)
-        return (
-          <div
-            key={zone.id}
-            className="rounded-lg border border-(--border) bg-(--bg-primary) p-5 space-y-4 text-xs"
-          >
-            <div className="flex items-start justify-between">
-              {/* The zones API ships only a raw zone_type; it becomes a display string here, once. */}
-              <ZoneImageTooltip zoneType={zone.zoneType} side="right">
-                <div className="text-sm font-semibold text-primary-wh40k">
-                  {zoneDisplayName(zone.zoneType)}
+    <>
+      <ul className="grid min-w-0 gap-(--kit-gap) md:grid-cols-2 xl:grid-cols-3">
+        {zones.map((zone) => {
+          const name = zoneDisplayName(zone.zoneType)
+          const terrain = getZoneImageUrl(zone.zoneType)
+          const assigned =
+            zone.assignedPlayers ??
+            (zone.assignedPlayer ? [zone.assignedPlayer] : [])
+          return (
+            <li key={zone.id} className="min-w-0">
+              <Panel className="h-full">
+                <div className="flex items-center gap-2">
+                  {terrain ? (
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label={'View ' + name + ' terrain'}
+                      onClick={() => show({ src: terrain, name })}
+                      className="relative grid size-12 shrink-0 place-items-center rounded-lg border border-(--card-border) bg-(--bg-secondary) hover:bg-(--hover-bg)"
+                    >
+                      <WarZoneIcon zoneType={zone.zoneType} />
+                      <ZoomIn
+                        aria-hidden="true"
+                        className="absolute -right-0.5 -bottom-0.5 size-4 rounded bg-(--dropdown-bg-solid) text-primary-wh40k"
+                      />
+                    </button>
+                  ) : (
+                    <WarZoneIcon zoneType={zone.zoneType} />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <h3 className="text-sm font-semibold wrap-anywhere text-primary-wh40k">
+                        {name}
+                      </h3>
+                      {zone.status === 'destroyed' && (
+                        <Chip tone="bad">Destroyed</Chip>
+                      )}
+                    </div>
+                    <p className="text-xs wrap-anywhere text-secondary-wh40k">
+                      {assigned.length
+                        ? 'Assigned to ' + assigned.join(', ')
+                        : 'No assignment recorded'}
+                    </p>
+                  </div>
                 </div>
-              </ZoneImageTooltip>
-              {/* Other statuses have no actionable badge in this read-only view. */}
-              {zone.status === 'destroyed' && (
-                <Badge className="bg-red-500/10 text-red-300 border-red-500/30">
-                  destroyed
-                </Badge>
-              )}
-            </div>
-            <div className="text-xs text-secondary-wh40k">
-              Assigned: {zone.assignedPlayer || 'Unassigned'}
-            </div>
-            <div className="grid gap-2">
-              <MetricPanel
-                title="Offense"
-                rows={[
-                  {
-                    label: 'Attacks',
-                    value: formatNumber(zone.offense.attacks)
-                  },
-                  {
-                    label: 'Win rate',
-                    value: `${zone.offense.winRate}%`,
-                    tone: offenseTone
-                  },
-                  {
-                    label: 'Avg score',
-                    value: formatNumber(zone.offense.avgScore)
-                  }
-                ]}
-              />
-              <MetricPanel
-                title="Defense"
-                rows={[
-                  {
-                    label: 'Defends',
-                    value: formatNumber(zone.defense.defends)
-                  },
-                  {
-                    label: 'Hold rate',
-                    value: `${zone.defense.holdRate}%`,
-                    tone: defenseTone
-                  },
-                  {
-                    label: 'Avg conceded',
-                    value: formatNumber(zone.defense.avgConceded)
-                  }
-                ]}
-              />
-            </div>
-          </div>
-        )
-      })}
-    </div>
+                <div className="mt-2 grid grid-cols-2 gap-3 divide-x divide-(--card-border) border-t border-(--card-border) pt-2">
+                  <div className="min-w-0 pr-3">
+                    <ZoneRate zone={zone} />
+                  </div>
+                  <ZoneRate zone={zone} defense />
+                </div>
+              </Panel>
+            </li>
+          )
+        })}
+      </ul>
+      {preview && (
+        <ModalShell
+          size="sm"
+          onClose={() => show(null)}
+          titleId={title}
+          closeLabel="Close terrain"
+        >
+          <h2 className="text-lg font-semibold wrap-anywhere" id={title}>
+            {preview.name} terrain
+          </h2>
+          <Image
+            src={preview.src}
+            alt={preview.name + ' battlefield ground texture'}
+            width={440}
+            height={440}
+            className="mx-auto max-h-[65dvh] w-full object-contain"
+          />
+        </ModalShell>
+      )}
+    </>
   )
 }

@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: WarBoardPageProps) {
 export default async function WarBoardPage({ params }: WarBoardPageProps) {
   const { warId } = await params
   return (
-    <div className="space-y-6">
+    <div className="space-y-(--kit-gap)">
       <BoardClient warId={warId} />
       <ZoneStatsSection warId={warId} />
     </div>

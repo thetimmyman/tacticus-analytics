@@ -1,3 +1,6 @@
+import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
+import BoardClient from '@/app/(dashboard)/wars/[warId]/board/BoardClient'
+import ZoneStatsSection from '@/app/(dashboard)/wars/[warId]/board/ZoneStatsSection'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
 import {
@@ -9,6 +12,19 @@ import WarLayoutClient from '@/app/(dashboard)/wars/_components/WarLayoutClient'
 import WarSummaryClient from '@/app/(dashboard)/wars/[warId]/WarSummaryClient'
 import { WarsFAQ } from '@/app/(dashboard)/wars/_components/WarsFAQ'
 
+function MatchReport({ children }: { children: React.ReactNode }) {
+  return (
+    <ExampleShell role="member">
+      <RadixTooltipProvider>
+        <div className="min-w-0 space-y-(--kit-gap)">
+          <WarSubnav mode={{ kind: 'detail', warId: 'example-war' }} />
+          <WarLayoutClient warId="example-war">{children}</WarLayoutClient>
+          <WarsFAQ />
+        </div>
+      </RadixTooltipProvider>
+    </ExampleShell>
+  )
+}
 const meta: Meta = {
   title: 'UI/War Detail',
   parameters: {
@@ -38,15 +54,9 @@ const meta: Meta = {
     }
   },
   render: () => (
-    <ExampleShell role="member">
-      <div className="min-w-0 space-y-(--kit-gap)">
-        <WarSubnav mode={{ kind: 'detail', warId: 'example-war' }} />
-        <WarLayoutClient warId="example-war">
-          <WarSummaryClient warId="example-war" />
-        </WarLayoutClient>
-        <WarsFAQ />
-      </div>
-    </ExampleShell>
+    <MatchReport>
+      <WarSummaryClient warId="example-war" />
+    </MatchReport>
   )
 }
 export default meta
@@ -64,3 +74,33 @@ export const StatsError: Story = {}
 export const ZonesError: Story = {}
 export const Cancelled: Story = {}
 export const NoDefense: Story = {}
+
+function board(): Story {
+  return {
+    parameters: {
+      nextjs: {
+        navigation: {
+          pathname: '/wars/example-war/board',
+          query: { season: '112' }
+        }
+      }
+    },
+    render: () => (
+      <MatchReport>
+        <div className="space-y-(--kit-gap)">
+          <BoardClient warId="example-war" />
+          <ZoneStatsSection warId="example-war" />
+        </div>
+      </MatchReport>
+    )
+  }
+}
+export const BoardFinal: Story = board()
+export const BoardActive: Story = board()
+export const BoardOlder: Story = board()
+export const BoardEmpty: Story = board()
+export const BoardPreparation: Story = board()
+export const BoardRetry: Story = board()
+export const BoardZoneError: Story = board()
+export const BoardLongName: Story = board()
+export const BoardPending: Story = board()

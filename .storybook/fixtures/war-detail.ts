@@ -1,4 +1,9 @@
-import type { WarInfo, WarStats, ZoneCell } from '@/app/(dashboard)/wars/_types'
+import type {
+  PlayerStats,
+  WarInfo,
+  WarStats,
+  ZoneCell
+} from '@/app/(dashboard)/wars/_types'
 
 export function detailScene() {
   const id = new URLSearchParams(window.location.search).get('id') ?? ''
@@ -118,15 +123,83 @@ export function exampleZones(): ZoneCell[] {
   }))
 }
 
-export function warDetailReads(scene: string) {
+function roster(side: 'guild' | 'opponent', long: boolean): PlayerStats[] {
+  const guild = side === 'guild'
+  const counts = guild
+    ? [10, 10, 9, 9, 8, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 1, 1, 0, 0]
+    : [10, 10, 9, 9, 8, 8, 7, 7, 6, 6, 5, 4, 3, 2, 2, 1, 0, 0]
+  return counts.map((total, i) => {
+    const number = String(i + 1).padStart(2, '0')
+    const name = (guild ? 'Example ' : 'Rival ') + number
+    const failed = i % 3 === 0 ? Math.floor(total / 3) : Math.floor(total / 4)
+    return {
+      playerId: side + '-' + number,
+      playerName:
+        long && i === 1
+          ? name + ' with a long label AAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+          : name,
+      isGuildMember: guild,
+      attacks: {
+        total,
+        wins: 0,
+        losses: 0,
+        points: total * (guild ? 365 : 355),
+        perfect: 0,
+        failed,
+        winRate: 0
+      },
+      defenses: { total: 0, holds: 0, breaches: 0, conceded: 0, holdRate: 0 }
+    }
+  })
+}
+
+export function exampleBoard(scene: string) {
+  const empty = scene === 'empty' || scene === 'preparation'
+  return {
+    guild: empty ? [] : roster('guild', scene === 'long-name'),
+    opponent: empty ? [] : roster('opponent', false),
+    failureDataAvailable: !empty && scene !== 'older'
+  }
+}
+
+export function exampleBoardZones(scene: string): ZoneCell[] {
+  if (['empty', 'preparation'].includes(scene)) return []
+  return exampleZones().map((zone, i) => {
+    const assignedPlayers =
+      i === 0
+        ? ['Example 01', 'Example 17']
+        : i < 5
+          ? ['Example 0' + (i + 1)]
+          : []
+    return {
+      ...zone,
+      status:
+        i === 2
+          ? 'destroyed'
+          : assignedPlayers.length
+            ? 'assigned'
+            : 'available',
+      assignedPlayer: assignedPlayers[0] ?? null,
+      assignedPlayers,
+      defense:
+        i === 3 ? { defends: 0, holdRate: 0, avgConceded: 0 } : zone.defense,
+      offense: i === 4 ? { attacks: 0, winRate: 0, avgScore: 0 } : zone.offense
+    }
+  })
+}
+
+export function warDetailReads(test: string) {
+  const board = test.startsWith('board-')
+  const scene = board ? test.slice(6) : test
   const seen = new Set<string>()
   return (url: URL) => {
     const path = url.pathname.replace(/^\/api\/wars\/example-war/, '')
     if (
       !seen.has(path) &&
-      ((scene === 'retry' && path === '') ||
+      ((scene === 'retry' && path === (board ? '/board' : '')) ||
         (scene === 'stats-error' && path === '/stats') ||
-        (scene === 'zones-error' && path === '/zones'))
+        ((scene === 'zones-error' || scene === 'zone-error') &&
+          path === '/zones'))
     ) {
       seen.add(path)
       return new Response(null, { status: 503 })
@@ -136,6 +209,8 @@ export function warDetailReads(scene: string) {
     switch (path) {
       case '':
         return Response.json(exampleWar(scene))
+      case '/board':
+        return Response.json(exampleBoard(scene))
       case '/stats':
         return Response.json(
           scene === 'no-defense'
@@ -149,6 +224,7 @@ export function warDetailReads(scene: string) {
             : exampleStats(empty)
         )
       case '/zones':
+        if (board) return Response.json(exampleBoardZones(scene))
         return Response.json(
           empty
             ? []

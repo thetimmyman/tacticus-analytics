@@ -106,6 +106,7 @@ export type ZoneCell = {
   /** Raw `zone_type`; names come from `zoneDisplayName()`, never the legacy `zone_name` column. */
   zoneType: string
   assignedPlayer?: string | null
+  assignedPlayers?: string[]
   status: 'assigned' | 'available' | 'locked' | 'destroyed'
   offense: {
     attacks: number
