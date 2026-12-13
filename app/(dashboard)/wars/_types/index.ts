@@ -29,7 +29,9 @@ export type WarInfo = {
   warId: string
   warSlug: string
   status: WarStatus
-  startTime: string
+  startTime: string | null
+  warSeason?: number | null
+  battlefieldLevel?: number | null
   endTime?: string
   result?: WarResult | null
   guild: {
@@ -37,14 +39,14 @@ export type WarInfo = {
     guildName: string
     guildTag: string
     logoUrl?: string
-    score: number
+    score: number | null
   }
   opponent: {
     guildCode?: string
     guildName: string
     guildTag: string
     logoUrl?: string
-    score: number
+    score: number | null
   }
 }
 

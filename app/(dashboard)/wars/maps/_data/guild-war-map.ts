@@ -50,7 +50,9 @@ export function zoneIconUrl(
 ): string | null {
   if (!visualId) return null
   // Config is camelCase; bundles are lowercase.
-  const rel = index.zoneIcons[visualId.toLowerCase()]
+  // The game config spells the Armoury visual differently from the asset.
+  const key = visualId.toLowerCase()
+  const rel = index.zoneIcons[key === 'armory' ? 'armoury' : key]
   return rel ? `${ASSET_BASE}/${rel}` : null
 }
 

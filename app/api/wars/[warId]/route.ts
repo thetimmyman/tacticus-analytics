@@ -16,7 +16,7 @@ export const GET = withErrorHandler(
     { params }: { params: Promise<{ warId: string }> }
   ) => {
     try {
-      const { supabase, warId } = await requireWarFirstRouteContext(
+      const { supabase, warId, guildCode } = await requireWarFirstRouteContext(
         { params },
         '/api/wars/[warId]'
       )
@@ -40,6 +40,7 @@ export const GET = withErrorHandler(
       `
         )
         .eq('war_id', warId)
+        .eq('guild_code', guildCode)
         .limit(1)
         .maybeSingle()
 
@@ -78,7 +79,9 @@ export const GET = withErrorHandler(
         warId: warMatch.war_id,
         warSlug: `${guildTag.toLowerCase()}-vs-${(warMatch.opponent_guild_code ?? 'opp').toLowerCase()}`,
         status: statusMap[warMatch.war_status ?? 'completed'] ?? 'completed',
-        startTime: warMatch.war_start_date ?? new Date().toISOString(),
+        startTime: warMatch.war_start_date ?? null,
+        warSeason: warMatch.war_season ?? null,
+        battlefieldLevel: warMatch.battlefield_level ?? null,
         endTime: warMatch.war_end_date ?? undefined,
         result: warMatch.war_result
           ? (resultMap[warMatch.war_result] ?? null)
@@ -87,13 +90,13 @@ export const GET = withErrorHandler(
           guildCode: warMatch.guild_code,
           guildName,
           guildTag,
-          score: warMatch.guild_score ?? 0
+          score: warMatch.guild_score ?? null
         },
         opponent: {
           guildCode: warMatch.opponent_guild_code ?? undefined,
           guildName: warMatch.opponent_guild_name ?? 'Unknown Opponent',
           guildTag: warMatch.opponent_guild_code ?? '???',
-          score: warMatch.opponent_score ?? 0
+          score: warMatch.opponent_score ?? null
         }
       }
 

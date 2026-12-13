@@ -24,6 +24,7 @@ import {
   clusterReportTable,
   clusterReportRpc
 } from './cluster-analytics'
+import { detailScene } from './war-detail'
 import { warReportScene, warReportsTable } from './war-reports'
 import { managementStory, exampleCluster } from './cluster-management'
 import { guideTeams } from './boss-guide'
@@ -45,6 +46,7 @@ function scene() {
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
+    !detailScene() &&
     !warReportScene() &&
     !managementStory() &&
     !clusterScene() &&

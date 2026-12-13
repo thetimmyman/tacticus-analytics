@@ -1,0 +1,66 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
+import {
+  detailScene,
+  warDetailReads
+} from '../../../.storybook/fixtures/war-detail'
+import { WarSubnav } from '@/app/components/navigation/WarSubnav'
+import WarLayoutClient from '@/app/(dashboard)/wars/_components/WarLayoutClient'
+import WarSummaryClient from '@/app/(dashboard)/wars/[warId]/WarSummaryClient'
+import { WarsFAQ } from '@/app/(dashboard)/wars/_components/WarsFAQ'
+
+const meta: Meta = {
+  title: 'UI/War Detail',
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: {
+      navigation: { pathname: '/wars/example-war', query: { season: '112' } }
+    }
+  },
+  beforeEach: () => {
+    const original = window.fetch
+    const read = warDetailReads(detailScene())
+    window.fetch = async (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        location.origin
+      )
+      if (url.pathname.startsWith('/api/')) {
+        const method =
+          init?.method ?? (input instanceof Request ? input.method : 'GET')
+        if (method !== 'GET') return new Response(null, { status: 405 })
+        return read(url)
+      }
+      return original(input, init)
+    }
+    return () => {
+      window.fetch = original
+    }
+  },
+  render: () => (
+    <ExampleShell role="member">
+      <div className="min-w-0 space-y-(--kit-gap)">
+        <WarSubnav mode={{ kind: 'detail', warId: 'example-war' }} />
+        <WarLayoutClient warId="example-war">
+          <WarSummaryClient warId="example-war" />
+        </WarLayoutClient>
+        <WarsFAQ />
+      </div>
+    </ExampleShell>
+  )
+}
+export default meta
+type Story = StoryObj<typeof meta>
+export const Final: Story = {}
+export const Active: Story = {}
+export const Defeat: Story = {}
+export const Draw: Story = {}
+export const Missing: Story = {}
+export const Preparation: Story = {}
+export const Pending: Story = {}
+export const LongName: Story = {}
+export const Retry: Story = {}
+export const StatsError: Story = {}
+export const ZonesError: Story = {}
+export const Cancelled: Story = {}
+export const NoDefense: Story = {}

@@ -203,7 +203,11 @@ function bannerForOutcome(
       return { text: 'War drawn', tone: 'text-primary-wh40k' }
     case 'pending':
     default:
-      if (war.status === 'in_progress') {
+      if (
+        war.status === 'in_progress' &&
+        war.guild.score != null &&
+        war.opponent.score != null
+      ) {
         if (war.guild.score === war.opponent.score) {
           return {
             text: 'War in progress — level',
