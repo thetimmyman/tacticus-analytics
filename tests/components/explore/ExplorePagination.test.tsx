@@ -34,12 +34,16 @@ const guild = (n: number) => ({
 const GUILDS = Array.from({ length: 90 }, (_, i) => guild(i + 1))
 
 // One stable array: a fresh [] on every render re-runs the hook effects forever.
-const NO_GUILDS: never[] = []
-const source = vi.hoisted(() => ({ loading: false, empty: false }))
+const NO_GUILDS: ReturnType<typeof guild>[] = []
+const source = vi.hoisted(() => ({
+  loading: false,
+  empty: false,
+  guilds: null as ReturnType<typeof guild>[] | null
+}))
 
 vi.mock('@/app/(public)/explore/hooks/useGuildData', () => ({
   useGuildData: () => ({
-    guilds: source.empty ? NO_GUILDS : GUILDS,
+    guilds: source.empty ? NO_GUILDS : (source.guilds ?? GUILDS),
     loading: source.loading,
     refreshing: false,
     lastRefreshed: null,
@@ -57,6 +61,7 @@ describe('Explore pager moves the reader to the new page', () => {
   beforeEach(() => {
     source.loading = false
     source.empty = false
+    source.guilds = null
     scrollIntoView = vi
       .spyOn(Element.prototype, 'scrollIntoView')
       .mockImplementation(() => {})
@@ -194,5 +199,163 @@ describe('Explore pager moves the reader to the new page', () => {
     expect(
       screen.getByRole('region', { name: 'Guilds' }).getAttribute('aria-busy')
     ).toBe('true')
+  })
+
+  it('shows all 20 cards on page 1 when a 21-guild list shrinks to 20 on page 2', async () => {
+    const user = userEvent.setup()
+    source.guilds = Array.from({ length: 21 }, (_, i) => guild(i + 1))
+    const { rerender } = render(<ExploreContent />)
+
+    await user.click(screen.getByRole('button', { name: /^next page$/i }))
+    expect(results(2, 2)).toBeTruthy()
+    expect(screen.getByText('Pager Guild 21')).toBeTruthy()
+    expect(screen.getByText('Showing 21-21 of 21 guilds')).toBeTruthy()
+
+    source.guilds = Array.from({ length: 20 }, (_, i) => guild(i + 1))
+    rerender(<ExploreContent />)
+
+    expect(screen.getByRole('region', { name: 'Guilds' })).toBeTruthy()
+    expect(screen.getByText('Pager Guild 01')).toBeTruthy()
+    expect(screen.getByText('Pager Guild 20')).toBeTruthy()
+    expect(screen.queryByText('Pager Guild 21')).toBeNull()
+    expect(screen.queryByText(/no guilds found/i)).toBeNull()
+    expect(
+      screen.queryByRole('navigation', { name: /guild list pages/i })
+    ).toBeNull()
+  })
+
+  it('clamps page 3 to page 2 with matching range and label when 41 guilds shrink to 40', async () => {
+    const user = userEvent.setup()
+    source.guilds = Array.from({ length: 41 }, (_, i) => guild(i + 1))
+    const { rerender } = render(<ExploreContent />)
+
+    await user.click(screen.getByRole('button', { name: /^page 3$/i }))
+    expect(results(3, 3)).toBeTruthy()
+    expect(screen.getByText('Pager Guild 41')).toBeTruthy()
+
+    source.guilds = Array.from({ length: 40 }, (_, i) => guild(i + 1))
+    rerender(<ExploreContent />)
+
+    expect(results(2, 2)).toBeTruthy()
+    expect(screen.getByText('Showing 21-40 of 40 guilds')).toBeTruthy()
+    expect(screen.getByText('Page 2 of 2')).toBeTruthy()
+    expect(screen.getByText('Pager Guild 21')).toBeTruthy()
+    expect(screen.getByText('Pager Guild 40')).toBeTruthy()
+    expect(screen.queryByText('Pager Guild 41')).toBeNull()
+    expect(
+      screen
+        .getByRole('button', { name: /^page 2$/i })
+        .getAttribute('aria-current')
+    ).toBe('page')
+  })
+
+  it('retains page 2 when a 21-guild refresh still has 21 entries', async () => {
+    const user = userEvent.setup()
+    source.guilds = Array.from({ length: 21 }, (_, i) => guild(i + 1))
+    const { rerender } = render(<ExploreContent />)
+
+    await user.click(screen.getByRole('button', { name: /^next page$/i }))
+    expect(results(2, 2)).toBeTruthy()
+    expect(screen.getByText('Pager Guild 21')).toBeTruthy()
+
+    source.guilds = Array.from({ length: 21 }, (_, i) => guild(i + 1))
+    rerender(<ExploreContent />)
+
+    expect(results(2, 2)).toBeTruthy()
+    expect(screen.getByText('Pager Guild 21')).toBeTruthy()
+    expect(screen.getByText('Showing 21-21 of 21 guilds')).toBeTruthy()
+  })
+
+  it('keeps the corrected page 1 when a 21-to-20 shrink is followed by growth back to 21', async () => {
+    const user = userEvent.setup()
+    source.guilds = Array.from({ length: 21 }, (_, i) => guild(i + 1))
+    const { rerender } = render(<ExploreContent />)
+
+    await user.click(screen.getByRole('button', { name: /^next page$/i }))
+    expect(results(2, 2)).toBeTruthy()
+
+    source.guilds = Array.from({ length: 20 }, (_, i) => guild(i + 1))
+    rerender(<ExploreContent />)
+    expect(screen.getByRole('region', { name: 'Guilds' })).toBeTruthy()
+    expect(screen.getByText('Pager Guild 01')).toBeTruthy()
+
+    source.guilds = Array.from({ length: 21 }, (_, i) => guild(i + 1))
+    rerender(<ExploreContent />)
+
+    expect(results(1, 2)).toBeTruthy()
+    expect(screen.getByText('Showing 1-20 of 21 guilds')).toBeTruthy()
+    expect(screen.getByText('Pager Guild 01')).toBeTruthy()
+    expect(screen.queryByText('Pager Guild 21')).toBeNull()
+  })
+
+  it('lands on a valid page after an empty failure reload recovers on retry', async () => {
+    const user = userEvent.setup()
+    source.guilds = Array.from({ length: 41 }, (_, i) => guild(i + 1))
+    const { rerender } = render(<ExploreContent />)
+
+    await user.click(screen.getByRole('button', { name: /^page 3$/i }))
+    expect(results(3, 3)).toBeTruthy()
+
+    // Simulated failed reload empties the list cleanly
+    source.guilds = NO_GUILDS
+    rerender(<ExploreContent />)
+    expect(screen.getByRole('region', { name: 'Guilds' }).textContent).toMatch(
+      /no guilds found/i
+    )
+
+    // Retry returns 40 guilds -> lands cleanly on valid page 1
+    source.guilds = Array.from({ length: 40 }, (_, i) => guild(i + 1))
+    rerender(<ExploreContent />)
+
+    expect(results(1, 2)).toBeTruthy()
+    expect(screen.getByText('Showing 1-20 of 40 guilds')).toBeTruthy()
+    expect(screen.getByText('Pager Guild 01')).toBeTruthy()
+  })
+
+  it('preserves keyboard focus without scrolling when a background shrink clamps the page', async () => {
+    const user = userEvent.setup()
+    source.guilds = Array.from({ length: 41 }, (_, i) => guild(i + 1))
+    const { rerender } = render(<ExploreContent />)
+
+    await user.click(screen.getByRole('button', { name: /^page 3$/i }))
+    expect(results(3, 3)).toBeTruthy()
+    scrollIntoView.mockClear()
+
+    const search = screen.getByRole('textbox', { name: /search guilds/i })
+    search.focus()
+    expect(document.activeElement).toBe(search)
+
+    source.guilds = Array.from({ length: 40 }, (_, i) => guild(i + 1))
+    rerender(<ExploreContent />)
+
+    expect(results(2, 2)).toBeTruthy()
+    expect(screen.getByText('Showing 21-40 of 40 guilds')).toBeTruthy()
+    expect(document.activeElement).toBe(search)
+    expect(scrollIntoView).not.toHaveBeenCalled()
+  })
+
+  it('resets to page 1 when a filter from page 5 leaves multiple fewer pages', async () => {
+    const user = userEvent.setup()
+    source.guilds = Array.from({ length: 90 }, (_, i) => ({
+      ...guild(i + 1),
+      cluster_code: i < 30 ? 'C2' : 'C1',
+      cluster_name: i < 30 ? 'C2 Name' : 'C1 Name'
+    }))
+    render(<ExploreContent />)
+
+    await user.click(screen.getByRole('button', { name: /^page 3$/i }))
+    await user.click(screen.getByRole('button', { name: /^page 5$/i }))
+    expect(results(5, 5)).toBeTruthy()
+    scrollIntoView.mockClear()
+
+    const clusterSelect = screen.getByRole('combobox', { name: /cluster/i })
+    await user.selectOptions(clusterSelect, 'C2')
+
+    expect(results(1, 2)).toBeTruthy()
+    expect(screen.getByText('Showing 1-20 of 30 guilds')).toBeTruthy()
+    expect(screen.getByText('Pager Guild 01')).toBeTruthy()
+    expect(screen.queryByText('Pager Guild 21')).toBeNull()
+    expect(document.activeElement).toBe(clusterSelect)
+    expect(scrollIntoView).not.toHaveBeenCalled()
   })
 })
