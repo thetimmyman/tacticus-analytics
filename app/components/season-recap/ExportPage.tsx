@@ -55,6 +55,9 @@ export function ExportPage({
   const text = discordText(page, style.emblem)
   const [showText, setShowText] = useState(false)
   const [zoom, setZoom] = useState(false)
+  // Preserve the scroll area while replacing a crest, without keeping old pixels.
+  const [aspectRatio, setAspectRatio] = useState<string>()
+  const previewSize = { width: zoom ? '1200px' : '100%', aspectRatio }
   const [status, setStatus] = useState('')
   const manual = useRef<HTMLTextAreaElement>(null)
   const failure = 'Clipboard blocked. Select the text and copy it manually.'
@@ -116,11 +119,12 @@ export function ExportPage({
           >
             {showText ? 'Show image' : 'Preview text'}
           </Button>
-          {!showText && ready && (
+          {!showText && (
             <Button
               type="button"
               size="sm"
               variant="ghost"
+              disabled={!ready}
               aria-pressed={zoom}
               onClick={() => setZoom((prev) => !prev)}
               className="min-h-11 gap-1"
@@ -139,28 +143,40 @@ export function ExportPage({
             className="min-h-28 h-[45dvh] min-w-0 flex-auto resize-none rounded-md border border-(--card-border) bg-(--dropdown-bg-solid) p-3 font-mono text-sm text-primary-wh40k"
           />
         ) : (
-          <div
-            className="min-h-32 min-w-0 overflow-auto focus-visible:-outline-offset-2 rounded-md border border-(--card-border) bg-(--bg-primary)"
-            tabIndex={0}
-            role="region"
-            aria-label="Image preview"
-          >
-            {ready ? (
-              // This local URL is also the exact PNG used for copy and download.
-              <img
-                alt={
-                  page.board.title +
-                  ' · ' +
-                  page.board.guild +
-                  ' · ' +
-                  page.board.period
-                }
-                src={ready.url}
-                className="block h-auto max-w-none"
-                style={{ width: zoom ? '1200px' : '100%' }}
-              />
-            ) : (
-              <p role="status" className="p-6 text-center text-sm">
+          <div className="relative grid min-h-32 min-w-0 overflow-hidden">
+            <div
+              className="min-w-0 overflow-auto focus-visible:-outline-offset-2 rounded-md border border-(--card-border) bg-(--bg-primary)"
+              tabIndex={0}
+              role="region"
+              aria-label="Image preview"
+              aria-busy={!image}
+            >
+              {ready ? (
+                // This local URL is also the exact PNG used for copy and download.
+                <img
+                  alt={
+                    page.board.title +
+                    ' · ' +
+                    page.board.guild +
+                    ' · ' +
+                    page.board.period
+                  }
+                  src={ready.url}
+                  className="block h-auto max-w-none"
+                  style={previewSize}
+                  onLoad={({ currentTarget: img }) => {
+                    setAspectRatio(`${img.naturalWidth} / ${img.naturalHeight}`)
+                  }}
+                />
+              ) : (
+                !image && <div aria-hidden style={previewSize} />
+              )}
+            </div>
+            {!ready && (
+              <p
+                role="status"
+                className="pointer-events-none absolute inset-0 grid place-items-center p-4 text-center text-sm"
+              >
                 {image ? (
                   'Image unavailable. You can still copy the text.'
                 ) : (

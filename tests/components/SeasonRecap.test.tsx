@@ -57,6 +57,44 @@ afterEach(() => {
 })
 
 describe('Season recap sharing', () => {
+  it('keeps the zoomed preview in place without exposing a previous crest', async () => {
+    let finish!: (file: Blob) => void
+    const pending = new Promise<Blob>((resolve) => {
+      finish = resolve
+    })
+    poster.mockResolvedValueOnce(new Blob()).mockReturnValueOnce(pending)
+    render(<SeasonRecap guildCode="SKY" build={board} />)
+    fireEvent.click(button('Share recap'))
+    const first = await screen.findByRole('img')
+    Object.defineProperties(first, {
+      naturalWidth: { value: 1800 },
+      naturalHeight: { value: 1350 }
+    })
+    fireEvent.load(first)
+    fireEvent.click(button('Zoom in'))
+    fireEvent.click(screen.getByText('Guild style'))
+    fireEvent.click(button('Winged shield'))
+
+    const preview = screen.getByRole('region', { name: 'Image preview' })
+    expect(preview).toHaveAttribute('aria-busy', 'true')
+    expect(preview.firstElementChild).toHaveStyle({
+      aspectRatio: '1800 / 1350',
+      width: '1200px'
+    })
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(button('Fit width')).toBeDisabled()
+    expect(button('Copy image')).toBeDisabled()
+    expect(button('Save PNG')).toBeDisabled()
+    expect(button('Copy text')).toBeEnabled()
+
+    finish(new Blob())
+    expect(await screen.findByRole('img')).not.toBe(first)
+    expect(preview).toHaveAttribute('aria-busy', 'false')
+    expect(button('Fit width')).toBeEnabled()
+    expect(button('Copy image')).toBeEnabled()
+    expect(button('Save PNG')).toBeEnabled()
+  })
+
   it('starts with the guild logo and restores it after a temporary crest', async () => {
     poster.mockResolvedValue(new Blob())
     render(<SeasonRecap guildCode="SKY" build={board} />)
