@@ -441,6 +441,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     const versionInfo = getVersionInfo()
     return NextResponse.json({
       success: true,
+      verified_at: updatePayload.api_key_last_validated,
       message: syncTriggered
         ? 'API key updated and guild sync triggered successfully'
         : 'API key updated and validated successfully',

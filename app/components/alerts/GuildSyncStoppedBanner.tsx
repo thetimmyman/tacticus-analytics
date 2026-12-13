@@ -7,6 +7,9 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import { ArrowRight, CloudOff, X } from 'lucide-react'
+import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import type { OpenGuildSyncIncident } from '@/app/lib/data/guild-sync-incident'
 
 const DISMISS_KEY_PREFIX = 'ta.guild-sync-banner.dismissed:'
@@ -54,6 +57,7 @@ interface GuildSyncStoppedBannerProps {
 export function GuildSyncStoppedBanner({
   incident
 }: GuildSyncStoppedBannerProps) {
+  const path = usePathname()
   const incidentId = incident?.incidentId ?? null
   const [dismissed, setDismissed] = useState(false)
 
@@ -64,7 +68,10 @@ export function GuildSyncStoppedBanner({
 
   if (!incident || dismissed) return null
 
-  const guildLabel = incident.guildDisplayName ?? incident.guildCode
+  const guildLabel = formatGuildDisplayLabel({
+    display_name: incident.guildDisplayName,
+    guild_code: incident.guildCode
+  })
   const ownerLabel = incident.keyOwnerDisplayName
   const date = formatDate(incident.lastSuccessfulSyncAt)
   const sinceText = date ? ` since ${date}` : ''
@@ -86,24 +93,18 @@ export function GuildSyncStoppedBanner({
       ? `${guildLabel}: guild data is out of date`
       : `${guildLabel}: data sync has stopped`
 
-  let body: string
-  switch (incident.reason) {
-    case 'invalid_key':
-      body = `The Tacticus API key ${ownerLabel ? `added by ${ownerLabel} ` : ''}is no longer valid, so no new data has synced${sinceText}. Any guild member can fix this by adding a working Guild & Guild Raid API key.`
-      break
-    case 'no_key':
-      body = `This guild has no Tacticus API key, so no new data has synced${sinceText}. Any guild member can fix this by adding a Guild & Guild Raid API key.`
-      break
-    case 'auto_sync_off':
-      body = `Automatic sync is turned off for this guild, so no new data has synced${sinceText}. Any guild member can turn it back on by saving a working Guild & Guild Raid API key.`
-      break
-    case 'stale':
-      body = date
-        ? `No new data has synced since ${date}, although the API key is still marked valid. Saving the key again on the API Keys page re-checks it and starts a sync right away; if data still does not update after that, the problem is not your key.`
-        : `No data has synced yet, although the API key is still marked valid. Saving the key again on the API Keys page re-checks it and starts a sync right away; if data still does not update after that, the problem is not your key.`
-      break
-  }
-
+  const body = {
+    invalid_key: `The Tacticus key ${ownerLabel ? `added by ${ownerLabel} ` : ''}is no longer valid. No new data has synced${sinceText}.`,
+    no_key: `This guild has no Tacticus API key. No new data has synced${sinceText}.`,
+    auto_sync_off: `Automatic sync is turned off for this guild. No new data has synced${sinceText}.`,
+    stale: date
+      ? `No new data has synced since ${date}.`
+      : 'No data has synced yet.'
+  }[incident.reason]
+  const next =
+    incident.reason === 'stale'
+      ? 'Saving the key again checks it and requests a sync. If data stays out of date, check the last successful sync before retrying.'
+      : 'Any member can restore raid and roster updates with a working Guild & Guild Raid key.'
   const ctaText =
     incident.reason === 'stale' ? 'Check the API key' : 'Fix the API key'
 
@@ -111,45 +112,52 @@ export function GuildSyncStoppedBanner({
     <div
       role="alert"
       aria-label="Guild data sync stopped"
-      className="mb-6 rounded-lg border border-(--danger) bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] px-4 py-3"
+      className="mb-(--kit-gap) min-w-0 rounded-lg border border-(--card-border) border-l-4 border-l-(--danger) bg-(--card-bg) px-3 py-2 text-sm text-primary-wh40k"
     >
-      <div className="flex items-start gap-4">
-        <div className="flex-1 text-sm text-primary-wh40k">
-          <h2 className="font-semibold">{heading}</h2>
-          <p className="mt-1 text-secondary-wh40k">{body}</p>
-          <p className="mt-1 text-secondary-wh40k">
-            Raid stats and tokens on this site will not update until this is
-            fixed.
-          </p>
-          <p className="mt-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <div className="flex min-w-0 flex-1 basis-[36rem] items-start gap-2 py-1">
+          <CloudOff
+            aria-hidden
+            className="mt-0.5 size-5 shrink-0 text-(--danger)"
+          />
+          <div className="min-w-0 wrap-anywhere">
+            <h2 className="font-bold">{heading}</h2>
+            <p className="mt-0.5 text-secondary-wh40k">
+              {body} {next}
+            </p>
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-1 max-[380px]:text-xs">
+          {path !== '/api-keys' && (
             <Link
               href="/api-keys"
-              className="font-semibold text-(--accent) underline"
+              className="inline-flex min-h-11 items-center gap-1 rounded-md border border-(--card-border) px-2 font-semibold text-primary-wh40k sm:px-3 hover:bg-(--hover-bg)"
             >
               {ctaText}
+              <ArrowRight
+                className="size-4 shrink-0 max-[380px]:hidden"
+                aria-hidden
+              />
             </Link>
-          </p>
-          {incident.viewerIsLeadership ? (
-            <p className="mt-2 text-secondary-wh40k">
-              Leaders and officers: you can also review the key in{' '}
-              <Link
-                href="/guild-management/settings?tab=integrations"
-                className="underline"
-              >
-                Guild Settings
-              </Link>
-              .
-            </p>
-          ) : null}
+          )}
+          {incident.viewerIsLeadership && (
+            <Link
+              href="/guild-management/settings?tab=integrations"
+              className="inline-flex min-h-11 items-center rounded-md px-1.5 font-medium underline sm:px-2 underline-offset-4 hover:bg-(--hover-bg)"
+            >
+              Guild Settings
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="inline-flex size-11 items-center justify-center rounded-md text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k"
+            title="Dismiss for this session"
+            aria-label="Dismiss for this session"
+          >
+            <X aria-hidden className="size-5" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="text-secondary-wh40k hover:text-primary-wh40k"
-          aria-label="Dismiss for this session"
-        >
-          Dismiss
-        </button>
       </div>
     </div>
   )

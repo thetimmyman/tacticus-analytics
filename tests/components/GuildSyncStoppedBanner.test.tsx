@@ -89,7 +89,8 @@ describe('GuildSyncStoppedBanner', () => {
     expect(alert).toHaveTextContent('First Company: guild data is out of date')
     expect(alert).toHaveTextContent('No new data has synced since 2030-01-08')
     expect(alert).toHaveTextContent('Saving the key again')
-    expect(alert).toHaveTextContent('the problem is not your key')
+    expect(alert).toHaveTextContent('requests a sync')
+    expect(alert).not.toHaveTextContent('starts a sync right away')
     expect(
       screen.getByRole('link', { name: 'Check the API key' })
     ).toHaveAttribute('href', '/api-keys')
