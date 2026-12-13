@@ -37,6 +37,7 @@ const meta: Meta = {
       <ExampleShell role={role}>
         <RadixTooltipProvider>
           <ConfigClient
+            userId={'example-' + role + '-user'}
             guildCode={configScene() === 'unguilded' ? '' : 'EXAMPLE'}
             userRole={role}
           />
@@ -55,3 +56,14 @@ export const SaveError: Story = {}
 export const Conflict: Story = {}
 export const Member: Story = {}
 export const Unguilded: Story = {}
+
+export const FullTeams: Story = {}
+export const EmptyTeams: Story = {}
+export const TeamError: Story = {}
+export const TeamPending: Story = {}
+export const TeamSaveError: Story = {}
+export const TeamConflict: Story = {}
+export const DeleteError: Story = {}
+export const NoRoster: Story = {}
+export const RosterError: Story = {}
+export const OldHero: Story = {}

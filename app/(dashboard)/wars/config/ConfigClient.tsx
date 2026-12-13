@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import { PageHeader, Panel, SegmentedToggle } from '@tacticus/ui-kit'
 import WarStrategy from '../_components/WarStrategy'
 import WarDataImport from '../_components/WarDataImport'
+import type { TeamOwner } from '../_components/lineup-storage'
 import MyLineups from './MyLineups'
 
 const sections = [
@@ -12,9 +13,9 @@ const sections = [
   { value: 'import', label: 'Manual import' }
 ] as const
 type Section = (typeof sections)[number]['value']
-type Props = { guildCode: string; userRole: string }
+type Props = TeamOwner & { userRole: string }
 
-export default function ConfigClient({ guildCode, userRole }: Props) {
+export default function ConfigClient({ guildCode, userRole, userId }: Props) {
   if (!guildCode)
     return (
       <div className="space-y-(--kit-gap) text-primary-wh40k">
@@ -28,14 +29,15 @@ export default function ConfigClient({ guildCode, userRole }: Props) {
     )
   return (
     <ConfigSections
-      key={guildCode + '-' + userRole}
+      key={guildCode + '-' + userRole + '-' + userId}
+      userId={userId}
       guildCode={guildCode}
       userRole={userRole}
     />
   )
 }
 
-function ConfigSections({ guildCode, userRole }: Props) {
+function ConfigSections({ guildCode, userRole, userId }: Props) {
   const canManage = userRole === 'officer' || userRole === 'leader'
   const initial = canManage ? 'strategy' : 'lineups'
   const prefix = useId()
@@ -77,7 +79,7 @@ function ConfigSections({ guildCode, userRole }: Props) {
             (value === 'strategy' ? (
               <WarStrategy guildCode={guildCode} canManage={canManage} />
             ) : value === 'lineups' ? (
-              <MyLineups guildCode={guildCode} />
+              <MyLineups guildCode={guildCode} userId={userId} />
             ) : (
               <WarDataImport guildCode={guildCode} userRole={userRole} />
             ))}

@@ -22,7 +22,7 @@ vi.mock('@/app/lib/db/client', () => ({
     }
   })
 }))
-vi.mock('@/app/(dashboard)/wars/_components/LineupEditor', () => ({
+vi.mock('@/app/(dashboard)/wars/config/MyLineups', () => ({
   default: () => null
 }))
 afterEach(() => {
@@ -39,6 +39,7 @@ function openConfig(scene: string) {
   render(
     <QueryClientProvider client={client}>
       <ConfigClient
+        userId="example-member"
         guildCode={scene === 'unguilded' ? '' : 'EXAMPLE'}
         userRole={scene === 'member' ? 'member' : 'officer'}
       />

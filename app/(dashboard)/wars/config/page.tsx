@@ -24,6 +24,7 @@ export default async function WarConfigPage() {
   return (
     <ConfigClient
       guildCode={profile.guild_code ?? ''}
+      userId={user.id}
       userRole={profile.role ?? 'member'}
     />
   )

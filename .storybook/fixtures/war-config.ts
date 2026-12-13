@@ -1,3 +1,8 @@
+import {
+  resetPersonalTeams,
+  personalTeamTable,
+  personalRoster
+} from './personal-lineups'
 export function configScene() {
   const id = new URLSearchParams(window.location.search).get('id') ?? ''
   const key = 'ui-war-config--'
@@ -21,19 +26,12 @@ const initial: Strategy = {
 let strategy: Strategy | null = null
 let interrupted = false
 export function resetConfigExample() {
+  resetPersonalTeams(configScene())
   interrupted = false
   strategy = configScene() === 'new-guild' ? null : { ...initial }
 }
 export function configTable(scene: string, table: string) {
-  if (table === 'war_player_lineups') {
-    const lineups = {
-      select: () => lineups,
-      eq: () => lineups,
-      order: async () => ({ data: [], error: null })
-    }
-    return lineups
-  }
-  if (table !== 'guild_war_settings') return
+  if (table !== 'guild_war_settings') return personalTeamTable(scene, table)
   let mode: 'read' | 'insert' | 'update' = 'read'
   let patch: Partial<Strategy> = {}
   let version: string | null | undefined
@@ -93,6 +91,8 @@ export function configTable(scene: string, table: string) {
   }
   return builder
 }
-export function configRead(_url: URL) {
+export function configRead(url: URL) {
+  if (url.pathname === '/api/player/roster')
+    return personalRoster(configScene())
   return Response.json({})
 }
