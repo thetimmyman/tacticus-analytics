@@ -1,3 +1,4 @@
+import { matchingGuild } from './season-standings'
 import type { ReactNode } from 'react'
 import {
   useGuildComparisonOverlay,
@@ -78,6 +79,7 @@ export function PlayerOverview({
     formatGuildDisplayLabel(null, userGuildCode || 'Your Guild')
 
   const seasonEntry = playerStats.historicalPerformance?.[selectedSeason]
+  const guildEntry = matchingGuild(seasonEntry, guildCode ?? undefined)
 
   // Older home reports used 0 when the score was unavailable. An explicit
   // comparison flag or a selected-guild result makes a measured tie final.
@@ -87,7 +89,7 @@ export function PlayerOverview({
       playerStats.hasGuildComparison != null ||
       effectiveStats.vsGuildAvg !== 0)
       ? effectiveStats.vsGuildAvg
-      : (seasonEntry?.vsGuild ?? effectiveStats.vsGuildAvg ?? VS_GUILD_NA)
+      : (guildEntry?.vsGuild ?? effectiveStats.vsGuildAvg ?? VS_GUILD_NA)
   const effectiveVsCluster =
     Number.isFinite(playerStats.vsClusterAvg) &&
     (playerStats.hasClusterComparison != null || playerStats.vsClusterAvg !== 0)
@@ -107,12 +109,12 @@ export function PlayerOverview({
   const effectiveGuildRank =
     playerStats.guildRanking && playerStats.guildRanking > 0
       ? playerStats.guildRanking
-      : seasonEntry?.guildRank
+      : guildEntry?.guildRank
 
   const effectiveGuildTotal =
     playerStats.totalPlayersInGuild && playerStats.totalPlayersInGuild > 0
       ? playerStats.totalPlayersInGuild
-      : seasonEntry?.totalPlayersInGuild
+      : guildEntry?.totalPlayersInGuild
 
   // Use the same token count for the tile and its budget.
   const tokensUsed =

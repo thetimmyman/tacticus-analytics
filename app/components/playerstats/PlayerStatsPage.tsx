@@ -13,6 +13,7 @@ import PlayerBattleLog from '@/app/components/PlayerBattleLog'
 import TokenAlertNudgeCard from '@/app/components/token-usage/TokenAlertNudgeCard'
 import { usePlayerStatsController } from '@/app/components/playerstats/hooks/usePlayerStatsController'
 import { PlayerStatsDisplay } from './PlayerStatsDisplay'
+import { clusterSeasonReport } from './season-standings'
 import { usePlayerSearchOptimized } from '@/app/lib/hooks/usePerformanceOptimized'
 import { useGuildDisplayLabel } from '@/app/lib/hooks/useGuildDisplayLabel'
 import { canManageHeraldRole } from '@/app/lib/auth/role-predicates'
@@ -79,7 +80,12 @@ export function PlayerStatsPage({
   const searchTerm = controllerState.searchTerm ?? ''
   const selectedPlayer = controllerState.selection.player ?? ''
   const selectedSeasonValue = controllerState.selection.season ?? selectedSeason
-  const playerStats = controllerState.stats
+  const playerStats = useMemo(
+    () =>
+      controllerState.stats &&
+      clusterSeasonReport(controllerState.stats, selectedSeasonValue),
+    [controllerState.stats, selectedSeasonValue]
+  )
   const tokenAvailability = controllerState.tokens
   const supabaseError = controllerState.supabaseError
   const status = controllerState.status

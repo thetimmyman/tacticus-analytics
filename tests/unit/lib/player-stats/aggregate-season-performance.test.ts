@@ -58,6 +58,79 @@ function makeGuildAvg(overrides: Partial<GuildAvgRpcRow> = {}): GuildAvgRpcRow {
 }
 
 describe('aggregateSeasonPerformance', () => {
+  it('keeps the ranked guild separate from other guilds played in the same season', () => {
+    const playerData = [
+      makeRow({ damageDealt: 120000 }),
+      makeRow({ damageDealt: 80000 }),
+      makeRow({ Guild: 'GUILD2', damageDealt: 40000 })
+    ]
+    const history = aggregateSeasonPerformance(
+      makeInput({
+        playerData,
+        playerTokenData: playerData,
+        guildAvgRpcData: [makeGuildAvg()],
+        guildPlayerScoresData: [
+          {
+            season: '25',
+            user_id: 'player-1',
+            weighted_vs_guild: 25,
+            battle_count: 2
+          },
+          {
+            season: '25',
+            user_id: 'peer',
+            weighted_vs_guild: 10,
+            battle_count: 3
+          }
+        ],
+        clusterAvgData: [
+          {
+            Season: '25',
+            boss_name: 'Mortarion',
+            set: 1,
+            rarity: 'Legendary',
+            cluster_avg: 80000
+          }
+        ]
+      })
+    )
+    expect(history.performanceData['25']).toMatchObject({
+      guild: 'GUILD1',
+      spansGuilds: true,
+      vsGuild: 25,
+      guildRank: 1,
+      vsCluster: 0,
+      hasClusterComparison: true,
+      bossDetails: [
+        expect.objectContaining({
+          vsGuild: 25,
+          nonSweepDamage: 240000,
+          nonSweepBattleCount: 3
+        })
+      ]
+    })
+    expect(history.historicalTokens['25']).toBe(3)
+  })
+
+  it('excludes a different guild from the sweep threshold and reliability sample', () => {
+    const { performanceData } = aggregateSeasonPerformance(
+      makeInput({
+        playerData: [
+          makeRow({ damageDealt: 80000 }),
+          makeRow({ damageDealt: 160000, remainingHp: 0 }),
+          makeRow({ damageDealt: 90000, Guild: 'GUILD2', Name: 'Alternate' })
+        ],
+        guildAvgRpcData: [
+          makeGuildAvg(),
+          makeGuildAvg({ boss_key: ['Alternate', 'Legendary', '1'].join('_') })
+        ]
+      })
+    )
+    const entry = performanceData['25']
+    expect(entry?.vsGuild).toBeCloseTo(50)
+    expect(computeReliabilityFallback(entry?.bossDetails)).toBeNull()
+  })
+
   describe('empty data', () => {
     it('produces zeroed entries for season with no player data', () => {
       const result = aggregateSeasonPerformance(makeInput())

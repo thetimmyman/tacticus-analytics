@@ -31,6 +31,45 @@ export interface AggregationResult {
 const bossKeyForAverages = (row: HistoricalDataRow) =>
   `${row.Name}_${row.rarity || ''}_${row.set ?? 0}`
 
+type Attempts = { totalDamage: number; battleCount: number; finishes: number[] }
+
+function attemptsByBoss(rows: HistoricalDataRow[], guild?: string) {
+  const targets = new Map<string, Attempts>()
+  for (const row of rows) {
+    if (guild && String(row.Guild ?? '').trim() !== guild) continue
+    const boss = bossKeyForAverages(row)
+    const attempts: Attempts = targets.get(boss) ?? {
+      totalDamage: 0,
+      battleCount: 0,
+      finishes: []
+    }
+    if (isSweepBattle(row as PartialBattleRow)) {
+      attempts.finishes.push(row.damageDealt ?? 0)
+    } else {
+      attempts.totalDamage += row.damageDealt ?? 0
+      attempts.battleCount += 1
+    }
+    targets.set(boss, attempts)
+  }
+  return targets
+}
+
+function compareAttempts(reference: number, attempts?: Attempts) {
+  const { totalDamage, battleCount, finishes } = attempts ?? {
+    totalDamage: 0,
+    battleCount: 0,
+    finishes: []
+  }
+  const threshold = battleCount ? totalDamage / battleCount : 0
+  return applyQualifyingSweepException(
+    totalDamage,
+    battleCount,
+    finishes,
+    reference,
+    threshold
+  )
+}
+
 export function aggregateSeasonPerformance(
   input: AggregationInput
 ): AggregationResult {
@@ -71,14 +110,7 @@ export function aggregateSeasonPerformance(
       totalTokensAll > 0 ? totalSeasonDamageAll / totalTokensAll : 0
 
     const seasonPlayerAll = playerData.filter((row) => row.Season === seasonKey)
-    const seasonPlayerData = seasonPlayerAll.filter(
-      (row) => !isSweepBattle(row as PartialBattleRow)
-    )
-    const seasonPlayerSweeps = seasonPlayerAll.filter((row) =>
-      isSweepBattle(row as PartialBattleRow)
-    )
-
-    if (seasonPlayerData.length === 0 && seasonPlayerSweeps.length === 0) {
+    if (seasonPlayerAll.length === 0) {
       if (!performanceData[seasonKey]) {
         performanceData[seasonKey] = {
           vsGuild: 0,
@@ -133,28 +165,13 @@ export function aggregateSeasonPerformance(
       clusterBossAverages.set(clusterKey, { avgDamage: row.cluster_avg || 0 })
     })
 
-    const playerBossTotals = new Map<
-      string,
-      { totalDamage: number; battleCount: number }
-    >()
-    seasonPlayerData.forEach((row) => {
-      const key = bossKeyForAverages(row)
-      if (!playerBossTotals.has(key)) {
-        playerBossTotals.set(key, { totalDamage: 0, battleCount: 0 })
-      }
-      const totals = playerBossTotals.get(key)!
-      totals.totalDamage += row.damageDealt || 0
-      totals.battleCount += 1
-    })
-
-    const playerSweepDamages = new Map<string, number[]>()
-    seasonPlayerSweeps.forEach((row) => {
-      const key = bossKeyForAverages(row)
-      if (!playerSweepDamages.has(key)) {
-        playerSweepDamages.set(key, [])
-      }
-      playerSweepDamages.get(key)!.push(row.damageDealt || 0)
-    })
+    // The two leaderboards use different samples when a player moves midseason.
+    // Keep the complete attack history for cluster and custom comparisons.
+    const spansGuilds = seasonGuildCounts.size > 1
+    const allAttempts = attemptsByBoss(seasonPlayerAll)
+    const rankedAttempts = spansGuilds
+      ? attemptsByBoss(seasonPlayerAll, seasonGuild)
+      : allAttempts
 
     let totalGuildWeight = 0
     let totalClusterWeight = 0
@@ -162,40 +179,18 @@ export function aggregateSeasonPerformance(
     let weightedClusterSum = 0
     const bossDetails: HistoricalPerformanceEntry['bossDetails'] = []
 
-    const allPlayerBossKeys = new Set([
-      ...playerBossTotals.keys(),
-      ...playerSweepDamages.keys()
-    ])
-
-    allPlayerBossKeys.forEach((bossKey) => {
-      const playerTotals = playerBossTotals.get(bossKey) ?? {
-        totalDamage: 0,
-        battleCount: 0
-      }
-      const sweepDamages = playerSweepDamages.get(bossKey) ?? []
+    allAttempts.forEach((playerTotals, bossKey) => {
+      const sweepDamages = playerTotals.finishes
       const guildAvg = guildBossAverages.get(bossKey)
       const clusterAvg = clusterBossAverages.get(bossKey)
-
-      // A sweep counts only above GREATEST(own non-sweep avg, reference avg); the sweep-adjusted avg is circular.
-      const playerNonSweepAvg =
-        playerTotals.battleCount > 0
-          ? playerTotals.totalDamage / playerTotals.battleCount
-          : 0
-      const guildAdj = applyQualifyingSweepException(
-        playerTotals.totalDamage,
-        playerTotals.battleCount,
-        sweepDamages,
+      const guildAdj = compareAttempts(
         guildAvg?.avgDamage ?? 0,
-        playerNonSweepAvg
+        rankedAttempts.get(bossKey)
       )
-      const clusterAdj = applyQualifyingSweepException(
-        playerTotals.totalDamage,
-        playerTotals.battleCount,
-        sweepDamages,
+      const clusterAdj = compareAttempts(
         clusterAvg?.avgDamage ?? 0,
-        playerNonSweepAvg
+        playerTotals
       )
-
       const guildEffectiveCount = guildAdj.adjustedCount
       const clusterEffectiveCount = clusterAdj.adjustedCount
 
@@ -247,6 +242,7 @@ export function aggregateSeasonPerformance(
       hasGuildComparison: totalGuildWeight > 0,
       hasClusterComparison: totalClusterWeight > 0,
       bossDetails,
+      spansGuilds,
       guild: seasonGuild
     }
 
