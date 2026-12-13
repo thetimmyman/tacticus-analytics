@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import { readMigrationSql } from './schema-lifecycle.mjs'
 
 const schema = new URL('../local-schema/', import.meta.url)
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -54,17 +55,15 @@ test('every admitted prior schema upgrades directly to the exact current bytes',
   )
   assert.equal(previous?.file, '013-local-guild-teams.sql')
   for (const entry of registry) {
-    const sql = await readFile(
-      new URL('migrations/' + entry.file, schema),
-      'utf8'
-    )
+    const sql = await readMigrationSql(schema, entry)
     assert.equal(entry.to, target)
     assert.equal(entry.sha256, digest(sql))
     if (
       [
         '62875299367a965d8ec5596d3a4b5aaa28b091cd5b36f3cabd3fe1f208a0c952',
         '175767fb25c7c49fa0262da11563abd0c19f3acd2e0254008aed38746398fa96',
-        '755bb30a7f5e541591601f28ccf396809afd9436784dcb91dcebe9a567bcef86'
+        '755bb30a7f5e541591601f28ccf396809afd9436784dcb91dcebe9a567bcef86',
+        '4968901996948d0e961c016818e1277e162b3dcf9f04800c47430d359aaf726e'
       ].includes(entry.from)
     ) {
       // This installed schema already contains the team projection and role.

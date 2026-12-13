@@ -90,6 +90,7 @@ export async function fetchPlayerStats(name: string) {
     return { stats: null, context: null, error: 'Example report unavailable' }
   const index = Math.max(0, reportNames.indexOf(name))
   const empty = id.endsWith('--empty')
+  const tie = id.endsWith('--measured-tie')
   const hits = empty ? [] : reportHits(name)
   const value = hits.reduce((sum, r) => sum + r.damageDealt, 0)
   const stats: PlayerStats = {
@@ -103,8 +104,9 @@ export async function fetchPlayerStats(name: string) {
     sweeps: 0,
     oneShots: 0,
     crashes: 0,
-    vsClusterAvg: empty ? 0 : 6.1 - index * 2,
-    vsGuildAvg: empty ? 0 : 8.6 - index * 2,
+    vsClusterAvg: empty || tie ? 0 : 6.1 - index * 2,
+    vsGuildAvg: empty || tie ? 0 : 8.6 - index * 2,
+    ...(tie ? { hasGuildComparison: true, hasClusterComparison: false } : {}),
     bossStats: empty
       ? {}
       : Object.fromEntries(
@@ -119,8 +121,11 @@ export async function fetchPlayerStats(name: string) {
                 totalTokens: rows.length,
                 avgDamage: damage / rows.length,
                 biggestHit: Math.max(...rows.map((r) => r.damageDealt)),
-                vsClusterAvg: vs - 2.5 - index * 2,
-                vsGuildAvg: vs - index * 2,
+                vsClusterAvg: tie ? 0 : vs - 2.5 - index * 2,
+                vsGuildAvg: tie ? 0 : vs - index * 2,
+                ...(tie
+                  ? { hasGuildComparison: true, hasClusterComparison: false }
+                  : {}),
                 crashes: 0,
                 sweeps: 0,
                 oneShots: 0,

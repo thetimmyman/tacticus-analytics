@@ -260,6 +260,27 @@ describe('HistoricalPerformanceSection trend headlines', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows the cluster trend independently of missing guild benchmarks', () => {
+    render(
+      <HistoricalPerformanceSection
+        data={{
+          seasons: historicalData.seasons.map((point) => ({
+            ...point,
+            vsGuild: null
+          }))
+        }}
+        hasValidCluster
+        selectedSeason="104"
+      />
+    )
+    const region = within(
+      screen.getByRole('region', { name: 'Against the average' })
+    )
+    expect(region.queryByText('Guild trend')).not.toBeInTheDocument()
+    expect(region.getByText('Cluster trend')).toBeInTheDocument()
+    expect(region.getByText('-2.0 pt')).toBeInTheDocument()
+  })
+
   it('hides the cluster headline without a valid cluster', () => {
     renderSection(false)
     expect(screen.queryByText('Cluster trend')).not.toBeInTheDocument()

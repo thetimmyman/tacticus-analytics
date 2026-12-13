@@ -43,6 +43,26 @@ interface PlayerOverviewProps {
   onSeeHistory?: () => void
 }
 
+// Older reports use zero as a placeholder. Only those reports can fall back
+// to the season history. An explicit tie or missing benchmark is conclusive.
+function comparisonDelta(
+  value: number,
+  measured: boolean | undefined,
+  previous?: number,
+  previouslyMeasured?: boolean
+) {
+  if (measured === false || value === VS_GUILD_NA) return null
+  if (Number.isFinite(value) && (value !== 0 || measured === true)) return value
+  if (
+    measured === true ||
+    previouslyMeasured === false ||
+    previous === VS_GUILD_NA
+  )
+    return null
+  if (previous != null && Number.isFinite(previous)) return previous
+  return value === 0 ? 0 : null
+}
+
 export function PlayerOverview({
   playerStats,
   tokenAvailability,
@@ -85,21 +105,24 @@ export function PlayerOverview({
   const seasonEntry = playerStats.historicalPerformance?.[selectedSeason]
 
   const hasHits = playerStats.tokensUsed > 0 || playerStats.avgDamagePerHit > 0
-  // Only the home comparison has a seasonal fallback. Exact parity with
-  // another guild is a real result even when the home value is different.
   const effectiveVsGuild = showingUserGuild
-    ? effectiveStats.vsGuildAvg === VS_GUILD_NA
-      ? null
-      : effectiveStats.vsGuildAvg
-    : !hasHits ||
-        (seasonEntry?.hasGuildComparison === false && !playerStats.vsGuildAvg)
-      ? null
-      : playerStats.vsGuildAvg || seasonEntry?.vsGuild || 0
-  const effectiveVsCluster =
-    !hasHits ||
-    (seasonEntry?.hasClusterComparison === false && !playerStats.vsClusterAvg)
-      ? null
-      : playerStats.vsClusterAvg || seasonEntry?.vsCluster || 0
+    ? comparisonDelta(effectiveStats.vsGuildAvg, true)
+    : hasHits
+      ? comparisonDelta(
+          playerStats.vsGuildAvg,
+          playerStats.hasGuildComparison,
+          seasonEntry?.vsGuild,
+          seasonEntry?.hasGuildComparison
+        )
+      : null
+  const effectiveVsCluster = hasHits
+    ? comparisonDelta(
+        playerStats.vsClusterAvg,
+        playerStats.hasClusterComparison,
+        seasonEntry?.vsCluster,
+        seasonEntry?.hasClusterComparison
+      )
+    : null
 
   const effectiveClusterRank =
     playerStats.clusterRanking && playerStats.clusterRanking > 0
@@ -141,8 +164,7 @@ export function PlayerOverview({
     ? recentRank('clusterRank', effectiveClusterRank)
     : []
   const anyTrend = [guildRanks, clusterRanks].some(hasRankHistory)
-  // Two RPCs count the season (by userId and by displayName); userId survives renames
-  // and collisions, so it wins. Resolved once so tile and budget agree.
+  // Resolve one token count for the tile and its budget.
   const tokensUsed =
     tokenAvailability?.tokensUsed ?? playerStats.tokensUsed ?? 0
   // No bomb equivalent in the guild-tokens payload.

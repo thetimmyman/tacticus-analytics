@@ -1,4 +1,5 @@
 'use client'
+import { VS_GUILD_NA } from '@/app/lib/player-stats/display-scores'
 
 import { useId, useState } from 'react'
 import { Button, EmptyState, Panel } from '@tacticus/ui-kit'
@@ -70,6 +71,9 @@ export function PlayerStatsDisplay({
 }: PlayerStatsDisplayProps) {
   const hasValidCluster =
     Boolean(clusterCode) ||
+    (playerStats.hasClusterComparison === true &&
+      Number.isFinite(playerStats.vsClusterAvg) &&
+      playerStats.vsClusterAvg !== VS_GUILD_NA) ||
     (playerStats.totalPlayersInCluster ?? 0) > 0 ||
     (playerStats.clusterRanking ?? 0) > 0
 

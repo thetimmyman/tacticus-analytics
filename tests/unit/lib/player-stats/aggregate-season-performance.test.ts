@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { aggregateSeasonPerformance } from '@/app/lib/player-stats/aggregate-season-performance'
+import { computeReliabilityFallback } from '@/app/lib/player-stats/enrich-rankings'
 import type { AggregationInput } from '@/app/lib/player-stats/aggregate-season-performance'
 import type {
   HistoricalDataRow,
@@ -15,9 +16,8 @@ function makeInput(
     playerData: [],
     playerTokenData: [],
     guildAvgRpcData: [],
-    additionalGuildAvgData: [],
+    transferHistory: [],
     guildPlayerScoresData: [],
-    additionalGuildScoresData: [],
     clusterAvgData: [],
     guildCode: 'GUILD1',
     resolvedPlayerId: 'player-1',
@@ -85,6 +85,8 @@ describe('aggregateSeasonPerformance', () => {
       )
 
       expect(result.performanceData['25'].vsGuild).toBeGreaterThan(0)
+      expect(result.performanceData['25'].hasGuildComparison).toBe(true)
+      expect(result.performanceData['25'].hasClusterComparison).toBe(false)
       expect(result.performanceData['25'].bossDetails).toHaveLength(1)
       expect(result.performanceData['25'].bossDetails![0].bossName).toBe(
         'Mortarion_Legendary_1'
@@ -147,6 +149,32 @@ describe('aggregateSeasonPerformance', () => {
   })
 
   describe('multiple bosses', () => {
+    it('leaves unscored finishes out of reliability but keeps real zeroes and raw hits', () => {
+      const rows = [
+        makeRow({ damageDealt: 80000 }),
+        makeRow({ Name: 'Sample', damageDealt: 10, remainingHp: 0 })
+      ]
+      const result = aggregateSeasonPerformance(
+        makeInput({
+          playerData: rows,
+          playerTokenData: rows,
+          guildAvgRpcData: [
+            makeGuildAvg(),
+            makeGuildAvg({ boss_key: ['Sample', 'Legendary', '1'].join('_') })
+          ]
+        })
+      )
+      const targets = result.performanceData['25'].bossDetails
+      expect(computeReliabilityFallback(targets)).toBeNull()
+      expect(
+        computeReliabilityFallback([...(targets ?? []), { vsGuild: 50 }])
+      ).toBe(80)
+      expect(targets?.find((t) => t.sweepDamages)).toMatchObject({
+        hasGuildComparison: false,
+        sweepDamages: [10]
+      })
+    })
+
     it('computes weighted average across bosses', () => {
       const result = aggregateSeasonPerformance(
         makeInput({
@@ -335,25 +363,26 @@ describe('aggregateSeasonPerformance', () => {
 
       const bossDetail = result.performanceData['25'].bossDetails![0]
       expect(bossDetail.vsCluster).toBeCloseTo(23.33, 1)
+      expect(result.performanceData['25'].hasClusterComparison).toBe(true)
     })
   })
 
   describe('token counting', () => {
-    it('counts only battles with positive damageDealt', () => {
+    it('uses all attempts, including zero damage, for the per-token mean', () => {
       const result = aggregateSeasonPerformance(
         makeInput({
           playerData: [makeRow()],
           playerTokenData: [
             makeRow({ damageDealt: 100000 }),
-            makeRow({ damageDealt: 0 }), // excluded
+            makeRow({ damageDealt: 0 }),
             makeRow({ damageDealt: 50000 })
           ],
           guildAvgRpcData: [makeGuildAvg()]
         })
       )
 
-      expect(result.historicalTokens['25']).toBe(2) // only 2 with positive damage
-      expect(result.historicalTotalDamage['25']).toBe(75000)
+      expect(result.historicalTokens['25']).toBe(3)
+      expect(result.historicalTotalDamage['25']).toBe(50000)
     })
   })
 

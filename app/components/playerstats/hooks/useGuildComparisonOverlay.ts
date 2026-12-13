@@ -8,8 +8,8 @@ import type { BossDetail, GuildAvgRpcRow } from '@/app/lib/player-stats/types'
 import { useGuildBossAverages } from './useGuildBossAverages'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 
-/** No available benchmark or no qualifying player hits. */
-export const VS_GUILD_NA = -9999
+import { VS_GUILD_NA } from '@/app/lib/player-stats/display-scores'
+export { VS_GUILD_NA }
 
 export interface GuildComparisonOverlay {
   isCompareToUserGuild: boolean
@@ -21,6 +21,10 @@ export interface GuildComparisonOverlay {
   showingUserGuild: boolean
   effectiveStats: PlayerStats
   comparisonGuildLabel: string
+}
+
+function positiveHitCount(target: BossStatDetail): number {
+  return Math.max(target.tokens - (target.crashes ?? 0), 0)
 }
 
 function overlayBossStats(
@@ -50,10 +54,10 @@ function overlayBossStats(
     )
       continue
 
-    const hits = stats.tokens - stats.crashes
+    const hits = positiveHitCount(stats)
     const { adjustedCount, adjustedDamage } = applyQualifyingSweepException(
       stats.damage,
-      stats.tokens,
+      hits,
       finishes,
       reference,
       hits > 0 ? stats.damage / hits : 0
@@ -64,7 +68,7 @@ function overlayBossStats(
     result[key] = {
       ...stats,
       avgDamage,
-      qualifyingSweepsGuild: adjustedCount - stats.tokens,
+      qualifyingSweepsGuild: adjustedCount - hits,
       vsGuildAvg: (avgDamage / reference - 1) * 100
     }
   }
@@ -81,7 +85,7 @@ export function weightedGuildDelta({
     ...Object.values(bossStats ?? {}),
     ...Object.values(primeStats ?? {})
   ]) {
-    const count = target.tokens + (target.qualifyingSweepsGuild ?? 0)
+    const count = positiveHitCount(target) + (target.qualifyingSweepsGuild ?? 0)
     if (
       target.vsGuildAvg === VS_GUILD_NA ||
       !Number.isFinite(target.vsGuildAvg) ||

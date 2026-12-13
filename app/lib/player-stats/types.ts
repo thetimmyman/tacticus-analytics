@@ -4,6 +4,8 @@ export interface BossDetail {
   bossName: string
   vsGuild: number
   vsCluster: number
+  hasGuildComparison?: boolean
+  hasClusterComparison?: boolean
   battles: number
   playerAvgDamage?: number
   /** Raw totals allow recomputation under a different sweep threshold. */
@@ -78,4 +80,10 @@ export interface GuildScoreRpcRow {
   user_id: string
   weighted_vs_guild: number
   battle_count: number
+}
+
+export interface GuildHistoryRows {
+  guildCode: string
+  guildAvgRpcData: GuildAvgRpcRow[]
+  guildPlayerScoresData: GuildScoreRpcRow[]
 }

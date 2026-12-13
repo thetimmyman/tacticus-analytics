@@ -60,6 +60,8 @@ export interface PlayerStats {
   vsClusterAvg: number
   vsGuildAvg: number
   bossStats: Record<string, BossStatDetail>
+  hasGuildComparison?: boolean
+  hasClusterComparison?: boolean
   primeStats: Record<string, BossStatDetail>
   historicalTokens: Record<string, number>
   historicalTotalDamage?: Record<string, number>

@@ -130,6 +130,38 @@ test('corrupted checkpoint blocks transition resumption without altering origina
     'committed-row'
   )
 })
+test('a shared final step is pinned and rechecked before the upgrade runs', async () => {
+  const f = await fixture()
+  await legacy(f)
+  const manifest = join(f.schemaDirectory, 'migrations.json')
+  const [step] = JSON.parse(await readFile(manifest, 'utf8'))
+  const first = await readFile(
+    join(f.schemaDirectory, 'migrations', step.file),
+    'utf8'
+  )
+  const last = 'SELECT 2;'
+  step.append = '002-shared.sql'
+  step.sha256 = createHash('sha256')
+    .update(first + '\n' + last)
+    .digest('hex')
+  const file = join(f.schemaDirectory, 'migrations', step.append)
+  await writeFile(file, last)
+  await writeFile(manifest, JSON.stringify([step]))
+  const plan = await prepareSchema(f)
+  await writeFile(file, 'SELECT 3;')
+  const queries = []
+  const psql = async (sql) => {
+    if (sql.startsWith('SELECT')) return 'f'
+    queries.push(sql)
+  }
+  await assert.rejects(completeSchema({ ...f, plan, psql }), /Incompatible/)
+  assert.equal(queries.length, 0)
+  await writeFile(file, last)
+  await completeSchema({ ...f, plan, psql })
+  assert.equal(queries.length, 1)
+  assert.ok(queries[0].includes(first + '\n' + last))
+  assert.ok(queries[0].includes(step.sha256))
+})
 test('a committed target receipt completes an interrupted marker without applying SQL twice', async () => {
   const f = await fixture()
   await legacy(f)

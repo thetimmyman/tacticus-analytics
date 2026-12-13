@@ -1,20 +1,16 @@
 import type {
   HistoricalDataRow,
   HistoricalPerformanceEntry,
-  GuildAvgRpcRow,
-  GuildScoreRpcRow
+  GuildHistoryRows
 } from './types'
 import { isSweepBattle, type PartialBattleRow } from './utils'
 import { applyQualifyingSweepException } from '@/app/lib/calculations/utils/sweep-helpers'
 
-export interface AggregationInput {
+export interface AggregationInput extends GuildHistoryRows {
   seasons: string[]
   playerData: HistoricalDataRow[]
   playerTokenData: HistoricalDataRow[]
-  guildAvgRpcData: GuildAvgRpcRow[]
-  additionalGuildAvgData: GuildAvgRpcRow[]
-  guildPlayerScoresData: GuildScoreRpcRow[]
-  additionalGuildScoresData: GuildScoreRpcRow[]
+  transferHistory: GuildHistoryRows[]
   clusterAvgData: Array<{
     Season: string
     boss_name: string
@@ -22,7 +18,6 @@ export interface AggregationInput {
     set: number
     cluster_avg: number
   }>
-  guildCode: string
   resolvedPlayerId: string | null
 }
 
@@ -43,10 +38,7 @@ export function aggregateSeasonPerformance(
     seasons,
     playerData,
     playerTokenData,
-    guildAvgRpcData,
-    additionalGuildAvgData,
-    guildPlayerScoresData,
-    additionalGuildScoresData,
+    transferHistory,
     clusterAvgData,
     guildCode,
     resolvedPlayerId
@@ -65,13 +57,10 @@ export function aggregateSeasonPerformance(
   })
 
   seasons.forEach((seasonKey) => {
-    const seasonPlayerTokensRaw = playerTokenData.filter(
+    // A failed attack still contributes to the cost per season.
+    const seasonPlayerTokens = playerTokenData.filter(
       (row) => row.Season === seasonKey
     )
-    const seasonPlayerTokens = seasonPlayerTokensRaw.filter(
-      (row) => typeof row.damageDealt === 'number' && row.damageDealt > 0
-    )
-
     const totalTokensAll = seasonPlayerTokens.length
     historicalTokens[seasonKey] = totalTokensAll
     const totalSeasonDamageAll = seasonPlayerTokens.reduce(
@@ -117,15 +106,15 @@ export function aggregateSeasonPerformance(
       [...seasonGuildCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ||
       guildCode
 
-    const allGuildAvgData =
+    const reference =
       seasonGuild === guildCode
-        ? guildAvgRpcData
-        : [...guildAvgRpcData, ...additionalGuildAvgData]
+        ? input
+        : transferHistory.find((entry) => entry.guildCode === seasonGuild)
     const guildBossAverages = new Map<
       string,
       { totalDamage: number; battleCount: number; avgDamage: number }
     >()
-    allGuildAvgData
+    reference?.guildAvgRpcData
       .filter((row) => row.season === seasonKey)
       .forEach((row) => {
         guildBossAverages.set(row.boss_key, {
@@ -219,8 +208,8 @@ export function aggregateSeasonPerformance(
           ? clusterAdj.adjustedDamage / clusterEffectiveCount
           : 0
 
-      let vsGuild = 0
-      let vsCluster = 0
+      let vsGuild: number | null = null
+      let vsCluster: number | null = null
 
       if (guildAvg && guildAvg.avgDamage > 0 && guildEffectiveCount > 0) {
         vsGuild = (playerAvgForGuild / guildAvg.avgDamage - 1) * 100
@@ -235,8 +224,10 @@ export function aggregateSeasonPerformance(
 
       bossDetails.push({
         bossName: bossKey.replace(/_{2,}/g, '_'),
-        vsGuild,
-        vsCluster,
+        vsGuild: vsGuild ?? 0,
+        vsCluster: vsCluster ?? 0,
+        hasGuildComparison: vsGuild !== null,
+        hasClusterComparison: vsCluster !== null,
         battles: guildEffectiveCount || playerTotals.battleCount,
         playerAvgDamage: playerAvgForGuild,
         nonSweepDamage: playerTotals.totalDamage,
@@ -259,26 +250,21 @@ export function aggregateSeasonPerformance(
       guild: seasonGuild
     }
 
-    if (resolvedPlayerId) {
-      const allSeasonScores =
-        seasonGuild === guildCode
-          ? guildPlayerScoresData
-          : [...guildPlayerScoresData, ...additionalGuildScoresData]
-      const seasonScores = allSeasonScores
-        .filter((row) => row.season === seasonKey)
-        .sort((a, b) => b.weighted_vs_guild - a.weighted_vs_guild)
-
+    if (resolvedPlayerId && reference) {
+      const seasonScores = reference.guildPlayerScoresData.filter(
+        (row) => row.season === seasonKey
+      )
       if (seasonScores.length > 0) {
-        const guildRankIndex = seasonScores.findIndex(
+        const own = seasonScores.find(
           (entry) => entry.user_id === resolvedPlayerId
         )
-        const existingEntry = performanceData[seasonKey] ?? {
-          vsGuild: 0,
-          vsCluster: 0
-        }
         performanceData[seasonKey] = {
-          ...existingEntry,
-          guildRank: guildRankIndex >= 0 ? guildRankIndex + 1 : undefined,
+          ...performanceData[seasonKey],
+          guildRank: own
+            ? seasonScores.filter(
+                (score) => score.weighted_vs_guild > own.weighted_vs_guild
+              ).length + 1
+            : undefined,
           totalPlayersInGuild: seasonScores.length
         }
       }

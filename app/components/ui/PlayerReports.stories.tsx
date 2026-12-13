@@ -101,3 +101,5 @@ export const FirstSeason: Story = {}
 export const Restricted: Story = {}
 
 export const Preferences: Story = {}
+
+export const MeasuredTie: Story = {}

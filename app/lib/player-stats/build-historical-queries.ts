@@ -5,6 +5,7 @@ const logger = createComponentLogger(
 )
 import type {
   HistoricalDataRow,
+  GuildHistoryRows,
   GuildAvgRpcRow,
   GuildScoreRpcRow
 } from './types'
@@ -23,8 +24,7 @@ export interface BulkQueryResult {
     battle_count: number
   }>
   playerTokenData: HistoricalDataRow[]
-  additionalGuildAvgData: GuildAvgRpcRow[]
-  additionalGuildScoresData: GuildScoreRpcRow[]
+  transferHistory: GuildHistoryRows[]
 }
 
 export async function executeBulkQueries(
@@ -98,7 +98,6 @@ export async function executeBulkQueries(
       .in('Guild', guildCodes)
       .in('Season', seasons)
       .eq('damageType', 'Battle')
-      .gt('damageDealt', 0)
       .order('startedOn', { ascending: false }),
     supabase.rpc('get_guild_player_scores_batch', {
       p_guild_code: guildCode,
@@ -129,44 +128,33 @@ export async function executeBulkQueries(
     )
   }
 
-  const playerHistoricalGuilds = new Set<string>()
-  playerData.forEach((row) => {
-    if (row.Guild) playerHistoricalGuilds.add(String(row.Guild).trim())
-  })
-  const additionalGuilds = [...playerHistoricalGuilds].filter(
-    (g) => g && g !== guildCode
-  )
-
-  let additionalGuildAvgData: GuildAvgRpcRow[] = []
-  let additionalGuildScoresData: GuildScoreRpcRow[] = []
-  if (additionalGuilds.length > 0) {
-    const additionalResults = await Promise.all(
-      additionalGuilds.map(async (additionalGuild) => {
+  // Neither batch result includes its guild. Keep both with their query scope.
+  const seasonsByGuild = new Map<string, Set<string>>()
+  for (const { Guild, Season } of playerData) {
+    const code = Guild?.trim()
+    if (!Season || !code || code === guildCode) continue
+    if (!seasonsByGuild.has(code)) seasonsByGuild.set(code, new Set())
+    seasonsByGuild.get(code)?.add(Season)
+  }
+  const transferHistory = await Promise.all(
+    [...seasonsByGuild].map(
+      async ([code, played]): Promise<GuildHistoryRows> => {
+        const args = {
+          p_guild_code: code,
+          p_seasons: seasons.filter((s) => played.has(s))
+        }
         const [avgResult, scoresResult] = await Promise.all([
-          supabase.rpc('get_guild_boss_averages_batch', {
-            p_guild_code: additionalGuild,
-            p_seasons: seasons
-          }),
-          supabase.rpc('get_guild_player_scores_batch', {
-            p_guild_code: additionalGuild,
-            p_seasons: seasons
-          })
+          supabase.rpc('get_guild_boss_averages_batch', args),
+          supabase.rpc('get_guild_player_scores_batch', args)
         ])
         return {
-          guild: additionalGuild,
-          avgData: (avgResult.data || []) as GuildAvgRpcRow[],
-          scoresData: (scoresResult.data || []) as GuildScoreRpcRow[]
+          guildCode: code,
+          guildAvgRpcData: avgResult.data ?? [],
+          guildPlayerScoresData: scoresResult.data ?? []
         }
-      })
+      }
     )
-    additionalResults.forEach((r) => {
-      additionalGuildAvgData = [...additionalGuildAvgData, ...r.avgData]
-      additionalGuildScoresData = [
-        ...additionalGuildScoresData,
-        ...r.scoresData
-      ]
-    })
-  }
+  )
 
   const clusterAvgData =
     playerClusterCode && clusterAvgResult && 'data' in clusterAvgResult
@@ -181,7 +169,6 @@ export async function executeBulkQueries(
     guildPlayerScoresData,
     clusterAvgData,
     playerTokenData,
-    additionalGuildAvgData,
-    additionalGuildScoresData
+    transferHistory
   }
 }

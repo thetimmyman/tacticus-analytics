@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { displayScores } from '@/app/lib/player-stats/display-scores'
 import { fetchPlayerStats } from '@/app/(dashboard)/player-stats/search/[searchName]/actions'
 import {
   isStaleServerActionError,
@@ -34,7 +35,7 @@ function buildPlayerStatsFromResult(
     (src.bossStats as Record<string, BossStatDetail>) ?? {}
   ).forEach(([name, bossData]) => {
     const prior = samePlayer ? previousStats?.bossStats?.[name] : undefined
-    nextBossStats[name] = { ...(prior ?? {}), ...bossData } as BossStatDetail
+    nextBossStats[name] = { ...prior, ...bossData, ...displayScores(bossData) }
   })
 
   const nextPrimeStats: Record<string, BossStatDetail> = {}
@@ -42,11 +43,16 @@ function buildPlayerStatsFromResult(
     (src.primeStats as Record<string, BossStatDetail>) ?? {}
   ).forEach(([name, primeData]) => {
     const prior = samePlayer ? previousStats?.primeStats?.[name] : undefined
-    nextPrimeStats[name] = { ...(prior ?? {}), ...primeData } as BossStatDetail
+    nextPrimeStats[name] = {
+      ...prior,
+      ...primeData,
+      ...displayScores(primeData)
+    }
   })
 
   return {
     ...src,
+    ...displayScores(src),
     playerKey,
     bossStats: nextBossStats,
     primeStats: nextPrimeStats,
