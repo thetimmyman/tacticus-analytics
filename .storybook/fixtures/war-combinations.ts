@@ -1,4 +1,4 @@
-import { personalTeamTable } from './personal-lineups'
+import { personalRoster, personalTeamTable } from './personal-lineups'
 
 const key = 'ui-war-combinations--'
 export function combinationsScene() {
@@ -143,10 +143,129 @@ export function combinationRows(url: URL, scene: string) {
   }
 }
 
+export const analyzerKeys = names.slice(0, 5)
+export function exampleAnalysis(scene: string, variant = false) {
+  if (variant)
+    return {
+      analysis: {
+        totalUsed: 8,
+        wins: 6,
+        losses: 2,
+        winRate: 75,
+        avgScore: 804.5,
+        zoneBreakdown: [
+          { zoneType: 'Headquarters', uses: 5, winRate: 60 },
+          { zoneType: 'ComsStation', uses: 3, winRate: 100 }
+        ],
+        debuffBreakdown: [
+          { debuffLevel: '0', uses: 6, winRate: 66.7 },
+          { debuffLevel: '1', uses: 2, winRate: 100 }
+        ],
+        matchups: [
+          { defenderTeam: names.slice(5, 10).join(','), uses: 5, winRate: 80 },
+          { defenderTeam: names.slice(7, 12).join(','), uses: 3, winRate: 66.7 }
+        ]
+      }
+    }
+  const empty = scene === 'analyzer-empty'
+  const missing = scene === 'analyzer-partial'
+  return {
+    analysis: empty
+      ? {
+          totalUsed: 0,
+          wins: 0,
+          losses: 0,
+          winRate: 0,
+          avgScore: 0,
+          zoneBreakdown: [],
+          debuffBreakdown: [],
+          matchups: []
+        }
+      : missing
+        ? {
+            totalUsed: 1,
+            wins: 0,
+            losses: 0,
+            winRate: 0,
+            avgScore: null,
+            zoneBreakdown: [{ zoneType: null, uses: 1, winRate: 0 }],
+            debuffBreakdown: [{ debuffLevel: null, uses: 1, winRate: 0 }],
+            matchups: []
+          }
+        : {
+            totalUsed: 28,
+            wins: 19,
+            losses: 9,
+            winRate: 67.9,
+            avgScore: 727.1,
+            zoneBreakdown: [
+              { zoneType: 'ComsStation', uses: 12, winRate: 75 },
+              { zoneType: 'Headquarters', uses: 8, winRate: 50 },
+              { zoneType: 'MedicaeStation', uses: 6, winRate: 100 },
+              { zoneType: 'Frontline', uses: 2, winRate: 0 }
+            ],
+            debuffBreakdown: [
+              { debuffLevel: '0', uses: 15, winRate: 60 },
+              { debuffLevel: '1', uses: 8, winRate: 75 },
+              { debuffLevel: '2', uses: 5, winRate: 80 }
+            ],
+            matchups: [
+              {
+                defenderTeam: names.slice(5, 10).join(','),
+                uses: 8,
+                winRate: 75
+              },
+              {
+                defenderTeam: names.slice(7, 12).join(','),
+                uses: 6,
+                winRate: 50
+              },
+              {
+                defenderTeam: names.slice(0, 5).join(','),
+                uses: 5,
+                winRate: 80
+              },
+              {
+                defenderTeam: names.slice(2, 6).join(','),
+                uses: 4,
+                winRate: 75
+              },
+              {
+                defenderTeam: names.slice(4, 9).join(','),
+                uses: 2,
+                winRate: 100
+              },
+              { defenderTeam: names.slice(6, 7).join(','), uses: 1, winRate: 0 }
+            ]
+          }
+  }
+}
+
 export function combinationsApi() {
   let failed = false
-  return async (url: URL) => {
+  return async (url: URL, init?: RequestInit) => {
     const scene = combinationsScene()
+    if (url.pathname === '/api/wars/analytics/team') {
+      if (scene === 'analyzer-pending')
+        await new Promise((resolve) => setTimeout(resolve, 4000))
+      if (scene === 'analyzer-retry' && !failed) {
+        failed = true
+        return new Response(null, { status: 503 })
+      }
+      const keys =
+        typeof init?.body === 'string' ? JSON.parse(init.body).heroKeys : []
+      return Response.json(
+        exampleAnalysis(scene, keys?.includes('eldarFarseer'))
+      )
+    }
+    if (url.pathname === '/api/player/roster')
+      return personalRoster(
+        scene === 'analyzer-offline'
+          ? 'roster-error'
+          : scene === 'analyzer-catalog'
+            ? 'no-roster'
+            : scene
+      )
     if (
       scene === 'pending' ||
       scene === 'core-pending' ||

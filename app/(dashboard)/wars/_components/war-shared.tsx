@@ -162,7 +162,7 @@ export function UnitPortrait({
 }
 
 /** A lineup can contain more than one instance of the same unit. */
-export function lineupEntries(units: Unit[]) {
+export function lineupEntries<T extends { id: string }>(units: T[]) {
   const occurrences = new Map<string, number>()
   return units.map((unit) => {
     const copy = (occurrences.get(unit.id) ?? 0) + 1

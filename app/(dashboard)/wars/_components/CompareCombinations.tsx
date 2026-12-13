@@ -1,8 +1,9 @@
 import { useId, useState } from 'react'
 import Link from 'next/link'
 import { Check, ArrowRight } from 'lucide-react'
-import { Button, DataTable, Stat } from '@tacticus/ui-kit'
+import { Button, Stat } from '@tacticus/ui-kit'
 import { ModalShell } from '@/app/components/ui/ModalShell'
+import { TeamRecords } from './TeamRecords'
 import { LineupPortrait } from './LineupPortrait'
 import { lineupEntries } from './war-shared'
 import { rate, splitTeams, terms, type Side, type Team } from './combinations'
@@ -60,40 +61,7 @@ function Comparison({
   ]
   return (
     <>
-      <DataTable
-        aria-label="Team records"
-        rows={rows}
-        rowKey={(row) => row.name}
-        density="compact"
-        tableClassName="table-fixed text-sm [&_td]:px-1! [&_th]:px-1! [&_td]:wrap-anywhere [&_th]:whitespace-normal!"
-        columns={[
-          {
-            key: 'name',
-            header: 'Record',
-            render: (row) => row.name,
-            sortable: false,
-            rowHeader: true
-          },
-          {
-            key: 'a',
-            header: 'Pinned',
-            render: (row) => (
-              <span className="font-semibold tabular-nums">{row.a}</span>
-            ),
-            sortable: false,
-            align: 'right'
-          },
-          {
-            key: 'b',
-            header: 'Selected',
-            render: (row) => (
-              <span className="font-semibold tabular-nums">{row.b}</span>
-            ),
-            sortable: false,
-            align: 'right'
-          }
-        ]}
-      />
+      <TeamRecords rows={rows} />
       <div className="grid grid-cols-2 gap-3">
         <Heroes units={groups.left} label="Pinned only" />
         <Heroes units={groups.right} label="Selected only" />
@@ -270,6 +238,7 @@ export function CompareCombinations({
   period,
   find,
   fullLineups,
+  analyze,
   close,
   pin
 }: {
@@ -279,6 +248,7 @@ export function CompareCombinations({
   period: string
   find: (names: string) => void
   fullLineups: string
+  analyze?: string
   close: () => void
   pin?: () => void
 }) {
@@ -304,6 +274,14 @@ export function CompareCombinations({
         <Comparison side={side} left={reference} right={team} />
       ) : (
         <Detail team={team} side={side} find={find} fullLineups={fullLineups} />
+      )}
+      {!reference && analyze && (
+        <Link
+          href={analyze}
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-2 text-sm font-semibold text-on-cta-wh40k hover:filter-none"
+        >
+          Analyze with my guild <ArrowRight aria-hidden className="size-4" />
+        </Link>
       )}
       {pin && (
         <Button

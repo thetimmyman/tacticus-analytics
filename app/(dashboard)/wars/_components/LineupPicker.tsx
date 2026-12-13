@@ -22,8 +22,10 @@ function ChoiceList({
   chosen,
   onPick,
   disabled,
-  kind
+  kind,
+  showLevel = false
 }: {
+  showLevel?: boolean
   items: EnrichedRosterUnit[]
   chosen: string[]
   onPick: (id: string) => void
@@ -128,6 +130,11 @@ function ChoiceList({
                   {rank}
                 </span>
               )}
+              {showLevel && unit.xpLevel != null && (
+                <span className="text-xs text-secondary-wh40k">
+                  Level {unit.xpLevel}
+                </span>
+              )}
               {(stars != null || abilities) && (
                 <span className="mt-auto flex w-full flex-wrap items-center justify-center gap-x-1 text-xs tabular-nums text-secondary-wh40k">
                   {stars != null && (
@@ -169,8 +176,12 @@ export function HeroChoices({
   disabled,
   pick,
   retry,
-  needsKey
+  needsKey,
+  browsingCatalog = false,
+  showLevel = false
 }: {
+  browsingCatalog?: boolean
+  showLevel?: boolean
   source: TeamChoices
   selected: string[]
   roster: boolean
@@ -271,7 +282,7 @@ export function HeroChoices({
           order('high')
         }}
       />
-      {!roster && (
+      {!roster && !browsingCatalog && (
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 text-xs">
           <p className="min-w-0 flex-1 basis-44">
             {needsKey
@@ -306,6 +317,7 @@ export function HeroChoices({
       {sorted.length > 0 && (
         <ChoiceList
           kind="Hero"
+          showLevel={showLevel}
           items={sorted}
           chosen={ids}
           disabled={disabled}

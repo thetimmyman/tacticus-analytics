@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
+import { analysisHref } from '@/app/lib/war/team-analysis'
 import { useSearchParams } from 'next/navigation'
 import { Button, Panel } from '@tacticus/ui-kit'
 import { Pin, X } from 'lucide-react'
@@ -256,6 +257,14 @@ function Report({
             <CompareCombinations
               side={side}
               period={period}
+              analyze={
+                side === 'offense'
+                  ? analysisHref(
+                      active.units.map((unit) => unit.id),
+                      raidSeason
+                    )
+                  : undefined
+              }
               fullLineups={teamHref('/wars/lineups/' + side, raidSeason, {
                 ...choice,
                 size: 5,

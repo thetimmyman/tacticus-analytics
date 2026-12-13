@@ -1,7 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
-import { combinationsApi } from '../../../.storybook/fixtures/war-combinations'
+import TeamAnalyzerPage from '@/app/(dashboard)/wars/analyze/team/ClientPage'
+import {
+  analyzerKeys,
+  combinationsApi
+} from '../../../.storybook/fixtures/war-combinations'
 import WarCombinations from '@/app/(dashboard)/wars/_components/WarCombinations'
 import AttackerPerformancePage from '@/app/(dashboard)/wars/performance/attackers/ClientPage'
 import DefenderPerformancePage from '@/app/(dashboard)/wars/performance/defenders/ClientPage'
@@ -17,7 +21,11 @@ const meta: Meta = {
         input instanceof Request ? input.url : String(input),
         location.origin
       )
-      if (url.pathname.startsWith('/api/wars/analytics/')) return mock(url)
+      if (
+        url.pathname === '/api/player/roster' ||
+        url.pathname.startsWith('/api/wars/analytics/')
+      )
+        return mock(url, init)
       if (url.pathname.startsWith('/api/')) return Response.json({})
       return original(input, init)
     }
@@ -96,3 +104,34 @@ export const NoGuild: Story = {
     </ExampleShell>
   )
 }
+
+function analyzer(team?: string, guildCode: string | null = 'EXAMPLE'): Story {
+  return {
+    parameters: {
+      nextjs: {
+        navigation: {
+          pathname: '/wars/analyze/team',
+          query: { season: '112', ...(team ? { team } : {}) }
+        }
+      }
+    },
+    render: () => (
+      <ExampleShell role="member">
+        <RadixTooltipProvider>
+          <TeamAnalyzerPage guildCode={guildCode} />
+        </RadixTooltipProvider>
+      </ExampleShell>
+    )
+  }
+}
+export const Analyzer = analyzer()
+export const AnalyzerTeam = analyzer(analyzerKeys.join(','))
+export const AnalyzerOffline = analyzer()
+export const AnalyzerCatalog = analyzer()
+
+export const AnalyzerEmpty = analyzer(analyzerKeys.join(','))
+export const AnalyzerPartial = analyzer(analyzerKeys.join(','))
+export const AnalyzerRetry = analyzer(analyzerKeys.join(','))
+export const AnalyzerPending = analyzer(analyzerKeys.join(','))
+export const AnalyzerInvalid = analyzer('one,two')
+export const AnalyzerNoGuild = analyzer(undefined, null)

@@ -158,16 +158,7 @@ export type UnitPerformance = {
   avgKills: number | null
 }
 
-export type TeamAnalysis = {
-  totalUsed: number
-  wins: number
-  losses: number
-  winRate: number
-  matchups: Array<{ defenderTeam: string; winRate: number; uses: number }>
-  /** The RPC returns `zone_type` under `zoneName`; the route renames it. */
-  zoneBreakdown: Array<{ zoneType: string; winRate: number; uses: number }>
-  debuffBreakdown: Array<{ debuffLevel: string; winRate: number; uses: number }>
-}
+export type { TeamAnalysis } from '@/app/lib/war/team-analysis'
 
 export type WarPlayerStatsRow = {
   player_id: string | null

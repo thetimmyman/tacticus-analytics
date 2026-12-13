@@ -1,27 +1,27 @@
-import { useMutation } from '@tanstack/react-query'
-import type { TeamAnalysis } from '../_types'
+import { useQuery } from '@tanstack/react-query'
+import { teamReport, type TeamRequest } from '@/app/lib/war/team-analysis'
 
-type TeamAnalysisResponse = {
-  analysis: TeamAnalysis
-}
-
-async function analyzeTeam(heroKeys: string[]): Promise<TeamAnalysis> {
-  const res = await fetch('/api/wars/analytics/team', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ heroKeys })
-  })
-
-  if (!res.ok) {
-    throw new Error('Failed to analyze team composition')
-  }
-
-  const data: TeamAnalysisResponse = await res.json()
-  return data.analysis
-}
-
-export function useTeamAnalysis() {
-  return useMutation({
-    mutationFn: analyzeTeam
+export function useTeamAnalysis(guildCode: string, request: TeamRequest) {
+  return useQuery({
+    queryKey: [
+      'guild-attack-team',
+      guildCode,
+      request.seasonCount,
+      [...request.heroKeys].sort()
+    ],
+    queryFn: async ({ signal }) => {
+      const response = await fetch('/api/wars/analytics/team', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+        signal
+      })
+      if (!response.ok) throw new Error('Guild attacks could not be loaded')
+      const body = await response.json()
+      return teamReport.parse(body.analysis)
+    },
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    retry: false
   })
 }

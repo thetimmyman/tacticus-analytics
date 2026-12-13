@@ -44,6 +44,25 @@ const open = async (
   return read
 }
 describe('Compare teams', () => {
+  it.each(['offense', 'defense'] as const)(
+    'links only a five-hero attack to guild analysis from %s',
+    async (side) => {
+      await open(side)
+      fireEvent.click(button('Details for team 1'))
+      const dialog = await screen.findByRole('dialog')
+      const link = within(dialog).queryByRole('link', {
+        name: 'Analyze with my guild'
+      })
+      if (side === 'defense') {
+        expect(link).toBeNull()
+        return
+      }
+      const url = new URL(link!.getAttribute('href')!, 'https://example.test')
+      expect(url.pathname).toBe('/wars/analyze/team')
+      expect(url.searchParams.get('season')).toBe('112')
+      expect(url.searchParams.get('team')?.split(',')).toHaveLength(5)
+    }
+  )
   it('searches beyond the first page without fetching on every keystroke and keeps the side link scoped', async () => {
     const read = await open()
     const area = screen.getByRole('searchbox', { name: 'Find heroes' })
