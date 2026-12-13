@@ -24,7 +24,7 @@ const meta: Meta = {
         location.origin
       )
       return url.pathname.startsWith('/api/')
-        ? configRead(url)
+        ? configRead(url, init)
         : original(input, init)
     }
     return () => {
@@ -67,3 +67,11 @@ export const DeleteError: Story = {}
 export const NoRoster: Story = {}
 export const RosterError: Story = {}
 export const OldHero: Story = {}
+
+export const PartialImport: Story = {}
+export const ImportError: Story = {}
+export const ImportPending: Story = {}
+export const Override: Story = {}
+export const ArchiveOnly: Story = {}
+export const ExportEmpty: Story = {}
+export const ExportError: Story = {}

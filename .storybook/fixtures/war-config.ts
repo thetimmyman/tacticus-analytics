@@ -1,3 +1,4 @@
+import { exampleTransfer } from './war-import'
 import {
   resetPersonalTeams,
   personalTeamTable,
@@ -91,7 +92,9 @@ export function configTable(scene: string, table: string) {
   }
   return builder
 }
-export function configRead(url: URL) {
+export function configRead(url: URL, init?: RequestInit) {
+  if (url.pathname.startsWith('/api/guild-war/'))
+    return exampleTransfer(configScene(), url, init)
   if (url.pathname === '/api/player/roster')
     return personalRoster(configScene())
   return Response.json({})
