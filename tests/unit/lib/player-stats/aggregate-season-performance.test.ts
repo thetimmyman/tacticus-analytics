@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { aggregateSeasonPerformance } from '@/app/lib/player-stats/aggregate-season-performance'
+import { computeReliabilityFallback } from '@/app/lib/player-stats/enrich-rankings'
 import type { AggregationInput } from '@/app/lib/player-stats/aggregate-season-performance'
 import type {
   HistoricalDataRow,
@@ -148,6 +149,32 @@ describe('aggregateSeasonPerformance', () => {
   })
 
   describe('multiple bosses', () => {
+    it('leaves unscored finishes out of reliability but keeps real zeroes and raw hits', () => {
+      const rows = [
+        makeRow({ damageDealt: 80000 }),
+        makeRow({ Name: 'Sample', damageDealt: 10, remainingHp: 0 })
+      ]
+      const result = aggregateSeasonPerformance(
+        makeInput({
+          playerData: rows,
+          playerTokenData: rows,
+          guildAvgRpcData: [
+            makeGuildAvg(),
+            makeGuildAvg({ boss_key: ['Sample', 'Legendary', '1'].join('_') })
+          ]
+        })
+      )
+      const targets = result.performanceData['25'].bossDetails
+      expect(computeReliabilityFallback(targets)).toBeNull()
+      expect(
+        computeReliabilityFallback([...(targets ?? []), { vsGuild: 50 }])
+      ).toBe(80)
+      expect(targets?.find((t) => t.sweepDamages)).toMatchObject({
+        hasGuildComparison: false,
+        sweepDamages: [10]
+      })
+    })
+
     it('computes weighted average across bosses', () => {
       const result = aggregateSeasonPerformance(
         makeInput({

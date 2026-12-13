@@ -4,6 +4,8 @@ export interface BossDetail {
   bossName: string
   vsGuild: number
   vsCluster: number
+  hasGuildComparison?: boolean
+  hasClusterComparison?: boolean
   battles: number
   playerAvgDamage?: number
   /** Raw totals allow recomputation under a different sweep threshold. */

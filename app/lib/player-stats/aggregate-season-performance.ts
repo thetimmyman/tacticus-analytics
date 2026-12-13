@@ -211,8 +211,8 @@ export function aggregateSeasonPerformance(
           ? clusterAdj.adjustedDamage / clusterEffectiveCount
           : 0
 
-      let vsGuild = 0
-      let vsCluster = 0
+      let vsGuild: number | null = null
+      let vsCluster: number | null = null
 
       if (guildAvg && guildAvg.avgDamage > 0 && guildEffectiveCount > 0) {
         vsGuild = (playerAvgForGuild / guildAvg.avgDamage - 1) * 100
@@ -227,8 +227,10 @@ export function aggregateSeasonPerformance(
 
       bossDetails.push({
         bossName: bossKey.replace(/_{2,}/g, '_'),
-        vsGuild,
-        vsCluster,
+        vsGuild: vsGuild ?? 0,
+        vsCluster: vsCluster ?? 0,
+        hasGuildComparison: vsGuild !== null,
+        hasClusterComparison: vsCluster !== null,
         battles: guildEffectiveCount || playerTotals.battleCount,
         playerAvgDamage: playerAvgForGuild,
         nonSweepDamage: playerTotals.totalDamage,
