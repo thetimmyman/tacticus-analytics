@@ -52,10 +52,12 @@ export function GuildStyleControls({
                   key={key}
                   type="button"
                   size="sm"
-                  className="min-h-9 grow px-2!"
+                  className="min-h-9 grow px-2! aria-pressed:border aria-pressed:border-transparent"
                   variant={active ? 'default' : 'outline'}
                   aria-pressed={active}
-                  onClick={() => change({ ...style, crestLayout: key })}
+                  onClick={() => {
+                    if (!active) change({ ...style, crestLayout: key })
+                  }}
                 >
                   {layouts[key]}
                 </Button>
