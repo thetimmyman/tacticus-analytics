@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useEffect, useState, type FormEvent } from 'react'
 import { Button, Input, Textarea } from '@tacticus/ui-kit'
 import {
   MAX_NOTE_LENGTH,
@@ -19,6 +19,8 @@ interface GoalFormProps {
   /** Return a message to keep the form open and show it, or null when saved. */
   onSave: (fields: Fields) => string | null
   onCancel: () => void
+  changed?: boolean
+  hint?: string
 }
 
 function Field({
@@ -54,10 +56,7 @@ function Field({
         </p>
       ) : (
         hint && (
-          <p
-            id={`${id}-hint`}
-            className="text-micro text-secondary-wh40k sm:text-xs"
-          >
+          <p id={`${id}-hint`} className="text-xs text-secondary-wh40k">
             {hint}
           </p>
         )
@@ -66,11 +65,25 @@ function Field({
   )
 }
 
-export function GoalForm({ mode, initial, onSave, onCancel }: GoalFormProps) {
+export function GoalForm({
+  mode,
+  initial,
+  onSave,
+  onCancel,
+  changed = false,
+  hint
+}: GoalFormProps) {
   const base = useId()
   const [draft, setDraft] = useState(initial)
   const [errors, setErrors] = useState<DraftErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (Object.keys(errors).length > 0)
+      formRef.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus()
+  }, [errors])
   const titleId = `${base}-heading`
 
   const set = (field: DraftField) => (value: string) =>
@@ -105,7 +118,7 @@ export function GoalForm({ mode, initial, onSave, onCancel }: GoalFormProps) {
     setFormError(onSave(parsed.fields))
   }
 
-  const inputClass = 'min-h-11'
+  const inputClass = 'min-h-11 text-base sm:text-sm'
   return (
     <ModalShell
       size="md"
@@ -115,10 +128,20 @@ export function GoalForm({ mode, initial, onSave, onCancel }: GoalFormProps) {
       showCloseButton={false}
       contentClassName="p-4 sm:p-6"
     >
-      <form onSubmit={submit} noValidate className="space-y-3">
+      <form ref={formRef} onSubmit={submit} noValidate className="space-y-3">
         <h2 id={titleId} className="text-lg font-bold text-primary-wh40k">
           {mode === 'add' ? 'Add a goal' : 'Edit goal'}
         </h2>
+        {changed && (
+          <p
+            role="alert"
+            className="rounded-lg border border-(--card-border) bg-(--bg-secondary) p-3 text-sm"
+          >
+            This goal changed in another tab. Save your draft as a new goal or
+            cancel to see the latest list.
+          </p>
+        )}
+        {hint && <p className="text-sm text-secondary-wh40k">{hint}</p>}
         <Field id={`${base}-title`} label="Title" error={errors.title}>
           <Input
             {...props('title')}
@@ -176,7 +199,11 @@ export function GoalForm({ mode, initial, onSave, onCancel }: GoalFormProps) {
           hint={`Optional. ${draft.note.length}/${MAX_NOTE_LENGTH}`}
           error={errors.note}
         >
-          <Textarea {...props('note', true)} rows={3} />
+          <Textarea
+            {...props('note', true)}
+            rows={2}
+            className="text-base sm:text-sm"
+          />
         </Field>
         {formError && (
           <p role="alert" className="text-sm font-medium text-(--danger)">
@@ -193,7 +220,11 @@ export function GoalForm({ mode, initial, onSave, onCancel }: GoalFormProps) {
             Cancel
           </Button>
           <Button type="submit" className="min-h-11">
-            {mode === 'add' ? 'Add goal' : 'Save changes'}
+            {changed
+              ? 'Save as new goal'
+              : mode === 'add'
+                ? 'Add goal'
+                : 'Save changes'}
           </Button>
         </div>
       </form>

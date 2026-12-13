@@ -12,6 +12,7 @@ import { ModalShell } from '@/app/components/ui/ModalShell'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { formatShortDate } from '@/app/lib/season-date/date-format'
 import type { AwardSeries, AwardTier } from '@/app/lib/achievements/collection'
+import { AwardGoal } from './AwardGoal'
 import { AwardMedal } from './AwardMedal'
 import {
   number,
@@ -60,11 +61,13 @@ export function AwardDetails({
   row,
   initial,
   isSelf,
+  viewerUserId,
   close
 }: {
   row: AwardProgress
   initial: AwardTier
   isSelf: boolean
+  viewerUserId?: string
   close: () => void
 }) {
   const id = useId()
@@ -182,6 +185,18 @@ export function AwardDetails({
         {explanation && (
           <p className="text-xs text-secondary-wh40k">{explanation}</p>
         )}
+        {isSelf &&
+          viewerUserId &&
+          !single &&
+          !unavailable &&
+          !selected.unlocked && (
+            <AwardGoal
+              userId={viewerUserId}
+              key={selected.key}
+              series={series}
+              tier={selected}
+            />
+          )}
         {action && (
           <Link
             href={action.href}

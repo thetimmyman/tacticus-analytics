@@ -1,3 +1,4 @@
+import { goalsStorageKey } from '@/app/lib/goals/storage'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import AchievementsClient from '@/app/(dashboard)/achievements/AchievementsClient'
@@ -159,4 +160,56 @@ describe('showing achievement progress', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     expect(screen.getAllByRole('article')).toHaveLength(42)
   })
+})
+
+it('offers a private editable award goal only for the viewer and waits for an explicit save', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(response(payload()))
+    .mockResolvedValueOnce(response(payload(false)))
+  vi.stubGlobal('fetch', fetcher)
+  const key = goalsStorageKey('example-award-viewer')
+  localStorage.removeItem(key)
+  render(
+    <AchievementsClient
+      viewerUserId="example-award-viewer"
+      initialPlayerId="example-self"
+      players={players}
+      viewerGuildLabel="Example guild"
+      canSelectPlayers
+    />
+  )
+  const show = async () =>
+    fireEvent.click(
+      within(
+        await screen.findByRole('article', { name: 'Total Damage achievement' })
+      ).getByRole('button')
+    )
+  await show()
+  fireEvent.click(screen.getByRole('button', { name: 'Set as goal' }))
+  const draft = await screen.findByRole('dialog', { name: 'Add a goal' })
+  expect(within(draft).getByLabelText('Target')).toHaveValue('5000000')
+  expect(within(draft).getByLabelText('Current')).toHaveValue('4999999')
+  expect(localStorage.getItem(key)).toBeNull()
+  fireEvent.click(within(draft).getByRole('button', { name: 'Cancel' }))
+  expect(localStorage.getItem(key)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Set as goal' }))
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'Personal target' }
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Add goal' }))
+  expect(
+    await screen.findByRole('link', { name: 'View goals' })
+  ).toHaveAttribute('href', '/goals')
+  expect(JSON.parse(localStorage.getItem(key)!).goals).toMatchObject([
+    { title: 'Personal target', target: 5000000, current: 4999999, done: false }
+  ])
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Player' }), {
+    target: { value: 'example-member' }
+  })
+  await show()
+  expect(screen.queryByRole('button', { name: 'Set as goal' })).toBeNull()
+  localStorage.removeItem(key)
 })

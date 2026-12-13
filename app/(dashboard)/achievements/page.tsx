@@ -21,7 +21,7 @@ interface PageProps {
 }
 
 export default async function AchievementsPage({ searchParams }: PageProps) {
-  const [{ profile }, params] = await Promise.all([
+  const [{ profile, user }, params] = await Promise.all([
     requireAuth(),
     searchParams ?? Promise.resolve<{ player?: string }>({})
   ])
@@ -91,6 +91,7 @@ export default async function AchievementsPage({ searchParams }: PageProps) {
   return (
     <AchievementsClient
       initialPlayerId={initialPlayerId}
+      viewerUserId={user.id}
       players={players}
       rosterUnavailable={rosterUnavailable}
       canSelectPlayers={canSelectPlayers}

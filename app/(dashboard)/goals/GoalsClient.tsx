@@ -1,7 +1,14 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Download, HardDrive, Plus, Target, Upload } from 'lucide-react'
+import {
+  ChevronDown,
+  Download,
+  HardDrive,
+  Plus,
+  Target,
+  Upload
+} from 'lucide-react'
 import {
   Button,
   Chip,
@@ -21,7 +28,6 @@ import {
   deleteGoal,
   draftFromGoal,
   dueStatus,
-  localDateKey,
   moveGoal,
   setGoalDone,
   splitGoals,
@@ -30,31 +36,48 @@ import {
   type GoalDraft
 } from '@/app/lib/goals/model'
 import { GOAL_TEMPLATES } from '@/app/lib/goals/templates'
-import {
-  MAX_IMPORT_CHARS,
-  exportFileName,
-  exportGoalsJson,
-  mergeImportedGoals,
-  parseGoalsImport
-} from '@/app/lib/goals/transfer'
+import { GoalProgressDialog } from './GoalProgressDialog'
+import { GoalCalendar, useToday } from './GoalCalendar'
+import { useGoalTransfer } from './useGoalTransfer'
+import { allGoals, visibleGoals, matchesGoal } from './goal-view'
 import { GoalForm } from './GoalForm'
 import { GoalRow } from './GoalRow'
 import { useGoals } from './useGoals'
 
 type FormState =
   | { mode: 'add'; draft: GoalDraft }
-  | { mode: 'edit'; id: string; draft: GoalDraft }
+  | { mode: 'edit'; initial: Goal; draft: GoalDraft }
 
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`
 
 export default function GoalsClient({ userId }: { userId: string }) {
-  const { loaded, goals, load, saveProblem, commit } = useGoals(userId)
+  return <GoalWorkspace key={userId} userId={userId} />
+}
+function GoalWorkspace({ userId }: { userId: string }) {
+  const store = useGoals(userId)
+  const { loaded, goals, load, saveProblem, commit, latest, reload } = store
+  const [view, setView] = useState(allGoals)
+  const [progress, setProgress] = useState<Goal | null>(null)
+  const [reloadRequested, setReloadRequested] = useState(false)
   const [form, setForm] = useState<FormState | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Goal | null>(null)
   const [notice, setNotice] = useState('')
-  const [importError, setImportError] = useState<string | null>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
+  const {
+    fileInput,
+    importFile,
+    exportGoals,
+    reading,
+    importError,
+    setImportError
+  } = useGoalTransfer(store, setNotice)
+  const current = (goal: Goal) =>
+    matchesGoal(
+      goal,
+      goals.find((row) => row.id === goal.id)
+    )
+  const editChanged = form?.mode === 'edit' && !current(form.initial)
+  const removedOrChanged = pendingDelete && !current(pendingDelete)
   const listRegion = useRef<HTMLDivElement>(null)
   const focusAfter = useRef<(() => HTMLElement | null) | null>(null)
 
@@ -63,51 +86,76 @@ export default function GoalsClient({ userId }: { userId: string }) {
     const find = focusAfter.current
     if (!find) return
     focusAfter.current = null
-    find()?.focus()
+    const target = find() ?? listRegion.current
+    target?.focus()
   }, [goals])
 
   const atLimit = goals.length >= MAX_GOALS
-  const { active, completed } = splitGoals(goals)
-  const todayKey = localDateKey(new Date())
+  const todayKey = useToday()
+  const filtered = visibleGoals(goals, view, todayKey)
+  const { active, completed } = splitGoals(filtered)
+  const manual =
+    view.order === 'manual' &&
+    !view.query.trim() &&
+    (view.scope === 'all' || view.scope === 'active')
   const overdue = active.filter(
     (goal) => dueStatus(goal, todayKey)?.state === 'overdue'
   ).length
 
   const rowElement = (id: string, selector: string) => () =>
-    document.querySelector<HTMLElement>(`[data-goal-id="${id}"] ${selector}`)
+    listRegion.current?.querySelector<HTMLElement>(
+      `[data-goal-id="${id}"] ${selector}`
+    ) ?? null
 
   const openAdd = (draft: GoalDraft = EMPTY_DRAFT) =>
     setForm({ mode: 'add', draft })
 
+  function apply(next: Goal[], message: string) {
+    setNotice(
+      commit(next)
+        ? message
+        : 'Changes are in this tab only. Export to keep them.'
+    )
+  }
+  function saveProgress(amount: number) {
+    if (!progress || !current(progress)) return
+    apply(
+      goals.map((g) => (g.id === progress.id ? { ...g, current: amount } : g)),
+      'Progress updated.'
+    )
+    setProgress(null)
+  }
   const save = (fields: Parameters<typeof addGoal>[1]): string | null => {
-    if (form?.mode === 'edit') {
-      commit(updateGoal(goals, form.id, fields))
-      setNotice('Goal saved.')
+    if (form?.mode === 'edit' && !editChanged) {
+      apply(updateGoal(goals, form.initial.id, fields), 'Goal saved.')
     } else {
       const result = addGoal(goals, fields, {
         now: new Date(),
         newId: createGoalId
       })
       if (!result.ok) return result.message
-      commit(result.goals)
-      setNotice('Goal added.')
+      setView(allGoals)
+      const added = result.goals.at(-1)
+      if (added) focusAfter.current = rowElement(added.id, '[data-goal-toggle]')
+      apply(result.goals, 'Goal added.')
     }
     setForm(null)
     return null
   }
 
   const toggleDone = (goal: Goal) => {
-    commit(setGoalDone(goals, goal.id, !goal.done, new Date()))
-    setNotice(goal.done ? 'Goal reopened.' : 'Goal marked done.')
+    apply(
+      setGoalDone(goals, goal.id, !goal.done, new Date()),
+      goal.done ? 'Goal reopened.' : 'Goal marked done.'
+    )
     focusAfter.current = rowElement(goal.id, '[data-goal-toggle]')
   }
 
   const move = (goal: Goal, direction: 'up' | 'down') => {
     const next = moveGoal(goals, goal.id, direction)
-    commit(next)
     const position =
       splitGoals(next).active.findIndex((g) => g.id === goal.id) + 1
-    setNotice(`Moved to position ${position} of ${active.length}.`)
+    apply(next, `Moved to position ${position} of ${active.length}.`)
     // Keep the same arrow focused, or its twin once the row reaches an end.
     focusAfter.current = () =>
       rowElement(goal.id, `[data-goal-move="${direction}"]:not(:disabled)`)() ??
@@ -119,64 +167,56 @@ export default function GoalsClient({ userId }: { userId: string }) {
 
   const confirmDelete = () => {
     if (!pendingDelete) return
-    commit(deleteGoal(goals, pendingDelete.id))
-    setNotice('Goal deleted.')
+    if (!removedOrChanged)
+      apply(deleteGoal(goals, pendingDelete.id), 'Goal deleted.')
     setPendingDelete(null)
     focusAfter.current = () => listRegion.current
   }
 
-  const exportGoals = () => {
-    const now = new Date()
-    const blob = new Blob([exportGoalsJson(goals, now)], {
-      type: 'application/json'
-    })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = exportFileName(now)
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
-    setNotice(`Exported ${plural(goals.length, 'goal')}.`)
-  }
-
-  const importFile = async (file: File | undefined) => {
-    if (!file) return
-    setImportError(null)
-    if (file.size > MAX_IMPORT_CHARS * 4) {
-      setImportError('This file is too large to be a goals export.')
-      return
-    }
-    let text: string
-    try {
-      text = await file.text()
-    } catch {
-      setImportError('This file could not be read.')
-      return
-    }
-    const parsed = parseGoalsImport(text)
-    if (!parsed.ok) {
-      setImportError(parsed.message)
-      return
-    }
-    const merged = mergeImportedGoals(goals, parsed.goals)
-    if (!merged.ok) {
-      setImportError(merged.message)
-      return
-    }
-    commit(merged.goals)
-    setNotice(
-      merged.skipped > 0
-        ? `Imported ${plural(merged.added, 'goal')}; ${merged.skipped} already here.`
-        : `Imported ${plural(merged.added, 'goal')}.`
+  function renderGoal(goal: Goal) {
+    return (
+      <GoalRow
+        key={goal.id}
+        goal={goal}
+        todayKey={todayKey}
+        onToggleDone={toggleDone}
+        canMoveUp={canMoveGoal(goals, goal.id, 'up')}
+        canMoveDown={canMoveGoal(goals, goal.id, 'down')}
+        onMove={!goal.done && manual ? move : undefined}
+        onProgress={setProgress}
+        onEdit={(initial) =>
+          setForm({ mode: 'edit', initial, draft: draftFromGoal(initial) })
+        }
+        onDelete={setPendingDelete}
+      />
     )
   }
+  const templates = (
+    <ul className="mt-2 grid gap-2 sm:grid-cols-3">
+      {GOAL_TEMPLATES.map((template) => (
+        <li key={template.id}>
+          <button
+            type="button"
+            disabled={atLimit}
+            onClick={() => openAdd(template.draft)}
+            className="flex h-full min-h-11 w-full flex-col items-start gap-0.5 rounded-lg border border-(--card-border) bg-(--bg-secondary) p-3 text-left hover:inset-ring-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--accent)"
+          >
+            <span className="text-sm font-semibold text-primary-wh40k">
+              {template.label}
+            </span>
+            <span className="text-xs text-secondary-wh40k">
+              {template.hint}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
 
   const addButton = (
     <Button
       onClick={() => openAdd()}
-      disabled={atLimit}
+      disabled={atLimit || !loaded}
       className="min-h-11 w-full lg:w-auto"
     >
       <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -192,10 +232,12 @@ export default function GoalsClient({ userId }: { userId: string }) {
           tone="neutral"
           icon={<HardDrive className="h-3 w-3 shrink-0" aria-hidden="true" />}
         >
-          Saved on this device
+          {saveProblem || load.status === 'unavailable'
+            ? 'This tab only'
+            : 'Saved on this device'}
         </Chip>
       }
-      description="A short list of your own goals for the game. They stay in this browser for this account; nothing is sent to the server."
+      description="Personal targets for this account. Goals stay in this browser."
       actions={
         <>
           <Button
@@ -209,11 +251,12 @@ export default function GoalsClient({ userId }: { userId: string }) {
           </Button>
           <Button
             variant="outline"
+            disabled={!loaded || reading}
             onClick={() => fileInput.current?.click()}
             className="min-h-11"
           >
             <Upload className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Import
+            {reading ? 'Reading…' : 'Import'}
           </Button>
           <span className="hidden lg:contents">{addButton}</span>
         </>
@@ -223,7 +266,7 @@ export default function GoalsClient({ userId }: { userId: string }) {
 
   if (!loaded) {
     return (
-      <div className="kit-stack mx-auto max-w-5xl">
+      <div className="kit-stack mx-auto max-w-6xl">
         {header}
         <div
           role="status"
@@ -251,14 +294,14 @@ export default function GoalsClient({ userId }: { userId: string }) {
         : null
 
   return (
-    <div className="kit-stack mx-auto max-w-5xl">
+    <div className="kit-stack mx-auto max-w-6xl max-lg:[&_:is(button,input,select,summary)]:scroll-mb-16">
       {header}
 
       <input
         ref={fileInput}
         type="file"
         accept="application/json,.json"
-        className="sr-only"
+        className="hidden"
         tabIndex={-1}
         aria-label="Choose a goals file to import"
         onChange={(event) => {
@@ -271,8 +314,45 @@ export default function GoalsClient({ userId }: { userId: string }) {
         {notice}
       </div>
 
+      {saveProblem === 'changed' && (
+        <InlineAlert
+          tone="warning"
+          role="alert"
+          title="Saved goals changed in another tab"
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setReloadRequested(true)}
+            >
+              Load saved list
+            </Button>
+          }
+        >
+          Your changes are still here. Export them before loading the other
+          list.
+        </InlineAlert>
+      )}
       {storageNotice && (
-        <InlineAlert tone="warning" role="alert" title={storageNotice.title}>
+        <InlineAlert
+          tone="warning"
+          role="alert"
+          title={storageNotice.title}
+          action={
+            <Button
+              type="button"
+              className="min-h-11"
+              variant="outline"
+              onClick={() => {
+                if (saveProblem) apply(latest(), 'Goals saved.')
+                else reload()
+              }}
+            >
+              Try again
+            </Button>
+          }
+        >
           {storageNotice.body}
         </InlineAlert>
       )}
@@ -283,8 +363,7 @@ export default function GoalsClient({ userId }: { userId: string }) {
           title="Saved goals could not be read"
         >
           The data saved on this device was unreadable, so you are starting with
-          an empty list. The old data was kept aside and will not be shown
-          again.
+          an empty list. Export your new goals to keep a backup.
         </InlineAlert>
       )}
       {load.status === 'partial' && (
@@ -321,82 +400,75 @@ export default function GoalsClient({ userId }: { userId: string }) {
           tone="info"
           title={`You have ${MAX_GOALS} goals, the maximum`}
         >
-          Delete or complete and delete a goal to add another.
+          Export your list, then delete a goal to make space.
         </InlineAlert>
       )}
 
-      <div ref={listRegion} tabIndex={-1} className="kit-stack outline-hidden">
-        {goals.length === 0 ? (
+      {goals.length > 0 && (
+        <GoalCalendar
+          goals={goals}
+          today={todayKey}
+          view={view}
+          matched={filtered.length}
+          change={setView}
+        />
+      )}
+      <div
+        ref={listRegion}
+        tabIndex={-1}
+        className="kit-stack scroll-mt-20 outline-hidden"
+      >
+        {!goals.length ? (
           <Panel aria-label="No goals yet">
             <EmptyState icon={Target} size="sm" title="Set your first goal">
-              Goals keep what you are working towards in one place, for example
-              a unit level, a season damage total or a daily habit. Add a target
-              to see a progress bar, and a due date to see what is coming up.
+              Start with a title or choose a template. Add a target and a date
+              when you’re ready.
             </EmptyState>
-            <ul className="mt-2 grid gap-2 sm:grid-cols-3">
-              {GOAL_TEMPLATES.map((template) => (
-                <li key={template.id}>
-                  <button
-                    type="button"
-                    onClick={() => openAdd(template.draft)}
-                    className="flex min-h-11 w-full flex-col items-start gap-0.5 rounded-lg border border-(--card-border) bg-(--bg-secondary) p-3 text-left hover:inset-ring-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--accent)"
-                  >
-                    <span className="text-sm font-semibold text-primary-wh40k">
-                      {template.label}
-                    </span>
-                    <span className="text-xs text-secondary-wh40k">
-                      {template.hint}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-center text-xs text-secondary-wh40k">
-              Or write your own with Add goal. Already have an export from
-              another device? Use Import.
-            </p>
+            {templates}
+          </Panel>
+        ) : !filtered.length ? (
+          <Panel>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm">
+                {view.scope === 'active' && !view.query.trim()
+                  ? 'Everything is done.'
+                  : 'No goals match these filters.'}
+              </p>
+              <Button
+                variant="outline"
+                className="min-h-11"
+                onClick={() => setView(allGoals)}
+              >
+                Show all goals
+              </Button>
+            </div>
           </Panel>
         ) : (
           <>
-            <Panel
-              title="Active"
-              headingLevel={2}
-              flush
-              meta={
-                <>
-                  {plural(active.length, 'goal')}
-                  {overdue > 0 ? `, ${overdue} overdue` : ''}
-                </>
-              }
-            >
-              {active.length === 0 ? (
-                <EmptyState size="sm" title="Everything is done">
-                  Add another goal, or look back at what you completed below.
-                </EmptyState>
-              ) : (
-                <ul>
-                  {active.map((goal) => (
-                    <GoalRow
-                      key={goal.id}
-                      goal={goal}
-                      todayKey={todayKey}
-                      canMoveUp={canMoveGoal(goals, goal.id, 'up')}
-                      canMoveDown={canMoveGoal(goals, goal.id, 'down')}
-                      onToggleDone={toggleDone}
-                      onMove={move}
-                      onEdit={(target) =>
-                        setForm({
-                          mode: 'edit',
-                          id: target.id,
-                          draft: draftFromGoal(target)
-                        })
-                      }
-                      onDelete={setPendingDelete}
-                    />
-                  ))}
-                </ul>
-              )}
-            </Panel>
+            {active.length > 0 ? (
+              <Panel
+                title="Active"
+                headingLevel={2}
+                flush
+                meta={
+                  <>
+                    {plural(active.length, 'goal')}
+                    {overdue > 0 ? ', ' + overdue + ' overdue' : ''}
+                  </>
+                }
+              >
+                <ul>{active.map(renderGoal)}</ul>
+              </Panel>
+            ) : (
+              view.scope === 'all' &&
+              !view.query.trim() && (
+                <Panel>
+                  <EmptyState size="sm" title="Everything is done">
+                    Choose a new goal or review what you’ve completed.
+                  </EmptyState>
+                </Panel>
+              )
+            )}
             {completed.length > 0 && (
               <Panel
                 title="Completed"
@@ -404,61 +476,79 @@ export default function GoalsClient({ userId }: { userId: string }) {
                 flush
                 meta={plural(completed.length, 'goal')}
               >
-                <ul>
-                  {completed.map((goal) => (
-                    <GoalRow
-                      key={goal.id}
-                      goal={goal}
-                      todayKey={todayKey}
-                      onToggleDone={toggleDone}
-                      onEdit={(target) =>
-                        setForm({
-                          mode: 'edit',
-                          id: target.id,
-                          draft: draftFromGoal(target)
-                        })
-                      }
-                      onDelete={setPendingDelete}
-                    />
-                  ))}
-                </ul>
+                <ul>{completed.map(renderGoal)}</ul>
               </Panel>
             )}
           </>
         )}
+        {goals.length > 0 && !atLimit && (
+          <details className="group">
+            <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-2 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg)">
+              <Target aria-hidden className="size-4" />
+              Goal templates
+              <ChevronDown
+                aria-hidden
+                className="size-4 group-open:rotate-180"
+              />
+            </summary>
+            {templates}
+          </details>
+        )}
       </div>
 
       <MobileActionBar
-        className="bg-(--dropdown-bg-solid)! lg:hidden"
+        className="-mx-3! mb-0! bg-(--dropdown-bg-solid)! sm:-mx-4! lg:hidden"
         label="Goal actions"
         actions={<div className="flex w-full">{addButton}</div>}
       />
-
       {form && (
         <GoalForm
           mode={form.mode}
           initial={form.draft}
           onSave={save}
+          changed={editChanged}
           onCancel={() => setForm(null)}
         />
       )}
-
+      {progress && (
+        <GoalProgressDialog
+          goal={progress}
+          changed={!current(progress)}
+          onSave={saveProgress}
+          onCancel={() => setProgress(null)}
+        />
+      )}
       <ConfirmDialog
         open={pendingDelete !== null}
         tone="danger"
-        title="Delete this goal?"
+        title={removedOrChanged ? 'Goal changed' : 'Delete this goal?'}
         description={
-          pendingDelete ? (
+          removedOrChanged ? (
+            'This goal changed in another tab. Close this dialog to see the latest list.'
+          ) : pendingDelete ? (
             <>
-              <strong className="break-words">{pendingDelete.title}</strong>{' '}
+              <strong className="wrap-anywhere">{pendingDelete.title}</strong>{' '}
               will be removed from this device. Export first if you might want
               it back.
             </>
           ) : undefined
         }
-        confirmLabel="Delete goal"
+        confirmLabel={removedOrChanged ? 'Close' : 'Delete goal'}
         onCancel={() => setPendingDelete(null)}
         onConfirm={confirmDelete}
+      />
+      <ConfirmDialog
+        open={reloadRequested}
+        tone="warning"
+        title="Replace this tab’s list?"
+        description="This loads the goals saved in the other tab. Unsaved changes here will be lost. Cancel and export first to keep a copy."
+        confirmLabel="Load saved list"
+        onCancel={() => setReloadRequested(false)}
+        onConfirm={() => {
+          reload()
+          setReloadRequested(false)
+          setView(allGoals)
+        }}
       />
     </div>
   )

@@ -43,6 +43,7 @@ interface AchievementsClientProps {
   canSelectPlayers: boolean
   viewerGuildLabel: string | null
   rosterUnavailable?: boolean
+  viewerUserId?: string
 }
 type Selection = { playerId: string }
 type Result = { selection: Selection; data: AwardCollection | null }
@@ -108,6 +109,7 @@ export default function AchievementsClient({
   players,
   canSelectPlayers,
   viewerGuildLabel,
+  viewerUserId,
   rosterUnavailable
 }: AchievementsClientProps) {
   const [selection, select] = useState<Selection>({ playerId: initialPlayerId })
@@ -319,6 +321,7 @@ export default function AchievementsClient({
               row={detail.row}
               initial={detail.tier}
               isSelf={data.targetPlayer.isSelf}
+              viewerUserId={viewerUserId}
               close={() => setDetail(null)}
             />
           )}

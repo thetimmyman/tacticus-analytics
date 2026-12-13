@@ -54,6 +54,7 @@ function Example({ member = false }: { member?: boolean }) {
     <ExampleShell role={member ? 'member' : 'officer'}>
       <AchievementsClient
         initialPlayerId="example-self"
+        viewerUserId="example-award-viewer"
         players={awardPlayers}
         canSelectPlayers={!member}
         viewerGuildLabel="Example Guild"
