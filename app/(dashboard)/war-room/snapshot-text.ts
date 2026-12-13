@@ -29,10 +29,10 @@ export function recorded(period: MetaInsightsSnapshot) {
     .join(' · ')
 }
 
-export function sampleText(rate: Rate) {
+export function sampleText(rate: Rate, smallLabel = 'Small sample') {
   return (
     formatCount(rate.battles) +
     ' battles' +
-    (rate.battles < LOW_SAMPLE_BATTLES ? ' · Small sample' : '')
+    (rate.battles < LOW_SAMPLE_BATTLES ? ' · ' + smallLabel : '')
   )
 }

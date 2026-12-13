@@ -5,6 +5,7 @@ import { ArrowUpRight } from 'lucide-react'
 import { Button, Panel, Stat } from '@tacticus/ui-kit'
 import { AttackResults, DefenseByLevel, Status } from './MatchupTables'
 import { ModalShell } from '@/app/components/ui/ModalShell'
+import { matchupUrl } from './matchups/comparison'
 import { getRankName } from '@/app/lib/tacticus/ranks'
 import {
   battlefieldLevels,
@@ -28,6 +29,7 @@ interface Props extends Partial<TeamRoster> {
   readinessById: Map<string, TeamReadiness>
   usedByUnit: Map<string, number>
   rank?: number
+  initialDefense?: string
 }
 const input =
   'min-h-11 min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) px-2 text-base sm:text-sm'
@@ -44,7 +46,7 @@ export default function MatchupsPanel(props: Props) {
     rank = 9
   } = props
   const types = useMemo(() => defenceTypes(snapshot), [snapshot])
-  const [selection, select] = useState('')
+  const [selection, select] = useState(props.initialDefense ?? '')
   const [text, search] = useState('')
   const [readyOnly, restrict] = useState(false)
   const [inspected, inspect] = useState<string>()
@@ -76,9 +78,7 @@ export default function MatchupsPanel(props: Props) {
   const detail = [...ranked, ...defenders].find(
     (row) => row.team.id === inspected
   )
-  const gridHref =
-    '/war-room/matchups' +
-    (raidSeason ? '?season=' + encodeURIComponent(raidSeason) : '')
+  const gridHref = matchupUrl('grid', raidSeason, enemy)
   return (
     <div className="min-w-0 space-y-(--kit-gap)">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2">
@@ -159,9 +159,9 @@ export default function MatchupsPanel(props: Props) {
               placeholder="Team or hero"
               onChange={(e) => search(e.target.value)}
             />
-            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1 text-sm">
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1 text-sm has-focus-visible:outline-2 has-focus-visible:outline-(--primary)">
               <input
-                className="size-4 accent-(--accent)"
+                className="size-6 cursor-pointer accent-(--accent)"
                 type="checkbox"
                 checked={readyOnly}
                 onChange={(e) => restrict(e.target.checked)}

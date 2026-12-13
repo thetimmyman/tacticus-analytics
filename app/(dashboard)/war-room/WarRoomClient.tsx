@@ -32,16 +32,23 @@ const views = [
 ] as const
 type View = (typeof views)[number]['value']
 
-type WarRoomClientProps = { canEdit: boolean; raidSeason?: string | null }
+type WarRoomClientProps = {
+  canEdit: boolean
+  raidSeason?: string | null
+  showMatchups?: boolean
+  initialDefense?: string
+}
 export default function WarRoomClient({
   canEdit,
+  showMatchups = false,
+  initialDefense,
   raidSeason = null
 }: WarRoomClientProps) {
   const prefix = useId()
   const [selectedGuild, chooseGuild] = useState<string | null>(null)
   const [minRank, setMinRank] = useState(9)
   const [side, showSide] = useState<WarSide>('offense')
-  const [view, showView] = useState<View>('teams')
+  const [view, showView] = useState<View>(showMatchups ? 'matchups' : 'teams')
   const room = useWarRoom(minRank, selectedGuild)
   const loading = room.isLoading || room.isPlaceholderData
   const previous = room.data
@@ -321,6 +328,7 @@ export default function WarRoomClient({
               />
               {snapshot && (
                 <MatchupsPanel
+                  initialDefense={initialDefense}
                   snapshot={snapshot}
                   rank={minRank}
                   raidSeason={raidSeason}

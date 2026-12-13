@@ -272,11 +272,24 @@ export function warRoomApi() {
     if (url.pathname === '/api/player/roster')
       return personalRoster(scene === 'unlinked' ? 'roster-error' : 'active')
     if (url.pathname.endsWith('/meta-insights')) {
-      if (scene === 'snapshot-retry' && ++reports === 1)
+      ++reports
+      if (
+        ((scene === 'snapshot-retry' || scene === 'grid-retry') &&
+          reports === 1) ||
+        (scene === 'grid-stale' && reports === 2)
+      )
         return Response.json({ error: 'Interrupted' }, { status: 503 })
-      if (scene === 'snapshot-pending')
+      if (scene === 'snapshot-pending' || scene === 'grid-pending')
         await new Promise((resolve) => setTimeout(resolve, 4500))
-      return Response.json({ snapshot: reportSnapshot(scene) })
+      return Response.json({
+        snapshot: reportSnapshot(
+          scene === 'grid-empty'
+            ? 'no-snapshot'
+            : scene === 'grid-unreported'
+              ? 'no-cells'
+              : scene
+        )
+      })
     }
     if (url.pathname.includes('/personal')) return mine(url, init)
     if (url.pathname !== '/api/guild-war/war-room') return Response.json({})

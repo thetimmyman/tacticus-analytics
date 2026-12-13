@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
 import { warRoomApi } from '../../../.storybook/fixtures/war-room'
+import MatchupGridClient from '@/app/(dashboard)/war-room/matchups/MatchupGridClient'
 import WarRoomClient from '@/app/(dashboard)/war-room/WarRoomClient'
 
 const meta: Meta = {
@@ -28,12 +29,17 @@ const meta: Meta = {
 }
 export default meta
 type Story = StoryObj<typeof meta>
-function room(canEdit = true): Story {
+function room(canEdit = true, defense?: string): Story {
   return {
     render: () => (
       <ExampleShell role={canEdit ? 'officer' : 'member'}>
         <RadixTooltipProvider>
-          <WarRoomClient canEdit={canEdit} raidSeason="112" />
+          <WarRoomClient
+            canEdit={canEdit}
+            showMatchups={!!defense}
+            initialDefense={defense}
+            raidSeason="112"
+          />
         </RadixTooltipProvider>
       </ExampleShell>
     )
@@ -64,3 +70,32 @@ export const SnapshotRetry = room()
 export const SnapshotPending = room()
 export const NoCells = room()
 export const NoPersonalUsage = room(false)
+
+function grid(defense?: string): Story {
+  return {
+    parameters: {
+      nextjs: {
+        navigation: {
+          pathname: '/war-room/matchups',
+          query: { season: '112', ...(defense ? { defense } : {}) }
+        }
+      }
+    },
+    render: () => (
+      <ExampleShell role="member">
+        <RadixTooltipProvider>
+          <MatchupGridClient raidSeason="112" initialDefense={defense} />
+        </RadixTooltipProvider>
+      </ExampleShell>
+    )
+  }
+}
+export const TeamDefense = room(false, 'CRIMJ')
+export const Grid = grid()
+export const SparseGrid = grid()
+export const GridDefense = grid('CRIMJ')
+export const GridPending = grid()
+export const GridEmpty = grid()
+export const GridRetry = grid()
+export const GridUnreported = grid()
+export const GridStale = grid()
