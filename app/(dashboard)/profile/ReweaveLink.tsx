@@ -8,6 +8,7 @@ import { formatRelativeTime } from '@/app/lib/utils/date-format'
 import { DesktopCredentialGuide } from '@/app/components/navigation/DesktopCredentialGuide'
 
 interface ReweaveLinkProps {
+  onEditingChange?: (editing: boolean) => void
   unavailable?: boolean
   hasKey: boolean
   /** False once Tacticus has rejected the stored key repeatedly. */
@@ -16,6 +17,7 @@ interface ReweaveLinkProps {
 }
 
 export function ReweaveLink({
+  onEditingChange,
   hasKey: present,
   unavailable = false,
   keyValid: valid,
@@ -44,6 +46,10 @@ export function ReweaveLink({
   const [confirmUnlink, setConfirmUnlink] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+
+  useEffect(() => {
+    onEditingChange?.(!unavailable && (showForm || confirmUnlink))
+  }, [showForm, confirmUnlink, unavailable, onEditingChange])
 
   useEffect(() => {
     if (showForm) field.current?.focus()

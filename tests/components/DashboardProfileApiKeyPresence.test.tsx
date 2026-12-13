@@ -276,7 +276,9 @@ describe('Dashboard profile API-key presence', () => {
       expect(editProfileClientSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           initialProfile: expect.objectContaining({
-            has_api_key: expected
+            has_api_key: expected,
+            api_key_is_valid: expectedValid,
+            api_key_unavailable: Boolean(rpcError)
           })
         })
       )
@@ -288,6 +290,29 @@ describe('Dashboard profile API-key presence', () => {
       })
       expect(screen.getByTestId('edit-profile-client')).toBeInTheDocument()
       expect(screen.getByTestId('reweave-link')).toBeInTheDocument()
+    }
+  )
+
+  it.each([false, true])(
+    'uses the verified Discord link even when an alias exists (linked %s)',
+    async (linked) => {
+      const account = await requireAuthMock()
+      requireAuthMock.mockResolvedValue({
+        ...account,
+        profile: {
+          ...account.profile,
+          discord_username: 'example-alias',
+          discord_user_id: linked ? 'example-connection' : null
+        }
+      })
+      authenticatedClient.rpc.mockResolvedValue({ data: [], error: null })
+      render(await EditProfilePage())
+      expect(editProfileClientSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hasDiscordLinked: linked,
+          initialProfile: expect.objectContaining({ api_key_unavailable: true })
+        })
+      )
     }
   )
 })

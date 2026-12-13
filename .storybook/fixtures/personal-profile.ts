@@ -92,16 +92,21 @@ export function profileTable(table: string) {
   }
   return {
     select: () => read,
-    update: ({
-      boss_preferences,
-      theme_preference
-    }: {
+    update: (values: {
       theme_preference?: string
       boss_preferences?: Record<string, string>
     }) => {
+      const { boss_preferences, theme_preference } = values
       const write = {
         eq: () => write,
         select: async () => {
+          if (scene.startsWith('editor')) {
+            if (scene === 'editor-retry' && writes++ === 0)
+              return { data: [], error: null }
+            if (scene === 'editor-pending')
+              await new Promise((resolve) => setTimeout(resolve, 2800))
+            return { data: [values], error: null }
+          }
           if (theme_preference) {
             if (scene === 'themes-retry' && writes++ === 0)
               return { data: [], error: null }
@@ -268,6 +273,15 @@ export function profileApi() {
         })
       }
       return unready()
+    }
+    if (path === '/api/profile/change-player-id' && init?.method === 'POST') {
+      if (scene === 'editor-retry' && attempt === 1) return unready()
+      if (scene === 'editor-pending')
+        await new Promise((resolve) => setTimeout(resolve, 2800))
+      return Response.json({
+        success: true,
+        apiKeyStored: scene !== 'editor-partial'
+      })
     }
     if (path === '/api/player-api-key' && init?.method === 'POST') {
       if (scene === 'key-retry' && attempt === 1) return unready()

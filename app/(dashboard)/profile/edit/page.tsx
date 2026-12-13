@@ -13,19 +13,9 @@ import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 export const metadata = createPageMetadata({
   title: 'Edit Profile',
   description:
-    'Update your Tacticus Analytics profile details, avatar, and account preferences.',
+    'Update your Tacticus Analytics profile preferences, team choices and game connection.',
   path: '/profile/edit'
 })
-
-// Placeholder fields not yet in the database.
-interface ExtendedProfileFields {
-  notify_boss_kills?: boolean
-  notify_prime_kills?: boolean
-  notify_when_capped?: boolean
-  primary_team?: string
-  secondary_team?: string
-  tertiary_team?: string
-}
 
 export default async function EditProfilePage() {
   const supabase = await db()
@@ -37,9 +27,7 @@ export default async function EditProfilePage() {
   const hasApiKey =
     !onboardingStateError && onboardingState?.[0]?.api_key_configured === true
 
-  const extendedProfile = profile as typeof profile & ExtendedProfileFields
-
-  const hasDiscordLinked = Boolean(profile.discord_username)
+  const hasDiscordLinked = Boolean(profile.discord_user_id)
 
   const displayName =
     profile.display_name || user.email?.split('@')[0] || 'User'
@@ -81,19 +69,18 @@ export default async function EditProfilePage() {
     tacticus_share_url: profile.tacticus_share_url || undefined,
     theme_preference: profile.theme_preference || undefined,
     has_api_key: hasApiKey,
-    api_key_is_valid: profile.api_key_is_valid || undefined,
+    api_key_is_valid:
+      !onboardingStateError && onboardingState?.[0]?.api_key_valid === true,
+    api_key_unavailable: !!onboardingStateError || !onboardingState?.[0],
     api_key_last_verified: profile.api_key_last_verified || undefined,
-    notify_boss_kills: extendedProfile.notify_boss_kills,
-    notify_prime_kills: extendedProfile.notify_prime_kills,
-    notify_when_capped: extendedProfile.notify_when_capped,
-    primary_team: extendedProfile.primary_team,
-    secondary_team: extendedProfile.secondary_team,
-    tertiary_team: extendedProfile.tertiary_team,
+    primary_team: profile.primary_team,
+    secondary_team: profile.secondary_team,
+    tertiary_team: profile.tertiary_team,
     avatar_url: avatarUrl
   }
 
   // From public.meta_teams, ordered like /api/herald/available-meta-teams so all surfaces agree.
-  const { data: metaTeamRows } = await supabase
+  const { data: metaTeamRows, error: teamsError } = await supabase
     .from('meta_teams')
     .select('team_name, sort_order')
     .order('sort_order', { ascending: true })
@@ -106,6 +93,7 @@ export default async function EditProfilePage() {
       initialProfile={initialProfile}
       hasDiscordLinked={hasDiscordLinked}
       teamOptions={teamOptions}
+      teamsUnavailable={!!teamsError || metaTeamRows == null}
     />
   )
 }

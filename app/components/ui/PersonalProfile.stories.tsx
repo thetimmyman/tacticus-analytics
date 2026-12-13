@@ -1,3 +1,4 @@
+import { EditProfileView } from '@/app/(dashboard)/profile/edit/EditProfileClient'
 import type { PlayerMapping } from '@tacticus/app-core/types'
 import { ThemeProvider } from '@/app/components/ThemeProvider'
 import {
@@ -163,3 +164,75 @@ export const Themes = themeExample()
 export const ThemesRetry = themeExample()
 export const ThemesGuild = themeExample()
 export const ThemesPending = themeExample()
+
+function Editor() {
+  const scene = profileScene()
+  const local = scene === 'editor-desktop'
+  const legacy = scene === 'editor-legacy'
+  const empty = scene === 'editor-empty'
+  const profile = {
+    user_id: 'example-user',
+    guild_code: 'EXAMPLE',
+    role: 'member',
+    theme_preference: 'dark'
+  } as PlayerMapping
+  return (
+    <ThemeProvider profile={profile}>
+      <ExampleShell role="member">
+        <RadixTooltipProvider>
+          <EditProfileView
+            userId="example-user"
+            desktop={local}
+            hasDiscordLinked={!local && !legacy && !empty}
+            canManageDiscord
+            initialProfile={{
+              display_name: legacy
+                ? 'ExampleMemberWithAnExtremelyLongUnbrokenDisplayNameForWrapping'
+                : 'Vanguard',
+              avatar_url: '/images/portraits/ultraInceptorSgt.webp',
+              player_id: 'example-profile-for-team-preferences',
+              timezone: empty
+                ? undefined
+                : legacy
+                  ? 'Pacific/Chatham'
+                  : 'America/New_York',
+              discord_username: empty ? undefined : 'example-member',
+              tacticus_share_url: empty
+                ? undefined
+                : 'https://example.invalid/roster/share',
+              has_api_key: !empty,
+              api_key_is_valid: scene !== 'editor-retry',
+              api_key_unavailable: scene === 'editor-unavailable',
+              theme_preference: 'dark',
+              primary_team: empty ? null : 'Mechanical',
+              secondary_team: empty ? null : 'Multi-hit',
+              tertiary_team: empty ? null : legacy ? 'Previous team' : 'Psyker'
+            }}
+            teamsUnavailable={scene === 'editor-unavailable'}
+            teamOptions={
+              empty
+                ? []
+                : ['Mechanical', 'Multi-hit', 'Psyker', 'Summons', 'Other']
+            }
+          />
+        </RadixTooltipProvider>
+      </ExampleShell>
+    </ThemeProvider>
+  )
+}
+
+const editor = (): Story => ({
+  parameters: {
+    dashboardTheme: true,
+    nextjs: { navigation: { pathname: '/profile/edit' } }
+  },
+  render: () => <Editor />
+})
+export const EditorLinked = editor()
+export const EditorEmpty = editor()
+export const EditorLegacy = editor()
+export const EditorUnavailable = editor()
+export const EditorRetry = editor()
+export const EditorPending = editor()
+export const EditorPartial = editor()
+export const EditorDesktop = editor()
