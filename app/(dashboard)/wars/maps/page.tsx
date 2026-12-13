@@ -8,7 +8,7 @@ import MapsClient from './MapsClient'
 export const metadata = createPageMetadata({
   title: 'War Maps',
   description:
-    'Inspect guild war map performance, win rates, battle counts, and strategic notes.',
+    'Explore the season’s zones and board pool, then plan the guild’s defense.',
   path: '/wars/maps'
 })
 

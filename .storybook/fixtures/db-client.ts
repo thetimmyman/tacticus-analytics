@@ -25,6 +25,7 @@ import {
   clusterReportTable,
   clusterReportRpc
 } from './cluster-analytics'
+import { mapScene, mapsTable } from './war-maps'
 import { metricsScene, metricsTable } from './war-metrics'
 import { detailScene } from './war-detail'
 import { warReportScene, warReportsTable } from './war-reports'
@@ -48,6 +49,7 @@ function scene() {
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
+    !mapScene() &&
     !metricsScene() &&
     !detailScene() &&
     !warReportScene() &&
@@ -73,6 +75,7 @@ function scene() {
       : id.startsWith('ui-guild-briefing--officer') ||
           id.endsWith('--officer') ||
           (Boolean(standingsStory()) && !id.endsWith('--member')) ||
+          (Boolean(mapScene()) && !id.endsWith('--member')) ||
           Boolean(usageStory()) ||
           Boolean(memberScene()) ||
           (Boolean(trendsScene()) && !id.endsWith('--member')) ||
@@ -172,6 +175,10 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (mapScene()) {
+      const data = mapsTable(mapScene(), table)
+      if (data) return data
+    }
     if (metricsScene()) {
       const fixture = metricsTable(metricsScene(), table)
       if (fixture) return fixture

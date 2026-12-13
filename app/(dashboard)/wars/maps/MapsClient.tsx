@@ -1,13 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Map as MapIcon, Target } from 'lucide-react'
-import { PageTabsSubnav } from '@/app/components/navigation/PageTabsSubnav'
+import { PageHeader, SegmentedToggle } from '@tacticus/ui-kit'
 import { dbClient } from '@/app/lib/db/client'
-import { useActiveWar } from '@/app/(dashboard)/wars/_hooks/useWarZoneData'
-import ZoneManagement from '@/app/(dashboard)/wars/_components/ZoneManagement'
-import GuildWarBattlefields from '@/app/(dashboard)/wars/maps/_components/GuildWarBattlefields'
+import { guildWarSeasonIds, seasonLabel } from './_data/guild-war-map'
+import { useMapRotation } from './_data/useMapRotation'
+import { WarReadNotice } from '../_components/WarReadNotice'
+import ZoneManagement from '../_components/ZoneManagement'
+import GuildWarBattlefields from './_components/GuildWarBattlefields'
 
 interface MapsClientProps {
   guildCode: string
@@ -15,85 +16,147 @@ interface MapsClientProps {
 }
 
 type MapsTab = 'map' | 'zones'
+const sections = [
+  { value: 'map', label: 'War Map' },
+  { value: 'zones', label: 'Zone Planner' }
+] as const
+const rotations = guildWarSeasonIds.map((value) => ({
+  value,
+  label: seasonLabel(value)
+}))
+
+function matchLabel(matches: string[], active: boolean) {
+  if (!matches.length)
+    return 'No matching zones yet. Choose a season to explore.'
+  if (matches.length === rotations.length)
+    return 'The observed zones appear in every season.'
+  const source = active ? 'Active war' : 'Last completed war'
+  return (
+    source + ' · Zones match ' + matches.map(seasonLabel).join(' or ') + '.'
+  )
+}
 
 export default function MapsClient({ guildCode, userRole }: MapsClientProps) {
-  const [tab, setTab] = useState<MapsTab>('map')
-
-  // useActiveWar shares its query key, so no duplicate fetch.
-  const { data: activeWar } = useActiveWar(guildCode)
-  const { data: settings } = useQuery({
+  const prefix = useId()
+  const [tab, show] = useState<MapsTab>('map')
+  const [seen, visit] = useState(false)
+  const [picked, pick] = useState<string>()
+  const rotation = useMapRotation(guildCode)
+  const seasonId = picked ?? rotation.matches[0] ?? guildWarSeasonIds[0] ?? ''
+  const settings = useQuery({
     queryKey: ['guildWarSettings', guildCode],
+    enabled: !!guildCode && seen,
     queryFn: async () => {
-      const supabase = dbClient()
-      const { data } = await supabase
+      const { data, error } = await dbClient()
         .from('guild_war_settings')
         .select('preferred_battlefield_level')
         .eq('guild_code', guildCode)
-        .single()
+        .maybeSingle()
+      if (error) throw error
       return data
     },
-    enabled: !!guildCode,
-    staleTime: 5 * 60 * 1000
+    staleTime: 5 * 60_000
   })
-
-  const activeWarId = activeWar?.war_id
-  const preferredBattlefieldLevel = settings?.preferred_battlefield_level as
-    (1 | 2 | 3 | 4 | 5) | undefined
-
-  // Wars do not store the season, so the zone types this guild fought pick the layout.
-  const { data: observedZoneTypes } = useQuery({
-    queryKey: ['guildWarObservedZoneTypes', guildCode],
-    queryFn: async () => {
-      const supabase = dbClient()
-      const { data } = await supabase
-        .from('guild_war_zones')
-        .select('zone_type')
-        .eq('guild_code', guildCode)
-        .limit(500)
-      return Array.from(
-        new Set((data ?? []).map((r) => r.zone_type).filter(Boolean))
-      ) as string[]
-    },
-    enabled: !!guildCode,
-    staleTime: 30 * 60 * 1000
-  })
-
+  const preferred = settings.data?.preferred_battlefield_level
   return (
-    <div className="space-y-6">
-      <div className="px-4 pt-6">
-        <PageTabsSubnav
-          ariaLabel="War maps sections"
-          value={tab}
-          onValueChange={(value) => setTab(value as MapsTab)}
-          tabs={[
-            {
-              value: 'map',
-              label: 'War Map',
-              icon: <MapIcon className="h-3.5 w-3.5" />
-            },
-            {
-              value: 'zones',
-              label: 'Zone Planner',
-              icon: <Target className="h-3.5 w-3.5" />
-            }
-          ]}
-        />
-      </div>
-
-      {tab === 'map' ? (
-        <div className="px-4 pb-6">
-          <GuildWarBattlefields observedZoneTypes={observedZoneTypes} />
-        </div>
-      ) : (
-        <div className="px-4 pb-6">
-          <ZoneManagement
-            guildCode={guildCode}
-            userRole={userRole}
-            activeWarId={activeWarId}
-            preferredBattlefieldLevel={preferredBattlefieldLevel}
+    <div className="min-w-0 space-y-(--kit-gap) text-primary-wh40k">
+      <PageHeader
+        title="War Maps"
+        className="items-center justify-between [&>div:first-child]:basis-auto [&>div:last-child]:basis-auto"
+        actions={
+          <SegmentedToggle<MapsTab>
+            label="War maps sections"
+            semantics="tab"
+            value={tab}
+            idPrefix={prefix}
+            className="[&_button]:min-h-11 [&_button]:px-2 sm:[&_button]:px-4 sm:[&_button]:text-sm"
+            options={sections.map((item) => ({
+              ...item,
+              controls: prefix + '-panel-' + item.value
+            }))}
+            onChange={(value) => {
+              show(value)
+              if (value === 'zones') visit(true)
+            }}
           />
+        }
+      />
+      <div
+        id={prefix + '-panel-map'}
+        role="tabpanel"
+        aria-labelledby={prefix + '-map'}
+        hidden={tab !== 'map'}
+        className="space-y-(--kit-gap)"
+      >
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <SegmentedToggle
+            label="Guild War season"
+            value={seasonId}
+            onChange={pick}
+            options={rotations}
+            className="w-full sm:w-auto [&_button]:min-h-11 [&_button]:px-1 sm:[&_button]:px-4 sm:[&_button]:text-sm"
+          />
+          {rotation.failed ? (
+            <WarReadNotice
+              area="map rotation"
+              retry={rotation.retry}
+              stale={false}
+              busy={rotation.busy}
+            />
+          ) : (
+            <p
+              role="status"
+              className="min-w-0 flex-1 basis-52 text-xs text-secondary-wh40k sm:text-sm"
+            >
+              {rotation.loading
+                ? 'Checking the latest war…'
+                : matchLabel(rotation.matches, !!rotation.current)}
+            </p>
+          )}
         </div>
-      )}
+        <GuildWarBattlefields seasonId={seasonId} />
+      </div>
+      <div
+        id={prefix + '-panel-zones'}
+        role="tabpanel"
+        aria-labelledby={prefix + '-zones'}
+        hidden={tab !== 'zones'}
+        className="space-y-(--kit-gap)"
+      >
+        {!guildCode ? (
+          <p role="status" className="text-sm">
+            Join a guild to see its defense plan.
+          </p>
+        ) : (
+          seen && (
+            <>
+              {settings.error && (
+                <WarReadNotice
+                  area="preferred level"
+                  retry={() => void settings.refetch()}
+                  busy={settings.isFetching}
+                  stale={!!settings.data}
+                />
+              )}
+              <ZoneManagement
+                key={guildCode}
+                guildCode={guildCode}
+                userRole={userRole}
+                activeWarId={rotation.current}
+                preferredBattlefieldLevel={
+                  preferred === 1 ||
+                  preferred === 2 ||
+                  preferred === 3 ||
+                  preferred === 4 ||
+                  preferred === 5
+                    ? preferred
+                    : undefined
+                }
+              />
+            </>
+          )
+        )}
+      </div>
     </div>
   )
 }

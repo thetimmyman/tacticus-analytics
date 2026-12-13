@@ -63,6 +63,7 @@ export function useActiveWar(guildCode: string) {
       if (error) throw error
       return Array.isArray(data) && data.length > 0 ? data[0] : null
     },
+    enabled: !!guildCode,
     staleTime: 30 * 1000
   })
 }
