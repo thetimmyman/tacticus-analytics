@@ -333,4 +333,29 @@ describe('Explore pager moves the reader to the new page', () => {
     expect(document.activeElement).toBe(search)
     expect(scrollIntoView).not.toHaveBeenCalled()
   })
+
+  it('resets to page 1 when a filter from page 5 leaves multiple fewer pages', async () => {
+    const user = userEvent.setup()
+    source.guilds = Array.from({ length: 90 }, (_, i) => ({
+      ...guild(i + 1),
+      cluster_code: i < 30 ? 'C2' : 'C1',
+      cluster_name: i < 30 ? 'C2 Name' : 'C1 Name'
+    }))
+    render(<ExploreContent />)
+
+    await user.click(screen.getByRole('button', { name: /^page 3$/i }))
+    await user.click(screen.getByRole('button', { name: /^page 5$/i }))
+    expect(results(5, 5)).toBeTruthy()
+    scrollIntoView.mockClear()
+
+    const clusterSelect = screen.getByRole('combobox', { name: /cluster/i })
+    await user.selectOptions(clusterSelect, 'C2')
+
+    expect(results(1, 2)).toBeTruthy()
+    expect(screen.getByText('Showing 1-20 of 30 guilds')).toBeTruthy()
+    expect(screen.getByText('Pager Guild 01')).toBeTruthy()
+    expect(screen.queryByText('Pager Guild 21')).toBeNull()
+    expect(document.activeElement).toBe(clusterSelect)
+    expect(scrollIntoView).not.toHaveBeenCalled()
+  })
 })
