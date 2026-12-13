@@ -35,16 +35,39 @@ function color(value: string | undefined, fallback: string) {
   return value && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback
 }
 
-// Only public media from this application's configured store belongs on the canvas.
-function imageUrl(value: string | null | undefined, base?: string) {
+// Guilds can also save a public icon link. Keep these origins and paths
+// specific to logos. Images are decoded with anonymous CORS in the browser.
+function isGuildIcon(url: URL) {
+  if (url.origin === 'https://cdn.discordapp.com') {
+    return (
+      /^\/icons\/\d+\/[a-z0-9_]+\.(?:png|jpe?g|webp|gif)$/i.test(
+        url.pathname
+      ) ||
+      /^\/attachments\/\d+\/\d+\/[^/]+\.(?:png|jpe?g|webp|gif)$/i.test(
+        url.pathname
+      )
+    )
+  }
+  return (
+    /^encrypted-tbn[0-3]\.gstatic\.com$/.test(url.host) &&
+    url.pathname === '/images' &&
+    url.searchParams.get('q')?.startsWith('tbn:')
+  )
+}
+
+function imageUrl(
+  value: string | null | undefined,
+  base: string | undefined,
+  kind: 'logo' | 'banner'
+) {
   if (!base || !value) return undefined
   try {
     const url = new URL(value)
+    if (url.protocol !== 'https:' || url.username || url.password)
+      return undefined
+    if (kind === 'logo' && isGuildIcon(url)) return url.href
     if (
-      url.protocol === 'https:' &&
       url.origin === new URL(base).origin &&
-      !url.username &&
-      !url.password &&
       url.pathname.startsWith('/storage/v1/object/public/')
     )
       return url.href
@@ -69,8 +92,8 @@ export function guildStyle(
     primary: color(theme?.primary, primary),
     accent: color(theme?.accent, accent),
     emblem: theme?.heraldry,
-    logo: imageUrl(media?.logo_url, origin),
-    banner: imageUrl(media?.banner_url, origin)
+    logo: imageUrl(media?.logo_url, origin, 'logo'),
+    banner: imageUrl(media?.banner_url, origin, 'banner')
   }
 }
 

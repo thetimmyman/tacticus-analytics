@@ -20,7 +20,8 @@ const getStyle = vi.hoisted(() =>
   vi.fn((code: string) => ({
     style: {
       primary: code === 'SKY' ? '#00beef' : '#bb0066',
-      accent: '#ffc523'
+      accent: '#ffc523',
+      logo: code === 'SKY' ? '/sample-logo.png' : undefined
     },
     loading: false
   }))
@@ -56,6 +57,25 @@ afterEach(() => {
 })
 
 describe('Season recap sharing', () => {
+  it('starts with the guild logo and restores it after a temporary crest', async () => {
+    poster.mockResolvedValue(new Blob())
+    render(<SeasonRecap guildCode="SKY" build={board} />)
+    fireEvent.click(button('Share recap'))
+    await screen.findByRole('img')
+    expect(poster.mock.calls.at(-1)?.[2].logo).toBe('/sample-logo.png')
+    fireEvent.click(screen.getByText('Guild style'))
+    const input = screen.getByLabelText('Change crest')
+    const file = new File(['sample'], 'crest.png', { type: 'image/png' })
+    fireEvent.change(input, { target: { files: [file] } })
+    await waitFor(() =>
+      expect(poster.mock.calls.at(-1)?.[2].logo).toMatch(/^blob:/)
+    )
+    fireEvent.click(button('Reset'))
+    await waitFor(() =>
+      expect(poster.mock.calls.at(-1)?.[2].logo).toBe('/sample-logo.png')
+    )
+  })
+
   it('generates only when opened, and applies name masking to both copies', async () => {
     const writeText = vi
       .spyOn(navigator.clipboard, 'writeText')
