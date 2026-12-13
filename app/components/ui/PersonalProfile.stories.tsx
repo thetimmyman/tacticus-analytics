@@ -66,7 +66,11 @@ function ProfileExample() {
             timezone: 'America/New_York',
             active: !empty,
             joined: '2025-05-12T14:00:00Z',
-            discord: unlinked ? null : 'Example alias',
+            discord: unlinked
+              ? null
+              : long
+                ? 'ExampleAliasForAnAccountWithAnUnusuallyLongDisplayLabel'
+                : 'Example alias',
             discordLinked: !local && !unlinked,
             canLink: !local,
             preferences: empty ? [] : ['Mechanical', 'Multi-hit', 'Psyker'],
@@ -110,3 +114,7 @@ export const UnlinkRetry = profile()
 export const KeyUnavailable = profile()
 export const Retry = profile()
 export const Pending = profile()
+export const ExportPending = profile()
+export const ExportRetry = profile()
+export const ExportExpired = profile()
+export const ExportFailed = profile()

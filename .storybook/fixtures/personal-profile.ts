@@ -5,7 +5,39 @@ export function profileScene() {
   return id.startsWith(prefix) ? id.slice(prefix.length) : ''
 }
 
+let grantAttempts = 0
+export function profileGrants() {
+  const scene = profileScene()
+  if (!scene) return null
+  if (scene === 'retry' && grantAttempts++ === 0)
+    return { data: null, error: { message: 'Example failure' } }
+  const long = scene === 'long-labels'
+  return {
+    data:
+      scene === 'empty'
+        ? []
+        : [
+            {
+              client: {
+                id: 'example-client',
+                name: long
+                  ? 'ExampleAssistantWithAnExceptionallyLongUnbrokenDisplayName'
+                  : 'Example Assistant',
+                uri: long
+                  ? 'https://exceptionally-long-example-name-for-an-app.example.invalid'
+                  : 'https://assistant.example.invalid',
+                logo_uri: ''
+              },
+              scopes: ['openid', 'email'],
+              granted_at: '2026-01-02T03:04:05Z'
+            }
+          ],
+    error: null
+  }
+}
+
 export function profileApi() {
+  grantAttempts = 0
   const scene = profileScene()
   const calls = new Map<string, number>()
   return async (url: URL, init?: RequestInit) => {
@@ -17,6 +49,44 @@ export function profileApi() {
         { error: { message: 'Example service unavailable. Try again.' } },
         { status: 503 }
       )
+    if (path.startsWith('/api/gdpr/my-data')) {
+      const requestId = '00000000-0000-4000-8000-000000000012'
+      const root = '/api/gdpr/my-data'
+      if (path === root && init?.method === 'POST') {
+        if (scene === 'export-retry' && attempt === 1) return unready()
+        return Response.json({
+          success: true,
+          requestId,
+          status: scene === 'member' ? 'completed' : 'pending'
+        })
+      }
+      if (path === root && scene === 'desktop')
+        return Response.json({
+          requestId,
+          status: 'completed',
+          downloadUrl: root + '/' + requestId + '/download'
+        })
+      if (path === root + '/' + requestId) {
+        if (scene === 'export-retry' && attempt === 1) return unready()
+        if (scene === 'export-pending' && attempt === 1)
+          return Response.json({ requestId, status: 'processing' })
+        if (scene === 'export-failed')
+          return Response.json({ requestId, status: 'failed' })
+        return Response.json({
+          requestId,
+          status: 'completed',
+          downloadUrl:
+            scene === 'desktop'
+              ? path + '/download'
+              : 'https://data.example.invalid/export.json',
+          expiresAt:
+            scene === 'export-expired'
+              ? '2000-01-01T00:00:00Z'
+              : new Date(Date.now() + 7 * 86400000).toISOString()
+        })
+      }
+      return unready()
+    }
     if (path === '/api/player-api-key' && init?.method === 'POST') {
       if (scene === 'key-retry' && attempt === 1) return unready()
       return Response.json({ success: true, playerName: 'Example player' })

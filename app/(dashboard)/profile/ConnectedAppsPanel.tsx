@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import type { OAuthGrant } from '@supabase/supabase-js'
-import { ClientDate } from '@tacticus/ui-kit'
+import { Button, ClientDate, Panel } from '@tacticus/ui-kit'
 import { dbClient } from '@/app/lib/db/client'
 import { ConfirmDialog, InlineAlert } from '@/app/components/ui'
 import { describeScopes, displayHost } from '@/app/lib/oauth/consent'
@@ -70,18 +70,14 @@ export function ConnectedAppsPanel() {
   }
 
   return (
-    <div
+    <Panel
       id="connected-apps"
-      className="mt-8 card-wh40k p-4 sm:p-6 scroll-mt-24"
+      tabIndex={-1}
+      className="scroll-mt-24 wrap-anywhere"
+      title="Connected apps"
+      headingLevel={2}
+      meta="Apps you’ve allowed to access your data. Revoke access to disconnect an app."
     >
-      <h2 className="text-lg font-semibold text-primary-wh40k">
-        Connected apps
-      </h2>
-      <p className="text-sm text-secondary-wh40k mb-4">
-        Apps such as AI assistants you allowed to use your account. Revoking
-        signs the app out.
-      </p>
-
       {notice ? (
         <InlineAlert
           tone={notice.tone}
@@ -101,13 +97,17 @@ export function ConnectedAppsPanel() {
           tone="warning"
           title="Connected apps are unavailable"
           action={
-            <button
+            <Button
               type="button"
-              onClick={() => void load()}
-              className="text-sm font-medium text-(--accent) underline"
+              variant="outline"
+              onClick={() => {
+                setState({ kind: 'loading' })
+                void load()
+              }}
+              className="min-h-11 text-sm"
             >
               Retry
-            </button>
+            </Button>
           }
         >
           We could not load the list. This does not mean no apps are connected.
@@ -122,13 +122,13 @@ export function ConnectedAppsPanel() {
             return (
               <li
                 key={grant.client.id}
-                className="flex flex-wrap items-center gap-3 py-3"
+                className="flex flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-primary-wh40k break-words">
+                <div className="min-w-0 flex-auto basis-48">
+                  <p className="font-semibold text-sm text-primary-wh40k">
                     {grant.client.name || 'Unnamed app'}
                   </p>
-                  <p className="text-xs text-secondary-wh40k">
+                  <p className="mt-1 text-xs text-secondary-wh40k">
                     {host ? <span className="font-mono">{host}</span> : null}
                     {host ? ' · ' : null}
                     {scopes.length
@@ -138,17 +138,18 @@ export function ConnectedAppsPanel() {
                     <ClientDate date={grant.granted_at} format="date" />
                   </p>
                 </div>
-                <button
+                <Button
                   type="button"
+                  variant="danger"
                   onClick={() => setConfirming(grant)}
-                  className="no-transition h-9 rounded-md border border-(--danger) px-3 text-sm font-medium text-primary-wh40k hover:bg-(--danger) hover:text-(--on-danger) focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--accent)"
+                  className="min-h-11 text-sm"
                 >
                   Revoke
                   <span className="sr-only">
                     {' '}
                     {grant.client.name || 'unnamed app'}
                   </span>
-                </button>
+                </Button>
               </li>
             )
           })}
@@ -166,6 +167,6 @@ export function ConnectedAppsPanel() {
         onCancel={() => setConfirming(null)}
         onConfirm={() => confirming && void revoke(confirming)}
       />
-    </div>
+    </Panel>
   )
 }

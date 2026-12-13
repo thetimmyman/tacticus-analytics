@@ -1,4 +1,5 @@
 import { sampleHeroes } from './war-activity'
+import { profileGrants } from './personal-profile'
 /** Synthetic data for explicitly declared native stories.
  * This module is selected only by Storybook's resolver. Production uses the
  * real client. Unknown operations are unsupported. Simulated changes stay in
@@ -178,6 +179,9 @@ const client = {
       error: null
     }),
     mfa: mfaApi,
+    oauth: {
+      listGrants: async () => profileGrants() ?? unsupported()
+    },
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },

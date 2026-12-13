@@ -1,6 +1,6 @@
 'use client'
 
-import { Spinner } from '@tacticus/ui-kit'
+import { Button, Spinner } from '@tacticus/ui-kit'
 
 import { useState } from 'react'
 import { dbClient } from '@/app/lib/db/client'
@@ -10,7 +10,8 @@ import {
   RadixDialogHeader,
   RadixDialogTitle,
   RadixDialogDescription,
-  RadixDialogFooter
+  RadixDialogFooter,
+  RadixDialogTrigger
 } from '@tacticus/ui-kit/radix-dialog'
 import {
   createError,
@@ -28,6 +29,15 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
   const [isDeleting, setIsDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const supabase = dbClient()
+
+  function changeOpen(open: boolean) {
+    if (isDeleting) return
+    if (!open) {
+      setConfirmText('')
+      setError(null)
+    }
+    setShowConfirm(open)
+  }
 
   const handleDelete = async () => {
     if (confirmText !== 'DELETE') {
@@ -65,7 +75,8 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
       }
 
       await supabase.auth.signOut()
-      window.location.href = '/'
+      // Discard this signed-in page and the current application state.
+      window.location.replace('/')
     } catch (err) {
       logger.error({ err: err }, 'Account deletion failed:')
       const enhancedError = createError(
@@ -81,121 +92,111 @@ export default function DeleteAccountButton({ userId }: { userId: string }) {
   }
 
   return (
-    <>
-      <button
-        onClick={() => setShowConfirm(true)}
-        className="inline-flex min-h-11 items-center rounded-lg border border-(--danger)/60 px-3 text-sm font-semibold text-primary-wh40k hover:bg-(--danger)/10"
+    <RadixDialog open={showConfirm} onOpenChange={changeOpen}>
+      <RadixDialogTrigger asChild>
+        <Button type="button" variant="danger" className="min-h-11 text-sm">
+          Delete Account
+        </Button>
+      </RadixDialogTrigger>
+      <RadixDialogContent
+        className={isDeleting ? 'max-w-md [&>button]:hidden' : 'max-w-md'}
       >
-        Delete Account
-      </button>
+        <RadixDialogHeader>
+          <RadixDialogTitle className="flex items-center gap-2 text-primary-wh40k">
+            <AlertTriangle className="size-5 shrink-0" aria-hidden="true" />
+            Delete Account
+          </RadixDialogTitle>
+          <RadixDialogDescription>
+            This action cannot be undone. This will permanently delete your
+            account on Tacticus Analytics. Your Tacticus game account is
+            separate.
+          </RadixDialogDescription>
+        </RadixDialogHeader>
 
-      <RadixDialog
-        open={showConfirm}
-        onOpenChange={(open) => !isDeleting && setShowConfirm(open)}
-      >
-        <RadixDialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
-          <RadixDialogHeader>
-            <RadixDialogTitle className="flex items-center gap-2 text-primary-wh40k">
-              <AlertTriangle className="h-5 w-5" />
-              Delete Account
-            </RadixDialogTitle>
-            <RadixDialogDescription>
-              This action cannot be undone. This will permanently delete your
-              account and remove all your data from our servers.
-            </RadixDialogDescription>
-          </RadixDialogHeader>
+        <div className="space-y-3">
+          {error && (
+            <div
+              role="alert"
+              className="rounded-lg border border-(--danger) bg-(--error-bg) p-3 text-sm text-primary-wh40k"
+            >
+              <LinkifiedText
+                text={error}
+                linkClassName="text-primary-wh40k underline underline-offset-2"
+              />
+            </div>
+          )}
 
-          <div className="my-3 space-y-4">
-            {error && (
-              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-sm text-sm text-primary-wh40k">
-                <LinkifiedText
-                  text={error}
-                  linkClassName="text-primary-wh40k underline underline-offset-2"
+          {isDeleting && !error ? (
+            <div className="p-6 text-center space-y-4">
+              <Spinner size="lg" className="h-12 w-12 text-primary-wh40k" />
+              <p className="text-secondary-wh40k">Deleting your account…</p>
+              <p className="text-sm text-secondary-wh40k">
+                Please wait while we process your request.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div>
+                <label
+                  htmlFor="confirmDelete"
+                  className="block text-sm font-medium text-secondary-wh40k mb-2"
+                >
+                  Type{' '}
+                  <span className="font-mono font-bold text-primary-wh40k">
+                    DELETE
+                  </span>{' '}
+                  to confirm
+                </label>
+                <input
+                  id="confirmDelete"
+                  type="text"
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value.toUpperCase())}
+                  className="input-wh40k min-h-11 w-full"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Type DELETE"
+                  disabled={isDeleting}
+                  autoFocus
                 />
               </div>
-            )}
 
-            {isDeleting && !error ? (
-              <div className="p-6 text-center space-y-4">
-                <Spinner size="lg" className="h-12 w-12 text-red-500" />
-                <p className="text-secondary-wh40k">
-                  Deleting your account and all associated data...
+              <div className="rounded-lg border border-(--card-border) bg-(--warning-bg) p-3">
+                <p className="text-sm font-semibold text-primary-wh40k">
+                  You will lose access to
                 </p>
-                <p className="text-sm text-(--text-tertiary)">
-                  Please wait, this may take a few moments.
-                </p>
+                <ul className="mt-1 list-disc space-y-1 pl-4 text-sm text-primary-wh40k">
+                  <li>Battle history and statistics</li>
+                  <li>Guild membership and assignments</li>
+                  <li>Profile settings and preferences</li>
+                  <li>Token tracking data</li>
+                </ul>
               </div>
-            ) : (
-              <>
-                <div>
-                  <label
-                    htmlFor="confirmDelete"
-                    className="block text-sm font-medium text-secondary-wh40k mb-2"
-                  >
-                    Type{' '}
-                    <span className="font-mono font-bold text-primary-wh40k">
-                      DELETE
-                    </span>{' '}
-                    to confirm
-                  </label>
-                  <input
-                    id="confirmDelete"
-                    type="text"
-                    value={confirmText}
-                    onChange={(e) =>
-                      setConfirmText(e.target.value.toUpperCase())
-                    }
-                    className="input-wh40k min-h-11 w-full"
-                    placeholder="Type DELETE"
-                    disabled={isDeleting}
-                    autoFocus
-                  />
-                </div>
+            </>
+          )}
+        </div>
 
-                <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-sm">
-                  <p className="text-sm font-semibold text-primary-wh40k">
-                    You will lose access to
-                  </p>
-                  <ul className="mt-1 list-disc space-y-1 pl-4 text-sm text-primary-wh40k">
-                    <li>All battle history and statistics</li>
-                    <li>Guild membership and assignments</li>
-                    <li>Profile settings and preferences</li>
-                    <li>Token tracking data</li>
-                  </ul>
-                </div>
-              </>
-            )}
-          </div>
-
-          <RadixDialogFooter className="gap-y-2">
-            <button
-              onClick={() => {
-                setShowConfirm(false)
-                setConfirmText('')
-                setError(null)
-              }}
-              disabled={isDeleting}
-              className="btn-wh40k min-h-11"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleDelete}
-              disabled={isDeleting || confirmText !== 'DELETE'}
-              className="btn-wh40k min-h-11 bg-red-700 hover:bg-red-800 text-white disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              {isDeleting ? (
-                <>
-                  <span className="inline-block animate-spin rounded-full h-4 w-4 border-b-2 border-white"></span>
-                  <span>Deleting Account...</span>
-                </>
-              ) : (
-                'Permanently Delete'
-              )}
-            </button>
-          </RadixDialogFooter>
-        </RadixDialogContent>
-      </RadixDialog>
-    </>
+        <RadixDialogFooter>
+          <Button
+            type="button"
+            onClick={() => changeOpen(false)}
+            disabled={isDeleting}
+            className="min-h-11 text-sm"
+            variant="outline"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            onClick={handleDelete}
+            disabled={isDeleting || confirmText !== 'DELETE'}
+            className="min-h-11 text-sm"
+            variant="danger"
+          >
+            {isDeleting ? 'Deleting account…' : 'Permanently Delete'}
+          </Button>
+        </RadixDialogFooter>
+      </RadixDialogContent>
+    </RadixDialog>
   )
 }

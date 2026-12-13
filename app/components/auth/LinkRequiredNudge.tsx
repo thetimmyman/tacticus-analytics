@@ -16,24 +16,27 @@ export default function LinkRequiredNudge({
     const el = document.getElementById(targetId)
     if (!el) return
 
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-
-    el.classList.add(
+    const reduced = window.matchMedia?.(
+      '(prefers-reduced-motion: reduce)'
+    )?.matches
+    el.scrollIntoView({
+      behavior: reduced ? 'instant' : 'smooth',
+      block: 'start'
+    })
+    el.focus({ preventScroll: true })
+    const highlight = [
       'ring-2',
-      'ring-red-500',
+      'ring-(--primary)',
       'ring-offset-2',
       'ring-offset-(--bg-primary)'
-    )
-    const timer = setTimeout(() => {
-      el.classList.remove(
-        'ring-2',
-        'ring-red-500',
-        'ring-offset-2',
-        'ring-offset-(--bg-primary)'
-      )
-    }, 1800)
-
-    return () => clearTimeout(timer)
+    ]
+    el.classList.add(...highlight)
+    const clear = () => el.classList.remove(...highlight)
+    const timer = setTimeout(clear, 1800)
+    return () => {
+      clearTimeout(timer)
+      clear()
+    }
   }, [active, targetId])
 
   return null
