@@ -1,12 +1,20 @@
 -- target-db: general
 -- Rollback: supabase/rollback/20261213015000_partner_war_counter_evidence.rollback.sql
 -- Service-side evidence for aggregate-only partner counters.
--- Uses TA's existing JSONB GIN index; no index build or rewrite on the live table.
+-- Its prerequisite concurrently builds the defender JSONB index.
 BEGIN;
 DO $target$
 BEGIN
   IF current_database() <> 'postgres' THEN
     RAISE EXCEPTION 'TA partner war counters require postgres, got %', current_database();
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index
+    WHERE indexrelid = to_regclass('public.idx_ta_partner_counters_defender_units')
+      AND indrelid = 'public.guild_war_battles'::regclass
+      AND indisvalid AND indisready
+  ) THEN
+    RAISE EXCEPTION 'Apply and verify the partner counters defender index first';
   END IF;
 END;
 $target$;
