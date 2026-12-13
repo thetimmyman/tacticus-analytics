@@ -111,7 +111,10 @@ export interface BossAssignmentDetails {
   secondary?: { name: string; set: number; rarity: string }
 }
 
+export type PlayerChoices = Record<string, { player: string; guild: string }>
+
 export interface PlayerStatsSelection {
+  pickedGuild?: string
   player: string
   season: string
   guild: string
@@ -135,6 +138,7 @@ export interface PlayerStatsState {
   searchTerm: string
   availablePlayers: string[]
   playerGuildMap: Record<string, string> | null
+  playerChoices?: PlayerChoices
   context: PlayerStatsContext | null
   stats: PlayerStats | null
   tokens: TokenAvailability | null
@@ -149,9 +153,13 @@ export type PlayerStatsAction =
   | { type: 'SET_SEARCH_TERM'; payload: string }
   | {
       type: 'SET_AVAILABLE_PLAYERS'
-      payload: { players: string[]; guildMap: Record<string, string> }
+      payload: {
+        players: string[]
+        guildMap: Record<string, string>
+        choices?: PlayerChoices
+      }
     }
-  | { type: 'SELECT_PLAYER'; payload: { player: string } }
+  | { type: 'SELECT_PLAYER'; payload: { player: string; pickedGuild?: string } }
   | { type: 'SET_CONTEXT'; payload: PlayerStatsContext }
   | { type: 'SET_STATUS'; payload: LoadingStatus }
   | { type: 'SET_STATS'; payload: { stats: PlayerStats | null; key: string } }

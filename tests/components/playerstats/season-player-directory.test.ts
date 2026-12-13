@@ -1,0 +1,132 @@
+import { expect, it, vi } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { fetchAvailablePlayers } from '@/app/components/playerstats/hooks/data-fetchers/fetchAvailablePlayers'
+
+vi.mock('@tacticus/app-core/performance-monitor', () => ({ logQuery: vi.fn() }))
+
+function search(
+  guilds: string[],
+  interrupted = false,
+  namesake = false,
+  pageSize = 3
+) {
+  const offsets: number[] = []
+  const pages = guilds.map((Guild, index) => ({
+    Guild,
+    userId: index === 0 ? 'absent' : 'account',
+    displayName: index === 0 ? 'First' : 'Active'
+  }))
+  function from(table: string) {
+    const read = (start: number) => {
+      offsets.push(start)
+      return interrupted && start > 0
+        ? { error: { message: 'Failed to read page' }, data: null }
+        : {
+            data: pages.slice(start, start + pageSize),
+            count: pages.length,
+            error: null
+          }
+    }
+    return {
+      select() {
+        return this
+      },
+      in() {
+        return this
+      },
+      gt() {
+        return this
+      },
+      order() {
+        return this
+      },
+      eq(key: string) {
+        if (key === 'enabled')
+          return {
+            data: [
+              { guild_code: 'A', display_name: 'Coast' },
+              { guild_code: 'B', display_name: 'River' }
+            ]
+          }
+        if (table === 'player_mapping')
+          return {
+            data: [
+              { display_name: 'Active', guild_code: 'B', player_id: 'account' },
+              ...(namesake
+                ? [
+                    {
+                      display_name: 'Active',
+                      guild_code: 'A',
+                      player_id: 'other-account'
+                    }
+                  ]
+                : [])
+            ]
+          }
+        return this
+      },
+      range: read,
+      limit: () => read(0)
+    }
+  }
+  const run = () =>
+    fetchAvailablePlayers({
+      season: '3',
+      guild: 'A',
+      supabase: { from } as unknown as SupabaseClient,
+      userRole: 'leader',
+      userDisplayName: 'Active',
+      clusterCode: 'sample',
+      isRestricted: false
+    })
+  return { run, offsets }
+}
+
+it('selects the guild with the most hits across the entire season and includes former members', async () => {
+  const source = search(['A', 'A', 'B', 'B', 'B', 'A'])
+  expect(await source.run()).toEqual({
+    players: ['Active', 'First'],
+    guildMap: { Active: 'B', First: 'A' }
+  })
+  expect(source.offsets).toEqual([0, 3])
+})
+
+it('breaks a tie using the most recent hit', async () => {
+  const result = await search(['B', 'A', 'A', 'B', 'B']).run()
+  expect(result.guildMap.Active).toBe('B')
+})
+
+it('falls back to the roster if the last part of a season cannot be read', async () => {
+  expect(await search(['A', 'A', 'A', 'B', 'B', 'B'], true).run()).toEqual({
+    players: ['Active'],
+    guildMap: { Active: 'B' }
+  })
+})
+
+it('shows both guilds only for a duplicate display name', async () => {
+  const result = await search(['A', 'B', 'B'], false, true).run()
+  expect(result.players).toEqual(['Active · Coast', 'Active · River', 'First'])
+  expect(result.choices?.['Active · Coast']).toEqual({
+    player: 'Active',
+    guild: 'A'
+  })
+  expect(result.choices?.['Active · River']).toEqual({
+    player: 'Active',
+    guild: 'B'
+  })
+})
+
+it('does not stop at a 5000-row boundary', async () => {
+  const source = search(
+    [
+      'B',
+      ...Array.from({ length: 2500 }, () => 'B'),
+      ...Array.from({ length: 2501 }, () => 'A')
+    ],
+    false,
+    false,
+    5000
+  )
+  expect((await source.run()).guildMap.Active).toBe('A')
+  expect(source.offsets).toEqual([0, 5000])
+})
