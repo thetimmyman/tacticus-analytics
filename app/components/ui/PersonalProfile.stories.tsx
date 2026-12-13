@@ -1,3 +1,7 @@
+import {
+  MemberProfile,
+  MemberUnavailable
+} from '@/app/(dashboard)/profile/[id]/MemberProfile'
 import ChangePasswordClient from '@/app/(dashboard)/profile/change-password/ChangePasswordClient'
 import { EditProfileView } from '@/app/(dashboard)/profile/edit/EditProfileClient'
 import type { PlayerMapping } from '@tacticus/app-core/types'
@@ -255,3 +259,38 @@ export const PasswordCode = password()
 export const PasswordFailure = password()
 export const PasswordRetry = password()
 export const PasswordPending = password()
+
+function MemberExample() {
+  const scene = profileScene()
+  const long = scene === 'member-long'
+  return (
+    <ExampleShell role="member">
+      {scene === 'member-missing' || scene === 'member-retry' ? (
+        <MemberUnavailable retry={scene === 'member-retry'} />
+      ) : (
+        <MemberProfile
+          name={
+            long
+              ? 'ExampleMemberWithAnUnbrokenDisplayNameAcrossManyLines'
+              : 'Example Vanguard'
+          }
+          guild={
+            long
+              ? 'Example guild with an especially long name'
+              : 'Example Legion'
+          }
+          role={long ? 'Leader' : 'Officer'}
+          cluster={scene === 'member-unknown' ? null : 'EXAMPLE'}
+          lastSync={scene === 'member-unknown' ? null : '2026-03-12T14:36:00Z'}
+        />
+      )}
+    </ExampleShell>
+  )
+}
+
+const member = (): Story => ({ render: () => <MemberExample /> })
+export const MemberDetails = member()
+export const MemberLong = member()
+export const MemberMissing = member()
+export const MemberUnknown = member()
+export const MemberRetry = member()
