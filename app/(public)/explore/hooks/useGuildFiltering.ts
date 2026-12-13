@@ -89,13 +89,21 @@ export function useGuildFiltering(guilds: GuildData[]) {
   })
 
   const totalPages = Math.ceil(sortedGuilds.length / itemsPerPage)
-  const startIndex = (currentPage - 1) * itemsPerPage
+  const effectivePage =
+    totalPages === 0 ? 1 : Math.min(Math.max(1, currentPage), totalPages)
+  const startIndex = (effectivePage - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
   const paginatedGuilds = sortedGuilds.slice(startIndex, endIndex)
 
   useEffect(() => {
     setCurrentPage(1)
   }, [selectedCluster, debouncedSearchQuery, sortBy])
+
+  useEffect(() => {
+    if (currentPage !== effectivePage) {
+      setCurrentPage(effectivePage)
+    }
+  }, [currentPage, effectivePage])
 
   const toggleGuildExpansion = useCallback((guildCode: string) => {
     setExpandedGuild((prev) => (prev === guildCode ? null : guildCode))
@@ -110,7 +118,7 @@ export function useGuildFiltering(guilds: GuildData[]) {
     toggleGuildExpansion,
     searchQuery,
     setSearchQuery,
-    currentPage,
+    currentPage: effectivePage,
     setCurrentPage,
     itemsPerPage,
     clusters,
