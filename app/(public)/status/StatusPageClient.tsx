@@ -42,6 +42,9 @@ interface HealthResponse {
   responseTime?: number
 }
 
+const HEALTH_POLL_INTERVAL_MS = 30_000
+const HEALTH_REQUEST_TIMEOUT_MS = 15_000
+
 const StatusIcon = ({
   status,
   historical = false
@@ -166,13 +169,32 @@ export default function StatusPageClient() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const latestRequestIdRef = useRef(0)
   const activeControllerRef = useRef<AbortController | null>(null)
+  const activeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isMountedRef = useRef(true)
 
   const fetchHealth = useCallback(async () => {
     const requestId = ++latestRequestIdRef.current
+    if (activeTimeoutRef.current !== null) {
+      clearTimeout(activeTimeoutRef.current)
+      activeTimeoutRef.current = null
+    }
     activeControllerRef.current?.abort()
     const controller = new AbortController()
     activeControllerRef.current = controller
+    let timedOut = false
+
+    const timeoutId = setTimeout(() => {
+      if (activeTimeoutRef.current === timeoutId) {
+        activeTimeoutRef.current = null
+      }
+      timedOut = true
+      controller.abort()
+      if (isMountedRef.current && requestId === latestRequestIdRef.current) {
+        setError('Health check timed out')
+        setLoading(false)
+      }
+    }, HEALTH_REQUEST_TIMEOUT_MS)
+    activeTimeoutRef.current = timeoutId
 
     setLoading(true)
 
@@ -181,14 +203,24 @@ export default function StatusPageClient() {
         cache: 'no-store',
         signal: controller.signal
       })
-      if (!isMountedRef.current || requestId !== latestRequestIdRef.current) {
+      if (
+        !isMountedRef.current ||
+        timedOut ||
+        controller.signal.aborted ||
+        requestId !== latestRequestIdRef.current
+      ) {
         return
       }
       if (!response.ok) {
         throw new Error(`Health check failed: ${response.status}`)
       }
       const data = (await response.json()) as HealthResponse
-      if (!isMountedRef.current || requestId !== latestRequestIdRef.current) {
+      if (
+        !isMountedRef.current ||
+        timedOut ||
+        controller.signal.aborted ||
+        requestId !== latestRequestIdRef.current
+      ) {
         return
       }
       setHealth(data)
@@ -198,11 +230,19 @@ export default function StatusPageClient() {
       if (!isMountedRef.current || requestId !== latestRequestIdRef.current) {
         return
       }
+      if (timedOut) {
+        setError('Health check timed out')
+        return
+      }
       if (controller.signal.aborted) {
         return
       }
       setError(err instanceof Error ? err.message : 'Failed to fetch status')
     } finally {
+      clearTimeout(timeoutId)
+      if (activeTimeoutRef.current === timeoutId) {
+        activeTimeoutRef.current = null
+      }
       if (activeControllerRef.current === controller) {
         activeControllerRef.current = null
       }
@@ -217,10 +257,14 @@ export default function StatusPageClient() {
     void fetchHealth()
     const interval = setInterval(() => {
       void fetchHealth()
-    }, 30000)
+    }, HEALTH_POLL_INTERVAL_MS)
     return () => {
       isMountedRef.current = false
       latestRequestIdRef.current += 1
+      if (activeTimeoutRef.current !== null) {
+        clearTimeout(activeTimeoutRef.current)
+        activeTimeoutRef.current = null
+      }
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
       clearInterval(interval)

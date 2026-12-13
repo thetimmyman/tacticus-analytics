@@ -246,17 +246,25 @@ describe('StatusPageClient', () => {
 
     render(<StatusPageClient />)
 
-    // Request 0 stays pending (simulating a slow older poll)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    // Initial load completes cleanly
+    requests[0]!.resolve(jsonResponse(healthyPayload()))
+    await flushMicrotasks()
 
-    // 30s tick starts Request 1 while Request 0 is still open
+    // Wait 20s, then trigger a manual refresh (Request 1) that stays pending
     await act(async () => {
-      vi.advanceTimersByTime(30_000)
+      vi.advanceTimersByTime(20_000)
     })
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
     expect(fetchMock).toHaveBeenCalledTimes(2)
 
-    // Newer Request 1 resolves first with a degraded status
-    requests[1]!.resolve(jsonResponse(degradedEmptyDatabasePayload()))
+    // 10s later (before the 15s request timeout), the 30s interval starts Request 2
+    await act(async () => {
+      vi.advanceTimersByTime(10_000)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    // Newer Request 2 resolves first with a degraded status
+    requests[2]!.resolve(jsonResponse(degradedEmptyDatabasePayload()))
     await flushMicrotasks()
 
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
@@ -264,8 +272,8 @@ describe('StatusPageClient', () => {
     )
     expect(screen.getByRole('button', { name: /refresh/i })).toBeEnabled()
 
-    // Older Request 0 resolves later with healthy — must NOT erase newer degradation
-    requests[0]!.resolve(jsonResponse(healthyPayload()))
+    // Older Request 1 resolves later with healthy — must NOT erase newer degradation
+    requests[1]!.resolve(jsonResponse(healthyPayload()))
     await flushMicrotasks()
 
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
@@ -275,17 +283,20 @@ describe('StatusPageClient', () => {
       screen.queryByText('All Systems Operational')
     ).not.toBeInTheDocument()
 
-    // Now start Request 2 (slow) and overlap with Request 3 (newer healthy)
-    fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
-    expect(fetchMock).toHaveBeenCalledTimes(3)
-
+    // Wait 20s, start manual Request 3 (slow), then overlap 10s later with Request 4 (newer healthy)
     await act(async () => {
-      vi.advanceTimersByTime(30_000)
+      vi.advanceTimersByTime(20_000)
     })
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
     expect(fetchMock).toHaveBeenCalledTimes(4)
 
-    // Newer Request 3 resolves healthy first
-    requests[3]!.resolve(
+    await act(async () => {
+      vi.advanceTimersByTime(10_000)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(5)
+
+    // Newer Request 4 resolves healthy first
+    requests[4]!.resolve(
       jsonResponse(healthyPayload({ requestId: 'req-latest' }))
     )
     await flushMicrotasks()
@@ -294,14 +305,74 @@ describe('StatusPageClient', () => {
       'All Systems Operational'
     )
 
-    // Older Request 2 rejects late — must NOT replace newer healthy with an error
-    requests[2]!.reject(new Error('late network error'))
+    // Older Request 3 rejects late — must NOT replace newer healthy with an error
+    requests[3]!.reject(new Error('late network error'))
     await flushMicrotasks()
 
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
       'All Systems Operational'
     )
     expect(screen.queryByText('Unable to connect')).not.toBeInTheDocument()
+  })
+
+  it('reports a timeout failure and marks prior cards historical before the next 30s poll starts', async () => {
+    const requests: DeferredResponse[] = []
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      const deferred = createDeferredResponse(init?.signal ?? undefined)
+      requests.push(deferred)
+      return deferred.promise
+    })
+    globalThis.fetch = fetchMock as unknown as typeof fetch
+
+    render(<StatusPageClient />)
+
+    // Initial healthy report
+    requests[0]!.resolve(jsonResponse(healthyPayload()))
+    await flushMicrotasks()
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
+      'All Systems Operational'
+    )
+
+    // Next 30s poll hangs past the 15s per-request timeout
+    await act(async () => {
+      vi.advanceTimersByTime(30_000)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      vi.advanceTimersByTime(15_000)
+    })
+
+    expect(requests[1]!.signal?.aborted).toBe(true)
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Unable to connect'
+    )
+    expect(
+      screen.queryByText('All Systems Operational')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Historical — last confirmed report')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /refresh/i })).toBeEnabled()
+
+    // Even if the timed-out request later resolves with healthy, it is ignored
+    requests[1]!.resolve(jsonResponse(healthyPayload()))
+    await flushMicrotasks()
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Unable to connect'
+    )
+
+    // Subsequent poll at the 30s mark stays pending (Reconnecting...) until confirmed
+    await act(async () => {
+      vi.advanceTimersByTime(15_000)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Reconnecting...'
+    )
+    expect(
+      screen.queryByText('All Systems Operational')
+    ).not.toBeInTheDocument()
   })
 
   it('shows a finished generic failure label when a completed failed check has empty public details', async () => {
