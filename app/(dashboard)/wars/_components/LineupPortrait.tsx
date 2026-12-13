@@ -16,14 +16,20 @@ export function LineupPortrait({
   unit,
   details = false
 }: {
-  unit: EnrichedRosterUnit
+  unit: Pick<
+    EnrichedRosterUnit,
+    'id' | 'name' | 'engineId' | 'rank' | 'progressionIndex'
+  > & {
+    heroMapping?: EnrichedRosterUnit['heroMapping']
+    portraitUrl?: string
+  }
   details?: boolean
 }) {
   const [failed, fail] = useState<string[]>([])
   const art = getPortraitUrl(
     unit.heroMapping?.unit_id ?? unit.engineId ?? unit.id
   )
-  const backup = unit.heroMapping?.web_icon_url
+  const backup = unit.heroMapping?.web_icon_url ?? unit.portraitUrl
   const src = art && !failed.includes(art) ? art : backup
   const name = unit.name || unit.id
   const rank = details && unit.rank != null ? getRankIconUrl(unit.rank) : null

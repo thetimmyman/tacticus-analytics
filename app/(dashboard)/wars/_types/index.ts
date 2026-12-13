@@ -14,15 +14,6 @@ export type Unit = {
   startingHp?: number
 }
 
-export type LineupStats = {
-  lineupId: string
-  units: Unit[]
-  uses: number
-  wins: number
-  losses: number
-  winRate: number
-}
-
 export type WarResult = 'win' | 'loss' | 'draw'
 
 export type WarInfo = {
@@ -155,21 +146,6 @@ export type MapStats = {
   }
 }
 
-export type CoreComposition = {
-  coreId: string
-  coreUnits: Unit[]
-  coreSize: number
-  totalUses: number
-  wins: number
-  winRate: number
-  flexOptions: Array<{
-    unit: Unit
-    frequency: number
-    winRateWithCore: number
-    uses: number
-  }>
-}
-
 export type UnitPerformance = {
   unit: Unit
   uses: number
@@ -222,17 +198,6 @@ export type WarStatsRow = {
   their_points: number
   win_rate: number
   hold_rate: number
-  avg_score: number
-}
-
-export type LineupStatsRow = {
-  lineup_id: string
-  units_json: unknown
-  machine_of_war: unknown
-  uses: number
-  wins: number
-  losses: number
-  win_rate: number
   avg_score: number
 }
 

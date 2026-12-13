@@ -25,6 +25,7 @@ import {
   clusterReportTable,
   clusterReportRpc
 } from './cluster-analytics'
+import { combinationsCatalog, combinationsScene } from './war-combinations'
 import { configScene, configTable } from './war-config'
 import { mapScene, mapsTable } from './war-maps'
 import { metricsScene, metricsTable } from './war-metrics'
@@ -50,6 +51,7 @@ function scene() {
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
+    !combinationsScene() &&
     !configScene() &&
     !mapScene() &&
     !metricsScene() &&
@@ -178,6 +180,8 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (combinationsScene() && table === 'hero_mappings')
+      return combinationsCatalog()
     if (configScene()) {
       const data = configTable(configScene(), table)
       if (data) return data

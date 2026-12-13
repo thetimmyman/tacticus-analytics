@@ -1,6 +1,7 @@
 'use client'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
+import { LineupsSubnav } from '../../lineups/_components/LineupsSubnav'
 import PerformanceTable from '../../_components/PerformanceTable'
 import WarPageHeader from '../../_components/WarPageHeader'
 import { useHeroPerformance } from '../../_hooks/useHeroPerformance'
@@ -9,7 +10,8 @@ export default function AttackerPerformancePage() {
   const { data: heroes = [], isLoading, error } = useHeroPerformance('offense')
 
   return (
-    <div className="px-4 py-6 space-y-6">
+    <div className="min-w-0 space-y-(--kit-gap)">
+      <LineupsSubnav />
       <WarPageHeader
         title="Offense Heroes"
         description="Per-unit offense hero success rates."
