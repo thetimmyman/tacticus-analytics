@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react'
 import { Button } from '@tacticus/ui-kit'
 import type { GuildStyle } from './identity'
 
-export type Overrides = Partial<Pick<GuildStyle, 'primary' | 'accent' | 'logo'>>
+export type Overrides = Partial<
+  Pick<GuildStyle, 'primary' | 'accent' | 'logo' | 'crestLayout'>
+>
+
+const layouts = { logo: 'Logo only', shield: 'Winged shield' } as const
 
 export function GuildStyleControls({
   style,
@@ -34,7 +38,31 @@ export function GuildStyleControls({
           ))}
         </span>
       </summary>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+      <div className="grid grid-cols-2 items-center gap-1 pt-1 sm:flex sm:flex-wrap sm:gap-x-4">
+        {hasLogo && (
+          <div
+            role="group"
+            aria-label="Crest layout"
+            className="col-span-2 grid grid-cols-2 gap-1 sm:flex"
+          >
+            {(['logo', 'shield'] as const).map((key) => {
+              const active = (style.crestLayout ?? 'logo') === key
+              return (
+                <Button
+                  key={key}
+                  type="button"
+                  size="sm"
+                  className="min-h-9 grow px-2!"
+                  variant={active ? 'default' : 'outline'}
+                  aria-pressed={active}
+                  onClick={() => change({ ...style, crestLayout: key })}
+                >
+                  {layouts[key]}
+                </Button>
+              )
+            })}
+          </div>
+        )}
         {(['primary', 'accent'] as const).map((key) => (
           <label
             key={key}
@@ -50,7 +78,7 @@ export function GuildStyleControls({
             {key}
           </label>
         ))}
-        <label className="relative inline-flex min-h-9 cursor-pointer items-center rounded-md border border-(--card-border) px-3 focus-within:ring-2">
+        <label className="relative inline-flex min-h-9 cursor-pointer items-center justify-center rounded-md border border-(--card-border) px-2 focus-within:ring-2">
           {local ? 'Replace crest' : hasLogo ? 'Change crest' : 'Choose crest'}
           <input
             type="file"
@@ -80,6 +108,7 @@ export function GuildStyleControls({
           type="button"
           size="sm"
           variant="ghost"
+          className="min-h-9"
           onClick={() => {
             setLocal(undefined)
             setError('')
@@ -88,7 +117,7 @@ export function GuildStyleControls({
         >
           Reset
         </Button>
-        <p className="basis-full text-xs text-secondary-wh40k">
+        <p className="col-span-2 basis-full text-xs text-secondary-wh40k">
           {error ||
             (local
               ? 'This crest stays on your device. Reset restores the guild style.'
