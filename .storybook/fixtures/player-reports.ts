@@ -245,21 +245,20 @@ export function reportRpc(
   name: string,
   args: Record<string, unknown>
 ) {
-  if (name === 'get_guild_boss_averages' && id.endsWith('--comparison'))
+  if (name === 'get_guild_boss_averages_batch' && id.endsWith('--comparison'))
     return result(
       encounters.slice(0, 4).map(([boss_name, rarity, set_num, avg]) => ({
-        boss_name,
-        rarity,
-        set_num,
-        encounter_id: 0,
-        hit_count: 17,
+        boss_key: [boss_name, rarity, set_num].join('_'),
+        season: Array.isArray(args.p_seasons) ? args.p_seasons[0] : '',
+        battle_count: 17,
+        total_damage: (avg + 48000) * 17,
         avg_damage: avg + 48000
       }))
     )
   if (
     name === 'get_player_boss_performance' ||
     name === 'get_player_boss_rankings' ||
-    name === 'get_guild_boss_averages'
+    name === 'get_guild_boss_averages_batch'
   )
     return result([])
   if (name === 'get_player_damage_by_boss_loop' && id.endsWith('--lap-failure'))

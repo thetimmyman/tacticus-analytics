@@ -13,6 +13,7 @@ export function GuildStyleControls({
 }) {
   const [error, setError] = useState('')
   const [local, setLocal] = useState<string>()
+  const hasLogo = !!(style.logo || style.fallbackLogo)
   useEffect(
     () => () => {
       if (local) URL.revokeObjectURL(local)
@@ -50,7 +51,7 @@ export function GuildStyleControls({
           </label>
         ))}
         <label className="relative inline-flex min-h-11 cursor-pointer items-center rounded-md border border-(--card-border) px-3 focus-within:ring-2">
-          {local ? 'Replace crest' : 'Choose crest'}
+          {local ? 'Replace crest' : hasLogo ? 'Change crest' : 'Choose crest'}
           <input
             type="file"
             accept="image/png,image/webp,image/jpeg"
@@ -90,7 +91,11 @@ export function GuildStyleControls({
         </Button>
         <p role="status" className="basis-full text-xs text-secondary-wh40k">
           {error ||
-            'For this preview and its PNGs only. Your crest stays on this device.'}
+            (local
+              ? 'This crest stays on your device. Reset restores the guild style.'
+              : hasLogo
+                ? 'The guild logo is used automatically when available. Changes only affect this preview and its PNGs.'
+                : 'Changes only affect this preview and its PNGs. Your crest stays on this device.')}
         </p>
       </div>
     </details>

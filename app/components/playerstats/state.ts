@@ -11,7 +11,8 @@ export const createInitialState = (
   selection,
   searchTerm: selection.player,
   availablePlayers: [],
-  playerGuildMap: {},
+  // An empty result still completes the lookup and allows the fallback guild.
+  playerGuildMap: null,
   context: null,
   stats: null,
   tokens: null,

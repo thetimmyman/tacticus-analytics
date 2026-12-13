@@ -10,9 +10,7 @@ import type { BossStatDetail } from '../types'
 export type TargetLap = PlayerDamageByBossLoopResult['detailedData'][number]
 export type GuildLap = DamageByBossLoopResult['detailedData'][number]
 
-export function targetName(key: string) {
-  return key.replace(/_[^_]+_\d+$/, '').replace(/_[CEULRM]$/, '')
-}
+export { targetNameFromKey as targetName } from '../utils/normalization'
 
 export function lapTargetLabel(bossName: string) {
   const prefix = bossName.match(/^([ML]\d+)\s+(.+)$/)

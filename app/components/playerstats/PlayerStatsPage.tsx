@@ -58,6 +58,7 @@ export function PlayerStatsPage({
   const reportStart = useRef<HTMLDivElement>(null)
   const controller = usePlayerStatsController({
     selectedGuild: canSearchOthers ? initialGuildCode || userGuild : userGuild,
+    hasExplicitGuild: canSearchOthers && Boolean(initialGuildCode),
     selectedSeason,
     userRole: normalizedUserRole,
     userDisplayName,
@@ -156,7 +157,7 @@ export function PlayerStatsPage({
             <div className="pt-2">
               <PlayerPicker
                 players={controllerState.availablePlayers ?? []}
-                guildMap={controllerState.playerGuildMap}
+                guildMap={controllerState.playerGuildMap ?? undefined}
                 onSelect={selectPlayer}
               />
             </div>

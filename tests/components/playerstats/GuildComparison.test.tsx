@@ -14,6 +14,10 @@ const encounter = 'Magnus_Mythic_1'
 const boss = {
   avgDamage: 200,
   tokens: 3,
+  damage: 600,
+  crashes: 0,
+  sweeps: 0,
+  totalDamageWithSweeps: 600,
   vsGuildAvg: 21,
   guildRank: 2,
   totalPlayersOnBossGuild: 20,
@@ -27,21 +31,20 @@ const playerStats = {
   primeStats: {}
 } as unknown as PlayerStats
 const average = {
-  boss_name: 'Magnus',
-  rarity: 'Mythic',
-  set_num: 1,
+  boss_key: encounter,
+  season: '112',
   avg_damage: 200,
-  hit_count: 11,
-  encounter_id: 0
+  battle_count: 11,
+  total_damage: 2200
 }
-function renderComparison() {
+function renderComparison(stats = playerStats) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } }
   })
   const hook = renderHook(
     () =>
       useGuildComparisonOverlay({
-        playerStats,
+        playerStats: stats,
         playerGuildCode: 'EXAMPLE',
         playerGuildName: 'Example Alliance',
         userGuildCode: 'OTHER',
@@ -62,41 +65,44 @@ it('never relabels the original guild’s rank or score while averages are pendi
     .mockResolvedValueOnce({ error: new Error('Unavailable') })
     .mockResolvedValueOnce({ data: [average] })
   const result = renderComparison()
-  expect(result.current.effectiveStats.vsGuildAvg).toBe(VS_GUILD_NA)
-  expect(
-    result.current.effectiveStats.bossStats[encounter]?.guildRank
-  ).toBeUndefined()
+  expect(result.current.comparisonGuildLabel).toBe('Example Alliance')
+  expect(result.current.effectiveStats).toBe(playerStats)
   await waitFor(() => expect(result.current.comparisonFailed).toBe(true))
-  expect(result.current.effectiveStats.bossStats[encounter]?.vsGuildAvg).toBe(
-    VS_GUILD_NA
-  )
+  expect(result.current.comparisonGuildLabel).toBe('Example Alliance')
+  expect(result.current.effectiveStats).toBe(playerStats)
   act(() => result.current.retryComparison())
   await waitFor(() => expect(result.current.effectiveStats.vsGuildAvg).toBe(0))
-  expect(result.current.effectiveStats.guildRanking).toBeUndefined()
+  expect(result.current.comparisonGuildLabel).toBe('Example League')
+  expect(result.current.showingUserGuild).toBe(true)
+  expect(result.current.effectiveStats.guildRanking).toBe(2)
   act(() => result.current.setCompareToUserGuild(false))
   expect(result.current.effectiveStats).toBe(playerStats)
 })
-it('keeps a missing encounter distinct from a true match', async () => {
-  rpc.mockResolvedValueOnce({
-    data: [{ ...average, encounter_id: 1, hit_count: 49 }]
-  })
-  const result = renderComparison()
-  await waitFor(() =>
-    expect(result.current.isLoadingUserGuildAverages).toBe(false)
-  )
-  expect(result.current.effectiveStats.vsGuildAvg).toBe(VS_GUILD_NA)
-})
-it('compares bosses only with the matching encounter even if another encounter has more hits', async () => {
+it('keeps a missing target distinct from a measured tie', async () => {
   rpc.mockResolvedValueOnce({
     data: [
-      average,
-      { ...average, encounter_id: 1, hit_count: 49, avg_damage: 100 }
+      { ...average, season: '111' },
+      { ...average, boss_key: encounter.replace(/_1$/, '_2') }
     ]
   })
   const result = renderComparison()
-  await waitFor(() =>
-    expect(result.current.isLoadingUserGuildAverages).toBe(false)
+  await waitFor(() => expect(result.current.showingUserGuild).toBe(true))
+  expect(result.current.effectiveStats.vsGuildAvg).toBe(VS_GUILD_NA)
+})
+it('does not reuse the same undifferentiated benchmark for two distinct encounters', async () => {
+  rpc.mockResolvedValueOnce({ data: [average] })
+  const result = renderComparison({
+    ...playerStats,
+    primeStats: {
+      [encounter]: { ...playerStats.bossStats[encounter]!, encounterId: 1 }
+    }
+  })
+  await waitFor(() => expect(result.current.showingUserGuild).toBe(true))
+  expect(result.current.effectiveStats.vsGuildAvg).toBe(VS_GUILD_NA)
+  expect(result.current.effectiveStats.bossStats[encounter]?.vsGuildAvg).toBe(
+    VS_GUILD_NA
   )
-  expect(result.current.effectiveStats.vsGuildAvg).toBe(0)
-  expect(result.current.effectiveStats.bossStats[encounter]?.vsGuildAvg).toBe(0)
+  expect(result.current.effectiveStats.primeStats[encounter]?.vsGuildAvg).toBe(
+    VS_GUILD_NA
+  )
 })

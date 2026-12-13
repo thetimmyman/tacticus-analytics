@@ -1,0 +1,83 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { usePlayerStatsController } from '@/app/components/playerstats/hooks/usePlayerStatsController'
+
+const api = vi.hoisted(() => ({ players: vi.fn(), stats: vi.fn() }))
+vi.mock('@/app/lib/db/client', () => ({ dbClient: () => ({}) }))
+vi.mock('@/app/components/playerstats/hooks/data-fetchers', () => ({
+  fetchAvailablePlayers: api.players
+}))
+vi.mock('@/app/(dashboard)/player-stats/search/[searchName]/actions', () => ({
+  fetchPlayerStats: api.stats
+}))
+vi.mock('@/app/components/playerstats/hooks/useFetchPlayerStats', () => ({
+  useFetchPlayerStats: () => {}
+}))
+vi.mock('@/app/components/playerstats/hooks/useBossRankings', () => ({
+  useBossRankings: () => {}
+}))
+
+const search = {
+  selectedGuild: 'red',
+  selectedSeason: '42',
+  userDisplayName: 'SampleViewer',
+  userRole: 'leader',
+  initialSearch: 'SampleGuest'
+}
+
+beforeEach(() => {
+  api.players.mockReset()
+  api.stats
+    .mockReset()
+    .mockImplementation(async (_name: string, guild: string) => ({
+      stats: { bossStats: {}, primeStats: {} },
+      context: { resolvedGuild: guild }
+    }))
+})
+
+it('resolves the guild before fetching another player by name', async () => {
+  let finish!: () => void
+  api.players.mockReturnValue(
+    new Promise((resolve) => {
+      finish = () =>
+        resolve({ players: ['SampleGuest'], guildMap: { SampleGuest: 'blue' } })
+    })
+  )
+  const view = renderHook(() => usePlayerStatsController(search))
+  await act(async () => {})
+  expect(api.stats).not.toHaveBeenCalled()
+  await act(async () => finish())
+  expect(api.stats).toHaveBeenCalledExactlyOnceWith('SampleGuest', 'blue', '42')
+  expect(view.result.current.state.context?.resolvedGuild).toBe('blue')
+})
+
+it('falls back to the selected guild when the directory is empty', async () => {
+  api.players.mockResolvedValue({ players: [], guildMap: {} })
+  renderHook(() => usePlayerStatsController(search))
+  await waitFor(() =>
+    expect(api.stats).toHaveBeenCalledWith('SampleGuest', 'red', '42')
+  )
+})
+
+it('honors the guild specified by the link even if another guild has the same player name', async () => {
+  api.players.mockResolvedValue({
+    players: ['SampleGuest'],
+    guildMap: { SampleGuest: 'blue' }
+  })
+  const link = { ...search, hasExplicitGuild: true }
+  renderHook(() => usePlayerStatsController(link))
+  await act(async () => {})
+  expect(api.stats).toHaveBeenCalledExactlyOnceWith('SampleGuest', 'red', '42')
+})
+
+it('does not delay the viewer’s own report', async () => {
+  api.players.mockReturnValue(new Promise(() => {}))
+  renderHook(() =>
+    usePlayerStatsController({
+      ...search,
+      initialSearch: search.userDisplayName
+    })
+  )
+  await act(async () => {})
+  expect(api.stats).toHaveBeenCalledExactlyOnceWith('SampleViewer', 'red', '42')
+})

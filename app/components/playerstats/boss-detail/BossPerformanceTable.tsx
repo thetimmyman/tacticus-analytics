@@ -21,6 +21,7 @@ interface BossPerformanceTableProps {
   laps: PlayerLaps
   hasValidCluster: boolean
   guildLabel: string
+  showHomeRank?: boolean
   season?: string
   primes?: boolean
   failed: boolean
@@ -31,11 +32,13 @@ function Standing({
   value,
   rank,
   total,
+  showHomeRank,
   label
 }: {
   value: number
   rank?: number
   total?: number
+  showHomeRank?: boolean
   label: string
 }) {
   const known = Number.isFinite(value) && value !== VS_GUILD_NA
@@ -58,7 +61,7 @@ function Standing({
         </span>
         {!!rank && rank > 0 && !!total && (
           <span className="text-xs text-secondary-wh40k lg:block">
-            #{rank} of {total}
+            {showHomeRank && 'Home guild rank '}#{rank} of {total}
           </span>
         )}
       </div>
@@ -72,6 +75,7 @@ export function BossPerformanceTable({
   laps,
   hasValidCluster,
   guildLabel,
+  showHomeRank,
   season,
   primes = false,
   failed,
@@ -111,7 +115,7 @@ export function BossPerformanceTable({
             <tr className="text-right text-xs text-secondary-wh40k">
               {header.map((name, index) => (
                 <th
-                  key={name}
+                  key={index}
                   scope="col"
                   className="px-2 py-2 font-medium wrap-anywhere first:w-[24%] first:pl-3 first:text-left last:w-16 last:text-center"
                 >
@@ -204,6 +208,7 @@ export function BossPerformanceTable({
                       <Standing
                         value={stats.vsGuildAvg}
                         rank={stats.guildRank}
+                        showHomeRank={showHomeRank}
                         total={stats.totalPlayersOnBossGuild}
                         label={guildLabel}
                       />

@@ -20,6 +20,7 @@ interface BossDetailSectionProps {
   season?: string
   guildLabel?: string
   homeGuild?: string
+  showHomeRank?: boolean
 }
 
 export function BossDetailSection({
@@ -30,6 +31,7 @@ export function BossDetailSection({
   guildCode,
   season,
   guildLabel = 'vs Guild',
+  showHomeRank,
   homeGuild = 'Player’s guild'
 }: BossDetailSectionProps) {
   const player = usePlayerDamageByBossLoop(
@@ -60,6 +62,7 @@ export function BossDetailSection({
     season,
     hasValidCluster,
     guildLabel,
+    showHomeRank,
     failed: player.isError,
     pending: player.isLoading
   }

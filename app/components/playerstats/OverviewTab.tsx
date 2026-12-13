@@ -4,6 +4,7 @@ import { RankPlot } from '@/app/components/ui/RankPlot'
 import { cn } from '@/app/lib/utils/cn'
 import {
   useGuildComparisonOverlay,
+  weightedGuildDelta,
   VS_GUILD_NA
 } from './hooks/useGuildComparisonOverlay'
 import {
@@ -11,7 +12,7 @@ import {
   formatNumber,
   formatPercentageDiff
 } from '@tacticus/app-core/formatters'
-import type { PlayerStats, TokenAvailability, BossStatDetail } from './types'
+import type { PlayerStats, TokenAvailability } from './types'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import { SectionLabel } from '@/app/components/ui'
 import { BossDetailSection } from './BossDetailSection'
@@ -58,6 +59,7 @@ export function PlayerOverview({
     canCompare,
     isLoadingUserGuildAverages,
     comparisonFailed,
+    showingUserGuild,
     retryComparison,
     effectiveStats,
     comparisonGuildLabel
@@ -82,7 +84,7 @@ export function PlayerOverview({
   const hasHits = playerStats.tokensUsed > 0 || playerStats.avgDamagePerHit > 0
   // Only the home comparison has a seasonal fallback. Exact parity with
   // another guild is a real result even when the home value is different.
-  const effectiveVsGuild = isCompareToUserGuild
+  const effectiveVsGuild = showingUserGuild
     ? effectiveStats.vsGuildAvg === VS_GUILD_NA
       ? null
       : effectiveStats.vsGuildAvg
@@ -129,7 +131,7 @@ export function PlayerOverview({
       return rank && rank > 0 ? rank : null
     })
   }
-  const guildRanks = isCompareToUserGuild
+  const guildRanks = showingUserGuild
     ? []
     : recentRank('guildRank', effectiveGuildRank)
   const clusterRanks = hasValidCluster
@@ -252,26 +254,10 @@ export function PlayerOverview({
         ? 'season is over'
         : 'frozen — only runs at 1/1'
 
-  // score = 1 + vsGuildAvg/100, tokens-weighted over mains and primes (like
-  // `weightedScore`). With `isCompareToUserGuild` the baseline is the viewer's guild.
-  const avgScoreTile = (() => {
-    const allEntries: BossStatDetail[] = [
-      ...Object.values(effectiveStats.bossStats ?? {}),
-      ...Object.values(effectiveStats.primeStats ?? {})
-    ]
-    let num = 0
-    let den = 0
-    allEntries.forEach((stats) => {
-      const tokens = stats.tokens ?? stats.totalTokens ?? 0
-      if (tokens <= 0) return
-      if (stats.vsGuildAvg === VS_GUILD_NA) return
-      const score = 1 + (stats.vsGuildAvg ?? 0) / 100
-      if (!Number.isFinite(score)) return
-      num += score * tokens
-      den += tokens
-    })
-    return den > 0 ? num / den : null
-  })()
+  const scoreDelta = showingUserGuild
+    ? effectiveStats.vsGuildAvg
+    : weightedGuildDelta(playerStats)
+  const avgScoreTile = scoreDelta === VS_GUILD_NA ? null : 1 + scoreDelta / 100
 
   return (
     <div className="min-w-0 space-y-4">
@@ -305,13 +291,13 @@ export function PlayerOverview({
             {isCompareToUserGuild && (
               <div
                 role="status"
-                className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-secondary-wh40k"
+                className="mt-1 flex flex-wrap items-center gap-x-3 text-sm wrap-anywhere text-secondary-wh40k"
               >
                 {isLoadingUserGuildAverages ? (
-                  'Loading guild averages…'
+                  `Loading averages for ${userGuildLabel}… Showing ${playerGuildLabel}.`
                 ) : comparisonFailed ? (
                   <>
-                    Could not load this guild’s averages.
+                    Couldn’t load {userGuildLabel}. Showing {playerGuildLabel}.
                     <button
                       className="min-h-11 rounded-md font-semibold underline underline-offset-4"
                       type="button"
@@ -321,15 +307,15 @@ export function PlayerOverview({
                     </button>
                   </>
                 ) : effectiveVsGuild == null ? (
-                  'No matching encounters to compare this season.'
+                  'No shared targets with scored hits this season.'
                 ) : (
-                  'Guild scores use matching encounters. Players only rank in their own guild.'
+                  `Guild scores use matching targets and qualifying hits. Ranks are for ${playerGuildLabel}.`
                 )}
               </div>
             )}
           </div>
         )}
-        {!hasHits && !playerStats.bombsUsed && (
+        {!hasHits && !playerStats.bombsUsed && !playerStats.sweeps && (
           <p className="rounded-lg border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-secondary-wh40k">
             No raid activity recorded for season {selectedSeason}. Ranks and
             averages appear after qualifying battles.
@@ -365,9 +351,9 @@ export function PlayerOverview({
               <StandingTile
                 label={guildComparisonLabel}
                 delta={effectiveVsGuild}
-                rank={isCompareToUserGuild ? undefined : effectiveGuildRank}
-                total={isCompareToUserGuild ? undefined : effectiveGuildTotal}
-                scope="in guild"
+                rank={effectiveGuildRank}
+                total={effectiveGuildTotal}
+                scope={showingUserGuild ? `in ${playerGuildLabel}` : 'in guild'}
                 history={guildRanks}
                 season={seasonNumber}
               />
@@ -601,6 +587,7 @@ export function PlayerOverview({
         season={selectedSeason}
         guildLabel={guildComparisonLabel}
         homeGuild={playerGuildLabel}
+        showHomeRank={showingUserGuild}
       />
     </div>
   )
@@ -677,7 +664,7 @@ function StandingTile({
           <span className="text-2xl leading-tight font-bold tracking-tight text-primary-wh40k sm:text-3xl">
             #{rank}
           </span>
-          <span className="text-xs text-secondary-wh40k sm:text-sm">
+          <span className="min-w-0 text-xs wrap-anywhere text-secondary-wh40k sm:text-sm">
             of {total} {scope}
           </span>
         </div>
