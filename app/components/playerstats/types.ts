@@ -132,7 +132,7 @@ export interface PlayerStatsState {
   selection: PlayerStatsSelection
   searchTerm: string
   availablePlayers: string[]
-  playerGuildMap: Record<string, string>
+  playerGuildMap: Record<string, string> | null
   context: PlayerStatsContext | null
   stats: PlayerStats | null
   tokens: TokenAvailability | null
@@ -165,6 +165,7 @@ export type PlayerStatsAction =
 
 export interface PlayerStatsControllerOptions {
   selectedGuild: string
+  hasExplicitGuild?: boolean
   selectedSeason: string
   userRole?: PlayerRole | string
   userDisplayName?: string

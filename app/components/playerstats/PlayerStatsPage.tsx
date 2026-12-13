@@ -59,6 +59,7 @@ export function PlayerStatsPage({
 
   const controller = usePlayerStatsController({
     selectedGuild: initialGuildCode || userGuild,
+    hasExplicitGuild: Boolean(initialGuildCode),
     selectedSeason,
     userRole: normalizedUserRole,
     userDisplayName,
