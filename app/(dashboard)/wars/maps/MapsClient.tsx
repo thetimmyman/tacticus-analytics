@@ -43,9 +43,10 @@ export default function MapsClient({ guildCode, userRole }: MapsClientProps) {
   const [picked, pick] = useState<string>()
   const rotation = useMapRotation(guildCode)
   const seasonId = picked ?? rotation.matches[0] ?? guildWarSeasonIds[0] ?? ''
+  const canManage = userRole === 'leader' || userRole === 'officer'
   const settings = useQuery({
     queryKey: ['guildWarSettings', guildCode],
-    enabled: !!guildCode && seen,
+    enabled: !!guildCode && seen && canManage,
     queryFn: async () => {
       const { data, error } = await dbClient()
         .from('guild_war_settings')
@@ -55,9 +56,12 @@ export default function MapsClient({ guildCode, userRole }: MapsClientProps) {
       if (error) throw error
       return data
     },
+    retry: false,
     staleTime: 5 * 60_000
   })
-  const preferred = settings.data?.preferred_battlefield_level
+  const preferred = canManage
+    ? settings.data?.preferred_battlefield_level
+    : undefined
   return (
     <div className="min-w-0 space-y-(--kit-gap) text-primary-wh40k">
       <PageHeader
@@ -81,6 +85,32 @@ export default function MapsClient({ guildCode, userRole }: MapsClientProps) {
           />
         }
       />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <SegmentedToggle
+          label="Guild War season"
+          value={seasonId}
+          onChange={pick}
+          options={rotations}
+          className="w-full sm:w-auto [&_button]:min-h-11 [&_button]:px-1 sm:[&_button]:px-4 sm:[&_button]:text-sm"
+        />
+        {rotation.failed ? (
+          <WarReadNotice
+            area="map rotation"
+            retry={rotation.retry}
+            stale={false}
+            busy={rotation.busy}
+          />
+        ) : (
+          <p
+            role="status"
+            className="min-w-0 flex-1 basis-52 text-xs text-secondary-wh40k sm:text-sm"
+          >
+            {rotation.loading
+              ? 'Checking the latest war…'
+              : matchLabel(rotation.matches, !!rotation.current)}
+          </p>
+        )}
+      </div>
       <div
         id={prefix + '-panel-map'}
         role="tabpanel"
@@ -88,32 +118,6 @@ export default function MapsClient({ guildCode, userRole }: MapsClientProps) {
         hidden={tab !== 'map'}
         className="space-y-(--kit-gap)"
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <SegmentedToggle
-            label="Guild War season"
-            value={seasonId}
-            onChange={pick}
-            options={rotations}
-            className="w-full sm:w-auto [&_button]:min-h-11 [&_button]:px-1 sm:[&_button]:px-4 sm:[&_button]:text-sm"
-          />
-          {rotation.failed ? (
-            <WarReadNotice
-              area="map rotation"
-              retry={rotation.retry}
-              stale={false}
-              busy={rotation.busy}
-            />
-          ) : (
-            <p
-              role="status"
-              className="min-w-0 flex-1 basis-52 text-xs text-secondary-wh40k sm:text-sm"
-            >
-              {rotation.loading
-                ? 'Checking the latest war…'
-                : matchLabel(rotation.matches, !!rotation.current)}
-            </p>
-          )}
-        </div>
         <GuildWarBattlefields seasonId={seasonId} />
       </div>
       <div
@@ -130,7 +134,7 @@ export default function MapsClient({ guildCode, userRole }: MapsClientProps) {
         ) : (
           seen && (
             <>
-              {settings.error && (
+              {canManage && settings.error && (
                 <WarReadNotice
                   area="preferred level"
                   retry={() => void settings.refetch()}
@@ -142,7 +146,8 @@ export default function MapsClient({ guildCode, userRole }: MapsClientProps) {
                 key={guildCode}
                 guildCode={guildCode}
                 userRole={userRole}
-                activeWarId={rotation.current}
+                seasonId={seasonId}
+                findingPreference={settings.isLoading}
                 preferredBattlefieldLevel={
                   preferred === 1 ||
                   preferred === 2 ||

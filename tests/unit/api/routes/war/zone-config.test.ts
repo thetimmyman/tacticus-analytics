@@ -38,6 +38,37 @@ describe('GET /api/war/zone-config', () => {
     expect(body.error.message).toContain('No war season configs availabl')
   })
 
+  it('uses the requested published layout or reports that it is unavailable', async () => {
+    const sample = (id: string, zone: string) => ({
+      id,
+      defaultZoneTypeLayout: [[zone]],
+      zoneTypeConfigs: {},
+      scorePerZoneType: {},
+      levels: [],
+      zoneTiers: [],
+      raw: {}
+    })
+    mockGetGuildWarSeasonConfigs.mockResolvedValue([
+      sample('guildWarSeasonA', 'LandingPad1'),
+      sample('guildWarSeasonC', 'ComsStation'),
+      sample('unpublished', 'HQ')
+    ])
+    const layout = (season: string) =>
+      GET(
+        new Request(
+          'http://localhost/api/war/zone-config?bf=3&season=' + season
+        )
+      )
+    const response = await layout('guildWarSeasonC')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      seasonId: 'guildWarSeasonC',
+      layout: [['ComsStation']]
+    })
+    expect((await layout('guildWarSeasonD')).status).toBe(404)
+    expect((await layout('unpublished')).status).toBe(404)
+  })
+
   it('returns zone layout and clamps battlefield level', async () => {
     mockGetGuildWarSeasonConfigs.mockResolvedValue([
       {

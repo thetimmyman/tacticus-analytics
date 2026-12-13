@@ -15,7 +15,31 @@ const battle = {
   opponent_guild_name: 'Cinder Wolves',
   battlefield_level: 3
 }
-let retried = false
+type Stored = { zone_id: string; assigned_players: string[] }
+let retried = false,
+  planReads = 0,
+  failedSave = false,
+  failedLayout = false
+let stored: Stored[] = []
+export function resetMapExample() {
+  retried = false
+  planReads = 0
+  failedSave = false
+  failedLayout = false
+  stored = [
+    { zone_id: 'Trenches1', assigned_players: ['Example 01', 'Example 02'] },
+    { zone_id: 'HQ', assigned_players: ['Example 05'] }
+  ]
+  if (mapScene() === 'partial') {
+    stored.push(
+      {
+        zone_id: 'Trenches2',
+        assigned_players: ['Former member', 'Example 04']
+      },
+      { zone_id: 'LandingPad1', assigned_players: ['Example 15'] }
+    )
+  }
+}
 export function mapsTable(scene: string, table: string) {
   if (
     ![
@@ -37,7 +61,7 @@ export function mapsTable(scene: string, table: string) {
     id: 'zone-' + i,
     war_id: battle.war_id,
     zone_type,
-    zone_number: i + 1,
+    zone_number: i === 1 ? 3 : i === 2 ? 2 : i + 1,
     assigned_players:
       i === 2 ? [] : ['Example ' + String(i + 1).padStart(2, '0')],
     zone_status: 'active',
@@ -49,7 +73,7 @@ export function mapsTable(scene: string, table: string) {
   function rows() {
     switch (table) {
       case 'guild_war_settings':
-        return [{ preferred_battlefield_level: 4 }]
+        return scene === 'member' ? [] : [{ preferred_battlefield_level: 4 }]
       case 'guild_war_matches':
         return scene === 'empty' || (idle && status === 'active')
           ? []
@@ -57,17 +81,17 @@ export function mapsTable(scene: string, table: string) {
       case 'guild_war_zones':
         return zones
       case 'player_mapping':
-        return roster
+        return scene === 'partial'
+          ? [
+              ...roster,
+              roster[3],
+              { display_name: 'Example ' + 'W'.repeat(45), player_level: 19 }
+            ]
+          : roster
       case 'guild_war_participation':
         return roster.map((m, i) => ({ ...m, opted_in: i < 18 }))
       case 'guild_war_zone_assignments':
-        return [
-          {
-            zone_id: 'Trenches1',
-            assigned_players: ['Example 01', 'Example 02']
-          },
-          { zone_id: 'HQ', assigned_players: ['Example 05'] }
-        ]
+        return stored
       default:
         return []
     }
@@ -75,6 +99,23 @@ export function mapsTable(scene: string, table: string) {
   const first = () => Promise.resolve({ data: rows()[0] ?? null, error: null })
   const chain = {
     select: () => chain,
+    upsert: (values: Stored[]) => ({
+      select: async () => {
+        if (table !== 'guild_war_zone_assignments' || scene === 'member')
+          throw new Error('Example is read-only')
+        if (scene === 'save-error' && !failedSave) {
+          failedSave = true
+          return { data: null, error: new Error('Example interrupted') }
+        }
+        stored = [
+          ...stored.filter(
+            (row) => !values.some((v) => v.zone_id === row.zone_id)
+          ),
+          ...values
+        ]
+        return { data: values, error: null }
+      }
+    }),
     eq: (column: string, value: string) => {
       if (column === 'war_status') status = value
       return chain
@@ -86,6 +127,20 @@ export function mapsTable(scene: string, table: string) {
     maybeSingle: first,
     single: first,
     then: (resolve: (value: unknown) => void) => {
+      if (table === 'guild_war_zone_assignments') {
+        planReads++
+        if (scene === 'plan-pending') return
+        if (scene === 'plan-error' && planReads === 1)
+          return resolve({
+            data: null,
+            error: new Error('Example interrupted')
+          })
+        if (scene === 'concurrent' && planReads === 2)
+          stored.push({
+            zone_id: 'Trenches3',
+            assigned_players: ['Example 18']
+          })
+      }
       if (table === 'guild_war_zones') {
         if (scene === 'pending') return
         if (scene === 'retry' && !retried) {
@@ -104,6 +159,10 @@ export function mapsTable(scene: string, table: string) {
 }
 export function mapRead(url: URL) {
   if (url.pathname !== '/api/war/zone-config') return Response.json({})
+  if (mapScene() === 'layout-error' && !failedLayout) {
+    failedLayout = true
+    return Response.json({}, { status: 503 })
+  }
   const id = url.searchParams.get('season') || 'guildWarSeasonA'
   const season = getGuildWarSeason(id)
   const rarity = ['common', 'uncommon', 'rare', 'epic', 'legendary']

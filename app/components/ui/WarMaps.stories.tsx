@@ -2,7 +2,11 @@ import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import type { Meta, StoryObj } from '@storybook/nextjs-vite'
 import MapsClient from '@/app/(dashboard)/wars/maps/MapsClient'
 import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
-import { mapScene, mapRead } from '../../../.storybook/fixtures/war-maps'
+import {
+  mapScene,
+  mapRead,
+  resetMapExample
+} from '../../../.storybook/fixtures/war-maps'
 const meta: Meta = {
   title: 'UI/War Maps',
   parameters: {
@@ -10,6 +14,7 @@ const meta: Meta = {
     nextjs: { navigation: { pathname: '/wars/maps', query: { season: '112' } } }
   },
   beforeEach: () => {
+    resetMapExample()
     const original = window.fetch
     window.fetch = async (input, init) => {
       const url = new URL(
@@ -48,3 +53,10 @@ export const Retry: Story = {}
 export const Pending: Story = {}
 export const Ambiguous: Story = {}
 export const Unguilded: Story = {}
+
+export const SaveError: Story = {}
+export const Concurrent: Story = {}
+export const Partial: Story = {}
+export const PlanError: Story = {}
+export const PlanPending: Story = {}
+export const LayoutError: Story = {}

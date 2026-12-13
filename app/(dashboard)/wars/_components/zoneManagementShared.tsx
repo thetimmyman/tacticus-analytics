@@ -1,146 +1,67 @@
+import { useState } from 'react'
+import Image from 'next/image'
 import {
-  Users,
-  Target,
-  Shield,
-  Sword,
-  Castle,
-  Warehouse,
-  Plane,
-  Radio,
-  Ambulance,
-  Factory,
-  Crosshair
-} from 'lucide-react'
+  resolveAvatarIconUrl,
+  type AvatarFrameMap
+} from '@/app/lib/utils/avatar'
+import type { Member } from './zone-plan'
 
-export type ZoneRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary'
-
-export interface WarZoneConfig {
-  zoneId: string
-  zoneName: string
-  visualId: string
-  row: number
-  column: number
-  score: number
-  canBeMoved: boolean
-  buffId?: string
-  difficulty: 'frontline' | 'support' | 'strategic' | 'command'
-  baseRarity: ZoneRarity
-  rarityByBattlefield: Record<number, ZoneRarity>
-  recommendedPower: number
+export type Label = (name: string) => string
+export type MemberInfo = {
+  label: Label
+  byName: Map<string, Member>
+  frames: AvatarFrameMap
+  signedUp: Set<string>
 }
-
-export interface GuildMember {
-  user_id: string
-  display_name: string
-  role: string
-  power?: number
-  battles?: number
-  player_level?: number
-  avatar_unit_id?: string
-}
-
-export type BattlefieldLevel = 1 | 2 | 3 | 4 | 5
-
-export const BATTLEFIELD_MULTIPLIERS: Record<BattlefieldLevel, number> = {
-  1: 0.5,
-  2: 0.75,
-  3: 1.0,
-  4: 1.25,
-  5: 1.5
-}
-
-export const RARITY_COLORS: Record<
-  ZoneRarity,
-  { bg: string; text: string; border: string; gradient: string }
-> = {
-  common: {
-    bg: 'bg-gray-500/20',
-    text: 'text-gray-300',
-    border: 'border-gray-500/30',
-    gradient: 'from-gray-900/40 to-gray-950/60'
-  },
-  uncommon: {
-    bg: 'bg-green-500/20',
-    text: 'text-green-400',
-    border: 'border-green-500/30',
-    gradient: 'from-green-900/40 to-green-950/60'
-  },
-  rare: {
-    bg: 'bg-blue-500/20',
-    text: 'text-blue-400',
-    border: 'border-blue-500/30',
-    gradient: 'from-blue-900/40 to-blue-950/60'
-  },
-  epic: {
-    bg: 'bg-purple-500/20',
-    text: 'text-purple-400',
-    border: 'border-purple-500/30',
-    gradient: 'from-purple-900/40 to-purple-950/60'
-  },
-  legendary: {
-    bg: 'bg-orange-500/20',
-    text: 'text-orange-400',
-    border: 'border-orange-500/30',
-    gradient: 'from-orange-900/40 to-orange-950/60'
-  }
-}
-
-export const RARITY_LABELS: Record<ZoneRarity, string> = {
-  common: 'Common',
-  uncommon: 'Uncommon',
-  rare: 'Rare',
-  epic: 'Epic',
-  legendary: 'Legendary'
-}
-
-export const BATTLEFIELD_LABELS: Record<BattlefieldLevel, string> = {
-  1: 'BF1 (Beginner)',
-  2: 'BF2 (Easy)',
-  3: 'BF3 (Normal)',
-  4: 'BF4 (Hard)',
-  5: 'BF5 (Expert)'
-}
-
-export const getRarityColor = (rarity: ZoneRarity): string => {
-  const colors = RARITY_COLORS[rarity]
-  return `${colors.bg} ${colors.text} ${colors.border}`
-}
-
-export const getZoneIcon = (visualId: string, size: 'sm' | 'lg' = 'sm') => {
-  const className = size === 'lg' ? 'h-8 w-8' : 'h-4 w-4'
-  switch (visualId) {
-    case 'trenches':
-      return <Sword className={className} />
-    case 'hq':
-      return <Castle className={className} />
-    case 'artilleryPosition':
-      return <Crosshair className={className} />
-    case 'antiAirBattery':
-      return <Radio className={className} />
-    case 'barracks':
-      return <Users className={className} />
-    case 'bunker':
-      return <Shield className={className} />
-    case 'armory':
-      return <Factory className={className} />
-    case 'supplyDump':
-      return <Warehouse className={className} />
-    case 'fieldHospital':
-      return <Ambulance className={className} />
-    case 'landingPad':
-      return <Plane className={className} />
-    default:
-      return <Target className={className} />
-  }
-}
-
-export const getZoneGradient = (rarity: ZoneRarity): string => {
-  return RARITY_COLORS[rarity].gradient
-}
-
-export const formatPower = (power: number): string => {
-  if (power >= 1000000000) return `${(power / 1000000000).toFixed(1)}B`
-  if (power >= 1000000) return `${(power / 1000000).toFixed(1)}M`
-  if (power >= 1000) return `${(power / 1000).toFixed(0)}K`
-  return power.toString()
+export const points = new Intl.NumberFormat('en-US')
+export function PlayerName({
+  name,
+  people,
+  large = false
+}: {
+  name: string
+  people: MemberInfo
+  large?: boolean
+}) {
+  const member = people.byName.get(name)
+  const label = people.label(name)
+  const src = resolveAvatarIconUrl(member?.avatar_unit_id, people.frames)
+  const [failed, fail] = useState<string>()
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-left">
+      <span
+        aria-hidden="true"
+        className={
+          (large ? 'inline-flex size-8' : 'hidden size-6 sm:inline-flex') +
+          ' shrink-0 items-center justify-center overflow-hidden rounded-full bg-(--hover-bg) text-xs font-semibold'
+        }
+      >
+        {src && src !== failed ? (
+          <Image
+            unoptimized
+            width={32}
+            height={32}
+            src={src}
+            onError={() => fail(src)}
+            alt=""
+            className="size-full object-cover"
+          />
+        ) : (
+          label.slice(0, 1).toUpperCase()
+        )}
+      </span>
+      <span className="min-w-0 flex-1 wrap-anywhere">{label}</span>
+      {!!member?.player_level && (
+        <span
+          className={
+            (large ? 'inline' : 'hidden xl:inline') +
+            ' text-xs font-medium text-secondary-wh40k tabular-nums'
+          }
+        >
+          <span className="sr-only">Level </span>
+          {member.player_level}
+        </span>
+      )}
+    </span>
+  )
 }

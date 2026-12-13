@@ -15,23 +15,6 @@ export interface LiveZoneAssignment {
   updated_at: string
 }
 
-export interface PlannedZoneAssignment {
-  zone_id: string
-  assigned_players: string[]
-  updated_at: string
-}
-
-export interface ZoneDifference {
-  /** The zone TYPE, or the row UUID when `zone_type` is empty. Never rendered. */
-  zoneId: string
-  zoneType: string
-  livePlayers: string[]
-  plannedPlayers: string[]
-  addedToLive: string[]
-  removedFromLive: string[]
-  status: 'match' | 'different' | 'only_live' | 'only_planned'
-}
-
 type GuildWarZoneRow = {
   id: string
   zone_number: number
@@ -115,12 +98,9 @@ export function useWarParticipation(guildCode: string, warId?: string) {
 
       const { data, error } = await supabase
         .from('guild_war_participation')
-        .select(
-          'user_id, display_name, opted_in, attempts_used, attempts_remaining, score, exhausted_units, last_activity_on, snapshot_at'
-        )
+        .select('display_name, opted_in')
         .eq('guild_code', guildCode)
         .eq('war_id', warId)
-        .order('score', { ascending: false })
 
       if (error) throw error
       return data || []
@@ -128,63 +108,4 @@ export function useWarParticipation(guildCode: string, warId?: string) {
     enabled: !!warId,
     staleTime: 30 * 1000
   })
-}
-
-export function computeZoneDifferences(
-  liveZones: LiveZoneAssignment[],
-  plannedZones: PlannedZoneAssignment[]
-): ZoneDifference[] {
-  const plannedMap = new Map<string, string[]>()
-  plannedZones.forEach((p) => plannedMap.set(p.zone_id, p.assigned_players))
-
-  const differences: ZoneDifference[] = []
-  const liveZoneTypes = new Set<string>()
-
-  for (const live of liveZones) {
-    // Planned assignments key by zone type; the UUID only separates empty-type rows and never renders.
-    const zoneKey = live.zone_type || live.zone_id
-    liveZoneTypes.add(zoneKey)
-
-    const planned = plannedMap.get(zoneKey) || []
-    const liveSet = new Set(live.assigned_players)
-    const plannedSet = new Set(planned)
-
-    const addedToLive = live.assigned_players.filter((p) => !plannedSet.has(p))
-    const removedFromLive = planned.filter((p) => !liveSet.has(p))
-
-    let status: ZoneDifference['status'] = 'match'
-    if (addedToLive.length > 0 || removedFromLive.length > 0) {
-      status = 'different'
-    } else if (live.assigned_players.length > 0 && planned.length === 0) {
-      status = 'only_live'
-    } else if (live.assigned_players.length === 0 && planned.length > 0) {
-      status = 'only_planned'
-    }
-
-    differences.push({
-      zoneId: zoneKey,
-      zoneType: live.zone_type,
-      livePlayers: live.assigned_players,
-      plannedPlayers: planned,
-      addedToLive,
-      removedFromLive,
-      status
-    })
-  }
-
-  for (const planned of plannedZones) {
-    if (liveZoneTypes.has(planned.zone_id)) continue
-
-    differences.push({
-      zoneId: planned.zone_id,
-      zoneType: planned.zone_id,
-      livePlayers: [],
-      plannedPlayers: planned.assigned_players,
-      addedToLive: [],
-      removedFromLive: planned.assigned_players,
-      status: 'only_planned'
-    })
-  }
-
-  return differences
 }
