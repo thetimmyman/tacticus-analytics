@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { ArrowUpRight } from 'lucide-react'
+import { useGuildStanding } from './hooks/useGuildStanding'
 import { RankPlot } from '@/app/components/ui/RankPlot'
 import { cn } from '@/app/lib/utils/cn'
 import {
@@ -34,6 +35,7 @@ interface PlayerOverviewProps {
   hasValidCluster: boolean
   selectedSeason: string
   playerName: string
+  playerId?: string | null
   guildCode?: string
   userGuildCode?: string
   userGuildName?: string
@@ -47,6 +49,7 @@ export function PlayerOverview({
   hasValidCluster,
   selectedSeason,
   playerName,
+  playerId,
   guildCode,
   userGuildCode = '',
   userGuildName = '',
@@ -258,6 +261,13 @@ export function PlayerOverview({
     ? effectiveStats.vsGuildAvg
     : weightedGuildDelta(playerStats)
   const avgScoreTile = scoreDelta === VS_GUILD_NA ? null : 1 + scoreDelta / 100
+  const standing = useGuildStanding({
+    playerId,
+    guildCode: userGuildCode,
+    season: selectedSeason,
+    percentage:
+      showingUserGuild && scoreDelta !== VS_GUILD_NA ? scoreDelta : null
+  })
 
   return (
     <div className="min-w-0 space-y-4">
@@ -309,7 +319,7 @@ export function PlayerOverview({
                 ) : effectiveVsGuild == null ? (
                   'No shared targets with scored hits this season.'
                 ) : (
-                  `Guild scores use matching targets and qualifying hits. Ranks are for ${playerGuildLabel}.`
+                  `Guild scores use matching targets and qualifying hits. The projected rank compares this player with ${userGuildLabel}. Encounter ranks stay with ${playerGuildLabel}.`
                 )}
               </div>
             )}
@@ -351,9 +361,34 @@ export function PlayerOverview({
               <StandingTile
                 label={guildComparisonLabel}
                 delta={effectiveVsGuild}
-                rank={effectiveGuildRank}
-                total={effectiveGuildTotal}
-                scope={showingUserGuild ? `in ${playerGuildLabel}` : 'in guild'}
+                rank={showingUserGuild ? standing.rank : effectiveGuildRank}
+                total={showingUserGuild ? standing.total : effectiveGuildTotal}
+                scope={showingUserGuild ? 'projected' : 'in guild'}
+                rankStatus={
+                  showingUserGuild &&
+                  scoreDelta !== VS_GUILD_NA &&
+                  !standing.rank && (
+                    <span
+                      role="status"
+                      className="flex flex-wrap items-center gap-x-2 text-sm text-secondary-wh40k"
+                    >
+                      <span>
+                        {standing.loading
+                          ? 'Loading rank…'
+                          : 'Rank unavailable'}
+                      </span>
+                      {standing.retry && (
+                        <button
+                          type="button"
+                          className="min-h-11 rounded-lg px-1 font-semibold text-primary-wh40k underline underline-offset-4"
+                          onClick={() => void standing.retry?.()}
+                        >
+                          Retry rank
+                        </button>
+                      )}
+                    </span>
+                  )
+                }
                 history={guildRanks}
                 season={seasonNumber}
               />
@@ -598,7 +633,8 @@ interface StandingTileProps {
   delta: number | null
   rank?: number
   total?: number
-  scope: string
+  scope: 'in guild' | 'in cluster' | 'projected'
+  rankStatus?: ReactNode
   history: (number | null)[]
   season: number
 }
@@ -613,6 +649,7 @@ function StandingTile({
   rank,
   total,
   scope,
+  rankStatus,
   history,
   season
 }: StandingTileProps) {
@@ -665,10 +702,13 @@ function StandingTile({
             #{rank}
           </span>
           <span className="min-w-0 text-xs wrap-anywhere text-secondary-wh40k sm:text-sm">
-            of {total} {scope}
+            {scope === 'projected'
+              ? `projected vs ${total} ${total === 1 ? 'player' : 'players'}`
+              : `of ${total} ${scope}`}
           </span>
         </div>
       )}
+      {!hasRank && rankStatus}
       {hasRank && hasRankHistory(history) && (
         <div
           role="img"

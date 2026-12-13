@@ -99,6 +99,7 @@ export function PlayerStatsDisplay({
             hasValidCluster={hasValidCluster}
             selectedSeason={selectedSeason}
             playerName={playerName}
+            playerId={playerMapping?.player_id}
             guildCode={resolvedGuildCode}
             userGuildCode={userGuildCode}
             userGuildName={userGuildName}

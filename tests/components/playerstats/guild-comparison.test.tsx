@@ -40,6 +40,10 @@ const player: PlayerStats = {
   vsClusterAvg: 7,
   vsGuildAvg: 12,
   bossStats: { [bossTarget]: attack },
+  guildRanking: 3,
+  totalPlayersInGuild: 18,
+  clusterRanking: 41,
+  totalPlayersInCluster: 130,
   primeStats: {},
   historicalTokens: {},
   historicalPerformance: { '42': { vsGuild: 12, vsCluster: 7 } }
@@ -58,6 +62,7 @@ function openReport(playerStats = player) {
         hasValidCluster
         selectedSeason="42"
         playerName="Sample"
+        playerId="sample"
         guildCode="red"
         userGuildCode="blue"
         userGuildName="Blue"
@@ -67,6 +72,80 @@ function openReport(playerStats = player) {
   )
   fireEvent.click(screen.getByRole('button', { name: /Your guild Blue/ }))
 }
+
+function score(
+  user_id: string,
+  weighted_vs_guild: number | null,
+  season = '42'
+) {
+  return { user_id, weighted_vs_guild, season, battle_count: 1 }
+}
+
+const blueAverage = {
+  season: '42',
+  boss_key: bossTarget,
+  avg_damage: 1000,
+  total_damage: 3000,
+  battle_count: 3
+}
+
+it('ranks against the selected season at full precision and returns to the recorded rank', async () => {
+  rpc.mockImplementation(async (name: string) => ({
+    data:
+      name === 'get_guild_player_scores_batch'
+        ? [
+            score('north', -19.9),
+            score('south', -20),
+            score('east', -30),
+            score('sample', 5),
+            score('past', 12, '41'),
+            score('inactive', null)
+          ]
+        : [blueAverage]
+  }))
+  openReport()
+  const caption = await screen.findByText('projected vs 3 players')
+  expect(caption.parentElement).toHaveTextContent('#2')
+  expect(caption.parentElement?.parentElement).toHaveTextContent('vs Blue-20%')
+  expect(screen.getByText('#41')).toBeVisible()
+  expect(rpc).toHaveBeenCalledWith('get_guild_player_scores_batch', {
+    p_guild_code: 'blue',
+    p_seasons: ['42']
+  })
+  fireEvent.click(screen.getByRole('button', { name: /Player’s guild Red/ }))
+  expect(screen.getByText('of 18 in guild').parentElement).toHaveTextContent(
+    '#3'
+  )
+  expect(screen.queryByText(/projected/)).not.toBeInTheDocument()
+})
+
+it('never substitutes a home rank while scores load or fail and lets the user retry', async () => {
+  let rejectScores!: () => void
+  const scores = new Promise((resolve) => {
+    rejectScores = () => resolve({ error: new Error('No scores available') })
+  })
+  rpc.mockImplementation((name: string) =>
+    name === 'get_guild_player_scores_batch'
+      ? scores
+      : Promise.resolve({ data: [blueAverage] })
+  )
+  openReport()
+  await screen.findByText('Loading rank…')
+  expect(screen.queryByText('#3')).not.toBeInTheDocument()
+  expect(
+    screen.getByRole('cell', { name: 'vs Blue -20% Home guild rank #3 of 12' })
+  ).toBeVisible()
+  rejectScores()
+  const retry = await screen.findByRole('button', { name: 'Retry rank' })
+  expect(screen.queryByText('#3')).not.toBeInTheDocument()
+  rpc.mockResolvedValue({ data: [score('demo', 0)] })
+  fireEvent.click(retry)
+  const caption = await screen.findByText('projected vs 1 player')
+  expect(caption.parentElement).toHaveTextContent('#2')
+  expect(
+    rpc.mock.calls.filter(([name]) => name === 'get_guild_boss_averages_batch')
+  ).toHaveLength(1)
+})
 
 it('uses the same qualifying battle average as season history for the selected guild', async () => {
   // 900 and 1100 in full battles. A bomb of 20 and a finishing hit of 380
@@ -110,6 +189,8 @@ it('uses the same qualifying battle average as season history for the selected g
   expect(table.getByText('-20%')).toBeVisible()
   expect(table.getByText('+7%')).toBeVisible()
   expect(screen.getByText('Avg Score').parentElement).toHaveTextContent('0.80')
+  expect(await screen.findByText('Rank unavailable')).toBeVisible()
+  expect(screen.queryByText('#3')).not.toBeInTheDocument()
   expect(rpc).toHaveBeenCalledWith('get_guild_boss_averages_batch', {
     p_guild_code: 'blue',
     p_seasons: ['42']
@@ -234,6 +315,8 @@ it('shows an unavailable standing when the guild has no scored hits on this targ
     screen.getAllByText('vs Blue')[0]?.parentElement?.parentElement
   ).toHaveTextContent('—')
   expect(screen.getByText('Avg Score').parentElement).toHaveTextContent('--')
+  expect(screen.queryByText('#3')).not.toBeInTheDocument()
+  expect(screen.queryByText(/projected/)).not.toBeInTheDocument()
 })
 
 it('does not label home figures with the selected guild during loading or failure', async () => {

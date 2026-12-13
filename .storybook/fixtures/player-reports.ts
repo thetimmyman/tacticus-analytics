@@ -245,6 +245,16 @@ export function reportRpc(
   name: string,
   args: Record<string, unknown>
 ) {
+  if (name === 'get_guild_player_scores_batch' && id.endsWith('--comparison')) {
+    return result(
+      [26, 18, 1, -44, -66].map((weighted_vs_guild, index) => ({
+        user_id: 'example-roster-' + index,
+        season: Array.isArray(args.p_seasons) ? args.p_seasons[0] : '',
+        weighted_vs_guild,
+        battle_count: 17
+      }))
+    )
+  }
   if (name === 'get_guild_boss_averages_batch' && id.endsWith('--comparison'))
     return result(
       encounters.slice(0, 4).map(([boss_name, rarity, set_num, avg]) => ({
