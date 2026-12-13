@@ -1,370 +1,380 @@
 'use client'
-
-import { useMemo, useState } from 'react'
-import { Trash } from 'lucide-react'
-import { Button, Input, Label, Textarea } from '@tacticus/ui-kit'
-import {
-  RadixDialog,
-  RadixDialogContent,
-  RadixDialogDescription,
-  RadixDialogFooter,
-  RadixDialogHeader,
-  RadixDialogTitle
-} from '@tacticus/ui-kit/radix-dialog'
-import {
-  RadixSelect,
-  RadixSelectContent,
-  RadixSelectGroup,
-  RadixSelectItem,
-  RadixSelectLabel,
-  RadixSelectTrigger,
-  RadixSelectValue
-} from '@tacticus/ui-kit/radix-select'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { ArrowRight, ArrowLeft } from 'lucide-react'
+import { Button, SegmentedToggle } from '@tacticus/ui-kit'
+import { ModalShell } from '@/app/components/ui/ModalShell'
+import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
 import type { HeroCatalog } from '@/app/lib/catalogs'
-import type {
-  HeroRole,
-  MetaTeam,
-  MetaTeamHero,
-  TeamPayload,
-  WarSide
-} from './types'
-
-const MAX_HEROES = 15
-const MAX_USE_AGAINST = 200
-const ROLES: HeroRole[] = ['core', 'flex', 'mow']
-
-type EditableTeam = Pick<
-  MetaTeam,
-  'name' | 'side' | 'priority' | 'notes' | 'use_against' | 'heroes'
->
+import {
+  MAX_NAME_LENGTH,
+  MAX_NOTES_LENGTH,
+  MAX_TEAMS_PER_SIDE
+} from '@/app/lib/war/personal-teams'
+import { useMediaQuery } from '@/app/lib/hooks/useMediaQuery'
+import { useWarDraftWarning } from '../wars/_hooks/useWarDraftWarning'
+import { TeamCatalog, TeamSelection, input } from './TeamCatalog'
+import type { MetaTeamHero, TeamPayload, WarSide } from './types'
 
 interface TeamFormDialogProps {
-  team: EditableTeam | null
-  /** A member's own team: no "use against" field, and the side is fixed once saved. */
+  team: TeamPayload | null
   personal?: boolean
-  catalog: HeroCatalog | undefined
+  counts?: Record<WarSide, number>
+  catalog?: HeroCatalog
+  retryCatalog?: () => void
   initialSide?: WarSide
   onOpenChange: (open: boolean) => void
   onSave: (payload: TeamPayload) => Promise<void>
 }
 
+const invalidPriority = 'Enter a priority from 1 to 99 or leave it blank.'
+const label = 'block min-w-0 space-y-1 text-sm font-medium'
+const button = 'min-h-11 min-w-0 gap-1 px-3 text-sm'
+type Section = 'details' | 'choose'
 export default function TeamFormDialog({
   team,
   personal = false,
   initialSide = 'offense',
+  counts,
   catalog,
+  retryCatalog,
   onOpenChange,
   onSave
 }: TeamFormDialogProps) {
+  const desktop = useMediaQuery('(min-width: 64rem)')
+  const title = useId()
+  const feedback = useId()
+  const priorityInput = useRef<HTMLInputElement>(null)
+  const errorPanel = useRef<HTMLParagraphElement>(null)
   const [name, setName] = useState(team?.name ?? '')
   const [side, setSide] = useState<WarSide>(team?.side ?? initialSide)
-  const [priority, setPriority] = useState(
-    team?.priority != null ? String(team.priority) : ''
-  )
+  const [priority, setPriority] = useState(team?.priority?.toString() ?? '')
+  const [target, setTarget] = useState(team?.use_against ?? '')
   const [notes, setNotes] = useState(team?.notes ?? '')
-  const [useAgainst, setUseAgainst] = useState(team?.use_against ?? '')
-  const [heroes, setHeroes] = useState<MetaTeamHero[]>(team?.heroes ?? [])
-  const [heroToAdd, setHeroToAdd] = useState('')
+  const [heroes, select] = useState<MetaTeamHero[]>(team?.heroes ?? [])
+  const [section, show] = useState<Section>('details')
+  const [discard, confirm] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
-
-  const availableHeroes = useMemo(() => {
-    const selected = new Set(heroes.map((hero) => hero.unitId))
-    return (catalog?.getAll() ?? [])
-      .filter((hero) => !selected.has(hero.unitId))
-      .sort((a, b) => {
-        const aIsMow = a.category === 'mow'
-        const bIsMow = b.category === 'mow'
-        if (aIsMow !== bIsMow) return aIsMow ? 1 : -1
-        return a.displayName.localeCompare(b.displayName)
-      })
-  }, [catalog, heroes])
-
-  const regularHeroes = availableHeroes.filter(
-    (hero) => hero.category !== 'mow'
-  )
-  const machinesOfWar = availableHeroes.filter(
-    (hero) => hero.category === 'mow'
-  )
-
-  function addHero(unitId: string) {
-    if (!unitId || heroes.length >= MAX_HEROES) return
-    const hero = catalog?.getById(unitId)
-    const role: HeroRole = hero?.category === 'mow' ? 'mow' : 'flex'
-    setHeroes((current) => [...current, { unitId, role }])
+  const [error, fail] = useState('')
+  const lock = useRef(false)
+  const editor = useRef<HTMLFormElement>(null)
+  const settings = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!error || saving) return
+    const target =
+      error === invalidPriority ? priorityInput.current : errorPanel.current
+    target?.focus()
+  }, [error, saving])
+  const dirty =
+    name !== (team?.name ?? '') ||
+    side !== (team?.side ?? initialSide) ||
+    priority !== (team?.priority?.toString() ?? '') ||
+    target !== (team?.use_against ?? '') ||
+    notes !== (team?.notes ?? '') ||
+    JSON.stringify(heroes) !== JSON.stringify(team?.heroes ?? [])
+  useWarDraftWarning(dirty)
+  const chosen = section === 'choose'
+  const heading = personal
+    ? team
+      ? 'Edit my team'
+      : 'New personal team'
+    : team
+      ? 'Edit shared team'
+      : 'New shared team'
+  const data = { catalog, heroes, onChange: select, disabled: saving }
+  const needsHero = heroes.length === 0
+  const navigate = !desktop && (chosen || needsHero)
+  const canSave = !needsHero && name.trim().length > 0
+  function move(value: Section) {
+    show(value)
+    requestAnimationFrame(() => {
+      if (value === 'choose')
+        editor.current
+          ?.querySelector<HTMLInputElement>('input[type=search]')
+          ?.focus()
+      else {
+        const pane = settings.current
+        pane?.focus()
+        pane?.scrollIntoView?.({ block: 'start' })
+        if (pane) pane.scrollTop = 0
+      }
+    })
   }
-
-  function setHeroRole(unitId: string, role: HeroRole) {
-    setHeroes((current) =>
-      current.map((hero) => (hero.unitId === unitId ? { ...hero, role } : hero))
-    )
+  function close() {
+    if (lock.current) return
+    if (dirty) confirm(true)
+    else onOpenChange(false)
   }
-
-  function removeHero(unitId: string) {
-    setHeroes((current) => current.filter((hero) => hero.unitId !== unitId))
-  }
-
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    const trimmedName = name.trim()
-    if (!trimmedName || heroes.length === 0) return
-
-    const parsedPriority = priority === '' ? null : Number(priority)
-    if (
-      parsedPriority !== null &&
-      (!Number.isInteger(parsedPriority) ||
-        parsedPriority < 1 ||
-        parsedPriority > 99)
-    ) {
-      setSaveError('Priority must be from 1 to 99.')
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (lock.current || discard) return
+    if (navigate) {
+      move(chosen ? 'details' : 'choose')
       return
     }
-
+    if (!canSave) return
+    const parsed = priority === '' ? null : Number(priority)
+    if (
+      parsed !== null &&
+      (!/^[0-9]{1,2}$/.test(priority) ||
+        !Number.isInteger(parsed) ||
+        parsed < 1 ||
+        parsed > 99)
+    ) {
+      fail(invalidPriority)
+      show('details')
+      priorityInput.current?.focus()
+      return
+    }
+    lock.current = true
     setSaving(true)
-    setSaveError(null)
+    fail('')
     try {
       await onSave({
-        name: trimmedName,
+        name: name.trim(),
         side,
-        priority: parsedPriority,
+        priority: parsed,
         notes: notes.trim() || null,
-        use_against: useAgainst.trim() || null,
+        use_against: personal ? null : target.trim() || null,
         heroes
       })
       onOpenChange(false)
-    } catch (error) {
-      setSaveError(
-        error instanceof Error
-          ? error.message
-          : personal
-            ? 'Failed to save team'
-            : 'Failed to save shared team'
+    } catch (reason) {
+      fail(
+        reason instanceof Error
+          ? reason.message
+          : 'Could not save the team. Try again.'
       )
     } finally {
+      lock.current = false
       setSaving(false)
     }
   }
-
   return (
-    <RadixDialog open onOpenChange={onOpenChange}>
-      <RadixDialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <RadixDialogHeader>
-            <RadixDialogTitle>
-              {personal
-                ? team
-                  ? 'Edit my team'
-                  : 'New personal team'
-                : team
-                  ? 'Edit shared team'
-                  : 'New shared team'}
-            </RadixDialogTitle>
-            <RadixDialogDescription className="sr-only">
-              {personal
-                ? 'Only you can see this team.'
-                : team
-                  ? 'Update a guild War Room team.'
-                  : 'Create a guild War Room team.'}
-            </RadixDialogDescription>
-          </RadixDialogHeader>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="war-room-team-name">Team name</Label>
-              <Input
-                id="war-room-team-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Ork swarm"
-                maxLength={80}
-                autoFocus
-                required
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label>Side</Label>
-              <RadixSelect
-                value={side}
-                onValueChange={(value) => setSide(value as WarSide)}
-                disabled={personal && team !== null}
-              >
-                <RadixSelectTrigger aria-label="Team side">
-                  <RadixSelectValue />
-                </RadixSelectTrigger>
-                <RadixSelectContent>
-                  <RadixSelectItem value="offense">Offense</RadixSelectItem>
-                  <RadixSelectItem value="defense">Defense</RadixSelectItem>
-                </RadixSelectContent>
-              </RadixSelect>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="war-room-team-priority">Priority</Label>
-              <Input
-                id="war-room-team-priority"
-                type="number"
-                min={1}
-                max={99}
-                step={1}
-                value={priority}
-                onChange={(event) => setPriority(event.target.value)}
-                placeholder="Not prioritized"
-              />
-            </div>
-
-            {personal ? null : (
-              <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="war-room-team-use-against">Use against</Label>
-                <Input
-                  id="war-room-team-use-against"
-                  value={useAgainst}
-                  onChange={(event) => setUseAgainst(event.target.value)}
-                  placeholder="CRIMJ, Death Guard, anything Mech"
-                  maxLength={MAX_USE_AGAINST}
+    <>
+      <ModalShell
+        titleId={title}
+        size="xl"
+        showCloseButton={false}
+        onClose={saving ? undefined : close}
+        contentClassName="flex h-[min(48rem,calc(100dvh_-_2rem))] flex-col overflow-hidden! bg-(--dropdown-bg-solid)! p-0!"
+      >
+        <form
+          ref={editor}
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={submit}
+          noValidate
+        >
+          <div className="flex min-h-0 flex-1 flex-col [@media(max-height:34rem)]:overflow-y-auto [@media(max-height:34rem)]:overscroll-contain">
+            <div className="grid min-w-0 shrink-0 items-center gap-x-4 gap-y-2 border-b border-(--card-border) px-3 py-2 sm:grid-cols-[minmax(12rem,0.8fr)_minmax(10rem,1fr)] sm:px-4">
+              <div className="min-w-0">
+                <h2
+                  id={title}
+                  className="text-lg leading-tight font-bold wrap-anywhere"
+                >
+                  {heading}
+                </h2>
+                <p className="mt-0.5 text-xs text-secondary-wh40k">
+                  {personal
+                    ? 'Only you can see this team.'
+                    : 'Shared with your guild and cluster.'}
+                </p>
+              </div>
+              <label className={label}>
+                <span className="sr-only sm:not-sr-only">Team name</span>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Team name"
+                  maxLength={MAX_NAME_LENGTH}
+                  required
+                  disabled={saving}
+                  className={input + ' w-full'}
+                />
+              </label>
+              <div className="min-w-0 sm:col-span-2 lg:hidden">
+                <SegmentedToggle<Section>
+                  className="w-full [&_button]:min-h-11 [&_button]:px-1.5 sm:[&_button]:text-sm"
+                  label="Editor view"
+                  disabled={saving}
+                  value={section}
+                  onChange={show}
+                  options={[
+                    { value: 'details', label: 'Team (' + heroes.length + ')' },
+                    { value: 'choose', label: 'Add units' }
+                  ]}
                 />
               </div>
-            )}
-
-            <div className="space-y-2 sm:col-span-2">
-              <Label htmlFor="war-room-team-notes">Notes</Label>
-              <Textarea
-                id="war-room-team-notes"
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-                placeholder="Optional"
-                maxLength={personal ? 500 : undefined}
-                rows={3}
-              />
             </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="war-room-add-hero">Heroes</Label>
-              <span className="text-xs tabular-nums text-(--text-tertiary)">
-                {heroes.length}/{MAX_HEROES}
-              </span>
-            </div>
-
-            {heroes.length > 0 ? (
-              <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
-                {heroes.map((hero) => {
-                  const heroName =
-                    catalog?.getById(hero.unitId)?.displayName ?? hero.unitId
-                  return (
-                    <div
-                      key={hero.unitId}
-                      className="flex items-center gap-2 rounded-md border border-(--card-border) bg-(--bg-secondary) p-2"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-sm text-primary-wh40k">
-                        {heroName}
-                      </span>
-                      <RadixSelect
-                        value={hero.role}
-                        onValueChange={(value) =>
-                          setHeroRole(hero.unitId, value as HeroRole)
-                        }
-                      >
-                        <RadixSelectTrigger
-                          className="w-28"
-                          aria-label={`Role for ${heroName}`}
-                        >
-                          <RadixSelectValue />
-                        </RadixSelectTrigger>
-                        <RadixSelectContent>
-                          {ROLES.map((role) => (
-                            <RadixSelectItem key={role} value={role}>
-                              {role === 'mow' ? 'MoW' : role}
-                            </RadixSelectItem>
-                          ))}
-                        </RadixSelectContent>
-                      </RadixSelect>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 w-8 p-0 text-(--text-tertiary) hover:text-red-500"
-                        onClick={() => removeHero(hero.unitId)}
-                        aria-label={`Remove ${heroName}`}
-                        title={`Remove ${heroName}`}
-                      >
-                        <Trash className="h-4 w-4" aria-hidden="true" />
-                      </Button>
-                    </div>
-                  )
-                })}
-              </div>
-            ) : (
-              <div className="rounded-md border border-dashed border-(--card-border) px-4 py-6 text-center text-sm text-(--text-tertiary)">
-                No heroes selected
-              </div>
-            )}
-
-            {availableHeroes.length > 0 ? (
-              <RadixSelect
-                value={heroToAdd}
-                onValueChange={(unitId) => {
-                  addHero(unitId)
-                  setHeroToAdd('')
-                }}
+            <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 [@media(max-height:34rem)]:flex-none [@media(max-height:34rem)]:grid-rows-[auto] lg:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)]">
+              <div
+                ref={settings}
+                tabIndex={-1}
+                className={
+                  'min-w-0 space-y-2.5 overflow-y-auto overscroll-contain [@media(max-height:34rem)]:overflow-visible px-3 py-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) sm:px-4 lg:block lg:border-r lg:border-(--card-border) ' +
+                  (chosen ? 'hidden' : '')
+                }
               >
-                <RadixSelectTrigger id="war-room-add-hero">
-                  <RadixSelectValue placeholder="Add hero" />
-                </RadixSelectTrigger>
-                <RadixSelectContent>
-                  {regularHeroes.length > 0 ? (
-                    <RadixSelectGroup>
-                      <RadixSelectLabel>Heroes</RadixSelectLabel>
-                      {regularHeroes.map((hero) => (
-                        <RadixSelectItem key={hero.unitId} value={hero.unitId}>
-                          {hero.displayName}
-                        </RadixSelectItem>
-                      ))}
-                    </RadixSelectGroup>
-                  ) : null}
-                  {machinesOfWar.length > 0 ? (
-                    <RadixSelectGroup>
-                      <RadixSelectLabel>Machines of War</RadixSelectLabel>
-                      {machinesOfWar.map((hero) => (
-                        <RadixSelectItem key={hero.unitId} value={hero.unitId}>
-                          {hero.displayName}
-                        </RadixSelectItem>
-                      ))}
-                    </RadixSelectGroup>
-                  ) : null}
-                </RadixSelectContent>
-              </RadixSelect>
-            ) : null}
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_6.25rem] gap-2">
+                  <label className={label}>
+                    <span>Side</span>
+                    <select
+                      className={input + ' w-full'}
+                      value={side}
+                      disabled={saving || (personal && team !== null)}
+                      onChange={(e) => setSide(e.target.value as WarSide)}
+                    >
+                      {(['offense', 'defense'] as const).map((value) => {
+                        const full =
+                          personal &&
+                          !team &&
+                          (counts?.[value] ?? 0) >= MAX_TEAMS_PER_SIDE
+                        return (
+                          <option key={value} value={value} disabled={full}>
+                            {value === 'offense' ? 'Offense' : 'Defense'}
+                            {full ? ' · full' : ''}
+                          </option>
+                        )
+                      })}
+                    </select>
+                  </label>
+                  <label className={label}>
+                    <span>Priority</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      ref={priorityInput}
+                      aria-invalid={error === invalidPriority}
+                      aria-describedby={
+                        error === invalidPriority ? feedback : undefined
+                      }
+                      value={priority}
+                      disabled={saving}
+                      onChange={(e) => {
+                        if (error === invalidPriority) fail('')
+                        setPriority(e.target.value)
+                      }}
+                      placeholder="1–99"
+                      className={input + ' w-full'}
+                    />
+                  </label>
+                </div>
+                {!personal && (
+                  <label className={label}>
+                    <span>Use against</span>
+                    <input
+                      className={input + ' w-full'}
+                      disabled={saving}
+                      value={target}
+                      onChange={(e) => setTarget(e.target.value)}
+                      maxLength={200}
+                      placeholder="Target team or faction"
+                    />
+                  </label>
+                )}
+                <label className={label}>
+                  <span>Notes</span>
+                  <textarea
+                    className={input + ' w-full resize-y py-2'}
+                    disabled={saving}
+                    rows={2}
+                    value={notes}
+                    placeholder="Optional"
+                    maxLength={personal ? MAX_NOTES_LENGTH : undefined}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </label>
+                <TeamSelection {...data} personal={personal} />
+              </div>
+              <div
+                className={
+                  'min-h-0 min-w-0 flex-col lg:flex ' +
+                  (chosen ? 'flex' : 'hidden')
+                }
+              >
+                <TeamCatalog {...data} retry={retryCatalog} />
+              </div>
+            </div>
           </div>
-
-          {saveError ? (
-            <p role="alert" className="text-sm text-red-500">
-              {saveError}
-            </p>
-          ) : null}
-
-          <RadixDialogFooter>
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-(--card-border) px-3 py-2 sm:px-4">
+            {error && (
+              <p
+                role="alert"
+                id={feedback}
+                tabIndex={-1}
+                ref={errorPanel}
+                className="max-h-[20dvh] w-full overflow-auto rounded-md border border-(--error-border) px-2 py-1.5 text-sm font-medium wrap-anywhere"
+              >
+                {error}
+              </p>
+            )}
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              className={button}
               disabled={saving}
+              onClick={close}
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              loading={saving}
-              loadingText="Saving..."
-              disabled={!name.trim() || heroes.length === 0}
+            <p
+              role="status"
+              className="hidden flex-1 text-right text-xs text-secondary-wh40k lg:block"
             >
-              Save team
-            </Button>
-          </RadixDialogFooter>
+              {!name.trim()
+                ? 'Enter a team name.'
+                : needsHero
+                  ? 'Choose at least one unit.'
+                  : dirty
+                    ? 'Unsaved changes'
+                    : ''}
+            </p>
+            {!navigate && (
+              <Button
+                type="submit"
+                className={button}
+                disabled={!canSave || saving}
+                loading={saving}
+                loadingText="Saving…"
+              >
+                Save team
+              </Button>
+            )}
+            {navigate && (
+              <Button
+                className={button}
+                type="button"
+                disabled={saving}
+                onClick={() => move(chosen ? 'details' : 'choose')}
+              >
+                {chosen ? (
+                  <>
+                    <ArrowLeft className="size-4" aria-hidden />
+                    Review team
+                  </>
+                ) : (
+                  <>
+                    Choose heroes
+                    <ArrowRight className="size-4" aria-hidden />
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
         </form>
-      </RadixDialogContent>
-    </RadixDialog>
+      </ModalShell>
+      <ConfirmDialog
+        open={discard}
+        tone="warning"
+        title="Discard changes?"
+        description="Your edits to this team will be lost."
+        cancelLabel="Keep editing"
+        confirmLabel="Discard changes"
+        onCancel={() => confirm(false)}
+        onConfirm={() => {
+          confirm(false)
+          onOpenChange(false)
+        }}
+      />
+    </>
   )
 }

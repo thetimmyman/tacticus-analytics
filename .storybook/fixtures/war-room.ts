@@ -1,3 +1,4 @@
+import { personalRoom } from './war-room-forms'
 import { TEST_SNAPSHOT } from '@/app/lib/war/meta-insights/meta-insights.fixture'
 import type {
   WarRoomData,
@@ -15,6 +16,17 @@ export function warRoomScene() {
 }
 
 const extra = [
+  ['thousInfernalMaster', 'Abraxas'],
+  ['admecManipulus', 'Actus'],
+  ['thousAhriman', 'Ahriman'],
+  ['necroSpyder', 'Aleph-Null'],
+  ['blackTerminator', 'Angrax'],
+  ['necroOverlord', 'Anuphet'],
+  ['blackPossession', 'Archimatos'],
+  ['spaceRockfist', 'Arjac'],
+  ['tauAunShi', 'Aun’shi'],
+  ['darkaAzrael', 'Azrael'],
+  ['darkaTerminator', 'Baraqiel'],
   ['admecMarshall', 'Tan Gi’da'],
   ['admecDominus', 'Vitruvius'],
   ['blackAbaddon', 'Abaddon'],
@@ -30,7 +42,9 @@ const extra = [
 
 export function roomCatalog() {
   const data = [
-    ...personalCatalog,
+    ...personalCatalog.filter(
+      (row) => !row.unit_id.startsWith('example-guest-')
+    ),
     ...extra.map(([unit_id, display_name], i) => ({
       unit_id,
       display_name,
@@ -241,6 +255,8 @@ export function roomData(
 export function warRoomApi() {
   const scene = warRoomScene()
   let teams = scene === 'room-empty' ? [] : shared()
+  const mine = personalRoom(scene, shared())
+  let stale = scene === 'shared-conflict'
   let reads = 0,
     saves = 0
   return async (url: URL, init?: RequestInit) => {
@@ -250,7 +266,7 @@ export function warRoomApi() {
       return Response.json({
         snapshot: scene === 'no-snapshot' ? null : TEST_SNAPSHOT
       })
-    if (url.pathname.includes('/personal')) return Response.json({ teams: [] })
+    if (url.pathname.includes('/personal')) return mine(url, init)
     if (url.pathname !== '/api/guild-war/war-room') return Response.json({})
     const guild = url.searchParams.get('guild') || own
     if (!init?.method || init.method === 'GET') {
@@ -284,11 +300,37 @@ export function warRoomApi() {
         { error: 'Example request interrupted.' },
         { status: 503 }
       )
+    const removing = init.method === 'DELETE'
+    const body = removing
+      ? {
+          id: url.searchParams.get('id'),
+          expectedUpdatedAt: url.searchParams.get('expectedUpdatedAt')
+        }
+      : JSON.parse(String(init.body))
+    if (init.method !== 'POST') {
+      if (stale) {
+        stale = false
+        teams = teams.map((t) =>
+          t.id === body.id
+            ? {
+                ...t,
+                name: 'New shared version',
+                updated_at: '2026-11-01T08:00:00Z'
+              }
+            : t
+        )
+      }
+      if (
+        !teams.some(
+          (t) => t.id === body.id && t.updated_at === body.expectedUpdatedAt
+        )
+      )
+        return Response.json({ error: 'Team changed.' }, { status: 409 })
+    }
     if (init.method === 'DELETE') {
       teams = teams.filter((t) => t.id !== url.searchParams.get('id'))
       return Response.json({ success: true })
     }
-    const body = JSON.parse(String(init.body))
     if (init.method === 'POST')
       teams.push({
         ...body,

@@ -10,23 +10,39 @@ const route = '/api/guild-war/war-room'
 
 async function sendTeam(
   method: 'POST' | 'PATCH' | 'DELETE',
-  id?: string,
+  team: MetaTeam | null,
+  refresh: () => Promise<void>,
   values?: Partial<TeamPayload>
 ) {
   const removing = method === 'DELETE'
+  const id = team?.id
+  const expectedUpdatedAt = team?.updated_at
+  const params = new URLSearchParams({
+    id: id ?? '',
+    expectedUpdatedAt: expectedUpdatedAt ?? ''
+  })
   const response = await fetch(
-    route + (removing ? '?id=' + encodeURIComponent(id ?? '') : ''),
+    route + (removing ? '?' + params.toString() : ''),
     {
       method,
       ...(removing
         ? {}
         : {
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...values, id })
+            body: JSON.stringify({ ...values, id, expectedUpdatedAt })
           })
     }
   )
-  if (response.ok) return
+  if (response.ok) {
+    await refresh()
+    return
+  }
+  if (response.status === 409) {
+    await refresh()
+    throw new Error(
+      'This team changed or was removed. Close this dialog to review the latest teams.'
+    )
+  }
   const result = await response.json().catch(() => null)
   const detail =
     typeof result?.error === 'string'
@@ -65,8 +81,7 @@ export function useSharedActions(
   async function save(payload: TeamPayload) {
     if (editing === undefined) return
     check(editing)
-    await sendTeam(editing ? 'PATCH' : 'POST', editing?.id, payload)
-    await refresh()
+    await sendTeam(editing ? 'PATCH' : 'POST', editing, refresh, payload)
     showSide(payload.side)
     notify('Saved ' + payload.name + '.')
   }
@@ -79,14 +94,13 @@ export function useSharedActions(
       const { team, machine } = pending
       check(team)
       if (machine)
-        await sendTeam('PATCH', team.id, {
+        await sendTeam('PATCH', team, refresh, {
           heroes: [
             ...team.heroes.filter((h) => h.role !== 'mow'),
             { unitId: machine, role: 'mow' }
           ]
         })
-      else await sendTeam('DELETE', team.id)
-      await refresh()
+      else await sendTeam('DELETE', team, refresh)
       confirm(undefined)
       notify(
         machine

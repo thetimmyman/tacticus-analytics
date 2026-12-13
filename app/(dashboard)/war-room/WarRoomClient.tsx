@@ -70,7 +70,12 @@ export default function WarRoomClient({
     )
       status.current?.focus()
   }, [actions.notice, actions.editing])
-  const { data: baseCatalog } = useHeroCatalog()
+  const catalogQuery = useHeroCatalog()
+  const baseCatalog = catalogQuery.data
+  const retryCatalog =
+    catalogQuery.isError || (baseCatalog && !baseCatalog.getAll().length)
+      ? () => void catalogQuery.refetch()
+      : undefined
   const catalog = useMemo(() => warRoomCatalog(baseCatalog), [baseCatalog])
   const roster = usePlayerRoster()
   const rosterIndex = useMemo(
@@ -297,6 +302,8 @@ export default function WarRoomClient({
           )}
           {current === 'mine' && (
             <MyTeamsPanel
+              retryCatalog={retryCatalog}
+              raidSeason={raidSeason}
               catalog={catalog}
               getHeroById={getHero}
               rosterStatus={rosterStatus}
@@ -342,6 +349,7 @@ export default function WarRoomClient({
       )}
       {actions.editing !== undefined && (
         <TeamFormDialog
+          retryCatalog={retryCatalog}
           key={actions.editing?.id ?? 'new'}
           initialSide={side}
           team={actions.editing}

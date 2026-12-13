@@ -112,7 +112,7 @@ describe('WarRoomClient', () => {
     expect(
       screen.queryByRole('button', { name: /Delete Ork swarm/ })
     ).toBeNull()
-    expect(screen.getByText(/Loading War Room/)).toBeVisible()
+    expect(screen.getByRole('status').textContent).toContain('Loading War Room')
   })
   it('surfaces a DELETE transport failure in the existing error state', async () => {
     vi.stubGlobal(
@@ -124,7 +124,9 @@ describe('WarRoomClient', () => {
     renderWithProviders(<WarRoomClient canEdit />)
     await user.click(screen.getByRole('button', { name: 'Delete Ork swarm' }))
 
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Ork swarm')
+    expect((await screen.findByRole('dialog')).textContent).toContain(
+      'Ork swarm'
+    )
     await user.click(screen.getByRole('button', { name: 'Delete team' }))
     expect((await screen.findByRole('alert')).textContent).toContain(
       'network is offline'

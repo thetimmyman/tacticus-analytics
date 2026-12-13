@@ -3,7 +3,10 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/tests/utils/render'
 import MyTeamsPanel from './MyTeamsPanel'
-import type { PersonalTeam } from '@/app/lib/war/personal-teams'
+import {
+  parsePersonalTeamBody,
+  type PersonalTeam
+} from '@/app/lib/war/personal-teams'
 
 const team = (n: number, extra: Partial<PersonalTeam> = {}): PersonalTeam => ({
   id: `00000000-0000-4000-8000-00000000000${n}`,
@@ -73,9 +76,9 @@ describe('MyTeamsPanel', () => {
       />
     )
 
-  it('lists the defence line in order', async () => {
+  it('lists the defense line in order', async () => {
     renderPanel()
-    const list = await screen.findByRole('list', { name: 'Defence line order' })
+    const list = await screen.findByRole('list', { name: 'Defense line order' })
     const rows = within(list).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.textContent).toContain('Wall 1')
@@ -116,7 +119,7 @@ describe('MyTeamsPanel', () => {
     ).toBe(true)
   })
 
-  it('adds a defence team to the end of the line', async () => {
+  it('adds a defense team to the end of the line', async () => {
     const user = userEvent.setup()
     renderPanel()
     await user.click(await screen.findByRole('button', { name: /Wall 3/ }))
@@ -147,7 +150,7 @@ describe('MyTeamsPanel', () => {
     await user.click(down)
     expect((await screen.findByRole('alert')).textContent).toContain('Nope')
     const rows = within(
-      screen.getByRole('list', { name: 'Defence line order' })
+      screen.getByRole('list', { name: 'Defense line order' })
     ).getAllByRole('listitem')
     expect(rows[0]!.textContent).toContain('Wall 1')
   })
@@ -155,7 +158,7 @@ describe('MyTeamsPanel', () => {
   it('asks before deleting a team, then deletes it', async () => {
     const user = userEvent.setup()
     renderPanel()
-    await user.click(await screen.findByRole('radio', { name: /Defence/ }))
+    await user.click(await screen.findByRole('radio', { name: /Defense/ }))
     await user.click(screen.getByRole('button', { name: 'Delete Wall 3' }))
     expect(calls).toHaveLength(0)
     await user.click(screen.getByRole('button', { name: 'Delete' }))
@@ -164,11 +167,67 @@ describe('MyTeamsPanel', () => {
     expect(calls[0]!.url).toContain(`id=${team(3).id}`)
   })
 
+  it('edits personal notes without sending the locked side or shared fields', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit Strike four' })
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.type(dialog.getByLabelText('Notes'), 'Bring support')
+    await user.click(dialog.getByRole('button', { name: 'Save team' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]?.method).toBe('PATCH')
+    const body = calls[0]!.body
+    expect(body).toMatchObject({ id: team(4).id, notes: 'Bring support' })
+    expect(body).not.toHaveProperty('use_against')
+    expect(parsePersonalTeamBody(body, 'update', (id) => id)).toMatchObject({
+      name: 'Strike four',
+      notes: 'Bring support'
+    })
+  })
+
+  it('allows the last completed line change to be undone', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(
+      await screen.findByRole('button', { name: 'Move Wall 1 down' })
+    )
+    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1]!.body).toEqual({ teamIds: [team(1).id, team(2).id] })
+    const list = within(
+      screen.getByRole('list', { name: 'Defense line order' })
+    )
+    await waitFor(() =>
+      expect(list.getAllByRole('listitem')[0]?.textContent).toContain('Wall 1')
+    )
+  })
+
+  it('keeps a delete failure in its confirmation without replaying a past reorder', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(
+      await screen.findByRole('button', { name: 'Move Wall 1 down' })
+    )
+    await screen.findByRole('button', { name: 'Undo' })
+    failNext = true
+    await user.click(screen.getByRole('button', { name: 'Delete Strike four' }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect((await dialog.findByRole('alert')).textContent).toContain('Nope')
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    failNext = false
+    await user.click(dialog.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls.map((c) => c.method)).toEqual(['PUT', 'DELETE', 'DELETE'])
+  })
+
   it('shows an empty state with guidance', async () => {
     teams = []
     renderPanel()
     expect(await screen.findByText('No teams yet')).toBeTruthy()
-    expect(screen.getByText(/Save a defence team below/)).toBeTruthy()
+    expect(screen.getByText(/Save a defense team in My teams/)).toBeTruthy()
   })
 
   it('shows a retryable error when the teams cannot be loaded', async () => {

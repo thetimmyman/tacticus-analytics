@@ -28,7 +28,9 @@ export function teamsForSide(teams: MetaTeam[], side: WarSide) {
 }
 
 export function matchesTeam(
-  team: MetaTeam,
+  team: Pick<MetaTeam, 'name' | 'notes' | 'heroes'> & {
+    use_against?: string | null
+  },
   query: string,
   catalog?: HeroCatalog
 ) {

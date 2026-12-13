@@ -10,8 +10,9 @@ import type {
 const KEY = ['war-room-personal'] as const
 const ENDPOINT = '/api/guild-war/war-room/personal'
 
-export interface PersonalTeamPayload {
-  side?: PersonalTeamSide
+export type PersonalTeamPayload = (
+  { id: string; side?: never } | { id?: never; side: PersonalTeamSide }
+) & {
   name?: string
   priority?: number | null
   notes?: string | null
@@ -71,7 +72,7 @@ export function usePersonalTeams() {
   })
 
   const save = useMutation({
-    mutationFn: ({ id, ...payload }: PersonalTeamPayload & { id?: string }) =>
+    mutationFn: ({ id, ...payload }: PersonalTeamPayload) =>
       id
         ? send('PATCH', ENDPOINT, { id, ...payload }, 'Failed to save team')
         : send('POST', ENDPOINT, payload, 'Failed to save team'),

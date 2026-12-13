@@ -17,7 +17,9 @@ import {
 const styles =
   'min-h-11 min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) px-2 text-base sm:text-sm'
 
-function ChoiceList({
+export function LineupChoiceList({
+  limit,
+  compact = false,
   items,
   chosen,
   onPick,
@@ -25,6 +27,8 @@ function ChoiceList({
   kind,
   showLevel = false
 }: {
+  limit?: number
+  compact?: boolean
   showLevel?: boolean
   items: EnrichedRosterUnit[]
   chosen: string[]
@@ -34,7 +38,7 @@ function ChoiceList({
 }) {
   const [focused, focus] = useState('')
   const hint = useId()
-  const full = kind === 'Hero' && chosen.length >= 5
+  const full = chosen.length >= (limit ?? (kind === 'Hero' ? 5 : Infinity))
   const active = items.some((u) => u.id === focused) ? focused : items[0]?.id
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
@@ -79,7 +83,11 @@ function ChoiceList({
         aria-label={kind + ' choices'}
         aria-describedby={hint}
         onKeyDown={navigate}
-        className="grid min-w-0 grid-cols-3 items-stretch gap-1.5 p-1 min-[27rem]:grid-cols-4 sm:grid-cols-6 sm:gap-2"
+        className={
+          compact
+            ? 'grid min-w-0 grid-cols-[repeat(auto-fill,minmax(4.75rem,1fr))] items-stretch gap-1.5 p-1'
+            : 'grid min-w-0 grid-cols-3 items-stretch gap-1.5 p-1 min-[27rem]:grid-cols-4 sm:grid-cols-6 sm:gap-2'
+        }
       >
         {items.map((unit) => {
           const pressed = chosen.includes(unit.id)
@@ -315,7 +323,7 @@ export function HeroChoices({
             : ''}
       </p>
       {sorted.length > 0 && (
-        <ChoiceList
+        <LineupChoiceList
           kind="Hero"
           showLevel={showLevel}
           items={sorted}
@@ -375,7 +383,7 @@ export function MachineChoices({
             : 'No machines are available.'}
       </p>
       {!!machines.length && (
-        <ChoiceList
+        <LineupChoiceList
           kind="Machine"
           items={machines}
           chosen={current ? [current] : []}

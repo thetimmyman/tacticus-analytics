@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { NextRequest, NextResponse } from 'next/server'
 import type { Json } from '@tacticus/app-core/database.generated'
 import { parseJsonBody } from '@/app/lib/api/parse-json-body'
@@ -44,6 +45,27 @@ interface ValidatedTeamBody {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// Older clients omit the version. Keep the original precision for the database comparison.
+function readVersion(value: unknown) {
+  if (value === undefined) return
+  if (
+    typeof value !== 'string' ||
+    !z.iso.datetime({ offset: true }).safeParse(value).success
+  )
+    throw Errors.validation('Invalid team version', {
+      field: 'expectedUpdatedAt'
+    })
+  return value
+}
+
+function missingTeam(version?: string) {
+  return version
+    ? Errors.conflict(
+        'The team changed or was removed. Close this dialog to review the latest teams.'
+      )
+    : Errors.notFound('Team')
 }
 
 /** Only {unitId, role} with a trimmed id. */
@@ -423,6 +445,9 @@ export const PATCH = withErrorHandler(async (request: NextRequest) => {
   const rawBody = await parseJsonBody<unknown>(request, () =>
     Errors.validation('Invalid JSON body')
   )
+  const version = readVersion(
+    isRecord(rawBody) ? rawBody.expectedUpdatedAt : undefined
+  )
   const body = validateTeamBody(rawBody, { requireName: false })
   if (!body.id) {
     throw Errors.validation('Team id is required', { field: 'id' })
@@ -437,13 +462,13 @@ export const PATCH = withErrorHandler(async (request: NextRequest) => {
   if (body.heroes !== undefined) patch.heroes = body.heroes
 
   const supabase = await db()
-  const { data, error } = await supabase
+  let query = supabase
     .from('guild_war_meta_teams')
     .update(patch as TablesUpdate<'guild_war_meta_teams'>)
     .eq('id', body.id)
     .eq('guild_code', guildCode)
-    .select(TEAM_COLUMNS)
-    .single()
+  if (version) query = query.eq('updated_at', version)
+  const { data, error } = await query.select(TEAM_COLUMNS).single()
 
   if (error) {
     if (error.code === '23505') {
@@ -452,7 +477,7 @@ export const PATCH = withErrorHandler(async (request: NextRequest) => {
       })
     }
     if (error.code === 'PGRST116') {
-      throw Errors.notFound('Team')
+      throw missingTeam(version)
     }
     logger.error(
       { error, guildCode, teamId: body.id },
@@ -479,14 +504,17 @@ export const DELETE = withErrorHandler(async (request: NextRequest) => {
     throw Errors.validation('A valid Team id is required', { field: 'id' })
   }
 
+  const version = readVersion(
+    request.nextUrl.searchParams.get('expectedUpdatedAt') ?? undefined
+  )
   const supabase = await db()
-  const { data, error } = await supabase
+  let query = supabase
     .from('guild_war_meta_teams')
     .delete()
     .eq('id', id)
     .eq('guild_code', guildCode)
-    .select('id')
-    .maybeSingle()
+  if (version) query = query.eq('updated_at', version)
+  const { data, error } = await query.select('id').maybeSingle()
 
   if (error) {
     logger.error(
@@ -496,7 +524,7 @@ export const DELETE = withErrorHandler(async (request: NextRequest) => {
     throw Errors.internal('Failed to delete team')
   }
   if (!data) {
-    throw Errors.notFound('Team')
+    throw missingTeam(version)
   }
 
   return NextResponse.json({ ok: true })

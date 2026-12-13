@@ -583,6 +583,50 @@ describe('/api/guild-war/war-room', () => {
     expect(await response.text()).toContain('Team id is required')
   })
 
+  it('compares the exact timestamp on shared edits without changing it', async () => {
+    const expectedUpdatedAt = '2026-04-01T09:00:00.123456+00:00'
+    setQueryResult({ data: teamRow, error: null })
+    const result = await PATCH(
+      request('PATCH', { id: teamRow.id, expectedUpdatedAt, priority: 1 })
+    )
+    expect(result.status).toBe(200)
+    const chain = queryChains[0]!
+    expect(chain.update).toHaveBeenCalledWith({ priority: 1 })
+    expect(chain.eq).toHaveBeenCalledWith('guild_code', 'TEST')
+    expect(chain.eq).toHaveBeenCalledWith('updated_at', expectedUpdatedAt)
+  })
+
+  it('reports a conflict when a shared team changed before the edit or deletion', async () => {
+    const expectedUpdatedAt = '2026-10-02T09:00:00Z'
+    const match = { id: teamRow.id, expectedUpdatedAt }
+    setQueryResult({
+      data: null,
+      error: { code: 'PGRST116', message: 'no match' }
+    })
+    const result = await PATCH(request('PATCH', { ...match, notes: 'Changed' }))
+    expect(result.status).toBe(409)
+    setQueryResult({ data: null, error: null })
+    const removed = await DELETE(request('DELETE', undefined, match))
+    expect(removed.status).toBe(409)
+    expect(queryChains[1]!.eq).toHaveBeenCalledWith(
+      'updated_at',
+      expectedUpdatedAt
+    )
+  })
+
+  it('rejects malformed versions instead of ignoring them', async () => {
+    const id = teamRow.id
+    const edited = await PATCH(
+      request('PATCH', { id, notes: 'Changed', expectedUpdatedAt: null })
+    )
+    expect(edited.status).toBe(400)
+    const removed = await DELETE(
+      request('DELETE', undefined, { id, expectedUpdatedAt: 'yesterday' })
+    )
+    expect(removed.status).toBe(400)
+    expect(mockDb).not.toHaveBeenCalled()
+  })
+
   it('returns not found when updating a stale team id', async () => {
     setQueryResult({
       data: null,
