@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import { readMigrationSql } from './schema-lifecycle.mjs'
 
 const schema = new URL('../local-schema/', import.meta.url)
 const baseline = new URL(
@@ -92,7 +93,7 @@ test('the installed previous schema has a direct digest-bound raid-management mi
   const canonical = await readFile(new URL('canonical-objects.sql', schema))
   const authority = await readFile(new URL('authority.sql', schema))
   assert.equal(old[0].to, digest(Buffer.concat([canonical, authority])))
-  const migration = await readFile(new URL('migrations/' + old[0].file, schema))
+  const migration = await readMigrationSql(schema, old[0])
   assert.equal(old[0].sha256, digest(migration))
 })
 

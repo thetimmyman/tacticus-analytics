@@ -79,17 +79,20 @@ export function PlayerOverview({
 
   const seasonEntry = playerStats.historicalPerformance?.[selectedSeason]
 
+  // Older home reports used 0 when the score was unavailable. An explicit
+  // comparison flag or a selected-guild result makes a measured tie final.
   const effectiveVsGuild =
-    typeof effectiveStats.vsGuildAvg === 'number' &&
-    (showingUserGuild || effectiveStats.vsGuildAvg !== 0)
+    Number.isFinite(effectiveStats.vsGuildAvg) &&
+    (showingUserGuild ||
+      playerStats.hasGuildComparison != null ||
+      effectiveStats.vsGuildAvg !== 0)
       ? effectiveStats.vsGuildAvg
-      : (seasonEntry?.vsGuild ?? effectiveStats.vsGuildAvg ?? 0)
-
+      : (seasonEntry?.vsGuild ?? effectiveStats.vsGuildAvg ?? VS_GUILD_NA)
   const effectiveVsCluster =
-    typeof playerStats.vsClusterAvg === 'number' &&
-    playerStats.vsClusterAvg !== 0
+    Number.isFinite(playerStats.vsClusterAvg) &&
+    (playerStats.hasClusterComparison != null || playerStats.vsClusterAvg !== 0)
       ? playerStats.vsClusterAvg
-      : (seasonEntry?.vsCluster ?? playerStats.vsClusterAvg ?? 0)
+      : (seasonEntry?.vsCluster ?? playerStats.vsClusterAvg ?? VS_GUILD_NA)
 
   const effectiveClusterRank =
     playerStats.clusterRanking && playerStats.clusterRanking > 0
@@ -111,8 +114,7 @@ export function PlayerOverview({
       ? playerStats.totalPlayersInGuild
       : seasonEntry?.totalPlayersInGuild
 
-  // Two RPCs count the season (by userId and by displayName); userId survives renames
-  // and collisions, so it wins. Resolved once so tile and budget agree.
+  // Use the same token count for the tile and its budget.
   const tokensUsed =
     tokenAvailability?.tokensUsed ?? playerStats.tokensUsed ?? 0
   // No bomb equivalent in the guild-tokens payload.
@@ -292,7 +294,11 @@ export function PlayerOverview({
               {hasValidCluster && (
                 <StandingTile
                   label="vs Cluster Avg"
-                  delta={formatPercentageDiff(effectiveVsCluster ?? 0, 0)}
+                  delta={
+                    effectiveVsCluster === VS_GUILD_NA
+                      ? '—'
+                      : formatPercentageDiff(effectiveVsCluster, 0)
+                  }
                   positive={(effectiveVsCluster ?? 0) >= 0}
                   rank={effectiveClusterRank}
                   total={effectiveClusterTotal}

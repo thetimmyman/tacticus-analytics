@@ -38,6 +38,42 @@ beforeEach(() => {
 })
 
 describe('resolvePlayerIdentity', () => {
+  it.each([
+    { rows: ['synthetic-a', 'synthetic-a'], count: 2, match: 'synthetic-a' },
+    { rows: ['synthetic-a', 'synthetic-b'], count: 2, match: null },
+    { rows: ['synthetic-a'], count: 3, match: null }
+  ])(
+    'requires one distinct player in a complete former-guild season lookup ($rows, $count)',
+    async ({ rows, count, match }) => {
+      const client = createMockSupabase(null)
+      const battles = {
+        data: rows.map((userId) => ({ userId })),
+        error: null,
+        count,
+        select: vi.fn().mockReturnThis(),
+        order: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis()
+      }
+      const mapping = client.from.getMockImplementation()
+      client.from.mockImplementation((name: string) =>
+        name === 'player_mapping' ? mapping() : battles
+      )
+      const result = await resolvePlayerIdentity(
+        client,
+        'Alias',
+        'SYN002',
+        '9997'
+      )
+      expect(result.playerId).toEqual(match)
+      expect(battles.eq).toHaveBeenCalledWith('Guild', 'SYN002')
+      expect(battles.eq).toHaveBeenCalledWith('Season', '9997')
+      expect(battles.eq).toHaveBeenCalledWith('displayName', 'Alias')
+      expect(battles.order).toHaveBeenCalledWith('startedOn', {
+        ascending: false
+      })
+    }
+  )
+
   it('returns playerId and all historical display names when found', async () => {
     const supabase = createMockSupabase({ player_id: 'pid-123' }, [
       { display_name: 'OldName' },

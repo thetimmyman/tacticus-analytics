@@ -9,7 +9,6 @@ import type {
   PlayerStats
 } from '@/app/components/playerstats/types'
 import {
-  normalizeText,
   resolveBossKey,
   isSweepBattle,
   isMissingRpc,
@@ -27,7 +26,6 @@ export interface FetchBossRankingsParams {
   season: string
   currentStats: PlayerStats
   mappingPlayerId?: string | null
-  mappingUserId?: string | null
 }
 
 export interface BossRankingsResult {
@@ -45,8 +43,7 @@ export async function fetchBossRankings(
     clusterCode,
     season,
     currentStats,
-    mappingPlayerId,
-    mappingUserId
+    mappingPlayerId
   } = params
 
   try {
@@ -120,26 +117,7 @@ export async function fetchBossRankings(
           'Error fetching guild battle data for rankings:'
         )
       } else if (Array.isArray(guildBattleRows) && guildBattleRows.length > 0) {
-        const targetName = normalizeText(playerName)
-        const targetIdentifiers = new Set<string>()
-        targetIdentifiers.add(playerName)
-        targetIdentifiers.add(targetName)
-
-        if (mappingPlayerId) {
-          const trimmed = String(mappingPlayerId).trim()
-          if (trimmed) {
-            targetIdentifiers.add(trimmed)
-            targetIdentifiers.add(normalizeText(trimmed))
-          }
-        }
-        if (mappingUserId) {
-          const trimmed = String(mappingUserId).trim()
-          if (trimmed) {
-            targetIdentifiers.add(trimmed)
-            targetIdentifiers.add(normalizeText(trimmed))
-          }
-        }
-
+        const namedPlayers = new Set<string>()
         const bossPlayerMap = new Map<
           string,
           Map<string, { total: number; count: number }>
@@ -147,18 +125,9 @@ export async function fetchBossRankings(
         const bossSweepMap = new Map<string, Map<string, number[]>>()
 
         guildBattleRows.forEach((row) => {
-          const normalizedRowName = normalizeText(row.displayName)
-          if (normalizedRowName === targetName) {
-            const candidateId = row.userId?.trim()
-            if (candidateId) {
-              targetIdentifiers.add(candidateId)
-              targetIdentifiers.add(normalizeText(candidateId))
-            }
-          }
-
-          const playerId = row.userId?.trim()
-          const playerKey = playerId || normalizedRowName
+          const playerKey = row.userId?.trim()
           if (!playerKey) return
+          if (row.displayName === playerName) namedPlayers.add(playerKey)
 
           const bossKey = `${row.Name}_${row.rarity}_${row.set ?? 0}`
 
@@ -187,7 +156,11 @@ export async function fetchBossRankings(
           playersForBoss.set(playerKey, currentEntry)
         })
 
+        const subject =
+          mappingPlayerId?.trim() ||
+          (namedPlayers.size === 1 ? [...namedPlayers][0] : undefined)
         bossPlayerMap.forEach((playerMap, bossKey) => {
+          if (!subject) return
           // Sweep-free guild average: the qualifying-exception baseline.
           let bossGuildTotal = 0
           let bossGuildCount = 0
@@ -200,8 +173,15 @@ export async function fetchBossRankings(
 
           const sweepsForBoss = bossSweepMap.get(bossKey)
 
-          const sortedPlayers = Array.from(playerMap.entries())
-            .map(([playerKey, values]) => {
+          if (bossGuildAvg <= 0) return
+          // A player's only recorded hit can be a qualifying finish.
+          const candidates = new Set([
+            ...playerMap.keys(),
+            ...(sweepsForBoss?.keys() ?? [])
+          ])
+          const eligible = [...candidates]
+            .map((playerKey) => {
+              const values = playerMap.get(playerKey) ?? { total: 0, count: 0 }
               const sweepDamages = sweepsForBoss?.get(playerKey) ?? []
               // Gate = GREATEST(player's non-sweep avg, guild avg).
               const playerNonSweepAvg =
@@ -220,23 +200,12 @@ export async function fetchBossRankings(
               }
             })
             .filter((entry) => entry.avg > 0)
-            .sort((a, b) => b.avg - a.avg)
 
-          const totalPlayers = sortedPlayers.length
-          if (totalPlayers === 0) return
-
-          const rankIndex = sortedPlayers.findIndex((entry) => {
-            if (targetIdentifiers.has(entry.playerKey)) {
-              return true
-            }
-            const normalizedKey = normalizeText(entry.playerKey)
-            return targetIdentifiers.has(normalizedKey)
-          })
-          if (rankIndex >= 0) {
-            guildRankingsByBoss[bossKey] = {
-              rank: rankIndex + 1,
-              total: totalPlayers
-            }
+          const player = eligible.find((entry) => entry.playerKey === subject)
+          if (!player) return
+          guildRankingsByBoss[bossKey] = {
+            rank: 1 + eligible.filter((entry) => entry.avg > player.avg).length,
+            total: eligible.length
           }
         })
       }

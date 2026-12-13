@@ -13,6 +13,10 @@ import type {
 } from '@/app/components/playerstats/types'
 import { fetchTokenAvailability as fetchTokenAvailabilityAsync } from './data-fetchers'
 import { toNullableNumber } from '@/app/lib/utils/battle-log-performance'
+import {
+  observedGuildScores,
+  type GuildObservation
+} from '@/app/lib/player-stats/display-scores'
 import type { HistoricalDataSets } from '@/app/components/playerstats/types'
 
 type SupabaseClient = ReturnType<typeof dbClient>
@@ -68,14 +72,11 @@ export function parseReliabilityRpc(
 function calculateFallbackReliability(
   fallbackScore: number,
   performanceEntry:
-    { vsGuild?: number; bossDetails?: Array<{ vsGuild?: number }> } | undefined,
+    { vsGuild?: number; bossDetails?: GuildObservation[] } | undefined,
   tokensUsed: number,
   season: string
 ): PlayerReliability {
-  const vsGuildValues =
-    performanceEntry?.bossDetails?.map(
-      (detail: { vsGuild?: number }) => detail.vsGuild ?? 0
-    ) ?? []
+  const vsGuildValues = observedGuildScores(performanceEntry?.bossDetails)
   const avgPerformance = performanceEntry?.vsGuild ?? 0
   const stdDev =
     vsGuildValues.length > 0

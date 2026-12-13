@@ -44,7 +44,8 @@ export async function fetchHistoricalPerformance(
     const identity = await resolvePlayerIdentity(
       supabase,
       playerName,
-      guildCode
+      guildCode,
+      season
     )
     let resolvedPlayerId = identity.playerId
     t.afterMapping = performance.now()
@@ -94,9 +95,8 @@ export async function fetchHistoricalPerformance(
       playerData: queryResult.playerData,
       playerTokenData: queryResult.playerTokenData,
       guildAvgRpcData: queryResult.guildAvgRpcData,
-      additionalGuildAvgData: queryResult.additionalGuildAvgData,
+      transferHistory: queryResult.transferHistory,
       guildPlayerScoresData: queryResult.guildPlayerScoresData,
-      additionalGuildScoresData: queryResult.additionalGuildScoresData,
       clusterAvgData: queryResult.clusterAvgData,
       guildCode,
       resolvedPlayerId

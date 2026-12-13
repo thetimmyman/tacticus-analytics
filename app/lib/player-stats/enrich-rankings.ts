@@ -3,6 +3,7 @@ import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('lib.player-stats.enrich-rankings')
 import type { HistoricalPerformanceEntry, ReliabilityRpcResult } from './types'
 import { toNullableNumber } from '@/app/lib/utils/battle-log-performance'
+import { observedGuildScores, type GuildObservation } from './display-scores'
 
 export interface RankingEnrichmentParams {
   supabase: SupabaseClient
@@ -21,16 +22,9 @@ export interface RankingEnrichmentResult {
 
 /** Variance-based reliability when the RPC has no score; null with < 2 bosses. */
 export function computeReliabilityFallback(
-  bossDetails: Array<{ vsGuild?: number }> | undefined
+  bossDetails: GuildObservation[] | undefined
 ): number | null {
-  const bossValues =
-    bossDetails
-      ?.map((detail) =>
-        typeof detail.vsGuild === 'number' ? detail.vsGuild : null
-      )
-      .filter(
-        (value): value is number => value !== null && !Number.isNaN(value)
-      ) ?? []
+  const bossValues = observedGuildScores(bossDetails)
 
   if (bossValues.length < 2) {
     return null

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import { test } from 'node:test'
+import { readMigrationSql } from './schema-lifecycle.mjs'
 
 const schema = new URL('../local-schema/', import.meta.url)
 const migrations = new URL('../../../supabase/migrations/', import.meta.url)
@@ -75,12 +76,12 @@ test('saved-plan authority statements preserve their exact canonical constraints
     )
   )
 })
-test('v17 direct and every admitted older migration are digest-bound and add planning exactly once', async () => {
+test('v18 direct and every admitted older migration are digest-bound and add planning exactly once', async () => {
   const registry = JSON.parse(
     await readFile(new URL('migrations.json', schema), 'utf8')
   )
-  assert.equal(manifest.schemaVersion, 17)
-  assert.equal(registry.length, 17)
+  assert.equal(manifest.schemaVersion, 18)
+  assert.equal(registry.length, 18)
   assert.equal(
     new Set(registry.map((entry) => entry.from)).size,
     registry.length
@@ -95,17 +96,15 @@ test('v17 direct and every admitted older migration are digest-bound and add pla
   )
   const target = digest(Buffer.from(canonical + authority))
   for (const entry of registry) {
-    const sql = await readFile(
-      new URL('migrations/' + entry.file, schema),
-      'utf8'
-    )
+    const sql = await readMigrationSql(schema, entry)
     assert.equal(entry.to, target)
     assert.equal(entry.sha256, digest(sql))
-    // The v16 predecessor already contains planning. Its v17 migration adds
-    // assignment storage without recreating existing planning objects.
+    // Both predecessors already contain the planning tables.
     if (
-      entry.from ===
-      '755bb30a7f5e541591601f28ccf396809afd9436784dcb91dcebe9a567bcef86'
+      [
+        '755bb30a7f5e541591601f28ccf396809afd9436784dcb91dcebe9a567bcef86',
+        '4968901996948d0e961c016818e1277e162b3dcf9f04800c47430d359aaf726e'
+      ].includes(entry.from)
     ) {
       assert.equal(
         statement(sql, 'TABLE', 'guild_raid_season_plans'),

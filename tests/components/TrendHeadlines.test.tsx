@@ -46,13 +46,25 @@ vi.mock('@/app/lib/catalogs/rarity-set', () => ({
 type ChartRow = Record<string, string | number | null | undefined>
 
 vi.mock('@/app/components/RechartsWrapper', () => ({
-  RadarChart: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="radar-chart">{children}</div>
+  RadarChart: ({
+    children,
+    data
+  }: {
+    children: React.ReactNode
+    data?: ChartRow[]
+  }) => (
+    <div data-testid="radar-chart" data-chart={JSON.stringify(data)}>
+      {children}
+    </div>
   ),
-  Radar: () => null,
+  Radar: ({ dataKey, dot }: { dataKey: string; dot?: { r: number } }) => (
+    <span data-testid={`radar-${dataKey}`} data-radius={dot?.r} />
+  ),
   PolarGrid: () => null,
   PolarAngleAxis: () => null,
-  PolarRadiusAxis: () => null,
+  PolarRadiusAxis: ({ domain }: { domain: number[] }) => (
+    <span data-testid="radar-scale" data-range={domain.join(',')} />
+  ),
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -148,6 +160,121 @@ const renderSection = (hasValidCluster = true) =>
   )
 
 describe('HistoricalPerformanceSection trend headlines', () => {
+  it('marks isolated observations and keeps average at the midpoint above 50%', () => {
+    const radarData = historicalData.radarData.map((row, index) => ({
+      ...row,
+      vsCluster: index === 1 ? 87 : 0,
+      hasClusterComparison: index === 1
+    }))
+    render(
+      <HistoricalPerformanceSection
+        data={{ ...historicalData, radarData }}
+        hasValidCluster
+        selectedSeason="104"
+      />
+    )
+    for (const series of ['vsGuild', 'vsCluster']) {
+      expect(
+        Number(screen.getByTestId(`radar-${series}`).dataset.radius)
+      ).toBeGreaterThan(0)
+    }
+    expect(screen.getByTestId('radar-scale')).toHaveAttribute(
+      'data-range',
+      '-100,100'
+    )
+    expect(screen.queryByText('Cluster Trend:')).not.toBeInTheDocument()
+  })
+
+  it('leaves missing comparisons blank while retaining signed scores and an observed zero', () => {
+    const radarData = [
+      {
+        season: 'S44',
+        vsGuild: 12,
+        vsCluster: 4,
+        reliability: 90,
+        tokens: 8,
+        totalDamage: 200
+      },
+      {
+        season: 'S43',
+        vsGuild: 0,
+        vsCluster: 0,
+        reliability: 80,
+        tokens: 2,
+        totalDamage: 100,
+        hasClusterComparison: false
+      },
+      {
+        season: 'S42',
+        vsGuild: -12,
+        vsCluster: 6,
+        reliability: 70,
+        tokens: 6,
+        totalDamage: 150
+      },
+      {
+        season: 'S41',
+        vsGuild: 0,
+        vsCluster: 0,
+        reliability: null,
+        tokens: 0,
+        totalDamage: 0,
+        hasGuildComparison: false,
+        hasClusterComparison: false
+      }
+    ]
+    render(
+      <HistoricalPerformanceSection
+        data={{ ...historicalData, radarData }}
+        hasValidCluster
+        selectedSeason="44"
+      />
+    )
+    expect(screen.getByText('+12.0%')).toBeInTheDocument()
+    expect(screen.getByText('-1.0%')).toBeInTheDocument()
+    expect(screen.getByText('S41').closest('tr')?.textContent).not.toContain(
+      '%'
+    )
+    expect(screen.getByText('S43').closest('tr')?.textContent).toContain('+0%')
+    expect(screen.getByText('S42').closest('tr')?.textContent).toContain('-12%')
+    expect(screen.queryByText('12%')).not.toBeInTheDocument()
+    const radar: ChartRow[] = JSON.parse(
+      screen.getByTestId('radar-chart').getAttribute('data-chart') ?? '[]'
+    )
+    expect(radar.at(-1)).toMatchObject({ vsGuild: null, vsCluster: null })
+    expect(radar[1]).toMatchObject({ vsGuild: 0, vsCluster: null })
+    const points: ChartRow[] = JSON.parse(
+      screen.getAllByTestId('composed-chart')[0]?.getAttribute('data-chart') ??
+        '[]'
+    )
+    expect(points[0]).toMatchObject({
+      vsGuild: null,
+      vsCluster: null,
+      tokens: 0
+    })
+    expect(points[0]?.vsGuildTrend).toBeUndefined()
+    expect(points[2]).toMatchObject({
+      vsGuild: 0,
+      vsCluster: null,
+      vsClusterTrend: 5
+    })
+  })
+
+  it('can show a cluster trend independently when there are no guild benchmarks', () => {
+    const radarData = chronological
+      .map((row) => ({ ...row, vsGuild: 0, hasGuildComparison: false }))
+      .reverse()
+    render(
+      <HistoricalPerformanceSection
+        data={{ ...historicalData, radarData }}
+        hasValidCluster
+        selectedSeason="104"
+      />
+    )
+    expect(screen.queryByText('Guild Trend:')).not.toBeInTheDocument()
+    expect(screen.getByText('-2.0%')).toBeInTheDocument()
+  })
+
   it('shows the signed per-season slope for a zero-crossing vs-Guild series, never N/A', () => {
     renderSection()
     expect(screen.getByText('Guild Trend:')).toBeInTheDocument()
