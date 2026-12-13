@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 const useWarZonesMock = vi.fn()
 
@@ -20,63 +20,71 @@ afterEach(() => {
   useWarZonesMock.mockReset()
 })
 
-describe('ZoneStatsSection render-equivalence', () => {
-  it('renders the error Card (title + red copy) on error', () => {
+describe('ZoneStatsSection', () => {
+  it('announces an interrupted read and retries just the zones', () => {
+    const refetch = vi.fn()
     useWarZonesMock.mockReturnValue({
       data: undefined,
       isLoading: false,
-      error: new Error('x')
+      error: new Error('unavailable'),
+      refetch
     })
-    const { container, getByText } = render(<ZoneStatsSection warId="w1" />)
-
-    expect(getByText('Zone Stats Grid')).toBeTruthy()
-    const errorCopy = getByText(
-      'Failed to load zone data. Please try refreshing the page.'
-    )
-    expect(errorCopy.className).toContain('text-red-400')
-    expect(container.querySelector('.space-y-4')).toBeNull()
-    expect(
-      container.querySelector('[data-testid="zone-stats-grid"]')
-    ).toBeNull()
+    render(<ZoneStatsSection warId="w1" />)
+    expect(screen.getByRole('heading', { name: 'Zone results' })).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t load zones')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry zones' }))
+    expect(refetch).toHaveBeenCalledOnce()
+    expect(screen.queryByTestId('zone-stats-grid')).toBeNull()
   })
 
-  it('renders the 6-tile grid skeleton when loading', () => {
+  it('announces loading without rendering empty results or a failed read', () => {
     useWarZonesMock.mockReturnValue({
       data: undefined,
       isLoading: true,
       error: null
     })
-    const { container } = render(<ZoneStatsSection warId="w1" />)
-
-    const tiles = container.querySelectorAll('.grid > div')
-    expect(tiles.length).toBe(6)
-    expect(
-      container.querySelector('[data-testid="zone-stats-grid"]')
-    ).toBeNull()
+    render(<ZoneStatsSection warId="w1" />)
+    expect(screen.getByRole('status')).toHaveTextContent('Loading zones')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(/No zone activity/)).toBeNull()
+    expect(screen.queryByTestId('zone-stats-grid')).toBeNull()
   })
 
-  it('renders the data state with ZoneStatsGrid when zones are present', () => {
+  it('presents all recorded zones at a keyboard-accessible jump destination', () => {
     useWarZonesMock.mockReturnValue({
       data: [{ id: 'z1' }, { id: 'z2' }],
       isLoading: false,
       error: null
     })
-    const { container, getByTestId, getByText } = render(
-      <ZoneStatsSection warId="w1" />
-    )
-
-    expect(container.querySelector('.space-y-4')).not.toBeNull()
-    expect(getByText('Zone Stats Grid')).toBeTruthy()
-    expect(getByTestId('zone-stats-grid').textContent).toBe('zones:2')
+    render(<ZoneStatsSection warId="w1" />)
+    const target = screen.getByRole('region', { name: 'Zone results' })
+    expect(target).toHaveAttribute('id', 'war-zone-results')
+    expect(target).toHaveAttribute('tabindex', '-1')
+    expect(screen.getByTestId('zone-stats-grid')).toHaveTextContent('zones:2')
   })
 
-  it('renders the empty-state copy when data is an empty array', () => {
+  it('shows the empty state only after a successful empty read', () => {
     useWarZonesMock.mockReturnValue({ data: [], isLoading: false, error: null })
-    const { getByText, container } = render(<ZoneStatsSection warId="w1" />)
-
-    expect(getByText('No zone data available for this war')).toBeTruthy()
+    render(<ZoneStatsSection warId="w1" />)
     expect(
-      container.querySelector('[data-testid="zone-stats-grid"]')
-    ).toBeNull()
+      screen.getByText('No zone activity has synced for this match.')
+    ).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByTestId('zone-stats-grid')).toBeNull()
+  })
+
+  it('keeps the previous results visible if a refresh fails', () => {
+    useWarZonesMock.mockReturnValue({
+      data: [{ id: 'z1' }],
+      isLoading: false,
+      error: new Error('interrupted'),
+      isFetching: true
+    })
+    render(<ZoneStatsSection warId="w1" />)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Showing the last available report.'
+    )
+    expect(screen.getByRole('button', { name: 'Retry zones' })).toBeDisabled()
+    expect(screen.getByTestId('zone-stats-grid')).toHaveTextContent('zones:1')
   })
 })
