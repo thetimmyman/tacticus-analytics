@@ -1,5 +1,7 @@
 'use client'
 
+import { Fragment } from 'react'
+import { targetNameFromKey } from '../utils/normalization'
 import { VS_GUILD_NA } from '@/app/components/playerstats/hooks/useGuildComparisonOverlay'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import {
@@ -26,6 +28,7 @@ interface BossPerformanceTableProps {
   getLoopDetailsForBoss: (bossName: string, level: string) => BossLoopDetail[]
   hasValidCluster: boolean
   guildLabel: string
+  guildRankTitle: string
 }
 
 export function BossPerformanceTable({
@@ -35,7 +38,8 @@ export function BossPerformanceTable({
   toggleBossExpanded,
   getLoopDetailsForBoss,
   hasValidCluster,
-  guildLabel
+  guildLabel,
+  guildRankTitle
 }: BossPerformanceTableProps) {
   if (entries.length === 0) return null
 
@@ -56,7 +60,7 @@ export function BossPerformanceTable({
   const renderCards = (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:hidden">
       {sortedEntries.map(([name, stats]) => {
-        const displayName = name.split('_')[0]
+        const displayName = targetNameFromKey(name)
         const guildRank = guildRankLabel(stats)
         const clusterRank = clusterRankLabel(stats)
         return (
@@ -79,7 +83,7 @@ export function BossPerformanceTable({
               {guildRank !== '--' || clusterRank !== '--' ? (
                 <div className="text-right">
                   <div className="text-xs text-secondary-wh40k uppercase tracking-wide">
-                    Rank
+                    {clusterRank !== '--' ? 'Cluster Rank' : guildRankTitle}
                   </div>
                   <div className="text-sm font-semibold text-(--primary)">
                     {clusterRank !== '--' ? clusterRank : guildRank}
@@ -145,7 +149,9 @@ export function BossPerformanceTable({
                 </div>
               </div>
               <div>
-                <div className="text-xs text-secondary-wh40k">Guild Rank</div>
+                <div className="text-xs text-secondary-wh40k">
+                  {guildRankTitle}
+                </div>
                 <div className="text-primary-wh40k">{guildRank}</div>
               </div>
               {hasValidCluster && (
@@ -210,7 +216,7 @@ export function BossPerformanceTable({
                   Score
                 </th>
                 <th className="px-4 py-2 text-right">{guildLabel}</th>
-                <th className="px-4 py-2 text-right">Guild Rank</th>
+                <th className="px-4 py-2 text-right">{guildRankTitle}</th>
                 {hasValidCluster && (
                   <th className="px-4 py-2 text-right">vs Cluster</th>
                 )}
@@ -221,7 +227,7 @@ export function BossPerformanceTable({
             </thead>
             <tbody>
               {sortedEntries.map(([name, stats]) => {
-                const displayName = name.split('_')[0] ?? name
+                const displayName = targetNameFromKey(name)
                 const level = getBossLevelFromSetAndRarity(
                   stats.set || 0,
                   stats.rarity || 'Legendary'
@@ -235,9 +241,8 @@ export function BossPerformanceTable({
                   : []
 
                 return (
-                  <>
+                  <Fragment key={name}>
                     <tr
-                      key={name}
                       className="border-t border-card-border/60 cursor-pointer hover:bg-card/50 transition-colors"
                       onClick={() => toggleBossExpanded(bossKey)}
                     >
@@ -474,7 +479,7 @@ export function BossPerformanceTable({
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 )
               })}
             </tbody>

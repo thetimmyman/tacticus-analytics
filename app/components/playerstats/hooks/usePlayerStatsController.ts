@@ -87,10 +87,21 @@ export function usePlayerStatsController(
 
   const resolvedSeason = state.selection.season || selectedSeason
   const fallbackGuild = state.selection.guild || selectedGuild
+  const explicitSelection =
+    options.hasExplicitGuild && selectedPlayerName === initialSearch
+  // Fetching the viewer's guild first can lock a link to an empty report
+  // before the player directory returns the correct guild.
+  const awaitingDirectory =
+    !isRestricted &&
+    !explicitSelection &&
+    Boolean(selectedPlayerName) &&
+    selectedPlayerName !== userDisplayName &&
+    state.playerGuildMap === null
   const resolvedGuild = useMemo(() => {
     if (!selectedPlayerName) {
       return fallbackGuild
     }
+    if (explicitSelection) return selectedGuild
     if (state.context?.resolvedGuild) {
       return state.context.resolvedGuild
     }
@@ -101,12 +112,13 @@ export function usePlayerStatsController(
     ) {
       return selectedGuild
     }
-    const mappedGuild = state.playerGuildMap[selectedPlayerName]
+    const mappedGuild = state.playerGuildMap?.[selectedPlayerName]
     if (mappedGuild && mappedGuild.trim()) {
       return mappedGuild
     }
     return fallbackGuild
   }, [
+    explicitSelection,
     fallbackGuild,
     isRestricted,
     selectedGuild,
@@ -130,6 +142,7 @@ export function usePlayerStatsController(
   const lastUpdatedKey = state.lastUpdatedKey
 
   const calculationsEnabled =
+    !awaitingDirectory &&
     Boolean(selectedPlayerName) &&
     Boolean(resolvedSeason) &&
     Boolean(resolvedGuild)
@@ -193,7 +206,7 @@ export function usePlayerStatsController(
   }, [retry])
 
   return {
-    state,
+    state: awaitingDirectory ? { ...state, status: 'loading' } : state,
     supabase: supabaseRef.current!,
     clusterCode: effectiveClusterCode,
     selectPlayer,

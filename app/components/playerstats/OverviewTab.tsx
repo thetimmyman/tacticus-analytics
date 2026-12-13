@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import {
   useGuildComparisonOverlay,
+  weightedGuildDelta,
   VS_GUILD_NA
 } from './hooks/useGuildComparisonOverlay'
 import {
@@ -8,7 +9,7 @@ import {
   formatNumber,
   formatPercentageDiff
 } from '@tacticus/app-core/formatters'
-import type { PlayerStats, TokenAvailability, BossStatDetail } from './types'
+import type { PlayerStats, TokenAvailability } from './types'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import { SectionLabel } from '@/app/components/ui'
 import { BossDetailSection } from './BossDetailSection'
@@ -52,6 +53,9 @@ export function PlayerOverview({
     setCompareToUserGuild,
     canCompare,
     isLoadingUserGuildAverages,
+    comparisonFailed,
+    retryComparison,
+    showingUserGuild,
     effectiveStats,
     comparisonGuildLabel
   } = useGuildComparisonOverlay({
@@ -74,7 +78,7 @@ export function PlayerOverview({
 
   const effectiveVsGuild =
     typeof effectiveStats.vsGuildAvg === 'number' &&
-    effectiveStats.vsGuildAvg !== 0
+    (showingUserGuild || effectiveStats.vsGuildAvg !== 0)
       ? effectiveStats.vsGuildAvg
       : (seasonEntry?.vsGuild ?? effectiveStats.vsGuildAvg ?? 0)
 
@@ -220,26 +224,10 @@ export function PlayerOverview({
         ? 'season is over'
         : 'frozen — only runs at 1/1'
 
-  // score = 1 + vsGuildAvg/100, tokens-weighted over mains and primes (like
-  // `weightedScore`). With `isCompareToUserGuild` the baseline is the viewer's guild.
-  const avgScoreTile = (() => {
-    const allEntries: BossStatDetail[] = [
-      ...Object.values(effectiveStats.bossStats ?? {}),
-      ...Object.values(effectiveStats.primeStats ?? {})
-    ]
-    let num = 0
-    let den = 0
-    allEntries.forEach((stats) => {
-      const tokens = stats.tokens ?? stats.totalTokens ?? 0
-      if (tokens <= 0) return
-      if (stats.vsGuildAvg === VS_GUILD_NA) return
-      const score = 1 + (stats.vsGuildAvg ?? 0) / 100
-      if (!Number.isFinite(score)) return
-      num += score * tokens
-      den += tokens
-    })
-    return den > 0 ? num / den : null
-  })()
+  const scoreDelta = showingUserGuild
+    ? effectiveStats.vsGuildAvg
+    : weightedGuildDelta(playerStats)
+  const avgScoreTile = scoreDelta === VS_GUILD_NA ? null : 1 + scoreDelta / 100
 
   return (
     <div className="space-y-6">
@@ -256,11 +244,15 @@ export function PlayerOverview({
             <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
               <StandingTile
                 label={guildComparisonLabel}
-                delta={formatPercentageDiff(effectiveVsGuild, 0)}
+                delta={
+                  effectiveVsGuild === VS_GUILD_NA
+                    ? '—'
+                    : formatPercentageDiff(effectiveVsGuild, 0)
+                }
                 positive={effectiveVsGuild >= 0}
                 rank={effectiveGuildRank}
                 total={effectiveGuildTotal}
-                scope="in guild"
+                scope={showingUserGuild ? `in ${playerGuildLabel}` : 'in guild'}
               />
               {hasValidCluster && (
                 <StandingTile
@@ -479,11 +471,12 @@ export function PlayerOverview({
 
       {/* Cross-Guild Comparison Toggle */}
       {canCompare && (
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
           <span className="text-secondary-wh40k">Compare against:</span>
-          <div className="flex items-center gap-0.5 bg-(--card-bg) border border-(--card-border) rounded-lg p-0.5">
+          <div className="flex max-w-full items-center gap-0.5 bg-(--card-bg) border border-(--card-border) rounded-lg p-0.5">
             <button
               type="button"
+              aria-pressed={!isCompareToUserGuild}
               onClick={() => setCompareToUserGuild(false)}
               className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 !isCompareToUserGuild
@@ -495,6 +488,7 @@ export function PlayerOverview({
             </button>
             <button
               type="button"
+              aria-pressed={isCompareToUserGuild}
               onClick={() => setCompareToUserGuild(true)}
               className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
                 isCompareToUserGuild
@@ -506,8 +500,25 @@ export function PlayerOverview({
             </button>
           </div>
           {isLoadingUserGuildAverages && (
-            <span className="text-secondary-wh40k animate-pulse">
-              Loading averages...
+            <span role="status" className="text-secondary-wh40k">
+              Loading averages for {userGuildLabel}…
+            </span>
+          )}
+          {comparisonFailed && (
+            <span role="status" className="text-secondary-wh40k">
+              Couldn’t load {userGuildLabel}. Showing {playerGuildLabel}.{' '}
+              <button
+                type="button"
+                onClick={retryComparison}
+                className="underline"
+              >
+                Retry
+              </button>
+            </span>
+          )}
+          {showingUserGuild && effectiveVsGuild === VS_GUILD_NA && (
+            <span role="status" className="text-secondary-wh40k">
+              No shared targets with scored hits this season.
             </span>
           )}
         </div>
@@ -522,6 +533,7 @@ export function PlayerOverview({
         guildCode={guildCode}
         season={selectedSeason}
         guildLabel={guildComparisonLabel}
+        guildRankTitle={showingUserGuild ? 'Home Guild Rank' : 'Guild Rank'}
       />
     </div>
   )
@@ -546,7 +558,12 @@ function StandingTile({
   scope
 }: StandingTileProps) {
   const hasRank = Boolean(rank && total)
-  const deltaClass = positive ? 'text-green-400' : 'text-red-400'
+  const deltaClass =
+    delta === '—'
+      ? 'text-secondary-wh40k'
+      : positive
+        ? 'text-green-400'
+        : 'text-red-400'
   return (
     <div className="rounded-lg border border-(--card-border) border-l-2 border-l-(--accent) bg-(--card-bg) px-4 py-3">
       <div className="flex items-center justify-between gap-2">
