@@ -1,9 +1,11 @@
 'use client'
 
+import { useState } from 'react'
+import { SegmentedToggle } from '@tacticus/ui-kit'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import type { BossData } from '../types'
 import type { HeroMapping } from '../utils/hero-mapping'
-import { BossCardDualView } from './BossCardDualView'
+import { AtlasBossPanel } from './AtlasBossPanel'
 import { EncounterColumn } from './EncounterColumn'
 import { PersonalPotentialView } from './PersonalPotentialView'
 import type { RosterInputEntry } from '@/app/lib/meta/roster-input'
@@ -21,11 +23,7 @@ export function RaritySetRow({
   heroMappings,
   rosterEntries,
   viewMode,
-  onViewModeChange,
-  canPersonalize,
-  showViewToggle = true,
   personalizationLoading,
-  anchorId,
   hasBattleHistory,
   hasRoster,
   strengthOverridesLookup
@@ -39,45 +37,59 @@ export function RaritySetRow({
   heroMappings: HeroMappings
   rosterEntries: RosterInputEntry[]
   viewMode: 'global' | 'personal'
-  onViewModeChange: (mode: 'global' | 'personal') => void
-  canPersonalize: boolean
-  showViewToggle?: boolean
   personalizationLoading: boolean
-  anchorId: string
   hasBattleHistory: boolean
   hasRoster: boolean
   strengthOverridesLookup?: StrengthOverridesLookup
 }) {
-  const getRaritySetBadgeStyle = (rs: string): string => {
-    const isMythic = rs.startsWith('M')
-    return isMythic
-      ? 'bg-orange-500/30 text-orange-300 border-orange-500/50'
-      : 'bg-cyan-500/30 text-cyan-300 border-cyan-500/50'
-  }
-
   const headerData = main || prime1 || prime2
   const topTeam = headerData?.recommendations?.[0]
   const summary = topTeam
-    ? `Best: ${topTeam.meta_team || 'Custom'} • P90: ${formatNumber(Math.round(topTeam.damage_p90))} • ${formatNumber(topTeam.attack_count)} atk`
+    ? `${headerData?.encounter_index ? `Prime ${headerData.encounter_index}` : 'Main'} · ${topTeam.meta_team || 'Custom'} · P90 ${formatNumber(Math.round(topTeam.damage_p90))} · ${formatNumber(topTeam.attack_count)} atk`
     : null
 
+  const [selected, setSelected] = useState('Main')
+  const encounters = [
+    { label: 'Main', data: main },
+    { label: 'Prime 1', data: prime1 },
+    { label: 'Prime 2', data: prime2 }
+  ].filter((entry): entry is { label: string; data: BossData } =>
+    Boolean(entry.data)
+  )
+  const current =
+    encounters.find((entry) => entry.label === selected) ?? encounters[0]
+
   const globalContent = (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-      <EncounterColumn
-        bossData={main}
-        encounterLabel="Main Boss"
-        heroMappings={heroMappings}
-      />
-      <EncounterColumn
-        bossData={prime1}
-        encounterLabel="Prime 1"
-        heroMappings={heroMappings}
-      />
-      <EncounterColumn
-        bossData={prime2}
-        encounterLabel="Prime 2"
-        heroMappings={heroMappings}
-      />
+    <div className="space-y-2">
+      {encounters.length > 1 && current && (
+        <div className="xl:hidden">
+          <SegmentedToggle
+            label={`Encounter for ${raritySet} ${bossName}`}
+            className="w-full [&>button]:min-h-11 [&>button]:flex-1"
+            value={current.label}
+            onChange={setSelected}
+            options={encounters.map(({ label }) => ({ label, value: label }))}
+          />
+        </div>
+      )}
+      <div
+        className={`grid min-w-0 grid-cols-1 gap-(--kit-gap) ${encounters.length === 3 ? 'xl:grid-cols-3' : encounters.length === 2 ? 'xl:grid-cols-2' : ''}`}
+      >
+        {encounters.map(({ label, data }) => (
+          <div
+            key={label}
+            className={
+              current?.label === label ? 'min-w-0' : 'hidden min-w-0 xl:block'
+            }
+          >
+            <EncounterColumn
+              bossData={data}
+              encounterLabel={label === 'Main' ? 'Main Boss' : label}
+              heroMappings={heroMappings}
+            />
+          </div>
+        ))}
+      </div>
     </div>
   )
 
@@ -95,20 +107,15 @@ export function RaritySetRow({
   )
 
   return (
-    <BossCardDualView
-      anchorId={anchorId}
+    <AtlasBossPanel
       bossName={bossName}
       bossType={bossType}
-      bossLookupName={headerData?.boss_lookup_name || bossType}
-      raritySet={raritySet}
-      summary={summary}
-      viewMode={viewMode}
-      onViewModeChange={onViewModeChange}
-      canPersonalize={canPersonalize}
-      showViewToggle={showViewToggle}
-      badgeClassName={getRaritySetBadgeStyle(raritySet)}
-      globalContent={globalContent}
-      personalContent={personalContent}
-    />
+      stage={raritySet}
+      summary={viewMode === 'personal' ? summary : null}
+    >
+      <div className="min-w-0 p-2 sm:p-(--kit-pad)">
+        {viewMode === 'personal' ? personalContent : globalContent}
+      </div>
+    </AtlasBossPanel>
   )
 }

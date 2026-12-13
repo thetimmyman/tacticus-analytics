@@ -13,7 +13,9 @@ const MetaAtlasClient = dynamicImport(
     })),
   {
     loading: () => (
-      <div className="p-6 text-secondary-wh40k">Loading Meta Atlas...</div>
+      <div role="status" className="py-4 text-sm text-secondary-wh40k">
+        Loading Meta Atlas…
+      </div>
     )
   }
 )

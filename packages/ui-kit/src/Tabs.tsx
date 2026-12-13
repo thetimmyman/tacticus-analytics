@@ -19,6 +19,9 @@ interface TabsProps {
   /** Controlled active tab (e.g. mirrored in the URL); omit for uncontrolled. */
   value?: string
   onChange?: (tabId: string) => void
+  /** Keep a short list of tabs visible together on phones. */
+  mobileColumns?: 2 | 3
+  compact?: boolean
   className?: string
 }
 
@@ -27,6 +30,8 @@ export function Tabs({
   defaultTab,
   value,
   onChange,
+  mobileColumns,
+  compact,
   className = ''
 }: TabsProps) {
   const [internalTab, setInternalTab] = useState(
@@ -70,9 +75,11 @@ export function Tabs({
   return (
     <div className={className}>
       {/* Tab Navigation */}
-      <div className="border-b border-(--card-border) overflow-x-auto scrollbar-hide -mx-4 px-4 md:mx-0 md:px-0">
+      <div
+        className={`border-b border-(--card-border) overflow-x-auto scrollbar-hide ${mobileColumns ? '' : '-mx-4 px-4 md:mx-0 md:px-0'}`}
+      >
         <nav
-          className="-mb-px flex space-x-1 min-w-max"
+          className={`-mb-px ${mobileColumns ? 'flex gap-1 max-sm:flex-wrap sm:min-w-max' : 'flex space-x-1 min-w-max'}`}
           aria-label="Tabs"
           role="tablist"
         >
@@ -91,8 +98,11 @@ export function Tabs({
               onClick={() => selectTab(tab.id)}
               onKeyDown={(event) => handleKeyDown(event, index)}
               className={`
-                min-h-11 px-2.5 md:px-4 py-2 text-xs md:text-sm font-medium transition-colors duration-200
-                border-b-2 whitespace-nowrap shrink-0
+                min-h-11 md:px-4 py-2 text-xs md:text-sm transition-colors duration-200
+                border-b-2 shrink-0
+                ${mobileColumns ? 'min-w-0 wrap-anywhere px-1 max-sm:grow sm:whitespace-nowrap sm:px-2.5' : 'px-2.5 whitespace-nowrap'}
+                ${mobileColumns === 3 ? 'max-sm:basis-[30%]' : mobileColumns === 2 ? 'max-sm:basis-[45%]' : ''}
+                ${compact && activeTab === tab.id ? 'bg-(--hover-bg) font-semibold' : 'font-medium'}
                 ${
                   activeTab === tab.id
                     ? 'border-accent-wh40k text-(--accent)'
@@ -112,7 +122,13 @@ export function Tabs({
         return (
           <div
             key={tab.id}
-            className={isActive ? 'mt-4 md:mt-6' : undefined}
+            className={
+              isActive
+                ? compact
+                  ? 'mt-(--kit-gap)'
+                  : 'mt-4 md:mt-6'
+                : undefined
+            }
             role="tabpanel"
             id={`${tabSetId}-panel-${tab.id}`}
             aria-labelledby={`${tabSetId}-tab-${tab.id}`}

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { renderHook, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useMetaAtlasRecommendations } from '@/app/(dashboard)/meta-atlas/hooks/useMetaAtlasRecommendations'
 import type {
   BossData,
@@ -103,5 +103,155 @@ describe('useMetaAtlasRecommendations personalization cache isolation', () => {
     expect(result.current.availableMetaTeams).toEqual([])
     expect(result.current.groupedByRaritySet).toEqual([])
     expect(queryClient.getQueryData(globalKey)).toBe(cachedGlobalData)
+  })
+})
+
+describe('Meta Atlas season evidence', () => {
+  const archive = {
+    ...filters,
+    bosses: ['avatar', 'earlier'],
+    seasons: ['106', '105']
+  }
+  const rec = cachedGlobalData.get('L1|avatar|0')!.recommendations[0]!
+  function useArchive(
+    bossFilter = '',
+    season = '105',
+    meta = '',
+    selection: MetaFilters = archive
+  ) {
+    return useMetaAtlasRecommendations({
+      filters: selection,
+      currentSeason: season,
+      bossFilter,
+      selectedRaritySets: new Set(['L1']),
+      selectedMetaTeams: new Set(meta ? [meta] : []),
+      showAllBosses: false,
+      enabled: true,
+      resolveBoss: (boss_type, boss_name) => ({
+        boss_type,
+        boss_name: boss_name || boss_type
+      })
+    })
+  }
+
+  function setup(selection: MetaFilters = archive) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    return renderHook(
+      ({ search, season, meta }) => useArchive(search, season, meta, selection),
+      { wrapper, initialProps: { search: '', season: '105', meta: '' } }
+    )
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('finds a previous boss and keeps its name when only a prime qualified', async () => {
+    const fetchBatch = vi.fn(async (_path: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body))
+      return Response.json({
+        results: Object.fromEntries(
+          body.boss_types.map((boss: string) => [
+            boss,
+            {
+              boss_name: boss === 'earlier' ? 'Previous challenger' : 'Avatar',
+              boss_type: boss,
+              error: null,
+              recommendations:
+                boss === 'earlier'
+                  ? [
+                      {
+                        ...rec,
+                        season: '105',
+                        sub_boss_name: 'First prime',
+                        encounter_index: 1
+                      }
+                    ]
+                  : []
+            }
+          ])
+        )
+      })
+    })
+    vi.stubGlobal('fetch', fetchBatch)
+    const { result, rerender } = setup()
+    await waitFor(() =>
+      expect(result.current.groupedByRaritySet).toHaveLength(1)
+    )
+    expect(result.current.groupedByRaritySet[0]).toMatchObject({
+      bossName: 'Previous challenger',
+      prime1: { boss_name: 'First prime' }
+    })
+    expect(result.current.seasonBosses.map((b) => b.boss_type)).toEqual([
+      'earlier'
+    ])
+    rerender({ search: '  previous ', season: '105', meta: '' })
+    expect(result.current.groupedByRaritySet).toHaveLength(1)
+    rerender({ search: 'avatar', season: '105', meta: '' })
+    expect(result.current.groupedByRaritySet).toEqual([])
+    rerender({ search: '', season: '105', meta: 'Other' })
+    expect(result.current.groupedByRaritySet).toEqual([])
+    expect(result.current.availableMetaTeams).toEqual(['Admech'])
+    expect(fetchBatch).toHaveBeenCalledTimes(1)
+    expect(
+      JSON.parse(String(fetchBatch.mock.calls[0]?.[1].body))
+    ).toMatchObject({
+      season: '105',
+      boss_types: expect.arrayContaining(['earlier'])
+    })
+  })
+
+  it('keeps a catalogue larger than the batch limit and does not duplicate a returning boss', async () => {
+    const requests: string[][] = []
+    vi.stubGlobal('fetch', async (_path: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body))
+      requests.push(body.boss_types)
+      return Response.json({
+        results: body.boss_types.includes('earlier')
+          ? {
+              earlier: {
+                boss_name: 'Archive',
+                boss_type: 'earlier',
+                error: null,
+                recommendations: [{ ...rec, season: '105' }]
+              }
+            }
+          : {}
+      })
+    })
+    const { result } = setup({
+      ...archive,
+      bosses: [
+        'avatar',
+        ...Array.from({ length: 49 }, (_, index) => 'boss-' + index),
+        'earlier'
+      ]
+    })
+    await waitFor(() =>
+      expect(result.current.groupedByRaritySet).toHaveLength(1)
+    )
+    expect(requests.map((batch) => batch.length)).toEqual([50, 1])
+    expect(requests.flat().filter((type) => type === 'avatar')).toHaveLength(1)
+    expect(result.current.seasonBosses.map((b) => b.boss_type)).toEqual([
+      'earlier'
+    ])
+  })
+
+  it('distinguishes service failure from an empty season and retries in place', async () => {
+    const fetchBatch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ results: {} }))
+    vi.stubGlobal('fetch', fetchBatch)
+    const { result } = setup()
+    await waitFor(() => expect(result.current.recsError).toBeTruthy())
+    expect(result.current.recsLoading).toBe(false)
+    await result.current.retryRecommendations()
+    await waitFor(() => expect(result.current.recsError).toBeFalsy())
+    expect(result.current.groupedByRaritySet).toEqual([])
+    expect(fetchBatch).toHaveBeenCalledTimes(2)
   })
 })

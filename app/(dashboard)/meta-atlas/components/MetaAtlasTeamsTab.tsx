@@ -1,13 +1,11 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { Card, CardContent } from '@tacticus/ui-kit'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
+import { AtlasResults } from './AtlasResults'
 import { DataErrorBoundary } from '@/app/components/error/DataErrorBoundary'
-import { normalizeBossKey } from '@/app/lib/utils/bossNames'
-import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
-import { MetaFilterBar, type MetaFilterControls } from './MetaFilterBar'
+import type { MetaFilterControls } from './MetaFilterBar'
 import { RaritySetRow } from './RaritySetRow'
 import { RosterROIWidget } from './RosterROIWidget'
 import type { RosterInputEntry } from '@/app/lib/meta/roster-input'
@@ -41,7 +39,6 @@ type MetaAtlasTeamsTabProps = {
   rosterError?: Error | null
   hasRoster: boolean
   abilityNotice?: string | null
-  canPersonalize: boolean
   currentTeamsLoading: boolean
   currentTeamsLookup: CurrentTeamsLookup
   groupedByRaritySet: GroupedBossEntry[]
@@ -51,7 +48,6 @@ type MetaAtlasTeamsTabProps = {
   filterControls: MetaFilterControls
   currentSeason: string
   defaultViewMode?: 'global' | 'personal'
-  showViewToggle?: boolean
   showRosterRoi?: boolean
 }
 
@@ -67,7 +63,6 @@ export function MetaAtlasTeamsTab({
   rosterError,
   hasRoster,
   abilityNotice,
-  canPersonalize,
   currentTeamsLoading,
   currentTeamsLookup,
   groupedByRaritySet,
@@ -77,18 +72,8 @@ export function MetaAtlasTeamsTab({
   filterControls,
   currentSeason,
   defaultViewMode = 'global',
-  showViewToggle = true,
   showRosterRoi = true
 }: MetaAtlasTeamsTabProps) {
-  const [bossViewModes, setBossViewModes] = useState<
-    Record<string, 'global' | 'personal'>
-  >({})
-
-  const getBossViewKey = useCallback(
-    (bossType: string, raritySet: string) => `${bossType}|${raritySet}`,
-    []
-  )
-
   // One batch override fetch avoids an N+1 from each PersonalPotentialView.
   const strengthOverrideRequests = useMemo(() => {
     if (!hasRoster) return []
@@ -126,16 +111,6 @@ export function MetaAtlasTeamsTab({
     { enabled: hasRoster && strengthOverrideRequests.length > 0 }
   )
 
-  const handleBossViewChange = useCallback(
-    (bossType: string, raritySet: string, mode: 'global' | 'personal') => {
-      setBossViewModes((prev) => ({
-        ...prev,
-        [getBossViewKey(bossType, raritySet)]: mode
-      }))
-    },
-    [getBossViewKey]
-  )
-
   const handleSelectBoss = useCallback((bossType: string) => {
     if (typeof document === 'undefined') return
     const target = document.querySelector(`[data-boss-type="${bossType}"]`)
@@ -145,12 +120,12 @@ export function MetaAtlasTeamsTab({
   }, [])
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-(--kit-gap)">
       {abilityNotice && (
         <Card className="bg-amber-500/10 border-amber-500/30">
           <CardContent className="py-3">
-            <div className="flex items-start gap-2 text-xs text-amber-100">
-              <AlertTriangle className="w-4 h-4 text-amber-300 mt-0.5 shrink-0" />
+            <div className="flex items-start gap-2 text-sm text-primary-wh40k">
+              <AlertTriangle className="w-4 h-4 text-primary-wh40k mt-0.5 shrink-0" />
               <span>{abilityNotice}</span>
             </div>
           </CardContent>
@@ -169,54 +144,30 @@ export function MetaAtlasTeamsTab({
         />
       )}
 
-      <MetaFilterBar
-        {...filterControls}
+      <AtlasResults
+        controls={filterControls}
+        filters={filters}
         raritySets={availableRaritySets}
-        metaTeams={availableMetaTeams}
-        currentSeason={currentSeason}
-        currentSeasonBosses={filters?.current_season_bosses || []}
-        allBosses={filters?.bosses || []}
-      />
-
-      {filtersLoading || recsLoading ? (
-        <div className="flex flex-col items-center justify-center py-12 gap-3">
-          <LoadingSpinner />
-          <span className="text-sm text-secondary-wh40k">
-            Loading meta data...
-          </span>
-        </div>
-      ) : displayBossCount === 0 ? (
-        <Card className="bg-(--card-bg) border-(--card-border)">
-          <CardContent className="py-8 text-center text-secondary-wh40k">
-            No bosses match your filter. Try a different search term.
-          </CardContent>
-        </Card>
-      ) : (
+        teams={availableMetaTeams}
+        season={currentSeason}
+        count={displayBossCount}
+        loading={filtersLoading || recsLoading}
+      >
         <DataErrorBoundary fallbackMessage="Failed to load team recommendations">
           <div className="space-y-3">
             {groupedByRaritySet.map((group) => (
               <RaritySetRow
                 key={group.key}
                 raritySet={group.raritySet}
-                bossName={getBossDisplayName(group.bossName)}
+                bossName={group.bossName}
                 bossType={group.bossType}
                 main={group.main}
                 prime1={group.prime1}
                 prime2={group.prime2}
                 heroMappings={heroMappings}
                 rosterEntries={rosterEntries}
-                viewMode={
-                  bossViewModes[
-                    getBossViewKey(group.bossType, group.raritySet)
-                  ] || defaultViewMode
-                }
-                onViewModeChange={(mode) =>
-                  handleBossViewChange(group.bossType, group.raritySet, mode)
-                }
-                canPersonalize={canPersonalize}
-                showViewToggle={showViewToggle}
+                viewMode={defaultViewMode}
                 personalizationLoading={currentTeamsLoading}
-                anchorId={`boss-${normalizeBossKey(group.bossType) || group.bossType.toLowerCase()}-${group.raritySet.toLowerCase()}`}
                 hasBattleHistory={Boolean(
                   currentTeamsLookup[group.bossType]?.current_team
                 )}
@@ -226,7 +177,7 @@ export function MetaAtlasTeamsTab({
             ))}
           </div>
         </DataErrorBoundary>
-      )}
+      </AtlasResults>
     </div>
   )
 }

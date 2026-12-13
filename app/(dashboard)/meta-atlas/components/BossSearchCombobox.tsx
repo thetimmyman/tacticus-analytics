@@ -58,7 +58,7 @@ export function BossSearchCombobox({
       })
     })
 
-    if (showAllBosses || searchLower) {
+    if (showAllBosses) {
       allBosses.forEach((bossType) => {
         if (!bossMap.has(bossType)) {
           // Curated names, so reworked tokens ('BelisariusRW') do not render as 'Belisarius RW'.
@@ -140,11 +140,13 @@ export function BossSearchCombobox({
     onSelectBoss(null)
     onSearchChange('')
     setHighlightedIndex(-1)
+    setIsOpen(false)
     inputRef.current?.focus()
   }, [onSelectBoss, onSearchChange])
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (e.nativeEvent.isComposing) return
       if (!isOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         e.preventDefault()
         setIsOpen(true)
@@ -210,7 +212,7 @@ export function BossSearchCombobox({
   }, [displayBosses, isOpen, selectedBoss])
 
   const activeOptionId =
-    isOpen && highlightedIndex >= 0
+    isOpen && highlightedIndex >= 0 && highlightedIndex < displayBosses.length
       ? `${listboxId}-option-${highlightedIndex}`
       : undefined
 
@@ -218,7 +220,22 @@ export function BossSearchCombobox({
     <div
       ref={containerRef}
       data-interactive={isInteractive || undefined}
-      className="relative w-full sm:w-64"
+      className="relative min-w-0 flex-1 sm:max-w-md sm:min-w-56"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setIsOpen(false)
+          setHighlightedIndex(-1)
+        }
+      }}
+      onKeyDown={(event) => {
+        if (isOpen && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          inputRef.current?.focus()
+          setIsOpen(false)
+          setHighlightedIndex(-1)
+        }
+      }}
     >
       <div className="relative">
         <Search
@@ -238,9 +255,9 @@ export function BossSearchCombobox({
           aria-autocomplete="list"
           aria-haspopup="listbox"
           aria-expanded={isOpen}
-          aria-controls={listboxId}
+          aria-controls={isOpen ? listboxId : undefined}
           aria-activedescendant={activeOptionId}
-          className={`min-h-11 w-full bg-(--card-bg) py-2 pl-9 text-sm text-white placeholder-gray-500 border border-(--card-border) rounded-lg focus:outline-hidden focus:ring-2 focus:ring-purple-500 ${searchValue || selectedBoss ? 'pr-24' : 'pr-12'}`}
+          className={`min-h-11 w-full bg-(--card-bg) py-2 pl-9 text-base sm:text-sm text-primary-wh40k placeholder:text-secondary-wh40k border border-(--card-border) rounded-lg focus:ring-2 focus:ring-(--accent) ${searchValue || selectedBoss ? 'pr-24' : 'pr-12'}`}
         />
         <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center">
           {(searchValue || selectedBoss) && (
@@ -248,7 +265,7 @@ export function BossSearchCombobox({
               type="button"
               onClick={handleClear}
               aria-label="Clear boss search"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm transition-colors hover:bg-gray-700"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm transition-colors hover:bg-(--hover-bg)"
               title="Clear search"
             >
               <X className="w-3.5 h-3.5 text-secondary-wh40k" />
@@ -259,8 +276,8 @@ export function BossSearchCombobox({
             onClick={handleDisclosureClick}
             aria-label={isOpen ? 'Close boss options' : 'Open boss options'}
             aria-expanded={isOpen}
-            aria-controls={listboxId}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm transition-colors hover:bg-gray-700"
+            aria-controls={isOpen ? listboxId : undefined}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm transition-colors hover:bg-(--hover-bg)"
           >
             <ChevronDown
               aria-hidden="true"
@@ -271,21 +288,24 @@ export function BossSearchCombobox({
       </div>
 
       {isOpen && (
-        <div className="absolute z-50 mt-1 w-full bg-(--dropdown-bg-solid) border border-(--card-border) rounded-lg shadow-xl max-h-80 overflow-hidden">
+        <div className="absolute z-50 mt-1 w-[calc(100vw-2.75rem)] sm:w-full bg-(--dropdown-bg-solid) border border-(--card-border) rounded-lg shadow-xl flex flex-col max-h-[min(22rem,65dvh)] overflow-hidden">
           {/* Toggle for showing all bosses */}
           <div className="px-3 py-2 border-b border-(--card-border) bg-card/50">
             <label className="flex min-h-11 items-center gap-2 cursor-pointer text-sm">
               <input
                 type="checkbox"
                 checked={showAllBosses}
-                onChange={onToggleShowAll}
-                className="w-4 h-4 rounded-sm border-(--card-border) bg-gray-700 text-purple-500 focus:ring-purple-500 focus:ring-offset-0"
+                onChange={() => {
+                  setHighlightedIndex(-1)
+                  onToggleShowAll()
+                }}
+                className="size-5 shrink-0 cursor-pointer accent-(--accent)"
               />
               <span className="text-primary-wh40k">
-                Show all seasons
+                Show all seasons in search
                 {currentSeason && (
                   <span className="text-secondary-wh40k ml-1">
-                    (current: S{currentSeason})
+                    · Results stay in S{currentSeason}
                   </span>
                 )}
               </span>
@@ -298,10 +318,15 @@ export function BossSearchCombobox({
             id={listboxId}
             role="listbox"
             aria-label="Boss options"
-            className="overflow-y-auto max-h-60"
+            className="min-h-0 overflow-y-auto overscroll-contain max-h-60"
           >
             {displayBosses.length === 0 ? (
-              <div className="px-3 py-4 text-center text-secondary-wh40k text-sm">
+              <div
+                role="option"
+                aria-disabled="true"
+                aria-selected="false"
+                className="px-3 py-4 text-center wrap-anywhere text-secondary-wh40k text-sm"
+              >
                 No bosses found matching &quot;{searchValue}&quot;
               </div>
             ) : (
@@ -312,27 +337,34 @@ export function BossSearchCombobox({
                   data-boss-item
                   type="button"
                   role="option"
-                  aria-selected={selectedBoss === boss.boss_type}
+                  aria-selected={
+                    selectedBoss === boss.boss_type ||
+                    searchValue === boss.boss_name
+                  }
+                  tabIndex={-1}
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => handleSelect(boss.boss_type)}
                   className={`
                     min-h-11 w-full px-3 py-2 text-left flex items-center justify-between gap-2
                     transition-colors text-sm
-                    ${highlightedIndex === index ? 'bg-purple-500/20' : 'hover:bg-(--hover-bg)'}
-                    ${selectedBoss === boss.boss_type ? 'text-purple-300' : 'text-white'}
+                    ${highlightedIndex === index ? 'bg-(--hover-bg) font-semibold underline underline-offset-4' : 'hover:bg-(--hover-bg)'}
+                    ${selectedBoss === boss.boss_type ? 'text-(--accent)' : 'text-primary-wh40k'}
                   `}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="truncate">{boss.boss_name}</span>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="wrap-anywhere">{boss.boss_name}</span>
                     {boss.isCurrentSeason && (
-                      <span className="shrink-0 px-1.5 py-0.5 text-[11px] font-medium bg-green-500/20 text-green-400 rounded-sm">
-                        Current
+                      <span className="shrink-0 px-1.5 py-0.5 text-xs font-medium bg-(--hover-bg) text-primary-wh40k rounded-sm">
+                        {currentSeason
+                          ? `S${currentSeason}`
+                          : 'Selected season'}
                       </span>
                     )}
                   </div>
                   {selectedBoss === boss.boss_type && (
                     <Check
                       aria-hidden="true"
-                      className="w-4 h-4 text-purple-400 shrink-0"
+                      className="w-4 h-4 text-(--accent) shrink-0"
                     />
                   )}
                 </button>
@@ -345,7 +377,7 @@ export function BossSearchCombobox({
             <span className="text-xs text-secondary-wh40k">
               {displayBosses.length} boss
               {displayBosses.length !== 1 ? 'es' : ''}
-              {!showAllBosses && ' in current season'}
+              {!showAllBosses && ' with qualifying attacks'}
             </span>
           </div>
         </div>

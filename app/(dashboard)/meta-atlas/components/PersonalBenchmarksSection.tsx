@@ -22,11 +22,13 @@ interface PerformanceGap {
 
 interface PersonalBenchmarksSectionProps {
   guildCode: string
+  season: string
   userDisplayName?: string
 }
 
 export function PersonalBenchmarksSection({
   guildCode,
+  season,
   userDisplayName = ''
 }: PersonalBenchmarksSectionProps) {
   const [playerName, setPlayerName] = useState(userDisplayName)
@@ -111,6 +113,7 @@ export function PersonalBenchmarksSection({
         const params = new URLSearchParams({
           player_name: searchName.trim(),
           guild_code: guildCode,
+          season,
           min_attacks: '3',
           min_gap_pct: '10',
           limit: '10'
@@ -126,7 +129,7 @@ export function PersonalBenchmarksSection({
         setLoading(false)
       }
     },
-    [playerName, guildCode]
+    [playerName, guildCode, season]
   )
 
   useEffect(() => {
@@ -199,7 +202,7 @@ export function PersonalBenchmarksSection({
         <Card className="bg-(--card-bg) border-(--card-border)">
           <CardContent className="py-8 text-center text-secondary-wh40k">
             {summary?.teams_analyzed === 0
-              ? 'No battle data found for this player in the current season.'
+              ? `No battle data found for this player in season ${season}.`
               : 'Great job! No significant performance gaps found.'}
           </CardContent>
         </Card>

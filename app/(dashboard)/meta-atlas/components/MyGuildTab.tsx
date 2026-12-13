@@ -19,6 +19,7 @@ import { LoadingSpinner } from '@tacticus/ui-kit/loading'
 
 interface MyGuildTabProps {
   guildCode: string
+  season?: string
 }
 
 interface TeamCompositionDetails {
@@ -110,7 +111,10 @@ export async function fetchGuildMetaAnalysis(
   }
 }
 
-export default function MyGuildTab({ guildCode }: MyGuildTabProps) {
+export default function MyGuildTab({
+  guildCode,
+  season: chosenSeason
+}: MyGuildTabProps) {
   const [selectedBoss, setSelectedBoss] = useState<string>('all')
 
   const {
@@ -118,14 +122,13 @@ export default function MyGuildTab({ guildCode }: MyGuildTabProps) {
     isLoading: contextLoading,
     error: contextError
   } = useGuildLeaderboardContext(guildCode)
-  const contextSeason = leaderboardContext?.season
+  const contextSeason = chosenSeason || leaderboardContext?.season || ''
 
   const hasGuild = !!guildCode
 
   const allBossesQuery = useQuery({
     queryKey: ['myGuildMetaAnalysis', guildCode, contextSeason, 'all'],
-    queryFn: () =>
-      fetchGuildMetaAnalysis(guildCode, leaderboardContext!.season, 'all'),
+    queryFn: () => fetchGuildMetaAnalysis(guildCode, contextSeason, 'all'),
     enabled: hasGuild && !!contextSeason,
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000
@@ -133,11 +136,7 @@ export default function MyGuildTab({ guildCode }: MyGuildTabProps) {
   const filteredBossQuery = useQuery({
     queryKey: ['myGuildMetaAnalysis', guildCode, contextSeason, selectedBoss],
     queryFn: () =>
-      fetchGuildMetaAnalysis(
-        guildCode,
-        leaderboardContext!.season,
-        selectedBoss
-      ),
+      fetchGuildMetaAnalysis(guildCode, contextSeason, selectedBoss),
     enabled: hasGuild && !!contextSeason && selectedBoss !== 'all',
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000
@@ -147,7 +146,7 @@ export default function MyGuildTab({ guildCode }: MyGuildTabProps) {
     selectedBoss === 'all' ? allBossesQuery : filteredBossQuery
   const queryResult = activeQuery.data
   const data = queryResult?.data ?? []
-  const season = leaderboardContext?.season ?? ''
+  const season = contextSeason
   const guildDisplayName = leaderboardContext?.guildDisplayName ?? ''
   const availableBosses = allBossesQuery.data?.availableBosses ?? []
   const isLoading =

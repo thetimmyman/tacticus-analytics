@@ -54,6 +54,18 @@ describe('Tabs', () => {
     expect(document.activeElement).toBe(first)
   })
 
+  it('keeps compact phone navigation visible in rows and mounts only the active panel', () => {
+    render(<Tabs tabs={tabs} compact mobileColumns={2} />)
+    const nav = screen.getByRole('tablist')
+    expect(nav.className).toContain('max-sm:flex-wrap')
+    const first = screen.getByRole('tab', { name: 'First' })
+    expect(first.className).toContain('max-sm:basis-[45%]')
+    expect(first.className).toContain('min-h-11')
+    fireEvent.keyDown(first, { key: 'End' })
+    expect(screen.getByRole('tabpanel').textContent).toContain('Third panel')
+    expect(screen.queryByText('First panel')).toBeNull()
+  })
+
   it('reports keyboard selection without mutating a controlled value', () => {
     const onChange = vi.fn()
     render(<Tabs tabs={tabs} value="first" onChange={onChange} />)

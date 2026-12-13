@@ -1,12 +1,12 @@
 'use client'
 
+import { useId, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import type { BossData } from '../types'
 import { TeamCard } from './TeamCard'
 import type { HeroMapping } from '../utils/hero-mapping'
-
-type HeroMappings = Map<string, HeroMapping>
 
 export function EncounterColumn({
   bossData,
@@ -15,53 +15,92 @@ export function EncounterColumn({
 }: {
   bossData: BossData | null
   encounterLabel: string
-  heroMappings: HeroMappings
+  heroMappings: Map<string, HeroMapping>
 }) {
-  const displayTeams = bossData?.recommendations.slice(0, 3) || []
-
+  const [expanded, setExpanded] = useState(false)
+  const id = useId()
+  const recs = bossData?.recommendations ?? []
+  const extra = recs.length - 3
+  const name = bossData ? getBossDisplayName(bossData.boss_name) : ''
+  const first = recs[0]?.damage_p90
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center gap-2 mb-2">
-        <span className="text-[11px] font-semibold text-secondary-wh40k uppercase tracking-wide shrink-0">
-          {encounterLabel}
-        </span>
+    <section className="min-w-0 space-y-2" aria-labelledby={id}>
+      <h3
+        id={id}
+        className="flex min-h-9 min-w-0 items-center gap-1.5 text-sm font-semibold wrap-anywhere text-primary-wh40k"
+      >
         {bossData && (
-          <>
-            <BossPortrait
-              bossName={bossData.boss_name}
-              lookupName={bossData.boss_lookup_name}
-              size="small"
-              variant="icon"
-            />
-            <span className="text-xs font-medium text-white truncate">
-              {getBossDisplayName(bossData.boss_name)}
-            </span>
-          </>
+          <BossPortrait
+            bossName={bossData.boss_name}
+            lookupName={bossData.boss_lookup_name}
+            size="small"
+            variant="icon"
+            className="shrink-0"
+          />
         )}
-      </div>
-      {!bossData || bossData.recommendations.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center bg-card/50 rounded-lg border border-dashed border-(--card-border) p-4">
-          <span className="text-xs text-secondary-wh40k">No data</span>
+        <span>
+          <span className="font-medium text-secondary-wh40k">
+            {encounterLabel}
+          </span>
+          {name && ` · ${name}`}
+        </span>
+      </h3>
+      {recs.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-(--card-border) p-3 text-sm text-secondary-wh40k">
+          No matching lineups
         </div>
       ) : (
-        <div className="flex-1 space-y-2">
-          {displayTeams.map((rec, i) => (
-            <TeamCard
-              key={rec.team_hash}
-              rec={rec}
-              rank={i + 1}
-              heroMappings={heroMappings}
-            />
-          ))}
-          {bossData.recommendations.length > displayTeams.length && (
-            <div className="text-center">
-              <span className="text-xs text-secondary-wh40k">
-                +{bossData.recommendations.length - displayTeams.length} more
-              </span>
-            </div>
+        <>
+          <div className="space-y-2">
+            {recs.slice(0, 3).map((rec, index) => (
+              <TeamCard
+                key={rec.team_hash}
+                rec={rec}
+                rank={index + 1}
+                leadingDamage={first}
+                heroMappings={heroMappings}
+              />
+            ))}
+          </div>
+          {extra > 0 && (
+            <>
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-(--card-border) text-sm font-medium text-(--accent) hover:bg-(--hover-bg)"
+                onClick={() => setExpanded((value) => !value)}
+                aria-expanded={expanded}
+                aria-controls={id + '-extra'}
+              >
+                {expanded
+                  ? 'Show top 3'
+                  : `Show ${extra} more lineup${extra === 1 ? '' : 's'}`}
+                <span className="sr-only">
+                  {' '}
+                  for {encounterLabel} {name}
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={expanded ? 'size-4 rotate-180' : 'size-4'}
+                />
+              </button>
+              <div id={id + '-extra'} className="space-y-2" hidden={!expanded}>
+                {expanded &&
+                  recs
+                    .slice(3)
+                    .map((rec, index) => (
+                      <TeamCard
+                        key={rec.team_hash}
+                        rec={rec}
+                        rank={index + 4}
+                        leadingDamage={first}
+                        heroMappings={heroMappings}
+                      />
+                    ))}
+              </div>
+            </>
           )}
-        </div>
+        </>
       )}
-    </div>
+    </section>
   )
 }

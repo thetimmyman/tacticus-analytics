@@ -43,6 +43,11 @@ import { managementStory, exampleCluster } from './cluster-management'
 import { guideTeams } from './boss-guide'
 import { raidLog } from './raid-log'
 
+function atlasScene() {
+  const id = new URLSearchParams(window.location.search).get('id') ?? ''
+  return id.startsWith('ui-meta-atlas--') ? id.split('--')[1] : null
+}
+
 function standingsStory() {
   const id = new URLSearchParams(window.location.search).get('id')
   return id?.startsWith('ui-season-standings--') ? id : null
@@ -69,6 +74,7 @@ function scene() {
     !warReportScene() &&
     !managementStory() &&
     !clusterScene() &&
+    !atlasScene() &&
     !standingsStory() &&
     !performanceStory() &&
     !usageStory() &&
@@ -330,6 +336,10 @@ const client = {
         return { select: () => ({ order: () => ({ order: () => ordered }) }) }
       }
     }
+    if (atlasScene() && table === 'guild_config')
+      return {
+        select: () => ({ eq: () => ({ maybeSingle: () => resolved(null) }) })
+      }
     if (table !== 'player_with_cluster') return unsupported()
     const chain = {
       select(fields: string) {
@@ -337,7 +347,10 @@ const client = {
           fields !==
             'guild_code, cluster_code, role, display_name, theme_preference' &&
           !(
-            (standings || performanceStory() || clusterScene()) &&
+            (standings ||
+              atlasScene() ||
+              performanceStory() ||
+              clusterScene()) &&
             fields === 'cluster_code, guild_code'
           )
         )
@@ -351,7 +364,10 @@ const client = {
       single() {
         const current = scene()
         return resolved(
-          !current || current.inactive || standings?.endsWith('--no-guild')
+          !current ||
+            current.inactive ||
+            atlasScene() === 'no-guild' ||
+            standings?.endsWith('--no-guild')
             ? null
             : {
                 guild_code: 'EXAMPLE',
@@ -359,6 +375,7 @@ const client = {
                   managementStory() ||
                   clusterScene() ||
                   standings ||
+                  atlasScene() ||
                   report ||
                   (performanceStory() &&
                     !performanceStory().endsWith('--member'))

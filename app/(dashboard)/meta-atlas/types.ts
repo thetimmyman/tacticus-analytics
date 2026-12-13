@@ -79,6 +79,8 @@ export interface RosterRoiResponse {
 }
 
 export interface BossData {
+  /** Main boss even when only a prime has enough qualifying battles. */
+  parentBossName?: string
   boss_type: string
   boss_name: string
   boss_lookup_name: string

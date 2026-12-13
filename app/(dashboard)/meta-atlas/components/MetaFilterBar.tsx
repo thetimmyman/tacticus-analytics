@@ -56,6 +56,8 @@ export type MetaFilterBarProps = {
   currentSeason?: string | null
   currentSeasonBosses?: CurrentSeasonBoss[]
   allBosses?: string[]
+  busy?: boolean
+  failure?: { retry: () => unknown; refreshing: boolean }
 }
 
 export type MetaFilterControls = Pick<
@@ -72,6 +74,7 @@ export type MetaFilterControls = Pick<
   | 'onToggleMetaTeam'
   | 'onClearMetaTeams'
   | 'displayBossCount'
+  | 'failure'
 >
 
 export function MetaFilterBar({
@@ -91,7 +94,8 @@ export function MetaFilterBar({
   displayBossCount,
   currentSeason,
   currentSeasonBosses = [],
-  allBosses = []
+  allBosses = [],
+  busy = false
 }: MetaFilterBarProps) {
   // `null` = undecided: collapsed unless a non-default filter (e.g. a shared link) opens it.
   const [expanded, setExpanded] = useState<boolean | null>(null)
@@ -108,22 +112,16 @@ export function MetaFilterBar({
   const activeFilterCount =
     selectedMetaTeams.size + (hasRarityFilter ? selectedRaritySets.size : 0)
 
-  const getRaritySetColor = (rs: string, isSelected: boolean): string => {
-    const isMythic = rs.startsWith('M')
-    if (isSelected) {
-      return isMythic
-        ? 'bg-orange-500/40 text-orange-200 border-orange-400 ring-2 ring-offset-1 ring-offset-slate-900'
-        : 'bg-cyan-500/40 text-cyan-200 border-cyan-400 ring-2 ring-offset-1 ring-offset-slate-900'
-    }
-    return isMythic
-      ? 'bg-orange-600/20 text-orange-400 border-orange-600/30 hover:bg-orange-600/30'
-      : 'bg-cyan-600/20 text-cyan-400 border-cyan-600/30 hover:bg-cyan-600/30'
-  }
+  const categories = Array.from(new Set([...metaTeams, ...selectedMetaTeams]))
+  const getRaritySetColor = (selected: boolean) =>
+    selected
+      ? 'bg-(--accent) text-on-accent-wh40k border-(--accent)'
+      : 'border-(--card-border) text-primary-wh40k hover:bg-(--hover-bg)'
 
   return (
     <>
-      <div className="card-wh40k p-4">
-        <div className="flex flex-wrap gap-4 items-center justify-between">
+      <div className="min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-2 sm:p-(--kit-pad)">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <BossSearchCombobox
             bosses={currentSeasonBosses}
             currentSeasonBosses={currentSeasonBosses}
@@ -135,35 +133,51 @@ export function MetaFilterBar({
             showAllBosses={showAllBosses}
             onToggleShowAll={onToggleShowAll}
             currentSeason={currentSeason}
-            placeholder="Search bosses..."
+            placeholder="Search bosses"
           />
 
+          <div
+            role="status"
+            className="order-last flex min-w-0 basis-full items-center gap-1.5 px-1 text-xs wrap-anywhere text-secondary-wh40k sm:order-0 sm:ml-auto sm:basis-auto"
+          >
+            <Target aria-hidden="true" className="size-4 shrink-0" />
+            <span>
+              {busy
+                ? 'Finding teams…'
+                : `${displayBossCount} boss${displayBossCount === 1 ? '' : 'es'}`}
+              {currentSeason && ` · Season ${currentSeason}`}
+              {hasRarityFilter &&
+                ` · ${Array.from(selectedRaritySets).join(', ')}`}
+              {selectedMetaTeams.size > 0 &&
+                ` · ${Array.from(selectedMetaTeams).join(', ')}`}
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => setExpanded(!isExpanded)}
             aria-expanded={isExpanded}
             aria-controls="meta-filter-panel"
-            className="flex min-h-11 items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-(--card-bg) text-secondary-wh40k border border-(--card-border) transition-colors hover:text-white"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) px-2 sm:px-2.5 text-sm font-medium text-primary-wh40k hover:bg-(--hover-bg) sm:flex-none"
           >
-            <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-            Filters
+            <SlidersHorizontal aria-hidden="true" className="size-4" />
+            <span className="max-sm:sr-only">Filters</span>
             {activeFilterCount > 0 && (
-              <span className="rounded-full bg-purple-500/30 px-1.5 py-0.5 text-[11px] font-medium text-purple-200">
+              <span className="rounded-md bg-(--accent) px-1.5 py-0.5 text-xs font-semibold text-on-accent-wh40k">
                 {activeFilterCount}
               </span>
             )}
             <ChevronDown
               aria-hidden="true"
-              className={`h-3.5 w-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+              className={`hidden h-3.5 w-3.5 transition-transform sm:block ${isExpanded ? 'rotate-180' : ''}`}
             />
           </button>
         </div>
 
-        {/* Kept mounted so <details> and chip scroll survive collapse. */}
+        {/* Keep the glossary and chips mounted on collapse. */}
         <div id="meta-filter-panel" className={isExpanded ? '' : 'hidden'}>
-          <div className="flex flex-wrap gap-2 mt-4">
+          <div className="mt-2 flex flex-wrap gap-2 border-t border-(--card-border) pt-2">
             <span className="text-sm text-secondary-wh40k self-center mr-2">
-              Rarity/Set:
+              Stages
             </span>
             {raritySets.map((rs) => (
               <button
@@ -171,7 +185,7 @@ export function MetaFilterBar({
                 type="button"
                 onClick={() => onToggleRaritySet(rs)}
                 aria-pressed={selectedRaritySets.has(rs)}
-                className={`min-h-11 min-w-11 px-2 py-1 text-xs rounded-full font-medium transition-all border ${getRaritySetColor(rs, selectedRaritySets.has(rs))}`}
+                className={`min-h-11 min-w-11 px-2 py-1 rounded-lg text-sm font-medium no-transition border ${getRaritySetColor(selectedRaritySets.has(rs))}`}
               >
                 {rs}
               </button>
@@ -180,7 +194,7 @@ export function MetaFilterBar({
               <button
                 type="button"
                 onClick={onSelectAllRaritySets}
-                className="min-h-11 px-3 py-1 text-xs rounded-lg bg-(--card-bg) text-secondary-wh40k border border-(--card-border) hover:text-white"
+                className="min-h-11 px-3 py-1 text-xs rounded-lg bg-(--card-bg) text-secondary-wh40k border border-(--card-border) hover:bg-(--hover-bg) hover:text-primary-wh40k"
               >
                 Select All
               </button>
@@ -189,26 +203,26 @@ export function MetaFilterBar({
               <button
                 type="button"
                 onClick={onClearRaritySets}
-                className="min-h-11 px-3 py-1 text-xs rounded-lg bg-(--card-bg) text-secondary-wh40k border border-(--card-border) hover:text-white"
+                className="min-h-11 px-3 py-1 text-xs rounded-lg bg-(--card-bg) text-secondary-wh40k border border-(--card-border) hover:bg-(--hover-bg) hover:text-primary-wh40k"
               >
                 Clear
               </button>
             )}
           </div>
 
-          {metaTeams.length > 0 && (
+          {categories.length > 0 && (
             <div className="mt-4 space-y-3">
               <div className="flex flex-wrap gap-2">
                 <span className="text-sm text-secondary-wh40k self-center mr-2">
-                  Meta Teams:
+                  Team categories
                 </span>
-                {metaTeams.map((team) => (
+                {categories.map((team) => (
                   <button
                     key={team}
                     type="button"
                     onClick={() => onToggleMetaTeam(team)}
                     aria-pressed={selectedMetaTeams.has(team)}
-                    className={`min-h-11 min-w-11 px-2 py-1 text-xs rounded-full font-medium transition-all border ${getMetaTeamBadgeClasses(team, selectedMetaTeams.has(team))}`}
+                    className={`min-h-11 min-w-11 px-2 py-1 text-xs rounded-lg font-medium no-transition border wrap-anywhere ${getMetaTeamBadgeClasses(team, selectedMetaTeams.has(team))}`}
                   >
                     {team}
                   </button>
@@ -217,7 +231,8 @@ export function MetaFilterBar({
                   <button
                     type="button"
                     onClick={onClearMetaTeams}
-                    className="min-h-11 px-3 py-1 text-xs rounded-lg bg-(--card-bg) text-secondary-wh40k border border-(--card-border) hover:text-white"
+                    aria-label="Clear categories"
+                    className="min-h-11 px-3 py-1 text-xs rounded-lg bg-(--card-bg) text-secondary-wh40k border border-(--card-border) hover:bg-(--hover-bg) hover:text-primary-wh40k"
                   >
                     Clear
                   </button>
@@ -226,12 +241,12 @@ export function MetaFilterBar({
 
               {/* Native <details>: CSS-only, no client state. */}
               <details className="group">
-                <summary className="flex min-h-11 w-fit cursor-pointer items-center gap-1.5 text-xs text-secondary-wh40k transition-colors hover:text-white list-none [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-h-11 w-fit cursor-pointer items-center gap-1.5 text-xs text-secondary-wh40k transition-colors hover:bg-(--hover-bg) hover:text-primary-wh40k list-none [&::-webkit-details-marker]:hidden">
                   <ChevronDown
                     aria-hidden="true"
                     className="h-3.5 w-3.5 transition-transform group-open:rotate-180"
                   />
-                  What do these categories and match types mean?
+                  Categories and match types
                 </summary>
 
                 <div className="mt-3 space-y-3 rounded-lg border border-(--card-border) bg-(--card-bg) p-3">
@@ -255,23 +270,22 @@ export function MetaFilterBar({
                       Match types
                     </p>
                     <p>
-                      • <span className="text-green-400">Any</span>: teams with
-                      at least one trigger hero
+                      <strong className="text-primary-wh40k">Any</strong>{' '}
+                      matches teams with at least one trigger hero
                     </p>
                     <p>
-                      • <span className="text-yellow-400">All</span>: teams
-                      requiring all specified heroes
+                      <strong className="text-primary-wh40k">All</strong>{' '}
+                      matches teams requiring all specified heroes
                     </p>
                     <p>
-                      • <span className="text-red-400">Exact</span>: teams
-                      matching exactly the specified composition
+                      <strong className="text-primary-wh40k">Exact</strong>{' '}
+                      matches teams matching exactly the specified composition
                     </p>
                   </div>
 
                   {UNDESCRIBED_BADGES.length > 0 && (
                     <p className="border-t border-(--card-border) pt-2 text-xs text-secondary-wh40k">
-                      Additional auto-classified archetype and leader badges:{' '}
-                      {UNDESCRIBED_BADGES.join(', ')}.
+                      Other categories include {UNDESCRIBED_BADGES.join(', ')}.
                     </p>
                   )}
                 </div>
@@ -279,17 +293,6 @@ export function MetaFilterBar({
             </div>
           )}
         </div>
-      </div>
-
-      <div className="flex items-center gap-2 text-sm text-secondary-wh40k">
-        <Target className="w-4 h-4 text-purple-400" />
-        <span>
-          Showing {displayBossCount} boss{displayBossCount !== 1 ? 'es' : ''}
-          {currentSeason && ` • Season ${currentSeason}`}
-          {hasRarityFilter && ` • ${Array.from(selectedRaritySets).join(', ')}`}
-          {selectedMetaTeams.size > 0 &&
-            ` • ${Array.from(selectedMetaTeams).join(', ')}`}
-        </span>
       </div>
     </>
   )
