@@ -379,19 +379,19 @@
       "kind": "FUNCTION",
       "name": "get_player_stats_comprehensive",
       "canonicalStatementSha256": "d5a5a3b77b32f4bf09be3c104233543ab080c6012507a1a3bc2b19ee500e19cf",
-      "sourceFileSha256": "7d584fcb960f4e5823f8a1c2d75e8015dbe43f0d50553d1e9a032c3fe245ebec"
+      "sourceFileSha256": "184528da5fe82f7540687dae417b559a2cc60a5df89a579b67c4c4dbd3b6d98b"
     },
     {
       "kind": "FUNCTION",
       "name": "get_player_boss_rankings",
       "canonicalStatementSha256": "095ea3ab9531c4fe11296856aaf1ece93845e80a4f0890fc85e0a4813bb9b30d",
-      "sourceFileSha256": "7d584fcb960f4e5823f8a1c2d75e8015dbe43f0d50553d1e9a032c3fe245ebec"
+      "sourceFileSha256": "184528da5fe82f7540687dae417b559a2cc60a5df89a579b67c4c4dbd3b6d98b"
     },
     {
       "kind": "FUNCTION",
       "name": "get_player_damage_by_boss_loop",
-      "canonicalStatementSha256": "c0c53c77834abd6282fbbe0f50f64a0d93d51de8f795713fde4a17a20346e610",
-      "sourceFileSha256": "868403b65e648bae6d8de2f9b7c358f0235a9a3aacb9846e839a993b05e6d32a"
+      "canonicalStatementSha256": "0ae39916869bbfc2742afa7071a55b62f6c9bbda585c6e3026b641007e51e1cc",
+      "sourceFileSha256": "184528da5fe82f7540687dae417b559a2cc60a5df89a579b67c4c4dbd3b6d98b"
     },
     {
       "kind": "TABLE",

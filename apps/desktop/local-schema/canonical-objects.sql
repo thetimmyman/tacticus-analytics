@@ -4435,12 +4435,31 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.get_player_damage_by_boss_loop(p_guild_code text, p_season text, p_display_name text) RETURNS TABLE(loop_index integer, boss_display_name text, avg_damage numeric, max_damage numeric, total_damage bigint, hit_count integer, start_time timestamp with time zone, end_time timestamp with time zone, is_prime boolean, sweep_count integer, one_shot_count integer, crash_count integer, eff_avg_damage numeric)
-    LANGUAGE plpgsql
+CREATE OR REPLACE FUNCTION public.get_player_damage_by_boss_loop(p_guild_code text, p_season text, p_display_name text) RETURNS TABLE(loop_index integer, boss_display_name text, avg_damage numeric, max_damage numeric, total_damage bigint, hit_count integer, start_time timestamp with time zone, end_time timestamp with time zone, is_prime boolean, sweep_count integer, one_shot_count integer, crash_count integer, eff_avg_damage numeric)
+    LANGUAGE plpgsql SECURITY INVOKER
+    SET search_path = pg_catalog, public, pg_temp
     AS $$
 BEGIN
   RETURN QUERY
-  WITH boss_data AS (
+  WITH roster AS (
+    SELECT pm.player_id
+    FROM public.player_mapping pm
+    WHERE pm.guild_code = p_guild_code AND pm.is_current
+      AND pm.display_name = p_display_name
+  ),
+  subject AS (
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM roster)
+      THEN (SELECT min(player_id) FROM roster HAVING count(*) = 1)
+      ELSE (
+        SELECT min(log."userId") FROM public."EOT_GR_data" log
+        WHERE log."Guild" = p_guild_code AND log."Season" = p_season
+          AND log."damageType" = 'Battle' AND log."displayName" = p_display_name
+        HAVING count(DISTINCT log."userId") = 1
+           AND count(nullif(log."userId", '')) = count(*)
+      )
+    END AS player_id
+  ),
+  boss_data AS (
     SELECT
       d."loopIndex",
       d."Name",
@@ -4461,7 +4480,7 @@ BEGIN
     FROM "EOT_GR_data" d
     WHERE d."Guild" = p_guild_code
       AND d."Season" = p_season
-      AND d."displayName" = p_display_name
+      AND d."userId" = (SELECT player_id FROM subject)
       AND d."damageType" = 'Battle'
       AND d.rarity IN ('Legendary', 'Mythic')
       AND d."loopIndex" IS NOT NULL

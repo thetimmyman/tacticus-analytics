@@ -38,7 +38,7 @@
 
 # === ROSTER ===
 guild_season_lookup.sql # 8
-player_season_scores.sql # 9
+player_season_scores.sql # 11
 public_stats_lookup.sql # 6
 adversarial_progression_and_meta_hardening.sql # 29
 bootstrap_authority_canonical_guild_code.sql # 12

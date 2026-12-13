@@ -298,4 +298,94 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.get_player_damage_by_boss_loop(p_guild_code text, p_season text, p_display_name text) RETURNS TABLE(loop_index integer, boss_display_name text, avg_damage numeric, max_damage numeric, total_damage bigint, hit_count integer, start_time timestamp with time zone, end_time timestamp with time zone, is_prime boolean, sweep_count integer, one_shot_count integer, crash_count integer, eff_avg_damage numeric)
+    LANGUAGE plpgsql SECURITY INVOKER
+    SET search_path = pg_catalog, public, pg_temp
+    AS $$
+BEGIN
+  RETURN QUERY
+  WITH roster AS (
+    SELECT pm.player_id
+    FROM public.player_mapping pm
+    WHERE pm.guild_code = p_guild_code AND pm.is_current
+      AND pm.display_name = p_display_name
+  ),
+  subject AS (
+    -- The picker lists past participants too. Never combine namesakes.
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM roster)
+      THEN (SELECT min(player_id) FROM roster HAVING count(*) = 1)
+      ELSE (
+        SELECT min(log."userId") FROM public."EOT_GR_data" log
+        WHERE log."Guild" = p_guild_code AND log."Season" = p_season
+          AND log."damageType" = 'Battle' AND log."displayName" = p_display_name
+        HAVING count(DISTINCT log."userId") = 1
+           AND count(nullif(log."userId", '')) = count(*)
+      )
+    END AS player_id
+  ),
+  boss_data AS (
+    SELECT
+      d."loopIndex",
+      d."Name",
+      d."damageDealt",
+      d."remainingHp",
+      d."maxHp",
+      d."timestamp",
+      d."startedOn",
+      d."completedOn",
+      d.rarity,
+      d.set,
+      d."encounterId",
+      CASE
+        WHEN d.rarity = 'Mythic' THEN 'M' || (COALESCE(d.set, 0) + 1)::TEXT
+        ELSE 'L' || (COALESCE(d.set, 0) + 1)::TEXT
+      END || ' ' || d."Name" AS display_name,
+      (d."encounterId" != 0) AS is_prime_enemy
+    FROM "EOT_GR_data" d
+    WHERE d."Guild" = p_guild_code
+      AND d."Season" = p_season
+      AND d."userId" = (SELECT player_id FROM subject)
+      AND d."damageType" = 'Battle'
+      AND d.rarity IN ('Legendary', 'Mythic')
+      AND d."loopIndex" IS NOT NULL
+  )
+  SELECT
+    bd."loopIndex"::INTEGER AS loop_index,
+    bd.display_name AS boss_display_name,
+    -- avg of non-crash hits (backward-compatible)
+    ROUND(AVG(bd."damageDealt") FILTER (WHERE bd."damageDealt" > 0), 0) AS avg_damage,
+    -- max of non-crash hits
+    MAX(bd."damageDealt") FILTER (WHERE bd."damageDealt" > 0)::NUMERIC AS max_damage,
+    SUM(bd."damageDealt")::BIGINT AS total_damage,
+    -- non-crash hit count (backward-compatible)
+    COUNT(*) FILTER (WHERE bd."damageDealt" > 0)::INTEGER AS hit_count,
+    MIN(COALESCE(bd."startedOn", bd."timestamp")) AS start_time,
+    MAX(COALESCE(bd."completedOn", bd."timestamp")) AS end_time,
+    bd.is_prime_enemy AS is_prime,
+    -- sweep: killing blow where damage < boss max HP (boss was weakened by guild)
+    COUNT(*) FILTER (
+      WHERE bd."damageDealt" > 0
+        AND bd."remainingHp" = 0
+        AND bd."maxHp" > 0
+        AND bd."damageDealt" < bd."maxHp"
+    )::INTEGER AS sweep_count,
+    -- one-shot: single hit dealt >= boss max HP
+    COUNT(*) FILTER (
+      WHERE bd."maxHp" > 0
+        AND bd."damageDealt" >= bd."maxHp"
+    )::INTEGER AS one_shot_count,
+    -- crash: zero damage token
+    COUNT(*) FILTER (WHERE bd."damageDealt" = 0)::INTEGER AS crash_count,
+    -- effective avg: excludes sweeps (and crashes) — used for %AVG vs Guild calc
+    ROUND(AVG(bd."damageDealt") FILTER (
+      WHERE bd."damageDealt" > 0
+        AND NOT (bd."remainingHp" = 0 AND bd."maxHp" > 0 AND bd."damageDealt" < bd."maxHp")
+    ), 0) AS eff_avg_damage
+  FROM boss_data bd
+  GROUP BY bd."loopIndex", bd.display_name, bd.is_prime_enemy
+  ORDER BY bd."loopIndex", bd.display_name;
+END;
+$$;
+
+NOTIFY pgrst, 'reload schema';
 COMMIT;

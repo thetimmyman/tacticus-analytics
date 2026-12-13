@@ -17,8 +17,8 @@ const functions = source.match(
 )
 const executable = (sql) => sql.replace(/^[ \t]*--[^\n]*\n/gm, '')
 
-test('desktop player reports use the two current scoring definitions', () => {
-  assert.equal(functions.length, 2)
+test('desktop player reports use the current scoring and loop definitions', () => {
+  assert.equal(functions.length, 3)
   for (const definition of functions) {
     const name = definition.match(/public\.(\w+)\(/)[1]
     const pins = manifest.objects.filter((entry) => entry.name === name)
