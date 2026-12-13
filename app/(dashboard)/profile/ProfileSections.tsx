@@ -1,7 +1,22 @@
 'use client'
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useMemo,
+  useReducer,
+  useCallback,
+  useEffect,
+  useState,
+  type ReactNode
+} from 'react'
 import { PageTabsSubnav } from '@/app/components/navigation/PageTabsSubnav'
+
+// Retained tab panels keep their drafts. Only re-read role activity after a
+// confirmed change to the member's team list.
+export const ProfileMentions = createContext<{
+  revision: number
+  refresh: () => void
+}>({ revision: 0, refresh: () => {} })
 
 const sections = [
   { value: 'overview', label: 'Overview', shortLabel: 'Profile' },
@@ -27,6 +42,8 @@ function resolveTarget(target: string): Section | undefined {
 }
 
 export function ProfileSections(props: Props) {
+  const [revision, refresh] = useReducer((value: number) => value + 1, 0)
+  const mentions = useMemo(() => ({ revision, refresh }), [revision])
   const hasAccess = !!props.access
   const start = props.linkRequired && hasAccess ? 'access' : 'overview'
   const [active, setActive] = useState<Section>(start)
@@ -102,7 +119,7 @@ export function ProfileSections(props: Props) {
     activate(next)
   }
   return (
-    <>
+    <ProfileMentions.Provider value={mentions}>
       <PageTabsSubnav
         value={selected}
         ariaLabel="Profile settings"
@@ -130,6 +147,6 @@ export function ProfileSections(props: Props) {
             props[value]}
         </div>
       ))}
-    </>
+    </ProfileMentions.Provider>
   )
 }

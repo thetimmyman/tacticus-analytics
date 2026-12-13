@@ -153,6 +153,7 @@ export function profileApi() {
             side_Typhus: 'avoid',
             'side_Example support': 'preferred'
           }
+  let joined = false
   const calls = new Map<string, number>()
   return async (url: URL, init?: RequestInit) => {
     const path = url.pathname
@@ -250,6 +251,7 @@ export function profileApi() {
     }
     if (path === '/api/player-meta-roles') {
       if (scene === 'teams-retry' && attempt === 2) return unready()
+      if (scene === 'role-setup') joined = init?.method === 'POST'
       if (init?.method === 'DELETE') return Response.json({ success: true })
       if (init?.method === 'POST')
         return Response.json({
@@ -263,7 +265,7 @@ export function profileApi() {
       }))
       return Response.json({
         success: true,
-        rows: scene === 'fresh' ? [] : rows
+        rows: scene === 'fresh' || scene === 'role-setup' ? [] : rows
       })
     }
     if (path.startsWith('/api/gdpr/my-data')) {
@@ -330,6 +332,8 @@ export function profileApi() {
       if (scene === 'retry' && attempt === 1) return unready()
       const empty = scene === 'empty'
       const long = scene === 'long-labels'
+      if (path.endsWith('lifetime-stats') && scene === 'activity-unlinked')
+        return Response.json({ linked: false })
       if (path.endsWith('lifetime-stats'))
         return Response.json({
           seasonsParticipated: empty ? 0 : 17,
@@ -345,20 +349,33 @@ export function profileApi() {
                   : 'Ghazghkull'
               }
         })
+      if (scene === 'role-setup')
+        return Response.json(
+          joined
+            ? { mentions: [{ role: 'Neurothrope', count: 7 }] }
+            : { mentions: [], reason: 'no-teams' }
+        )
+      if (scene === 'role-unmapped')
+        return Response.json({ mentions: [], reason: 'no-mapping' })
+      if (scene === 'role-zero')
+        return Response.json({ mentions: [{ role: 'Mechanical', count: 0 }] })
+      if (scene === 'role-unavailable' || empty)
+        return Response.json({
+          mentions: [],
+          reason: empty ? 'no-guild' : 'no-history'
+        })
       return Response.json({
-        mentions: empty
-          ? []
-          : [
-              {
-                role: long
-                  ? 'ExampleRoleWithAnUnusuallyLongNameThatShouldWrap'
-                  : 'Mechanical',
-                count: 13
-              },
-              { role: 'Multi-hit', count: 8 },
-              { role: 'Psyker', count: 3 },
-              { role: 'Example role', count: 0 }
-            ]
+        mentions: [
+          {
+            role: long
+              ? 'ExampleRoleWithAnUnusuallyLongNameThatShouldWrap'
+              : 'Mechanical',
+            count: 13
+          },
+          { role: 'Multi-hit', count: 8 },
+          { role: 'Psyker', count: 3 },
+          { role: 'Example role', count: 0 }
+        ]
       })
     }
     return unready()

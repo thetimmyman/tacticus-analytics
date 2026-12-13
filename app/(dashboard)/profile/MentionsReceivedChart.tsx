@@ -1,22 +1,40 @@
 'use client'
+import { useContext } from 'react'
+import { ProfileMentions } from './ProfileSections'
 import { ProfileReport } from './ProfileReport'
 
 type MentionEntry = { role: string; count: number }
+const empty = {
+  'no-guild': 'Role mentions are available for members with a linked guild.',
+  'no-teams': 'Choose your teams to see matching guild alerts.',
+  'no-mapping': 'No matching role alerts are available for your teams.',
+  'no-history': 'No role history is available for the past 7 days.'
+}
 const number = new Intl.NumberFormat('en-US')
 export function MentionsReceivedChart() {
+  const { revision } = useContext(ProfileMentions)
   return (
-    <ProfileReport<{ mentions: MentionEntry[] }>
+    <ProfileReport<{ mentions: MentionEntry[]; reason?: keyof typeof empty }>
+      key={revision}
       path="/api/player/mentions-received"
       label="role mentions"
     >
-      {({ mentions }) => {
-        const max = Math.max(0, ...mentions.map((item) => item.count))
-        if (!max)
+      {({ mentions, reason }) => {
+        if (!mentions.length)
           return (
-            <p className="text-sm text-secondary-wh40k">
-              No mentions recorded for your roles in the last 7 days.
-            </p>
+            <div className="text-sm text-secondary-wh40k">
+              <p>{empty[reason ?? 'no-history']}</p>
+              {reason === 'no-teams' && (
+                <a
+                  href="#game"
+                  className="mt-1 inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-(--accent) underline underline-offset-4"
+                >
+                  Choose teams
+                </a>
+              )}
+            </div>
           )
+        const max = Math.max(1, ...mentions.map((item) => item.count))
         return (
           <ul aria-label="Role mentions" className="space-y-2">
             {mentions.map(({ role, count }) => (

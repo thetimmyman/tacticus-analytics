@@ -32,7 +32,12 @@ export function ProfileOverview({
           </Panel>
         )}
       </div>
-      <div className="grid min-w-0 gap-(--kit-gap) xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div
+        className={
+          'grid min-w-0 gap-(--kit-gap) ' +
+          (local ? '' : 'xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]')
+        }
+      >
         <Panel
           title="Lifetime activity"
           headingLevel={2}
@@ -49,13 +54,15 @@ export function ProfileOverview({
             </Link>
           )}
         </Panel>
-        <Panel
-          title="Role mentions"
-          headingLevel={2}
-          meta="Automated guild alerts · Last 7 days"
-        >
-          <MentionsReceivedChart />
-        </Panel>
+        {!local && (
+          <Panel
+            title="Role mentions"
+            headingLevel={2}
+            meta="Automated guild alerts · Last 7 days"
+          >
+            <MentionsReceivedChart />
+          </Panel>
+        )}
       </div>
     </>
   )

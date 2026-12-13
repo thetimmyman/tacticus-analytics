@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { ProfileMentions } from './ProfileSections'
+import { useContext, useEffect, useState } from 'react'
 import { Check, LoaderCircle, LockKeyhole, Plus, Users } from 'lucide-react'
 import { Button, Chip, Panel, Skeleton } from '@tacticus/ui-kit'
 
@@ -49,6 +50,7 @@ function TeamChoices({
   guildCode: string
   local: boolean
 }) {
+  const { refresh } = useContext(ProfileMentions)
   const [state, show] = useState<State>({ kind: 'loading' })
   const [attempt, retry] = useState(0)
   const [pending, setPending] = useState<string | null>(null)
@@ -120,6 +122,7 @@ function TeamChoices({
         ? state.roles.filter((r) => r.meta_team_id !== team.id)
         : [...state.roles, payload]
       show({ ...state, roles })
+      if (!local) refresh()
       notify({
         error: false,
         text: team.team_name + (role ? ' removed.' : ' added.')

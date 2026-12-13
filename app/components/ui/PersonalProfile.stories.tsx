@@ -85,7 +85,10 @@ function ProfileExample() {
                 : 'Example alias',
             discordLinked: !local && !unlinked,
             canLink: !local,
-            preferences: empty ? [] : ['Mechanical', 'Multi-hit', 'Psyker'],
+            preferences:
+              empty || scene === 'role-setup'
+                ? []
+                : ['Mechanical', 'Multi-hit', 'Psyker'],
             theme: 'Guild theme',
             shareUrl: empty ? null : 'https://example.invalid/profile'
           }}
@@ -115,6 +118,11 @@ function ProfileExample() {
 }
 const profile = (): Story => ({ render: () => <ProfileExample /> })
 export const Member = profile()
+export const RoleSetup = profile()
+export const RoleUnmapped = profile()
+export const RoleZero = profile()
+export const RoleUnavailable = profile()
+export const ActivityUnlinked = profile()
 export const Desktop = profile()
 export const Empty = profile()
 export const Rejected = profile()

@@ -5,6 +5,7 @@ import { Trophy } from 'lucide-react'
 import { ProfileReport } from './ProfileReport'
 
 interface LifetimeStatsData {
+  linked?: boolean
   seasonsParticipated: number
   lordsFelled: number
   bestDamage: { damage: number; bossName: string | null } | null
@@ -21,6 +22,12 @@ export function LifetimeStats() {
       label="lifetime activity"
     >
       {(data) => {
+        if (data.linked === false)
+          return (
+            <p className="text-sm text-secondary-wh40k">
+              No player is linked to this profile.
+            </p>
+          )
         const { bestDamage } = data
         if (
           !bestDamage &&
@@ -59,7 +66,7 @@ export function LifetimeStats() {
                   <Trophy className="size-4 text-accent-wh40k" aria-hidden />
                   Best raid hit
                 </h3>
-                <strong className="my-0.5 text-2xl tabular-nums tracking-tight text-primary-wh40k wrap-anywhere">
+                <strong className="my-0.5 block text-2xl tabular-nums tracking-tight text-primary-wh40k wrap-anywhere">
                   {bestDamage ? number.format(bestDamage.damage) : '—'}
                 </strong>
                 <p className="text-sm text-secondary-wh40k wrap-anywhere">

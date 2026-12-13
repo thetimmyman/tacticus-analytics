@@ -151,4 +151,42 @@ describe('Personal activity', () => {
     expect(within(list).getByText('0')).toBeTruthy()
     expect(list.textContent).not.toMatch(/notifications received/i)
   })
+
+  it('distinguishes unavailable history from measured zero and offers team setup only when relevant', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ mentions: [], reason: 'no-history' })
+        )
+        .mockResolvedValueOnce(
+          Response.json({ mentions: [{ role: 'Example team', count: 0 }] })
+        )
+        .mockResolvedValueOnce(
+          Response.json({ mentions: [], reason: 'no-teams' })
+        )
+    )
+    const view = render(<MentionsReceivedChart />)
+    expect(
+      await screen.findByText(/no role history is available/i)
+    ).toBeTruthy()
+    expect(screen.queryByText('0')).toBeNull()
+    view.rerender(<MentionsReceivedChart key="zero" />)
+    expect(await screen.findByText('0')).toBeTruthy()
+    view.rerender(<MentionsReceivedChart key="setup" />)
+    expect(
+      (await screen.findByRole('link', { name: 'Choose teams' })).getAttribute(
+        'href'
+      )
+    ).toBe('#game')
+  })
+  it('distinguishes a missing player from an empty history', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ linked: false }))
+    )
+    render(<LifetimeStats />)
+    expect(await screen.findByText(/no player is linked/i)).toBeTruthy()
+  })
 })
