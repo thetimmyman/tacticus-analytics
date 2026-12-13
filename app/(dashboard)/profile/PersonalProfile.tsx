@@ -57,12 +57,19 @@ export function PersonalProfile({
         overview={overview}
         game={
           <>
-            <TokenAlertSettings />
             <BossFavorites
+              local={desktopMode}
               playerId={details.playerId ?? ''}
               guildCode={guildCode ?? ''}
             />
-            <MetaTeamMembership userId={userId} guildCode={guildCode ?? null} />
+            <div className="grid min-w-0 items-start gap-(--kit-gap) xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+              {!desktopMode && <TokenAlertSettings />}
+              <MetaTeamMembership
+                userId={userId}
+                guildCode={guildCode}
+                local={desktopMode}
+              />
+            </div>
           </>
         }
         appearance={

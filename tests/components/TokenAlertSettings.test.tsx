@@ -320,6 +320,61 @@ describe('TokenAlertSettings', () => {
     return fetchMock
   }
 
+  it('can retry a failed read without presenting an empty editor', async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(await jsonResponse(503, {}))
+      .mockResolvedValueOnce(
+        await jsonResponse(200, {
+          available: true,
+          linked: true,
+          prefs: { ...DEFAULT_PREFS, alert_on_full: true }
+        })
+      )
+    vi.stubGlobal('fetch', send)
+    render(<TokenAlertSettings />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/load/i)
+    expect(screen.queryByRole('switch')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(
+      await screen.findByRole('switch', { name: 'Alert when tokens are full' })
+    ).toBeChecked()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+  it('keeps valid saved intervals even when they are outside the offered presets', async () => {
+    stubLinked({
+      alert_on_full: true,
+      alert_on_full_repeat_hours: 13,
+      alert_before_full: true,
+      alert_before_full_minutes: 75
+    })
+    render(<TokenAlertSettings />)
+    expect(await screen.findByLabelText('Repeat reminder cadence')).toHaveValue(
+      '13'
+    )
+    expect(
+      screen.getByRole('combobox', { name: /before capping/i })
+    ).toHaveValue('75')
+    expect(
+      screen.getByRole('option', { name: '1 h 15 min' })
+    ).toBeInTheDocument()
+  })
+  it('shows the overnight quiet window and discards draft edits without saving', async () => {
+    const send = stubLinked({
+      quiet_hours_start: 22,
+      quiet_hours_end: 7,
+      quiet_hours_timezone: 'UTC'
+    })
+    render(<TokenAlertSettings />)
+    expect(await screen.findByText(/9 hours quiet/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '23' } })
+    expect(screen.getByText(/8 hours quiet/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(screen.getByLabelText('From')).toHaveValue('22')
+    expect(screen.getByRole('button', { name: /save/i })).toBeDisabled()
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the bomb sub-settings collapsed until the group is switched on', async () => {
     stubLinked()
     render(<TokenAlertSettings />)

@@ -5,7 +5,7 @@ import type { NewsItem } from '@/app/components/landing/NewsBanner'
 /** Embla keys slides by `item.id`; a changing id remounts the slide. */
 export const TOKEN_ALERT_NUDGE_ID = 'wi4000-token-alert-nudge'
 
-export const ALERT_SETTINGS_HREF = '/profile'
+export const ALERT_SETTINGS_HREF = '/profile#game'
 
 /** Discord OAuth on /profile, not /profile/edit (read-only mirror once linked). */
 export const DISCORD_LINK_HREF = '/profile#connected-accounts'

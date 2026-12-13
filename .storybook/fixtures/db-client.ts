@@ -1,5 +1,5 @@
 import { sampleHeroes } from './war-activity'
-import { profileGrants } from './personal-profile'
+import { profileGrants, profileTable } from './personal-profile'
 /** Synthetic data for explicitly declared native stories.
  * This module is selected only by Storybook's resolver. Production uses the
  * real client. Unknown operations are unsupported. Simulated changes stay in
@@ -186,6 +186,8 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    const profile = profileTable(table)
+    if (profile) return profile
     if (warRoomScene() && table === 'hero_mappings') return roomCatalog()
     if (combinationsScene() && table === 'hero_mappings')
       return combinationsCatalog()

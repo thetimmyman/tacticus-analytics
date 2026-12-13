@@ -1,4 +1,6 @@
 // Synthetic profile data only. Simulated edits stay inside this example.
+import { DEFAULT_TOKEN_ALERT_PREFS } from '@/app/lib/token-alerts/preferences-defaults'
+
 const prefix = 'ui-personal-profile--'
 export function profileScene() {
   const id = new URLSearchParams(window.location.search).get('id') ?? ''
@@ -36,9 +38,88 @@ export function profileGrants() {
   }
 }
 
+const raids = [
+  ['Mortarion', 'Mortarion', 'Typhus', 'Example support'],
+  ['BelisariusRW', 'Belisarius Cawl', 'Belisarius Prime', 'Example support'],
+  ['Ghazghkull', 'Ghazghkull Thraka', 'Example guard', 'Example commander'],
+  ['AvatarOfKhaine', 'Avatar of Khaine', 'Example scout', 'Example guardian'],
+  ['Magnus', 'Magnus the Red', 'Example champion', 'Example escort']
+]
+let reads = 0,
+  writes = 0
+let preferences: Record<string, string> = {}
+export function profileTable(table: string) {
+  const scene = profileScene()
+  if (!scene) return null
+  const failure = { data: null, error: { message: 'Example failure' } }
+  if (table === 'boss_mapping') {
+    const data =
+      scene === 'no-bosses'
+        ? []
+        : raids.flatMap(([boss_type, ...names]) =>
+            names.map((boss_name, encounter_index) => ({
+              boss_type,
+              encounter_index,
+              boss_name:
+                scene === 'long-labels' && boss_name === 'Typhus'
+                  ? 'ExamplePrimeWithAnExceptionallyLongUnbrokenDisplayLabel'
+                  : boss_name
+            }))
+          )
+    return { select: () => ({ order: async () => ({ data, error: null }) }) }
+  }
+  if (table !== 'player_mapping' && table !== 'current_user_player_mapping')
+    return null
+  const read = {
+    eq: () => read,
+    single: async () => {
+      if (scene === 'boss-read-retry' && reads++ === 0) return failure
+      if (scene === 'boss-pending')
+        await new Promise((resolve) => setTimeout(resolve, 4500))
+      return { data: { boss_preferences: preferences }, error: null }
+    }
+  }
+  return {
+    select: () => read,
+    update: ({
+      boss_preferences
+    }: {
+      boss_preferences: Record<string, string>
+    }) => {
+      const write = {
+        eq: () => write,
+        select: async () => {
+          if (scene === 'boss-save-retry' && writes++ === 0) return failure
+          if (scene === 'boss-missing') return { data: [], error: null }
+          preferences = { ...boss_preferences }
+          return { data: [{ boss_preferences: preferences }], error: null }
+        }
+      }
+      return write
+    }
+  }
+}
+
 export function profileApi() {
   grantAttempts = 0
   const scene = profileScene()
+  reads = 0
+  writes = 0
+  preferences =
+    scene === 'fresh'
+      ? {}
+      : scene === 'boss-legacy'
+        ? {
+            Mortarion: 'preferred',
+            main_Mortarion: 'avoid',
+            'main_Belisarius Cawl': 'preferred',
+            'main_Example earlier boss': 'avoid'
+          }
+        : {
+            main_Mortarion: 'preferred',
+            side_Typhus: 'avoid',
+            'side_Example support': 'preferred'
+          }
   const calls = new Map<string, number>()
   return async (url: URL, init?: RequestInit) => {
     const path = url.pathname
@@ -49,6 +130,89 @@ export function profileApi() {
         { error: { message: 'Example service unavailable. Try again.' } },
         { status: 503 }
       )
+
+    if (path === '/api/user/token-alerts') {
+      if (scene === 'desktop' || scene === 'alerts-off')
+        return Response.json({ available: false })
+      if (scene === 'retry' && attempt === 1) return unready()
+      const saving = init?.method === 'PUT'
+      if (saving && attempt === 2 && scene === 'alerts-retry') return unready()
+      if (saving && scene === 'alerts-link')
+        return Response.json({ available: false }, { status: 409 })
+      if (scene === 'pending')
+        await new Promise((resolve) => setTimeout(resolve, 4100))
+      const linked = !['empty', 'link-required'].includes(scene)
+      const custom = scene === 'long-labels'
+      const selected = linked && scene !== 'fresh'
+      const prefs = saving
+        ? JSON.parse(String(init.body))
+        : {
+            ...DEFAULT_TOKEN_ALERT_PREFS,
+            alert_on_full: selected,
+            alert_on_full_repeat_hours: custom ? 13 : null,
+            alert_before_full: selected,
+            alert_before_burn: custom,
+            alert_before_full_minutes: custom ? 75 : 120,
+            quiet_hours_start: selected ? 22 : null,
+            quiet_hours_end: selected ? 7 : null,
+            quiet_hours_timezone: selected
+              ? custom
+                ? 'America/North_Dakota/New_Salem'
+                : 'America/New_York'
+              : null,
+            alert_before_quiet_hours: custom,
+            alert_on_bomb_ready: custom,
+            alert_before_bomb_ready: custom
+          }
+      return Response.json({
+        available: true,
+        linked,
+        prefs,
+        dmBlocked: scene === 'blocked' && !saving,
+        botInstalled: !['no-bot', 'bot-setup'].includes(scene),
+        canSetupBot: scene === 'bot-setup'
+      })
+    }
+    if (path === '/api/meta-teams') {
+      if (scene === 'retry' && attempt === 1) return unready()
+      const teams = [
+        'Mechanical',
+        'Multi-hit',
+        'Psyker',
+        'Neurothrope',
+        'AdMech'
+      ].map((name, index) => ({
+        id: 'example-team-' + index,
+        team_name:
+          index === 0 && scene === 'long-labels'
+            ? 'ExampleTeamWithAnUnusuallyLongUnbrokenName'
+            : name,
+        description: index === 0 ? 'Fast attacks with mechanical units' : null,
+        sort_order: index
+      }))
+      return Response.json({
+        success: true,
+        teams: scene === 'fresh' ? [] : teams
+      })
+    }
+    if (path === '/api/player-meta-roles') {
+      if (scene === 'teams-retry' && attempt === 2) return unready()
+      if (init?.method === 'DELETE') return Response.json({ success: true })
+      if (init?.method === 'POST')
+        return Response.json({
+          success: true,
+          row: JSON.parse(String(init.body))
+        })
+      const rows = ['self', 'leader_override', 'auto'].map((source, index) => ({
+        user_id: 'example-user',
+        meta_team_id: 'example-team-' + index,
+        source
+      }))
+      return Response.json({
+        success: true,
+        rows: scene === 'fresh' ? [] : rows
+      })
+    }
     if (path.startsWith('/api/gdpr/my-data')) {
       const requestId = '00000000-0000-4000-8000-000000000012'
       const root = '/api/gdpr/my-data'

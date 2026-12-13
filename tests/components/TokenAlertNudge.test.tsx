@@ -444,9 +444,9 @@ describe('useTokenAlertNudge', () => {
 })
 
 describe('token-alert-nudge-content', () => {
-  it('sends a linked member to the profile settings page', () => {
-    expect(tokenAlertNudgeHref(true)).toBe('/profile')
-    expect(buildTokenAlertNewsItem(true).href).toBe('/profile')
+  it('sends a linked member to Game and alerts', () => {
+    expect(tokenAlertNudgeHref(true)).toBe('/profile#game')
+    expect(buildTokenAlertNewsItem(true).href).toBe('/profile#game')
   })
 
   it('sends an unlinked member to the Connected Accounts card, not /profile/edit', () => {
@@ -539,7 +539,7 @@ describe('homepage carousel wiring', () => {
     expect(
       screen.getByText('Turn on token alerts in your profile')
     ).toBeInTheDocument()
-    expect(screen.getByRole('group')).toHaveAttribute('href', '/profile')
+    expect(screen.getByRole('group')).toHaveAttribute('href', '/profile#game')
   })
 
   it('does not render the nudge slide for an opted-in member', async () => {
@@ -851,7 +851,7 @@ describe('TokenAlertNudgeCard', () => {
     })
   })
 
-  it('renders the linked variant pointing at /profile', async () => {
+  it('renders the linked variant pointing at Game and alerts', async () => {
     stubGet(ELIGIBLE_LINKED)
 
     render(<TokenAlertNudgeCard />)
@@ -859,7 +859,7 @@ describe('TokenAlertNudgeCard', () => {
     expect(await screen.findByText(TOKEN_ALERT_NUDGE_TITLE)).toBeInTheDocument()
 
     const link = screen.getByRole('link', { name: /Turn on token alerts/ })
-    expect(link).toHaveAttribute('href', '/profile')
+    expect(link).toHaveAttribute('href', '/profile#game')
 
     expect(
       screen.queryByText(/need a linked Discord account/i)

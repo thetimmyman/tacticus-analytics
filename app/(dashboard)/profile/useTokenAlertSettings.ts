@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState, type SetStateAction } from 'react'
 import { createComponentLogger } from '@/app/lib/logging/client'
 import {
   DEFAULT_TOKEN_ALERT_PREFS,
@@ -16,6 +16,8 @@ const logger = createComponentLogger('profile.useTokenAlertSettings')
 
 export function useTokenAlertSettings() {
   const [loading, setLoading] = useState(true)
+  const [attempt, retry] = useState(0)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [available, setAvailable] = useState(false)
   const [linked, setLinked] = useState(false)
   const [dmBlocked, setDmBlocked] = useState(false)
@@ -23,7 +25,7 @@ export function useTokenAlertSettings() {
   const [botInstalled, setBotInstalled] = useState(true)
   const [canSetupBot, setCanSetupBot] = useState(false)
   const [baseline, setBaseline] = useState(DEFAULT_TOKEN_ALERT_PREFS)
-  const [draft, setDraft] = useState(DEFAULT_TOKEN_ALERT_PREFS)
+  const [draft, updateDraft] = useState(DEFAULT_TOKEN_ALERT_PREFS)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -31,36 +33,60 @@ export function useTokenAlertSettings() {
   /** Keeps bomb sub-settings open mid-edit; unchecking the last toggle would collapse them. */
   const [bombsExpanded, setBombsExpanded] = useState(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const response = await fetch('/api/user/token-alerts')
-      const data: TokenAlertsResponse = await response.json()
-      if (!response.ok || !data.available) {
-        setAvailable(false)
-        return
-      }
-      setAvailable(true)
-      setLinked(Boolean(data.linked))
-      setDmBlocked(Boolean(data.dmBlocked))
-      setBotInstalled(data.botInstalled !== false)
-      setCanSetupBot(Boolean(data.canSetupBot))
-      const prefs = data.prefs ?? DEFAULT_TOKEN_ALERT_PREFS
-      setBaseline(prefs)
-      setDraft(prefs)
-    } catch (loadError) {
-      logger.warn(
-        `Failed to load token alert settings: ${loadError instanceof Error ? loadError.message : String(loadError)}`
-      )
-      setAvailable(false)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
   useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const load = async () => {
+      try {
+        const response = await fetch('/api/user/token-alerts', { signal })
+        const data: TokenAlertsResponse = await response.json()
+        if (signal.aborted) return
+        if (!response.ok || typeof data?.available !== 'boolean')
+          throw new Error('Settings unavailable')
+        if (!data.available) {
+          setAvailable(false)
+          return
+        }
+        setAvailable(true)
+        setLinked(Boolean(data.linked))
+        setDmBlocked(Boolean(data.dmBlocked))
+        setBotInstalled(data.botInstalled !== false)
+        setCanSetupBot(Boolean(data.canSetupBot))
+        const prefs = data.prefs ?? DEFAULT_TOKEN_ALERT_PREFS
+        setBaseline(prefs)
+        updateDraft(prefs)
+      } catch (loadError) {
+        if (signal.aborted) return
+        setLoadFailed(true)
+        logger.warn(
+          `Failed to load token alert settings: ${loadError instanceof Error ? loadError.message : String(loadError)}`
+        )
+        setAvailable(false)
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
+    }
     void load()
-  }, [load])
+    return () => controller.abort()
+  }, [attempt])
+
+  function reload() {
+    setLoading(true)
+    setLoadFailed(false)
+    retry((i) => i + 1)
+  }
+
+  function setDraft(change: SetStateAction<TokenAlertPrefs>) {
+    setError(null)
+    setSuccess(null)
+    setNeedsLink(false)
+    updateDraft(change)
+  }
+
+  function discard() {
+    setBombsExpanded(false)
+    setDraft(baseline)
+  }
 
   const dirty = !tokenAlertPrefsEqual(draft, baseline)
   const bombsEnabled =
@@ -73,7 +99,11 @@ export function useTokenAlertSettings() {
   const fullRepeatEnabled = draft.alert_on_full_repeat_hours != null
 
   // A PUT clears a blocked DM state, so Save stays enabled when blocked unless quiet hours are invalid.
-  const canSave = (dirty || dmBlocked) && !quietHoursInvalid
+  const canSave =
+    linked &&
+    (dirty || dmBlocked) &&
+    !quietHoursInvalid &&
+    (!quietHoursOn || !!draft.quiet_hours_timezone)
 
   const setBombsGroup = (enabled: boolean) => {
     setBombsExpanded(enabled)
@@ -112,7 +142,8 @@ export function useTokenAlertSettings() {
       setCanSetupBot(Boolean(data.canSetupBot))
       const prefs: TokenAlertPrefs = data.prefs ?? draft
       setBaseline(prefs)
-      setDraft(prefs)
+      updateDraft(prefs)
+      setBombsExpanded(false)
       setSuccess('Token alert settings saved.')
     } catch (saveError) {
       logger.warn(
@@ -126,6 +157,9 @@ export function useTokenAlertSettings() {
 
   return {
     loading,
+    loadFailed,
+    reload,
+    discard,
     available,
     linked,
     dmBlocked,
