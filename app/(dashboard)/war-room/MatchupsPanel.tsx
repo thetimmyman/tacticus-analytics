@@ -28,18 +28,10 @@ import {
   type RankedAttack,
   type MetaInsightsSnapshot
 } from '@/app/lib/war/meta-insights/meta-insights'
-import { statusOf } from './team-status'
-import type { MetaTeam, TeamReadiness, TeamStatus } from './types'
+import { statusOf, teamStates as STATUS } from './team-status'
+import type { MetaTeam, TeamReadiness } from './types'
 
 const pct = (rate: number) => `${Math.round(rate * 100)}%`
-const STATUS: Record<
-  TeamStatus,
-  { label: string; variant: 'success' | 'secondary' | 'destructive' }
-> = {
-  ready: { label: 'ready', variant: 'success' },
-  used: { label: 'used', variant: 'secondary' },
-  'not-ready': { label: 'not ready', variant: 'destructive' }
-}
 const muted = <span className="text-(--text-tertiary)">—</span>
 
 interface Props {

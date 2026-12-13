@@ -349,3 +349,27 @@ describe('DataTable sorting', () => {
     expect(renderedNames()).toEqual(['Alpha', 'Gamma', 'Beta'])
   })
 })
+
+describe('DataTable when the sidebar reduces available width', () => {
+  it('can keep both cards and sorting through the large breakpoint with the same row order', () => {
+    const { rerender } = render(
+      <DataTable {...baseProps} mobileCard="auto" tableFrom="xl" />
+    )
+    const cards = screen.getByTestId('datatable-mobile-cards')
+    const sort = screen.getByTestId('datatable-mobile-sort')
+    expect(cards).toHaveClass('xl:hidden')
+    expect(sort).toHaveClass('xl:hidden')
+    expect(screen.getByRole('table')).toHaveClass('xl:table')
+    fireEvent.change(within(sort).getByRole('combobox'), {
+      target: { value: 'score' }
+    })
+    expect(within(cards).getAllByRole('listitem')[0]).toHaveTextContent('Beta')
+    rerender(<DataTable {...baseProps} mobileCard="auto" />)
+    expect(cards).toHaveClass('lg:hidden')
+    expect(sort).toHaveClass('lg:hidden')
+    expect(screen.getByRole('table')).toHaveClass('lg:table')
+    expect(
+      within(screen.getByRole('table')).getAllByRole('row')[1]
+    ).toHaveTextContent('Beta')
+  })
+})

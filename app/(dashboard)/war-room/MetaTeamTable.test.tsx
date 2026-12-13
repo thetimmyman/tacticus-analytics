@@ -77,7 +77,11 @@ function rowNames(table: HTMLElement) {
   return within(table)
     .getAllByRole('row')
     .slice(1)
-    .map((row) => within(row).getAllByRole('cell')[0]?.textContent ?? '')
+    .map(
+      (row) =>
+        within(within(row).getByRole('rowheader')).getByRole('heading')
+          .textContent ?? ''
+    )
 }
 
 describe('MetaTeamTable use against and sorting', () => {

@@ -11,7 +11,8 @@ import type {
 
 async function fetchWarRoom(
   minRankIndex: number,
-  guildCode: string | null
+  guildCode: string | null,
+  signal: AbortSignal
 ): Promise<WarRoomData> {
   const params = new URLSearchParams()
   if (guildCode) {
@@ -21,7 +22,9 @@ async function fetchWarRoom(
     params.set('min_rank_index', String(minRankIndex))
   }
 
-  const response = await fetch(`/api/guild-war/war-room?${params.toString()}`)
+  const response = await fetch(`/api/guild-war/war-room?${params.toString()}`, {
+    signal
+  })
   if (!response.ok) {
     throw new Error('Failed to load the War Room')
   }
@@ -71,8 +74,8 @@ async function fetchWarRoom(
 export function useWarRoom(minRankIndex = 9, guildCode: string | null = null) {
   return useQuery({
     queryKey: ['war-room', minRankIndex, guildCode],
-    queryFn: () => fetchWarRoom(minRankIndex, guildCode),
-    // Keep the current guild on screen while another loads.
+    queryFn: ({ signal }) => fetchWarRoom(minRankIndex, guildCode, signal),
+    // Keep the guild selector populated while the new scope loads.
     placeholderData: keepPreviousData,
     staleTime: 30_000,
     retry: 1

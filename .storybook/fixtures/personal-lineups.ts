@@ -13,7 +13,7 @@ const examples = [
   ['Imospekh', 'necroDestroyer', 'Necrons', 'Xenos'],
   ['Tigurius', 'ultraTigurius', 'Ultramarines', 'Imperial']
 ] as const
-const catalog = [
+export const personalCatalog = [
   ...examples.map(([display_name, unit_id]) => ({
     display_name,
     unit_id,
@@ -109,7 +109,9 @@ export function resetPersonalTeams(scene: string) {
 export function personalTeamTable(scene: string, table: string) {
   if (table === 'hero_mappings')
     return {
-      select: () => ({ order: async () => ({ data: catalog, error: null }) })
+      select: () => ({
+        order: async () => ({ data: personalCatalog, error: null })
+      })
     }
   if (table !== 'war_player_lineups') return
   const filters = new Map<string, unknown>()

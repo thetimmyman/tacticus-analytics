@@ -43,6 +43,7 @@ interface TeamFormDialogProps {
   /** A member's own team: no "use against" field, and the side is fixed once saved. */
   personal?: boolean
   catalog: HeroCatalog | undefined
+  initialSide?: WarSide
   onOpenChange: (open: boolean) => void
   onSave: (payload: TeamPayload) => Promise<void>
 }
@@ -50,12 +51,13 @@ interface TeamFormDialogProps {
 export default function TeamFormDialog({
   team,
   personal = false,
+  initialSide = 'offense',
   catalog,
   onOpenChange,
   onSave
 }: TeamFormDialogProps) {
   const [name, setName] = useState(team?.name ?? '')
-  const [side, setSide] = useState<WarSide>(team?.side ?? 'offense')
+  const [side, setSide] = useState<WarSide>(team?.side ?? initialSide)
   const [priority, setPriority] = useState(
     team?.priority != null ? String(team.priority) : ''
   )

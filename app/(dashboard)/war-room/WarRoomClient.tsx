@@ -1,25 +1,15 @@
 'use client'
-
-import { useMemo, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { Plus, RefreshCw } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 import {
-  Badge,
   Button,
-  Card,
-  CardContent,
-  EmptyState,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Spinner,
-  TabSelector
+  Panel,
+  PageHeader,
+  SegmentedToggle,
+  Skeleton
 } from '@tacticus/ui-kit'
 import { useHeroCatalog } from '@/app/lib/catalogs'
 import { usePlayerRoster } from '@/app/lib/hooks/shared'
-import { RankIcon } from '@/app/(dashboard)/roster/components/RankIcon'
 import { useWarRoom } from './hooks/useWarRoom'
 import MetaTeamTable from './MetaTeamTable'
 import TeamFormDialog from './TeamFormDialog'
@@ -29,391 +19,340 @@ import MyTeamsPanel from './MyTeamsPanel'
 import { useMetaInsights } from './use-meta-insights'
 import { warRoomCatalog } from './catalog'
 import { buildRosterIndex, findRosterHero } from './roster-match'
-import type {
-  MetaTeam,
-  MetaTeamHero,
-  TeamPayload,
-  TeamReadiness,
-  WarSide
-} from './types'
+import { teamsForSide, usageIndex } from './team-status'
+import { useSharedActions } from './useSharedActions'
+import type { WarSide } from './types'
 
-interface WarRoomClientProps {
-  canEdit: boolean
-}
+const views = [
+  { value: 'teams', label: 'Teams' },
+  { value: 'mine', label: 'My teams' },
+  { value: 'matchups', label: 'Matchups' },
+  { value: 'analytics', label: 'Usage' }
+] as const
+type View = (typeof views)[number]['value']
 
-type View = 'teams' | 'mine' | 'matchups' | 'analytics'
-
-const RANK_NAMES: Record<number, string> = {
-  0: 'Stone I',
-  1: 'Stone II',
-  2: 'Stone III',
-  3: 'Iron I',
-  4: 'Iron II',
-  5: 'Iron III',
-  6: 'Bronze I',
-  7: 'Bronze II',
-  8: 'Bronze III',
-  9: 'Silver I',
-  10: 'Silver II',
-  11: 'Silver III',
-  12: 'Gold I',
-  13: 'Gold II',
-  14: 'Gold III',
-  15: 'Diamond I',
-  16: 'Diamond II',
-  17: 'Diamond III',
-  18: 'Adamantium I',
-  19: 'Adamantium II',
-  20: 'Adamantium III',
-  21: 'Mythic I',
-  22: 'Mythic II',
-  23: 'Mythic III'
-}
-
-async function responseError(
-  response: Response,
-  fallback: string
-): Promise<string> {
-  try {
-    const payload = (await response.json()) as {
-      error?: string | { message?: string }
-      message?: string
-    }
-    if (typeof payload.error === 'string') return payload.error
-    if (payload.error?.message) return payload.error.message
-    if (payload.message) return payload.message
-  } catch {
-    // The status-specific fallback below is the useful message.
-  }
-  return fallback
-}
-
-export default function WarRoomClient({ canEdit }: WarRoomClientProps) {
-  // null = the caller's own guild; the API resolves it from the session.
-  const [selectedGuild, setSelectedGuild] = useState<string | null>(null)
-  const { data, isLoading, error, refetch } = useWarRoom(9, selectedGuild)
+type WarRoomClientProps = { canEdit: boolean; raidSeason?: string | null }
+export default function WarRoomClient({
+  canEdit,
+  raidSeason = null
+}: WarRoomClientProps) {
+  const prefix = useId()
+  const [selectedGuild, chooseGuild] = useState<string | null>(null)
+  const [minRank, setMinRank] = useState(9)
+  const [side, showSide] = useState<WarSide>('offense')
+  const [view, showView] = useState<View>('teams')
+  const room = useWarRoom(minRank, selectedGuild)
+  const loading = room.isLoading || room.isPlaceholderData
+  const previous = room.data
+  const data = room.isPlaceholderData ? undefined : room.data
+  const own = data?.isOwnGuild === true
+  const switchingRank =
+    room.isPlaceholderData &&
+    selectedGuild === null &&
+    previous?.isOwnGuild &&
+    previous.minRankIndex != null &&
+    previous.minRankIndex !== minRank
+  const current = own || switchingRank ? view : 'teams'
+  const options = previous?.guilds ?? []
+  const guild = selectedGuild ?? data?.guildCode ?? previous?.ownGuildCode ?? ''
+  const editable = canEdit && own && !!data?.guildCode && !room.error
+  const actions = useSharedActions(
+    editable ? (data?.guildCode ?? null) : null,
+    showSide
+  )
+  const status = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    // The dialog opener may disappear after a delete, a role change or a filter match.
+    if (
+      actions.notice &&
+      actions.editing === undefined &&
+      document.activeElement === document.body
+    )
+      status.current?.focus()
+  }, [actions.notice, actions.editing])
   const { data: baseCatalog } = useHeroCatalog()
   const catalog = useMemo(() => warRoomCatalog(baseCatalog), [baseCatalog])
   const roster = usePlayerRoster()
-  const queryClient = useQueryClient()
-  const metaInsights = useMetaInsights()
-  const metaSnapshot = metaInsights.data ?? null
-  const [side, setSide] = useState<WarSide>('offense')
-  const [view, setView] = useState<View>('teams')
-  const [dialogOpen, setDialogOpen] = useState(false)
-  const [editingTeam, setEditingTeam] = useState<MetaTeam | null>(null)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
-
-  const readinessById = useMemo(() => {
-    const map = new Map<string, TeamReadiness>()
-    for (const readiness of data?.readiness ?? []) {
-      map.set(readiness.team_id, readiness)
-    }
-    return map
-  }, [data?.readiness])
-
-  const usedByUnit = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const usage of data?.myUsage ?? []) {
-      map.set(
-        usage.unit_id,
-        (map.get(usage.unit_id) ?? 0) + usage.times_fielded
-      )
-    }
-    return map
-  }, [data?.myUsage])
-
-  const teamsBySide = useMemo(() => {
-    const teams = data?.teams ?? []
-    return {
-      offense: teams.filter((team) => team.side === 'offense'),
-      defense: teams.filter((team) => team.side === 'defense')
-    }
-  }, [data?.teams])
-
-  const rosterByAlias = useMemo(
-    () => buildRosterIndex([...roster.heroes, ...roster.machinesOfWar]),
+  const rosterIndex = useMemo(
+    () =>
+      buildRosterIndex([
+        ...(roster.heroes ?? []),
+        ...(roster.machinesOfWar ?? [])
+      ]),
     [roster.heroes, roster.machinesOfWar]
   )
+  const getHero = (unitId: string) =>
+    findRosterHero(unitId, catalog, rosterIndex)
+  const rosterStatus = roster.isLoading
+    ? 'loading'
+    : roster.error
+      ? 'error'
+      : 'ready'
+  const insights = useMetaInsights()
+  const snapshot = insights.data ?? null
 
-  // Other guilds' teams are read-only: no edits, readiness or war usage.
-  const isOwnGuild = data?.isOwnGuild ?? selectedGuild === null
-  const canEditShown = canEdit && isOwnGuild
-  const minRankName =
-    data && isOwnGuild ? RANK_NAMES[data.minRankIndex] : undefined
-  const guildOptions = data?.guilds ?? []
-  const activeGuildCode = data?.guildCode ?? selectedGuild ?? ''
-  const activeView: View = isOwnGuild ? view : 'teams'
-
-  function selectGuild(guildCode: string) {
-    setSelectedGuild(guildCode === data?.ownGuildCode ? null : guildCode)
-    setDeleteError(null)
+  const bySide = useMemo(
+    () => ({
+      offense: teamsForSide(data?.teams ?? [], 'offense'),
+      defense: teamsForSide(data?.teams ?? [], 'defense')
+    }),
+    [data?.teams]
+  )
+  const readinessById = useMemo(
+    () => new Map((data?.readiness ?? []).map((r) => [r.team_id, r])),
+    [data?.readiness]
+  )
+  const usedByUnit = useMemo(
+    () => usageIndex(data?.myUsage ?? [], catalog),
+    [data?.myUsage, catalog]
+  )
+  function changeGuild(next: string | null) {
+    actions.clear()
+    chooseGuild(next === previous?.ownGuildCode ? null : next)
+    showView('teams')
   }
-
-  function getRosterHero(unitId: string) {
-    return findRosterHero(unitId, catalog, rosterByAlias)
-  }
-
-  function openCreate() {
-    setEditingTeam(null)
-    setDialogOpen(true)
-  }
-
-  function openEdit(team: MetaTeam) {
-    setEditingTeam(team)
-    setDialogOpen(true)
-  }
-
-  async function saveTeam(payload: TeamPayload) {
-    // TeamFormDialog renders rejected onSave errors; normalize transport failures.
-    try {
-      const method = editingTeam ? 'PATCH' : 'POST'
-      const body = editingTeam ? { id: editingTeam.id, ...payload } : payload
-      const response = await fetch('/api/guild-war/war-room', {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      })
-
-      if (!response.ok) {
-        throw new Error(await responseError(response, 'Failed to save team'))
-      }
-
-      await queryClient.invalidateQueries({
-        queryKey: ['war-room']
-      })
-    } catch (error) {
-      throw error instanceof Error ? error : new Error('Failed to save team')
-    }
-  }
-
-  /** Replace (or add) the team's MoW; PATCH leaves every other field as saved. */
-  async function applyMow(team: MetaTeam, unitId: string) {
-    const heroes: MetaTeamHero[] = [
-      ...team.heroes.filter((hero) => hero.role !== 'mow'),
-      { unitId, role: 'mow' }
-    ]
-    const response = await fetch('/api/guild-war/war-room', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: team.id, heroes })
-    })
-    if (!response.ok) {
-      throw new Error(await responseError(response, 'Failed to update MoW'))
-    }
-    await queryClient.invalidateQueries({ queryKey: ['war-room'] })
-  }
-
-  async function deleteTeam(team: MetaTeam) {
-    if (!window.confirm(`Delete the "${team.name}" shared team?`)) return
-
-    setDeleteError(null)
-    try {
-      const response = await fetch(
-        `/api/guild-war/war-room?id=${encodeURIComponent(team.id)}`,
-        { method: 'DELETE' }
-      )
-      if (!response.ok) {
-        const message = await responseError(response, 'Failed to delete team')
-        setDeleteError(message)
-        return
-      }
-
-      await queryClient.invalidateQueries({
-        queryKey: ['war-room']
-      })
-    } catch (error) {
-      setDeleteError(
-        error instanceof Error ? error.message : 'Failed to delete team'
-      )
-    }
-  }
-
-  const activeTeams = teamsBySide[side]
-
+  const tabPanel = own || switchingRank
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-3xl font-bold text-primary-wh40k">War Room</h1>
-            {data && isOwnGuild ? (
-              <Badge
-                variant="warning"
-                title={`Battlefield minimum gear: ${minRankName ?? ''}`}
-                className="gap-1"
+    <div className="min-w-0 space-y-(--kit-gap) text-primary-wh40k">
+      <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center xl:gap-4">
+        <PageHeader
+          title="War Room"
+          className="mb-0 items-center justify-between xl:shrink-0 [&>div:first-child]:basis-auto [&>div:last-child]:basis-auto"
+          actions={
+            editable && current === 'teams' ? (
+              <Button
+                className="min-h-11 gap-1.5 px-3 text-sm"
+                type="button"
+                onClick={() => actions.edit(null)}
               >
-                Min <RankIcon rank={data.minRankIndex} size="sm" />
-              </Badge>
-            ) : null}
-          </div>
-          <p className="mt-2 text-sm text-secondary-wh40k">
-            {isOwnGuild
-              ? 'Shared offense and defense lineups with your readiness and current-war hero usage'
-              : 'Browsing a cluster guild\u2019s shared offense and defense lineups (read-only)'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {guildOptions.length > 1 ? (
-            <Select value={activeGuildCode} onValueChange={selectGuild}>
-              <SelectTrigger className="w-56" aria-label="Guild">
-                <SelectValue placeholder="Guild" />
-              </SelectTrigger>
-              <SelectContent>
-                {guildOptions.map((guild) => (
-                  <SelectItem key={guild.guildCode} value={guild.guildCode}>
-                    {guild.guildCode === data?.ownGuildCode
-                      ? `${guild.label} (your guild)`
-                      : `${guild.label} (${guild.teamCount})`}
-                  </SelectItem>
+                <Plus className="size-4" aria-hidden />
+                New team
+              </Button>
+            ) : undefined
+          }
+        />
+        {(tabPanel || options.length > 1) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 xl:flex-1 xl:justify-end">
+            {options.length > 1 && (
+              <select
+                aria-label="Guild"
+                value={guild}
+                onChange={(event) => changeGuild(event.target.value)}
+                className="min-h-11 min-w-0 max-w-full flex-1 basis-60 rounded-lg border border-(--card-border) bg-(--input-bg) px-2 text-sm font-medium sm:max-w-sm"
+              >
+                {options.map((option) => (
+                  <option key={option.guildCode} value={option.guildCode}>
+                    {option.label}
+                    {option.guildCode === previous?.ownGuildCode
+                      ? ' · Yours'
+                      : ' · ' + option.teamCount}
+                  </option>
                 ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-          {canEditShown && activeView === 'teams' ? (
-            <Button onClick={openCreate}>
-              <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
-              New team
-            </Button>
-          ) : null}
-        </div>
+              </select>
+            )}
+            {tabPanel && (
+              <SegmentedToggle<View>
+                label="War Room views"
+                semantics="tab"
+                idPrefix={prefix}
+                value={current}
+                options={views.map((item) => ({
+                  ...item,
+                  controls: prefix + '-view-' + item.value
+                }))}
+                className="w-full sm:w-auto [&_button]:min-h-11 [&_button]:px-1 sm:[&_button]:px-3 sm:[&_button]:text-sm"
+                onChange={(next) => {
+                  showView(next)
+                  actions.clear()
+                }}
+              />
+            )}
+          </div>
+        )}
       </div>
-
-      {isOwnGuild ? (
-        <TabSelector
-          tabs={[
-            { id: 'teams', label: 'Teams' },
-            { id: 'mine', label: 'My teams' },
-            { id: 'matchups', label: 'Matchups' },
-            { id: 'analytics', label: 'Analytics' }
-          ]}
-          activeTab={view}
-          onTabChange={(value) => setView(value as View)}
-        />
-      ) : null}
-
-      {activeView === 'teams' ? (
-        <TabSelector
-          tabs={[
-            {
-              id: 'offense',
-              label: `Offense (${teamsBySide.offense.length})`
-            },
-            { id: 'defense', label: `Defense (${teamsBySide.defense.length})` }
-          ]}
-          activeTab={side}
-          onTabChange={(value) => setSide(value as WarSide)}
-        />
-      ) : null}
-
-      {deleteError ? (
-        <div
-          role="alert"
-          className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500"
+      {data && !own && (
+        <p className="text-sm text-secondary-wh40k">
+          Shared teams · read-only. Readiness and usage are available for your
+          own guild.
+        </p>
+      )}
+      {loading && !switchingRank && (
+        <Panel>
+          <p role="status" className="text-sm">
+            Loading War Room…
+          </p>
+          <Skeleton className="mt-3 h-32 rounded-lg" />
+        </Panel>
+      )}
+      {room.error && (
+        <Panel>
+          <div className="flex flex-wrap items-center gap-2" role="alert">
+            <p className="min-w-0 flex-1 basis-40 text-sm">
+              {data
+                ? 'Could not refresh. Showing the last results.'
+                : 'Could not load these teams.'}
+            </p>
+            <Button
+              type="button"
+              className="min-h-11 text-sm"
+              variant="outline"
+              onClick={() => void room.refetch()}
+              loading={room.isFetching}
+              loadingText="Retrying…"
+            >
+              Try again
+            </Button>
+            {!selectedGuild && minRank !== 9 && !data && (
+              <Button
+                type="button"
+                className="min-h-11 text-sm"
+                variant="outline"
+                onClick={() => setMinRank(9)}
+              >
+                Reset to Silver I
+              </Button>
+            )}
+            {selectedGuild && (
+              <Button
+                type="button"
+                className="min-h-11 text-sm"
+                variant="outline"
+                onClick={() => changeGuild(null)}
+              >
+                My guild
+              </Button>
+            )}
+          </div>
+        </Panel>
+      )}
+      {rosterStatus === 'error' &&
+        data &&
+        (current === 'teams' || current === 'mine') && (
+          <div
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm"
+            role="status"
+          >
+            <p className="min-w-0 flex-1 basis-44 text-secondary-wh40k">
+              Roster details unavailable.
+              {own && current === 'teams'
+                ? ' Readiness uses your saved roster.'
+                : ''}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 text-sm"
+              onClick={() => void roster.refetch()}
+            >
+              Retry roster
+            </Button>
+          </div>
+        )}
+      {actions.notice && (
+        <p
+          role="status"
+          ref={status}
+          tabIndex={-1}
+          className="scroll-mt-24 rounded-md text-sm font-medium wrap-anywhere"
         >
-          {deleteError}
+          {actions.notice}
+        </p>
+      )}
+      {(data || switchingRank) && (
+        <div
+          role={tabPanel ? 'tabpanel' : undefined}
+          id={prefix + '-view-' + current}
+          aria-labelledby={tabPanel ? prefix + '-' + current : undefined}
+          className="min-w-0 space-y-(--kit-gap)"
+        >
+          {current === 'teams' && (
+            <MetaTeamTable
+              key={guild}
+              teams={bySide[side]}
+              readinessById={readinessById}
+              usedByUnit={usedByUnit}
+              catalog={catalog}
+              canEdit={editable}
+              onEdit={actions.edit}
+              onDelete={actions.remove}
+              getHeroById={getHero}
+              readinessAvailable={!!tabPanel}
+              rosterStatus={rosterStatus}
+              minRankIndex={tabPanel ? minRank : null}
+              metaSnapshot={snapshot}
+              onUseMow={actions.useMachine}
+              raidSeason={raidSeason}
+              loading={!!switchingRank}
+              side={side}
+              counts={{
+                offense: bySide.offense.length,
+                defense: bySide.defense.length
+              }}
+              onSide={(next) => {
+                actions.clear()
+                showSide(next)
+              }}
+              onMinRank={setMinRank}
+            />
+          )}
+          {current === 'mine' && (
+            <MyTeamsPanel
+              catalog={catalog}
+              getHeroById={getHero}
+              rosterStatus={rosterStatus}
+            />
+          )}
+          {current === 'matchups' &&
+            (snapshot ? (
+              <MatchupsPanel
+                snapshot={snapshot}
+                offense={bySide.offense}
+                defense={bySide.defense}
+                readinessById={readinessById}
+                usedByUnit={usedByUnit}
+              />
+            ) : (
+              <Panel>
+                <p
+                  role={insights.isError ? 'alert' : 'status'}
+                  className="text-sm"
+                >
+                  {insights.isPending
+                    ? 'Loading matchups…'
+                    : insights.isError
+                      ? 'Could not load matchups.'
+                      : 'No matchup data yet. The report updates hourly.'}
+                </p>
+                {insights.isError && (
+                  <Button
+                    className="mt-2 min-h-11 text-sm"
+                    type="button"
+                    variant="outline"
+                    onClick={() => void insights.refetch()}
+                  >
+                    Try again
+                  </Button>
+                )}
+              </Panel>
+            ))}
+          {current === 'analytics' && (
+            <WarRoomAnalytics usage={data?.usage ?? []} catalog={catalog} />
+          )}
         </div>
-      ) : null}
-
-      {isLoading ? (
-        <Card className="border-(--card-border) bg-(--bg-primary)">
-          <CardContent className="flex justify-center py-16">
-            <Spinner label="Loading War Room" />
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {error && !isLoading ? (
-        <Card className="border-(--card-border) bg-(--bg-primary)">
-          <CardContent className="py-8">
-            <EmptyState
-              title="Failed to load the War Room"
-              action={
-                <Button variant="outline" onClick={() => void refetch()}>
-                  <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
-                  Retry
-                </Button>
-              }
-            >
-              {error instanceof Error ? error.message : 'Unknown error'}
-            </EmptyState>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {!isLoading && !error && activeView === 'teams' ? (
-        <MetaTeamTable
-          teams={activeTeams}
-          readinessById={readinessById}
-          usedByUnit={usedByUnit}
-          catalog={catalog}
-          canEdit={canEditShown}
-          onEdit={openEdit}
-          onDelete={(team) => void deleteTeam(team)}
-          getHeroById={getRosterHero}
-          readinessAvailable={isOwnGuild}
-          rosterStatus={
-            roster.isLoading ? 'loading' : roster.error ? 'error' : 'ready'
-          }
-          minRankIndex={isOwnGuild ? (data?.minRankIndex ?? null) : null}
-          metaSnapshot={metaSnapshot}
-          onUseMow={applyMow}
-        />
-      ) : null}
-
-      {!isLoading && !error && activeView === 'mine' ? (
-        <MyTeamsPanel
-          catalog={catalog}
-          getHeroById={getRosterHero}
-          rosterStatus={
-            roster.isLoading ? 'loading' : roster.error ? 'error' : 'ready'
-          }
-        />
-      ) : null}
-
-      {!isLoading && !error && activeView === 'matchups' && !metaSnapshot ? (
-        <Card className="border-(--card-border) bg-(--bg-primary)">
-          <CardContent className="py-8">
-            <EmptyState
-              title={
-                metaInsights.isPending
-                  ? 'Loading meta data…'
-                  : metaInsights.isError
-                    ? 'Meta data could not be loaded'
-                    : 'Meta data has not been built yet'
-              }
-            >
-              {metaInsights.isPending
-                ? null
-                : 'It is rebuilt from recorded battles every hour.'}
-            </EmptyState>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {!isLoading && !error && activeView === 'matchups' && metaSnapshot ? (
-        <MatchupsPanel
-          snapshot={metaSnapshot}
-          offense={teamsBySide.offense}
-          defense={teamsBySide.defense}
-          readinessById={readinessById}
-          usedByUnit={usedByUnit}
-        />
-      ) : null}
-
-      {!isLoading && !error && activeView === 'analytics' ? (
-        <WarRoomAnalytics usage={data?.usage ?? []} catalog={catalog} />
-      ) : null}
-
-      {dialogOpen ? (
+      )}
+      {actions.editing !== undefined && (
         <TeamFormDialog
-          key={editingTeam?.id ?? 'new'}
-          team={editingTeam}
+          key={actions.editing?.id ?? 'new'}
+          initialSide={side}
+          team={actions.editing}
           catalog={catalog}
-          onOpenChange={setDialogOpen}
-          onSave={saveTeam}
+          onOpenChange={(open) => {
+            if (!open) actions.edit(undefined)
+          }}
+          onSave={actions.save}
         />
-      ) : null}
+      )}
+      {actions.dialog}
     </div>
   )
 }

@@ -64,13 +64,15 @@ interface DataTableBaseProps<Row, Key extends string> {
   rowClassName?: (row: Row) => string | undefined
   empty?: ReactNode
   /**
-   * Cards replace the table below `lg`; numeric comparison matrices stay tables.
+   * Cards replace the table below the chosen breakpoint. Numeric comparison matrices stay tables.
    * Both views use the same resolved rows and sort state.
    * 'auto' uses the first column as title and the remaining label/value pairs.
    * Automatic cards require a column; a custom renderer owns its content and
    * may use no table columns.
    */
   mobileCard?: 'auto' | ((row: Row) => ReactNode)
+  /** Wider reports can keep the card view when the desktop sidebar first appears. */
+  tableFrom?: 'lg' | 'xl'
   className?: string
   tableClassName?: string
   /** Accessible name for the native table, including compact comparisons. */
@@ -134,6 +136,7 @@ export function DataTable<Row, Key extends string = string>({
   rowClassName,
   empty,
   mobileCard,
+  tableFrom = 'lg',
   className,
   tableClassName,
   'aria-label': tableLabel,
@@ -395,7 +398,8 @@ export function DataTable<Row, Key extends string = string>({
         <div
           className={clsx(
             'flex items-center justify-between gap-2 border-b border-(--card-border) px-2 text-sm text-secondary-wh40k',
-            mobileCard && 'hidden lg:flex'
+            mobileCard &&
+              (tableFrom === 'xl' ? 'hidden xl:flex' : 'hidden lg:flex')
           )}
           data-testid="datatable-scroll-hint"
         >
@@ -426,7 +430,10 @@ export function DataTable<Row, Key extends string = string>({
       )}
       {mobileCard && sortableColumns.length > 0 && (
         <div
-          className="@container/sorting mb-2 flex min-w-0 flex-wrap items-center gap-2 lg:hidden"
+          className={clsx(
+            '@container/sorting mb-2 flex min-w-0 flex-wrap items-center gap-2',
+            tableFrom === 'xl' ? 'xl:hidden' : 'lg:hidden'
+          )}
           data-testid="datatable-mobile-sort"
         >
           <label
@@ -537,7 +544,10 @@ export function DataTable<Row, Key extends string = string>({
         >
           {mobileCard && (
             <div
-              className="lg:hidden [&_button]:min-h-11 [&_button]:min-w-11"
+              className={clsx(
+                '[&_button]:min-h-11 [&_button]:min-w-11',
+                tableFrom === 'xl' ? 'xl:hidden' : 'lg:hidden'
+              )}
               data-testid="datatable-mobile-cards"
             >
               {mobileList}
@@ -547,7 +557,8 @@ export function DataTable<Row, Key extends string = string>({
             aria-label={tableLabel}
             className={clsx(
               'w-full text-sm tabular-nums',
-              mobileCard && 'hidden lg:table',
+              mobileCard &&
+                (tableFrom === 'xl' ? 'hidden xl:table' : 'hidden lg:table'),
               tableClassName
             )}
           >
