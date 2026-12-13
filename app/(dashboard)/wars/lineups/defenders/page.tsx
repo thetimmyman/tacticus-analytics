@@ -1,3 +1,4 @@
+import { requireAuth } from '@/app/lib/auth'
 import { Suspense } from 'react'
 import { createPageMetadata } from '@/app/lib/metadata'
 import DefenderPerformancePage from '@/app/(dashboard)/wars/performance/defenders/ClientPage'
@@ -9,10 +10,11 @@ export const metadata = createPageMetadata({
   path: '/wars/lineups/defenders'
 })
 
-export default function Page() {
+export default async function Page() {
+  const { profile } = await requireAuth()
   return (
-    <Suspense fallback={null}>
-      <DefenderPerformancePage />
+    <Suspense fallback={<p role="status">Loading hero results…</p>}>
+      <DefenderPerformancePage guildCode={profile.guild_code ?? null} />
     </Suspense>
   )
 }

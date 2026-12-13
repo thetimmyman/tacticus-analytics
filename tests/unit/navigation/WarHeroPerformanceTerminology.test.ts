@@ -23,11 +23,11 @@ const warsLayout = readSource('app/(dashboard)/wars/layout.tsx')
 describe('Guild War hero-performance terminology', () => {
   it('uses the lineups navigation vocabulary in both linked client pages', () => {
     expect(offenseClient).toContain('title="Offense Heroes"')
-    expect(offenseClient).toContain('<CardTitle>Top Offense Heroes</CardTitle>')
+    expect(offenseClient).toContain('side="offense"')
     expect(offenseClient).not.toMatch(/Attacker Performance|Top Attackers/)
 
     expect(defenseClient).toContain('title="Defense Heroes"')
-    expect(defenseClient).toContain('<CardTitle>Top Defense Heroes</CardTitle>')
+    expect(defenseClient).toContain('side="defense"')
     expect(defenseClient).not.toMatch(/Defender Performance|Top Defenders/)
   })
 

@@ -82,27 +82,29 @@ export function WarsFAQ() {
       </Topic>
       <Topic question={<>Offense &amp; Defense Heroes — Hero Performance</>}>
         <p>
-          Uses count appearances in completed battles. Win rate shows the share
-          of those appearances that ended in a win for the selected side.
-          Average score and kills describe the battles a hero appeared in. A
-          single hero’s contribution can’t be isolated from the lineup.
+          Uses count appearances in your guild’s battles. Offense shows the
+          share of attacks that captured a zone. Defense shows how often your
+          guild held the zone and how many points the attackers earned.
         </p>
         <p>
           Offense reads <code>attacker_units_json</code> and defense reads{' '}
           <code>defender_units_json</code>. A missing portrait can mean the hero
-          has no matching catalog image.
+          has no matching catalog image. Scores and kills describe the battle as
+          a whole. A dash means an average is unavailable. Select a hero to
+          compare another hero in the same period.
         </p>
       </Topic>
       <Topic question="How do lineups, cores and pairs differ?">
         <p>
-          A lineup groups the same heroes regardless of slot order. A core is
-          three heroes used together, while pair synergy covers two. Flex
-          options show other heroes seen alongside them.
+          A lineup groups five heroes regardless of slot order. A core is a pair
+          or trio used together. Flex options show other heroes seen alongside
+          the core.
         </p>
         <p>
-          Core rankings use global matches. Three-hero cores include archived
-          community data. Pairs use tracked battles. Compare the number of uses
-          before trusting a high win rate.
+          Global lineups and trios include archived community data. Pairs use
+          tracked battles. The results include up to 500 of the most used groups
+          in your selection. Pin one to compare another group with it. Check the
+          number of uses before trusting a high rate.
         </p>
       </Topic>
       <Topic question="How do I check a team?">

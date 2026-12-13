@@ -1,5 +1,8 @@
-import { redirect } from 'next/navigation'
+import {
+  redirectToReport,
+  type ReportLink
+} from '@/app/(dashboard)/wars/_lib/report-redirect'
 
-export default function Page() {
-  redirect('/wars/lineups/attackers')
+export default async function Page(props: ReportLink) {
+  return redirectToReport('/wars/lineups/attackers', props)
 }

@@ -48,9 +48,9 @@ function view(
         <RadixTooltipProvider>
           {section === 'heroes' ? (
             side === 'offense' ? (
-              <AttackerPerformancePage />
+              <AttackerPerformancePage guildCode="EXAMPLE" />
             ) : (
-              <DefenderPerformancePage />
+              <DefenderPerformancePage guildCode="EXAMPLE" />
             )
           ) : (
             <WarCombinations side={side} size={section === 'lineups' ? 5 : 3} />
@@ -78,3 +78,21 @@ export const Defenders = view('defense', 'heroes')
 export const HeroesPending = view('offense', 'heroes')
 export const HeroesRetry = view('defense', 'heroes')
 export const NoHeroes = view('defense', 'heroes')
+
+export const NoGuild: Story = {
+  parameters: {
+    nextjs: {
+      navigation: {
+        pathname: '/wars/lineups/defenders',
+        query: { season: '112' }
+      }
+    }
+  },
+  render: () => (
+    <ExampleShell role="member">
+      <RadixTooltipProvider>
+        <DefenderPerformancePage guildCode={null} />
+      </RadixTooltipProvider>
+    </ExampleShell>
+  )
+}

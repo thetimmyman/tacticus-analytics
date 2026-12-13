@@ -77,7 +77,7 @@ describe('PerformanceTable', () => {
     const cells = screen
       .getAllByRole('row')
       .slice(1)
-      .map((row) => within(row).getAllByRole('cell')[0]?.textContent)
+      .map((row) => within(row).getByRole('rowheader').textContent)
     expect(cells[0]).toContain('Bravo')
     expect(cells[1]).toContain('Charlie')
     expect(cells[2]).toContain('Alpha')

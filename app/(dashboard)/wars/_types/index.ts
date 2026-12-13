@@ -148,12 +148,14 @@ export type MapStats = {
 
 export type UnitPerformance = {
   unit: Unit
+  /** Keep distinct source rows stable if two aliases resolve to the same portrait. */
+  sourceKey?: string
   uses: number
   wins: number
   losses: number
   winRate: number
-  avgScore: number
-  avgKills: number
+  avgScore: number | null
+  avgKills: number | null
 }
 
 export type TeamAnalysis = {
@@ -199,14 +201,4 @@ export type WarStatsRow = {
   win_rate: number
   hold_rate: number
   avg_score: number
-}
-
-export type HeroPerformanceRow = {
-  hero_key: string
-  uses: number
-  wins: number
-  losses: number
-  win_rate: number
-  avg_score: number
-  avg_kills: number
 }
