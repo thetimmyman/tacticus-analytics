@@ -1,68 +1,76 @@
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
+import { Panel, Stat } from '@tacticus/ui-kit'
+import { BarMeter } from '@/app/components/ui/BarMeter'
 import type { GuildSummary } from '../_types'
-import { formatNumber } from './war-shared'
 
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+function Rate({
+  count,
+  value,
+  defense = false
+}: {
+  count: number
+  value: number
+  defense?: boolean
+}) {
+  const label = defense ? 'defenses' : 'attacks'
+  return (
+    <div className="min-w-0 space-y-1">
+      {count === 0 ? (
+        <p className="text-sm font-medium">
+          {defense ? 'No defenses' : 'No attacks'}
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-baseline justify-between gap-x-1">
+            <span className="text-xs text-secondary-wh40k">
+              {number.format(count)}{' '}
+              {count === 1 ? (defense ? 'defense' : 'attack') : label}
+            </span>
+            <span className="text-sm font-semibold tabular-nums">
+              {number.format(value)}% {defense ? 'held' : 'captured'}
+            </span>
+          </div>
+          <BarMeter
+            ariaLabel={defense ? 'Hold rate' : 'Capture rate'}
+            size="sm"
+            value={value}
+            tone={defense ? 'success' : 'accent'}
+            animate={false}
+          />
+        </>
+      )}
+    </div>
+  )
+}
 export default function GuildSummaryCard({
   summary
 }: {
   summary: GuildSummary
 }) {
   return (
-    <Card className="border-(--border) bg-(--bg-primary)">
-      <CardHeader className="pb-2">
-        <CardTitle>{summary.guildName}</CardTitle>
-      </CardHeader>
-      <CardContent className="pt-4 space-y-5">
-        <div className="text-sm text-secondary-wh40k">
-          <span title="Official war scoring: includes zone-capture bonuses (up to ~40K per capture, credited to the player who lands the capture). Summed from recorded battles.">
-            Official score {formatNumber(summary.totalScore)}
-          </span>{' '}
-          | Attacks {formatNumber(summary.totalAttacks)} | Defends{' '}
-          {formatNumber(summary.totalDefenses)}
+    <Panel title={summary.guildName} headingLevel={2}>
+      <div className="space-y-3">
+        <div className="grid grid-cols-3 gap-2">
+          <Stat label="Points" value={number.format(summary.totalScore)} />
+          <Stat
+            label="Perfect hits"
+            value={number.format(summary.perfectHits)}
+          />
+          <Stat label="Conceded" value={number.format(summary.totalConceded)} />
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-lg border border-(--border) bg-(--bg-secondary) p-4 space-y-1">
-            <div className="text-xs text-(--text-tertiary)">Perfect</div>
-            <div className="text-lg font-semibold text-primary-wh40k">
-              {formatNumber(summary.perfectHits)}
-            </div>
-          </div>
-          <div className="rounded-lg border border-(--border) bg-(--bg-secondary) p-4 space-y-1">
-            <div className="text-xs text-(--text-tertiary)">Attacks</div>
-            <div className="text-lg font-semibold text-primary-wh40k">
-              {formatNumber(summary.totalAttacks)}
-            </div>
-          </div>
-          <div
-            className="rounded-lg border border-(--border) bg-(--bg-secondary) p-4 space-y-1"
-            title="Official war scoring: includes zone-capture bonuses (up to ~40K per capture, credited to the player who lands the capture)."
-          >
-            <div className="text-xs text-(--text-tertiary)">
-              Official Points
-            </div>
-            <div className="text-lg font-semibold text-primary-wh40k">
-              {formatNumber(summary.totalScore)}
-            </div>
-          </div>
-          <div className="rounded-lg border border-(--border) bg-(--bg-secondary) p-4 space-y-1">
-            <div className="text-xs text-(--text-tertiary)">Defended</div>
-            <div className="text-lg font-semibold text-primary-wh40k">
-              {formatNumber(summary.totalDefenses)}
-            </div>
-          </div>
-          <div className="rounded-lg border border-(--border) bg-(--bg-secondary) p-4 space-y-1">
-            <div className="text-xs text-(--text-tertiary)">Conceded</div>
-            <div className="text-lg font-semibold text-primary-wh40k">
-              {formatNumber(summary.totalConceded)}
-            </div>
-          </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Rate count={summary.totalAttacks} value={summary.winRate} />
+          <Rate
+            count={summary.totalDefenses}
+            value={summary.holdRate}
+            defense
+          />
         </div>
-        <div className="flex flex-wrap gap-4 text-sm text-secondary-wh40k">
-          <span>Win rate {summary.winRate}%</span>
-          <span>Hold rate {summary.holdRate}%</span>
-          <span>Guild tag {summary.guildTag}</span>
-        </div>
-      </CardContent>
-    </Card>
+        <p className="text-xs text-secondary-wh40k">
+          Player points include recorded zone bonuses. The War Board caps large
+          capture bonuses to estimate contributions.
+        </p>
+      </div>
+    </Panel>
   )
 }

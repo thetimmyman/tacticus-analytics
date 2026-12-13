@@ -188,15 +188,82 @@ export function exampleBoardZones(scene: string): ZoneCell[] {
   })
 }
 
+export function examplePlayers(
+  scene: string,
+  side: 'guild' | 'opponent'
+): PlayerStats[] {
+  if (scene === 'empty') return []
+  const guild = side === 'guild'
+  const all = roster(side, scene === 'long-name')
+  const zones = exampleZones()
+  const defenseOnly = scene === 'defenders'
+  const offenseOnly = scene === 'attackers'
+  const hits = guild ? 112 : 97
+  const other = guild ? 97 : 112
+  const targetFailures = guild ? 28 : 45
+  const holds = guild ? 45 : 28
+  let played = 0
+  let received = 0
+  return all.map((player, index) => {
+    const total = defenseOnly ? 0 : player.attacks.total
+    const defended = offenseOnly
+      ? 0
+      : Math.ceil((other - received) / (all.length - index))
+    const failBy = (n: number) =>
+      Math.round((Math.max(0, n - 10) * targetFailures) / (hits - 10))
+    const failed = failBy(played + total) - failBy(played)
+    const wins = total - failed
+    const holdBy = (n: number) =>
+      Math.min(n, 5) +
+      Math.round((Math.max(0, n - 5) * (holds - 5)) / (other - 5))
+    const held = holdBy(received + defended) - holdBy(received)
+    played += total
+    received += defended
+    const points = total * (guild ? 390 : 370)
+    return {
+      ...player,
+      assignedZoneType:
+        index === 7 ? undefined : zones[index % zones.length]?.zoneType,
+      attacks: {
+        total,
+        wins,
+        losses: failed,
+        points,
+        perfect: total
+          ? index === 0
+            ? 10
+            : index === 1
+              ? guild
+                ? 4
+                : 3
+              : 0
+          : 0,
+        failed,
+        winRate: total ? Math.round((1000 * wins) / total) / 10 : 0,
+        avgScore: total ? Math.round(points / total) : 0
+      },
+      defenses: {
+        total: defended,
+        holds: held,
+        breaches: defended - held,
+        conceded: defended * (guild ? 370 : 390),
+        holdRate: defended ? Math.round((1000 * held) / defended) / 10 : 0
+      }
+    }
+  })
+}
+
 export function warDetailReads(test: string) {
   const board = test.startsWith('board-')
-  const scene = board ? test.slice(6) : test
+  const players = test.startsWith('players-')
+  const scene = test.replace(/^(board|players)-/, '')
   const seen = new Set<string>()
   return (url: URL) => {
     const path = url.pathname.replace(/^\/api\/wars\/example-war/, '')
     if (
       !seen.has(path) &&
-      ((scene === 'retry' && path === (board ? '/board' : '')) ||
+      ((scene === 'retry' &&
+        path === (board ? '/board' : players ? '/players' : '')) ||
         (scene === 'stats-error' && path === '/stats') ||
         ((scene === 'zones-error' || scene === 'zone-error') &&
           path === '/zones'))
@@ -211,6 +278,13 @@ export function warDetailReads(test: string) {
         return Response.json(exampleWar(scene))
       case '/board':
         return Response.json(exampleBoard(scene))
+      case '/players':
+        return Response.json(
+          examplePlayers(
+            scene,
+            url.searchParams.get('side') === 'opponent' ? 'opponent' : 'guild'
+          )
+        )
       case '/stats':
         return Response.json(
           scene === 'no-defense'

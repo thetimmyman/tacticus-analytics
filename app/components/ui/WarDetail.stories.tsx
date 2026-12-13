@@ -1,3 +1,4 @@
+import WarPlayerStatsClient from '@/app/(dashboard)/wars/_components/WarPlayerStatsClient'
 import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import BoardClient from '@/app/(dashboard)/wars/[warId]/board/BoardClient'
 import ZoneStatsSection from '@/app/(dashboard)/wars/[warId]/board/ZoneStatsSection'
@@ -104,3 +105,28 @@ export const BoardRetry: Story = board()
 export const BoardZoneError: Story = board()
 export const BoardLongName: Story = board()
 export const BoardPending: Story = board()
+
+function playersPage(side: 'guild' | 'opponent'): Story {
+  return {
+    parameters: {
+      nextjs: {
+        navigation: {
+          pathname: '/wars/example-war/' + side,
+          query: { season: '112' }
+        }
+      }
+    },
+    render: () => (
+      <MatchReport>
+        <WarPlayerStatsClient warId="example-war" side={side} />
+      </MatchReport>
+    )
+  }
+}
+export const PlayersGuild: Story = playersPage('guild')
+export const PlayersOpponent: Story = playersPage('opponent')
+export const PlayersLongName: Story = playersPage('guild')
+export const PlayersDefenders: Story = playersPage('guild')
+export const PlayersAttackers: Story = playersPage('opponent')
+export const PlayersRetry: Story = playersPage('guild')
+export const PlayersEmpty: Story = playersPage('opponent')

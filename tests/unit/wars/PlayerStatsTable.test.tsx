@@ -69,7 +69,7 @@ describe('PlayerStatsTable', () => {
     const names = screen
       .getAllByRole('row')
       .slice(1)
-      .map((row) => within(row).getAllByRole('cell')[0]?.textContent)
+      .map((row) => within(row).getByRole('rowheader').textContent)
     expect(names[0]).toContain('Anna')
     expect(names[1]).toContain('Bill')
     expect(names[2]).toContain('Cara')
