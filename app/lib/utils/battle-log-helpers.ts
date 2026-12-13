@@ -19,6 +19,7 @@ export interface BattleLogEntry {
   heroDetails?: string | null
   machineOfWarDetails?: string | null
   Guild?: string | null
+  Season?: string | null
   categories?: string[]
 }
 
@@ -180,32 +181,17 @@ export function formatBattleLogTime(
 
   const date = new Date(timestamp)
 
-  const day = date.getDate()
-  const month = date.toLocaleString('en-US', { month: 'short' })
-  const dateStr = `${day}-${month}`
-
-  const time = date
-    .toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true
-    })
-    .replace(' ', '')
-
-  const timeZone =
-    date
-      .toLocaleTimeString('en-US', {
-        timeZoneName: 'short'
-      })
-      .split(' ')
-      .pop() || 'UTC'
-
-  return `${dateStr} ${time} ${timeZone}`
+  if (!Number.isFinite(date.getTime())) return '—'
+  return localTime.format(date)
 }
-
-export function getDamageTypeIcon(type: string | null): string {
-  return type === 'Bomb' ? '\u{1F4A3}' : '\u{2694}\u{FE0F}'
-}
+const localTime = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+  timeZoneName: 'short'
+})
 
 export function isKillingBlow(
   entry: Pick<BattleLogEntry, 'remainingHp'>
@@ -223,4 +209,14 @@ export function getBossLevel(
     return `L${entry.tier}`
   }
   return 'L?'
+}
+
+/** Match the entered text even when a player name contains a LIKE wildcard. */
+export function battleSearchPattern(term: string) {
+  return '%' + term.replace(/[\\%_]/g, (character) => '\\' + character) + '%'
+}
+
+export function playerOrBossPattern(term: string) {
+  const value = JSON.stringify(battleSearchPattern(term))
+  return 'displayName.ilike.' + value + ',Name.ilike.' + value
 }

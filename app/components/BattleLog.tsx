@@ -4,7 +4,7 @@ import { FilterBar } from '@/app/components/ui/FilterBar'
 import { Panel, SegmentedToggle } from '@tacticus/ui-kit'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { dbClient } from '@/app/lib/db/client'
 import { PlayerLink } from '@/app/components/ui/PlayerLink'
@@ -21,10 +21,12 @@ import {
 import { createComponentLogger } from '@/app/lib/logging/client'
 import {
   getBossLevel,
+  playerOrBossPattern,
   type BattleLogEntry
 } from '@/app/lib/utils/battle-log-helpers'
 import {
   useBattleLogData,
+  useBattlePage,
   type QueryModifier
 } from '@/app/lib/hooks/useBattleLogData'
 import {
@@ -55,26 +57,27 @@ export default function BattleLog({
   const [showType, setShowType] = useState<
     'all' | 'bosses' | 'prime1' | 'prime2' | 'bombs'
   >('all')
-  const [playerAvatarMap, setPlayerAvatarMap] = useState<Map<string, string>>(
-    new Map()
-  )
+  const [avatars, setAvatars] = useState<{
+    guild: string
+    map: Map<string, string>
+  }>()
   const [clusterCode, setClusterCode] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [damageFilter, setDamageFilter] = useState<
     'all' | 'high' | 'medium' | 'low'
   >('all')
   const [killingBlowsOnly, setKillingBlowsOnly] = useState(false)
-  const [page, setPage] = useState(0)
-  const filterValuesRef = useRef<string>('')
   const [pageSize, setPageSize] = useState(15)
 
-  const filterKey = `${selectedGuild}|${selectedSeason}|${showType}|${searchTerm}|${damageFilter}|${killingBlowsOnly}|${pageSize}`
-  useEffect(() => {
-    if (filterValuesRef.current && filterValuesRef.current !== filterKey) {
-      setPage(0)
-    }
-    filterValuesRef.current = filterKey
-  }, [filterKey])
+  const { page, setPage } = useBattlePage([
+    selectedGuild,
+    selectedSeason,
+    showType,
+    searchTerm,
+    damageFilter,
+    killingBlowsOnly,
+    pageSize
+  ])
 
   useEffect(() => {
     let cancelled = false
@@ -114,10 +117,8 @@ export default function BattleLog({
     else if (showType === 'prime2')
       query = query.in('damageType', ['Battle', 'Bomb']).eq('encounterId', 2)
     else if (showType === 'bombs') query = query.eq('damageType', 'Bomb')
-    if (searchTerm)
-      query = query.or(
-        `displayName.ilike.%${searchTerm}%,Name.ilike.%${searchTerm}%`
-      )
+    if (searchTerm.trim())
+      query = query.or(playerOrBossPattern(searchTerm.trim()))
     if (damageFilter === 'high') query = query.gte('damageDealt', 10000000)
     else if (damageFilter === 'medium')
       query = query.gte('damageDealt', 5000000).lt('damageDealt', 10000000)
@@ -130,6 +131,7 @@ export default function BattleLog({
     entries,
     loading,
     failed,
+    partial,
     retry,
     totalCount,
     heroMappings,
@@ -150,16 +152,15 @@ export default function BattleLog({
     deps: [showType, searchTerm, damageFilter, killingBlowsOnly]
   })
 
+  const visibleNames = JSON.stringify([
+    ...new Set(
+      entries.flatMap((entry) => (entry.displayName ? [entry.displayName] : []))
+    )
+  ])
   useEffect(() => {
     let cancelled = false
     const fetchAvatars = async () => {
-      const playerNames = [
-        ...new Set(
-          entries
-            .map((e) => e.displayName)
-            .filter((n): n is string => n !== null)
-        )
-      ]
+      const playerNames = JSON.parse(visibleNames) as string[]
       if (playerNames.length === 0) return
 
       try {
@@ -187,7 +188,7 @@ export default function BattleLog({
             if (url) newMap.set(pm.display_name, url)
           }
         })
-        setPlayerAvatarMap(newMap)
+        setAvatars({ guild: selectedGuild, map: newMap })
       } catch (error) {
         logger.error({ error }, 'Error fetching player avatars')
       }
@@ -196,11 +197,12 @@ export default function BattleLog({
     return () => {
       cancelled = true
     }
-  }, [entries, selectedGuild])
+  }, [visibleNames, selectedGuild])
 
   const renderPlayerAvatar = (entry: BattleLogEntry) => {
     const name = entry.displayName || 'Unknown'
-    const avatar = playerAvatarMap.get(name)
+    const avatar =
+      avatars?.guild === selectedGuild ? avatars.map.get(name) : undefined
     return (
       <span
         aria-hidden
@@ -234,18 +236,28 @@ export default function BattleLog({
       <span className="shrink-0">{getBossLevel(entry)}</span>
       <BossLink
         bossName={entry.Name ?? ''}
-        className="inline-flex min-h-11 min-w-0 items-center truncate font-medium text-(--primary)"
+        level={
+          entry.set != null && entry.rarity ? getBossLevel(entry) : undefined
+        }
+        prime={Boolean(entry.encounterId)}
+        season={selectedSeason}
+        guild={selectedGuild}
+        className="inline-flex min-h-11 min-w-11 items-center font-medium wrap-anywhere text-(--primary) [&:is(a)]:underline [&:is(a)]:underline-offset-2"
       >
-        <span className="truncate">{entry.Name}</span>
+        <span className="min-w-0 wrap-anywhere">
+          {entry.Name || 'Unknown target'}
+        </span>
       </BossLink>
     </>
   )
 
   const renderPlayerName = (entry: BattleLogEntry) => (
-    <span className="font-medium text-primary-wh40k truncate">
+    <span className="min-w-0 font-medium text-primary-wh40k">
       <PlayerLink
-        className="inline-flex max-w-full min-h-11 items-center"
+        className="inline-flex max-w-full min-h-11 min-w-11 items-center wrap-anywhere [&:is(a)]:underline [&:is(a)]:underline-offset-2"
         playerName={entry.displayName || 'Unknown'}
+        guild={selectedGuild}
+        season={selectedSeason}
       >
         {entry.displayName}
       </PlayerLink>
@@ -395,6 +407,7 @@ export default function BattleLog({
       </FilterBar>
       <BattleLogTable
         onRetry={failed ? retry : undefined}
+        onRetryDetails={partial ? retry : undefined}
         page={page}
         setPage={setPage}
         pageSize={pageSize}
@@ -423,13 +436,11 @@ export default function BattleLog({
               </div>
 
               <div
-                className="overflow-x-auto pb-1"
-                role="region"
-                tabIndex={0}
+                className="min-w-0 pb-1"
+                role="group"
                 aria-label={`Lap ${displayLap(group.loopIndex)} · ${group.rarity} stage ${group.set + 1} · ${group.encounterId ? `Prime ${group.encounterId}` : 'Boss'}`}
-                data-testid="battle-log-group-scroll"
               >
-                <div className="space-y-1.5 sm:min-w-[1020px]">
+                <div className="min-w-0 space-y-1.5">
                   {group.entries.map((entry) => (
                     <BattleLogEntryRow
                       key={entry.id}
@@ -439,9 +450,8 @@ export default function BattleLog({
                       clusterPerformancePctMap={clusterPerformancePctMap}
                       clusterCode={clusterCode}
                       hasMounted={hasMounted}
-                      desktopGridClassName="grid-cols-[32px_120px_180px_120px_1fr_90px_40px_40px_80px_auto]"
                       desktopPrimary={
-                        <div className="flex items-center gap-2 truncate">
+                        <div className="flex min-w-0 items-center gap-2">
                           {renderPlayerAvatar(entry)}
                           {renderPlayerName(entry)}
                         </div>
@@ -452,12 +462,12 @@ export default function BattleLog({
                         </div>
                       }
                       mobileIdentity={
-                        <div className="flex min-w-0 items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 flex-1 min-w-0">
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                          <div className="flex min-w-0 basis-32 grow items-center gap-2">
                             {renderPlayerAvatar(entry)}
                             {renderPlayerName(entry)}
                           </div>
-                          <div className="flex items-center gap-1 text-xs text-secondary-wh40k overflow-hidden min-w-0">
+                          <div className="flex min-w-0 max-w-full items-center gap-1 text-xs text-secondary-wh40k">
                             {renderBossName(entry)}
                           </div>
                         </div>

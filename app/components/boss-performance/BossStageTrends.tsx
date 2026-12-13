@@ -12,8 +12,10 @@ import { makeStageReport, matchesSummary } from './report-laps'
 import { readStageHits } from './read-stage-hits'
 
 export default function BossStageTrends({
-  rankings
+  rankings,
+  battles
 }: {
+  battles: (lap: number) => void
   rankings: (prime?: string) => void
 }) {
   const {
@@ -94,7 +96,7 @@ export default function BossStageTrends({
           </div>
         </Panel>
       ) : (
-        <BossLapTrendCard laps={report.laps} />
+        <BossLapTrendCard laps={report.laps} battles={battles} />
       )}
       <BossDamageDistributions rankings={rankings} />
       {ready && report && report.metrics.length > 0 && (

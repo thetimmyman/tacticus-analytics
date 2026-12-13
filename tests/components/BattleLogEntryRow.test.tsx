@@ -85,16 +85,19 @@ describe('BattleLogEntryRow', () => {
   it('renders remaining HP in red on both breakpoints', () => {
     const row = renderRow()
 
-    const hpValues = Array.from(row.querySelectorAll('.text-red-400')).map(
-      (node) => node.textContent
-    )
+    const hpValues = Array.from(
+      row.querySelectorAll('[data-remaining-hp]')
+    ).map((node) => node.textContent)
     expect(hpValues).toEqual(['250k', '250k'])
+    row
+      .querySelectorAll('[data-remaining-hp]')
+      .forEach((hp) => expect(hp).toHaveClass('text-(--danger)'))
   })
 
   it('renders bomb damage in red and battle damage in the accent colour', () => {
     const bombRow = renderRow({ damageType: 'Bomb' })
     expect(bombRow.querySelector('.text-right.font-bold')).toHaveClass(
-      'text-red-400'
+      'text-(--danger)'
     )
 
     const battleRow = renderRow()
@@ -106,12 +109,28 @@ describe('BattleLogEntryRow', () => {
   it('renders the killing-blow skull in yellow', () => {
     const row = renderRow({ remainingHp: 0 })
 
-    const skulls = Array.from(row.querySelectorAll('.text-yellow-400')).map(
-      (node) => node.textContent
-    )
-    expect(skulls).toEqual(['\uD83D\uDC80', '\uD83D\uDC80'])
+    const skulls = row.querySelectorAll('svg[aria-label="Killing blow"]')
+    expect(skulls).toHaveLength(2)
+    skulls.forEach((el) => expect(el).toHaveClass('text-(--warning-text)'))
   })
 
+  it('keeps an unknown health reading distinct from a finish', () => {
+    const row = renderRow({ remainingHp: null, damageDealt: null })
+    expect(row.querySelector('[data-remaining-hp]')).toHaveTextContent('—')
+    expect(row.querySelector('[aria-label="Killing blow"]')).toBeNull()
+    expect(row.querySelector('[data-health-bar]')).toBeNull()
+  })
+  it('shows the remaining health fraction and names missing artwork', () => {
+    const row = renderRow({
+      remainingHp: 250000,
+      maxHp: 500000,
+      heroDetails: '[{"unitId":"ExampleHero"}]'
+    })
+    expect(row.querySelector('[data-health-bar]')).toHaveStyle({ width: '50%' })
+    expect(
+      row.querySelector('[role="img"][aria-label="ExampleHero"]')
+    ).toBeInTheDocument()
+  })
   it('falls back to a placeholder for the cluster column without a cluster code', () => {
     const row = renderRow({}, null)
 

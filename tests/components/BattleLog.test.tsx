@@ -337,17 +337,24 @@ describe('BattleLog', () => {
       'bg-[color-mix(in_srgb,var(--danger)_8%,var(--card-bg))]'
     )
     expect(row).toHaveClass('hover:border-red-500')
-    expect(row.querySelectorAll('.text-red-400').length).toBeGreaterThan(0)
+    expect(row.querySelector('[data-remaining-hp]')).toHaveClass(
+      'text-(--danger)'
+    )
   })
 
-  it('keeps the desktop grid reachable through group-level horizontal scrolling', async () => {
+  it('keeps each lap named and allows cards to fit narrower containers', async () => {
     mockSupabase.battleEntries.push(killingBlowEntry)
 
     render(<BattleLog selectedGuild="TESTGUILD" selectedSeason="81" />)
 
-    const scrollRegion = await screen.findByTestId('battle-log-group-scroll')
-    expect(scrollRegion).toHaveClass('overflow-x-auto')
-    expect(scrollRegion.firstElementChild).toHaveClass('sm:min-w-[1020px]')
+    const group = await screen.findByRole('group', {
+      name: /Lap .*stage .*Boss/
+    })
+    expect(group).toHaveClass('min-w-0')
+    expect(group.firstElementChild).not.toHaveClass('sm:min-w-[1020px]')
+    expect(
+      group.querySelector('[class*="@container/entry"]')
+    ).toBeInTheDocument()
   })
 
   it('handles killing blows filter toggle', async () => {

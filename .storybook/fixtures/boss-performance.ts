@@ -1,3 +1,4 @@
+import { personalCatalog } from './personal-lineups'
 import { buildBoxWhiskerStats } from '@/app/components/boss-performance/boxWhiskerUtils'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 
@@ -73,6 +74,22 @@ function sample(rarity: string, set: number, type: string, index: number) {
       completedOn,
       startedOn: completedOn,
       damageType,
+      heroDetails:
+        damageType === 'Bomb' || hero % 3 !== 0
+          ? null
+          : JSON.stringify(
+              [
+                'ultraInceptorSgt',
+                'ultraCalgar',
+                'spaceBlackmane',
+                'eldarAutarch',
+                'tauCrisis'
+              ].map((unitId) => ({ unitId }))
+            ),
+      machineOfWarDetails:
+        damageType === 'Bomb' || hero % 3 !== 0
+          ? null
+          : JSON.stringify({ unitId: 'blackForgefiend' }),
       tier: 1
     }
   }
@@ -217,15 +234,40 @@ function overview(level: string) {
   }
 }
 
+let logAttempts = 0,
+  comparisonAttempts = 0
 let detailAttempts = 0
 let listAttempts = 0
 let reportAttempts = 0
 export function resetBossReport() {
-  detailAttempts = listAttempts = reportAttempts = 0
+  logAttempts =
+    comparisonAttempts =
+    detailAttempts =
+    listAttempts =
+    reportAttempts =
+      0
 }
 const unavailable = { message: 'Example connection interrupted' }
 
 export function bossRpc(name: string, params: Record<string, unknown>) {
+  if (name === 'get_player_boss_performance') {
+    if (bossScene() === 'partial-log' && ++comparisonAttempts === 1)
+      return Promise.resolve({ data: null, error: unavailable })
+    return Promise.resolve({
+      error: null,
+      data: rows
+        .filter((hit) => hit.code === 'L3' && hit.loopIndex === 0)
+        .map((hit) => ({
+          display_name: hit.displayName,
+          boss_name: hit.Name,
+          encounter_id: hit.encounterId,
+          set_num: hit.set,
+          rarity: hit.rarity,
+          player_vs_guild_avg: hit.id % 2 === 0 ? -17 : 6,
+          player_vs_cluster_avg: hit.id % 2 === 0 ? 14 : -24
+        }))
+    })
+  }
   if (name === 'get_boss_performance_overview') {
     const level = String(params.p_level)
     const scene = bossScene()
@@ -252,10 +294,31 @@ export function bossTable(table: string) {
     }
     return query
   }
+  if (table === 'hero_mappings')
+    return {
+      select: () => ({
+        order: async () => ({
+          data: personalCatalog.slice(0, 14).map((row) => ({
+            ...row,
+            web_icon_url: '/images/portraits/' + row.unit_id + '.webp'
+          })),
+          error: null
+        })
+      })
+    }
   if (table === 'meta_teams') {
     const query = {
       select: () => query,
-      order: async () => ({ data: [], error: null })
+      order: async () => ({
+        data: [
+          {
+            team_name: 'Example squad',
+            trigger_heroes: ['Calgar'],
+            match_type: 'any'
+          }
+        ],
+        error: null
+      })
     }
     return query
   }
@@ -263,6 +326,7 @@ export function bossTable(table: string) {
   const scene = bossScene()
   let data = scene === 'empty' ? [] : rows.slice()
   let failed = false
+  const orders: { key: keyof Hit; sign: number }[] = []
   const result = () => ({
     data,
     error:
@@ -273,7 +337,10 @@ export function bossTable(table: string) {
   })
   const query = {
     select(columns: string) {
-      if (columns.includes('damageDealt')) {
+      if (columns.includes('heroDetails')) {
+        logAttempts++
+        if (scene === 'retry-log' && logAttempts === 1) failed = true
+      } else if (columns.includes('damageDealt')) {
         detailAttempts++
         if (scene === 'mismatch' && detailAttempts === 1) data = []
         if (scene === 'retry-trends' && detailAttempts <= 2) failed = true
@@ -284,15 +351,32 @@ export function bossTable(table: string) {
       data = data.filter((row) => row[key] === value)
       return query
     },
+    ilike(key: keyof Hit, value: string) {
+      const term = value.slice(1, -1).replaceAll('\\', '').toLowerCase()
+      data = data.filter((row) => String(row[key]).toLowerCase().includes(term))
+      return query
+    },
+    or(filter: string) {
+      const key = filter.startsWith('loopIndex.') ? 'loopIndex' : 'encounterId'
+      data = data.filter((row) => !row[key])
+      return query
+    },
     gt(key: keyof Hit, value: number) {
       data = data.filter((row) => Number(row[key]) > value)
       return query
     },
     order(key: keyof Hit, options?: { ascending: boolean }) {
       const sign = options?.ascending === false ? -1 : 1
-      data.sort(
-        (a, b) => (a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0) * sign
-      )
+      orders.push({ key, sign })
+      data.sort((a, b) => {
+        for (const item of orders) {
+          const first = a[item.key],
+            second = b[item.key]
+          if (first != null && second != null && first !== second)
+            return (first < second ? -1 : 1) * item.sign
+        }
+        return 0
+      })
       return query
     },
     range: async (start: number, end: number) => ({

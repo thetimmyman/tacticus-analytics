@@ -442,6 +442,7 @@ export function authenticatedDbClient() {
 }
 export async function assertClientSession() {
   if (
+    !bossScene() &&
     !clusterScene() &&
     !raidStory() &&
     !reportStory() &&

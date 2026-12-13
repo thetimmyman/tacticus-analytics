@@ -83,31 +83,31 @@ describe('Damage Comparison Utilities', () => {
 
   describe('getDamagePercentageColor', () => {
     it('returns tertiary color for null', () => {
-      expect(getDamagePercentageColor(null)).toBe('text-(--text-tertiary)')
+      expect(getDamagePercentageColor(null)).toBe('text-secondary-wh40k')
     })
 
     it('returns bright green for >= 20%', () => {
-      expect(getDamagePercentageColor(20)).toBe('text-green-400')
-      expect(getDamagePercentageColor(50)).toBe('text-green-400')
-      expect(getDamagePercentageColor(100)).toBe('text-green-400')
+      expect(getDamagePercentageColor(20)).toBe('font-bold text-(--success)')
+      expect(getDamagePercentageColor(50)).toBe('font-bold text-(--success)')
+      expect(getDamagePercentageColor(100)).toBe('font-bold text-(--success)')
     })
 
-    it('returns dimmer green for 0-20%', () => {
-      expect(getDamagePercentageColor(0)).toBe('text-green-300/80')
-      expect(getDamagePercentageColor(10)).toBe('text-green-300/80')
-      expect(getDamagePercentageColor(19)).toBe('text-green-300/80')
+    it('returns regular green for 0-20%', () => {
+      expect(getDamagePercentageColor(0)).toBe('text-(--success)')
+      expect(getDamagePercentageColor(10)).toBe('text-(--success)')
+      expect(getDamagePercentageColor(19)).toBe('text-(--success)')
     })
 
     it('returns yellow for -20% to 0%', () => {
-      expect(getDamagePercentageColor(-1)).toBe('text-yellow-400')
-      expect(getDamagePercentageColor(-10)).toBe('text-yellow-400')
-      expect(getDamagePercentageColor(-20)).toBe('text-yellow-400')
+      expect(getDamagePercentageColor(-1)).toBe('text-(--warning-text)')
+      expect(getDamagePercentageColor(-10)).toBe('text-(--warning-text)')
+      expect(getDamagePercentageColor(-20)).toBe('text-(--warning-text)')
     })
 
     it('returns red for < -20%', () => {
-      expect(getDamagePercentageColor(-21)).toBe('text-red-400')
-      expect(getDamagePercentageColor(-50)).toBe('text-red-400')
-      expect(getDamagePercentageColor(-100)).toBe('text-red-400')
+      expect(getDamagePercentageColor(-21)).toBe('text-(--danger)')
+      expect(getDamagePercentageColor(-50)).toBe('text-(--danger)')
+      expect(getDamagePercentageColor(-100)).toBe('text-(--danger)')
     })
   })
 })

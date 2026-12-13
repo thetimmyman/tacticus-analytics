@@ -27,6 +27,7 @@ export interface StageHit {
 export interface BossStage {
   code: string
   seasonLoops: number[]
+  stageLoops: number[]
   name: string
   slug: string
   rarity: Rarity
@@ -86,6 +87,9 @@ export function stageCatalogue(records: StageHit[]): BossStage[] {
       return {
         code,
         seasonLoops,
+        stageLoops: [...new Set(rows.map((item) => item.loopIndex ?? 0))].sort(
+          (a, b) => a - b
+        ),
         rarity,
         slug,
         name: slug ? getBossDisplayName(slug) : 'Boss ' + code,
@@ -165,7 +169,15 @@ export function stageSelection(stages: BossStage[], search: string) {
   const report =
     reports.find((value) => value === params.get('report')) ??
     (prime && matches.length ? 'primes' : 'players')
+  const lap = params.get('lap') ?? ''
+  const logLap =
+    report === 'battles' &&
+    /^[1-9]\d*$/.test(lap) &&
+    Number.isSafeInteger(Number(lap))
+      ? Number(lap)
+      : null
   return {
+    logLap,
     available,
     defaults,
     selected,
@@ -186,7 +198,7 @@ export type StageChange =
   | { code: string }
   | { include: boolean }
   | { rarities: Rarity[] }
-  | { report: Report; prime?: string }
+  | { report: Report; prime?: string; lap?: number | null }
   | { prime: string }
   | { reset: true }
 
@@ -240,6 +252,10 @@ export function stageQuery(
     params.set('prime', prime)
   else params.delete('prime')
   const report = 'report' in change ? change.report : state.report
+  const lap = 'lap' in change ? change.lap : state.logLap
+  if (!reset && report === 'battles' && active === state.active && lap)
+    params.set('lap', String(lap))
+  else params.delete('lap')
   if (report === 'players') params.delete('report')
   else params.set('report', report)
   return params.toString()

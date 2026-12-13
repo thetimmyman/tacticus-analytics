@@ -82,6 +82,24 @@ describe('stage selection for boss performance', () => {
     expect(pick(next(query, { include: false })).active?.code).toBe('L3')
     expect(pick(next(query, { rarities: ['Mythic'] })).active?.code).toBe('M1')
   })
+  it('keeps the printed lap number on a battle link and drops it when leaving the stage', () => {
+    const from = 'season=112&level=L3&report=trends&guild=EXAMPLE'
+    const query = next(from, { report: 'battles', lap: 4 })
+    expect(new URLSearchParams(query).get('lap')).toBe('4')
+    expect(pick(query)).toMatchObject({
+      report: 'battles',
+      logLap: 4,
+      active: { stageLoops: [0, 1, 3] }
+    })
+    expect(
+      pick(next(query, { report: 'battles', lap: null })).logLap
+    ).toBeNull()
+    expect(pick(next(query, { code: 'M1' })).logLap).toBeNull()
+    expect(pick(next(query, { report: 'trends' })).logLap).toBeNull()
+    expect(pick(query + '&unrelated=1').logLap).toBe(4)
+    expect(pick('report=battles&level=L3&lap=-9').logLap).toBeNull()
+    expect(pick('report=battles&level=L3&lap=1.2').logLap).toBeNull()
+  })
   it('does not invent a stage for an empty season, or a main hit on a prime-only stage', () => {
     expect(stageSelection([], '').levels).toEqual([])
     const primes = stageCatalogue([

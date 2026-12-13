@@ -115,7 +115,7 @@ export function BossReportView({
   const state = stageSelection(isError ? [] : (data ?? []), search)
   const { active, report, stages } = state
   function change(next: StageChange) {
-    if ('report' in next && next.report === report) return
+    if ('report' in next && next.report === report && !('lap' in next)) return
     const query = stageQuery(search, state, next)
     if (query !== search)
       navigate(query, 'include' in next || 'rarities' in next)
@@ -160,6 +160,9 @@ export function BossReportView({
           >
             <BossPerformanceContent
               report={report}
+              logLap={state.logLap}
+              stageLoops={active.stageLoops}
+              onBattles={(lap) => change({ report: 'battles', lap })}
               primeName={state.primeName}
               onPrime={(name) => change({ prime: name })}
               onReport={(value) => change({ report: value })}
@@ -188,12 +191,18 @@ const sections = [
 
 function BossPerformanceContent({
   report,
+  stageLoops,
+  logLap,
+  onBattles,
   primeName,
   onPrime,
   onRankings,
   onReport
 }: {
   report: Report
+  stageLoops: number[]
+  logLap: number | null
+  onBattles: (lap: number | null) => void
   primeName: string
   onPrime: (name: string) => void
   onRankings: (prime?: string) => void
@@ -204,7 +213,8 @@ function BossPerformanceContent({
     selectedGuild,
     selectedSeason,
     level,
-    bossName,
+    clusterCode,
+    seasonLoops,
     displayBossName,
     loading,
     error,
@@ -212,6 +222,11 @@ function BossPerformanceContent({
     refreshing,
     topStats
   } = useBossPerformanceOverview()
+  function focusReport(name: Report) {
+    const tab = document.getElementById(id + '-tab-' + name)
+    tab?.focus({ preventScroll: true })
+    tab?.scrollIntoView({ block: 'center' })
+  }
   const hasGuide = Boolean(getPlaybookId(displayBossName))
   const active = report === 'guide' && !hasGuide ? 'players' : report
   // Keep a member’s sort and search when they compare a different report.
@@ -289,13 +304,13 @@ function BossPerformanceContent({
                 />
               ) : tab.value === 'trends' ? (
                 <BossTrends
+                  battles={(lap) => {
+                    onBattles(lap)
+                    focusReport('battles')
+                  }}
                   rankings={(prime) => {
                     onRankings(prime)
-                    const next = document.getElementById(
-                      id + '-tab-' + (prime ? 'primes' : 'players')
-                    )
-                    next?.focus({ preventScroll: true })
-                    next?.scrollIntoView({ block: 'center' })
+                    focusReport(prime ? 'primes' : 'players')
                   }}
                 />
               ) : tab.value === 'primes' ? (
@@ -305,7 +320,12 @@ function BossPerformanceContent({
                   selectedGuild={selectedGuild}
                   selectedSeason={selectedSeason}
                   level={level}
-                  bossName={bossName}
+                  bossName={displayBossName}
+                  clusterCode={clusterCode}
+                  seasonLoops={seasonLoops}
+                  stageLoops={stageLoops}
+                  lap={logLap}
+                  onLap={onBattles}
                 />
               )}
             </Suspense>

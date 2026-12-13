@@ -72,3 +72,39 @@ describe('BossLink', () => {
     expect(screen.queryByTestId('boss-portrait')).toBeNull()
   })
 })
+
+describe('battle report links', () => {
+  it('keeps repeated main bosses and primes on the exact stage, season and guild', () => {
+    mockUsePathname.mockReturnValue('/dashboard')
+    const { rerender } = render(
+      <BossLink
+        bossName="Example Regent"
+        season="112"
+        guild="EXAMPLE"
+        level="L2"
+      />
+    )
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/boss?level=L2&season=112&guild=EXAMPLE'
+    )
+    rerender(
+      <BossLink
+        bossName="Example Scout"
+        season="112"
+        guild="EXAMPLE"
+        level="M4"
+        prime
+      />
+    )
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/boss?level=M4&report=primes&prime=Example%20Scout&season=112&guild=EXAMPLE'
+    )
+    rerender(<BossLink bossName="Example Scout" level="L?" />)
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/boss?boss=Example%20Scout'
+    )
+  })
+})

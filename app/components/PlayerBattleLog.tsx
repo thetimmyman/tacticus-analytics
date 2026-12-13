@@ -1,13 +1,17 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { PlayerLink } from '@/app/components/ui/PlayerLink'
 import { BossLink } from '@/app/components/ui/BossLink'
 import { useClusterContext } from '@/app/hooks/useClusterContext'
-import { getBossLevel } from '@/app/lib/utils/battle-log-helpers'
+import {
+  battleSearchPattern,
+  getBossLevel
+} from '@/app/lib/utils/battle-log-helpers'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import {
   useBattleLogData,
+  useBattlePage,
   type QueryModifier
 } from '@/app/lib/hooks/useBattleLogData'
 import {
@@ -71,19 +75,22 @@ export default function PlayerBattleLog({
   const [filter, setShowType] = useState<PlayerBattleType>('all')
   const showType = bombsOnly ? 'bombs' : filter
   const [searchTerm, setSearchTerm] = useState('')
-  const [page, setPage] = useState(0)
-  const filterValuesRef = useRef('')
   const [pageSize, setPageSize] = useState(20)
 
   const actualGuild = guild || selectedGuild
   const actualSeason = season || selectedSeason
-  const filterKey = `${actualGuild}|${actualSeason}|${playerName}|${showType}|${showAllGuilds}|${bossFilter}|${bombsOnly}|${searchTerm}`
-  useEffect(() => {
-    if (filterValuesRef.current && filterValuesRef.current !== filterKey) {
-      setPage(0)
-    }
-    filterValuesRef.current = filterKey
-  }, [filterKey])
+  const { page, setPage } = useBattlePage([
+    actualGuild,
+    actualSeason,
+    playerName,
+    showType,
+    showAllGuilds,
+    bossFilter,
+    bombsOnly,
+    searchTerm,
+    pageSize,
+    clusterCode
+  ])
 
   const buildFilters: QueryModifier = (query) => {
     if (!showAllGuilds && actualGuild) query = query.eq('Guild', actualGuild)
@@ -91,7 +98,8 @@ export default function PlayerBattleLog({
     if (actualSeason) query = query.eq('Season', actualSeason)
     if (playerName) query = query.eq('displayName', playerName)
     if (bossFilter) query = query.eq('Name', bossFilter)
-    if (searchTerm) query = query.ilike('Name', `%${searchTerm}%`)
+    if (searchTerm.trim())
+      query = query.ilike('Name', battleSearchPattern(searchTerm.trim()))
     if (showType === 'battles') {
       query = query.eq('damageType', 'Battle')
     } else if (showType === 'bombs') {
@@ -104,18 +112,19 @@ export default function PlayerBattleLog({
     entries,
     loading,
     failed,
+    partial,
     retry,
     totalCount,
     heroMappings,
     guildPerformancePctMap,
     clusterPerformancePctMap
   } = useBattleLogData({
-    guild: actualGuild ?? null,
+    guild: showAllGuilds ? null : (actualGuild ?? null),
     season: actualSeason ?? null,
     page,
     pageSize,
     selectColumns:
-      'id, displayName, Name, damageDealt, damageType, tier, set, rarity, encounterId, loopIndex, completedOn, remainingHp, maxHp, heroDetails, machineOfWarDetails, Guild',
+      'id, displayName, Name, damageDealt, damageType, tier, set, rarity, encounterId, loopIndex, completedOn, remainingHp, maxHp, heroDetails, machineOfWarDetails, Guild, Season',
     orderBy: [{ column: 'completedOn', ascending: false }],
     buildFilters,
     enabled: !!(
@@ -172,6 +181,7 @@ export default function PlayerBattleLog({
 
       <BattleLogTable
         onRetry={failed ? retry : undefined}
+        onRetryDetails={partial ? retry : undefined}
         loading={loading}
         isEmpty={entries.length === 0}
         emptyTitle="No records match your search"
@@ -180,7 +190,7 @@ export default function PlayerBattleLog({
         setPage={setPage}
         pageSize={pageSize}
         totalCount={totalCount}
-        // Full height with page scroll; only the boss log uses the 600px inner scroll.
+        // The full player report uses page scrolling.
         maxHeight="none"
       >
         {entries.map((entry) => (
@@ -194,8 +204,8 @@ export default function PlayerBattleLog({
             hasMounted={hasMounted}
             desktopGridClassName={
               playerName
-                ? 'grid-cols-[28px_0px_176px_140px_1fr_80px_52px_52px_80px_auto]'
-                : 'grid-cols-[28px_124px_150px_116px_1fr_80px_52px_52px_80px_auto]'
+                ? 'grid-cols-[36px_0px_minmax(10rem,1.5fr)_7rem_minmax(8.125rem,1.5fr)_5.5rem_4rem_4rem_5.5rem_6.5rem]'
+                : undefined
             }
             desktopPrimary={
               <div className="min-w-0 truncate">
@@ -208,8 +218,9 @@ export default function PlayerBattleLog({
                     )}
                     <PlayerLink
                       playerName={entry.displayName ?? ''}
-                      season={actualSeason}
-                      guild={entry.Guild ?? undefined}
+                      season={entry.Season ?? actualSeason ?? undefined}
+                      guild={entry.Guild ?? actualGuild ?? undefined}
+                      className="inline-flex min-h-11 min-w-11 items-center text-primary-wh40k wrap-anywhere [&:is(a)]:underline [&:is(a)]:underline-offset-2"
                     />
                   </>
                 )}
@@ -220,7 +231,14 @@ export default function PlayerBattleLog({
                 <span className="shrink-0">{getBossLevel(entry)}</span>
                 <BossLink
                   bossName={entry.Name ?? ''}
-                  season={actualSeason}
+                  level={
+                    entry.set != null && entry.rarity
+                      ? getBossLevel(entry)
+                      : undefined
+                  }
+                  prime={Boolean(entry.encounterId)}
+                  guild={entry.Guild ?? actualGuild ?? undefined}
+                  season={entry.Season ?? actualSeason ?? undefined}
                   showPortrait
                   className="min-h-11 min-w-0 inline-flex items-center truncate text-primary-wh40k [&_span]:min-w-0 [&_span]:truncate"
                 />
@@ -232,7 +250,14 @@ export default function PlayerBattleLog({
                   <span className="shrink-0">{getBossLevel(entry)}</span>
                   <BossLink
                     bossName={entry.Name ?? ''}
-                    season={actualSeason}
+                    level={
+                      entry.set != null && entry.rarity
+                        ? getBossLevel(entry)
+                        : undefined
+                    }
+                    prime={Boolean(entry.encounterId)}
+                    guild={entry.Guild ?? actualGuild ?? undefined}
+                    season={entry.Season ?? actualSeason ?? undefined}
                     showPortrait
                     className="min-h-11 min-w-0 inline-flex items-center truncate text-primary-wh40k [&_span]:min-w-0 [&_span]:truncate"
                   />
@@ -247,8 +272,9 @@ export default function PlayerBattleLog({
                     <span className="text-primary-wh40k">
                       <PlayerLink
                         playerName={entry.displayName ?? ''}
-                        season={actualSeason}
-                        guild={entry.Guild ?? undefined}
+                        season={entry.Season ?? actualSeason ?? undefined}
+                        guild={entry.Guild ?? actualGuild ?? undefined}
+                        className="inline-flex min-h-11 min-w-11 items-center text-primary-wh40k wrap-anywhere [&:is(a)]:underline [&:is(a)]:underline-offset-2"
                       >
                         {entry.displayName}
                       </PlayerLink>

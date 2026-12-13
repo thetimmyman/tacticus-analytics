@@ -3,6 +3,7 @@
 import { useState, useId } from 'react'
 import {
   ChartLine,
+  ListOrdered,
   ChevronLeft,
   ChevronRight,
   Table2,
@@ -127,7 +128,13 @@ function LapTable({
   )
 }
 
-export function BossLapTrendCard({ laps }: { laps: ScoredLap[] }) {
+export function BossLapTrendCard({
+  laps,
+  battles
+}: {
+  laps: ScoredLap[]
+  battles: (lap: number) => void
+}) {
   const playersId = useId()
   const [loop, setLoop] = useState<number>()
   const [metric, setMetric] = useState<LapMetric>('avgDamage')
@@ -281,21 +288,32 @@ export function BossLapTrendCard({ laps }: { laps: ScoredLap[] }) {
             {active.hitCount === 1 ? 'hit' : 'hits'} · {active.tokenCount}{' '}
             {active.tokenCount === 1 ? 'token' : 'tokens'}
           </span>
-          <Button
-            type="button"
-            variant="outline"
-            aria-controls={playersId}
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-            className="min-h-11 gap-2 text-sm max-sm:w-full"
-          >
-            <Users aria-hidden className="size-4" />
-            {expanded
-              ? 'Hide players'
-              : 'View ' +
-                total.length +
-                (total.length === 1 ? ' player' : ' players')}
-          </Button>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => battles(active.label)}
+              className="min-h-11 grow gap-2 px-2 text-sm"
+            >
+              <ListOrdered aria-hidden className="size-4 max-[365px]:hidden" />
+              Lap {active.label} battles
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              aria-controls={playersId}
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+              className="min-h-11 grow gap-2 px-2 text-sm"
+            >
+              <Users aria-hidden className="size-4 max-[365px]:hidden" />
+              {expanded
+                ? 'Hide players'
+                : 'View ' +
+                  total.length +
+                  (total.length === 1 ? ' player' : ' players')}
+            </Button>
+          </div>
         </div>
       </Panel>
       <div hidden={!expanded} id={playersId}>

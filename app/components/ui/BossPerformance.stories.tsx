@@ -129,3 +129,19 @@ export const Mismatch: Story = {
 export const RetryTrends: Story = {
   render: () => <Example start="level=L3&report=trends" />
 }
+
+export const Battles: Story = {
+  render: () => <Example officer start="level=L3&report=battles" />
+}
+export const LapBattles: Story = {
+  render: () => <Example start="level=L3&report=battles&lap=5" />
+}
+export const MissingLap: Story = {
+  render: () => <Example start="level=L3&report=battles&lap=4" />
+}
+export const RetryLog: Story = {
+  render: () => <Example start="level=L3&report=battles" />
+}
+export const PartialLog: Story = {
+  render: () => <Example start="level=L3&report=battles" />
+}
