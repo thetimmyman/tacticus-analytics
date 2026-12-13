@@ -689,6 +689,16 @@
     {
       "file": "20261201140000_season_start_claims.sql",
       "reason": "production-app-schema"
+    },
+    {
+      "file": "20261213014900_partner_war_counter_defender_index.sql",
+      "reason": "production-app-schema",
+      "detail": "Indexes the hosted Guild War history for authenticated partner counter queries."
+    },
+    {
+      "file": "20261213015000_partner_war_counter_evidence.sql",
+      "reason": "production-app-schema",
+      "detail": "Adds the hosted service-role counter RPC; the local desktop has no partner API or global war history."
     }
   ]
 }
