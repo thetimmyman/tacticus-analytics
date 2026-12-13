@@ -1,3 +1,5 @@
+import type { BattleSignalRow } from '@/app/lib/war/battle-signals'
+
 export type RangeOption = import('@/app/lib/war/war-range').WarRange
 
 export type WarRow = {
@@ -19,31 +21,63 @@ export type PlayerAgg = {
   wars: number
   attempts: number
   wins: number
-  score: number
-  avgScore: number
+  scored: number
+  score: number | null
+  avgScore: number | null
   winRate: number
 }
-
-export type PlayerActivity = {
-  playerId: string
-  player: string
+export type PlayerActivity = Omit<PlayerAgg, 'wars' | 'winRate'> & {
+  winRate: number | null
   warsParticipated: number
   totalWars: number
-  participationRate: number
+  participationRate: number | null
   lastActiveWarDate: string | null
   warsInactive: number
-  attempts: number
-  wins: number
-  score: number
-  avgScore: number
-  winRate: number
 }
 
-export type ZoneAgg = {
-  zoneType: string
+export type AttemptRow = BattleSignalRow & {
+  war_id: string
+  // Aggregation key; player_name collides across members.
+  player_id: string | null
+  player_name: string | null
+  is_guild_member: boolean | null
+  zone_id: string | null
+  damage_dealt: number | null
+  score_earned: number | null
+  attempt_result: string | null
+  attempt_status: string | null
+  attacker_units_lost: number | null
+  attempt_end_time: string | null
+}
+
+/** Keyed by stable Loki userId (`player_id`); `label` is display-only. */
+export type WarMember = {
+  playerId: string
+  label: string
+}
+
+export type WarPointsRow = {
+  playerId: string
+  player: string
+  wars: number
   attempts: number
-  wins: number
-  score: number
-  avgScore: number
-  winRate: number
+  total: number
+  atk: number
+  buf: number
+  bon: number
+  tok: number
+  suc: number
+  cnt16: number
+  cnt14: number
+  cnt12: number
+  cnt11: number
+  cln: number
+  failN: number
+  failM: number
+}
+
+export type WarPointsSummary = {
+  players: WarPointsRow[]
+  chartMax: number
+  totalAttempts: number
 }

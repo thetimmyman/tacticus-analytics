@@ -1,217 +1,241 @@
 'use client'
 
-import { AlertTriangle, Clock, Copy } from 'lucide-react'
+import { useState } from 'react'
 import {
-  Badge,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  ClientDate
+  DataTable,
+  Panel,
+  Stat,
+  type DataTableColumn
 } from '@tacticus/ui-kit'
-import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
-import { MemberName } from '@/app/components/ui/MemberName'
-import { useMemberLabels } from '@/app/hooks/useMemberLabels'
-import { useToast } from '@/app/hooks/useToast'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import { formatPercentage } from '@/app/lib/utils/number-format'
-import type { PlayerActivity, RangeOption } from './_hooks/useWarAnalyticsData'
-import { generateParticipationSummary } from './war-analytics-summary-model'
-
-const formatPercent = (value: number) =>
-  formatPercentage(value, { multiplied: true })
-
-const playerActivityColumns: DataTableColumn<PlayerActivity>[] = [
-  {
-    key: 'player',
-    header: 'Player',
-    sortable: false,
-    render: (row) => (
-      <span className="font-medium text-primary-wh40k">
-        <MemberName value={row.player} />
-      </span>
-    )
-  },
-  {
-    key: 'participated',
-    header: 'Participated',
-    sortable: false,
-    render: (row) => `${row.warsParticipated}/${row.totalWars}`
-  },
-  {
-    key: 'rate',
-    header: 'Rate',
-    sortable: false,
-    render: (row) => {
-      const rateClass =
-        row.participationRate >= 80
-          ? 'text-green-400'
-          : row.participationRate >= 50
-            ? 'text-yellow-400'
-            : 'text-red-400'
-      return (
-        <span className={`font-medium ${rateClass}`}>
-          {formatPercent(row.participationRate)}
-        </span>
-      )
-    }
-  },
-  {
-    key: 'attacks',
-    header: 'Attacks',
-    sortable: false,
-    render: (row) => formatNumber(row.attempts)
-  },
-  {
-    key: 'winRate',
-    header: 'Win Rate',
-    sortable: false,
-    render: (row) => (row.attempts > 0 ? formatPercent(row.winRate) : '—')
-  },
-  {
-    key: 'score',
-    header: 'Score',
-    sortable: false,
-    render: (row) => formatNumber(row.score)
-  },
-  {
-    key: 'avgScore',
-    header: 'Avg Score',
-    sortable: false,
-    render: (row) =>
-      row.attempts > 0 ? formatNumber(Math.round(row.avgScore)) : '—'
-  },
-  {
-    key: 'lastActive',
-    header: 'Last Active',
-    sortable: false,
-    render: (row) =>
-      row.lastActiveWarDate ? (
-        <ClientDate date={row.lastActiveWarDate} format="date" />
-      ) : (
-        'Never'
-      )
-  }
-]
+import { Copy } from 'lucide-react'
+import { formatUtcDateShort } from '@/app/lib/season-date/date-format'
+import { MetricSearch, selectStyle, useMetricSearch } from './MetricSearch'
+import { number, rate } from './metric-values'
+import type { PlayerActivity, RangeOption } from './war-analytics-types'
+import {
+  generateParticipationSummary,
+  type WarSummary
+} from './war-analytics-summary-model'
 
 export function WarActivityPanel({
   playerActivity,
   range,
   warsCount,
-  avgParticipation,
-  inactiveCount,
-  highlyInactive
+  summary: s
 }: {
   playerActivity: PlayerActivity[]
   range: RangeOption
   warsCount: number
-  avgParticipation: number | null
-  inactiveCount: number
-  highlyInactive: PlayerActivity[]
+  summary: WarSummary
 }) {
-  const { toast } = useToast()
-  const { labelFor } = useMemberLabels()
-
-  if (playerActivity.length === 0) return null
-
-  const avgParticipationLabel =
-    avgParticipation === null ? 'N/A' : formatPercent(avgParticipation)
-
-  const copySummary = async () => {
-    const summary = generateParticipationSummary(
-      playerActivity,
-      range,
-      warsCount,
-      avgParticipation,
-      labelFor
-    )
+  const { labelFor, query, search, found } = useMetricSearch(
+    playerActivity,
+    (p) => p.player
+  )
+  const [filter, set] = useState('all')
+  const [copyState, feedback] = useState<
+    'ready' | 'pending' | 'copied' | 'manual'
+  >('ready')
+  const report = generateParticipationSummary(
+    playerActivity,
+    range,
+    warsCount,
+    s.avgParticipation,
+    labelFor
+  )
+  const copy = async () => {
+    feedback('pending')
     try {
-      await navigator.clipboard.writeText(summary)
-      toast.success(
-        'Copied to clipboard',
-        'Participation summary ready to paste in Discord'
-      )
+      await navigator.clipboard.writeText(report)
+      feedback('copied')
     } catch {
-      toast.error('Copy failed', 'Could not copy to clipboard')
+      feedback('manual')
     }
   }
-
+  const rows = found.filter(
+    (p) =>
+      filter === 'all' ||
+      (filter === 'low' &&
+        p.participationRate != null &&
+        p.participationRate < 50) ||
+      (filter === 'missed' && p.warsInactive >= 3) ||
+      (filter === 'unknown' && p.participationRate == null)
+  )
+  const columns: DataTableColumn<PlayerActivity>[] = [
+    {
+      key: 'player',
+      header: 'Player',
+      rowHeader: true,
+      sortValue: (p) => labelFor(p.player),
+      render: (p) => (
+        <span className="font-semibold text-primary-wh40k wrap-anywhere">
+          {labelFor(p.player)}
+        </span>
+      )
+    },
+    {
+      key: 'wars',
+      header: 'Played',
+      align: 'right',
+      sortValue: (p) => p.warsParticipated,
+      render: (p) =>
+        p.totalWars ? p.warsParticipated + '/' + p.totalWars : '—'
+    },
+    {
+      key: 'rate',
+      header: 'Rate',
+      align: 'right',
+      sortValue: (p) => p.participationRate ?? 101,
+      render: (p) => rate(p.participationRate)
+    },
+    {
+      key: 'missed',
+      header: 'Missed',
+      align: 'right',
+      sortValue: (p) => (p.totalWars ? p.warsInactive : -1),
+      render: (p) => (p.totalWars ? p.warsInactive : '—')
+    },
+    {
+      key: 'attacks',
+      header: 'Attacks',
+      align: 'right',
+      sortValue: (p) => p.attempts,
+      render: (p) => number(p.attempts)
+    },
+    {
+      key: 'winRate',
+      header: 'Win rate',
+      align: 'right',
+      sortValue: (p) => p.winRate ?? -1,
+      render: (p) => rate(p.winRate)
+    },
+    {
+      key: 'score',
+      header: 'Points',
+      align: 'right',
+      sortValue: (p) => p.score ?? -1,
+      render: (p) => number(p.score)
+    },
+    {
+      key: 'avgScore',
+      header: 'Avg points',
+      align: 'right',
+      sortValue: (p) => p.avgScore ?? -1,
+      render: (p) => number(p.avgScore)
+    },
+    {
+      key: 'last',
+      header: 'Last active',
+      className: 'whitespace-nowrap',
+      align: 'right',
+      sortValue: (p) => p.lastActiveWarDate ?? '',
+      render: (p) =>
+        p.lastActiveWarDate ? formatUtcDateShort(p.lastActiveWarDate) : '—'
+    }
+  ]
   return (
-    <Card className="card-wh40k">
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
-          <CardTitle className="subheading-wh40k text-base sm:text-lg flex items-center gap-2">
-            <Clock className="h-5 w-5 text-amber-400" />
-            Player Activity Summary
-            {highlyInactive.length > 0 && (
-              <Badge className="ml-2 bg-red-500/20 text-red-400 border-red-500/30">
-                {highlyInactive.length} inactive
-              </Badge>
-            )}
-          </CardTitle>
-          <Button variant="outline" size="sm" onClick={copySummary}>
-            <Copy className="h-4 w-4 mr-1" />
-            Copy Summary
+    <Panel
+      title="Participation"
+      headingLevel={2}
+      meta="Current roster · counted from each player’s first attack in this range."
+      actions={
+        playerActivity.length > 0 ? (
+          <Button
+            variant="outline"
+            type="button"
+            className="min-h-11 gap-2 text-sm"
+            onClick={() => void copy()}
+            disabled={copyState === 'pending'}
+          >
+            <Copy className="size-4" aria-hidden="true" />
+            Copy roster summary
           </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap gap-3 text-xs text-secondary-wh40k">
-          <span>
-            Avg participation:{' '}
-            <span className="text-primary-wh40k">{avgParticipationLabel}</span>
-          </span>
-          <span>
-            Inactive below 50 percent:{' '}
-            <span className="text-primary-wh40k">
-              {formatNumber(inactiveCount)}
-            </span>
-          </span>
-        </div>
-        {highlyInactive.length > 0 && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3">
-            <div className="flex items-center gap-2 mb-2">
-              <AlertTriangle className="h-4 w-4 text-red-400" />
-              <span className="text-sm font-semibold text-red-400">
-                Players missing 3+ wars
-              </span>
+        ) : null
+      }
+    >
+      {!playerActivity.length ? (
+        <p className="text-sm text-secondary-wh40k">
+          No current guild members to show.
+        </p>
+      ) : (
+        <div className="space-y-3 text-primary-wh40k">
+          {copyState === 'copied' && (
+            <p role="status" className="text-sm">
+              Copied all {playerActivity.length} members, including anyone
+              outside the current filters.
+            </p>
+          )}
+          {copyState === 'manual' && (
+            <div className="space-y-2">
+              <p role="alert" className="text-sm">
+                Couldn’t use the clipboard. Select the full roster summary below
+                to copy it.
+              </p>
+              <textarea
+                aria-label="Roster summary"
+                readOnly
+                value={report}
+                onFocus={(e) => e.currentTarget.select()}
+                className="min-h-36 w-full rounded-lg border border-(--card-border) bg-(--input-bg) p-2 text-base"
+              />
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {highlyInactive.slice(0, 9).map((player) => (
-                <div
-                  key={player.playerId}
-                  className="flex items-center justify-between text-sm bg-card/20 rounded-sm px-2 py-1"
-                >
-                  <span className="text-primary-wh40k truncate">
-                    <MemberName value={player.player} />
-                  </span>
-                  <span className="text-red-400 text-xs ml-2">
-                    {player.warsInactive} missed
-                  </span>
-                </div>
-              ))}
-              {highlyInactive.length > 9 && (
-                <div className="text-xs text-secondary-wh40k col-span-full">
-                  +{highlyInactive.length - 9} more
-                </div>
-              )}
-            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat
+              label="Average rate"
+              value={rate(s.avgParticipation)}
+              size="lg"
+            />
+            <Stat
+              label="Below 50%"
+              value={s.inactivePlayers.length}
+              size="lg"
+            />
+            <Stat label="Missed 3+" value={s.highlyInactive.length} size="lg" />
+            <Stat
+              label="No attacks"
+              value={playerActivity.length - s.tracked}
+              size="lg"
+            />
           </div>
-        )}
-
-        <DataTable
-          mobileCard="auto"
-          rows={playerActivity.slice(0, 20)}
-          columns={playerActivityColumns}
-          rowKey={(row) => row.playerId}
-          empty={<></>}
-        />
-        <div className="text-xs text-(--text-tertiary)">
-          Sorted by participation rate (lowest first). Based on {warsCount} wars
-          in selected range.
+          <p className="text-xs text-secondary-wh40k">
+            Players without attacks have no measured rate. The average covers{' '}
+            {s.tracked} of {playerActivity.length} members.
+          </p>
+          <MetricSearch
+            shown={rows.length}
+            total={playerActivity.length}
+            search={search}
+            query={query}
+            reset={filter === 'all' ? undefined : () => set('all')}
+          >
+            <select
+              className={selectStyle}
+              aria-label="Participation filter"
+              value={filter}
+              onChange={(e) => set(e.target.value)}
+            >
+              <option value="all">All members</option>
+              <option value="low">Below 50%</option>
+              <option value="missed">Missed 3+ wars</option>
+              <option value="unknown">No attacks</option>
+            </select>
+          </MetricSearch>
+          {rows.length > 0 && (
+            <DataTable
+              aria-label="Member participation"
+              rowKey={(p) => p.playerId}
+              stickyFirstColumn
+              density="compact"
+              rows={rows}
+              columns={columns}
+              defaultSort={{ key: 'rate', direction: 'asc' }}
+              mobileCard="auto"
+            />
+          )}
         </div>
-      </CardContent>
-    </Card>
+      )}
+    </Panel>
   )
 }

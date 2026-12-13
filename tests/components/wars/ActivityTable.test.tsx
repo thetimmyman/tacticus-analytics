@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import ActivityTable from '@/app/(dashboard)/wars/_components/ActivityTable'
@@ -10,10 +9,6 @@ vi.mock('@/app/lib/hooks/useHasMounted', () => ({
 
 vi.mock('@/app/lib/catalogs/heroes', () => ({
   useHeroCatalog: () => ({ data: null })
-}))
-
-vi.mock('@/app/(dashboard)/wars/_components/ZoneImageTooltip', () => ({
-  default: ({ children }: { children: ReactNode }) => children
 }))
 
 const rows: RecentAttempt[] = [

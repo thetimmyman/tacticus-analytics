@@ -7,7 +7,7 @@ import { Chip, Panel } from '@tacticus/ui-kit'
 import { ModalShell } from '@/app/components/ui/ModalShell'
 import { BarMeter } from '@/app/components/ui/BarMeter'
 import { zoneDisplayName } from '@/app/lib/war/war-naming'
-import type { ZoneCell } from '../_types'
+import type { MapStats, ZoneCell } from '../_types'
 import { getZoneImageUrl } from '../_utils/zone-images'
 import { WarZoneIcon } from './WarZoneIcon'
 
@@ -16,12 +16,18 @@ function ZoneRate({
   zone,
   defense = false
 }: {
-  zone: ZoneCell
+  zone: ZoneCell | MapStats
   defense?: boolean
 }) {
   const count = defense ? zone.defense.defends : zone.offense.attacks
   const pct = defense ? zone.defense.holdRate : zone.offense.winRate
-  const average = defense ? zone.defense.avgConceded : zone.offense.avgScore
+  const average = defense
+    ? 'avgConceded' in zone.defense
+      ? zone.defense.avgConceded
+      : zone.defense.avgScoreConceded
+    : zone.offense.avgScore
+  const positive =
+    'id' in zone ? null : defense ? zone.defense.holds : zone.offense.wins
   const rate = defense ? 'held' : 'captured'
   return (
     <div className="min-w-0 space-y-1">
@@ -43,6 +49,7 @@ function ZoneRate({
             ariaLabel={zoneDisplayName(zone.zoneType) + ' · ' + rate}
           />
           <p className="text-xs text-secondary-wh40k">
+            {positive != null && format.format(positive) + ' of '}
             {format.format(count)} {count === 1 ? 'attack' : 'attacks'} ·{' '}
             {format.format(average)} {defense ? 'conceded' : 'points'} per
             attack
@@ -53,7 +60,11 @@ function ZoneRate({
   )
 }
 
-export default function ZoneStatsGrid({ zones }: { zones: ZoneCell[] }) {
+export default function ZoneStatsGrid({
+  zones
+}: {
+  zones: (ZoneCell | MapStats)[]
+}) {
   const [preview, show] = useState<{ src: string; name: string } | null>(null)
   const title = useId()
   return (
@@ -62,11 +73,12 @@ export default function ZoneStatsGrid({ zones }: { zones: ZoneCell[] }) {
         {zones.map((zone) => {
           const name = zoneDisplayName(zone.zoneType)
           const terrain = getZoneImageUrl(zone.zoneType)
+          const board = 'id' in zone ? zone : null
           const assigned =
-            zone.assignedPlayers ??
-            (zone.assignedPlayer ? [zone.assignedPlayer] : [])
+            board?.assignedPlayers ??
+            (board?.assignedPlayer ? [board.assignedPlayer] : [])
           return (
-            <li key={zone.id} className="min-w-0">
+            <li key={board?.id ?? zone.zoneType} className="min-w-0">
               <Panel className="h-full">
                 <div className="flex items-center gap-2">
                   {terrain ? (
@@ -91,15 +103,17 @@ export default function ZoneStatsGrid({ zones }: { zones: ZoneCell[] }) {
                       <h3 className="text-sm font-semibold wrap-anywhere text-primary-wh40k">
                         {name}
                       </h3>
-                      {zone.status === 'destroyed' && (
+                      {board?.status === 'destroyed' && (
                         <Chip tone="bad">Destroyed</Chip>
                       )}
                     </div>
-                    <p className="text-xs wrap-anywhere text-secondary-wh40k">
-                      {assigned.length
-                        ? 'Assigned to ' + assigned.join(', ')
-                        : 'No assignment recorded'}
-                    </p>
+                    {board && (
+                      <p className="text-xs wrap-anywhere text-secondary-wh40k">
+                        {assigned.length
+                          ? 'Assigned to ' + assigned.join(', ')
+                          : 'No assignment recorded'}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-3 divide-x divide-(--card-border) border-t border-(--card-border) pt-2">

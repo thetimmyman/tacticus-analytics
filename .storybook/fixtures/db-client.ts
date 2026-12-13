@@ -25,6 +25,7 @@ import {
   clusterReportTable,
   clusterReportRpc
 } from './cluster-analytics'
+import { metricsScene, metricsTable } from './war-metrics'
 import { detailScene } from './war-detail'
 import { warReportScene, warReportsTable } from './war-reports'
 import { managementStory, exampleCluster } from './cluster-management'
@@ -47,6 +48,7 @@ function scene() {
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
+    !metricsScene() &&
     !detailScene() &&
     !warReportScene() &&
     !managementStory() &&
@@ -170,6 +172,10 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (metricsScene()) {
+      const fixture = metricsTable(metricsScene(), table)
+      if (fixture) return fixture
+    }
     if (warReportScene()) {
       const result = warReportsTable(warReportScene(), table)
       if (result) return result

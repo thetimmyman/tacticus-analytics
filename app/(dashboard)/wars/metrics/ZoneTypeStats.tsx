@@ -1,96 +1,101 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { Card, CardContent } from '@tacticus/ui-kit'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@tacticus/ui-kit/select'
-import MapsGrid from '@/app/(dashboard)/wars/_components/MapsGrid'
-import { useMapStats } from '@/app/(dashboard)/wars/_hooks/useMapStats'
+import { useState } from 'react'
+import { Panel, Skeleton } from '@tacticus/ui-kit'
 import { zoneDisplayName } from '@/app/lib/war/war-naming'
+import { useMapStats } from '../_hooks/useMapStats'
+import ZoneStatsGrid from '../_components/ZoneStatsGrid'
+import { selectStyle } from '../_components/MetricSearch'
+import { WarReadNotice } from '../_components/WarReadNotice'
 
-type SortOption = 'name' | 'attacks' | 'winRate' | 'holdRate'
-
-export default function ZoneTypeStats() {
-  const [range, setRange] = useState('30')
-  const [sort, setSort] = useState<SortOption>('name')
-
-  const daysBack = range === 'all' ? 9999 : parseInt(range, 10)
-  const { data: maps = [], isLoading, error } = useMapStats(daysBack)
-
-  const sortedMaps = useMemo(() => {
-    const data = [...maps]
-    switch (sort) {
+export default function ZoneTypeStats({ guildCode }: { guildCode: string }) {
+  const [period, setPeriod] = useState('30')
+  const [order, sort] = useState('name')
+  const {
+    data: maps,
+    isLoading,
+    error,
+    isFetching,
+    refetch
+  } = useMapStats(guildCode, Number(period))
+  const sorted = [...(maps ?? [])].sort((a, b) => {
+    switch (order) {
       case 'attacks':
-        return data.sort((a, b) => b.offense.attacks - a.offense.attacks)
+        return b.offense.attacks - a.offense.attacks
+      case 'defenses':
+        return b.defense.defends - a.defense.defends
       case 'winRate':
-        return data.sort((a, b) => b.offense.winRate - a.offense.winRate)
+        return (
+          (b.offense.attacks ? b.offense.winRate : -1) -
+          (a.offense.attacks ? a.offense.winRate : -1)
+        )
       case 'holdRate':
-        return data.sort((a, b) => b.defense.holdRate - a.defense.holdRate)
-      case 'name':
+        return (
+          (b.defense.defends ? b.defense.holdRate : -1) -
+          (a.defense.defends ? a.defense.holdRate : -1)
+        )
       default:
-        // Sort by the name the card shows, not the raw id.
-        return data.sort((a, b) =>
-          zoneDisplayName(a.zoneType).localeCompare(zoneDisplayName(b.zoneType))
+        return zoneDisplayName(a.zoneType).localeCompare(
+          zoneDisplayName(b.zoneType),
+          'en-US'
         )
     }
-  }, [maps, sort])
-
+  })
   return (
-    <div className="space-y-4">
-      <h2 className="subheading-wh40k text-base sm:text-lg">
-        Zone Performance
-        <span className="ml-2 text-xs font-normal text-secondary-wh40k">
-          offense &amp; defense by zone type
-        </span>
-      </h2>
-      <Card className="border-(--border) bg-(--bg-primary)">
-        <CardContent className="p-4 flex flex-wrap items-center gap-3">
-          <Select value={range} onValueChange={setRange}>
-            <SelectTrigger className="w-40">
-              <SelectValue placeholder="Range" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="7">Last 7 days</SelectItem>
-              <SelectItem value="30">Last 30 days</SelectItem>
-              <SelectItem value="90">Last 90 days</SelectItem>
-              <SelectItem value="all">All time</SelectItem>
-            </SelectContent>
-          </Select>
-          <Select
-            value={sort}
-            onValueChange={(value) => setSort(value as SortOption)}
+    <>
+      <Panel
+        title="Zone performance"
+        headingLevel={2}
+        meta="This view uses the date of each attack, independent of the war range. Select a terrain image to enlarge it."
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Zone period"
+            value={period}
+            className={selectStyle}
+            onChange={(e) => setPeriod(e.target.value)}
           >
-            <SelectTrigger className="w-48">
-              <SelectValue placeholder="Sort by" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="name">Zone name</SelectItem>
-              <SelectItem value="attacks">Most attacked</SelectItem>
-              <SelectItem value="winRate">Highest win rate</SelectItem>
-              <SelectItem value="holdRate">Highest hold rate</SelectItem>
-            </SelectContent>
-          </Select>
-          <div className="text-xs text-(--text-tertiary) flex items-center">
-            Range: {range === 'all' ? 'All time' : `${range} days`}
-          </div>
-        </CardContent>
-      </Card>
-      {isLoading ? (
-        <div className="text-center py-12 text-secondary-wh40k">
-          Loading map stats...
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="0">All time</option>
+          </select>
+          <select
+            aria-label="Sort zones by"
+            value={order}
+            className={selectStyle}
+            onChange={(e) => sort(e.target.value)}
+          >
+            <option value="name">Zone name</option>
+            <option value="attacks">Most attacks</option>
+            <option value="defenses">Most defenses</option>
+            <option value="winRate">Highest win rate</option>
+            <option value="holdRate">Highest hold rate</option>
+          </select>
         </div>
-      ) : error ? (
-        <div className="text-center py-12 text-red-400">
-          Failed to load map stats
+      </Panel>
+      {isLoading && (
+        <div role="status">
+          <span className="sr-only">Loading zones…</span>
+          <Skeleton className="h-56 rounded-xl" />
         </div>
-      ) : (
-        <MapsGrid maps={sortedMaps} />
       )}
-    </div>
+      {error && (
+        <WarReadNotice
+          area="zones"
+          retry={() => void refetch()}
+          busy={isFetching}
+          stale={!!maps}
+        />
+      )}
+      {maps &&
+        (sorted.length ? (
+          <ZoneStatsGrid zones={sorted} />
+        ) : (
+          <p role="status" className="text-sm text-secondary-wh40k">
+            No zone activity in this period. Try a longer period.
+          </p>
+        ))}
+    </>
   )
 }

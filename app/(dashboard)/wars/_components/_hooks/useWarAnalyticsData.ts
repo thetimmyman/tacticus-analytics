@@ -9,86 +9,34 @@ import {
   countMedicaeForRow,
   inferAttackerUnitsLost,
   isAttemptWin,
-  isFailedAttack,
-  type BattleSignalRow
+  isFailedAttack
 } from '@/app/lib/war/battle-signals'
 import {
   cleanupAttemptKey,
   detectCleanupAttempts,
   attemptPlayerId
 } from '@/app/lib/war/zone-chronology'
+
+import { measureBattles, type BattleMetrics } from '../war-metrics'
 import type {
-  PlayerActivity,
-  PlayerAgg,
-  RangeOption,
   WarRow,
-  ZoneAgg
+  RangeOption,
+  WarMember,
+  AttemptRow,
+  WarPointsRow,
+  WarPointsSummary
 } from '../war-analytics-types'
-
 export type {
-  PlayerActivity,
-  PlayerAgg,
-  RangeOption,
   WarRow,
-  ZoneAgg
+  RangeOption,
+  WarMember,
+  AttemptRow,
+  WarPointsRow,
+  WarPointsSummary,
+  PlayerActivity,
+  PlayerAgg
 } from '../war-analytics-types'
-
 export { isAttemptWin }
-
-// `zone_name` is not selected; names come from `zoneDisplayName(zone_type)` at render.
-export type ZoneRow = {
-  id: string
-  war_id: string
-  zone_type: string | null
-}
-
-export type AttemptRow = BattleSignalRow & {
-  war_id: string
-  // Aggregation key; player_name collides across members.
-  player_id: string | null
-  player_name: string | null
-  is_guild_member: boolean | null
-  zone_id: string | null
-  damage_dealt: number | null
-  score_earned: number | null
-  attempt_result: string | null
-  attempt_status: string | null
-  attacker_units_lost: number | null
-  attempt_end_time: string | null
-}
-
-/** Keyed by stable Loki userId (`player_id`); `label` is display-only. */
-export type WarMember = {
-  playerId: string
-  label: string
-}
-
-export type WarPointsRow = {
-  playerId: string
-  player: string
-  wars: number
-  attempts: number
-  total: number
-  atk: number
-  buf: number
-  bon: number
-  tok: number
-  suc: number
-  cnt16: number
-  cnt14: number
-  cnt12: number
-  cnt11: number
-  cln: number
-  failN: number
-  failM: number
-}
-
-export type WarPointsSummary = {
-  players: WarPointsRow[]
-  chartMax: number
-  totalAttempts: number
-}
-
 const TOKENS_PER_WAR = 10
 
 /**
@@ -120,7 +68,7 @@ export const buildWarPointsScore = (
   const labelById = new Map<string, string>(
     allMembers.map((m) => [m.playerId, m.label])
   )
-  const guildAttempts = attempts.filter((a) => a.is_guild_member !== false)
+  const guildAttempts = attempts.filter((a) => a.is_guild_member === true)
   if (guildAttempts.length === 0) {
     const zeroes: WarPointsRow[] = [...allMembers]
       .sort((a, b) => a.label.localeCompare(b.label))
@@ -302,281 +250,48 @@ export const EMPTY_WAR_POINTS_SUMMARY: WarPointsSummary = buildWarPointsScore(
   []
 )
 
-export type WarAnalyticsData = {
+export type WarAnalyticsData = BattleMetrics & {
   seasons: number[]
   wars: WarRow[]
-  players: PlayerAgg[]
-  offenseZones: ZoneAgg[]
-  defenseZones: ZoneAgg[]
-  playerActivity: PlayerActivity[]
-  warPoints: WarPointsSummary
   attempts: AttemptRow[]
   allMembers: WarMember[]
+  warPoints: WarPointsSummary
 }
-
 export function useWarAnalyticsData(guildCode: string, range: RangeOption) {
   return useQuery<WarAnalyticsData>({
     queryKey: ['war-analytics', guildCode, range],
     queryFn: async () => {
       const supabase = dbClient()
-
       const { wars, seasons } = await loadWarRange(supabase, guildCode, range)
-
-      const warIds = wars
-        .map((w) => w.war_id)
-        .filter((id): id is string => typeof id === 'string' && id.length > 0)
-      if (warIds.length === 0) {
-        return {
-          seasons,
-          wars: [],
-          players: [],
-          offenseZones: [],
-          defenseZones: [],
-          playerActivity: [],
-          warPoints: buildWarPointsScore([]),
-          attempts: [],
-          allMembers: []
-        }
+      const ids = wars.map((w) => w.war_id).filter((id): id is string => !!id)
+      const [attempts, roster] = ids.length
+        ? await Promise.all([
+            loadWarAttempts(supabase, guildCode, ids),
+            guildRosterQuery<{
+              player_id: string | null
+              display_name: string | null
+            }>(supabase, guildCode, 'player_id, display_name')
+          ])
+        : ([[], null] as const)
+      if (roster?.error) throw roster.error
+      const labels = new Map<string, string>()
+      for (const member of roster?.data ?? []) {
+        const key = member.player_id?.trim()
+        if (key && member.display_name && !labels.has(key))
+          labels.set(key, member.display_name)
       }
-
-      const { data: zoneRows, error: zoneError } = await supabase
-        .from('guild_war_zones')
-        .select('id, war_id, zone_type')
-        .eq('guild_code', guildCode)
-        .in('war_id', warIds)
-
-      if (zoneError) throw zoneError
-
-      const zones = (zoneRows ?? []) as unknown as ZoneRow[]
-      const zoneById = new Map<string, ZoneRow>()
-      zones.forEach((zone) => {
-        if (zone?.id) zoneById.set(zone.id, zone)
-      })
-
-      const attemptRows = await loadWarAttempts(supabase, guildCode, warIds)
-      const attempts = attemptRows as unknown as AttemptRow[]
-
-      const { data: memberRows, error: memberError } = await guildRosterQuery(
-        supabase,
-        guildCode,
-        'player_id, display_name'
-      )
-
-      if (memberError) throw memberError
-
-      const memberLabelById = new Map<string, string>()
-      const allMembers: WarMember[] = []
-      for (const m of (memberRows ?? []) as {
-        player_id: string | null
-        display_name: string | null
-      }[]) {
-        if (!m.player_id || !m.display_name) continue
-        if (memberLabelById.has(m.player_id)) continue
-        memberLabelById.set(m.player_id, m.display_name)
-        allMembers.push({ playerId: m.player_id, label: m.display_name })
-      }
-
-      const playerMap = new Map<
-        string,
-        {
-          battleName: string | null
-          wars: Set<string>
-          attempts: number
-          wins: number
-          score: number
-        }
-      >()
-      const offenseMap = new Map<
-        string,
-        { attempts: number; wins: number; score: number }
-      >()
-      const defenseMap = new Map<
-        string,
-        { attempts: number; wins: number; score: number }
-      >()
-
-      for (const attempt of attempts) {
-        const score =
-          typeof attempt.score_earned === 'number' ? attempt.score_earned : 0
-        const warId = attempt.war_id
-        const playerId = attempt.player_id
-        const playerName = attempt.player_name
-        const isGuildMember = attempt.is_guild_member === true
-        const isOpponent = attempt.is_guild_member === false
-        // Win = zone captured; the API reports 'win' for failed partial-damage attacks.
-        const isWin = isAttemptWin(attempt)
-
-        const zone = attempt.zone_id ? zoneById.get(attempt.zone_id) : undefined
-        // 'unknown' is a real key (jammed-signal sentinel).
-        const zoneType = zone?.zone_type ?? 'unknown'
-
-        const playerKey = playerId?.trim()
-          ? playerId.trim()
-          : playerName?.trim()
-            ? `legacy-name:${playerName.trim().toLocaleLowerCase()}`
-            : null
-        if (isGuildMember && playerKey) {
-          const entry = playerMap.get(playerKey) ?? {
-            battleName: null,
-            wars: new Set<string>(),
-            attempts: 0,
-            wins: 0,
-            score: 0
-          }
-          if (!entry.battleName && playerName?.trim()) {
-            entry.battleName = playerName.trim()
-          }
-          entry.wars.add(warId)
-          entry.attempts += 1
-          entry.wins += isWin ? 1 : 0
-          entry.score += score
-          playerMap.set(playerKey, entry)
-        }
-
-        const bucket = isGuildMember
-          ? offenseMap
-          : isOpponent
-            ? defenseMap
-            : null
-        if (bucket) {
-          const key = zoneType
-          const entry = bucket.get(key) ?? {
-            attempts: 0,
-            wins: 0,
-            score: 0
-          }
-          entry.attempts += 1
-          entry.wins += isWin ? 1 : 0
-          entry.score += score
-          bucket.set(key, entry)
-        }
-      }
-
-      const players: PlayerAgg[] = [...playerMap.entries()]
-        .map(([playerId, stats]) => {
-          const attemptsCount = stats.attempts || 0
-          const avgScore = attemptsCount > 0 ? stats.score / attemptsCount : 0
-          const winRate =
-            attemptsCount > 0 ? (stats.wins / attemptsCount) * 100 : 0
-          return {
-            playerId,
-            player:
-              memberLabelById.get(playerId) ?? stats.battleName ?? playerId,
-            wars: stats.wars.size,
-            attempts: attemptsCount,
-            wins: stats.wins,
-            score: stats.score,
-            avgScore,
-            winRate
-          }
-        })
-        .sort((a, b) => b.score - a.score)
-
-      const offenseZones: ZoneAgg[] = [...offenseMap.entries()]
-        .map(([zoneType, stats]) => {
-          const avgScore = stats.attempts > 0 ? stats.score / stats.attempts : 0
-          const winRate =
-            stats.attempts > 0 ? (stats.wins / stats.attempts) * 100 : 0
-          return {
-            zoneType,
-            attempts: stats.attempts,
-            wins: stats.wins,
-            score: stats.score,
-            avgScore,
-            winRate
-          }
-        })
-        .sort((a, b) => b.avgScore - a.avgScore)
-
-      const defenseZones: ZoneAgg[] = [...defenseMap.entries()]
-        .map(([zoneType, stats]) => {
-          const avgScore = stats.attempts > 0 ? stats.score / stats.attempts : 0
-          const winRate =
-            stats.attempts > 0 ? (stats.wins / stats.attempts) * 100 : 0
-          return {
-            zoneType,
-            attempts: stats.attempts,
-            wins: stats.wins,
-            score: stats.score,
-            avgScore,
-            winRate
-          }
-        })
-        .sort((a, b) => a.avgScore - b.avgScore)
-
-      const playerActivity: PlayerActivity[] = allMembers
-        .map((member: WarMember) => {
-          const stats = playerMap.get(member.playerId)
-          const warsParticipated = stats?.wars.size ?? 0
-          const participatedWarIds = stats?.wars ?? new Set<string>()
-
-          // Only wars since first participation count, so new members are not penalised.
-          let firstParticipationIdx = -1
-          for (let i = wars.length - 1; i >= 0; i--) {
-            const war = wars[i]
-            if (war && participatedWarIds.has(war.war_id)) {
-              firstParticipationIdx = i
-              break
-            }
-          }
-          const warsEligible =
-            firstParticipationIdx >= 0 ? firstParticipationIdx + 1 : 0
-          const participationRate =
-            warsEligible > 0 ? (warsParticipated / warsEligible) * 100 : 100
-
-          let lastActiveWarDate: string | null = null
-          if (stats && stats.wars.size > 0) {
-            const participatedWars = wars.filter((w) =>
-              participatedWarIds.has(w.war_id)
-            )
-            const mostRecent = participatedWars.reduce(
-              (latest, w) => {
-                if (!latest || (w.war_end_date && w.war_end_date > latest))
-                  return w.war_end_date
-                return latest
-              },
-              null as string | null
-            )
-            lastActiveWarDate = mostRecent
-          }
-
-          const warsInactive = Math.max(0, warsEligible - warsParticipated)
-          const attemptsCount = stats?.attempts ?? 0
-          const winsCount = stats?.wins ?? 0
-          const scoreTotal = stats?.score ?? 0
-
-          return {
-            playerId: member.playerId,
-            player: member.label,
-            warsParticipated,
-            totalWars: warsEligible,
-            participationRate,
-            lastActiveWarDate,
-            warsInactive,
-            attempts: attemptsCount,
-            wins: winsCount,
-            score: scoreTotal,
-            avgScore: attemptsCount > 0 ? scoreTotal / attemptsCount : 0,
-            winRate: attemptsCount > 0 ? (winsCount / attemptsCount) * 100 : 0
-          }
-        })
-        .sort(
-          (a: PlayerActivity, b: PlayerActivity) =>
-            a.participationRate - b.participationRate
-        )
-
-      const warPoints = buildWarPointsScore(attempts, allMembers)
-
+      const allMembers = [...labels].map(([playerId, label]) => ({
+        playerId,
+        label
+      }))
+      const battles = attempts as AttemptRow[]
       return {
-        seasons,
         wars,
-        players,
-        offenseZones,
-        defenseZones,
-        playerActivity,
-        warPoints,
-        attempts,
-        allMembers
+        seasons,
+        attempts: battles,
+        allMembers,
+        warPoints: buildWarPointsScore(battles, allMembers),
+        ...measureBattles(wars, battles, allMembers)
       }
     },
     enabled: !!guildCode,

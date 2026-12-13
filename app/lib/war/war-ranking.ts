@@ -10,6 +10,7 @@ import {
 } from './battle-signals'
 import { attemptPlayerId, type ChronologyRow } from './zone-chronology'
 
+export const WAR_RANKING_MAX_WARS = 50
 export const WAR_RANKING_FORMULA_VERSION = 'war-ranking-v1'
 
 export type RankingBattleRow = ChronologyRow & {

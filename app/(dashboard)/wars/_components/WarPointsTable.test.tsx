@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { WarPointsTable } from '@/app/(dashboard)/wars/_components/WarPointsTable'
 import type { WarPointsRow } from '@/app/(dashboard)/wars/_components/_hooks/useWarAnalyticsData'
 
@@ -40,36 +40,64 @@ describe('WarPointsTable', () => {
       .map((th) => th.textContent)
     expect(headerCells).toEqual([
       'Player',
-      '',
-      'Tot',
-      'Atk',
-      'Buf',
-      'Bon',
-      'Pen',
-      'Suc',
-      '16',
-      '14',
-      '12',
-      '11',
-      'Cln',
-      'FN',
-      'FM'
+      'Points',
+      'Attacks',
+      'Wins',
+      'Attack pts',
+      'Buff',
+      'Bonus',
+      'Penalty'
     ])
-
-    const [bodyRow] = within(table).getAllByRole('row').slice(1)
-    const cells = within(bodyRow!)
-      .getAllByRole('cell')
-      .map((td) => td.textContent)
-    expect(cells[0]).toContain('Guilliman')
-    // The bar column is swapped per render; asserting its width catches a placeholder fallthrough.
-    const barCell = within(bodyRow!).getAllByRole('cell')[1]!
-    const bar = barCell.querySelector('div[style]') as HTMLElement
-    expect(bar).toBeTruthy()
-    expect(bar.style.width).toBe('100%') // total 42 of chartMax 42
-    expect(cells[2]).toBe('42') // Tot
-    expect(cells[3]).toBe('30') // Atk
-    expect(cells[4]).toBe('+4') // Buf
-    expect(cells[6]).toBe('-2') // Pen
+    const body = within(within(table).getAllByRole('row')[1]!)
+    const player = body.getByRole('rowheader')
+    expect(player.textContent).toContain('Guilliman')
+    const bar = player.querySelector('[data-score-bar]') as HTMLElement
+    expect(bar.style.width).toBe('100%')
+    const cells = body.getAllByRole('cell')
+    expect(cells[0]?.textContent).toContain('42')
+    expect(cells.slice(1).map((td) => td.textContent)).toEqual([
+      '10',
+      '8',
+      '30',
+      '+4',
+      '+10',
+      '-2'
+    ])
+    fireEvent.click(body.getByRole('button', { name: /Score details/ }))
+    const dialog = within(screen.getByRole('dialog'))
+    for (const label of [
+      'No units lost',
+      'One lost',
+      'Two lost',
+      'Three or more lost',
+      'Cleanups',
+      'Without Medicae',
+      'With Medicae'
+    ])
+      expect(dialog.getByText(label)).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('shows a negative total with a valid bar and the sign intact', () => {
+    render(
+      <WarPointsTable
+        warPoints={{
+          players: [row({ total: -8 })],
+          chartMax: 0,
+          totalAttempts: 1
+        }}
+        deselectedCount={0}
+        warsCount={1}
+      />
+    )
+    const table = within(screen.getByRole('table'))
+    const bar = table
+      .getByRole('rowheader')
+      .querySelector('[data-score-bar]') as HTMLElement
+    expect(bar.style.width).toBe('100%')
+    expect(
+      table.getByRole('button', { name: /Score details/ }).textContent
+    ).toContain('-8')
   })
 
   it('has no sort controls — every column is static', () => {
