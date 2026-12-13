@@ -25,6 +25,7 @@ interface GuildFilterPanelProps {
   /** Clears search, cluster and rarity together. */
   onResetFilters: () => void
   lastRefreshed: Date | null
+  error?: string | null
   hasMounted: boolean
   refreshing: boolean
   onRefresh: () => void
@@ -55,6 +56,7 @@ export function GuildFilterPanel({
   onRarityReset,
   onResetFilters,
   lastRefreshed,
+  error = null,
   hasMounted,
   refreshing,
   onRefresh,
@@ -270,10 +272,24 @@ export function GuildFilterPanel({
           )}
         </div>
         <div className="min-h-5 text-sm text-(--text-tertiary) text-center sm:text-left">
-          Last updated:{' '}
-          {lastRefreshed && hasMounted
-            ? lastRefreshed.toLocaleTimeString()
-            : '\u2014'}
+          {error ? (
+            lastRefreshed ? (
+              <>
+                Last successful update:{' '}
+                {hasMounted ? lastRefreshed.toLocaleTimeString() : '\u2014'}{' '}
+                (refresh failed)
+              </>
+            ) : (
+              'Last updated: \u2014 (load failed)'
+            )
+          ) : (
+            <>
+              Last updated:{' '}
+              {lastRefreshed && hasMounted
+                ? lastRefreshed.toLocaleTimeString()
+                : '\u2014'}
+            </>
+          )}
         </div>
       </FilterBar>
     </div>
