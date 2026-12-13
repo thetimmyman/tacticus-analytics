@@ -4339,7 +4339,6 @@ historical_tokens AS (
     WHERE "Guild" = p_guild_code
       AND "userId" = (SELECT player_id FROM subject)
       AND "damageType" = 'Battle'
-      AND "damageDealt" > 0
     GROUP BY "Season"
   ) t
 )

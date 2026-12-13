@@ -27,7 +27,7 @@ CREATE TEMP TABLE sample_stats ON COMMIT DROP AS
 SELECT public.get_player_stats_comprehensive('SYNQ1','9901','Current') AS doc;
 
 SELECT ok((doc->>'totalDamage')::bigint = 320, 'the roster ID includes both aliases without including a namesake') FROM sample_stats;
-SELECT ok((doc->>'tokensUsed')::int = 3 AND (doc->>'crashes')::int = 1, 'all attempts consume tokens') FROM sample_stats;
+SELECT ok((doc->>'tokensUsed')::int = 3 AND (doc#>>'{historicalTokens,9901}')::int = 3 AND (doc->>'crashes')::int = 1, 'all attempts consume tokens') FROM sample_stats;
 SELECT ok((doc#>>'{historicalTokens,9900}')::int = 1, 'past token use is associated by player ID') FROM sample_stats;
 SELECT ok((doc#>>'{bossStats,Sample_Legendary_2,avgDamage}')::numeric = 160, 'zero damage does not lower the scored mean') FROM sample_stats;
 SELECT ok((doc->>'vsGuildAvg')::numeric = 60 AND (doc->>'vsClusterAvg')::numeric = 60, 'each benchmark counts two scored hits') FROM sample_stats;

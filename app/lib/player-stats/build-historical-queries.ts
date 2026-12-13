@@ -98,7 +98,6 @@ export async function executeBulkQueries(
       .in('Guild', guildCodes)
       .in('Season', seasons)
       .eq('damageType', 'Battle')
-      .gt('damageDealt', 0)
       .order('startedOn', { ascending: false }),
     supabase.rpc('get_guild_player_scores_batch', {
       p_guild_code: guildCode,

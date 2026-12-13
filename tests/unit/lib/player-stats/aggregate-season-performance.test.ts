@@ -368,21 +368,21 @@ describe('aggregateSeasonPerformance', () => {
   })
 
   describe('token counting', () => {
-    it('counts only battles with positive damageDealt', () => {
+    it('uses all attempts, including zero damage, for the per-token mean', () => {
       const result = aggregateSeasonPerformance(
         makeInput({
           playerData: [makeRow()],
           playerTokenData: [
             makeRow({ damageDealt: 100000 }),
-            makeRow({ damageDealt: 0 }), // excluded
+            makeRow({ damageDealt: 0 }),
             makeRow({ damageDealt: 50000 })
           ],
           guildAvgRpcData: [makeGuildAvg()]
         })
       )
 
-      expect(result.historicalTokens['25']).toBe(2) // only 2 with positive damage
-      expect(result.historicalTotalDamage['25']).toBe(75000)
+      expect(result.historicalTokens['25']).toBe(3)
+      expect(result.historicalTotalDamage['25']).toBe(50000)
     })
   })
 

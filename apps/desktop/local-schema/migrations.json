@@ -1,127 +1,127 @@
 [
   {
     "from": "2748cd79f5035152b1ec405c2dca6a8570cfd552a717c6c2a5cc7fd3a65def40",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "001-local-snapshot-jobs.sql",
-    "sha256": "3dea646d070cb5b91973354fb4ca4295bf872a226aa3d5c395fb01860fcd148f",
+    "sha256": "60142cc4ed72e9fe993633b41d2b57da27458769dace937c626f91860a459dec",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "571a4d823a6b9434dc34b9f11823c3537a88d84c085559aaa7657f1cd6d971e9",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "001-local-snapshot-jobs.sql",
-    "sha256": "3dea646d070cb5b91973354fb4ca4295bf872a226aa3d5c395fb01860fcd148f",
+    "sha256": "60142cc4ed72e9fe993633b41d2b57da27458769dace937c626f91860a459dec",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "be68a20152b6068feea19d0db5b88177ee46040459c005e20ef4ec1713446cb4",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "002-core-analytics.sql",
-    "sha256": "4bf36a24e00f31678b1b2c7b7e84ec0fec110bddc7bd4154de7bb2f506c6d551",
+    "sha256": "ea6e7565ce4c7d1364dc7a9f80f66d7afd4b1bf4383ed0699790b6921a8adb1a",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "c80808116ba03f182aea1242f808c4b6299c8b12549372ee564db029085e1ca3",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "003-workspace-recovery.sql",
-    "sha256": "1eee4b732453793c1f174c0b31c900b0a98238e13b233ff1580154ff3fb1f683",
+    "sha256": "abfe84234b36f865a8282ec0bdce240898cbf204e6c0dfa9809ae372b8c6b510",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "b3f278812e9423592e9a9e4c87c61ddb15ec7bc00bf79a14a40846801a49616f",
     "file": "004-local-file-import.sql",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
-    "sha256": "150356bc3300b1963b2307686d38d97eeb6a978d67adbe2466458042de969126",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
+    "sha256": "67b7dc612aa172ee5e465a506be6865a92df9bf2fce215248cf6b89e24d3b96a",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "6378c9a688ea5604f6fd596de36ece5364668f0ec35c9cea8fc524cbd61897e2",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "005-profile-meta-roles.sql",
-    "sha256": "d49d6baa8a301f25ab94040a8c47715951b649623d4a00b709886ebc3fae893d",
+    "sha256": "18b911209d5f0f3285e61fc2cfaab3eeeb75453b84d300f98b229196be1d79e6",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "3307460f840a3d37ebd654dbd938aa72cb7de6841731f2ebca23b9eb43f9b3fa",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "006-offline-roster.sql",
-    "sha256": "350d576ba8c8902637a14dd6fa09028c6ccae38556088c1099ee8cb258d5a0e0",
+    "sha256": "93eab57aa93f7305565a3a647f485de71cffecbd9f47cb2d050f4ebf8470cb5b",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "126222933a4f15e91faa55e38271a4d2a3351e774c96b1917996403585acbb3a",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "007-local-planner-link.sql",
-    "sha256": "2a7193710e1ba06ece17ffe002cc39a2663c83cb9bfecf8d3e91bf5acc13ce77",
+    "sha256": "23322cee261c20afedee2bffe7fef6dea5c7636a0874f279a28724bca04db099",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "5d818a76d92df6aafe9d483d193586add2975360055b4bc4709dcd259f7eb3c1",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "008-local-achievements.sql",
-    "sha256": "2d1b685568b6c3f1e925a852b290d2e75a9961da84027fd42af3e250d4987c38",
+    "sha256": "cac5041ddf5ec4bf326a312265fbed21588d8d121259f239d6e934260c0f2b97",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "02393e4125211af8e4a6ecd2b424024df7a3fb82736ab610d4c915673ff5ef10",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "009-local-profile-preferences.sql",
-    "sha256": "20e1f41738cf2836db5bad94aff605afbafd1a1944729f2d34210bb9d3ce4f23",
+    "sha256": "af58f4a71eab40759c75320ee150dfd14ea777471bf9d87f4aa5140f548f8ad0",
     "append": "017-local-player-comparisons.sql"
   },
   {
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "010-local-boss-preferences.sql",
     "from": "42d777641ff34d538d81b8b13b98d9706d8e6c230070bd5c8ab0878c7577cb1d",
-    "sha256": "3575d693710439c13bbdd40fc329d28bc7b7837ac8705ce915666a19972c7b86",
+    "sha256": "7bfd1140e737cec8edbcb9ffa21f7ee0f6432dbd972d0610fa77e6d904e1da17",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "9975a9417da7ece54152d24076d02a7f8c8401c082b7bb2c92da644def29778b",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "011-local-data-export.sql",
-    "sha256": "fbf5b8854fc3447a4a03852cc46a492686a7d388222e8325b5a48faba70fb4be",
+    "sha256": "c9b1f8458b30d197485fcf3e10184caac03a29a18307ecad91eccf3fe14e04e7",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "36e9ec519b0b6c576199c4aaa17a545078ae24fc1df636983b14cdb359e33191",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "012-mythic-roster.sql",
-    "sha256": "ea22580022d50a8bee60b8e40683a33f986f5c773eeacf17a9623334dd428e33",
+    "sha256": "a870b70a7f48e058835b5aa5098c4be744f70549219085790dcb4cc0cc0fb0e6",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "fdfb8fe209d71d2f8fdce56c7ccaaebc1e0c49ac83258ef39688f2949a2e2aea",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "013-local-guild-teams.sql",
-    "sha256": "5ec15488ada9204aa88c4c0241ad0344f7b00e5a077c55dd403b1ba2bb9b8443",
+    "sha256": "72df52a8a8525eeb76f4317cb81febf340cc4f23aec3509a2e9a1b04abf4ff6a",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "62875299367a965d8ec5596d3a4b5aaa28b091cd5b36f3cabd3fe1f208a0c952",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "014-local-raid-management.sql",
-    "sha256": "947cb0f589c50927c2b82273eaa2156eec0efcf392a256f888468d660e9e4c2c",
+    "sha256": "a999294261237c97e67c09489af288942f8fc574cc424c1b0044eeed05421afa",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "175767fb25c7c49fa0262da11563abd0c19f3acd2e0254008aed38746398fa96",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "015-local-season-planning.sql",
-    "sha256": "94895a0ea121da5c432a76cf2542530f7fc238e0d6c563e1a96b9bdfc4eb30c5",
+    "sha256": "7a56a913bf9263e41fe855c7f40fa9b17cf6b2b9e2bb37fd688acd162dec7583",
     "append": "017-local-player-comparisons.sql"
   },
   {
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "016-local-saved-assignments.sql",
-    "sha256": "27df2997199c3123dc951afc56affe18d299fb4b7b416cbad30736d1c73305dd",
+    "sha256": "0f74874ba9a0e774bb4b8a2405bce6f873f2d6620cab8aa6168f7cde6017a352",
     "from": "755bb30a7f5e541591601f28ccf396809afd9436784dcb91dcebe9a567bcef86",
     "append": "017-local-player-comparisons.sql"
   },
   {
     "from": "4968901996948d0e961c016818e1277e162b3dcf9f04800c47430d359aaf726e",
-    "to": "e944e5e8b6274e61b8b9ad75abf16fa519061e044fc53896fec5a706849ab8e8",
+    "to": "7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb",
     "file": "017-local-player-comparisons.sql",
-    "sha256": "46ae52a7ca7a2cc25832e73aa61d34c0853083c52592f880292ba151379431b7"
+    "sha256": "f9324e2f6e5a9e2b6cf904caa34ea002e1e12604036be7c2c72c006163fb0985"
   }
 ]

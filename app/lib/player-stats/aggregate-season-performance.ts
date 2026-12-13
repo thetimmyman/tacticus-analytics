@@ -57,13 +57,10 @@ export function aggregateSeasonPerformance(
   })
 
   seasons.forEach((seasonKey) => {
-    const seasonPlayerTokensRaw = playerTokenData.filter(
+    // A failed attack still contributes to the cost per season.
+    const seasonPlayerTokens = playerTokenData.filter(
       (row) => row.Season === seasonKey
     )
-    const seasonPlayerTokens = seasonPlayerTokensRaw.filter(
-      (row) => typeof row.damageDealt === 'number' && row.damageDealt > 0
-    )
-
     const totalTokensAll = seasonPlayerTokens.length
     historicalTokens[seasonKey] = totalTokensAll
     const totalSeasonDamageAll = seasonPlayerTokens.reduce(

@@ -43,14 +43,18 @@ async function queryAndAggregate(rows: HistoricalDataRow[]) {
       }) => unknown
     ) =>
       resolve({
-        data: rows.map((row) =>
-          Object.fromEntries(
-            projection.map((column) => [
-              column,
-              row[column as keyof HistoricalDataRow]
-            ])
+        data: rows
+          .filter(
+            (row) => !chain.gt.mock.calls.length || (row.damageDealt ?? 0) > 0
           )
-        ),
+          .map((row) =>
+            Object.fromEntries(
+              projection.map((column) => [
+                column,
+                row[column as keyof HistoricalDataRow]
+              ])
+            )
+          ),
         error: null
       })
     return chain
@@ -186,14 +190,15 @@ describe('historical query results consumed by season aggregation', () => {
       battle(100, 900),
       battle(200, 800),
       battle(175, 0),
+      battle(0, 800),
       battle(50, 0)
     ])
 
     // Non-sweep average is 150: the 175 sweep qualifies, while the 50 sweep does not.
     expect(result.performanceData['9999'].vsGuild).toBeCloseTo(58.3333333333)
     expect(result.performanceData['9999'].bossDetails?.[0].battles).toBe(3)
-    expect(result.historicalTokens['9999']).toBe(4)
-    expect(result.historicalTotalDamage['9999']).toBe(131.25)
+    expect(result.historicalTokens['9999']).toBe(5)
+    expect(result.historicalTotalDamage['9999']).toBe(105)
   })
 
   it('retains the ordinary two-battle average', async () => {
