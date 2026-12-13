@@ -12,9 +12,9 @@ Aggregates keyed by hero ids only:
 - **Cores**: 2 to 5 heroes that appear together, with the flex picks seen
   around them.
 
-The numbers combine battles recorded by guilds on this site with the public
-statistics archive imported from tacticus.xyz. Each response names both in
-`sources`.
+Lineups and cores combine battles recorded by guilds on this site with the
+public statistics archive imported from tacticus.xyz. These two responses name
+both in `sources`. Counters use recorded matchup evidence only.
 
 The aggregate endpoints never serve individual wars, battles, guilds or players. Adding
 a field is a decision about what leaves the site, not a routine change.
@@ -56,6 +56,23 @@ Same parameters as `/lineups` (`min_uses` defaults to `5`), plus `core_size`
 (2 to 5, default `3`). Returns `{ side, core_size, cores, filters, sources }`.
 Each core has `core_id`, `core_heroes`, `core_size`, `total_uses`, `wins`,
 `win_rate`, `flex_options`.
+
+### `/counters`
+
+Send `defenders` (five distinct,
+comma-separated hero IDs) and `battlefield_level` (1–5). Optional:
+`board_id`, `defender_mow`, and `limit` (default 10, range 1–10).
+
+Returns `{ counters }` with attempts, captures, war counts, separate exact
+and partial defense groups (five, four, or three shared heroes), and evidence
+coverage. Same-board evidence needs a retained board and available conflict
+data. Counts are drawn from this site's recorded completed wars, not the
+public aggregate archive. The same-board and pooled groups can overlap.
+Five attempts across at least two wars are required to list a team;
+that floor does not establish a predictive win rate. Missing defense HP
+does not establish a capture. No player, guild, or war identifiers,
+per-battle builds, or exact timestamps are returned. A `503` with
+`Retry-After` means evidence is temporarily unavailable.
 
 ## Example
 
