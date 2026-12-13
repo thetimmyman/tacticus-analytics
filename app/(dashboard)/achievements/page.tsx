@@ -41,14 +41,16 @@ export default async function AchievementsPage({ searchParams }: PageProps) {
       ]
     : []
 
-  if (canSelectPlayers && profile.guild_code) {
-    const { data } = await guildRosterQuery(
+  let rosterUnavailable = false
+  if (canSelectPlayers && profile.guild_code && selfPlayerId) {
+    const { data, error } = await guildRosterQuery(
       serviceDb(),
       profile.guild_code,
       'player_id,display_name,guild_code,role,user_id'
     ).order('display_name', { ascending: true })
 
-    players = (data ?? [])
+    rosterUnavailable = Boolean(error)
+    const roster = (data ?? [])
       .filter((player) => Boolean(player.player_id))
       .map((player) => ({
         playerId: player.player_id,
@@ -58,6 +60,8 @@ export default async function AchievementsPage({ searchParams }: PageProps) {
         isSelf: player.player_id === selfPlayerId,
         claimed: Boolean(player.user_id)
       }))
+    if (!error)
+      players = roster.some((p) => p.isSelf) ? roster : [...players, ...roster]
   }
 
   let viewerGuildLabel: string | null = null
@@ -88,6 +92,7 @@ export default async function AchievementsPage({ searchParams }: PageProps) {
     <AchievementsClient
       initialPlayerId={initialPlayerId}
       players={players}
+      rosterUnavailable={rosterUnavailable}
       canSelectPlayers={canSelectPlayers}
       viewerGuildLabel={viewerGuildLabel}
     />

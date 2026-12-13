@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
+import { buildCollection } from '@/app/lib/achievements/collection'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors } from '@/app/lib/errors/AppError'
 import { requireSessionUser } from '@/app/lib/api/session-user'
@@ -211,7 +212,8 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
   // The encrypted key is not readable by `authenticated`.
   const svc = serviceDb()
 
-  const { data: callerRaw } = await svc
+  const collection = request.nextUrl.searchParams.get('view') === 'collection'
+  const { data: callerRaw, error: callerError } = await svc
     .from('player_mapping')
     .select(
       'id,user_id,player_id,display_name,guild_code,cluster_code,role,player_power,player_level,tacticus_api_key_encrypted,tacticus_share_url,discord_user_id,timezone,primary_boss,secondary_boss,primary_team,secondary_team,tertiary_team,is_app_admin'
@@ -220,9 +222,12 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     .eq('is_current', true)
     .maybeSingle()
 
+  if (collection && callerError)
+    throw Errors.internal('Could not read player profile')
   const caller = (callerRaw ?? null) as PlayerContextRow | null
 
   if (!caller?.player_id) {
+    if (collection) return NextResponse.json({ targetPlayer: null })
     const emptyTiers = emptyAchievements()
     return NextResponse.json({
       achievements: emptyTiers,
@@ -256,7 +261,7 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
       )
     }
 
-    const { data: targetRaw } = await svc
+    const { data: targetRaw, error: targetError } = await svc
       .from('player_mapping')
       .select(
         'id,user_id,player_id,display_name,guild_code,cluster_code,role,player_power,player_level,tacticus_api_key_encrypted,tacticus_share_url,discord_user_id,timezone,primary_boss,secondary_boss,primary_team,secondary_team,tertiary_team,is_app_admin'
@@ -265,6 +270,8 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
       .eq('is_current', true)
       .maybeSingle()
 
+    if (collection && targetError)
+      throw Errors.internal('Could not read player profile')
     const resolvedTarget = (targetRaw ?? null) as PlayerContextRow | null
     if (!resolvedTarget?.player_id) {
       throw Errors.notFound('Player', 'Player not found')
@@ -286,7 +293,8 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
   const evaluation = await getAchievementEvaluation(
     svc,
     target.player_id,
-    mapPlayerContext(target)
+    mapPlayerContext(target),
+    collection ? { strict: true } : undefined
   )
 
   const persistedMap = new Map<
@@ -294,17 +302,24 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     { unlocked_at: string; value: unknown }
   >()
 
+  let historyUnavailable = false
   if (target.user_id) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- player_achievements not in generated types until migration applied
-      const { data: persisted } = (await (svc.from as any)(
+      const { data: persisted, error: historyError } = (await (svc.from as any)(
         'player_achievements'
       )
-        .select('achievement_key, unlocked_at, value')
+        .select(
+          collection
+            ? 'achievement_key, unlocked_at'
+            : 'achievement_key, unlocked_at, value'
+        )
         .eq('user_id', target.user_id)) as {
         data: PersistedAchievementRow[] | null
+        error?: unknown
       }
 
+      historyUnavailable = Boolean(historyError)
       for (const row of persisted ?? []) {
         persistedMap.set(row.achievement_key, {
           unlocked_at: row.unlocked_at,
@@ -312,8 +327,21 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
         })
       }
     } catch {
-      // The table may be missing pre-migration; live evaluation still works.
+      // Older installations may only have live evaluation.
+      historyUnavailable = true
     }
+  }
+
+  if (collection) {
+    return NextResponse.json({
+      ...buildCollection(evaluation.stats, persistedMap),
+      historyUnavailable,
+      targetPlayer: {
+        playerId: target.player_id,
+        displayName: target.display_name,
+        isSelf
+      }
+    })
   }
 
   const evaluatedMap = new Map(
