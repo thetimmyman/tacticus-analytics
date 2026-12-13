@@ -1,46 +1,88 @@
 'use client'
 
-import { useState } from 'react'
-import { Crown, Upload } from 'lucide-react'
-import { PageTabsSubnav } from '@/app/components/navigation/PageTabsSubnav'
-import WarStrategy from '@/app/(dashboard)/wars/_components/WarStrategy'
-import WarDataImport from '@/app/(dashboard)/wars/_components/WarDataImport'
+import { useId, useState } from 'react'
+import { PageHeader, Panel, SegmentedToggle } from '@tacticus/ui-kit'
+import WarStrategy from '../_components/WarStrategy'
+import WarDataImport from '../_components/WarDataImport'
+import MyLineups from './MyLineups'
 
-export default function ConfigClient({
-  guildCode,
-  userRole
-}: {
-  guildCode: string
-  userRole: string
-}) {
-  const [tab, setTab] = useState<'strategy' | 'import'>('strategy')
+const sections = [
+  { value: 'strategy', label: 'Strategy' },
+  { value: 'lineups', label: 'My lineups' },
+  { value: 'import', label: 'Manual import' }
+] as const
+type Section = (typeof sections)[number]['value']
+type Props = { guildCode: string; userRole: string }
+
+export default function ConfigClient({ guildCode, userRole }: Props) {
+  if (!guildCode)
+    return (
+      <div className="space-y-(--kit-gap) text-primary-wh40k">
+        <PageHeader title="War Config" />
+        <Panel>
+          <p className="text-sm">
+            Join a guild to plan strategy, build lineups and import war reports.
+          </p>
+        </Panel>
+      </div>
+    )
+  return (
+    <ConfigSections
+      key={guildCode + '-' + userRole}
+      guildCode={guildCode}
+      userRole={userRole}
+    />
+  )
+}
+
+function ConfigSections({ guildCode, userRole }: Props) {
+  const canManage = userRole === 'officer' || userRole === 'leader'
+  const initial = canManage ? 'strategy' : 'lineups'
+  const prefix = useId()
+  const [view, show] = useState<Section>(initial)
+  const [seen, visit] = useState<Section[]>([initial])
 
   return (
-    <div className="px-4 py-6 space-y-4 md:space-y-6">
-      <PageTabsSubnav
-        ariaLabel="War Config sections"
-        value={tab}
-        onValueChange={(value) => setTab(value as 'strategy' | 'import')}
-        tabs={[
-          {
-            value: 'strategy',
-            label: 'Strategy',
-            icon: <Crown className="h-3.5 w-3.5" />
-          },
-          {
-            value: 'import',
-            label: 'Manual Import',
-            icon: <Upload className="h-3.5 w-3.5" />
-          }
-        ]}
+    <div className="min-w-0 space-y-(--kit-gap) text-primary-wh40k">
+      <PageHeader
+        title="War Config"
+        className="items-center justify-between [&>div:first-child]:basis-auto [&>div:last-child]:basis-full sm:[&>div:last-child]:basis-auto"
+        actions={
+          <SegmentedToggle<Section>
+            label="War Config sections"
+            semantics="tab"
+            value={view}
+            idPrefix={prefix}
+            className="w-full sm:w-auto [&_button]:min-h-11 [&_button]:px-1 sm:[&_button]:px-3 sm:[&_button]:text-sm"
+            options={sections.map((item) => ({
+              ...item,
+              controls: prefix + '-panel-' + item.value
+            }))}
+            onChange={(next) => {
+              show(next)
+              visit((prev) => (prev.includes(next) ? prev : [...prev, next]))
+            }}
+          />
+        }
       />
-
-      {tab === 'strategy' && (
-        <WarStrategy guildCode={guildCode} userRole={userRole} />
-      )}
-      {tab === 'import' && (
-        <WarDataImport guildCode={guildCode} userRole={userRole} />
-      )}
+      {sections.map(({ value }) => (
+        <div
+          key={value}
+          role="tabpanel"
+          id={prefix + '-panel-' + value}
+          aria-labelledby={prefix + '-' + value}
+          hidden={value !== view}
+        >
+          {seen.includes(value) &&
+            (value === 'strategy' ? (
+              <WarStrategy guildCode={guildCode} canManage={canManage} />
+            ) : value === 'lineups' ? (
+              <MyLineups guildCode={guildCode} />
+            ) : (
+              <WarDataImport guildCode={guildCode} userRole={userRole} />
+            ))}
+        </div>
+      ))}
     </div>
   )
 }

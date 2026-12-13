@@ -14,14 +14,20 @@ export const metadata = createPageMetadata({
 
 export const dynamic = 'force-dynamic'
 
-export default async function Page() {
+export default async function Page({
+  searchParams
+}: {
+  searchParams: Promise<{ view?: string | string[] }>
+}) {
   const { user, profile } = await requireAuth()
   const access = await checkFeatureAccess(user.id, 'war_tracking')
   if (!access.has_access) redirect('/home')
 
+  const { view } = await searchParams
   return (
     <Suspense fallback={null}>
       <MapsClient
+        openPlanner={view === 'zones'}
         guildCode={profile.guild_code ?? ''}
         userRole={profile.role ?? 'member'}
       />

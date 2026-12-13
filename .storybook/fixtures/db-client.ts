@@ -1,8 +1,8 @@
 import { sampleHeroes } from './war-activity'
-/** Read-only synthetic data for explicitly declared native navigation stories.
+/** Synthetic data for explicitly declared native stories.
  * This module is selected only by Storybook's resolver. Production uses the
- * real client. Unknown reads and every write are unsupported; no network or
- * credentials are used here. These fixtures qualify presentation, not auth.
+ * real client. Unknown operations are unsupported. Simulated changes stay in
+ * memory for the current example. No network or credentials are used here.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
@@ -25,6 +25,7 @@ import {
   clusterReportTable,
   clusterReportRpc
 } from './cluster-analytics'
+import { configScene, configTable } from './war-config'
 import { mapScene, mapsTable } from './war-maps'
 import { metricsScene, metricsTable } from './war-metrics'
 import { detailScene } from './war-detail'
@@ -49,6 +50,7 @@ function scene() {
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
+    !configScene() &&
     !mapScene() &&
     !metricsScene() &&
     !detailScene() &&
@@ -75,6 +77,7 @@ function scene() {
       : id.startsWith('ui-guild-briefing--officer') ||
           id.endsWith('--officer') ||
           (Boolean(standingsStory()) && !id.endsWith('--member')) ||
+          (Boolean(configScene()) && !id.endsWith('--member')) ||
           (Boolean(mapScene()) && !id.endsWith('--member')) ||
           Boolean(usageStory()) ||
           Boolean(memberScene()) ||
@@ -175,6 +178,10 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (configScene()) {
+      const data = configTable(configScene(), table)
+      if (data) return data
+    }
     if (mapScene()) {
       const data = mapsTable(mapScene(), table)
       if (data) return data

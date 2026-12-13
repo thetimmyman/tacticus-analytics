@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useWarDraftWarning } from '../_hooks/useWarDraftWarning'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { readPlan, savePlan } from './zone-storage'
 import { planChanges, type Plan } from './zone-plan'
@@ -28,15 +29,7 @@ export function useZoneDraft(guild: string, canManage: boolean) {
   const changes = planChanges(base, plan)
   const dirty = changes.length > 0
   const enabled = canManage && !!saved.data && !saved.isError
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useWarDraftWarning(dirty)
 
   function change(next: Plan, message: string) {
     if (!enabled || lock.current) return

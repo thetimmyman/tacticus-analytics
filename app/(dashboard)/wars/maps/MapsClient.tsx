@@ -13,6 +13,7 @@ import GuildWarBattlefields from './_components/GuildWarBattlefields'
 interface MapsClientProps {
   guildCode: string
   userRole: string
+  openPlanner?: boolean
 }
 
 type MapsTab = 'map' | 'zones'
@@ -36,10 +37,14 @@ function matchLabel(matches: string[], active: boolean) {
   )
 }
 
-export default function MapsClient({ guildCode, userRole }: MapsClientProps) {
+export default function MapsClient({
+  guildCode,
+  userRole,
+  openPlanner = false
+}: MapsClientProps) {
   const prefix = useId()
-  const [tab, show] = useState<MapsTab>('map')
-  const [seen, visit] = useState(false)
+  const [tab, show] = useState<MapsTab>(openPlanner ? 'zones' : 'map')
+  const [seen, visit] = useState(openPlanner)
   const [picked, pick] = useState<string>()
   const rotation = useMapRotation(guildCode)
   const seasonId = picked ?? rotation.matches[0] ?? guildWarSeasonIds[0] ?? ''
@@ -147,7 +152,9 @@ export default function MapsClient({ guildCode, userRole }: MapsClientProps) {
                 guildCode={guildCode}
                 userRole={userRole}
                 seasonId={seasonId}
-                findingPreference={settings.isLoading}
+                findingPreference={
+                  settings.isLoading || (!picked && rotation.loading)
+                }
                 preferredBattlefieldLevel={
                   preferred === 1 ||
                   preferred === 2 ||

@@ -35,6 +35,7 @@ const meta: Meta = {
       <ExampleShell role={role}>
         <RadixTooltipProvider>
           <MapsClient
+            openPlanner={mapScene() === 'open-planner'}
             guildCode={mapScene() === 'unguilded' ? '' : 'EXAMPLE'}
             userRole={role}
           />
@@ -46,6 +47,7 @@ const meta: Meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Active: Story = {}
+export const OpenPlanner: Story = {}
 export const Recent: Story = {}
 export const Member: Story = {}
 export const Empty: Story = {}
