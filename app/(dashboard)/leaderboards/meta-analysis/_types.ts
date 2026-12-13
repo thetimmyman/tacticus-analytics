@@ -2,6 +2,7 @@ import type { TeamComposition } from '@tacticus/app-core/meta-analysis.types'
 
 export interface MetaAnalysisClientProps {
   initialSeason: string
+  initialSelection?: import('./_utils/analysis').Selection
 }
 
 /** Mirrors `x-meta-source`: empty (`meta-atlas-rpc`), disabled, or a failed RPC sent as 200. */
@@ -19,23 +20,4 @@ export interface BossAnalysis {
   loading: boolean
   error: string | null
   source?: MetaAnalysisSource | null
-  currentPage?: number
 }
-
-export interface BossComparisonState {
-  showComparison: boolean
-  compareTeams: string[]
-}
-
-export type BossComparisonStates = Record<string, BossComparisonState>
-
-export interface CompositionWrapper {
-  composition?: TeamComposition | null
-  categories?: string[]
-  category?: string | null
-}
-
-export type CompositionEntry = TeamComposition | CompositionWrapper
-
-export const getBossComparisonKey = (analysis: BossAnalysis): string =>
-  `${analysis.rarity}-${analysis.set}-${analysis.encounterId}`

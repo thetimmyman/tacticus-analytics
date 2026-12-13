@@ -128,6 +128,14 @@ describe('GET /api/meta-analysis/recommendations (rebuild)', () => {
     expect(strong.levelString).toBe('L1')
     expect(strong.bossName).toBe('Szarekh')
     expect(strong.rank).toBe(1)
+    expect(strong.encounterId).toBe(0)
+    expect(strong.composition.observed.p90).toBe(900)
+    expect(teams).toContainEqual(
+      expect.objectContaining({
+        encounterId: 1,
+        composition: expect.objectContaining({ compositionKey: 'prime' })
+      })
+    )
     expect(strong.composition.battlesCount).toBe(20)
     expect(strong.composition.heroNames).toEqual(['Actus', 'Vitruvius'])
     expect(strong.composition.minDamage).toBe(300)

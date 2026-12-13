@@ -171,9 +171,7 @@ describe('cluster meta analysis scope honesty', () => {
       renderHook(() =>
         useMetaAnalysisData({
           season: '83',
-          selectedRarities: ['Mythic'],
-          setAvailableMetaTeams: vi.fn(),
-          setAvailableLevels: vi.fn()
+          selectedRarities: ['Mythic']
         })
       )
 

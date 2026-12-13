@@ -2,7 +2,9 @@ import { requireAuth } from '@/app/lib/auth'
 import MetaAnalysisClient from './MetaAnalysisClient'
 import { getLatestSeason } from '@/app/lib/utils/season'
 import { getServerClusterContext } from '@/app/lib/auth/cached-auth'
-import { EmptyState } from '@tacticus/ui-kit'
+import { readSelection } from './_utils/analysis'
+import { resolveEffectiveSeason } from '@/app/lib/season-date/precedence'
+import { EmptyState, PageHeader } from '@tacticus/ui-kit'
 import { redirect } from 'next/navigation'
 import { createPageMetadata } from '@/app/lib/metadata'
 
@@ -14,7 +16,11 @@ export const metadata = createPageMetadata({
   path: '/leaderboards/meta-analysis'
 })
 
-export default async function MetaAnalysisPage() {
+export default async function MetaAnalysisPage({
+  searchParams
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   const { profile } = await requireAuth()
 
   if (!profile.user_id) {
@@ -27,25 +33,29 @@ export default async function MetaAnalysisPage() {
     redirect('/dashboard')
   }
 
-  const latestSeason = await getLatestSeason()
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="heading-wh40k">Meta Analysis</h1>
-        <p className="subheading-wh40k">
-          Analyze the most consistent team compositions across all guilds
-        </p>
-      </div>
-
-      {latestSeason ? (
-        <MetaAnalysisClient initialSeason={latestSeason} />
-      ) : (
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(await searchParams)) {
+    if (Array.isArray(value)) value.forEach((v) => params.append(key, v))
+    else if (value) params.set(key, value)
+  }
+  const season = resolveEffectiveSeason(
+    params.get('season') ?? undefined,
+    await getLatestSeason()
+  )
+  if (!season)
+    return (
+      <>
+        <PageHeader title="Meta Analysis" />
         <EmptyState title="Season data unavailable">
-          We couldn&apos;t determine the latest season right now. Please try
-          again shortly.
+          Choose a season in the navigation or reload the page to try again.
         </EmptyState>
-      )}
-    </div>
+      </>
+    )
+  return (
+    <MetaAnalysisClient
+      key={season}
+      initialSeason={season}
+      initialSelection={readSelection(params)}
+    />
   )
 }

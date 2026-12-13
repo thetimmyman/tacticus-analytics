@@ -1,61 +1,67 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import type { Rarity } from '@/app/lib/config'
-import type { BossComparisonStates } from '../_types'
+import { useEffect, useState, type SetStateAction } from 'react'
+import { getRarityPrefix, type Rarity } from '@tacticus/app-core/rarity-utils'
+import {
+  readSelection,
+  selectionURL,
+  defaultRarities,
+  type Selection
+} from '../_utils/analysis'
 
-export interface MetaFilterState {
-  season: string
-  setSeason: (value: string) => void
-  selectedRarities: Rarity[]
-  setSelectedRarities: (value: Rarity[]) => void
-  levelFilter: string
-  setLevelFilter: (value: string) => void
-  selectedMetaTeams: Set<string>
-  setSelectedMetaTeams: React.Dispatch<React.SetStateAction<Set<string>>>
-  availableMetaTeams: string[]
-  setAvailableMetaTeams: React.Dispatch<React.SetStateAction<string[]>>
-  availableLevels: string[]
-  setAvailableLevels: React.Dispatch<React.SetStateAction<string[]>>
-  bossComparisonStates: BossComparisonStates
-  setBossComparisonStates: React.Dispatch<
-    React.SetStateAction<BossComparisonStates>
-  >
-}
-
-export function useMetaFilterState(initialSeason: string): MetaFilterState {
-  const [season, setSeason] = useState(initialSeason)
-  const [selectedRarities, setSelectedRarities] = useState<Rarity[]>([
-    'Legendary',
-    'Mythic'
-  ])
-  const [levelFilter, setLevelFilter] = useState<string>('all')
-  const [selectedMetaTeams, setSelectedMetaTeams] = useState<Set<string>>(
-    new Set()
+export function useMetaFilterState(
+  initialSeason: string,
+  initialSelection?: Selection
+) {
+  const [choice, setChoice] = useState(
+    () => initialSelection ?? readSelection(new URLSearchParams())
   )
-  const [availableMetaTeams, setAvailableMetaTeams] = useState<string[]>([])
-  const [availableLevels, setAvailableLevels] = useState<string[]>([])
-  const [bossComparisonStates, setBossComparisonStates] =
-    useState<BossComparisonStates>({})
-
   useEffect(() => {
-    setSeason(initialSeason)
-  }, [initialSeason])
+    const restore = () =>
+      setChoice(readSelection(new URLSearchParams(window.location.search)))
+    if (!initialSelection) restore()
+    window.addEventListener('popstate', restore)
+    return () => window.removeEventListener('popstate', restore)
+  }, [initialSelection])
 
+  const change = (patch: Partial<Selection>) => {
+    const next = { ...choice, ...patch }
+    const url = new URL(window.location.href)
+    url.searchParams.set('season', initialSeason)
+    const target = selectionURL(url, next)
+    if (
+      target !==
+      window.location.pathname + window.location.search + window.location.hash
+    ) {
+      window.history.pushState(window.history.state, '', target)
+    }
+    setChoice(next)
+  }
+  const setSelectedRarities = (selected: Rarity[]) => {
+    const rarities = selected.length ? selected : defaultRarities
+    const keep = rarities.some((r) =>
+      choice.stage.startsWith(getRarityPrefix(r))
+    )
+    change({
+      rarities,
+      ...(keep ? {} : { stage: 'all', encounter: 0 }),
+      categories: []
+    })
+  }
+  const selectedMetaTeams = new Set(choice.categories)
+  const setSelectedMetaTeams = (update: SetStateAction<Set<string>>) => {
+    const values =
+      typeof update === 'function' ? update(selectedMetaTeams) : update
+    change({ categories: [...values] })
+  }
+  const reset = () =>
+    change({ ...readSelection(new URLSearchParams()), view: choice.view })
   return {
-    season,
-    setSeason,
-    selectedRarities,
+    choice,
+    change,
+    reset,
     setSelectedRarities,
-    levelFilter,
-    setLevelFilter,
     selectedMetaTeams,
-    setSelectedMetaTeams,
-    availableMetaTeams,
-    setAvailableMetaTeams,
-    availableLevels,
-    setAvailableLevels,
-    bossComparisonStates,
-    setBossComparisonStates
+    setSelectedMetaTeams
   }
 }

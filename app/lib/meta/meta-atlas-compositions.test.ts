@@ -91,6 +91,15 @@ describe('buildCompositionFromMetaAtlasRow', () => {
       unitId: 'Biovore'
     })
     expect(mapped.battlesCount).toBe(25)
+    expect(mapped).toMatchObject({
+      observed: {
+        p90: 800,
+        minimum: 100,
+        variation: 20,
+        players: 12,
+        guilds: 4
+      }
+    })
     expect(mapped.minDamage).toBe(100)
     expect(mapped.maxDamage).toBe(900)
     expect(mapped.avgDamage).toBe(600)
@@ -137,6 +146,7 @@ describe('buildCompositionFromMetaAtlasRow', () => {
     expect(build(80).stabilityRank).toBe('Low')
     expect(build(null).stabilityRank).toBe('Medium')
     expect(build(null).coefficientOfVariation).toBe(0)
+    expect(build(null)).toMatchObject({ observed: { variation: null } })
   })
 })
 
