@@ -18,8 +18,13 @@ export const metadata = createPageMetadata({
   path: '/guild-management/settings'
 })
 
-export default async function GuildSettingsPage() {
+export default async function GuildSettingsPage({
+  searchParams
+}: {
+  searchParams: Promise<{ from?: string | string[] }>
+}) {
   const { user, profile } = await requireRole('officer') // Officers can edit guild settings
+  const fromThemeEditor = (await searchParams).from === 'theme'
   const proactiveTokenManagementAccess = await checkFeatureAccess(
     user.id,
     'proactive_token_management'
@@ -62,6 +67,7 @@ export default async function GuildSettingsPage() {
     <div className="w-full">
       <GuildSettingsClient
         initialConfig={guildConfig}
+        fromThemeEditor={fromThemeEditor}
         userRole={profile.role}
         currentUserDisplayName={profile.display_name ?? null}
         isAppAdmin={profile.is_app_admin === true}

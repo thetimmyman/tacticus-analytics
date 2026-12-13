@@ -39,6 +39,7 @@ const meta: Meta = {
         <GuildSettingsClient
           initialConfig={exampleSettings()}
           userRole={role}
+          fromThemeEditor={id.endsWith('--theme-bookmark')}
           currentUserDisplayName="Example Atlas"
           proactiveTokenManagementEnabled
         />
@@ -54,3 +55,5 @@ export const NewGuild: Story = {}
 export const Unlinked: Story = {}
 export const Failed: Story = {}
 export const SaveError: Story = {}
+
+export const ThemeBookmark: Story = {}

@@ -223,3 +223,25 @@ describe('GuildSettingsClient settings tablist', () => {
     expect(panel.textContent).toContain('permissions panel')
   })
 })
+
+it('lands a leader on Identity with an explanation and a separate link to personal appearance', () => {
+  render(
+    <GuildSettingsClient
+      initialConfig={config}
+      userRole="leader"
+      fromThemeEditor
+    />
+  )
+  expect(screen.getByRole('tab', { name: /Identity/ })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+  expect(screen.getByText(/Guild theme editing is unavailable/)).toBeVisible()
+  expect(
+    screen.getByRole('link', { name: 'Change your personal theme' })
+  ).toHaveAttribute('href', '/profile/edit')
+  fireEvent.click(screen.getByRole('tab', { name: /Integrations/ }))
+  expect(
+    screen.getByText(/Guild theme editing is unavailable/)
+  ).not.toBeVisible()
+})

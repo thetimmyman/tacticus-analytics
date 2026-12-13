@@ -1,5 +1,6 @@
 'use client'
 import { useCallback, useEffect, useState, useRef, type FormEvent } from 'react'
+import Link from 'next/link'
 import { PageHeader, Button } from '@tacticus/ui-kit'
 import { Check, Save, Eye, Undo2 } from 'lucide-react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
@@ -36,6 +37,7 @@ const areaNames = {
 
 interface GuildSettingsClientProps {
   initialConfig: GuildSettingsRecord
+  fromThemeEditor?: boolean
   userRole: UserRole
   currentUserDisplayName?: string | null
   isAppAdmin?: boolean
@@ -44,6 +46,7 @@ interface GuildSettingsClientProps {
 
 export default function GuildSettingsClient({
   initialConfig,
+  fromThemeEditor = false,
   userRole,
   currentUserDisplayName = null,
   isAppAdmin = false,
@@ -58,7 +61,7 @@ export default function GuildSettingsClient({
 
   const [draft, setDraft] = useState(() => loadDraft(initialConfig))
   const [active, setActive] = useState<Area>(() =>
-    userRole === 'leader' ? 'integrations' : 'identity'
+    userRole === 'leader' && !fromThemeEditor ? 'integrations' : 'identity'
   )
   const dirty = changedSections(config, draft)
   const editable = userRole === 'leader' || userRole === 'officer'
@@ -469,6 +472,26 @@ export default function GuildSettingsClient({
         </form>
       </section>
       <section {...panel('identity')} className="space-y-(--kit-gap)">
+        {fromThemeEditor && (
+          <aside className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) py-2 text-sm text-primary-wh40k">
+            <p className="min-w-0 flex-1 basis-72">
+              Guild theme editing is unavailable. You can still update your
+              guild’s public details here.
+            </p>
+            {pending ? (
+              <p className="py-2 text-xs text-secondary-wh40k">
+                Save or discard your changes before opening your profile.
+              </p>
+            ) : (
+              <Link
+                href="/profile/edit"
+                className="inline-flex min-h-11 items-center gap-1 font-semibold underline underline-offset-4 hover:text-accent-wh40k"
+              >
+                Change your personal theme
+              </Link>
+            )}
+          </aside>
+        )}
         <form
           id="guild-profile-settings"
           method="post"
