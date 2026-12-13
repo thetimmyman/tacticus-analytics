@@ -64,16 +64,47 @@ describe('Season recap sharing', () => {
     await screen.findByRole('img')
     expect(poster.mock.calls.at(-1)?.[2].logo).toBe('/sample-logo.png')
     fireEvent.click(screen.getByText('Guild style'))
+    expect(button('Logo only').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(button('Winged shield'))
+    await waitFor(() =>
+      expect(poster.mock.calls.at(-1)?.[2].crestLayout).toBe('shield')
+    )
+    expect(button('Winged shield').getAttribute('aria-pressed')).toBe('true')
     const input = screen.getByLabelText('Change crest')
     const file = new File(['sample'], 'crest.png', { type: 'image/png' })
     fireEvent.change(input, { target: { files: [file] } })
     await waitFor(() =>
       expect(poster.mock.calls.at(-1)?.[2].logo).toMatch(/^blob:/)
     )
+    expect(poster.mock.calls.at(-1)?.[2].crestLayout).toBe('shield')
+    fireEvent.click(button('Logo only'))
+    await waitFor(() =>
+      expect(poster.mock.calls.at(-1)?.[2].crestLayout).toBe('logo')
+    )
+    expect(poster.mock.calls.at(-1)?.[2].logo).toMatch(/^blob:/)
+    fireEvent.click(button('Winged shield'))
     fireEvent.click(button('Reset'))
     await waitFor(() =>
       expect(poster.mock.calls.at(-1)?.[2].logo).toBe('/sample-logo.png')
     )
+    expect(button('Logo only').getAttribute('aria-pressed')).toBe('true')
+    expect(poster.mock.calls.at(-1)?.[2].crestLayout).toBeUndefined()
+  })
+
+  it('offers the layout choice once a guild without artwork has a crest', async () => {
+    poster.mockResolvedValue(new Blob())
+    render(<SeasonRecap guildCode="DUNE" build={board} />)
+    fireEvent.click(button('Share recap'))
+    await screen.findByRole('img')
+    fireEvent.click(screen.getByText('Guild style'))
+    expect(screen.queryByRole('group', { name: 'Crest layout' })).toBeNull()
+    const file = new File(['sample'], 'crest.png', { type: 'image/png' })
+    fireEvent.change(screen.getByLabelText('Choose crest'), {
+      target: { files: [file] }
+    })
+    expect(button('Logo only').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(button('Reset'))
+    expect(screen.queryByRole('group', { name: 'Crest layout' })).toBeNull()
   })
 
   it('generates only when opened, and applies name masking to both copies', async () => {

@@ -31,7 +31,7 @@ export async function renderPoster(
   const c = canvas.getContext('2d', { alpha: false })
   if (!c) throw new Error('Image unavailable')
   c.scale(scale, scale)
-  frame(c, height, page.board, brand, p, art, style.emblem)
+  frame(c, height, page.board, brand, p, art, style)
   if (page.kind === 'standings') standings(c, page, art, p)
   else if (page.kind === 'loops') loopMap(c, page, art, p)
   else if (page.kind === 'overall') overall(c, page, art, p)

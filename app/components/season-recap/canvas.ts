@@ -1,4 +1,5 @@
-import { monogram, type Palette } from './identity'
+import { monogram, type GuildStyle, type Palette } from './identity'
+import { drawCrest } from './crest'
 import type { Art } from './art'
 import type { Board } from './board'
 
@@ -67,16 +68,20 @@ function shape(c: Paint, color: Fill, ...points: number[]) {
   c.fill()
 }
 
-// Frame the guild's original mark intact, including wide and transparent logos.
 function insignia(
   c: Paint,
   b: Board,
   p: Palette,
   crest: HTMLImageElement | undefined,
-  emblem?: string
+  style: GuildStyle
 ) {
   c.save()
   c.translate(107, 84)
+  if (crest && style.crestLayout !== 'shield') {
+    drawCrest(c, crest, 160, 134)
+    c.restore()
+    return
+  }
   const metal = fade(c, -81, 81, p.trim, white, p.trim, p.light, white)
   for (const side of [-1, 1]) {
     c.save()
@@ -104,13 +109,21 @@ function insignia(
     34
   )
   if (crest) {
-    const fit = Math.min(98 / crest.width, 94 / crest.height)
-    const w = crest.width * fit,
-      h = crest.height * fit
-    c.drawImage(crest, -w / 2, -7 - h / 2, w, h)
+    c.translate(0, -7)
+    drawCrest(c, crest, 98, 94)
   } else {
     shape(c, p.primary + '55', -49, -53, 0, -53, 0, 60, -49, 34)
-    label(c, emblem || monogram(b.guild), 0, -7, 86, 52, white, 'center', 800)
+    label(
+      c,
+      style.emblem || monogram(b.guild),
+      0,
+      -7,
+      86,
+      52,
+      white,
+      'center',
+      800
+    )
     shape(c, p.trim, 0, 31, 6, 38, 0, 45, -6, 38)
   }
   c.restore()
@@ -192,11 +205,11 @@ export function frame(
   brand: string,
   p: Palette,
   art: Art,
-  emblem?: string
+  style: GuildStyle
 ) {
   const { trim, light, rule } = p
   backdrop(c, h, p, art.get('$banner'))
-  insignia(c, b, p, art.get('$crest') ?? art.get('$fallback'), emblem)
+  insignia(c, b, p, art.get('$crest') ?? art.get('$fallback'), style)
   c.save()
   c.shadowColor = '#000000aa'
   c.shadowBlur = 5

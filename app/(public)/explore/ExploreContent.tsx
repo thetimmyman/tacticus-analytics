@@ -56,23 +56,27 @@ export default function ExploreContent(_props: ExploreContentProps) {
   // leaving focus on a control that moved or disabled itself. Filters that
   // reset the page never take focus, so only a pager press arms the move.
   const resultsRef = useRef<HTMLDivElement>(null)
-  const moveToResults = useRef(false)
+  const pendingFocusPage = useRef<number | null>(null)
   const handlePageChange = useCallback(
     (page: number) => {
-      if (page === currentPage) return
-      moveToResults.current = true
-      setCurrentPage(page)
+      const clampedPage =
+        totalPages === 0 ? 1 : Math.min(Math.max(1, page), totalPages)
+      if (clampedPage === currentPage) return
+      pendingFocusPage.current = clampedPage
+      setCurrentPage(clampedPage)
     },
-    [currentPage, setCurrentPage]
+    [currentPage, totalPages, setCurrentPage]
   )
   useEffect(() => {
-    if (!moveToResults.current) return
-    moveToResults.current = false
+    if (pendingFocusPage.current === null) return
+    const targetPage = pendingFocusPage.current
+    pendingFocusPage.current = null
+    if (targetPage !== currentPage) return
     const results = resultsRef.current
     if (!results) return
     results.focus({ preventScroll: true })
     results.scrollIntoView?.({ block: 'start' })
-  }, [currentPage])
+  }, [currentPage, totalPages])
 
   const showSkeletons = loading && guilds.length === 0
   const skeletonGuilds = useMemo(

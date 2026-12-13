@@ -11,6 +11,7 @@ export interface GuildStyle {
   primary: string
   accent: string
   emblem?: string
+  crestLayout?: 'logo' | 'shield'
   logo?: string
   banner?: string
   fallbackLogo?: string
