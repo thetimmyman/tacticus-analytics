@@ -1,14 +1,13 @@
 'use client'
 
-import { createContext, useContext, useMemo, useState } from 'react'
+import { createContext, useContext, useMemo } from 'react'
 import type { ReactNode } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { createComponentLogger } from '@/app/lib/logging/client'
 const logger = createComponentLogger(
   'components.boss-performance.hooks.useBossPerformanceData'
 )
 import { logQuery } from '@tacticus/app-core/performance-monitor'
-import { PLAYERS_PER_PAGE } from '@/app/components/boss-performance/constants'
 import { getBossDisplayName } from '@/app/lib/utils/bossNames'
 import type {
   AssignedPlayers,
@@ -283,6 +282,8 @@ function normalizeOverview(
 }
 
 export interface UseBossPerformanceDataResult {
+  retry: () => void
+  refreshing: boolean
   loading: boolean
   error: string | null
   bossName: string
@@ -298,11 +299,6 @@ export interface UseBossPerformanceDataResult {
   mainDamageDistribution: BoxWhiskerStats | null
   primeDamageDistributions: BoxWhiskerStats[]
   hasPrimeData: boolean
-  avgDamagePage: number
-  totalDamagePage: number
-  setAvgDamagePage: (page: number) => void
-  setTotalDamagePage: (page: number) => void
-  playersPerPage: number
 }
 
 interface BossPerformanceContextValue
@@ -351,42 +347,19 @@ export function useBossHeaderStats() {
     bossName: bossSlug,
     displayBossName,
     level,
+    mainDamageDistribution,
+    playerBossStats,
     topStats
   } = useBossPerformanceContext()
   return {
     bossName: displayBossName,
     bossSlug,
     level,
-    averageDamage: topStats.overallAvgDamage
-  }
-}
-
-export function useBossTopStats() {
-  const { topStats, loading, error } = useBossPerformanceContext()
-  return { topStats, loading, error }
-}
-
-export function useBossRankings() {
-  const {
-    playerBossStats,
-    avgDamagePage,
-    totalDamagePage,
-    setAvgDamagePage,
-    setTotalDamagePage,
-    playersPerPage,
-    loading,
-    error
-  } = useBossPerformanceContext()
-
-  return {
-    playerBossStats,
-    avgDamagePage,
-    totalDamagePage,
-    setAvgDamagePage,
-    setTotalDamagePage,
-    playersPerPage,
-    loading,
-    error
+    sampleSize: mainDamageDistribution?.sampleSize,
+    averageDamage:
+      mainDamageDistribution || playerBossStats.length
+        ? topStats.overallAvgDamage
+        : null
   }
 }
 
@@ -409,11 +382,6 @@ export function useBossLapTrends() {
     bossName,
     level
   }
-}
-
-export function usePrimeBossStats() {
-  const { primeBossStats, loading, error } = useBossPerformanceContext()
-  return { primeBossStats, loading, error }
 }
 
 export function useBossDistributions() {
@@ -464,37 +432,16 @@ async function fetchBossPerformanceOverview(
 function useBossPerformanceDataInternal({
   selectedGuild,
   selectedSeason,
-  level
+  level,
+  fallbackBoss
 }: BossPerformanceParams): UseBossPerformanceDataResult {
-  const [avgDamagePage, setAvgDamagePage] = useState(0)
-  const [totalDamagePage, setTotalDamagePage] = useState(0)
-
-  const [prevParams, setPrevParams] = useState({
-    selectedGuild,
-    selectedSeason,
-    level
-  })
-  const paramsChanged =
-    prevParams.selectedGuild !== selectedGuild ||
-    prevParams.selectedSeason !== selectedSeason ||
-    prevParams.level !== level
-
-  // Reset during render (React docs pattern).
-  if (paramsChanged) {
-    setPrevParams({ selectedGuild, selectedSeason, level })
-    if (avgDamagePage !== 0) {
-      setAvgDamagePage(0)
-    }
-    if (totalDamagePage !== 0) {
-      setTotalDamagePage(0)
-    }
-  }
-
   const enabled =
     Boolean(selectedGuild) && Boolean(selectedSeason) && Boolean(level)
 
   const {
     data: overview,
+    refetch,
+    isFetching,
     isLoading: loading,
     error: queryError
   } = useQuery({
@@ -509,7 +456,7 @@ function useBossPerformanceDataInternal({
     enabled,
     staleTime: 2 * 60 * 1000, // 2 minutes
     gcTime: 5 * 60 * 1000, // 5 minutes
-    placeholderData: keepPreviousData
+    retry: 1
   })
 
   const error = useMemo(() => {
@@ -524,14 +471,25 @@ function useBossPerformanceDataInternal({
     return null
   }, [enabled, queryError])
 
+  // On a prime-only stage there is no main hit for the RPC to name.
+  const fallback =
+    fallbackBoss &&
+    (!overview ||
+      overview.bossType === 'Unknown' ||
+      overview.bossName === 'Boss ' + level)
+      ? fallbackBoss
+      : undefined
+  const bossName = fallback ?? overview?.bossName ?? 'Boss ' + level
   return {
+    retry: () => {
+      void refetch()
+    },
+    refreshing: isFetching,
     loading: enabled && loading,
     error,
-    bossName: overview?.bossName ?? `Boss ${level}`,
-    bossType: overview?.bossType ?? '',
-    displayBossName:
-      overview?.displayBossName ??
-      getBossDisplayName(overview?.bossName ?? `Boss ${level}`),
+    bossName,
+    bossType: fallback ?? overview?.bossType ?? '',
+    displayBossName: getBossDisplayName(bossName),
     hasCluster: overview?.hasCluster ?? false,
     topStats: overview?.topStats ?? DEFAULT_TOP_STATS,
     playerBossStats: overview?.playerStats ?? [],
@@ -541,11 +499,6 @@ function useBossPerformanceDataInternal({
     assignedPlayers: overview?.assignedPlayers ?? EMPTY_ASSIGNED_PLAYERS,
     mainDamageDistribution: overview?.mainDistribution ?? null,
     primeDamageDistributions: overview?.primeDistributions ?? [],
-    hasPrimeData: overview?.hasPrimeData ?? false,
-    avgDamagePage,
-    totalDamagePage,
-    setAvgDamagePage,
-    setTotalDamagePage,
-    playersPerPage: PLAYERS_PER_PAGE
+    hasPrimeData: overview?.hasPrimeData ?? false
   }
 }

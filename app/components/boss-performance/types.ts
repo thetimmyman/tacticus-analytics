@@ -5,6 +5,7 @@ export interface BossPerformanceParams {
   selectedGuild: string
   selectedSeason: string
   level: string
+  fallbackBoss?: string
 }
 
 export interface PlayerBossStats {

@@ -123,12 +123,31 @@ function Disclosure({ playbookId }: { playbookId: string }) {
   )
 }
 
+function GuideReport({ playbookId }: { playbookId: string }) {
+  const stage = useFeatureStage('boss_playbooks') || 'beta'
+  return (
+    <Panel
+      as="div"
+      title="Boss playbook"
+      actions={
+        stage !== 'public' && <ReleaseStageBadge stage={stage} size="sm" />
+      }
+    >
+      <ReportGuide playbookId={playbookId} />
+    </Panel>
+  )
+}
+
 export function BossPlaybookSection({
+  asReport = false,
   displayBossName
 }: {
   displayBossName: string
+  asReport?: boolean
 }) {
   const playbookId = getPlaybookId(displayBossName)
+  if (playbookId && asReport)
+    return <GuideReport key={playbookId} playbookId={playbookId} />
   return playbookId ? (
     <Disclosure key={playbookId} playbookId={playbookId} />
   ) : null

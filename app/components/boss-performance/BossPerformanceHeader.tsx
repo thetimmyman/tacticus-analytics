@@ -13,11 +13,14 @@ export function BossPerformanceHeading({
   bossName,
   bossSlug,
   level,
-  averageDamage
-}: ReturnType<typeof useBossHeaderStats>) {
+  averageDamage,
+  sampleSize
+}: Omit<ReturnType<typeof useBossHeaderStats>, 'sampleSize'> & {
+  sampleSize?: number
+}) {
   const portrait = Boolean(bossName && bossName !== 'TempBoss')
   return (
-    <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] z-10 flex items-center gap-2 rounded-xl border border-(--card-border) bg-(--dropdown-bg-solid) px-(--kit-pad) py-1.5 shadow-sm sm:gap-4 sm:py-2.5">
+    <div className="flex items-center gap-2 rounded-xl border border-(--card-border) bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_10%,var(--card-bg))] to-(--card-bg) px-(--kit-pad) py-1.5 shadow-sm sm:gap-4 sm:py-2.5">
       {portrait && (
         <BossPortrait
           bossName={bossName}
@@ -36,13 +39,18 @@ export function BossPerformanceHeading({
             </span>
           </BossMessageTrigger>
         </h2>
-        <div className="flex shrink-0 flex-wrap items-baseline gap-2 sm:block sm:text-right">
-          <span className="block text-xs text-secondary-wh40k">
+        <div className="flex flex-wrap items-baseline gap-x-2 sm:grid sm:shrink-0 sm:grid-cols-[auto_auto] sm:items-center sm:text-right">
+          <span className="block text-xs font-medium uppercase tracking-wide text-secondary-wh40k sm:col-start-2">
             Average Damage
           </span>
-          <span className="block font-bold text-primary-wh40k tabular-nums sm:text-lg">
-            {formatDamage(averageDamage)}
+          <span className="block font-bold text-primary-wh40k tabular-nums sm:col-start-2 sm:text-2xl sm:leading-tight">
+            {averageDamage === null ? '—' : formatDamage(averageDamage)}
           </span>
+          {sampleSize !== undefined && (
+            <span className="text-xs tabular-nums text-secondary-wh40k sm:col-start-1 sm:row-span-2 sm:row-start-1 sm:mr-2 sm:border-r sm:border-(--card-border) sm:pr-4">
+              {sampleSize} scored {sampleSize === 1 ? 'hit' : 'hits'}
+            </span>
+          )}
         </div>
       </div>
     </div>

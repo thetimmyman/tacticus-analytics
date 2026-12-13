@@ -211,7 +211,7 @@ export default function PerformanceHeatmapClient({
               { label: 'Token loss', value: 'loss' }
             ]}
             onChange={(next) => setLoss(next === 'loss')}
-            className="w-full sm:w-auto"
+            className="w-full sm:w-auto [&_button]:min-h-11"
           />
           {wide && (
             <div className="grid min-w-0 flex-1 basis-52 grid-cols-[minmax(0,1fr)_2.75rem] items-end gap-2">

@@ -1,120 +1,296 @@
 'use client'
 
-import { memo } from 'react'
+import { lazy, Suspense, useId, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { Button, EmptyState } from '@tacticus/ui-kit'
 import { BossEasterEgg } from '@/app/components/ui/BossEasterEgg'
-import {
-  MechanicusEmptyState as EmptyState,
-  TableSkeleton
-} from '@tacticus/ui-kit/loading'
-import BossBattleLog from '@/app/components/BossBattleLog'
-import { BossPerformanceTrends } from '@/app/components/dashboard/BossPerformanceTrends'
-import { BossPerformanceCalculationsFAQ } from '@/app/components/boss-performance/BossPerformanceCalculationsFAQ'
-import { BossPlaybookSection } from '@/app/components/boss-performance/BossPlaybookSection'
-import { BossPerformanceHeader } from '@/app/components/boss-performance/BossPerformanceHeader'
-import { BossStatsHighlights } from '@/app/components/boss-performance/BossStatsHighlights'
-import { BossRankingsPanel } from '@/app/components/boss-performance/BossRankingsPanel'
-import { BossLevelHeatmap } from '@/app/components/boss-performance/BossLevelHeatmap'
-import { BossLapTrendCard } from '@/app/components/boss-performance/BossLapTrendCard'
-import { BossPrimePerformanceGrid } from '@/app/components/boss-performance/BossPrimePerformanceGrid'
-import { BossDamageDistributions } from '@/app/components/boss-performance/BossDamageDistributions'
+import { PageTabsSubnav } from '@/app/components/navigation/PageTabsSubnav'
+import BossLevelSelector, {
+  useBossStages,
+  type BossScope
+} from '@/app/components/BossLevelSelector'
+import { BossPerformanceCalculationsFAQ } from './BossPerformanceCalculationsFAQ'
+import { getPlaybookId } from '@/app/lib/boss-playbooks/playbook-id'
+import { BossPerformanceHeader } from './BossPerformanceHeader'
+import { BossStatsHighlights } from './BossStatsHighlights'
+import { BossRankingsPanel } from './BossRankingsPanel'
 import {
   BossPerformanceDataProvider,
   useBossPerformanceOverview
-} from '@/app/components/boss-performance/hooks/useBossPerformanceData'
-import type { BossPerformanceParams } from '@/app/components/boss-performance/types'
+} from './hooks/useBossPerformanceData'
+import {
+  stageQuery,
+  stageSelection,
+  type Report,
+  type StageChange
+} from './stages'
 
-function BossPerformanceContainer(props: BossPerformanceParams) {
+const BossPlaybookSection = lazy(() =>
+  import('./BossPlaybookSection').then((module) => ({
+    default: module.BossPlaybookSection
+  }))
+)
+const BossBattleLog = lazy(() => import('@/app/components/BossBattleLog'))
+const BossTrends = lazy(() => import('./BossStageTrends'))
+const BossLevelHeatmap = lazy(() =>
+  import('./BossLevelHeatmap').then((module) => ({
+    default: module.BossLevelHeatmap
+  }))
+)
+const BossPrimes = lazy(() =>
+  import('./BossPrimePerformanceGrid').then((module) => ({
+    default: module.BossPrimePerformanceGrid
+  }))
+)
+
+function Loading({ message }: { message: string }) {
   return (
-    <BossPerformanceDataProvider {...props}>
-      <BossPerformanceContent
-        selectedGuild={props.selectedGuild}
-        selectedSeason={props.selectedSeason}
-        level={props.level}
-      />
-    </BossPerformanceDataProvider>
+    <div
+      role="status"
+      className="space-y-3 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)"
+    >
+      <p className="text-sm font-medium text-secondary-wh40k">{message}</p>
+      <div
+        aria-hidden
+        className="grid h-16 grid-cols-2 gap-(--kit-gap) motion-safe:animate-pulse md:grid-cols-4"
+      >
+        {[1, 2, 3, 4].map((n) => (
+          <div key={n} className="rounded-lg bg-(--hover-bg)" />
+        ))}
+      </div>
+    </div>
   )
 }
 
-function BossPerformanceContent({
-  selectedGuild,
-  selectedSeason,
-  level
-}: BossPerformanceParams) {
-  const { loading, bossName, displayBossName, playerBossStats, error } =
-    useBossPerformanceOverview()
+function Retry({
+  label,
+  busy,
+  again
+}: {
+  label: string
+  busy: boolean
+  again: () => void
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-sm text-primary-wh40k"
+    >
+      <span>{label}</span>
+      <Button
+        type="button"
+        disabled={busy}
+        variant="outline"
+        onClick={again}
+        className="min-h-11 text-sm"
+      >
+        {busy ? 'Retrying…' : 'Try again'}
+      </Button>
+    </div>
+  )
+}
 
-  if (loading && playerBossStats.length === 0) {
-    return (
-      <div className="min-h-screen bg-wh40k flex items-center justify-center">
-        <div className="card-wh40k p-8 w-full max-w-4xl">
-          <TableSkeleton rows={4} columns={5} />
-          <p className="mt-4 text-center text-primary-wh40k font-semibold">
-            Analyzing Level {level} Battle Data...
-          </p>
-          <div className="mt-2 text-center text-secondary-wh40k text-sm">
-            Communing with Machine Spirits...
-          </div>
-        </div>
-      </div>
-    )
+// Level, report and filter changes are entirely client-side. Keep them in
+// browser history without reloading guild metadata or moving the page.
+export default function BossPerformanceContainer(scope: BossScope) {
+  const search = useSearchParams().toString()
+  function navigate(next: string, replace: boolean) {
+    const url = window.location.pathname + '?' + next + window.location.hash
+    if (replace) window.history.replaceState(null, '', url)
+    else window.history.pushState(null, '', url)
   }
+  return <BossReportView scope={scope} search={search} navigate={navigate} />
+}
 
+export function BossReportView({
+  scope,
+  search,
+  navigate
+}: {
+  scope: BossScope
+  search: string
+  navigate: (next: string, replace: boolean) => void
+}) {
+  const { data, isPending, isError, refetch, isFetching } = useBossStages(scope)
+  const state = stageSelection(isError ? [] : (data ?? []), search)
+  const { active, report, stages } = state
+  function change(next: StageChange) {
+    if ('report' in next && next.report === report) return
+    const query = stageQuery(search, state, next)
+    if (query !== search)
+      navigate(query, 'include' in next || 'rarities' in next)
+  }
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-(--kit-gap)">
+      <BossLevelSelector
+        scope={scope}
+        state={state}
+        change={change}
+        key={JSON.stringify([scope.selectedGuild, scope.selectedSeason])}
+      />
+      {isError ? (
+        <Retry
+          label="Couldn’t load the raid stages."
+          busy={isFetching}
+          again={() => void refetch()}
+        />
+      ) : isPending ? (
+        <Loading message="Loading raid stages…" />
+      ) : !stages.length ? (
+        <EmptyState title="No raid stages this season">
+          There are no recorded battles to show for {scope.guildLabel} in season{' '}
+          {scope.selectedSeason}. Try a different season.
+        </EmptyState>
+      ) : (
+        active && (
+          <BossPerformanceDataProvider
+            key={JSON.stringify([
+              scope.selectedGuild,
+              scope.selectedSeason,
+              active.code
+            ])}
+            selectedGuild={scope.selectedGuild}
+            selectedSeason={scope.selectedSeason}
+            level={active.code}
+            fallbackBoss={active.slug}
+          >
+            <BossPerformanceContent
+              report={report}
+              primeName={state.primeName}
+              onPrime={(name) => change({ prime: name })}
+              onReport={(value) => change({ report: value })}
+            />
+          </BossPerformanceDataProvider>
+        )
+      )}
+    </div>
+  )
+}
+
+const sections = [
+  { value: 'players', label: 'Players' },
+  { value: 'targets', label: 'Targets' },
+  { value: 'trends', label: 'Trends' },
+  { value: 'primes', label: 'Primes' },
+  { value: 'battles', label: 'Battles' },
+  { value: 'guide', label: 'Guide' }
+] as const
+
+function BossPerformanceContent({
+  report,
+  primeName,
+  onPrime,
+  onReport
+}: {
+  report: Report
+  primeName: string
+  onPrime: (name: string) => void
+  onReport: (report: Report) => void
+}) {
+  const id = useId()
+  const {
+    selectedGuild,
+    selectedSeason,
+    level,
+    bossName,
+    displayBossName,
+    loading,
+    error,
+    retry,
+    refreshing,
+    topStats
+  } = useBossPerformanceOverview()
+  const hasGuide = Boolean(getPlaybookId(displayBossName))
+  const active = report === 'guide' && !hasGuide ? 'players' : report
+  // Keep a member’s sort and search when they compare a different report.
+  // Never start a request just because a hidden tab exists.
+  const [visited, setVisited] = useState<Report[]>([])
+  if (!loading && !error && !visited.includes(active))
+    setVisited([...visited, active])
+  const tabs = sections
+    .filter((tab) => tab.value !== 'guide' || hasGuide)
+    .map((tab) => ({
+      ...tab,
+      shortLabel: tab.value === 'battles' ? 'Log' : tab.label,
+      id: id + '-tab-' + tab.value,
+      controls: id + '-panel-' + tab.value
+    }))
+  if (loading)
+    return (
+      <Loading message={'Loading ' + level + ' · ' + displayBossName + '…'} />
+    )
+  if (error)
+    return (
+      <Retry
+        label={'Couldn’t load the report for ' + level + '.'}
+        busy={refreshing}
+        again={retry}
+      />
+    )
+  if (!topStats.totalBossTokens && !topStats.totalPrimeTokens)
+    return (
+      <EmptyState title={'No battles available for ' + level}>
+        Choose another stage or season.
+      </EmptyState>
+    )
   return (
     <BossEasterEgg bossName={displayBossName}>
-      <div className="space-y-6">
-        <BossPerformanceHeader />
-
-        {error && (
-          <EmptyState
-            title="Unable to load boss analytics"
-            description={error}
-            action={
-              <button
-                type="button"
-                onClick={() => window.location.reload()}
-                className="rounded-sm border border-(--card-border) bg-(--card-bg) px-4 py-2 text-sm font-medium text-primary-wh40k transition hover:bg-(--bg-tertiary)"
-              >
-                Retry fetch
-              </button>
-            }
-          />
-        )}
-
-        <BossPlaybookSection displayBossName={displayBossName} />
-
-        <BossStatsHighlights />
-
-        <BossRankingsPanel />
-
-        <BossLevelHeatmap />
-
-        <BossLapTrendCard />
-
-        <BossPrimePerformanceGrid />
-
-        <BossPerformanceTrends
-          selectedGuild={selectedGuild}
-          selectedSeason={selectedSeason}
-          bossFilter={bossName}
-          levelFilter={level}
-          className="mb-6"
-        />
-
-        <BossDamageDistributions />
-
-        <BossBattleLog
-          selectedGuild={selectedGuild}
-          selectedSeason={selectedSeason}
-          level={level}
-          bossName={bossName}
-        />
-
-        <div className="card-wh40k p-6">
-          <BossPerformanceCalculationsFAQ />
+      <span role="status" className="sr-only">
+        {level} · {displayBossName} report ready.
+      </span>
+      <BossPerformanceHeader />
+      <BossStatsHighlights />
+      <PageTabsSubnav
+        ariaLabel="Boss reports"
+        value={active}
+        className="max-sm:[&_button]:px-0.5 max-sm:[&_button]:min-w-11 max-sm:[&_button]:tracking-tight max-sm:[&_[role=tablist]]:space-x-0"
+        tabs={tabs}
+        onValueChange={(next) => {
+          const tab = sections.find((section) => section.value === next)
+          if (tab) onReport(tab.value)
+        }}
+      />
+      {tabs.map((tab) => (
+        <div
+          key={tab.value}
+          aria-labelledby={tab.id}
+          role="tabpanel"
+          id={tab.controls}
+          hidden={active !== tab.value}
+          className="min-w-0 space-y-(--kit-gap)"
+        >
+          {(active === tab.value ||
+            ((tab.value === 'players' ||
+              tab.value === 'primes' ||
+              tab.value === 'targets') &&
+              visited.includes(tab.value))) && (
+            <Suspense fallback={<Loading message="Loading report…" />}>
+              {tab.value === 'players' ? (
+                <BossRankingsPanel />
+              ) : tab.value === 'targets' ? (
+                <BossLevelHeatmap />
+              ) : tab.value === 'guide' ? (
+                <BossPlaybookSection
+                  asReport
+                  displayBossName={displayBossName}
+                />
+              ) : tab.value === 'trends' ? (
+                <BossTrends />
+              ) : tab.value === 'primes' ? (
+                <BossPrimes primeName={primeName} onPrime={onPrime} />
+              ) : (
+                <BossBattleLog
+                  selectedGuild={selectedGuild}
+                  selectedSeason={selectedSeason}
+                  level={level}
+                  bossName={bossName}
+                />
+              )}
+            </Suspense>
+          )}
         </div>
-      </div>
+      ))}
+      <BossPerformanceCalculationsFAQ />
     </BossEasterEgg>
   )
 }
-
-export default memo(BossPerformanceContainer)

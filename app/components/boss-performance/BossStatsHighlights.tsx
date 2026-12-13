@@ -1,103 +1,96 @@
 'use client'
 
-import { Card } from '@tacticus/ui-kit'
-import { formatDamage, formatNumber } from '@tacticus/app-core/formatters'
-import { useBossTopStats } from '@/app/components/boss-performance/hooks/useBossPerformanceData'
+import { Panel } from '@tacticus/ui-kit'
+import { formatDamage, formatPercentage } from '@tacticus/app-core/formatters'
+import { PlayerLink } from '@/app/components/ui/PlayerLink'
+import { useBossPerformanceOverview } from './hooks/useBossPerformanceData'
+
+const count = new Intl.NumberFormat('en-US')
 
 export function BossStatsHighlights() {
-  const { topStats, loading, error } = useBossTopStats()
-  const hasStats =
-    topStats.topTotalDamage > 0 ||
-    topStats.biggestHit > 0 ||
-    topStats.totalBossTokens > 0 ||
-    topStats.totalPrimeTokens > 0
-
-  if (loading) {
-    return (
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4">
-        {['total-damage', 'single-hit', 'boss-tokens', 'prime-tokens'].map(
-          (statType) => (
-            <Card
-              key={`top-stat-skeleton-${statType}`}
-              className="stat-card-wh40k p-3 sm:p-4 animate-pulse"
-            >
-              <div className="h-3 w-24 rounded-sm bg-[color-mix(in_srgb,var(--card-border)_70%,transparent)]" />
-              <div className="mt-2 h-6 w-20 rounded-sm bg-[color-mix(in_srgb,var(--card-border)_70%,transparent)]" />
-              <div className="mt-2 h-3 w-16 rounded-sm bg-[color-mix(in_srgb,var(--card-border)_50%,transparent)]" />
-            </Card>
-          )
-        )}
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <Card className="card-wh40k p-4 text-sm text-red-300">
-        Unable to show boss stats right now. Please try again shortly.
-      </Card>
-    )
-  }
-
-  if (!hasStats) {
-    return (
-      <Card className="card-wh40k p-4 text-sm text-secondary-wh40k">
-        No boss performance stats are available for the current filters yet.
-      </Card>
-    )
-  }
-  const cards = [
+  const { topStats, playerBossStats, selectedSeason, selectedGuild } =
+    useBossPerformanceOverview()
+  const { totalBossTokens: main, totalPrimeTokens: primes } = topStats
+  const spent = main + primes
+  const records = [
     {
-      label: 'Top Total Damage',
-      value: formatDamage(topStats.topTotalDamage),
-      helper: topStats.topTotalDamagePlayer,
-      tone: 'glow-primary'
+      label: 'Leading total',
+      damage: topStats.topTotalDamage,
+      name: topStats.topTotalDamagePlayer,
+      tied: playerBossStats.filter(
+        (item) => item.totalDamage === topStats.topTotalDamage
+      ).length
     },
     {
-      label: 'Top Single Hit',
-      value: formatDamage(topStats.biggestHit, 2),
-      helper: topStats.biggestHitPlayer,
-      tone: 'glow-accent',
-      emphasis: true
-    },
-    {
-      label: 'Total Boss Tokens',
-      value: formatNumber(topStats.totalBossTokens),
-      helper: ''
-    },
-    {
-      label: 'Total Prime Tokens',
-      value: formatNumber(topStats.totalPrimeTokens),
-      helper: '',
-      emphasis: true
+      label: 'Strongest hit',
+      damage: topStats.biggestHit,
+      name: topStats.biggestHitPlayer,
+      tied: playerBossStats.filter(
+        (item) => item.maxHit === topStats.biggestHit
+      ).length
     }
   ]
-
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4">
-      {cards.map((card) => (
-        <Card
-          key={card.label}
-          className={`stat-card-wh40k p-2 sm:p-3 md:p-4 ${card.tone ?? ''}`}
-        >
-          <div className="stat-label-wh40k text-[11px] sm:text-xs">
-            {card.label}
+    <Panel flush as="div">
+      <dl
+        aria-label="Stage highlights"
+        className="grid grid-cols-2 text-primary-wh40k md:grid-cols-4 [&>div]:min-w-0 [&>div]:px-(--kit-pad) [&>div]:py-2 [&>div:nth-child(even)]:border-l md:[&>div+div]:border-l [&>div]:border-(--card-border)"
+      >
+        {records.map(({ label, damage, name, tied }) => (
+          <div key={label}>
+            <dt className="text-xs font-medium text-secondary-wh40k">
+              {label}
+            </dt>
+            <dd className="text-lg font-bold tabular-nums sm:text-xl">
+              {damage > 0 ? formatDamage(damage) : '—'}
+            </dd>
+            <dd className="text-xs wrap-anywhere text-secondary-wh40k">
+              {!damage ? (
+                'No scored hits'
+              ) : tied > 1 ? (
+                tied + ' players tied'
+              ) : name ? (
+                <PlayerLink
+                  playerName={name}
+                  season={selectedSeason}
+                  guild={selectedGuild}
+                  className="inline-flex max-w-full items-center wrap-anywhere [&:is(a)]:-my-1.5 [&:is(a)]:min-h-11 [&:is(a)]:min-w-11 [&:is(a)]:underline [&:is(a)]:underline-offset-2"
+                />
+              ) : (
+                'Unnamed player'
+              )}
+            </dd>
           </div>
-          <div
-            className={`stat-value-wh40k text-sm sm:text-lg md:text-xl lg:text-2xl font-bold leading-tight ${card.emphasis ? 'text-(--accent)' : ''}`}
-          >
-            {card.value}
+        ))}
+        {[
+          { label: 'Main tokens', value: main },
+          { label: 'Prime tokens', value: primes }
+        ].map(({ label, value }) => (
+          <div key={label} className="max-md:border-t">
+            <dt className="text-xs font-medium text-secondary-wh40k">
+              {label}
+            </dt>
+            <dd className="text-lg font-bold tabular-nums sm:text-xl">
+              {count.format(value)}
+            </dd>
+            <dd className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-secondary-wh40k">
+              <span>
+                {formatPercentage(spent ? value / spent : 0)} of{' '}
+                {count.format(spent)}
+              </span>
+              <span
+                aria-hidden
+                className="h-1.5 min-w-6 grow overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-secondary)_20%,transparent)]"
+              >
+                <span
+                  className="block h-full rounded-full bg-(--accent)"
+                  style={{ width: spent ? (100 * value) / spent + '%' : 0 }}
+                />
+              </span>
+            </dd>
           </div>
-          {card.helper && (
-            <div
-              className="text-[11px] md:text-xs text-secondary-wh40k truncate"
-              title={card.helper}
-            >
-              {card.helper}
-            </div>
-          )}
-        </Card>
-      ))}
-    </div>
+        ))}
+      </dl>
+    </Panel>
   )
 }

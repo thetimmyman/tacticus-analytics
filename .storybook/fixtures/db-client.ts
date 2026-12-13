@@ -1,3 +1,4 @@
+import { bossScene, bossTable, bossRpc } from './boss-performance'
 import { sampleHeroes } from './war-activity'
 import {
   profileGrants,
@@ -58,6 +59,7 @@ function scene() {
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-raid-command--') &&
+    !bossScene() &&
     !warRoomScene() &&
     !combinationsScene() &&
     !configScene() &&
@@ -196,6 +198,10 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (bossScene()) {
+      const data = bossTable(table)
+      if (data) return data
+    }
     const profile = profileTable(table)
     if (profile) return profile
     if (warRoomScene() && table === 'hero_mappings') return roomCatalog()
@@ -369,6 +375,10 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    if (bossScene()) {
+      const data = bossRpc(name, args)
+      if (data) return data
+    }
     if (clusterScene()) {
       const result = clusterReportRpc(clusterScene(), name)
       if (result) return result

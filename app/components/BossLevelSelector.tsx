@@ -1,506 +1,362 @@
 'use client'
 
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useId, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
-  RadixTabs,
-  RadixTabsList,
-  RadixTabsTrigger
-} from '@tacticus/ui-kit/radix-tabs'
-import { useState, useEffect, useMemo, useCallback } from 'react'
-import { useDataContext } from '@/app/lib/hooks/useDataContext'
-import {
-  getRarityPrefix,
-  normalizeRarity,
-  RARITY_HIERARCHY
-} from '@tacticus/app-core/rarity-utils'
-import type { Rarity } from '@tacticus/app-core/rarity-utils'
-import { RarityFilterControls } from '@/app/components/filters/RarityFilterControls'
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal
+} from 'lucide-react'
+import { Button, Chip, PageHeader, Panel } from '@tacticus/ui-kit'
+import { getRarityConfig } from '@tacticus/app-core/rarity-utils'
+import { completeRows } from '@/app/lib/analytics/complete-rows'
 import { SinglePassStageFilter } from '@/app/components/filters/SinglePassStageFilter'
+import { RarityFilterControls } from '@/app/components/filters/RarityFilterControls'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import {
-  filterToLoopWindow,
-  toLoopObservations
-} from '@/app/lib/boss-assignments/loop-window'
-import { createComponentLogger } from '@/app/lib/logging/client'
-const logger = createComponentLogger('components.BossLevelSelector')
+  stageCatalogue,
+  type BossStage,
+  type StageChange,
+  type StageHit,
+  type StageSelection
+} from './boss-performance/stages'
 
-interface BossLevelSelectorProps {
-  selectedLevel: string
-  selectedSeason?: string
-  initialRarities?: Rarity[]
+export interface BossScope {
+  selectedGuild: string
+  selectedSeason: string
+  clusterCode?: string | null
+  guildLabel: string
 }
 
-interface LevelInfo {
-  code: string
-  name: string
-  fullName: string
-  rarity: string
-  bossNames: string[]
-}
-
-const FALLBACK_LEVELS: LevelInfo[] = [
-  {
-    code: 'M1',
-    name: 'M1',
-    fullName: 'Mythic 1 Bosses',
-    rarity: 'Mythic',
-    bossNames: []
-  },
-  {
-    code: 'L5',
-    name: 'L5',
-    fullName: 'Level 5 Bosses',
-    rarity: 'Legendary',
-    bossNames: []
-  },
-  {
-    code: 'L4',
-    name: 'L4',
-    fullName: 'Level 4 Bosses',
-    rarity: 'Legendary',
-    bossNames: []
-  },
-  {
-    code: 'L3',
-    name: 'L3',
-    fullName: 'Level 3 Bosses',
-    rarity: 'Legendary',
-    bossNames: []
-  },
-  {
-    code: 'L2',
-    name: 'L2',
-    fullName: 'Level 2 Bosses',
-    rarity: 'Legendary',
-    bossNames: []
-  },
-  {
-    code: 'L1',
-    name: 'L1',
-    fullName: 'Level 1 Bosses',
-    rarity: 'Legendary',
-    bossNames: []
-  }
-]
-
-const FALLBACK_RARITIES: Rarity[] = ['Mythic', 'Legendary']
-
-const orderRarities = (rarities: Rarity[]): Rarity[] =>
-  RARITY_HIERARCHY.filter((rarity) => rarities.includes(rarity)) as Rarity[]
-
-const LEVEL_ORDER = (() => {
-  const levels: string[] = []
-  const setLevels = [5, 4, 3, 2, 1]
-  for (const rarity of RARITY_HIERARCHY) {
-    const prefix = getRarityPrefix(rarity)
-    setLevels.forEach((level) => levels.push(`${prefix}${level}`))
-  }
-  return levels
-})()
-
-const arraysEqual = (a: Rarity[], b: Rarity[]): boolean => {
-  if (a.length !== b.length) return false
-  return a.every((value, index) => value === b[index])
-}
-
-const deriveDefaultRarities = (rarities: Rarity[]): Rarity[] => {
-  const ordered = orderRarities(rarities)
-  if (ordered.length >= 2) return ordered.slice(0, 2)
-  if (ordered.length === 1) return ordered
-  return FALLBACK_RARITIES
-}
-
-export default function BossLevelSelector({
-  selectedLevel,
+export async function readBossStages({
+  selectedGuild,
   selectedSeason,
-  initialRarities
-}: BossLevelSelectorProps) {
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const searchParamsString = searchParams.toString()
-  const { context } = useDataContext()
-  const [availableLevels, setAvailableLevels] = useState<LevelInfo[]>([])
-  // Levels below the loop window, kept so the pill can restore them.
-  const [singlePassLevels, setSinglePassLevels] = useState<LevelInfo[]>([])
-  const [includeSinglePass, setIncludeSinglePass] = useState(false)
-  const [availableRarities, setAvailableRarities] = useState<Rarity[]>([])
-  const [selectedRarities, setSelectedRarities] = useState<Rarity[]>(() => {
-    if (initialRarities && initialRarities.length > 0) {
-      return orderRarities(initialRarities)
-    }
-    return []
-  })
-
-  const updateQueryParams = useCallback(
-    (
-      updates: { level?: string; rarity?: Rarity[] | null },
-      options: { replace?: boolean } = {}
-    ) => {
-      const params = new URLSearchParams(searchParamsString)
-      const currentQuery = searchParamsString
-
-      if (updates.level !== undefined) {
-        if (updates.level) {
-          params.set('level', updates.level)
-        } else {
-          params.delete('level')
-        }
-      }
-
-      if (updates.rarity !== undefined) {
-        const value = updates.rarity
-        if (value && value.length > 0) {
-          params.set('rarity', value.join(','))
-        } else {
-          params.delete('rarity')
-        }
-        params.delete('rarities')
-      }
-
-      const nextQuery = params.toString()
-      if (nextQuery !== currentQuery) {
-        if (options.replace === false) {
-          router.push(`/boss?${nextQuery}`, { scroll: false })
-        } else {
-          router.replace(`/boss?${nextQuery}`, { scroll: false })
-        }
-      }
-    },
-    [router, searchParamsString]
-  )
-
-  useEffect(() => {
-    const fetchAvailableLevels = async () => {
-      const { dbClient } = await import('@/app/lib/db/client')
-      const supabase = dbClient()
-
-      let seasonToQuery = selectedSeason
-      if (!seasonToQuery) {
-        // Use season_num (numeric), not "Season" (TEXT), which lex-sorts.
-        const { data: latestSeasonData } = await supabase
-          .from('EOT_GR_data')
-          .select('Season')
-          .order('season_num', { ascending: false })
-          .limit(1)
-        seasonToQuery = String(latestSeasonData?.[0]?.Season ?? 83)
-      }
-
-      let query = supabase
+  clusterCode
+}: BossScope) {
+  const { dbClient } = await import('@/app/lib/db/client')
+  const client = dbClient()
+  const records = await completeRows<StageHit & { id: number }>(
+    (from, to) => {
+      let query = client
         .from('EOT_GR_data')
-        .select('rarity, set, Name, loopIndex, Guild')
-        .eq('Season', seasonToQuery)
-        .order('startedOn', { ascending: false })
-
-      if (context.clusterCode) {
-        query = query.eq('cluster_code', context.clusterCode)
-      } else if (context.guildCode) {
-        query = query.eq('Guild', context.guildCode)
-      }
-
-      const { data, error } = await query
-      if (error) {
-        logger.error({ error }, 'Failed to load boss levels')
-      }
-
-      if (!data || data.length === 0) {
-        const fallbackLevels = FALLBACK_LEVELS.map((level) => ({ ...level }))
-        const allowableInitial = initialRarities
-          ? orderRarities(initialRarities).filter((rarity) =>
-              FALLBACK_RARITIES.includes(rarity)
-            )
-          : []
-        const fallbackSelection =
-          allowableInitial.length > 0
-            ? allowableInitial
-            : [...FALLBACK_RARITIES]
-
-        setAvailableLevels(fallbackLevels)
-        setSinglePassLevels([])
-        setIncludeSinglePass(false)
-        setAvailableRarities([...FALLBACK_RARITIES])
-        setSelectedRarities(fallbackSelection)
-        updateQueryParams({ rarity: fallbackSelection })
-        return
-      }
-
-      const levelSet = new Set<string>()
-      const levelMap = new Map<
-        string,
-        { rarity: string; set: number; bossNames: Set<string> }
-      >()
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      data.forEach((item: any) => {
-        if (item.rarity && item.set !== null && item.set !== undefined) {
-          const normalizedRarity = normalizeRarity(item.rarity)
-          const prefix = normalizedRarity
-            ? getRarityPrefix(normalizedRarity)
-            : 'L'
-          const levelCode = `${prefix}${(item.set ?? 0) + 1}`
-          levelSet.add(levelCode)
-
-          const existing = levelMap.get(levelCode)
-          if (existing) {
-            if (item.Name && typeof item.Name === 'string') {
-              existing.bossNames.add(item.Name)
-            }
-          } else {
-            const bossNames = new Set<string>()
-            if (item.Name && typeof item.Name === 'string') {
-              bossNames.add(item.Name)
-            }
-            levelMap.set(levelCode, {
-              rarity: item.rarity,
-              set: item.set ?? 0,
-              bossNames
-            })
-          }
-        }
-      })
-
-      const unsortedLevels = Array.from(levelSet).map((code) => {
-        const info = levelMap.get(code)!
-        const isMythic = normalizeRarity(info.rarity) === 'Mythic'
-        const levelNum = (info.set ?? 0) + 1
-        const bossNames = Array.from(info.bossNames).sort()
-
-        return {
-          code,
-          name: code,
-          fullName: isMythic
-            ? `Mythic ${levelNum} Bosses`
-            : `Level ${levelNum} Bosses`,
-          rarity: info.rarity,
-          bossNames
-        }
-      })
-
-      const sortedLevels = unsortedLevels.sort((a, b) => {
-        const aIndex = LEVEL_ORDER.indexOf(a.code)
-        const bIndex = LEVEL_ORDER.indexOf(b.code)
-        if (aIndex !== -1 && bIndex !== -1) {
-          return aIndex - bIndex
-        }
-        if (aIndex !== -1) return -1
-        if (bIndex !== -1) return 1
-
-        const normalizedA = normalizeRarity(a.rarity)
-        const normalizedB = normalizeRarity(b.rarity)
-        if (normalizedA && normalizedB && normalizedA !== normalizedB) {
-          return (
-            RARITY_HIERARCHY.indexOf(normalizedA) -
-            RARITY_HIERARCHY.indexOf(normalizedB)
-          )
-        }
-
-        const setA = levelMap.get(a.code)?.set ?? 0
-        const setB = levelMap.get(b.code)?.set ?? 0
-        if (setA !== setB) return setB - setA
-
-        return a.code.localeCompare(b.code)
-      })
-
-      // Drop stages this scope never replays once the guild completed a loop. The full ladder
-      // stays in state and is trimmed at render, so the "single pass" pill needs no refetch.
-      const levels = filterToLoopWindow(
-        sortedLevels,
-        (level) => level.code,
-        toLoopObservations(
-          data as Array<{
-            rarity?: string | null
-            set?: number | null
-            loopIndex?: number | null
-            Guild?: string | null
-          }>
-        )
-      )
-      const singlePass = sortedLevels.filter(
-        (level) => !levels.some((kept) => kept.code === level.code)
-      )
-
-      const uniqueRarities = Array.from(
-        new Set(
-          levels
-            .map((level) => normalizeRarity(level.rarity))
-            .filter((rarity): rarity is Rarity => Boolean(rarity))
-        )
-      ) as Rarity[]
-
-      const sanitizedInitial = initialRarities
-        ? orderRarities(initialRarities).filter((rarity) =>
-            uniqueRarities.includes(rarity)
-          )
-        : []
-      const defaults = deriveDefaultRarities(uniqueRarities)
-      const nextSelection =
-        sanitizedInitial.length > 0 ? sanitizedInitial : defaults
-      const paramsForDefaults = new URLSearchParams(searchParamsString)
-      const hadRarityParam = Boolean(
-        paramsForDefaults.get('rarity') ?? paramsForDefaults.get('rarities')
-      )
-
-      setAvailableLevels(levels)
-      setSinglePassLevels(singlePass)
-      setAvailableRarities(uniqueRarities)
-      setSelectedRarities(nextSelection)
-
-      if (sanitizedInitial.length > 0 || hadRarityParam) {
-        updateQueryParams({ rarity: nextSelection })
-      }
-    }
-
-    fetchAvailableLevels()
-  }, [
-    context.clusterCode,
-    context.guildCode,
-    initialRarities,
-    selectedSeason,
-    updateQueryParams,
-    searchParamsString
-  ])
-
-  const rarityDefaults = useMemo(
-    () => deriveDefaultRarities(availableRarities),
-    [availableRarities]
-  )
-
-  // Re-insert in ladder order so revealing them cannot scramble the tabs.
-  const loopVisibleLevels = useMemo(() => {
-    if (!includeSinglePass || singlePassLevels.length === 0) {
-      return availableLevels
-    }
-    return [...availableLevels, ...singlePassLevels].sort(
-      (a, b) => LEVEL_ORDER.indexOf(a.code) - LEVEL_ORDER.indexOf(b.code)
-    )
-  }, [availableLevels, includeSinglePass, singlePassLevels])
-
-  const filteredLevels = useMemo(() => {
-    if (selectedRarities.length === 0) return loopVisibleLevels
-    return loopVisibleLevels.filter((level) => {
-      const rarity = normalizeRarity(level.rarity)
-      return Boolean(rarity && selectedRarities.includes(rarity))
-    })
-  }, [loopVisibleLevels, selectedRarities])
-
-  const handleRaritySelection = useCallback(
-    (next: Rarity[]) => {
-      const normalizedSelection = orderRarities(Array.from(new Set(next)))
-      const nextSelection =
-        normalizedSelection.length > 0 ? normalizedSelection : rarityDefaults
-
-      if (arraysEqual(nextSelection, selectedRarities)) {
-        return
-      }
-
-      setSelectedRarities(nextSelection)
-      updateQueryParams({ rarity: nextSelection })
+        .select('id,rarity,set,Name,type,loopIndex,encounterId', {
+          count: 'exact'
+        })
+        .eq('Guild', selectedGuild)
+        .eq('Season', selectedSeason)
+        .eq('damageType', 'Battle')
+      if (clusterCode) query = query.eq('cluster_code', clusterCode)
+      return query.order('id').range(from, to)
     },
-    [rarityDefaults, selectedRarities, updateQueryParams]
+    (row) => row.id
   )
+  return stageCatalogue(records)
+}
 
-  useEffect(() => {
-    if (availableLevels.length === 0) return
-    const candidateLevels =
-      filteredLevels.length > 0 ? filteredLevels : loopVisibleLevels
-    const currentLevel = loopVisibleLevels.find(
-      (level) => level.code === selectedLevel
-    )
-    const currentRarity = currentLevel
-      ? (normalizeRarity(currentLevel.rarity) as Rarity)
-      : null
+export function useBossStages(scope: BossScope) {
+  return useQuery({
+    queryKey: [
+      'boss-stages',
+      scope.selectedGuild,
+      scope.selectedSeason,
+      scope.clusterCode
+    ],
+    queryFn: () => readBossStages(scope),
+    staleTime: 120000,
+    retry: 1
+  })
+}
 
-    if (
-      !currentLevel ||
-      (selectedRarities.length > 0 &&
-        (!currentRarity || !selectedRarities.includes(currentRarity)))
-    ) {
-      const fallback = candidateLevels[0]
-      if (fallback && fallback.code !== selectedLevel) {
-        updateQueryParams({ level: fallback.code, rarity: selectedRarities })
-      }
-    }
-  }, [
-    availableLevels,
-    loopVisibleLevels,
-    filteredLevels,
-    selectedRarities,
-    selectedLevel,
-    updateQueryParams
-  ])
-
-  const handleLevelChange = (levelCode: string) => {
-    updateQueryParams(
-      { level: levelCode, rarity: selectedRarities },
-      { replace: false }
-    )
-  }
-
-  const displayedLevels =
-    filteredLevels.length > 0 ? filteredLevels : loopVisibleLevels
-
+function StageButton({
+  stage,
+  repeated,
+  active,
+  onSelect
+}: {
+  stage: BossStage
+  repeated: boolean
+  active: boolean
+  onSelect: () => void
+}) {
+  const color = getRarityConfig(stage.rarity).color
   return (
-    <div className="w-full">
-      <div className="mb-2 sm:mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <RarityFilterControls
-          availableRarities={availableRarities}
-          selectedRarities={selectedRarities}
-          defaultRarities={rarityDefaults}
-          onChange={handleRaritySelection}
-          hideIfSingle={false}
-          label="Rarity"
+    <button
+      type="button"
+      aria-pressed={active}
+      title={stage.rarity + ' · ' + stage.name}
+      onClick={onSelect}
+      className={
+        'group flex min-h-14 min-w-0 items-center gap-2 rounded-xl border p-1.5 text-left text-primary-wh40k transition-colors hover:bg-(--hover-bg) ' +
+        (active
+          ? 'border-(--accent) bg-[color-mix(in_srgb,var(--accent)_11%,var(--card-bg))] ring-1 ring-inset ring-(--accent)'
+          : 'border-(--card-border) bg-(--card-bg)')
+      }
+    >
+      <span aria-hidden className="shrink-0">
+        <BossPortrait
+          bossName={stage.name}
+          lookupName={stage.slug}
+          variant="portrait"
+          lazy={false}
+          size="small"
+          className="size-10!"
         />
-        <SinglePassStageFilter
-          singlePassStages={singlePassLevels.map((level) => level.code)}
-          included={includeSinglePass}
-          onChange={setIncludeSinglePass}
-        />
-      </div>
-
-      <RadixTabs value={selectedLevel} onValueChange={handleLevelChange}>
-        <RadixTabsList
-          className={`grid w-full ${displayedLevels.length <= 6 ? `grid-cols-2 sm:grid-cols-${displayedLevels.length === 0 ? 1 : Math.min(displayedLevels.length, 3)} md:grid-cols-${displayedLevels.length === 0 ? 1 : displayedLevels.length}` : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-6'} gap-1 sm:gap-1.5 h-auto p-1.5 sm:p-2`}
+      </span>
+      <span className="min-w-0 grow">
+        <span className="flex items-center gap-1.5 font-semibold tabular-nums text-sm">
+          <span
+            className="size-2 shrink-0 rounded-full"
+            aria-hidden
+            style={{ backgroundColor: color }}
+          />
+          {stage.code}
+          {active && (
+            <Check
+              aria-hidden
+              strokeWidth={3}
+              className="ml-auto mr-0.5 size-3.5 text-(--accent)"
+            />
+          )}
+        </span>
+        <span
+          className={
+            'line-clamp-2 text-xs leading-tight wrap-anywhere ' +
+            (active
+              ? 'font-semibold'
+              : 'text-secondary-wh40k group-hover:text-primary-wh40k')
+          }
         >
-          {displayedLevels.map((level) => {
-            const isMythic = normalizeRarity(level.rarity) === 'Mythic'
-            const fullTitle =
-              level.bossNames.length > 0
-                ? `${level.fullName}: ${level.bossNames.join(', ')}`
-                : level.fullName
+          {stage.name}
+        </span>
+        {repeated && (
+          <span className="mt-1 block text-xs font-medium tabular-nums text-secondary-wh40k">
+            {stage.main} main · {stage.primes} prime
+          </span>
+        )}
+      </span>
+    </button>
+  )
+}
 
-            return (
-              <RadixTabsTrigger
-                key={level.code}
-                value={level.code}
-                title={fullTitle}
-                className={`
-                  px-3 py-2 text-sm font-semibold min-h-10 relative overflow-hidden transition-all flex items-center justify-center
-                  bg-transparent! hover:bg-transparent! data-[state=active]:bg-transparent!
-                  ${
-                    isMythic
-                      ? `text-orange-200 hover:text-orange-100
-                     border border-transparent
-                     hover:border-orange-600/40
-                     data-[state=active]:bg-linear-to-br! data-[state=active]:from-[rgba(30,15,10,0.9)]! data-[state=active]:to-[rgba(40,20,15,0.8)]!
-                     data-[state=active]:border-2 data-[state=active]:border-orange-500
-                     data-[state=active]:shadow-[0_0_20px_rgba(255,140,0,0.5),inset_0_0_12px_rgba(255,195,0,0.2)]
-                     data-[state=active]:text-orange-100!`
-                      : `text-cyan-200 hover:text-cyan-100
-                     border border-transparent
-                     hover:border-cyan-600/40
-                     data-[state=active]:bg-linear-to-br! data-[state=active]:from-[rgba(20,20,25,0.9)]! data-[state=active]:to-[rgba(30,30,35,0.8)]!
-                     data-[state=active]:border-2 data-[state=active]:border-cyan-400
-                     data-[state=active]:shadow-[0_0_20px_rgba(196,181,253,0.4),inset_0_0_10px_rgba(255,255,255,0.15)]
-                     data-[state=active]:text-cyan-100!`
-                  }
-                `}
-              >
-                <span className="relative z-10 font-bold tracking-wider">
-                  {level.name}
-                </span>
-              </RadixTabsTrigger>
-            )
-          })}
-        </RadixTabsList>
-      </RadixTabs>
+function PhoneSelector({
+  id,
+  stages,
+  active,
+  select
+}: {
+  id: string
+  stages: BossStage[]
+  active?: BossStage
+  select: (code: string) => void
+}) {
+  const index = active ? stages.indexOf(active) : -1
+  const previous = index > 0 ? stages[index - 1] : undefined
+  const next = index >= 0 ? stages[index + 1] : undefined
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 sm:hidden">
+      {active && (
+        <Button
+          type="button"
+          variant="outline"
+          aria-label="Previous stage"
+          disabled={!previous}
+          onClick={() => previous && select(previous.code)}
+          className="size-11 min-h-11 shrink-0 p-0!"
+        >
+          <ChevronLeft aria-hidden className="size-5" />
+        </Button>
+      )}
+      <select
+        className="min-h-11 min-w-0 flex-1 rounded-lg border border-(--card-border) bg-(--card-bg) pl-2 text-base font-medium text-primary-wh40k [--select-arrow-space:1.6rem] [background-size:16px_16px] [background-position:right_4px_center]"
+        id={id}
+        aria-label="Boss level"
+        value={active?.code ?? ''}
+        onChange={(event) => select(event.target.value)}
+      >
+        {!active && (
+          <option disabled value="">
+            Choose a level
+          </option>
+        )}
+        {stages.map((stage) => (
+          <option key={stage.code} value={stage.code}>
+            {stage.code} · {stage.name}
+          </option>
+        ))}
+      </select>
+      {active && (
+        <Button
+          type="button"
+          variant="outline"
+          aria-label="Next stage"
+          disabled={!next}
+          onClick={() => next && select(next.code)}
+          className="size-11 min-h-11 shrink-0 p-0!"
+        >
+          <ChevronRight aria-hidden className="size-5" />
+        </Button>
+      )}
     </div>
+  )
+}
+export default function BossLevelSelector({
+  scope,
+  state,
+  change
+}: {
+  scope: BossScope
+  state: StageSelection
+  change: (next: StageChange) => void
+}) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const {
+    available,
+    selected,
+    levels,
+    stages,
+    singlePass,
+    include,
+    matches,
+    active
+  } = state
+  const repeated = matches.length > 1
+  const shown = repeated ? matches : levels
+  const counts = Object.fromEntries(
+    available.map((item) => [
+      item,
+      stages.filter(
+        (stage) => stage.rarity === item && (include || !stage.earlier)
+      ).length
+    ])
+  )
+  function select(code: string) {
+    if (code !== active?.code) change({ code })
+    if (repeated)
+      requestAnimationFrame(() =>
+        document.getElementById(id + '-phone')?.focus({ preventScroll: true })
+      )
+  }
+  const controls =
+    stages.length > 0 &&
+    !repeated &&
+    (singlePass.length > 0 || available.length > 1)
+  return (
+    <>
+      <PageHeader
+        title="Boss performance"
+        className="mb-0"
+        meta={
+          <>
+            <Chip>Season {scope.selectedSeason}</Chip>
+            <span className="text-sm wrap-anywhere text-secondary-wh40k">
+              {scope.guildLabel}
+            </span>
+          </>
+        }
+        actions={
+          controls && (
+            <>
+              <span className="mr-auto text-xs font-medium tabular-nums text-secondary-wh40k sm:mr-1">
+                {levels.length} of {stages.length} stages
+              </span>
+              <Button
+                type="button"
+                className="min-h-11 gap-2 text-sm"
+                variant="outline"
+                aria-expanded={open}
+                aria-controls={id}
+                onClick={() => setOpen((value) => !value)}
+              >
+                <SlidersHorizontal aria-hidden className="size-4" />
+                Filter stages
+              </Button>
+            </>
+          )
+        }
+      />
+      {controls && (
+        <div id={id} hidden={!open}>
+          <Panel as="div">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 space-y-2">
+                <SinglePassStageFilter
+                  singlePassStages={singlePass}
+                  included={include}
+                  onChange={(value) => change({ include: value })}
+                  className="[&_button]:max-w-full [&_span]:wrap-anywhere"
+                />
+                <RarityFilterControls
+                  availableRarities={available}
+                  selectedRarities={selected}
+                  defaultRarities={state.defaults}
+                  counts={counts}
+                  onChange={(rarities) => change({ rarities })}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-11 text-sm"
+                onClick={() => change({ reset: true })}
+              >
+                Reset stages
+              </Button>
+            </div>
+          </Panel>
+        </div>
+      )}
+      {shown.length > 0 && (
+        <div role="group" aria-label="Raid stages" className="space-y-2">
+          {!active && (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-primary-wh40k">
+              <p role="status" className="min-w-0 wrap-anywhere">
+                {repeated
+                  ? (state.primeName || matches[0]?.name || 'This boss') +
+                    ' appears at ' +
+                    matches.length +
+                    ' levels. Choose one to view its report.'
+                  : 'No stage matches this link. Choose a level for this season.'}
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-11 text-sm"
+                onClick={() => change({ reset: true })}
+              >
+                Default view
+              </Button>
+            </div>
+          )}
+          {!repeated && (
+            <PhoneSelector
+              id={id + '-phone'}
+              stages={shown}
+              active={active}
+              select={select}
+            />
+          )}
+          <div
+            className={
+              (repeated
+                ? 'grid grid-cols-1 min-[23rem]:grid-cols-2'
+                : 'hidden') +
+              ' gap-1.5 sm:grid sm:grid-cols-[repeat(auto-fit,minmax(min(100%,9.25rem),1fr))]'
+            }
+          >
+            {shown.map((stage) => (
+              <StageButton
+                key={stage.code}
+                stage={stage}
+                repeated={repeated}
+                active={active?.code === stage.code}
+                onSelect={() => select(stage.code)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </>
   )
 }

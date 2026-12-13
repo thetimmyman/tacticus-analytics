@@ -1,258 +1,252 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useState } from 'react'
+import { Search } from 'lucide-react'
 import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle
+  DataTable,
+  EmptyState,
+  Panel,
+  type DataTableColumn,
+  type SortDirection
 } from '@tacticus/ui-kit'
-import { formatDamage } from '@tacticus/app-core/formatters'
-import type { PlayerBossStats } from '@/app/components/boss-performance/types'
-import { useBossRankings } from '@/app/components/boss-performance/hooks/useBossPerformanceData'
+import { PlayerLink } from '@/app/components/ui/PlayerLink'
+import { useMemberLabels } from '@/app/hooks/useMemberLabels'
+import { useBossPerformanceOverview } from './hooks/useBossPerformanceData'
+import { rankPlayers, type ReportRow, type Measure } from './report-ranking'
 
-export function BossRankingsPanel() {
-  const {
-    playerBossStats,
-    avgDamagePage,
-    totalDamagePage,
-    setAvgDamagePage,
-    setTotalDamagePage,
-    playersPerPage,
-    loading,
-    error
-  } = useBossRankings()
+type Result = ReturnType<typeof rankPlayers>[number]
+type Column = Measure | 'displayName'
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(playerBossStats.length / playersPerPage)
-  )
-  const maxTotalDamage = Math.max(
-    ...playerBossStats.map((p) => p.totalDamage),
-    0
-  )
-  const hasPlayers = playerBossStats.length > 0
-
-  if (error) {
-    return (
-      <Card className="card-wh40k p-4 text-sm text-red-300">
-        Unable to load player rankings at the moment. Please try again shortly.
-      </Card>
-    )
-  }
-
-  if (loading && !hasPlayers) {
-    return <RankingsSkeleton />
-  }
-
-  if (!loading && !hasPlayers) {
-    return (
-      <Card className="card-wh40k p-4 text-sm text-secondary-wh40k">
-        No player damage data is available for these filters yet.
-      </Card>
-    )
-  }
-
+function Place({ row }: { row: Result }) {
+  const place = row.tied ? 'Tied for ' + row.rank : 'Rank ' + row.rank
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 md:gap-6">
-      <RankingCard
-        title="Player AVG Boss Damage"
-        playerBossStats={playerBossStats}
-        sortKey="avgDamage"
-        page={avgDamagePage}
-        onPageChange={setAvgDamagePage}
-        playersPerPage={playersPerPage}
-        totalPages={totalPages}
-        renderMetrics={(player) => (
-          <>
-            <span className="text-secondary-wh40k">
-              {player.tokenCount} tok
-            </span>
-            <span className="font-mono text-(--accent)">
-              Avg: {formatDamage(player.avgDamage)}
-            </span>
-            <span className="font-mono text-secondary-wh40k">
-              Max: {formatDamage(player.maxHit)}
-            </span>
-          </>
-        )}
-        getBarWidth={(player) =>
-          player.maxHit > 0
-            ? Math.min(100, (player.avgDamage / player.maxHit) * 100)
-            : 0
-        }
-      />
-
-      <RankingCard
-        title="Total Damage Output Rankings"
-        playerBossStats={playerBossStats}
-        sortKey="totalDamage"
-        page={totalDamagePage}
-        onPageChange={setTotalDamagePage}
-        playersPerPage={playersPerPage}
-        totalPages={totalPages}
-        renderMetrics={(player) => (
-          <>
-            <span className="text-secondary-wh40k">
-              {player.tokenCount} tok
-            </span>
-            <span className="font-mono text-green-400">
-              Total: {formatDamage(player.totalDamage)}
-            </span>
-          </>
-        )}
-        getBarWidth={(player) =>
-          maxTotalDamage > 0
-            ? Math.min(100, (player.totalDamage / maxTotalDamage) * 100)
-            : 0
-        }
-      />
-    </div>
+    <span
+      className={
+        'inline-flex min-h-7 min-w-9 shrink-0 justify-center items-center rounded-lg px-1.5 text-xs font-bold tabular-nums ' +
+        (row.rank === 1
+          ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent)'
+          : 'text-secondary-wh40k bg-(--hover-bg)')
+      }
+    >
+      <span className="sr-only">{place}</span>
+      <span aria-hidden>
+        {row.tied ? '=' : '#'}
+        {row.rank}
+      </span>
+    </span>
   )
 }
 
-function RankingsSkeleton() {
+function Value({
+  row,
+  metric,
+  emphasize
+}: {
+  row: Result
+  metric: Measure
+  emphasize: boolean
+}) {
+  const value = row[metric]
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 md:gap-6">
-      {['avg-damage', 'total-damage'].map((cardType) => (
-        <Card
-          key={`ranking-skeleton-${cardType}`}
-          className="card-wh40k overflow-hidden"
+    <span
+      className={
+        'block min-w-0 wrap-anywhere tabular-nums ' +
+        (emphasize ? 'font-bold text-primary-wh40k' : 'text-secondary-wh40k')
+      }
+    >
+      {value == null ? '—' : number.format(value)}
+      {emphasize && (
+        <span
+          className="mt-1 block h-1 rounded-full bg-[color-mix(in_srgb,var(--text-secondary)_15%,transparent)]"
+          aria-hidden
         >
-          <CardHeader className="p-3 sm:p-4 pb-2">
-            <CardTitle className="subheading-wh40k text-base sm:text-lg animate-pulse">
-              <span className="inline-block h-4 w-40 rounded-sm bg-[color-mix(in_srgb,var(--card-border)_60%,transparent)]" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-3 sm:p-4 pt-0">
-            <div className="space-y-3">
-              {['row-1', 'row-2', 'row-3', 'row-4', 'row-5'].map((rowId) => (
-                <div
-                  key={`ranking-skeleton-${cardType}-${rowId}`}
-                  className="flex items-center gap-3 animate-pulse"
-                >
-                  <span className="h-3 w-4 rounded-sm bg-[color-mix(in_srgb,var(--card-border)_60%,transparent)]" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-3 w-32 rounded-sm bg-[color-mix(in_srgb,var(--card-border)_60%,transparent)]" />
-                    <div className="h-2 rounded-sm bg-[color-mix(in_srgb,var(--card-border)_40%,transparent)]" />
-                  </div>
+          <span
+            className="block h-full rounded-full bg-(--accent)"
+            style={{
+              width: (row.peak > 0 ? (row.value / row.peak) * 100 : 0) + '%'
+            }}
+          />
+        </span>
+      )}
+    </span>
+  )
+}
+
+interface ReportRankingsProps {
+  kind: 'main' | 'combined' | 'prime'
+  players: ReportRow[]
+  title: string
+}
+
+export function ReportRankings({ kind, players, title }: ReportRankingsProps) {
+  const { selectedGuild, selectedSeason } = useBossPerformanceOverview()
+  const { labelFor } = useMemberLabels()
+  const [query, setQuery] = useState('')
+  const [measure, setMeasure] = useState<Measure>(
+    kind === 'combined' ? 'tokenCount' : 'avgDamage'
+  )
+  const [sort, setSort] = useState<{ key: Column; direction: SortDirection }>({
+    key: measure,
+    direction: 'desc'
+  })
+  const rows = rankPlayers(players, measure, query, labelFor)
+  const labels = {
+    avgDamage: 'Average',
+    totalDamage: 'Total',
+    maxHit: 'Best hit',
+    tokenCount: kind === 'prime' ? 'Hits' : 'Tokens'
+  }
+  const measures: Measure[] =
+    kind === 'main'
+      ? ['avgDamage', 'totalDamage', 'maxHit', 'tokenCount']
+      : ['avgDamage', 'maxHit', 'tokenCount']
+  const player = (row: Result) => (
+    <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-primary-wh40k">
+      <Place row={row} />
+      {row.displayName ? (
+        <PlayerLink
+          playerName={row.displayName}
+          season={selectedSeason}
+          guild={selectedGuild}
+          className="inline-flex min-w-0 items-center wrap-anywhere [&:is(a)]:min-h-11 [&:is(a)]:min-w-11 [&:is(a)]:underline [&:is(a)]:underline-offset-2"
+        />
+      ) : (
+        <span>Unnamed player</span>
+      )}
+    </div>
+  )
+  const columns: DataTableColumn<Result, Column>[] = [
+    {
+      key: 'displayName',
+      header: 'Player',
+      rowHeader: true,
+      render: player,
+      sortValue: (row) => row.displayName,
+      className: 'max-w-[18rem] whitespace-normal [&:has(a)]:py-0!'
+    },
+    ...measures.map((metric): DataTableColumn<Result, Column> => ({
+      key: metric,
+      header: labels[metric],
+      sortValue: (row) => row[metric] ?? 0,
+      align: 'right',
+      render: (row) => (
+        <Value row={row} metric={metric} emphasize={measure === metric} />
+      ),
+      className: 'text-sm min-w-24'
+    }))
+  ]
+  const details =
+    kind === 'prime'
+      ? 'Up to 20 players by average damage. Hits count positive attacks on this prime.'
+      : kind === 'combined'
+        ? 'Up to 30 players by prime tokens spent. Only positive hits count toward damage.'
+        : 'Scored main damage and all main tokens per player.'
+  return (
+    <Panel as="div" flush>
+      <div className="flex flex-wrap items-center gap-2 px-(--kit-pad) py-2">
+        <div className="min-w-0 grow basis-64">
+          <h3 className="text-base font-semibold wrap-anywhere text-primary-wh40k">
+            {title}
+          </h3>
+          <p className="mt-0.5 max-w-prose text-xs leading-relaxed text-secondary-wh40k">
+            {details}
+          </p>
+        </div>
+        <label className="relative min-w-0 grow basis-48 sm:max-w-64">
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-secondary-wh40k"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search rankings"
+            placeholder="Find a player"
+            className="min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) pr-2 pl-9! text-base text-(--input-text) sm:text-sm"
+          />
+        </label>
+      </div>
+      <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 border-y border-(--card-border) bg-(--hover-bg) px-(--kit-pad) py-1.5 text-xs text-secondary-wh40k">
+        <span role="status">
+          {rows.length} of {players.length}{' '}
+          {players.length === 1 ? 'player' : 'players'} · Ranked by{' '}
+          {labels[measure].toLowerCase()}
+        </span>
+        <span className="max-sm:sr-only">Equal results share a rank</span>
+      </div>
+      <DataTable
+        rows={rows}
+        aria-label={title}
+        columns={columns}
+        rowKey={(row) => row.id}
+        density="compact"
+        sort={sort}
+        onSortChange={(next) => {
+          setSort(next)
+          if (next.key !== 'displayName') setMeasure(next.key)
+        }}
+        className="max-lg:p-2"
+        empty={
+          <EmptyState size="sm" title="No matching players">
+            <button
+              type="button"
+              className="min-h-11 rounded-lg px-3 font-semibold text-primary-wh40k hover:bg-(--hover-bg)"
+              onClick={() => setQuery('')}
+            >
+              Clear search
+            </button>
+          </EmptyState>
+        }
+        mobileCard={(row) => (
+          <>
+            {player(row)}
+            <dl
+              className={
+                'mt-2 grid gap-x-2 gap-y-2 text-sm ' +
+                (kind === 'main' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')
+              }
+            >
+              {measures.map((metric) => (
+                <div className="min-w-0" key={metric}>
+                  <dt className="text-xs text-secondary-wh40k">
+                    {labels[metric]}
+                  </dt>
+                  <dd>
+                    <Value
+                      row={row}
+                      metric={metric}
+                      emphasize={metric === measure}
+                    />
+                  </dd>
                 </div>
               ))}
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
+            </dl>
+          </>
+        )}
+      />
+    </Panel>
   )
 }
 
-type SortKey = 'avgDamage' | 'totalDamage'
-
-interface RankingCardProps {
-  title: string
-  playerBossStats: PlayerBossStats[]
-  sortKey: SortKey
-  page: number
-  onPageChange: (page: number) => void
-  playersPerPage: number
-  totalPages: number
-  renderMetrics: (player: PlayerBossStats) => ReactNode
-  getBarWidth: (
-    player: PlayerBossStats,
-    playersOnPage: PlayerBossStats[]
-  ) => number
-}
-
-function RankingCard({
-  title,
-  playerBossStats,
-  sortKey,
-  page,
-  onPageChange,
-  playersPerPage,
-  totalPages,
-  renderMetrics,
-  getBarWidth
-}: RankingCardProps) {
-  const sortedPlayers = [...playerBossStats].sort(
-    (a, b) => b[sortKey] - a[sortKey]
-  )
-  const startIndex = page * playersPerPage
-  const endIndex = startIndex + playersPerPage
-  const playersToShow = sortedPlayers.slice(startIndex, endIndex)
-  const safePage = Math.min(page, totalPages - 1)
-
-  const handlePrev = () => onPageChange(Math.max(0, safePage - 1))
-  const handleNext = () => onPageChange(Math.min(totalPages - 1, safePage + 1))
-
+export function BossRankingsPanel() {
+  const { playerBossStats, topStats } = useBossPerformanceOverview()
+  if (!playerBossStats.length)
+    return (
+      <Panel as="div" flush>
+        <EmptyState title="No scored main hits" size="sm">
+          {topStats.totalBossTokens
+            ? 'Only zero damage or finishing hits were recorded. Check Battles for the full log.'
+            : 'Only prime battles are recorded for this stage. Open Primes for damage by player.'}
+        </EmptyState>
+      </Panel>
+    )
   return (
-    <Card className="card-wh40k overflow-hidden">
-      <CardHeader className="p-3 sm:p-4 pb-2">
-        <CardTitle className="subheading-wh40k text-base sm:text-lg">
-          {title}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="p-3 sm:p-4 pt-0">
-        <div className="space-y-2 max-h-64 overflow-y-auto pr-2 sm:pr-4 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-(--card-bg) [&::-webkit-scrollbar-thumb]:bg-slate-600 [&::-webkit-scrollbar-thumb]:rounded-full">
-          {playersToShow.map((player, index) => {
-            const actualRank = startIndex + index + 1
-            const barWidth = getBarWidth(player, playersToShow)
-
-            return (
-              <div
-                key={`${player.displayName}-${sortKey}`}
-                className="flex items-start gap-2"
-              >
-                <span className="text-[11px] sm:text-xs text-secondary-wh40k w-4 sm:w-6 mt-0.5">
-                  #{actualRank}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="flex justify-between items-center mb-1 gap-2">
-                    <span className="text-xs font-medium text-secondary-wh40k truncate shrink">
-                      {player.displayName}
-                    </span>
-                    <div className="flex items-center gap-2 text-[11px] shrink-0">
-                      {renderMetrics(player)}
-                    </div>
-                  </div>
-                  <div className="w-full bg-(--card-bg) rounded-full h-1.5 sm:h-2 overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-500 ${
-                        sortKey === 'avgDamage'
-                          ? 'bg-linear-to-r from-(--primary) to-blue-400'
-                          : 'bg-linear-to-r from-green-500 to-green-400'
-                      }`}
-                      style={{ width: `${barWidth}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </CardContent>
-      <CardFooter className="flex items-center justify-between border-t border-(--card-border) gap-2">
-        <span className="text-xs text-secondary-wh40k">
-          {safePage + 1}/{totalPages}
-        </span>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={handlePrev}
-            disabled={safePage === 0}
-            className="px-2 py-1 text-xs bg-(--card-bg) hover:bg-(--bg-tertiary) disabled:bg-(--card-bg) disabled:text-[color-mix(in_srgb,var(--text-secondary)_50%,transparent)] rounded-sm transition-colors"
-          >
-            &lt;
-          </button>
-          <button
-            onClick={handleNext}
-            disabled={safePage >= totalPages - 1}
-            className="px-2 py-1 text-xs bg-(--card-bg) hover:bg-(--bg-tertiary) disabled:bg-(--card-bg) disabled:text-[color-mix(in_srgb,var(--text-secondary)_50%,transparent)] rounded-sm transition-colors"
-          >
-            &gt;
-          </button>
-        </div>
-      </CardFooter>
-    </Card>
+    <ReportRankings
+      title="Main boss rankings"
+      kind="main"
+      players={playerBossStats}
+    />
   )
 }
