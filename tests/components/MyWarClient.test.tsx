@@ -161,4 +161,133 @@ describe('MyWarClient', () => {
     )
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
   })
+  it('shows wins over known results even when filtering individual losses', async () => {
+    respondWith(
+      json(
+        page([
+          attack(3, { score: 0 }),
+          attack(2, { outcome: 'loss', score: 35 }),
+          attack(1, { outcome: 'unknown', score: null })
+        ])
+      )
+    )
+    renderPage()
+    await screen.findAllByText('vs Opponents 3')
+    const sample = screen.getByRole('region', { name: 'Attack record' })
+    expect(sample).toHaveTextContent('50%')
+    expect(sample).toHaveTextContent('1 win')
+    expect(sample).toHaveTextContent('1 loss')
+    expect(sample).toHaveTextContent('1 unknown')
+    expect(sample).toHaveTextContent('35')
+    expect(sample).toHaveTextContent('2 of 3 with scores')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Outcome' }), {
+      target: { value: 'loss' }
+    })
+    expect(screen.getAllByText('vs Opponents 2')).toHaveLength(2)
+    expect(screen.queryByText('vs Opponents 3')).toBeNull()
+    expect(sample).toHaveTextContent('50%')
+    expect(screen.getByRole('status')).toHaveTextContent('1 of 3 attacks')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(screen.getByRole('searchbox')).toHaveFocus()
+  })
+
+  it('combines unit, defender and zone search with a clear scope as more rows arrive', async () => {
+    const fetch = respondWith(
+      json(page([attack(2)], { hasMore: true })),
+      json(
+        page([
+          attack(1, {
+            defenderName: 'Rival',
+            zoneType: 'Trenches1',
+            defenderUnits: [{ id: 'beta', name: 'Beta Hero', shortCode: 'BH' }]
+          })
+        ])
+      )
+    )
+    renderPage()
+    const find = await screen.findByRole('searchbox')
+    fireEvent.change(find, { target: { value: '  BeTa hero ' } })
+    expect(screen.getByRole('status')).toHaveTextContent('0 of 1 attack')
+    expect(screen.getByRole('status')).toHaveTextContent(/more available/i)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await screen.findAllByText('vs Opponents 1')
+    for (const query of ['Rival', 'left frontline', 'opponents 1']) {
+      fireEvent.change(find, { target: { value: query } })
+      expect(screen.queryByText('vs Opponents 2')).toBeNull()
+      expect(screen.getAllByText('vs Opponents 1')).toHaveLength(2)
+    }
+  })
+
+  it('keeps existing attacks through page errors and retries the failed offset', async () => {
+    const read = respondWith(
+      json(page([attack(2)], { hasMore: true })),
+      new Error('unavailable'),
+      json(page([attack(1)]))
+    )
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /load more attacks/i
+    )
+    expect(screen.getAllByText('vs Opponents 2')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry page' }))
+    await screen.findAllByText('vs Opponents 1')
+    expect(
+      read.mock.calls.map(([url]) =>
+        new URL(url, 'https://example.org').searchParams.get('offset')
+      )
+    ).toEqual(['0', '1', '1'])
+  })
+
+  it('stops on repeated results instead of offering a button that cannot advance', async () => {
+    const response = page([attack(2)], { hasMore: true })
+    respondWith(json(response), json(response))
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/incomplete/i)
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+    expect(screen.getAllByText('vs Opponents 2')).toHaveLength(2)
+  })
+  it('opens lineup details without assigning a result or points to an older attack', async () => {
+    respondWith(
+      json(page([attack(1, { outcome: 'unknown', score: null, time: null })]))
+    )
+    renderPage()
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: /Attack details/ }))[0]!
+    )
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Alpha Hero')
+    expect(dialog).toHaveTextContent('Time unavailable')
+    expect(dialog).toHaveTextContent('Score unavailable')
+    expect(dialog).toHaveTextContent('Not recorded')
+    expect(dialog).toHaveTextContent('Lineup unavailable')
+    expect(dialog).not.toHaveTextContent('Defeated')
+  })
+  it('can inspect the six most recent results and load earlier attacks after a long list', async () => {
+    respondWith(
+      json(
+        page(
+          Array.from({ length: 7 }, (_, i) => attack(7 - i)),
+          { hasMore: true }
+        )
+      ),
+      json(page([attack(8)]))
+    )
+    renderPage()
+    const group = await screen.findByRole('group', {
+      name: 'Latest results, newest first'
+    })
+    const latest = group.querySelectorAll('button')
+    expect(latest).toHaveLength(6)
+    fireEvent.click(latest[0]!)
+    expect(await screen.findByRole('dialog')).toHaveTextContent('700 pts')
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Load older attacks' }))
+    await screen.findAllByText('vs Opponents 8')
+    expect(
+      screen.queryByRole('button', { name: 'Load older attacks' })
+    ).toBeNull()
+  })
 })

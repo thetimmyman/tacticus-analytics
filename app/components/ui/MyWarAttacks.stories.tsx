@@ -1,128 +1,60 @@
-import type { Meta, StoryObj } from '@storybook/react-vite'
-import { useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { Meta, StoryObj } from '@storybook/nextjs-vite'
+import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import MyWarClient from '@/app/(dashboard)/wars/my-war/MyWarClient'
-import type {
-  MyAttack,
-  MyAttackUnit,
-  MyAttacksPage
-} from '@/app/lib/war/my-attacks'
-
-/**
- * Visual qualification fixtures for the personal war history. The route is
- * replaced by an in-memory response, so every value here is invented. Rendered
- * at phone and desktop width in both supported themes.
- */
+import { WarsFAQ } from '@/app/(dashboard)/wars/_components/WarsFAQ'
+import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
+import { myWarReads } from '../../../.storybook/fixtures/my-war'
 
 const meta: Meta = {
   title: 'Wars/My War',
-  parameters: { layout: 'fullscreen' }
-}
-
-export default meta
-
-type Story = StoryObj
-
-const unit = (id: string, hp?: number | null): MyAttackUnit => ({
-  id,
-  name: id,
-  shortCode: id.slice(0, 2).toUpperCase(),
-  startingHp: 100,
-  remainingHp: hp
-})
-
-const attacks: MyAttack[] = [
-  {
-    id: 'sample-3',
-    warId: 'sample-war-2',
-    opponentGuildName: 'Sample Guild Two With A Deliberately Long Name',
-    zoneType: 'sample_zone',
-    time: '2026-03-04T18:12:00.000Z',
-    outcome: 'win',
-    score: 1240,
-    attackerUnits: [
-      unit('alphaOne', 40),
-      unit('bravoTwo', 70),
-      unit('deltaFour', null)
-    ],
-    defenderUnits: [unit('echoFive', null), unit('foxtrotSix', null)],
-    defenderName: 'Sample Defender'
-  },
-  {
-    id: 'sample-2',
-    warId: 'sample-war-2',
-    opponentGuildName: 'Sample Guild Two With A Deliberately Long Name',
-    zoneType: 'sample_zone',
-    time: '2026-03-04T09:40:00.000Z',
-    outcome: 'loss',
-    score: 310,
-    attackerUnits: [
-      unit('alphaOne', null),
-      unit('bravoTwo', null),
-      unit('charlieThree', null)
-    ],
-    defenderUnits: [],
-    defenderName: null
-  },
-  {
-    id: 'sample-1',
-    warId: 'sample-war-1',
-    opponentGuildName: null,
-    zoneType: null,
-    time: null,
-    outcome: 'unknown',
-    score: null,
-    attackerUnits: [],
-    defenderUnits: [],
-    defenderName: null
-  }
-]
-
-function respond(body: MyAttacksPage | 'error' | 'pending'): typeof fetch {
-  return () => {
-    if (body === 'pending') return new Promise<Response>(() => {})
-    if (body === 'error') {
-      return Promise.resolve(new Response('{}', { status: 500 }))
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: {
+      navigation: { pathname: '/wars/my-war', query: { season: '112' } }
     }
-    return Promise.resolve(
-      new Response(JSON.stringify(body), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' }
-      })
-    )
-  }
-}
-
-function Fixture({ body }: { body: MyAttacksPage | 'error' | 'pending' }) {
-  const [client] = useState(() => {
-    window.fetch = respond(body)
-    return new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  })
-  return (
-    <QueryClientProvider client={client}>
-      <MyWarClient />
-    </QueryClientProvider>
-  )
-}
-
-export const Populated: Story = {
-  render: () => <Fixture body={{ linked: true, attacks, hasMore: true }} />
-}
-
-export const Empty: Story = {
-  render: () => <Fixture body={{ linked: true, attacks: [], hasMore: false }} />
-}
-
-export const Unavailable: Story = {
-  render: () => <Fixture body="error" />
-}
-
-export const NotLinked: Story = {
+  },
+  beforeEach: ({ id }) => {
+    const original = window.fetch
+    const read = myWarReads(id.slice('wars-my-war--'.length))
+    window.fetch = async (input, init) => {
+      const url = new URL(
+        input instanceof Request ? input.url : String(input),
+        location.origin
+      )
+      if (url.pathname.startsWith('/api/')) {
+        const method =
+          init?.method ?? (input instanceof Request ? input.method : 'GET')
+        if (method !== 'GET') return new Response(null, { status: 405 })
+        return read(url)
+      }
+      return original(input, init)
+    }
+    return () => {
+      window.fetch = original
+    }
+  },
   render: () => (
-    <Fixture body={{ linked: false, attacks: [], hasMore: false }} />
+    <ExampleShell role="member">
+      <RadixTooltipProvider>
+        <div className="min-w-0 space-y-(--kit-gap)">
+          <MyWarClient />
+          <WarsFAQ />
+        </div>
+      </RadixTooltipProvider>
+    </ExampleShell>
   )
 }
+export default meta
+type Story = StoryObj<typeof meta>
+export const Populated: Story = {}
+export const Empty: Story = {}
+export const Unavailable: Story = {}
+export const NotLinked: Story = {}
+export const Loading: Story = {}
+export const Retry: Story = {}
+export const Partial: Story = {}
+export const Stalled: Story = {}
+export const Legacy: Story = {}
+export const LongName: Story = {}
 
-export const Loading: Story = {
-  render: () => <Fixture body="pending" />
-}
+export const Delayed: Story = {}

@@ -231,7 +231,13 @@ const client = {
       const fixture = standingTable(standings, table)
       if (fixture) return fixture
     }
-    if (detailScene().startsWith('activity-') && table === 'hero_mappings')
+    if (
+      (detailScene().startsWith('activity-') ||
+        new URLSearchParams(window.location.search)
+          .get('id')
+          ?.startsWith('wars-my-war--')) &&
+      table === 'hero_mappings'
+    )
       return { select: () => ({ order: () => resolved(sampleHeroes) }) }
     if (
       table === 'hero_mappings' &&

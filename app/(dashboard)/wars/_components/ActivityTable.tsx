@@ -3,11 +3,10 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
-import type { RecentAttempt, Unit } from '../_types'
-import { useHeroCatalog } from '@/app/lib/catalogs/heroes'
-import { resolveHeroPortrait } from '@/app/lib/catalogs/hero-portrait-resolver'
+import type { RecentAttempt } from '../_types'
+import { LineupStrip, useLineup } from './BattleLineups'
 import { zoneDisplayName } from '@/app/lib/war/war-naming'
-import { countDefeatedUnits, UnitRow } from './war-shared'
+import { countDefeatedUnits } from './war-shared'
 import { WarZoneIcon } from './WarZoneIcon'
 import {
   BattleDetails,
@@ -15,16 +14,6 @@ import {
   BattleTime,
   battleNumber
 } from './BattleDetails'
-
-function Team({ units, down = false }: { units: Unit[]; down?: boolean }) {
-  return units.length ? (
-    <div className="shrink-0 pb-2 text-primary-wh40k">
-      <UnitRow size="sm" units={units.slice(0, 5)} allDefeated={down} />
-    </div>
-  ) : (
-    <span className="text-xs text-secondary-wh40k">Lineup unavailable</span>
-  )
-}
 
 function Player({ person }: { person: RecentAttempt['attacker'] }) {
   return (
@@ -103,7 +92,7 @@ function Card({
               </div>
               <Player person={b[key]} />
             </div>
-            <Team
+            <LineupStrip
               units={key === 'attacker' ? b.attackerUnits : b.defenderUnits}
               down={key === 'defender' && b.isFailed === false}
             />
@@ -138,26 +127,17 @@ export default function ActivityTable({
   rows: RecentAttempt[]
   label?: string
 }) {
-  const { data: catalog } = useHeroCatalog()
+  const enrich = useLineup()
   const [selected, open] = useState<RecentAttempt | null>(null)
-  const entries = useMemo(() => {
-    if (!catalog) return rows
-    const enrich = (unit: Unit) => {
-      const hero = resolveHeroPortrait(unit.id, catalog)
-      return hero.hero
-        ? {
-            ...unit,
-            name: hero.displayName,
-            portraitUrl: hero.portraitUrl || unit.portraitUrl
-          }
-        : unit
-    }
-    return rows.map((row) => ({
-      ...row,
-      attackerUnits: row.attackerUnits.map(enrich),
-      defenderUnits: row.defenderUnits.map(enrich)
-    }))
-  }, [catalog, rows])
+  const entries = useMemo(
+    () =>
+      rows.map((row) => ({
+        ...row,
+        attackerUnits: enrich(row.attackerUnits),
+        defenderUnits: enrich(row.defenderUnits)
+      })),
+    [enrich, rows]
+  )
   const columns: DataTableColumn<RecentAttempt>[] = [
     {
       key: 'attacker',
@@ -191,14 +171,14 @@ export default function ActivityTable({
       key: 'attackTeam',
       header: 'Attack Team',
       sortable: false,
-      render: (b) => <Team units={b.attackerUnits} />
+      render: (b) => <LineupStrip units={b.attackerUnits} />
     },
     {
       key: 'defenderTeam',
       header: 'Defender Team',
       sortable: false,
       render: (b) => (
-        <Team units={b.defenderUnits} down={b.isFailed === false} />
+        <LineupStrip units={b.defenderUnits} down={b.isFailed === false} />
       )
     },
     {
