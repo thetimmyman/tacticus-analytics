@@ -293,6 +293,9 @@ describe('BossPerformanceTrends', () => {
     ).toBeInTheDocument()
     expect(screen.getAllByText('Lap 1')).toHaveLength(2)
     expect(screen.getByRole('cell', { name: '720s' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '—' })).toBeInTheDocument()
+    expect(screen.queryByText('improving')).not.toBeInTheDocument()
+    expect(screen.queryByText('declining')).not.toBeInTheDocument()
   })
 
   it('suppresses fallback ML metrics so synthetic scores are never displayed', () => {
@@ -363,7 +366,7 @@ describe('BossPerformanceTrends', () => {
 
     expect(screen.queryByText('Consistency: 91/100')).not.toBeInTheDocument()
     expect(screen.queryByText('Trend: improving')).not.toBeInTheDocument()
-    expect(screen.getByText(/Variance:/)).toBeInTheDocument()
+    expect(screen.getByText(/Avg. vs best/)).toBeInTheDocument()
     fireEvent.change(screen.getByDisplayValue('All Targets'), {
       target: { value: 'primes' }
     })

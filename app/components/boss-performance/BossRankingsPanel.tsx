@@ -74,7 +74,7 @@ function Value({
 }
 
 interface ReportRankingsProps {
-  kind: 'main' | 'combined' | 'prime'
+  kind: 'main' | 'combined' | 'prime' | 'lap'
   players: ReportRow[]
   title: string
 }
@@ -84,7 +84,11 @@ export function ReportRankings({ kind, players, title }: ReportRankingsProps) {
   const { labelFor } = useMemberLabels()
   const [query, setQuery] = useState('')
   const [measure, setMeasure] = useState<Measure>(
-    kind === 'combined' ? 'tokenCount' : 'avgDamage'
+    kind === 'lap'
+      ? 'totalDamage'
+      : kind === 'combined'
+        ? 'tokenCount'
+        : 'avgDamage'
   )
   const [sort, setSort] = useState<{ key: Column; direction: SortDirection }>({
     key: measure,
@@ -95,12 +99,15 @@ export function ReportRankings({ kind, players, title }: ReportRankingsProps) {
     avgDamage: 'Average',
     totalDamage: 'Total',
     maxHit: 'Best hit',
+    hitCount: 'Scored hits',
     tokenCount: kind === 'prime' ? 'Hits' : 'Tokens'
   }
   const measures: Measure[] =
-    kind === 'main'
-      ? ['avgDamage', 'totalDamage', 'maxHit', 'tokenCount']
-      : ['avgDamage', 'maxHit', 'tokenCount']
+    kind === 'lap'
+      ? ['totalDamage', 'avgDamage', 'maxHit', 'hitCount', 'tokenCount']
+      : kind === 'main'
+        ? ['avgDamage', 'totalDamage', 'maxHit', 'tokenCount']
+        : ['avgDamage', 'maxHit', 'tokenCount']
   const player = (row: Result) => (
     <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-primary-wh40k">
       <Place row={row} />
@@ -137,11 +144,13 @@ export function ReportRankings({ kind, players, title }: ReportRankingsProps) {
     }))
   ]
   const details =
-    kind === 'prime'
-      ? 'Up to 20 players by average damage. Hits count positive attacks on this prime.'
-      : kind === 'combined'
-        ? 'Up to 30 players by prime tokens spent. Only positive hits count toward damage.'
-        : 'Scored main damage and all main tokens per player.'
+    kind === 'lap'
+      ? 'Players with scored main hits. Tokens include their other attempts on this lap.'
+      : kind === 'prime'
+        ? 'Up to 20 players by average damage. Hits count positive attacks on this prime.'
+        : kind === 'combined'
+          ? 'Up to 30 players by prime tokens spent. Only positive hits count toward damage.'
+          : 'Scored main damage and all main tokens per player.'
   return (
     <Panel as="div" flush>
       <div className="flex flex-wrap items-center gap-2 px-(--kit-pad) py-2">
@@ -205,7 +214,11 @@ export function ReportRankings({ kind, players, title }: ReportRankingsProps) {
             <dl
               className={
                 'mt-2 grid gap-x-2 gap-y-2 text-sm ' +
-                (kind === 'main' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')
+                (kind === 'lap'
+                  ? 'grid-cols-2 sm:grid-cols-5'
+                  : kind === 'main'
+                    ? 'grid-cols-2 sm:grid-cols-4'
+                    : 'grid-cols-3')
               }
             >
               {measures.map((metric) => (

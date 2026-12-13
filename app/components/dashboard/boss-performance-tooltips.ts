@@ -4,22 +4,26 @@ import {
   formatPercentage
 } from '@tacticus/app-core/formatters'
 
-export type TrendDirection = 'improving' | 'declining' | 'stable'
+export type TrendDirection =
+  'unavailable' | 'improving' | 'declining' | 'stable'
 type ProblemSeverity = 'low' | 'medium' | 'high'
 
 const trendDescriptions: Record<TrendDirection, string> = {
-  improving: 'Performance is improving',
-  declining: 'Performance is declining',
-  stable: 'Performance is holding steady'
+  unavailable: 'Two measured laps are needed to show a change.',
+  improving: 'The average hit went up.',
+  declining: 'The average hit went down.',
+  stable: 'The average hit is steady.'
 }
 
 const tokenTrendDescriptions: Record<TrendDirection, string> = {
+  unavailable: 'Two measured laps are needed to show a change.',
   improving: 'Token usage is trending down',
   declining: 'Token usage is increasing',
   stable: 'Token usage is steady'
 }
 
 const durationTrendDescriptions: Record<TrendDirection, string> = {
+  unavailable: 'Two measured laps are needed to show a change.',
   improving: 'Kill times are getting faster',
   declining: 'Kill times are slowing down',
   stable: 'Kill times are steady'
@@ -35,37 +39,26 @@ const joinLines = (lines: Array<string | null | undefined>): string =>
   lines.filter(Boolean).join('\n')
 
 export const summaryTooltips = {
-  problemBosses: (count: number): string =>
+  problemBosses: (count: number) =>
     joinLines([
-      'Problem bosses',
-      'Low: no major issues detected',
-      'Medium: some efficiency gaps',
-      'High: major issues, fix quickly',
-      `Bosses needing attention: ${count}`
+      'Needs attention',
+      'Average hit below 60% of the target’s best hit.',
+      formatNumber(count, 0) + ' in this selection.'
     ]),
-  performingWell: (count: number): string =>
+  performingWell: (count: number) =>
     joinLines([
-      'Strong performers',
-      'Low: solid teams, on target',
-      'Medium: mostly fine with room to tune',
-      'High: standout performance worth noting',
-      `Bosses in good shape: ${count}`
+      'Performing well',
+      'Average hit at least 80% of the target’s best hit. Review covers the range in between.',
+      formatNumber(count, 0) + ' in this selection.'
     ]),
-  averageTokens: (averageTokens: number): string => {
-    const category =
-      averageTokens <= 30
-        ? 'Fast clears'
-        : averageTokens <= 50
-          ? 'Moderate clears'
-          : 'Slow clears'
-    return joinLines([
-      'Average tokens per boss',
-      'Fast clears: 1-30 tokens',
-      'Moderate clears: 31-50 tokens',
-      'Slow clears: 51+ tokens',
-      `Current average: ${formatNumber(averageTokens, 0)} tokens (${category})`
-    ])
-  },
+  averageTokens: (averageTokens: number | null) =>
+    joinLines([
+      'Average tokens per target',
+      'All recorded tokens for the selection divided by the number of targets, across all laps.',
+      averageTokens == null
+        ? 'Complete token counts are unavailable.'
+        : formatNumber(averageTokens, 1) + ' tokens per target.'
+    ]),
   damageEfficiency: (
     averageDamage: number,
     averageEfficiencyPct: number
@@ -97,7 +90,7 @@ type BossForDamageTooltip = {
 }
 
 type BossForTokenTooltip = {
-  hitCount: number
+  tokenCount: number | null
   tokenTrend: TrendDirection
 }
 
@@ -136,12 +129,6 @@ const describeEfficiency = (ratio: number): string => {
   return 'Low efficiency (<60% of the best hit)'
 }
 
-const describeTokens = (tokens: number): string => {
-  if (tokens <= 30) return 'Fast clear target: 1-30 tokens'
-  if (tokens <= 50) return 'Acceptable clear: 31-50 tokens'
-  return 'Slow clear: 51+ tokens'
-}
-
 const describeDamagePerHour = (damagePerHour: number): string => {
   if (damagePerHour > 1_000_000) return 'High output (>1M damage/hour)'
   if (damagePerHour > 500_000) return 'Moderate output (0.5M-1M damage/hour)'
@@ -173,8 +160,9 @@ export const bossMetricTooltips = {
   tokenUsage: (boss: BossForTokenTooltip): string =>
     joinLines([
       'Token usage',
-      `Tokens spent: ${formatNumber(boss.hitCount, 0)}`,
-      describeTokens(boss.hitCount),
+      boss.tokenCount == null
+        ? 'A complete count is unavailable.'
+        : formatNumber(boss.tokenCount, 0) + ' tokens across all laps.',
       tokenTrendDescriptions[boss.tokenTrend]
     ]),
   timeToKill: (boss: BossForTimeTooltip): string => {
@@ -189,18 +177,20 @@ export const bossMetricTooltips = {
 
     return joinLines([
       'Time to kill',
+      'Measured from the first recorded attack to the last on completed laps.',
       `Average: ${average}`,
-      `Most recent loop: ${last}`,
+      `Most recent clear: ${last}`,
       durationTrendDescriptions[boss.durationTrend]
     ])
   },
   damagePerHour: (boss: BossForDamagePerHourTooltip): string => {
     if (boss.avgDamagePerHour == null) {
-      return joinLines(['Damage per hour', 'No completed runs recorded yet'])
+      return joinLines(['Damage per hour', 'Complete timing is unavailable.'])
     }
 
     return joinLines([
       'Damage per hour',
+      'Counted damage on timed clears divided by their combined time.',
       `Output: ${formatNumber(boss.avgDamagePerHour, 0)} damage/hour`,
       describeDamagePerHour(boss.avgDamagePerHour)
     ])
@@ -228,8 +218,8 @@ export const bossMetricTooltips = {
   },
   priority: (boss: BossForPriorityTooltip): string =>
     joinLines([
-      'Priority level',
+      'Review priority',
       describeRiskLevel(boss.problemSeverity),
-      severityDescriptions[boss.problemSeverity]
+      'Based on the average hit as a share of the best hit across all laps.'
     ])
 }

@@ -26,6 +26,7 @@ export interface StageHit {
 
 export interface BossStage {
   code: string
+  seasonLoops: number[]
   name: string
   slug: string
   rarity: Rarity
@@ -50,6 +51,11 @@ function aliases(values: Set<string>) {
 }
 
 export function stageCatalogue(records: StageHit[]): BossStage[] {
+  const seasonLoops = [
+    ...new Set(
+      records.flatMap((hit) => (hit.loopIndex == null ? [] : [hit.loopIndex]))
+    )
+  ]
   const restart = resolveLoopRestartOrdinal(toLoopObservations(records))
   const groups = new Map<string, { rarity: Rarity; rows: StageHit[] }>()
   for (const row of records) {
@@ -79,6 +85,7 @@ export function stageCatalogue(records: StageHit[]): BossStage[] {
       slug ||= names.values().next().value ?? ''
       return {
         code,
+        seasonLoops,
         rarity,
         slug,
         name: slug ? getBossDisplayName(slug) : 'Boss ' + code,
@@ -179,7 +186,7 @@ export type StageChange =
   | { code: string }
   | { include: boolean }
   | { rarities: Rarity[] }
-  | { report: Report }
+  | { report: Report; prime?: string }
   | { prime: string }
   | { reset: true }
 

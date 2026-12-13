@@ -87,8 +87,35 @@ function sample(rarity: string, set: number, type: string, index: number) {
           code === 'M2' || index < 3
             ? []
             : [
-                record(i, lap, 1, score / 2),
-                ...(i % 2 === 0 ? [record(i, lap, 2, score * 0.3)] : [])
+                record(
+                  i,
+                  lap,
+                  1,
+                  code === 'L3'
+                    ? Math.round(
+                        score *
+                          (lap === 0
+                            ? 0.23
+                            : lap === 4
+                              ? 0.21
+                              : lap === 2
+                                ? 0.82
+                                : 0.4)
+                      )
+                    : score / 2
+                ),
+                ...(i % 2 === 0
+                  ? [
+                      record(
+                        i,
+                        lap,
+                        2,
+                        code === 'L3'
+                          ? Math.round(13500 + score / 12 + lap * 700)
+                          : score * 0.3
+                      )
+                    ]
+                  : [])
               ]
         return [...main, ...prime]
       })
@@ -190,10 +217,11 @@ function overview(level: string) {
   }
 }
 
+let detailAttempts = 0
 let listAttempts = 0
 let reportAttempts = 0
 export function resetBossReport() {
-  listAttempts = reportAttempts = 0
+  detailAttempts = listAttempts = reportAttempts = 0
 }
 const unavailable = { message: 'Example connection interrupted' }
 
@@ -234,13 +262,24 @@ export function bossTable(table: string) {
   if (table !== 'EOT_GR_data') return
   const scene = bossScene()
   let data = scene === 'empty' ? [] : rows.slice()
+  let failed = false
   const result = () => ({
     data,
-    error: scene === 'retry-stages' && ++listAttempts <= 2 ? unavailable : null,
+    error:
+      failed || (scene === 'retry-stages' && ++listAttempts <= 2)
+        ? unavailable
+        : null,
     count: data.length
   })
   const query = {
-    select: () => query,
+    select(columns: string) {
+      if (columns.includes('damageDealt')) {
+        detailAttempts++
+        if (scene === 'mismatch' && detailAttempts === 1) data = []
+        if (scene === 'retry-trends' && detailAttempts <= 2) failed = true
+      }
+      return query
+    },
     eq(key: keyof Hit, value: unknown) {
       data = data.filter((row) => row[key] === value)
       return query

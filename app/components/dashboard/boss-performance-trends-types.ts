@@ -1,3 +1,4 @@
+import type { DamageByBossLoopResult } from '@/app/lib/data/dashboard-calculations'
 import type {
   ConsistencyScore,
   PerformanceStats,
@@ -7,6 +8,14 @@ import { type TrendDirection } from './boss-performance-tooltips'
 
 export type TargetFilter = 'all' | 'bosses' | 'primes'
 
+export type DetailedLoopStat =
+  DamageByBossLoopResult['detailedData'][number] & {
+    lap: number
+    tokenCount: number
+    trend: TrendDirection
+    durationMinutes: number | null
+  }
+
 export interface BossMetrics {
   name: string
   level: string
@@ -14,7 +23,8 @@ export interface BossMetrics {
   hitCount: number
   totalDamage: number
   maxDamage: number
-  tokenEfficiency: number // Damage per token
+  tokenCount: number | null
+  rows: DetailedLoopStat[]
   damageEfficiencyPct: number // Percentage of max hit
   averageTimeToKill: number | null // Average duration in minutes (null for incomplete bosses)
   lastLoopTimeToKill: number | null // Most recent loop duration (null for incomplete bosses)
@@ -22,11 +32,7 @@ export interface BossMetrics {
   timeTrend: TrendDirection
   tokenTrend: TrendDirection
   durationTrend: TrendDirection // Time-to-kill trend
-  timeChange: number
-  tokenChange: number
-  durationChange: number // Percentage change in kill time
   problemSeverity: 'low' | 'medium' | 'high'
-  variance: number
   isTarget: 'boss' | 'prime' // Type of target
   encounterId: number // For sorting: 0 = main boss, 1+ = primes
   consistencyScore?: ConsistencyScore

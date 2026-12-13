@@ -116,3 +116,16 @@ export const RetryStages: Story = { render: () => <Example start="level=L3" /> }
 export const RetryReport: Story = { render: () => <Example start="level=L3" /> }
 export const Empty: Story = { render: () => <Example /> }
 export const Missing: Story = { render: () => <Example /> }
+
+export const Trends: Story = {
+  render: () => <Example start="level=L3&report=trends" />
+}
+export const EarlierLaps: Story = {
+  render: () => <Example start="level=E3&report=trends" />
+}
+export const Mismatch: Story = {
+  render: () => <Example start="level=L3&report=trends" />
+}
+export const RetryTrends: Story = {
+  render: () => <Example start="level=L3&report=trends" />
+}

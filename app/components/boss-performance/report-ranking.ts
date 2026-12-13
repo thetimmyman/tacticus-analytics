@@ -2,6 +2,7 @@ import type { PlayerBossStats } from './types'
 
 export type ReportRow = Omit<PlayerBossStats, 'totalDamage' | 'efficiency'> & {
   totalDamage?: number
+  hitCount?: number
 }
 export type Measure = Exclude<keyof ReportRow, 'displayName'>
 

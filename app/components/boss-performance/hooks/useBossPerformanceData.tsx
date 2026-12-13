@@ -363,49 +363,6 @@ export function useBossHeaderStats() {
   }
 }
 
-export function useBossLapTrends() {
-  const {
-    lapTrends,
-    loading,
-    error,
-    selectedGuild,
-    selectedSeason,
-    bossName,
-    level
-  } = useBossPerformanceContext()
-  return {
-    lapTrends,
-    loading,
-    error,
-    selectedGuild,
-    selectedSeason,
-    bossName,
-    level
-  }
-}
-
-export function useBossDistributions() {
-  const {
-    displayBossName,
-    mainDamageDistribution,
-    primeDamageDistributions,
-    hasPrimeData,
-    primeStats,
-    loading,
-    error
-  } = useBossPerformanceContext()
-
-  return {
-    bossName: displayBossName,
-    mainDistribution: mainDamageDistribution,
-    primeDamageDistributions,
-    hasPrimeData,
-    primeParticipantCount: primeStats.length,
-    loading,
-    error
-  }
-}
-
 async function fetchBossPerformanceOverview(
   selectedGuild: string,
   selectedSeason: string,

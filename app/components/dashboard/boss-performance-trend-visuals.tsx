@@ -3,16 +3,18 @@
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react'
 import { type TrendDirection } from './boss-performance-tooltips'
 
-export const getTrendIcon = (trend: TrendDirection) => {
-  const iconClass = 'h-4 w-4'
-  switch (trend) {
-    case 'improving':
-      return <TrendingDown className={`${iconClass} text-green-400`} />
-    case 'declining':
-      return <TrendingUp className={`${iconClass} text-red-400`} />
-    case 'stable':
-      return <Minus className={`${iconClass} text-yellow-400`} />
-  }
+export const getTrendIcon = (trend: TrendDirection, lower = false) => {
+  const up = (trend === 'improving') !== lower
+  const Icon = trend === 'stable' ? Minus : up ? TrendingUp : TrendingDown
+  if (trend === 'unavailable') return <span className="size-4" aria-hidden />
+  return (
+    <span className="inline-flex text-secondary-wh40k">
+      <span className="sr-only">
+        {trend === 'stable' ? 'Steady' : up ? 'Increased' : 'Decreased'}
+      </span>
+      <Icon aria-hidden className="size-4" />
+    </span>
+  )
 }
 
 export const getProblemSeverityColor = (

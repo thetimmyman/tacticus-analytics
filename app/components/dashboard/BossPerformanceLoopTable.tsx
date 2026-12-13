@@ -9,29 +9,8 @@ import {
   TrendingUp as TrendingUpAlt
 } from 'lucide-react'
 import { formatDamage, formatNumber } from '@tacticus/app-core/formatters'
-import { type TrendDirection } from './boss-performance-tooltips'
 import { getTrendIcon } from './boss-performance-trend-visuals'
-
-export type LoopMetric = {
-  loopIndex: number
-  lap: number
-  problemCount: number
-  performingWellCount: number
-  avgTokensPerBoss: number
-  avgDamagePerHit: number
-  problemBossesList: Array<{
-    name: string
-    damage: number
-    efficiency: number
-  }>
-  performingWellList: Array<{
-    name: string
-    damage: number
-    efficiency: number
-  }>
-  trends: Record<string, TrendDirection>
-}
-
+import type { LoopMetric } from './target-laps'
 export function BossPerformanceLoopTable({
   loopMetrics,
   expandedLoopIndex,
@@ -51,11 +30,24 @@ export function BossPerformanceLoopTable({
       <table className="w-full text-sm text-left border-collapse tabular-nums">
         <thead className="text-xs text-secondary-wh40k uppercase bg-card/50">
           <tr>
-            <th className="px-3 py-2 rounded-tl-lg">Lap</th>
-            <th className="px-3 py-2 text-center">Needs attention</th>
-            <th className="px-3 py-2 text-center">Performing well</th>
-            <th className="px-3 py-2 text-right">Avg. tokens</th>
-            <th className="px-3 py-2 text-right rounded-tr-lg">Avg. hit</th>
+            <th
+              scope="col"
+              className="sticky left-0 bg-(--dropdown-bg-solid) px-3 py-2 rounded-tl-lg"
+            >
+              Lap
+            </th>
+            <th scope="col" className="px-3 py-2 text-center">
+              Needs attention
+            </th>
+            <th scope="col" className="px-3 py-2 text-center">
+              Performing well
+            </th>
+            <th scope="col" className="px-3 py-2 text-right">
+              Avg. tokens
+            </th>
+            <th scope="col" className="px-3 py-2 text-right rounded-tr-lg">
+              Damage / token
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -97,7 +89,7 @@ export function BossPerformanceLoopTable({
                     >
                       {loop.problemCount}
                     </span>
-                    {getTrendIcon(loop.trends.problemCount ?? 'stable')}
+                    {getTrendIcon(loop.trends.problemCount, true)}
                   </div>
                 </td>
                 <td className="px-3 py-2 text-center">
@@ -105,7 +97,7 @@ export function BossPerformanceLoopTable({
                     <span className="text-primary-wh40k font-bold">
                       {loop.performingWellCount}
                     </span>
-                    {getTrendIcon(loop.trends.performingWellCount ?? 'stable')}
+                    {getTrendIcon(loop.trends.performingWellCount)}
                   </div>
                 </td>
                 <td className="px-3 py-2 text-right">
@@ -113,15 +105,15 @@ export function BossPerformanceLoopTable({
                     <span className="text-primary-wh40k font-mono">
                       {formatNumber(loop.avgTokensPerBoss, 1)}
                     </span>
-                    {getTrendIcon(loop.trends.avgTokensPerBoss ?? 'stable')}
+                    {getTrendIcon(loop.trends.avgTokensPerBoss, true)}
                   </div>
                 </td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex items-center justify-end gap-1">
                     <span className="text-primary-wh40k font-mono">
-                      {formatDamage(loop.avgDamagePerHit)}
+                      {formatDamage(loop.damagePerToken)}
                     </span>
-                    {getTrendIcon(loop.trends.avgDamagePerHit ?? 'stable')}
+                    {getTrendIcon(loop.trends.damagePerToken)}
                   </div>
                 </td>
               </tr>
@@ -131,11 +123,14 @@ export function BossPerformanceLoopTable({
                     colSpan={5}
                     className="p-3 border-b border-card-border/30"
                   >
+                    <p className="text-xs text-secondary-wh40k mb-2">
+                      Average hit as a share of each target’s best hit
+                    </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {/* Problems List */}
                       <div>
                         <h4 className="text-xs font-semibold text-primary-wh40k mb-2 flex items-center gap-1">
-                          <AlertTriangle className="h-3 w-3" /> Problem Bosses
+                          <AlertTriangle className="h-3 w-3" /> Needs attention
                         </h4>
                         {loop.problemBossesList.length > 0 ? (
                           <ul className="space-y-1">
@@ -146,7 +141,7 @@ export function BossPerformanceLoopTable({
                               >
                                 <span>{boss.name}</span>
                                 <span className="text-primary-wh40k font-mono">
-                                  {Math.round(boss.efficiency)}%
+                                  {Number(boss.efficiency.toFixed(1))}%
                                 </span>
                               </li>
                             ))}
@@ -158,10 +153,10 @@ export function BossPerformanceLoopTable({
                         )}
                       </div>
 
-                      {/* Performing Well List */}
+                      {/* Performing well List */}
                       <div>
                         <h4 className="text-xs font-semibold text-primary-wh40k mb-2 flex items-center gap-1">
-                          <TrendingUpAlt className="h-3 w-3" /> Performing Well
+                          <TrendingUpAlt className="h-3 w-3" /> Performing well
                         </h4>
                         {loop.performingWellList.length > 0 ? (
                           <ul className="space-y-1">
@@ -172,7 +167,7 @@ export function BossPerformanceLoopTable({
                               >
                                 <span>{boss.name}</span>
                                 <span className="text-primary-wh40k font-mono">
-                                  {Math.round(boss.efficiency)}%
+                                  {Number(boss.efficiency.toFixed(1))}%
                                 </span>
                               </li>
                             ))}

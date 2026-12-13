@@ -6,6 +6,10 @@ export interface BossPerformanceParams {
   selectedSeason: string
   level: string
   fallbackBoss?: string
+  seasonLoops: number[]
+  clusterCode?: string | null
+  rarity: string
+  set: number
 }
 
 export interface PlayerBossStats {

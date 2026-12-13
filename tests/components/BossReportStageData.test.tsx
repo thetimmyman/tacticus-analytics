@@ -1,3 +1,4 @@
+import { readStageHits } from '@/app/components/boss-performance/read-stage-hits'
 import { describe, expect, it, vi } from 'vitest'
 import { readBossStages } from '@/app/components/BossLevelSelector'
 
@@ -96,5 +97,37 @@ describe('boss stage catalogue read', () => {
     await expect(readBossStages(scope)).rejects.toThrow('Interrupted')
     query.range.mockResolvedValueOnce({ data: [], count: 1, error: null })
     await expect(readBossStages(scope)).rejects.toThrow('incomplete')
+  })
+})
+
+describe('lap detail scope', () => {
+  it('loads every attempt for the chosen stage across name variants, with identical filters after a server cap', async () => {
+    const query = client()
+    query.range
+      .mockResolvedValueOnce({ data: [main], error: null, count: 2 })
+      .mockResolvedValueOnce({
+        data: [{ ...main, id: 2, Name: 'Example Variant' }],
+        error: null,
+        count: 2
+      })
+    const hits = await readStageHits({ ...scope, rarity: 'Epic', set: 1 })
+    expect(hits.map((row) => row.Name)).toEqual([main.Name, 'Example Variant'])
+    expect(query.eq.mock.calls).toEqual(
+      Array(2)
+        .fill([
+          ['Guild', 'EXAMPLE'],
+          ['Season', '112'],
+          ['rarity', 'Epic'],
+          ['set', 1],
+          ['damageType', 'Battle'],
+          ['cluster_code', 'EXAMPLE-GROUP']
+        ])
+        .flat()
+    )
+    expect(query.order).toHaveBeenCalledWith('id')
+    expect(query.select).toHaveBeenCalledWith(
+      expect.stringContaining('remainingHp'),
+      { count: 'exact' }
+    )
   })
 })

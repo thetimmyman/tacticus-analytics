@@ -11,13 +11,11 @@ vi.mock('@tacticus/app-core/formatters', () => ({
 }))
 
 describe('summaryTooltips', () => {
-  it('builds average tokens tooltip with category', () => {
+  it('describes a total across laps without implying how quickly a boss was cleared', () => {
     const message = summaryTooltips.averageTokens(40)
 
-    expect(message).toContain('Average tokens per boss')
-    expect(message).toContain(
-      'Current average: num-40 tokens (Moderate clears)'
-    )
+    expect(message).toContain('Average tokens per target')
+    expect(message).toContain('num-40 tokens per target.')
   })
 
   it('builds damage efficiency tooltip with formatted values', () => {
@@ -39,7 +37,7 @@ describe('bossMetricTooltips', () => {
     })
 
     expect(message).toContain('Average: Not available')
-    expect(message).toContain('Most recent loop: Not available')
+    expect(message).toContain('Most recent clear: Not available')
     expect(message).toContain('Kill times are steady')
   })
 
@@ -69,6 +67,6 @@ describe('bossMetricTooltips', () => {
   it('returns a placeholder when no damage-per-hour data exists', () => {
     const message = bossMetricTooltips.damagePerHour({ avgDamagePerHour: null })
 
-    expect(message).toContain('No completed runs recorded yet')
+    expect(message).toContain('Complete timing is unavailable.')
   })
 })

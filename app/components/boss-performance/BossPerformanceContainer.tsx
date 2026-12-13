@@ -153,12 +153,22 @@ export function BossReportView({
             selectedSeason={scope.selectedSeason}
             level={active.code}
             fallbackBoss={active.slug}
+            clusterCode={scope.clusterCode}
+            seasonLoops={active.seasonLoops}
+            rarity={active.rarity}
+            set={Number(active.code.slice(1)) - 1}
           >
             <BossPerformanceContent
               report={report}
               primeName={state.primeName}
               onPrime={(name) => change({ prime: name })}
               onReport={(value) => change({ report: value })}
+              onRankings={(prime) =>
+                change({
+                  report: prime ? 'primes' : 'players',
+                  prime: prime ?? ''
+                })
+              }
             />
           </BossPerformanceDataProvider>
         )
@@ -180,11 +190,13 @@ function BossPerformanceContent({
   report,
   primeName,
   onPrime,
+  onRankings,
   onReport
 }: {
   report: Report
   primeName: string
   onPrime: (name: string) => void
+  onRankings: (prime?: string) => void
   onReport: (report: Report) => void
 }) {
   const id = useId()
@@ -262,6 +274,7 @@ function BossPerformanceContent({
           {(active === tab.value ||
             ((tab.value === 'players' ||
               tab.value === 'primes' ||
+              tab.value === 'trends' ||
               tab.value === 'targets') &&
               visited.includes(tab.value))) && (
             <Suspense fallback={<Loading message="Loading report…" />}>
@@ -275,7 +288,16 @@ function BossPerformanceContent({
                   displayBossName={displayBossName}
                 />
               ) : tab.value === 'trends' ? (
-                <BossTrends />
+                <BossTrends
+                  rankings={(prime) => {
+                    onRankings(prime)
+                    const next = document.getElementById(
+                      id + '-tab-' + (prime ? 'primes' : 'players')
+                    )
+                    next?.focus({ preventScroll: true })
+                    next?.scrollIntoView({ block: 'center' })
+                  }}
+                />
               ) : tab.value === 'primes' ? (
                 <BossPrimes primeName={primeName} onPrime={onPrime} />
               ) : (
