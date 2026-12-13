@@ -162,8 +162,8 @@ describe('MobileNav', () => {
     const guildLabel = screen.getByTestId('mobile-account-guild-label')
 
     expect(trigger).toHaveClass('min-w-[44px]', 'max-w-56', 'overflow-hidden')
-    expect(playerLabel).toHaveClass('min-w-0', 'truncate')
-    expect(guildLabel).toHaveClass('truncate')
+    expect(playerLabel).toHaveClass('min-w-0', 'truncate', 'text-primary-wh40k')
+    expect(guildLabel).toHaveClass('truncate', 'text-primary-wh40k')
     expect(playerLabel).toHaveTextContent(longPlayer)
     expect(guildLabel.textContent).toContain(longGuild)
   })

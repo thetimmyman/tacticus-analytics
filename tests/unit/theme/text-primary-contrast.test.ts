@@ -30,7 +30,7 @@ function compositeOver(top: string, below: string): string {
   return `#${channel(r, br)}${channel(g, bg)}${channel(b, bb)}`
 }
 
-describe('theme --text-primary WCAG AA contrast guard', () => {
+describe('theme text WCAG AA contrast guard', () => {
   beforeEach(() => root().removeAttribute('style'))
 
   it('covers all themes in the catalog', () => {
@@ -38,20 +38,22 @@ describe('theme --text-primary WCAG AA contrast guard', () => {
   })
 
   it.each(Object.entries(allThemes))(
-    '%s: --text-primary clears >= 4.5:1 against page backgrounds and composited card surfaces',
+    '%s: theme text clears >= 4.5:1 against page backgrounds and composited card surfaces',
     (code, theme) => {
       applyThemeToCSS(theme)
       const style = root().style
-      const textPrimary = style.getPropertyValue('--text-primary').trim()
+      const tokens = [
+        '--text-primary',
+        '--text-secondary',
+        '--text-accent',
+        '--text-muted'
+      ]
       const bgPrimary = style.getPropertyValue('--bg-primary').trim()
       const bgVia = style.getPropertyValue('--bg-via').trim() || bgPrimary
       const bgTo = style.getPropertyValue('--bg-to').trim() || bgPrimary
       const cardBg = style.getPropertyValue('--card-bg').trim()
       const bgSecondary = style.getPropertyValue('--bg-secondary').trim()
 
-      expect(textPrimary, `${code} --text-primary`).toMatch(
-        /^#[0-9a-fA-F]{6}$/u
-      )
       expect(bgSecondary, `${code} --bg-secondary matches --card-bg`).toBe(
         cardBg
       )
@@ -65,12 +67,16 @@ describe('theme --text-primary WCAG AA contrast guard', () => {
         ['--card-bg over --bg-to', compositeOver(cardBg, bgTo)]
       ]
 
-      for (const [label, surface] of surfaces) {
-        const ratio = getContrastRatio(textPrimary, surface)
-        expect(
-          ratio,
-          `${code}: ${textPrimary} on ${label} (${surface}) = ${ratio.toFixed(2)}:1`
-        ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT)
+      for (const token of tokens) {
+        const textColor = style.getPropertyValue(token).trim()
+        expect(textColor, code + ' ' + token).toMatch(/^#[0-9a-fA-F]{6}$/u)
+        for (const [label, surface] of surfaces) {
+          const ratio = getContrastRatio(textColor, surface)
+          expect(
+            ratio,
+            `${code} ${token}: ${textColor} on ${label} (${surface}) = ${ratio.toFixed(2)}:1`
+          ).toBeGreaterThanOrEqual(AA_NORMAL_TEXT)
+        }
       }
     }
   )

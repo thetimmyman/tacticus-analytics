@@ -62,11 +62,11 @@ export function MobileTabBar({
                 )}
                 aria-current={active ? 'page' : undefined}
                 className={[
-                  'relative flex min-h-[calc(var(--mobile-navigation-height)_-_1px)] flex-col items-center justify-center gap-0.5 px-0.5 py-1 hover:bg-(--hover-bg) active:bg-(--hover-bg)',
+                  'relative flex min-h-[calc(var(--mobile-navigation-height)_-_1px)] flex-col items-center justify-center gap-0.5 px-0.5 py-1 hover:bg-(--workspace-current-bg) active:bg-(--workspace-current-bg)',
                   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
                   'focus-visible:outline-(--text-primary)',
                   active
-                    ? 'text-primary-wh40k bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] before:absolute before:inset-x-3 before:top-0 before:h-[3px] before:rounded-b-full before:bg-(--text-primary)'
+                    ? 'text-primary-wh40k bg-(--workspace-current-bg) before:absolute before:inset-x-3 before:top-0 before:h-[3px] before:rounded-b-full before:bg-(--text-primary)'
                     : 'text-primary-wh40k'
                 ].join(' ')}
               >

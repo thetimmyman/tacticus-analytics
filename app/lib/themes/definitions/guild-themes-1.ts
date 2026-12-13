@@ -18,6 +18,10 @@ export const guildThemes1: Record<string, GuildTheme> = {
       secondary: '#A9A9A9',
       accent: '#FFD700'
     },
+    // Lighten the label in OKLCH while preserving the fill colors.
+    semanticOverrides: {
+      textSecondary: '#bdbdbd'
+    },
     heraldry: '⚙️',
     motto: 'Iron Within, Iron Without',
     pattern: 'hazard',
@@ -125,6 +129,7 @@ export const guildThemes1: Record<string, GuildTheme> = {
     },
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#26b5ad',
       textPrimary: '#93a4b5'
     },
     heraldry: '🐍',
@@ -226,6 +231,10 @@ export const guildThemes1: Record<string, GuildTheme> = {
       secondary: '#C0C0C0',
       accent: '#808080'
     },
+    // Lighten the label in OKLCH while preserving the fill colors.
+    semanticOverrides: {
+      textAccent: '#939393'
+    },
     heraldry: '🦅',
     motto: 'Victorus aut Mortis',
     pattern: 'shadow',
@@ -277,6 +286,7 @@ export const guildThemes1: Record<string, GuildTheme> = {
     },
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textSecondary: '#ca65e3',
       textPrimary: '#9e7be7'
     },
     heraldry: '🌙',
@@ -328,6 +338,7 @@ export const guildThemes1: Record<string, GuildTheme> = {
     },
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textSecondary: '#72a4fe',
       textPrimary: '#7ba1ff'
     },
     heraldry: '🔮',
@@ -406,6 +417,7 @@ export const guildThemes1: Record<string, GuildTheme> = {
     },
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textSecondary: '#ffa7a4',
       textPrimary: '#ffa79f'
     },
     heraldry: '🩸',
@@ -432,6 +444,7 @@ export const guildThemes1: Record<string, GuildTheme> = {
     },
     // Accent is yellow-300 on brown bg; textPrimary lightened for AA contrast.
     semanticOverrides: {
+      textSecondary: '#ffdd73',
       accent: '#fde047',
       textPrimary: '#ffdb90'
     },
@@ -456,6 +469,10 @@ export const guildThemes1: Record<string, GuildTheme> = {
       primary: '#f9fafb',
       secondary: '#f3f4f6',
       accent: '#dc2626'
+    },
+    // Lighten the label in OKLCH while preserving the fill colors.
+    semanticOverrides: {
+      textAccent: '#ffb7ad'
     },
     heraldry: '🐎',
     motto: 'For the Khan and the Emperor!',
@@ -507,6 +524,8 @@ export const guildThemes1: Record<string, GuildTheme> = {
     },
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#ffd9c6',
+      textSecondary: '#6cfc9c',
       textPrimary: '#6bfc91'
     },
     heraldry: '🔥',
@@ -533,6 +552,8 @@ export const guildThemes1: Record<string, GuildTheme> = {
     },
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#fff1d4',
+      textSecondary: '#fcedff',
       textPrimary: '#fdecff'
     },
     heraldry: '🎭',

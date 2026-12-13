@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { allThemes, applyThemeToCSS } from '@/app/lib/theme-system'
 import { getContrastRatio } from '@/app/lib/utils/contrast'
@@ -29,13 +31,29 @@ function compositeOver(top: string, below: string, alpha?: number): string {
   return `#${channel(r, br)}${channel(g, bg)}${channel(b, bb)}`
 }
 
-// The sidebar paints every label, icon, focus ring and current-row edge bar in
-// --text-primary over --dropdown-bg-solid, and marks the current row with a 14%
-// tint of --primary behind its label. (--text-secondary and --primary alone do
-// not clear contrast on every theme surface, so the sidebar does not use them
-// for anything that must be read or seen.)
-describe('desktop sidebar legibility across every theme', () => {
+// Allow no drift between the phone strip, desktop list and the contrast
+// calculation. Measure the actual tint used over the solid navigation surface.
+const css = readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8')
+const tint =
+  Number(
+    css.match(
+      /--workspace-current-bg:\s*color-mix\(\s*in srgb,\s*var\(--primary\) (\d+)%,\s*transparent\s*\)/u
+    )?.[1]
+  ) / 100
+
+describe('workspace navigation legibility across every theme', () => {
   beforeEach(() => root().removeAttribute('style'))
+
+  it('uses the tested surface for active desktop and phone entries', () => {
+    expect(tint).toBeGreaterThan(0)
+    for (const file of ['DesktopSidebar', 'MobileTabBar']) {
+      const source = readFileSync(
+        path.join(process.cwd(), 'app/components/navigation/' + file + '.tsx'),
+        'utf8'
+      )
+      expect(source).toContain('bg-(--workspace-current-bg)')
+    }
+  })
 
   it.each(Object.entries(allThemes))('%s', (code, theme) => {
     applyThemeToCSS(theme)
@@ -43,7 +61,7 @@ describe('desktop sidebar legibility across every theme', () => {
     const surface = style.getPropertyValue('--dropdown-bg-solid').trim()
     const primary = style.getPropertyValue('--primary').trim()
     const text = style.getPropertyValue('--text-primary').trim()
-    const currentRow = compositeOver(primary, surface, 0.08)
+    const currentRow = compositeOver(primary, surface, tint)
 
     expect(
       getContrastRatio(text, surface),

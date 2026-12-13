@@ -299,7 +299,12 @@ export function applyThemeToCSS(theme: GuildTheme) {
 
   root.style.setProperty('--text-primary', theme.text.primary)
   root.style.setProperty('--text-secondary', theme.text.secondary)
-  root.style.setProperty('--text-accent', theme.text.accent)
+  root.style.setProperty(
+    '--text-accent',
+    theme.semanticOverrides?.textAccent ??
+      theme.semanticOverrides?.accent ??
+      theme.text.accent
+  )
 
   root.style.setProperty('--fx-psychic', theme.palette?.fxPsychic ?? '#59c1ff')
   root.style.setProperty('--fx-nurgle', theme.palette?.fxNurgle ?? '#88a347')
@@ -349,7 +354,10 @@ export function applyThemeToCSS(theme: GuildTheme) {
   root.style.setProperty('--primary-wh40k', theme.primary)
   root.style.setProperty('--secondary-wh40k', theme.secondary)
   root.style.setProperty('--accent-wh40k', theme.accent)
-  root.style.setProperty('--text-muted', theme.text.secondary)
+  root.style.setProperty(
+    '--text-muted',
+    theme.semanticOverrides?.textSecondary ?? theme.text.secondary
+  )
   root.style.setProperty('--portrait-width', '6rem')
   root.style.setProperty('--portrait-width-medium', '4rem')
 
@@ -415,7 +423,6 @@ export function applyThemeToCSS(theme: GuildTheme) {
     root.style.setProperty('--text-secondary', overrides.textSecondary)
   if (overrides?.accent) {
     root.style.setProperty('--accent', overrides.accent)
-    root.style.setProperty('--text-accent', overrides.accent)
   }
 
   // Filled controls read their label colour from these, not a fixed white or

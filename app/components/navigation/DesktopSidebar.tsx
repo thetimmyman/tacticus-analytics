@@ -109,7 +109,7 @@ export function DesktopSidebar({
                   aria-controls={listId}
                   onClick={() => toggle(workspace.id)}
                   className={cn(
-                    'flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-sm font-semibold transition-colors motion-reduce:transition-none hover:bg-(--hover-bg)',
+                    'flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-sm font-semibold transition-colors motion-reduce:transition-none hover:bg-(--workspace-current-bg)',
                     'text-(--text-primary)',
                     focusRing
                   )}
@@ -143,9 +143,9 @@ export function DesktopSidebar({
                     {workspace.sections.map((section) => {
                       const active = section === activeSection
                       const rowClass = cn(
-                        'relative flex min-h-11 items-center gap-2 rounded-lg py-2 pr-2 pl-12 text-sm transition-colors motion-reduce:transition-none hover:bg-(--hover-bg)',
+                        'relative flex min-h-11 items-center gap-2 rounded-lg py-2 pr-2 pl-12 text-sm transition-colors motion-reduce:transition-none hover:bg-(--workspace-current-bg)',
                         active
-                          ? 'bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] font-semibold'
+                          ? 'bg-(--workspace-current-bg) font-semibold'
                           : 'font-normal',
                         'text-(--text-primary)',
                         focusRing

@@ -23,6 +23,7 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'skulls',
     // Red-text collapse on dark-red cardBg.
     semanticOverrides: {
+      textAccent: '#ffca53',
       textPrimary: '#ffc3bc',
       textSecondary: '#ffcccc'
     }
@@ -50,6 +51,7 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'plague',
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#dfdfdf',
       textPrimary: '#aef245'
     }
   },
@@ -102,6 +104,8 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'scripture',
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#bebebe',
+      textSecondary: '#ffa7a4',
       textPrimary: '#ffa79f'
     }
   },
@@ -154,6 +158,8 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'fists',
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#ff9487',
+      textSecondary: '#78b4ff',
       textPrimary: '#80b1ff'
     }
   },
@@ -177,6 +183,7 @@ export const guildThemes2: Record<string, GuildTheme> = {
     },
     // Red-600 accent and dimmer secondary keep hierarchy against near-white body text.
     semanticOverrides: {
+      textAccent: '#f2403a',
       accent: '#dc2626',
       textSecondary: '#9ca3af'
     },
@@ -223,6 +230,11 @@ export const guildThemes2: Record<string, GuildTheme> = {
       primary: '#C0C0C0',
       secondary: '#808080',
       accent: '#DC143C'
+    },
+    // Lighten the label in OKLCH while preserving the fill colors.
+    semanticOverrides: {
+      textAccent: '#ff5b66',
+      textSecondary: '#949494'
     },
     heraldry: '🛡️',
     motto: 'Suffer Not the Alien',
@@ -277,6 +289,8 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'crude',
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#ffdd98',
+      textSecondary: '#6cfc9c',
       textPrimary: '#6bfc91'
     }
   },
@@ -303,6 +317,8 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'runes',
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#ffc539',
+      textSecondary: '#aad2ff',
       textPrimary: '#acd0ff'
     }
   },
@@ -329,6 +345,7 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'organic',
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#ff6156',
       textPrimary: '#fb6726'
     }
   },
@@ -381,6 +398,7 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'jungle',
     // Brown accent invisible on green cardBg; textPrimary lightened for AA.
     semanticOverrides: {
+      textSecondary: '#6cfc9c',
       accent: '#FFFFFF',
       textPrimary: '#6bfc91'
     }
@@ -489,6 +507,8 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'aquila',
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#fff0ee',
+      textSecondary: '#fff3ce',
       textPrimary: '#fff1d6'
     }
   },
@@ -515,6 +535,7 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'nautical',
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textSecondary: '#78b4ff',
       textPrimary: '#80b1ff'
     }
   },
@@ -541,6 +562,7 @@ export const guildThemes2: Record<string, GuildTheme> = {
     pattern: 'heraldic',
     // Lightened in OKLCH to clear WCAG AA (>= 4.5:1) on page/card surfaces.
     semanticOverrides: {
+      textAccent: '#ff988c',
       textPrimary: '#acb4c0'
     }
   }

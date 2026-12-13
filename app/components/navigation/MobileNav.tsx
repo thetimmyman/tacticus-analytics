@@ -110,7 +110,7 @@ export function MobileNav({
               <RadixDropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="flex min-h-[44px] min-w-[44px] max-w-56 items-center justify-center gap-1.5 overflow-hidden rounded-lg px-2 py-1 transition-colors hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]"
+                  className="flex min-h-[44px] min-w-[44px] max-w-56 items-center justify-center gap-1.5 overflow-hidden rounded-lg px-2 py-1 transition-colors hover:bg-(--workspace-current-bg)"
                 >
                   <span className="sr-only">
                     Open account and navigation menu
@@ -118,7 +118,7 @@ export function MobileNav({
                   <div className="hidden min-w-0 max-w-40 text-right sm:block">
                     <div
                       data-testid="mobile-account-player-label"
-                      className="min-w-0 truncate text-[11px] leading-tight text-secondary-wh40k"
+                      className="min-w-0 truncate text-[11px] leading-tight text-primary-wh40k"
                     >
                       <MemberName
                         value={profile?.display_name}
@@ -127,7 +127,7 @@ export function MobileNav({
                     </div>
                     <div
                       data-testid="mobile-account-guild-label"
-                      className="min-w-0 truncate text-[11px] font-semibold leading-tight text-(--primary)"
+                      className="min-w-0 truncate text-[11px] font-semibold leading-tight text-primary-wh40k"
                     >
                       {guildDisplayLabel === 'No Guild'
                         ? 'NO GUILD'
