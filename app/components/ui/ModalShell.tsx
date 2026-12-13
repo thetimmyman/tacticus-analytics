@@ -58,6 +58,14 @@ function focusableControls(dialog: HTMLElement) {
   )
 }
 
+// Each shell portals to the body. Only the newest one owns keyboard input,
+// including while its confirmation buttons are disabled during a request.
+function isFrontDialog(dialog: HTMLElement | null) {
+  if (!dialog) return false
+  const frames = document.querySelectorAll('[role="dialog"][data-modal-id]')
+  return frames[frames.length - 1] === dialog
+}
+
 // A transformed tab panel or card becomes the containing block for fixed children.
 // Keep every backdrop anchored to the viewport, including in long reports.
 export function ModalShell(props: ModalShellProps) {
@@ -90,7 +98,18 @@ function ModalFrame({
   useEffect(() => {
     if (!onClose) return undefined
     const handler = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        isFrontDialog(dialogRef.current)
+      ) {
+        if (event.target instanceof Element) {
+          const owner = event.target.closest(
+            '[role="dialog"],[role="alertdialog"]'
+          )
+          if (owner && owner !== dialogRef.current) return
+        }
+        event.preventDefault()
         event.stopPropagation()
         onClose()
       }
@@ -105,6 +124,7 @@ function ModalFrame({
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const focusTimer = window.setTimeout(() => {
+      if (!isFrontDialog(dialog)) return
       const focusable = focusableControls(dialog)[0]
       if (focusable) {
         focusable.focus()
@@ -123,9 +143,14 @@ function ModalFrame({
 
   // Focus trap on the dialog's onKeyDown, so it never traps on stale nodes.
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Tab') return
+    if (event.key !== 'Tab' || event.defaultPrevented) return
     const dialog = dialogRef.current
-    if (!dialog) return
+    if (
+      !dialog ||
+      !isFrontDialog(dialog) ||
+      !(event.target instanceof Node && dialog.contains(event.target))
+    )
+      return
     const focusables = focusableControls(dialog)
     if (focusables.length === 0) {
       // A busy confirmation can temporarily disable every button.

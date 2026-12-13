@@ -1,6 +1,7 @@
 import { requireActiveMembership } from '@/app/lib/auth'
 import { isClusterLeaderRole } from '@/app/lib/auth/role-predicates'
 import { getServerClusterContext } from '@/app/lib/auth/cached-auth'
+import { checkFeatureAccess } from '@/app/lib/services/feature-release-service'
 import { redirect } from 'next/navigation'
 import ClusterManagement from '@/app/(dashboard)/leaderboards/components/ClusterManagement'
 
@@ -25,7 +26,10 @@ export default async function ClusterManagementPage({
   }
   if (!profile.user_id) redirect('/dashboard')
 
-  const clusterContext = await getServerClusterContext(profile.user_id)
+  const [clusterContext, proactive] = await Promise.all([
+    getServerClusterContext(profile.user_id),
+    checkFeatureAccess(profile.user_id, 'proactive_token_management')
+  ])
   if (!clusterContext.clusterCode) redirect('/home')
 
   const params = await searchParams
@@ -35,6 +39,7 @@ export default async function ClusterManagementPage({
       userRole={profile.role ?? undefined}
       clusterCode={clusterContext.clusterCode}
       initialTab={params.tab}
+      showProactiveTokenManagement={proactive?.has_access === true}
     />
   )
 }

@@ -198,3 +198,46 @@ it('keeps keyboard focus on the active choice when a draft remains hidden', () =
   fireEvent.keyDown(keep, { key: 'Tab', shiftKey: true })
   expect(discard).toHaveFocus()
 })
+
+it('keeps Escape and Tab in the front dialog until that choice closes', () => {
+  const outer = vi.fn()
+  const inner = vi.fn()
+  const frame = (open: boolean) => (
+    <ModalShell ariaLabel="Editor" onClose={outer}>
+      <button type="button">Edit</button>
+      {open && (
+        <ModalShell ariaLabel="Confirm" onClose={inner} showCloseButton={false}>
+          <button type="button">Cancel</button>
+          <button type="button">Proceed</button>
+        </ModalShell>
+      )}
+    </ModalShell>
+  )
+  const { rerender } = render(frame(false))
+  const trigger = screen.getByText('Edit')
+  trigger.focus()
+  rerender(frame(true))
+  const proceed = screen.getByText('Proceed')
+  proceed.focus()
+  fireEvent.keyDown(proceed, { key: 'Tab' })
+  expect(screen.getByText('Cancel')).toHaveFocus()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(inner).toHaveBeenCalledTimes(1)
+  expect(outer).not.toHaveBeenCalled()
+  rerender(frame(false))
+  expect(trigger).toHaveFocus()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(outer).toHaveBeenCalledTimes(1)
+})
+it('keeps a busy confirmation above its parent on Escape', () => {
+  const close = vi.fn()
+  const frame = (busy: boolean) => (
+    <ModalShell ariaLabel="Editor" onClose={close}>
+      {busy && <ModalShell ariaLabel="Posting">Sending</ModalShell>}
+    </ModalShell>
+  )
+  const { rerender } = render(frame(false))
+  rerender(frame(true))
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(close).not.toHaveBeenCalled()
+})

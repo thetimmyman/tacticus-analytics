@@ -3,12 +3,11 @@
 import { useId, useState } from 'react'
 import { Button, PageHeader, SegmentedToggle } from '@tacticus/ui-kit'
 import { Plus } from 'lucide-react'
-import { ModalShell } from '@/app/components/ui/ModalShell'
 import { isClusterLeaderRole } from '@/app/lib/auth/role-predicates'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import ClusterIdentityManager from '../ClusterIdentityManager'
 import UnifiedWebhookManager from '../UnifiedWebhookManager'
-import InlineWebhookManager from '../InlineWebhookManager'
+import { GuildWebhookDialog } from './components/GuildWebhookDialog'
 import { useClusterData } from './hooks/useClusterData'
 import { useGuildActions } from './hooks/useGuildActions'
 import { useDiscordInvites } from './hooks/useDiscordInvites'
@@ -49,6 +48,7 @@ export default function ClusterManagement(props: ClusterManagementProps) {
 
 function Directory({
   userGuildCode,
+  showProactiveTokenManagement = false,
   clusterCode,
   initialTab
 }: ClusterManagementProps & { clusterCode: string }) {
@@ -213,9 +213,7 @@ function Directory({
             ) : clusterId ? (
               <UnifiedWebhookManager
                 clusterId={clusterId}
-                clusterCode={clusterCode}
-                guildCode={userGuildCode ?? null}
-                userRole="leader"
+                active={section === 'webhooks'}
               />
             ) : (
               clusterFailed || (
@@ -242,28 +240,13 @@ function Directory({
         />
       )}
       {webhooks && clusterId && (
-        <ModalShell
-          size="lg"
-          titleId={id + '-delivery'}
+        <GuildWebhookDialog
+          key={webhooks.guild_code}
+          guildCode={webhooks.guild_code}
+          guildName={formatGuildDisplayLabel(webhooks)}
+          showProactiveTokenManagement={showProactiveTokenManagement}
           onClose={() => setExpandedWebhooks(null)}
-          closeOnBackdropClick={false}
-          contentClassName="bg-(--dropdown-bg-solid)! p-3! sm:p-4!"
-        >
-          <h2
-            id={id + '-delivery'}
-            className="flex min-h-10 items-center text-lg font-bold wrap-anywhere"
-          >
-            {formatGuildDisplayLabel(webhooks)} webhooks
-          </h2>
-          <div id={'guild-webhooks-' + webhooks.guild_code}>
-            <InlineWebhookManager
-              guildCode={webhooks.guild_code}
-              guildName={formatGuildDisplayLabel(webhooks)}
-              clusterId={clusterId}
-              compact={false}
-            />
-          </div>
-        </ModalShell>
+        />
       )}
       {edit.addingGuild && (
         <AddGuildForm

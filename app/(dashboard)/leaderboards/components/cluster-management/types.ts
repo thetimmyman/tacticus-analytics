@@ -79,6 +79,7 @@ export interface DiscordLinksResponse {
 }
 
 export interface ClusterManagementProps {
+  showProactiveTokenManagement?: boolean
   season?: string
   isNonEot?: boolean
   userGuildCode?: string

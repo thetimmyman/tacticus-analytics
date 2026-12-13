@@ -44,6 +44,7 @@ const meta: Meta = {
           userGuildCode="EXAMPLE"
           userRole="leader"
           clusterCode="EX"
+          showProactiveTokenManagement
         />
       </ToastProvider>
     </ExampleShell>
@@ -56,3 +57,5 @@ export const Empty: Story = {}
 export const Retry: Story = {}
 export const IdentityError: Story = {}
 export const DiscordError: Story = {}
+
+export const WebhooksError: Story = {}

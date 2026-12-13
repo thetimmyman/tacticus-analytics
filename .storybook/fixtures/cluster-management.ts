@@ -56,6 +56,7 @@ function invite(id: number) {
 
 export function managementReads(scene: string) {
   let attempts = 0
+  let deliveryAttempts = 0
   const guilds = scene === 'empty' ? [] : managedGuilds
   return (url: URL) => {
     const ok = (data: unknown) => Response.json({ success: true, data })
@@ -94,8 +95,31 @@ export function managementReads(scene: string) {
             })
       case '/api/guild/check-status':
         return Response.json({ exists: false })
-      case '/api/webhooks/save':
-        return Response.json({ success: true, webhooks: [], data: [] })
+      case '/api/webhooks/save': {
+        if (scene === 'webhooks-error' && deliveryAttempts++ === 0)
+          return error()
+        const cluster = url.searchParams.has('cluster_id')
+        const types = cluster
+          ? [
+              'overall_leaderboard',
+              'prime_leaderboard',
+              'daily_summary',
+              'technical_summary'
+            ]
+          : ['leaderboard', 'herald']
+        return Response.json({
+          success: true,
+          webhooks: types.map((type, i) => ({
+            id: 'example-hook-' + type,
+            webhook_type: type,
+            enabled: i !== 1,
+            webhook_url: '••••',
+            description: null,
+            thread_id: type === 'overall_leaderboard' ? '1234' : null,
+            last_tested: i === 0 ? '2026-07-24T12:30:00Z' : null
+          }))
+        })
+      }
       default:
         return new Response(null, { status: 404 })
     }
