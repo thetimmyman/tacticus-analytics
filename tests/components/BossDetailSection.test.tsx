@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BossDetailSection } from '@/app/components/playerstats/BossDetailSection'
+import { VS_GUILD_NA } from '@/app/components/playerstats/hooks/useGuildComparisonOverlay'
 import type { BossStatDetail } from '@/app/components/playerstats/types'
 
 // Boss vs prime entries at the two BossPerformanceTable call sites: a swap type-checks.
@@ -16,13 +17,23 @@ vi.mock('@tacticus/app-core/formatters', () => ({
 }))
 
 vi.mock('@/app/components/RechartsWrapper', () => ({
-  RadarChart: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="radar-chart">{children}</div>
+  RadarChart: ({
+    children,
+    data
+  }: {
+    children: React.ReactNode
+    data: unknown
+  }) => (
+    <div data-testid="radar-chart" data-series={JSON.stringify(data)}>
+      {children}
+    </div>
   ),
   Radar: () => null,
   PolarGrid: () => null,
   PolarAngleAxis: () => null,
-  PolarRadiusAxis: () => null,
+  PolarRadiusAxis: ({ domain }: { domain: number[] }) => (
+    <div data-testid="radar-scale">{domain.join(',')}</div>
+  ),
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -67,15 +78,15 @@ describe('BossDetailSection', () => {
     vi.clearAllMocks()
   })
 
-  const renderSection = () => {
+  const renderSection = (boss = statDetail(), prime = statDetail()) => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } }
     })
     return render(
       <QueryClientProvider client={queryClient}>
         <BossDetailSection
-          bossStats={{ AlphaBoss_L: statDetail() }}
-          primeStats={{ PrimusPrime_L: statDetail() }}
+          bossStats={{ AlphaBoss_L: boss }}
+          primeStats={{ PrimusPrime_L: prime }}
           hasValidCluster={true}
           playerName="TestPlayer"
         />
@@ -89,6 +100,19 @@ describe('BossDetailSection', () => {
     if (!section) throw new Error(`No section container for "${title}"`)
     return section
   }
+
+  it('plots unclipped differences around zero and leaves a gap for missing averages', () => {
+    renderSection(
+      statDetail({ vsGuildAvg: 80, vsClusterAvg: -15 }),
+      statDetail({ vsGuildAvg: VS_GUILD_NA, vsClusterAvg: 125 })
+    )
+    const { series } = screen.getByTestId('radar-chart').dataset
+    expect(JSON.parse(series ?? '[]')).toMatchObject([
+      { playerVsGuild: 80, playerVsCluster: -15, guildBaseline: 0 },
+      { playerVsGuild: null, playerVsCluster: 125, guildBaseline: 0 }
+    ])
+    expect(screen.getByTestId('radar-scale')).toHaveTextContent('-150,150')
+  })
 
   it('renders boss entries under Boss Performance and prime entries under Prime Performance', () => {
     renderSection()

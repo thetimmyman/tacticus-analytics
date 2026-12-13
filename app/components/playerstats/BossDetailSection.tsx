@@ -5,9 +5,11 @@ import {
   asNumericTooltipFormatter
 } from '@tacticus/charting/tooltip'
 import { DEFAULT_AXIS_STYLES } from '@tacticus/charting/styles'
+import { formatPercentageDiff } from '@tacticus/app-core/formatters'
 
 import { useState } from 'react'
 import { VS_GUILD_NA } from './hooks/useGuildComparisonOverlay'
+import { targetNameFromKey } from './utils/normalization'
 import {
   usePlayerDamageByBossLoop,
   useDamageByBossLoop
@@ -36,6 +38,7 @@ interface BossDetailSectionProps {
   guildCode?: string
   season?: string
   guildLabel?: string
+  guildRankTitle?: string
 }
 
 type RadiusTickProps = {
@@ -46,13 +49,17 @@ type RadiusTickProps = {
 }
 
 const RadiusTick = ({ payload, x = 0, y = 0, textAnchor }: RadiusTickProps) => {
-  const raw = typeof payload?.value === 'number' ? payload.value : 50
-  const diff = raw - 50
+  const diff = typeof payload?.value === 'number' ? payload.value : 0
   const color = diff === 0 ? '#facc15' : diff > 0 ? '#22c55e' : '#f87171'
-  const label =
-    diff === 0 ? 'Avg' : `${diff > 0 ? '+' : ''}${Math.round(diff)}%`
+  const label = diff === 0 ? 'Avg' : formatPercentageDiff(diff)
   return (
-    <text x={x} y={y} textAnchor={textAnchor} fill={color} fontSize={10}>
+    <text
+      x={x + 4}
+      y={y + 4}
+      textAnchor={textAnchor}
+      fill={color}
+      fontSize={10}
+    >
       {label}
     </text>
   )
@@ -65,7 +72,8 @@ export function BossDetailSection({
   playerName,
   guildCode,
   season,
-  guildLabel = 'vs Guild'
+  guildLabel = 'vs Guild',
+  guildRankTitle = 'Guild Rank'
 }: BossDetailSectionProps) {
   const [expandedBosses, setExpandedBosses] = useState<Set<string>>(new Set())
   const [expandedLoops, setExpandedLoops] = useState<Set<number>>(new Set())
@@ -232,37 +240,37 @@ export function BossDetailSection({
 
   const radarData = [...bossEntries, ...primeEntries]
     .map(([key, stats]) => {
-      const label = key.split('_')[0]
-      const vsGuildVal =
-        stats.vsGuildAvg === VS_GUILD_NA ? 0 : (stats.vsGuildAvg ?? 0)
-      const vsClusterVal = stats.vsClusterAvg ?? 0
-      const playerVsGuild = Math.min(100, Math.max(0, 50 + vsGuildVal))
-      const playerVsCluster = Math.min(100, Math.max(0, 50 + vsClusterVal))
+      const label = targetNameFromKey(key)
       const level = getBossLevelFromSetAndRarity(
         stats.set || 0,
         stats.rarity || 'Legendary'
       )
       return {
-        label,
         displayLabel: level ? `${label} (${level})` : label,
-        level,
-        player: hasValidCluster ? playerVsCluster : playerVsGuild,
-        playerVsGuild,
-        playerVsCluster,
-        guildBaseline: 50,
-        clusterBaseline: 50,
-        vsGuild: vsGuildVal,
-        vsCluster: vsClusterVal,
-        damage: stats.damage ?? 0,
+        playerVsGuild:
+          stats.vsGuildAvg === VS_GUILD_NA ? null : stats.vsGuildAvg,
+        playerVsCluster: hasValidCluster ? stats.vsClusterAvg : null,
+        guildBaseline: 0,
         sortKey: stats.set ?? 999
       }
     })
     .sort((a, b) => a.sortKey - b.sortKey)
 
+  // Use the same signed percentages as the table and keep average in the middle.
+  const maxDelta = Math.max(
+    50,
+    ...radarData.flatMap(({ playerVsGuild, playerVsCluster }) => [
+      Math.abs(playerVsGuild ?? 0),
+      Math.abs(playerVsCluster ?? 0)
+    ])
+  )
+  const span = Math.ceil(maxDelta / 50) * 50
+
   return (
     <div className="space-y-6">
       <BossPerformanceTable
         title="Boss Performance"
+        guildRankTitle={guildRankTitle}
         entries={bossEntries}
         expandedBosses={expandedBosses}
         toggleBossExpanded={toggleBossExpanded}
@@ -272,6 +280,7 @@ export function BossDetailSection({
       />
       <BossPerformanceTable
         title="Prime Performance"
+        guildRankTitle={guildRankTitle}
         entries={primeEntries}
         expandedBosses={expandedBosses}
         toggleBossExpanded={toggleBossExpanded}
@@ -305,20 +314,26 @@ export function BossDetailSection({
             targets.
           </p>
           <ResponsiveContainer width="100%" height={360}>
-            <RadarChart data={radarData}>
+            <RadarChart data={radarData} outerRadius="66%">
               <PolarGrid stroke="var(--card-border)" />
               <PolarAngleAxis
                 dataKey="displayLabel"
-                tick={DEFAULT_AXIS_STYLES.tick}
+                tick={{
+                  ...DEFAULT_AXIS_STYLES.tick,
+                  textAnchor: 'middle',
+                  width: 76
+                }}
               />
               <PolarRadiusAxis
                 angle={90}
-                domain={[0, 100]}
+                domain={[-span, span]}
+                ticks={[-span, -span / 2, 0, span / 2, span]}
                 tick={<RadiusTick />}
               />
               <Radar
                 name={guildLabel}
                 dataKey="playerVsGuild"
+                dot={{ r: 3 }}
                 stroke="#10b981"
                 fill="#10b981"
                 fillOpacity={0.25}
@@ -328,6 +343,7 @@ export function BossDetailSection({
                 <Radar
                   name="vs Cluster Avg"
                   dataKey="playerVsCluster"
+                  dot={{ r: 2 }}
                   stroke="#3b82f6"
                   fill="#3b82f6"
                   fillOpacity={0.25}
@@ -347,12 +363,14 @@ export function BossDetailSection({
                 formatter={asNumericTooltipFormatter((value, name) => {
                   if (name === guildLabel || name === 'vs Cluster Avg') {
                     return [
-                      value == null ? '—' : `${Math.round(value - 50)}% vs avg`,
+                      value == null
+                        ? '—'
+                        : `${formatPercentageDiff(value)} vs avg`,
                       name ?? ''
                     ]
                   }
                   if (name === 'Baseline (Avg)') {
-                    return ['Baseline (50%)', name ?? '']
+                    return ['0%', name]
                   }
                   return [value ?? '—', name ?? '']
                 })}

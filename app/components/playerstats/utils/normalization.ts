@@ -3,6 +3,10 @@ import { normalizeText, normalizeBossName } from '@/app/lib/utils/normalize'
 
 export { normalizeText }
 
+/** Preserve underscores inside a target name when removing its rarity and set. */
+export const targetNameFromKey = (key: string) =>
+  key.replace(/_(?:[^_]+_\d+|[LM])$/, '')
+
 export const resolveBossKey = (
   collection: Record<string, BossStatDetail> | undefined,
   candidate: string

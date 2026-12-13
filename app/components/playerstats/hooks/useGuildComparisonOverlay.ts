@@ -3,10 +3,12 @@ import type {
   PlayerStats,
   BossStatDetail
 } from '@/app/components/playerstats/types'
+import { applyQualifyingSweepException } from '@/app/lib/calculations/utils/sweep-helpers'
+import type { BossDetail, GuildAvgRpcRow } from '@/app/lib/player-stats/types'
 import { useGuildBossAverages } from './useGuildBossAverages'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 
-/** The guild has not fought this boss. */
+/** No available benchmark or no qualifying player hits. */
 export const VS_GUILD_NA = -9999
 
 export interface GuildComparisonOverlay {
@@ -14,78 +16,82 @@ export interface GuildComparisonOverlay {
   setCompareToUserGuild: (value: boolean) => void
   canCompare: boolean
   isLoadingUserGuildAverages: boolean
+  comparisonFailed: boolean
+  retryComparison: () => void
+  showingUserGuild: boolean
   effectiveStats: PlayerStats
   comparisonGuildLabel: string
 }
 
-function buildBossKey(
-  bossName: string,
-  rarity: string,
-  setNum?: number
-): string {
-  return `${bossName}_${rarity}_${setNum ?? 0}`
-}
-
-function parseBossStatsKey(
-  key: string
-): { bossName: string; rarity: string; set: number } | null {
-  const parts = key.split('_')
-  if (parts.length < 2) return null
-  const bossName = parts[0]
-  const rarity = parts[1]
-  if (!bossName || !rarity) return null
-  return {
-    bossName,
-    rarity,
-    set: parseInt(parts[2] ?? '0', 10) || 0
-  }
-}
-
 function overlayBossStats(
   original: Record<string, BossStatDetail>,
-  guildAverages: Map<string, { avg_damage: number }>
+  guildAverages: ReadonlyMap<string, GuildAvgRpcRow>,
+  history: BossDetail[] = []
 ): Record<string, BossStatDetail> {
   const result: Record<string, BossStatDetail> = {}
   for (const [key, stats] of Object.entries(original)) {
-    const parsed = parseBossStatsKey(key)
-    if (!parsed) {
-      result[key] = stats
-      continue
-    }
-    const lookupKey = buildBossKey(parsed.bossName, parsed.rarity, parsed.set)
-    const guildAvg = guildAverages.get(lookupKey)
+    result[key] = { ...stats, vsGuildAvg: VS_GUILD_NA }
+    // Both reports use the full name, rarity and set as the key.
+    const reference = guildAverages.get(key)?.avg_damage
+    if (!reference) continue
 
-    if (guildAvg && guildAvg.avg_damage > 0 && stats.avgDamage > 0) {
-      result[key] = {
-        ...stats,
-        vsGuildAvg: (stats.avgDamage / guildAvg.avg_damage - 1) * 100
-      }
-    } else {
-      result[key] = { ...stats, vsGuildAvg: VS_GUILD_NA }
+    // The home average may include a different set of finishing hits.
+    // A single finish is recoverable from the totals, even before history loads.
+    const finishDamage = stats.totalDamageWithSweeps - stats.damage
+    const finishes =
+      stats.sweeps === 1
+        ? [finishDamage]
+        : stats.sweeps > 1
+          ? history.find((row) => row.bossName === key)?.sweepDamages
+          : []
+    if (
+      finishes?.length !== stats.sweeps ||
+      finishes.reduce((sum, value) => sum + value, 0) !== finishDamage
+    )
+      continue
+
+    const hits = stats.tokens - stats.crashes
+    const { adjustedCount, adjustedDamage } = applyQualifyingSweepException(
+      stats.damage,
+      stats.tokens,
+      finishes,
+      reference,
+      hits > 0 ? stats.damage / hits : 0
+    )
+    if (!adjustedCount) continue
+
+    const avgDamage = adjustedDamage / adjustedCount
+    result[key] = {
+      ...stats,
+      avgDamage,
+      qualifyingSweepsGuild: adjustedCount - stats.tokens,
+      vsGuildAvg: (avgDamage / reference - 1) * 100
     }
   }
   return result
 }
 
-function computeWeightedOverall(
-  bossStats: Record<string, BossStatDetail>,
-  primeStats: Record<string, BossStatDetail>
-): number {
+export function weightedGuildDelta({
+  bossStats,
+  primeStats
+}: Pick<PlayerStats, 'bossStats' | 'primeStats'>): number {
   let weightedSum = 0
   let totalTokens = 0
-
-  for (const stats of Object.values(bossStats)) {
-    if (stats.vsGuildAvg === VS_GUILD_NA || !stats.tokens) continue
-    weightedSum += stats.vsGuildAvg * stats.tokens
-    totalTokens += stats.tokens
+  for (const target of [
+    ...Object.values(bossStats ?? {}),
+    ...Object.values(primeStats ?? {})
+  ]) {
+    const count = target.tokens + (target.qualifyingSweepsGuild ?? 0)
+    if (
+      target.vsGuildAvg === VS_GUILD_NA ||
+      !Number.isFinite(target.vsGuildAvg) ||
+      !count
+    )
+      continue
+    weightedSum += target.vsGuildAvg * count
+    totalTokens += count
   }
-  for (const stats of Object.values(primeStats)) {
-    if (stats.vsGuildAvg === VS_GUILD_NA || !stats.tokens) continue
-    weightedSum += stats.vsGuildAvg * stats.tokens
-    totalTokens += stats.tokens
-  }
-
-  return totalTokens > 0 ? weightedSum / totalTokens : 0
+  return totalTokens ? weightedSum / totalTokens : VS_GUILD_NA
 }
 
 export function useGuildComparisonOverlay(options: {
@@ -112,60 +118,49 @@ export function useGuildComparisonOverlay(options: {
     !!playerGuildCode &&
     userGuildCode.toLowerCase() !== playerGuildCode.toLowerCase()
 
-  const { data: userGuildAverages, isLoading: isLoadingUserGuildAverages } =
-    useGuildBossAverages(userGuildCode, season, {
-      enabled: canCompare && isCompareToUserGuild
-    })
-
+  const comparing = canCompare && isCompareToUserGuild
+  const query = useGuildBossAverages(userGuildCode, season, {
+    enabled: comparing
+  })
+  const userGuildAverages = comparing && !query.isError ? query.data : undefined
   const effectiveStats = useMemo(() => {
-    if (!canCompare || !isCompareToUserGuild || !userGuildAverages) {
-      return playerStats
-    }
-
-    const overlaidBoss = overlayBossStats(
+    if (!userGuildAverages) return playerStats
+    const history = playerStats.historicalPerformance?.[season]?.bossDetails
+    const bossStats = overlayBossStats(
       playerStats.bossStats ?? {},
-      userGuildAverages
+      userGuildAverages,
+      history
     )
-    const overlaidPrime = overlayBossStats(
+    const primeStats = overlayBossStats(
       playerStats.primeStats ?? {},
-      userGuildAverages
+      userGuildAverages,
+      history
     )
-    const overallVsGuild = computeWeightedOverall(overlaidBoss, overlaidPrime)
-
     return {
       ...playerStats,
-      vsGuildAvg: overallVsGuild,
-      bossStats: overlaidBoss,
-      primeStats: overlaidPrime
+      bossStats,
+      primeStats,
+      vsGuildAvg: weightedGuildDelta({ bossStats, primeStats })
     }
-  }, [canCompare, isCompareToUserGuild, playerStats, userGuildAverages])
+  }, [playerStats, season, userGuildAverages])
 
-  const comparisonGuildLabel = useMemo(() => {
-    if (canCompare && isCompareToUserGuild) {
-      return (
-        userGuildName ||
-        formatGuildDisplayLabel(null, userGuildCode || 'Your Guild')
-      )
-    }
-    return (
-      playerGuildName ||
+  const comparisonGuildLabel = userGuildAverages
+    ? userGuildName ||
+      formatGuildDisplayLabel(null, userGuildCode || 'Your Guild')
+    : playerGuildName ||
       formatGuildDisplayLabel(null, playerGuildCode || 'Guild')
-    )
-  }, [
-    canCompare,
-    isCompareToUserGuild,
-    userGuildName,
-    userGuildCode,
-    playerGuildName,
-    playerGuildCode
-  ])
 
   return {
     isCompareToUserGuild,
     setCompareToUserGuild,
     canCompare,
+    showingUserGuild: Boolean(userGuildAverages),
     isLoadingUserGuildAverages:
-      canCompare && isCompareToUserGuild && isLoadingUserGuildAverages,
+      comparing && !userGuildAverages && query.isFetching,
+    comparisonFailed: comparing && query.isError && !query.isFetching,
+    retryComparison: () => {
+      void query.refetch()
+    },
     effectiveStats,
     comparisonGuildLabel
   }

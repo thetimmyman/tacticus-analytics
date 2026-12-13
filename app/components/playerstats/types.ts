@@ -20,6 +20,7 @@ export interface BossStatDetail {
   vsGuildAvg: number
   crashes: number
   sweeps: number
+  qualifyingSweepsGuild?: number
   oneShots: number
   totalTokens: number
   totalDamageWithSweeps: number
