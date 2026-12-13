@@ -1,244 +1,117 @@
+import { BookOpen, ChevronDown } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+function Topic({
+  question,
+  children
+}: {
+  question: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <details className="group/topic border-t border-(--card-border)">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-2 text-sm font-semibold text-primary-wh40k [&::-webkit-details-marker]:hidden">
+        <span>{question}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className="size-4 shrink-0 group-open/topic:rotate-180"
+        />
+      </summary>
+      <div className="max-w-prose space-y-2 pb-3 text-sm leading-relaxed wrap-anywhere text-secondary-wh40k">
+        {children}
+      </div>
+    </details>
+  )
+}
+
 export function WarsFAQ() {
   return (
     <details
-      className="card-wh40k p-4 sm:p-6 mt-6 group"
       data-component="wars-faq"
+      className="group/help min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) text-primary-wh40k"
     >
-      <summary className="flex items-center justify-between w-full text-left py-2 sm:py-0 min-h-[44px] sm:min-h-0 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        <h3 className="text-lg sm:text-xl font-bold text-primary-wh40k group-open:text-(--primary) transition-colors pr-2">
-          How War Analytics Work
-        </h3>
-        <div className="transition-transform duration-200 shrink-0 group-open:rotate-180">
-          <svg
-            className="w-6 h-6 sm:w-5 sm:h-5 text-secondary-wh40k"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M19 9l-7 7-7-7"
-            />
-          </svg>
-        </div>
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <BookOpen
+          aria-hidden="true"
+          className="size-4 shrink-0 text-secondary-wh40k"
+        />
+        How war reports work
+        <ChevronDown
+          aria-hidden="true"
+          className="ml-auto size-4 shrink-0 group-open/help:rotate-180"
+        />
       </summary>
-
-      <div className="space-y-5 sm:space-y-6 pt-4 border-t border-(--card-border)">
-        {/* Data Source */}
-        <div className="space-y-2">
-          <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center gap-2">
-            <span className="w-2 h-2 bg-accent-wh40k rounded-full shrink-0" />
-            Data Source &amp; Season Filtering
-          </h4>
-          <div className="pl-4 space-y-2 text-xs sm:text-sm text-secondary-wh40k">
-            <p>
-              All analytics read from{' '}
-              <code className="text-primary-wh40k">guild_war_battles</code> —
-              one row per attack attempt. Data is scoped to your guild and
-              filtered to the last <strong>4 war seasons</strong> by default
-              (configurable in some views). Seasons are numbered sequentially;
-              each contains 6 wars.
-            </p>
-            <p>
-              Hero keys in the raw battle data are in camelCase format (e.g.,{' '}
-              <code>ultraTigurius</code>, <code>blackHaarken</code>) matching
-              the Loki game API&apos;s <code>unitId</code> field. These are
-              resolved to display names and portrait icons via the{' '}
-              <code>hero_mappings</code> catalog.
-            </p>
-          </div>
-        </div>
-
-        {/* War Reports */}
-        <div className="space-y-2">
-          <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center gap-2">
-            <span className="w-2 h-2 bg-accent-wh40k rounded-full shrink-0" />
-            War Reports (Dashboard)
-          </h4>
-          <div className="pl-4 space-y-1 text-xs sm:text-sm text-secondary-wh40k">
-            <p>
-              Lists all synced wars for your guild from{' '}
-              <code>guild_war_matches</code>. Each row shows the opponent, final
-              score, result, and a link to the detailed war view. The detailed
-              view aggregates player attack stats and zone breakdown from{' '}
-              <code>guild_war_battles</code> for that specific war.
-            </p>
-          </div>
-        </div>
-
-        {/* Maps */}
-        <div className="space-y-2">
-          <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center gap-2">
-            <span className="w-2 h-2 bg-accent-wh40k rounded-full shrink-0" />
-            Maps
-          </h4>
-          <div className="pl-4 space-y-1 text-xs sm:text-sm text-secondary-wh40k">
-            <p>
-              Zone-level win rates and average scores across all historical
-              wars, grouped by zone type (e.g., Trenches, Fortress, Sanctuary).
-              Useful for identifying which zone types your guild consistently
-              wins or struggles with. Stats are split into offense (your guild
-              attacking) and defense (opponents attacking your zones).
-            </p>
-          </div>
-        </div>
-
-        {/* Offense / Defense Heroes */}
-        <div className="space-y-2">
-          <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center gap-2">
-            <span className="w-2 h-2 bg-accent-wh40k rounded-full shrink-0" />
-            Offense &amp; Defense Heroes — Hero Performance
-          </h4>
-          <div className="pl-4 space-y-2 text-xs sm:text-sm text-secondary-wh40k">
-            <p>
-              Powered by the{' '}
-              <code className="text-primary-wh40k">get_hero_performance</code>{' '}
-              database function. For each hero that appeared in an attack (or
-              defense), it calculates:
-            </p>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>
-                <strong>Uses</strong> — total appearances in completed battles
-              </li>
-              <li>
-                <strong>Win rate</strong> — wins / total uses
-              </li>
-              <li>
-                <strong>Avg score</strong> — mean score earned across all uses
-              </li>
-              <li>
-                <strong>Avg kills</strong> — mean units eliminated (requires
-                kill_count to be populated in the sync; older records show
-                &mdash;)
-              </li>
-            </ul>
-            <p>
-              Hero keys are extracted from the <code>attacker_units_json</code>{' '}
-              (or <code>defender_units_json</code>) JSONB column using{' '}
-              <code>
-                COALESCE(h-&gt;&gt;&apos;heroKey&apos;,
-                h-&gt;&gt;&apos;unitId&apos;)
-              </code>{' '}
-              since the field name differs by sync version.
-            </p>
-          </div>
-        </div>
-
-        {/* Lineups */}
-        <div className="space-y-2">
-          <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center gap-2">
-            <span className="w-2 h-2 bg-accent-wh40k rounded-full shrink-0" />
-            Lineups
-          </h4>
-          <div className="pl-4 space-y-1 text-xs sm:text-sm text-secondary-wh40k">
-            <p>
-              Shows the most-used attack (or defense) team compositions from{' '}
-              <code>guild_war_lineups</code>. Lineups are identified by a{' '}
-              <code>lineup_id</code> hash of the sorted hero keys, so the same
-              5-hero team always maps to the same lineup regardless of slot
-              order. Each lineup card shows win rate, total uses, and individual
-              hero portraits.
-            </p>
-          </div>
-        </div>
-
-        {/* Cores */}
-        <div className="space-y-2">
-          <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center gap-2">
-            <span className="w-2 h-2 bg-accent-wh40k rounded-full shrink-0" />
-            Cores — Composition Analysis
-          </h4>
-          <div className="pl-4 space-y-2 text-xs sm:text-sm text-secondary-wh40k">
-            <p>
-              Powered by the{' '}
-              <code className="text-primary-wh40k">
-                get_global_war_core_compositions
-              </code>{' '}
-              database function. A &quot;core&quot; is exactly three heroes that
-              appear together across 5-hero lineups. Two-hero results are kept
-              separate and explicitly labeled &quot;Pair synergy.&quot; The
-              function:
-            </p>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>Finds exact-size combinations within historical lineups</li>
-              <li>
-                Groups by sorted hero key hash (<code>core_id</code>)
-              </li>
-              <li>Reports total uses and win rate for each core</li>
-              <li>
-                Lists &quot;flex options&quot; — the additional heroes most
-                commonly paired with each core, with their individual win rate
-                contribution
-              </li>
-            </ul>
-            <p className="text-xs text-(--text-tertiary)">
-              Rankings are global rather than guild- or cluster-scoped. The
-              archived community aggregate contributes to 3-hero cores; other
-              exact sizes use tracked first-party battles.
-            </p>
-          </div>
-        </div>
-
-        {/* Team Analysis */}
-        <div className="space-y-2">
-          <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center gap-2">
-            <span className="w-2 h-2 bg-accent-wh40k rounded-full shrink-0" />
-            Team Analysis
-          </h4>
-          <div className="pl-4 space-y-2 text-xs sm:text-sm text-secondary-wh40k">
-            <p>
-              Lets you select up to 5 heroes and look up their historical win
-              rate as a lineup against all recorded opponents. Two hero pool
-              sources are available:
-            </p>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>
-                <strong className="text-primary-wh40k">Your Roster</strong> —
-                heroes from your synced player roster, showing actual rank/star
-                level. Portrait icons are resolved by matching the Loki API{' '}
-                <code>hero.id</code> against <code>hero_mappings.unit_id</code>.
-              </li>
-              <li>
-                <strong className="text-primary-wh40k">Full Catalog</strong> —
-                all heroes in <code>hero_mappings</code>, regardless of whether
-                you own them. Useful for scouting or planning.
-              </li>
-            </ul>
-            <p>
-              Win rate results are filtered to battles where <em>exactly</em>{' '}
-              the selected lineup was used, with breakdowns by opponent team,
-              zone type, and debuff level.
-            </p>
-          </div>
-        </div>
-
-        {/* Icon Resolution */}
-        <div className="space-y-2">
-          <h4 className="text-base sm:text-lg font-semibold text-(--accent) flex items-center gap-2">
-            <span className="w-2 h-2 bg-accent-wh40k rounded-full shrink-0" />
-            Hero Icons &amp; Display Names
-          </h4>
-          <div className="pl-4 space-y-1 text-xs sm:text-sm text-secondary-wh40k">
-            <p>
-              Hero portraits are resolved via the <code>hero_mappings</code>{' '}
-              table, which stores Discord CDN icon URLs in{' '}
-              <code>web_icon_url</code>. The catalog is fetched once per session
-              and cached in localStorage for 24 hours. If icons appear as grey
-              circles, the catalog may have a stale cache — a hard refresh
-              (Ctrl+Shift+R) will force a reload.
-            </p>
-            <p>
-              Hero IDs from the battle data (e.g., <code>ultraTigurius</code>)
-              are matched against
-              <code> hero_mappings.unit_id</code> using both exact match and
-              normalized (lowercase, alphanumeric-only) fallback. Display names
-              come from <code>hero_mappings.display_name</code>.
-            </p>
-          </div>
-        </div>
-      </div>
+      <Topic question="When do attacks start?">
+        <p>
+          Preparation lasts 24 hours and attacks last 36. The report uses the
+          scheduled end to work out both phases. All deadlines show UTC.
+          Estimates use the start time or a previous match when the schedule is
+          incomplete.
+        </p>
+        <p>
+          You can open the board during preparation, before an opponent is
+          known. After attacks end, the last score remains visible while the
+          final result syncs.
+        </p>
+      </Topic>
+      <Topic question="Which matches count toward the record?">
+        <p>
+          War history covers completed matches with a known opponent. The guild
+          record spans all war seasons. Changing the history filters narrows the
+          list below the record.
+        </p>
+        <p>
+          Win rate is wins divided by all recorded wins, losses and draws. A
+          draw or missing result ends a streak. Margin is your guild’s score
+          minus the opponent’s score. The average requires a result and both
+          scores. A dash means the value is unavailable.
+        </p>
+        <p>
+          Select a recent margin or an opponent to open the report. In Guild
+          Metrics, check the selected range before comparing totals. A fixed
+          number of recent wars can span more than one season.
+        </p>
+      </Topic>
+      <Topic question="How do I compare zones and maps?">
+        <p>
+          Open a match’s board for its layout. For comparisons across wars, use
+          Maps and choose a side. Offense measures your guild’s attacks. Defense
+          follows opponents attacking your zones. Compare similar battlefield
+          levels and check the number of attempts behind each rate.
+        </p>
+      </Topic>
+      <Topic question={<>Offense &amp; Defense Heroes — Hero Performance</>}>
+        <p>
+          Uses count appearances in completed battles. Win rate shows the share
+          of those appearances that ended in a win for the selected side.
+          Average score and kills describe the battles a hero appeared in. A
+          single hero’s contribution can’t be isolated from the lineup.
+        </p>
+        <p>
+          Offense reads <code>attacker_units_json</code> and defense reads{' '}
+          <code>defender_units_json</code>. A missing portrait can mean the hero
+          has no matching catalog image.
+        </p>
+      </Topic>
+      <Topic question="How do lineups, cores and pairs differ?">
+        <p>
+          A lineup groups the same heroes regardless of slot order. A core is
+          three heroes used together, while pair synergy covers two. Flex
+          options show other heroes seen alongside them.
+        </p>
+        <p>
+          Core rankings use global matches. Three-hero cores include archived
+          community data. Pairs use tracked battles. Compare the number of uses
+          before trusting a high win rate.
+        </p>
+      </Topic>
+      <Topic question="How do I check a team?">
+        <p>
+          In Team Analysis, pick five heroes from your synced roster or the full
+          catalog. Review recorded battles for that lineup by opponent, zone and
+          debuff. A team without recorded matches has no win rate yet.
+        </p>
+      </Topic>
     </details>
   )
 }

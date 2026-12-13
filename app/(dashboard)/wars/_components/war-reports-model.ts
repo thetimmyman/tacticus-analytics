@@ -1,11 +1,17 @@
+import {
+  buildPhaseFromMatch,
+  buildEstimatedPhaseFromMatch
+} from '@/app/lib/war/timing/phase-calculator'
+
 export interface WarMatch {
   id: string
   war_id: string
   opponent_guild_code?: string | null
   opponent_guild_name: string
   war_status: string
-  guild_score: number
-  opponent_score: number
+  opponent_is_unknown?: boolean
+  guild_score: number | null
+  opponent_score: number | null
   war_result: string | null
   war_start_date: string | null
   war_end_date: string | null
@@ -14,85 +20,90 @@ export interface WarMatch {
   raw_loki_data?: unknown
 }
 
-export interface WarStats {
-  total_wars: number
-  wars_won: number
-  wars_lost: number
-  wars_drawn: number
-  win_rate: number
-  current_rank: number | null
-  current_streak: number
-  streak_type: 'win' | 'loss' | null
-  avg_score_differential: number
-  recent_form: string
+export function knownOpponent(match: WarMatch) {
+  const name = match.opponent_guild_name?.trim()
+  return (
+    !!name &&
+    name.toLowerCase() !== 'unknown opponent' &&
+    !match.opponent_is_unknown
+  )
 }
 
-export function calculateWarStats(matches: WarMatch[]): WarStats {
-  const completedMatches = matches.filter((m) => m.war_status === 'completed')
-  const wins = completedMatches.filter((m) => m.war_result === 'win').length
-  const losses = completedMatches.filter((m) => m.war_result === 'loss').length
-  const draws = completedMatches.filter((m) => m.war_result === 'draw').length
-  const winRate =
-    completedMatches.length > 0 ? (wins / completedMatches.length) * 100 : 0
+export function scoreMargin(match: WarMatch) {
+  const { guild_score: us, opponent_score: them } = match
+  return us == null || them == null ? null : us - them
+}
 
-  let currentStreak = 0
-  let streakType: 'win' | 'loss' | null = null
-  const sortedMatches = [...completedMatches].sort(
-    (a, b) =>
-      new Date(b.war_end_date || 0).getTime() -
-      new Date(a.war_end_date || 0).getTime()
-  )
+export function warSchedule(
+  current: WarMatch | undefined,
+  latest: WarMatch | undefined,
+  now: number
+) {
+  if (current) return buildPhaseFromMatch(current, now)
+  if (!latest) return null
+  const estimate = buildEstimatedPhaseFromMatch(latest, now)
+  return estimate?.phase === 'active' ? null : estimate
+}
 
-  if (sortedMatches.length > 0) {
-    const latestMatch = sortedMatches[0]
-    const lastResult = latestMatch?.war_result
-    if (lastResult === 'win' || lastResult === 'loss') {
-      streakType = lastResult
-      for (const match of sortedMatches) {
-        if (match.war_result === lastResult) {
-          currentStreak++
-        } else {
-          break
-        }
-      }
+export function resultOf(match: WarMatch) {
+  const result = match.war_result
+  return result === 'win' || result === 'loss' || result === 'draw'
+    ? result
+    : 'unknown'
+}
+
+export function reportTime(match: WarMatch) {
+  const time = Date.parse(match.war_end_date || match.war_start_date || '')
+  return Number.isFinite(time) ? time : 0
+}
+
+export function warHistory(matches: WarMatch[]) {
+  return matches
+    .filter((m) => m.war_status === 'completed' && knownOpponent(m))
+    .sort((a, b) => reportTime(b) - reportTime(a))
+}
+
+export function calculateWarStats(matches: WarMatch[]) {
+  const completed = warHistory(matches)
+  const wins = completed.filter((m) => resultOf(m) === 'win').length
+  const losses = completed.filter((m) => resultOf(m) === 'loss').length
+  const draws = completed.filter((m) => resultOf(m) === 'draw').length
+  const decided = wins + losses + draws
+
+  const latest = completed[0]?.war_result
+  const streak = latest === 'win' || latest === 'loss' ? latest : null
+  let length = 0
+  if (streak)
+    for (const match of completed) {
+      if (match.war_result !== streak) break
+      length++
     }
-  }
 
-  const scoreDifferentials = completedMatches.map(
-    (m) => m.guild_score - m.opponent_score
-  )
-  const avgScoreDifferential =
-    scoreDifferentials.length > 0
-      ? scoreDifferentials.reduce((a, b) => a + b, 0) /
-        scoreDifferentials.length
-      : 0
-
-  const recentForm = sortedMatches
-    .slice(0, 5)
-    .map((m) => {
-      switch (m.war_result) {
-        case 'win':
-          return 'W'
-        case 'loss':
-          return 'L'
-        case 'draw':
-          return 'D'
-        default:
-          return '-'
-      }
-    })
-    .join('')
-
+  const margins = completed.flatMap((match) => {
+    const margin = scoreMargin(match)
+    return margin === null || resultOf(match) === 'unknown' ? [] : [margin]
+  })
+  const mean = margins.length
+    ? Math.round(margins.reduce((a, b) => a + b, 0) / margins.length)
+    : null
   return {
-    total_wars: completedMatches.length,
+    total_wars: completed.length,
+    decided,
+    scored: margins.length,
     wars_won: wins,
     wars_lost: losses,
     wars_drawn: draws,
-    win_rate: winRate,
-    current_rank: null,
-    current_streak: currentStreak,
-    streak_type: streakType,
-    avg_score_differential: Math.round(avgScoreDifferential),
-    recent_form: recentForm
+    win_rate: decided ? (wins / decided) * 100 : null,
+    current_streak: length,
+    streak_type: streak,
+    avg_score_differential: mean === 0 ? 0 : mean,
+    recent_form: completed
+      .slice(0, 5)
+      .map(
+        (m) => ({ win: 'W', loss: 'L', draw: 'D', unknown: '–' })[resultOf(m)]
+      )
+      .join('')
   }
 }
+
+export type WarStats = ReturnType<typeof calculateWarStats>

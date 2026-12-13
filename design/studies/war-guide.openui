@@ -1,0 +1,7 @@
+root = Stack([heading,choice,plan,verify])
+heading = StudyHeading("War report help","Clarify how to read a match and what the numbers include.","Keep help near every war view without pulling attention away from an active match.")
+choice = StudyPanel("One long technical note","Describe the underlying fields and functions for each page in order.","Alternative",[issue])
+issue = StudyNote("A player trying to understand a missing score must scan past implementation details. Season choices also differ between views.")
+plan = StudyPanel("Questions by task","Keep a short expandable guide below the report. Group the current match and history, comparisons, and team tools into separate questions.","Chosen",[detail])
+detail = StudyNote("Explain samples and missing outcomes before raw fields. Keep the two source fields available for readers who need to distinguish offense from defense. Make the question itself the keyboard and touch target.")
+verify = StudyNote("Open help with the keyboard in a narrow report. Check every question, field names, the end of the last answer and theme contrast with the fixed bottom navigation visible.")
