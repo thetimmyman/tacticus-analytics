@@ -620,4 +620,5 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.get_partner_war_counter_evidence(text[],integer,text,integer[],integer,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_partner_war_counter_evidence(text[],integer,text,integer[],integer,text) TO service_role;
+NOTIFY pgrst, 'reload schema';
 COMMIT;
