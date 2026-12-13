@@ -1,5 +1,5 @@
 import { personalRoom } from './war-room-forms'
-import { TEST_SNAPSHOT } from '@/app/lib/war/meta-insights/meta-insights.fixture'
+import { reportSnapshot } from './war-room-snapshot'
 import type {
   WarRoomData,
   MetaTeam,
@@ -201,11 +201,16 @@ function availability(team: MetaTeam, rank: number): TeamReadiness {
 function usage(): HeroUsage[] {
   return [...swarm, ...alpha, ...fast, 'blackForgefiend'].flatMap(
     (unit_id, i) =>
-      Array.from({ length: 1 + (i % 5) }, (_, p) => ({
+      Array.from({ length: i === 5 ? 8 : 1 + (i % 5) }, (_, p) => ({
         unit_id,
         is_mow: unit_id === 'blackForgefiend',
         player_id: 'member-' + p,
-        player_name: 'Example ' + (p + 1),
+        player_name:
+          p === 7
+            ? 'Example 1'
+            : p === 6
+              ? 'Example player with a very long display name'
+              : 'Example ' + (p + 1),
         war_id: 'example-battle',
         times_fielded: 1,
         times_died: (p + i) % 3 === 0 ? 1 : 0
@@ -246,9 +251,12 @@ export function roomData(
           .map((t) => availability(t, rank))
       : [],
     usage: used,
-    myUsage: used.filter(
-      (u) => u.player_id === 'member-0' && swarm.includes(u.unit_id)
-    )
+    myUsage:
+      scene === 'no-personal-usage'
+        ? []
+        : used.filter(
+            (u) => u.player_id === 'member-0' && swarm.includes(u.unit_id)
+          )
   }
 }
 
@@ -257,15 +265,19 @@ export function warRoomApi() {
   let teams = scene === 'room-empty' ? [] : shared()
   const mine = personalRoom(scene, shared())
   let stale = scene === 'shared-conflict'
+  let reports = 0
   let reads = 0,
     saves = 0
   return async (url: URL, init?: RequestInit) => {
     if (url.pathname === '/api/player/roster')
       return personalRoster(scene === 'unlinked' ? 'roster-error' : 'active')
-    if (url.pathname.endsWith('/meta-insights'))
-      return Response.json({
-        snapshot: scene === 'no-snapshot' ? null : TEST_SNAPSHOT
-      })
+    if (url.pathname.endsWith('/meta-insights')) {
+      if (scene === 'snapshot-retry' && ++reports === 1)
+        return Response.json({ error: 'Interrupted' }, { status: 503 })
+      if (scene === 'snapshot-pending')
+        await new Promise((resolve) => setTimeout(resolve, 4500))
+      return Response.json({ snapshot: reportSnapshot(scene) })
+    }
     if (url.pathname.includes('/personal')) return mine(url, init)
     if (url.pathname !== '/api/guild-war/war-room') return Response.json({})
     const guild = url.searchParams.get('guild') || own

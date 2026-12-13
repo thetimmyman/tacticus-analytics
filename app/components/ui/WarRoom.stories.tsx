@@ -59,3 +59,8 @@ export const PersonalPending = room(false)
 export const PersonalSaveRetry = room(false)
 export const PersonalDeleteRetry = room(false)
 export const LineRetry = room(false)
+
+export const SnapshotRetry = room()
+export const SnapshotPending = room()
+export const NoCells = room()
+export const NoPersonalUsage = room(false)

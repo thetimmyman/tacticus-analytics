@@ -14,6 +14,7 @@ import { useWarRoom } from './hooks/useWarRoom'
 import MetaTeamTable from './MetaTeamTable'
 import TeamFormDialog from './TeamFormDialog'
 import WarRoomAnalytics from './WarRoomAnalytics'
+import { SnapshotStatus } from './SnapshotStatus'
 import MatchupsPanel from './MatchupsPanel'
 import MyTeamsPanel from './MyTeamsPanel'
 import { useMetaInsights } from './use-meta-insights'
@@ -309,41 +310,37 @@ export default function WarRoomClient({
               rosterStatus={rosterStatus}
             />
           )}
-          {current === 'matchups' &&
-            (snapshot ? (
-              <MatchupsPanel
-                snapshot={snapshot}
-                offense={bySide.offense}
-                defense={bySide.defense}
-                readinessById={readinessById}
-                usedByUnit={usedByUnit}
+          {current === 'matchups' && (
+            <>
+              <SnapshotStatus
+                loaded={!!snapshot}
+                failed={insights.isError}
+                pending={insights.isPending}
+                refreshing={insights.isFetching}
+                refresh={() => void insights.refetch()}
               />
-            ) : (
-              <Panel>
-                <p
-                  role={insights.isError ? 'alert' : 'status'}
-                  className="text-sm"
-                >
-                  {insights.isPending
-                    ? 'Loading matchups…'
-                    : insights.isError
-                      ? 'Could not load matchups.'
-                      : 'No matchup data yet. The report updates hourly.'}
-                </p>
-                {insights.isError && (
-                  <Button
-                    className="mt-2 min-h-11 text-sm"
-                    type="button"
-                    variant="outline"
-                    onClick={() => void insights.refetch()}
-                  >
-                    Try again
-                  </Button>
-                )}
-              </Panel>
-            ))}
+              {snapshot && (
+                <MatchupsPanel
+                  snapshot={snapshot}
+                  rank={minRank}
+                  raidSeason={raidSeason}
+                  catalog={catalog}
+                  getHeroById={getHero}
+                  rosterStatus={rosterStatus}
+                  offense={bySide.offense}
+                  defense={bySide.defense}
+                  readinessById={readinessById}
+                  usedByUnit={usedByUnit}
+                />
+              )}
+            </>
+          )}
           {current === 'analytics' && (
-            <WarRoomAnalytics usage={data?.usage ?? []} catalog={catalog} />
+            <WarRoomAnalytics
+              usage={data?.usage ?? []}
+              myUsage={data?.myUsage ?? []}
+              catalog={catalog}
+            />
           )}
         </div>
       )}

@@ -90,11 +90,15 @@ export function TeamActions<T extends Team>({
   team: T
   info: Pick<TeamRoster, 'catalog' | 'raidSeason'> & {
     readinessAvailable?: boolean
-    canEdit: boolean
     disabled?: boolean
-    onEdit: (value: T) => void
-    onDelete: (value: T) => void
-  }
+  } & (
+      | { canEdit: false }
+      | {
+          canEdit: boolean
+          onEdit: (value: T) => void
+          onDelete: (value: T) => void
+        }
+    )
 }) {
   const link =
     team.side === 'offense' && info.readinessAvailable !== false
