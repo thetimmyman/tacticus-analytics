@@ -1,482 +1,149 @@
 'use client'
-
-import { memo } from 'react'
-import { PlayerLink } from '@/app/components/ui/PlayerLink'
-import { MechanicusEmptyState as EmptyState } from '@tacticus/ui-kit/loading'
-import { formatDamage } from '@tacticus/app-core/formatters'
-import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
+import { useState } from 'react'
+import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
 import type { SetWinner } from '@tacticus/app-core/votlw.types'
+import { PlayerLink } from '@/app/components/ui/PlayerLink'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { formatNumber } from '@/app/lib/utils/number-format'
+import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
+import {
+  stageAwards,
+  visibleStages,
+  type SeasonContext,
+  type StageAward
+} from './season-report'
 
-interface VOTLWIndividualAwardsProps {
-  setWinners: SetWinner[]
-}
-
-function VOTLWIndividualAwards({ setWinners }: VOTLWIndividualAwardsProps) {
-  // Sets with data only, Mythic first (M5-M1), then Legendary (L5-L1).
-  const sortedWinners = [...setWinners]
-    .filter((set) => {
-      return (
-        set.gold ||
-        set.silver ||
-        set.bronze ||
-        set.mostDamage ||
-        set.biggestHit ||
-        set.sideBoss1 ||
-        set.sideBoss2
-      )
-    })
-    .sort((a, b) => {
-      if (a.rarity === 'Mythic' && b.rarity !== 'Mythic') return -1
-      if (a.rarity !== 'Mythic' && b.rarity === 'Mythic') return 1
-      return b.set - a.set
-    })
-
+function Stage({ row }: { row: SetWinner }) {
+  const boss = getBossDisplayName(row.bossName)
   return (
-    <div className="scheme-dark relative overflow-hidden rounded-lg border-2 border-purple-700/30 bg-black bg-linear-to-br from-purple-950/20 via-black to-purple-950/20 p-6">
-      {/* Decorative elements */}
-      <div className="absolute inset-0">
-        <div className="absolute top-0 left-0 w-full h-full bg-[repeating-linear-gradient(45deg,transparent,transparent_10px,rgba(147,51,234,0.03)_10px,rgba(147,51,234,0.03)_20px)]" />
-      </div>
-
-      <div className="absolute -top-12 -left-12 w-48 h-48 text-purple-900/20 transform -rotate-12">
-        ⚔️
-      </div>
-      <div className="absolute bottom-0 right-0 w-48 h-48 text-purple-900/20 transform rotate-12">
-        🏆
-      </div>
-
-      <div className="relative z-10">
-        <h3 className="text-2xl font-black mb-4 uppercase tracking-wider">
-          <span
-            className="bg-linear-to-r from-purple-500 via-pink-500 to-purple-500 bg-clip-text text-transparent animate-[shimmer_3s_ease-in-out_infinite]"
-            style={{ backgroundSize: '200% auto' }}
-          >
-            Champion Stats
-          </span>
-          <div className="text-xs text-purple-400/80 mt-1">
-            Battle Records & Achievements
-          </div>
-        </h3>
-
-        {/* Responsive info for desktop */}
-        {sortedWinners.length > 0 && (
-          <div className="hidden lg:block text-xs text-purple-400/80 mb-2">
-            Showing: Level, Boss Name, all award categories
-          </div>
-        )}
-
-        {sortedWinners.length === 0 ? (
-          <EmptyState
-            title="No Data Available"
-            description="No Champion Stats Available"
-          />
-        ) : (
-          <>
-            {/* Desktop Table View - Two-line layout for better space utilization */}
-            <div className="hidden lg:block">
-              <div className="overflow-x-auto rounded-lg bg-black/40">
-                <table className="w-full text-xs 2xl:text-sm">
-                  <thead className="bg-purple-950/30 border-b-2 border-purple-700/50">
-                    <tr className="text-purple-400">
-                      <th className="w-24 p-2 text-left font-black uppercase tracking-wider text-xs">
-                        Battle
-                      </th>
-                      <th className="p-2 text-center border-l border-purple-800/30">
-                        🥇 Gold Medal
-                      </th>
-                      <th className="p-2 text-center border-l border-purple-800/30">
-                        🥈 Silver Medal
-                      </th>
-                      <th className="p-2 text-center border-l border-purple-800/30">
-                        🥉 Bronze Medal
-                      </th>
-                      <th className="p-2 text-center border-l border-purple-800/30">
-                        💥 Most DMG
-                      </th>
-                      <th className="p-2 text-center border-l border-purple-800/30">
-                        👹 Side 1
-                      </th>
-                      <th className="p-2 text-center border-l border-purple-800/30">
-                        👹 Side 2
-                      </th>
-                      <th className="p-2 text-center border-l border-purple-800/30">
-                        🎯 Big Hit
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sortedWinners.map((set) => (
-                      <tr
-                        key={`${set.rarity}-${set.set}`}
-                        className={`border-b border-purple-900/20 hover:bg-purple-950/20 transition-colors ${set.rarity === 'Mythic' ? 'bg-orange-900/10' : ''}`}
-                      >
-                        {/* Battle Column - Two lines: Level + Boss Name */}
-                        <td
-                          className={`p-2 font-black text-sm ${set.rarity === 'Mythic' ? 'text-orange-400' : 'text-purple-400'}`}
-                        >
-                          <div className="text-sm font-black">
-                            {set.levelString}
-                          </div>
-                          <div
-                            className="text-xs text-purple-300/80 mt-0.5 truncate"
-                            title={getBossDisplayName(set.bossName)}
-                          >
-                            {getBossDisplayName(set.bossName)}
-                          </div>
-                        </td>
-
-                        {/* Gold Medal - Two lines: Player + Damage */}
-                        <td className="p-2 border-l border-purple-800/20 text-center">
-                          {set.gold ? (
-                            <>
-                              <div className="text-xs font-semibold truncate">
-                                <PlayerLink playerName={set.gold}>
-                                  <span className="text-yellow-400 hover:text-yellow-300">
-                                    {set.gold}
-                                  </span>
-                                </PlayerLink>
-                              </div>
-                              <div className="text-xs text-yellow-300/80 mt-0.5">
-                                {set.goldValue
-                                  ? formatDamage(set.goldValue, 1)
-                                  : '-'}
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-xs text-secondary-wh40k">
-                              -
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Silver Medal - Two lines: Player + Damage */}
-                        <td className="p-2 border-l border-purple-800/20 text-center">
-                          {set.silver ? (
-                            <>
-                              <div className="text-xs font-semibold truncate">
-                                <PlayerLink playerName={set.silver}>
-                                  <span className="text-primary-wh40k hover:text-white">
-                                    {set.silver}
-                                  </span>
-                                </PlayerLink>
-                              </div>
-                              <div className="text-xs text-[color-mix(in_srgb,var(--text-secondary)_60%,transparent)] mt-0.5">
-                                {set.silverValue
-                                  ? formatDamage(set.silverValue, 1)
-                                  : '-'}
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-xs text-secondary-wh40k">
-                              -
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Bronze Medal - Two lines: Player + Damage */}
-                        <td className="p-2 border-l border-purple-800/20 text-center">
-                          {set.bronze ? (
-                            <>
-                              <div className="text-xs font-semibold truncate">
-                                <PlayerLink playerName={set.bronze}>
-                                  <span className="text-orange-500 hover:text-orange-400">
-                                    {set.bronze}
-                                  </span>
-                                </PlayerLink>
-                              </div>
-                              <div className="text-xs text-orange-400/80 mt-0.5">
-                                {set.bronzeValue
-                                  ? formatDamage(set.bronzeValue, 1)
-                                  : '-'}
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-xs text-secondary-wh40k">
-                              -
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Most Damage - Hidden on smaller screens */}
-                        <td className="p-2 border-l border-purple-800/20 text-center">
-                          {set.mostDamage ? (
-                            <>
-                              <div className="text-xs font-semibold truncate">
-                                <PlayerLink playerName={set.mostDamage}>
-                                  <span className="text-red-400 hover:text-red-300">
-                                    {set.mostDamage}
-                                  </span>
-                                </PlayerLink>
-                              </div>
-                              <div className="text-xs text-red-400/80 mt-0.5">
-                                {set.mostDamageValue
-                                  ? formatDamage(set.mostDamageValue, 1)
-                                  : '-'}
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-xs text-secondary-wh40k">
-                              -
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Side Boss 1 - Hidden on smaller screens */}
-                        <td className="p-2 border-l border-purple-800/20 text-center">
-                          {set.sideBoss1 ? (
-                            <>
-                              <div className="text-xs font-semibold truncate">
-                                <PlayerLink playerName={set.sideBoss1}>
-                                  <span className="text-purple-400 hover:text-purple-300">
-                                    {set.sideBoss1}
-                                  </span>
-                                </PlayerLink>
-                              </div>
-                              <div className="text-xs text-purple-400/80 mt-0.5">
-                                {set.sideBoss1Value
-                                  ? formatDamage(set.sideBoss1Value, 1)
-                                  : '-'}
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-xs text-secondary-wh40k">
-                              -
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Side Boss 2 - Hidden on smaller screens */}
-                        <td className="p-2 border-l border-purple-800/20 text-center">
-                          {set.sideBoss2 ? (
-                            <>
-                              <div className="text-xs font-semibold truncate">
-                                <PlayerLink playerName={set.sideBoss2}>
-                                  <span className="text-purple-400 hover:text-purple-300">
-                                    {set.sideBoss2}
-                                  </span>
-                                </PlayerLink>
-                              </div>
-                              <div className="text-xs text-purple-400/80 mt-0.5">
-                                {set.sideBoss2Value
-                                  ? formatDamage(set.sideBoss2Value, 1)
-                                  : '-'}
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-xs text-secondary-wh40k">
-                              -
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Biggest Hit - Hidden on smaller screens */}
-                        <td className="p-2 border-l border-purple-800/20 text-center">
-                          {set.biggestHit ? (
-                            <>
-                              <div className="text-xs font-semibold truncate">
-                                <PlayerLink playerName={set.biggestHit}>
-                                  <span className="text-blue-400 hover:text-blue-300">
-                                    {set.biggestHit}
-                                  </span>
-                                </PlayerLink>
-                              </div>
-                              <div className="text-xs text-blue-400/80 mt-0.5">
-                                {set.biggestHitValue
-                                  ? formatDamage(set.biggestHitValue, 1)
-                                  : '-'}
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-xs text-secondary-wh40k">
-                              -
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Mobile Card View */}
-            <div className="lg:hidden space-y-4">
-              {sortedWinners.map((set) => (
-                <div
-                  key={`${set.rarity}-${set.set}`}
-                  className={`border rounded-lg p-4 ${
-                    set.rarity === 'Mythic'
-                      ? 'bg-orange-900/20 border-[color-mix(in_srgb,var(--accent)_50%,transparent)]'
-                      : 'bg-card/50 border-primary-wh40k'
-                  }`}
-                >
-                  <div
-                    className={`text-lg font-bold mb-3 ${
-                      set.rarity === 'Mythic'
-                        ? 'text-(--accent)'
-                        : 'text-(--accent)'
-                    }`}
-                  >
-                    {set.levelString} - {getBossDisplayName(set.bossName)}
-                  </div>
-
-                  {/* Medal Winners */}
-                  <div className="space-y-3 mb-4">
-                    {set.gold && (
-                      <div className="flex items-center justify-between p-2 bg-yellow-900/20 rounded-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xl">🥇</span>
-                          <div>
-                            <div className="font-medium">
-                              <PlayerLink playerName={set.gold}>
-                                {set.gold}
-                              </PlayerLink>
-                            </div>
-                            <div className="text-xs text-text-muted">
-                              Avg:{' '}
-                              {set.goldValue
-                                ? formatDamage(set.goldValue, 1)
-                                : '-'}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-sm font-bold text-(--primary)">
-                          Gold
-                        </div>
-                      </div>
-                    )}
-
-                    {set.silver && (
-                      <div className="flex items-center justify-between p-2 bg-card/30 hover:bg-card/80 transition-colors duration-200 rounded-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xl">🥈</span>
-                          <div>
-                            <div className="font-medium">
-                              <PlayerLink playerName={set.silver}>
-                                {set.silver}
-                              </PlayerLink>
-                            </div>
-                            <div className="text-xs text-text-muted">
-                              Avg:{' '}
-                              {set.silverValue
-                                ? formatDamage(set.silverValue, 1)
-                                : '-'}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-sm font-bold text-secondary-wh40k">
-                          Silver
-                        </div>
-                      </div>
-                    )}
-
-                    {set.bronze && (
-                      <div className="flex items-center justify-between p-2 bg-orange-900/20 rounded-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xl">🥉</span>
-                          <div>
-                            <div className="font-medium">
-                              <PlayerLink playerName={set.bronze}>
-                                {set.bronze}
-                              </PlayerLink>
-                            </div>
-                            <div className="text-xs text-text-muted">
-                              Avg:{' '}
-                              {set.bronzeValue
-                                ? formatDamage(set.bronzeValue, 1)
-                                : '-'}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-sm font-bold text-orange-600">
-                          Bronze
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Other Awards Grid */}
-                  <div className="grid grid-cols-2 gap-2 text-sm">
-                    {set.mostDamage && (
-                      <div className="p-2 bg-card/30 hover:bg-card/80 transition-colors duration-200 rounded-sm">
-                        <div className="flex items-center gap-1 text-xs text-text-muted mb-1">
-                          <span>💥</span> Most Damage
-                        </div>
-                        <div className="font-medium">
-                          <PlayerLink playerName={set.mostDamage}>
-                            {set.mostDamage}
-                          </PlayerLink>
-                        </div>
-                        <div className="text-xs text-text-muted">
-                          {set.mostDamageValue
-                            ? formatDamage(set.mostDamageValue, 1)
-                            : '-'}
-                        </div>
-                      </div>
-                    )}
-
-                    {set.biggestHit && (
-                      <div className="p-2 bg-card/30 hover:bg-card/80 transition-colors duration-200 rounded-sm">
-                        <div className="flex items-center gap-1 text-xs text-text-muted mb-1">
-                          <span>🎯</span> Biggest Hit
-                        </div>
-                        <div className="font-medium">
-                          <PlayerLink playerName={set.biggestHit}>
-                            {set.biggestHit}
-                          </PlayerLink>
-                        </div>
-                        <div className="text-xs text-text-muted">
-                          {set.biggestHitValue
-                            ? formatDamage(set.biggestHitValue, 1)
-                            : '-'}
-                        </div>
-                      </div>
-                    )}
-
-                    {set.sideBoss1 && (
-                      <div className="p-2 bg-card/30 hover:bg-card/80 transition-colors duration-200 rounded-sm">
-                        <div className="flex items-center gap-1 text-xs text-text-muted mb-1">
-                          <span>👹</span> Side Boss 1
-                        </div>
-                        <div className="font-medium">
-                          <PlayerLink playerName={set.sideBoss1}>
-                            {set.sideBoss1}
-                          </PlayerLink>
-                        </div>
-                        <div className="text-xs text-text-muted">
-                          {set.sideBoss1Value
-                            ? formatDamage(set.sideBoss1Value, 1)
-                            : '-'}
-                        </div>
-                      </div>
-                    )}
-
-                    {set.sideBoss2 && (
-                      <div className="p-2 bg-card/30 hover:bg-card/80 transition-colors duration-200 rounded-sm">
-                        <div className="flex items-center gap-1 text-xs text-text-muted mb-1">
-                          <span>👹</span> Side Boss 2
-                        </div>
-                        <div className="font-medium">
-                          <PlayerLink playerName={set.sideBoss2}>
-                            {set.sideBoss2}
-                          </PlayerLink>
-                        </div>
-                        <div className="text-xs text-text-muted">
-                          {set.sideBoss2Value
-                            ? formatDamage(set.sideBoss2Value, 1)
-                            : '-'}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+    <div className="flex min-w-0 items-center gap-2">
+      <span aria-hidden>
+        <BossPortrait bossName={boss} lookupName={row.bossName} size="small" />
+      </span>
+      <div className="min-w-0">
+        <span className="font-bold text-sky-200">{row.levelString}</span>
+        <p className="text-sm font-semibold whitespace-normal wrap-anywhere text-slate-50">
+          {boss}
+        </p>
       </div>
     </div>
   )
 }
 
-export default memo(VOTLWIndividualAwards)
+export default function VOTLWIndividualAwards({
+  setWinners,
+  ...context
+}: SeasonContext & { setWinners: SetWinner[] }) {
+  const [search, setSearch] = useState('')
+  const rows = visibleStages(setWinners, search)
+  const renderAward = (row: SetWinner, { key }: StageAward) => {
+    const name = row[key]
+    const value = row[`${key}Value`]
+    if (!name)
+      return (
+        <span aria-label="No award" className="text-sm text-slate-400">
+          —
+        </span>
+      )
+    return (
+      <PlayerLink
+        {...context}
+        playerName={name}
+        className="inline-flex min-h-11 min-w-11 flex-col justify-center whitespace-normal"
+      >
+        <span className="text-sm font-semibold wrap-anywhere text-slate-50">
+          {name}
+        </span>
+        <span className="text-xs text-slate-300 tabular-nums">
+          {value == null ? 'Unavailable' : formatNumber(value)}
+        </span>
+      </PlayerLink>
+    )
+  }
+  const columns: DataTableColumn<SetWinner>[] = [
+    {
+      key: 'stage',
+      header: 'Stage',
+      rowHeader: true,
+      sortable: false,
+      render: (row) => <Stage row={row} />,
+      className: 'min-w-36 max-w-52'
+    },
+    ...stageAwards.map((award) => ({
+      key: award.key,
+      header: award.label,
+      headerTitle: award.metric,
+      sortable: false,
+      render: (row: SetWinner) => renderAward(row, award),
+      className: 'min-w-28 max-w-48'
+    }))
+  ]
+  return (
+    <section className="scheme-dark min-w-0 overflow-hidden rounded-xl border border-slate-700 bg-black bg-linear-to-br from-[#171e30] to-[#0d111b] text-slate-50">
+      <div className="space-y-2 p-(--kit-pad)">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold">Champion Stats</h2>
+            <p className="text-sm text-slate-300">
+              Battle Records &amp; Achievements
+            </p>
+          </div>
+          {setWinners.length > 0 && (
+            <input
+              aria-label="Search stage awards"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Stage, boss or player"
+              className="min-h-11 w-full min-w-0 rounded-lg border border-slate-600 bg-(--input-bg) px-3 text-base text-(--input-text) sm:w-64 sm:text-sm"
+            />
+          )}
+        </header>
+        {setWinners.length > 0 && (
+          <p className="text-xs text-slate-300">
+            Showing: Level, boss and winners. Medals and primes use adjusted
+            average damage. Most damage shows the stage total.
+          </p>
+        )}
+      </div>
+      {rows.length ? (
+        <DataTable
+          aria-label="Stage winners and damage"
+          density="compact"
+          rows={rows}
+          rowKey={(row) => row.levelString}
+          columns={columns}
+          tableFrom="xl"
+          stickyFirstColumn
+          mobileCard={(row) => (
+            <article className="min-w-0 space-y-2">
+              <Stage row={row} />
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-4">
+                {stageAwards.map((award) => (
+                  <div
+                    key={award.key}
+                    className="min-w-0 border-t border-slate-600/80 pt-1.5"
+                  >
+                    <dt className="text-xs font-semibold text-slate-300">
+                      {award.label}
+                    </dt>
+                    <dd className="min-w-0">{renderAward(row, award)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </article>
+          )}
+        />
+      ) : (
+        <p
+          role="status"
+          className="px-(--kit-pad) pb-(--kit-pad) text-sm text-slate-300"
+        >
+          {search
+            ? 'No awarded stage matches this search.'
+            : 'No stage has a qualifying award yet. Check the scoring rules for eligibility.'}
+        </p>
+      )}
+    </section>
+  )
+}

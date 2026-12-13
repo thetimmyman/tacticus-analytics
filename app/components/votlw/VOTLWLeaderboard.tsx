@@ -1,378 +1,220 @@
 'use client'
-
-import { useState, memo, useMemo, useRef } from 'react'
-import { PlayerLink } from '@/app/components/ui/PlayerLink'
-import { formatNumber } from '@tacticus/app-core/formatters'
+import { useState } from 'react'
+import { ArrowUpRight, ChevronDown, Search } from 'lucide-react'
 import type { PlayerPoints } from '@tacticus/app-core/votlw.types'
+import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
+import { PlayerLink } from '@/app/components/ui/PlayerLink'
+import { formatNumber } from '@/app/lib/utils/number-format'
+import {
+  pointValue,
+  rankedPlayers,
+  type RankedPlayer,
+  type SeasonContext
+} from './season-report'
 
-interface VOTLWLeaderboardProps {
+type Props = SeasonContext & {
   playerPoints: PlayerPoints[]
+  onScore?: (name: string) => void
 }
+const average = (row: PlayerPoints) =>
+  row.tokenCount > row.sweeps + row.crashes
+    ? formatNumber(row.avgDamagePerHit)
+    : '—'
 
-function VOTLWLeaderboard({ playerPoints }: VOTLWLeaderboardProps) {
-  const [showLeaderboard, setShowLeaderboard] = useState(false)
-  const [leaderboardSearch, setLeaderboardSearch] = useState('')
-  const [scrollTop, setScrollTop] = useState(0)
-
-  const containerRef = useRef<HTMLDivElement>(null)
-  const ITEM_HEIGHT = 45 // Height of each table row in pixels
-  const CONTAINER_HEIGHT = 400 // Max height of scrollable container
-  const BUFFER_SIZE = 5 // Number of items to render outside viewport
-
-  const filteredPlayers = useMemo(() => {
-    return playerPoints.filter((p) =>
-      p.displayName.toLowerCase().includes(leaderboardSearch.toLowerCase())
+const count = (n: number, noun: string) => n + ' ' + noun + (n === 1 ? '' : 's')
+export default function VOTLWLeaderboard({
+  playerPoints,
+  onScore,
+  ...context
+}: Props) {
+  const [all, showAll] = useState(false)
+  const [search, setSearch] = useState('')
+  const matches = rankedPlayers(playerPoints, all ? search : '')
+  const rows = all ? matches : matches.slice(0, 5)
+  const name = ({ player }: RankedPlayer) => (
+    <PlayerLink
+      {...context}
+      playerName={player.displayName}
+      className="inline-flex min-h-11 min-w-11 items-center font-semibold wrap-anywhere text-slate-50"
+    />
+  )
+  const score = ({ player }: RankedPlayer) =>
+    onScore ? (
+      <button
+        type="button"
+        onClick={() => onScore(player.displayName)}
+        aria-haspopup="dialog"
+        aria-label={
+          pointValue(player.totalPoints) + ' points for ' + player.displayName
+        }
+        className="inline-flex min-h-11 min-w-11 items-center justify-end gap-1 rounded-md px-1 font-bold text-sky-200 underline decoration-sky-300/50 underline-offset-4 tabular-nums hover:text-white"
+      >
+        {pointValue(player.totalPoints)}
+        <ArrowUpRight aria-hidden className="size-4" />
+      </button>
+    ) : (
+      <strong>{pointValue(player.totalPoints)}</strong>
     )
-  }, [playerPoints, leaderboardSearch])
-
-  const { visibleItems, totalHeight, offsetY } = useMemo(() => {
-    const itemCount = filteredPlayers.length
-    const visibleCount = Math.ceil(CONTAINER_HEIGHT / ITEM_HEIGHT)
-    const startIndex = Math.max(
-      0,
-      Math.floor(scrollTop / ITEM_HEIGHT) - BUFFER_SIZE
-    )
-    const endIndex = Math.min(
-      itemCount,
-      startIndex + visibleCount + BUFFER_SIZE * 2
-    )
-
-    return {
-      visibleItems: filteredPlayers
-        .slice(startIndex, endIndex)
-        .map((player, idx) => ({
-          player,
-          index: startIndex + idx
-        })),
-      totalHeight: itemCount * ITEM_HEIGHT,
-      offsetY: startIndex * ITEM_HEIGHT
+  const columns: DataTableColumn<RankedPlayer>[] = [
+    {
+      key: 'rank',
+      header: 'Rank',
+      sortable: false,
+      render: (row) => (
+        <span className="font-semibold tabular-nums">#{row.rank}</span>
+      )
+    },
+    {
+      key: 'player',
+      header: 'Player',
+      rowHeader: true,
+      sortable: false,
+      render: name,
+      className: 'whitespace-normal!'
+    },
+    {
+      key: 'points',
+      header: 'Points',
+      align: 'right',
+      sortable: false,
+      render: score
+    },
+    {
+      key: 'average',
+      header: 'Avg. hit',
+      align: 'right',
+      sortable: false,
+      render: (row) => average(row.player)
+    },
+    {
+      key: 'tokens',
+      header: 'Tokens',
+      align: 'right',
+      sortable: false,
+      render: (row) => row.player.tokenCount
+    },
+    {
+      key: 'sweeps',
+      header: 'Sweeps',
+      align: 'right',
+      sortable: false,
+      render: (row) => row.player.sweeps
+    },
+    {
+      key: 'oneShots',
+      header: 'One-shots',
+      align: 'right',
+      sortable: false,
+      render: (row) => row.player.oneShots
+    },
+    {
+      key: 'bombs',
+      header: 'Bombs',
+      align: 'right',
+      sortable: false,
+      render: (row) => row.player.bombsUsed
+    },
+    {
+      key: 'crashes',
+      header: 'Zero hits',
+      align: 'right',
+      sortable: false,
+      render: (row) => row.player.crashes
     }
-  }, [filteredPlayers, scrollTop, ITEM_HEIGHT, CONTAINER_HEIGHT, BUFFER_SIZE])
-
-  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    setScrollTop(e.currentTarget.scrollTop)
-  }
-
+  ]
   return (
-    <div className="scheme-dark relative overflow-hidden rounded-lg border-2 border-yellow-700/30 bg-black bg-linear-to-br from-yellow-950/20 via-black to-yellow-950/20 p-6">
-      {/* Decorative elements */}
-      <div className="absolute inset-0">
-        <div className="absolute top-0 left-0 w-full h-full bg-[repeating-linear-gradient(45deg,transparent,transparent_10px,rgba(234,179,8,0.03)_10px,rgba(234,179,8,0.03)_20px)]" />
-      </div>
-
-      <div className="absolute -top-12 -right-12 w-48 h-48 text-yellow-900/20 transform rotate-12">
-        🏆
-      </div>
-
-      <div className="relative z-10">
-        {/* Header with toggle button - responsive layout */}
-        <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-3 mb-4">
-          <h3 className="text-2xl font-black uppercase tracking-wider">
-            <span
-              className="bg-linear-to-r from-yellow-500 via-amber-500 to-yellow-500 bg-clip-text text-transparent animate-[shimmer_3s_ease-in-out_infinite]"
-              style={{ backgroundSize: '200% auto' }}
-            >
-              Battle Leaderboard
-            </span>
-            <div className="text-xs text-yellow-400/60 mt-1">
-              Full Season Rankings
-            </div>
-          </h3>
-
+    <section className="scheme-dark min-w-0 overflow-hidden rounded-xl border border-slate-700 bg-black bg-linear-to-br from-[#171e30] to-[#0d111b] text-slate-50">
+      <header className="flex flex-wrap items-center justify-between gap-2 p-(--kit-pad)">
+        <div>
+          <h2 className="text-base font-bold">Battle Leaderboard</h2>
+          <p className="text-sm text-slate-300">
+            <span>Full Season Rankings</span> · {playerPoints.length} with
+            points
+          </p>
+        </div>
+        {playerPoints.length > 0 && (
           <button
-            onClick={() => setShowLeaderboard(!showLeaderboard)}
-            className="px-4 py-2 bg-yellow-900/30 border border-yellow-600/50 rounded-lg hover:bg-yellow-800/40 transition-all duration-300 flex items-center justify-center gap-2 text-yellow-400 w-full md:w-auto"
+            type="button"
+            aria-expanded={all}
+            onClick={() => showAll((old) => !old)}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-600 px-3 text-sm font-semibold hover:bg-white/10"
           >
-            <span className="text-lg">{showLeaderboard ? '📊' : '📈'}</span>
-            <span className="text-sm font-bold">
-              {showLeaderboard ? 'Hide' : 'Show'} Full Rankings
-            </span>
-            <span
-              className={`transition-transform ${showLeaderboard ? 'rotate-180' : ''}`}
-            >
-              ▼
-            </span>
+            {all ? 'Show top five' : 'Show Full Rankings'}
+            <ChevronDown
+              aria-hidden
+              className={'size-4 ' + (all ? 'rotate-180' : '')}
+            />
           </button>
-        </div>
-
-        {/* Top 3 Always Visible */}
-        <div className="space-y-3 mb-4">
-          {playerPoints.slice(0, 3).map((player, index) => {
-            const medals = ['🥇', '🥈', '🥉'][index]
-            const borderColors = [
-              'border-yellow-500',
-              'border-gray-400',
-              'border-orange-600'
-            ][index]
-            const glowColors = [
-              'shadow-[0_0_20px_rgba(234,179,8,0.5)]',
-              'shadow-[0_0_20px_rgba(156,163,175,0.3)]',
-              'shadow-[0_0_20px_rgba(234,88,12,0.3)]'
-            ][index]
-
-            return (
-              <div
-                key={player.displayName}
-                className={`relative p-4 rounded-lg border-2 ${borderColors} ${glowColors} bg-linear-to-br from-black/80 to-yellow-950/30 hover:scale-[1.02] transition-transform`}
-              >
-                <div className="absolute -top-3 -left-3 text-4xl">{medals}</div>
-                <div className="flex justify-between items-center mb-2">
-                  <span className="font-bold text-lg text-yellow-100 ml-6">
-                    <PlayerLink playerName={player.displayName}>
-                      {player.displayName}
-                    </PlayerLink>
-                  </span>
-                  <span className="font-black text-2xl bg-linear-to-r from-yellow-400 to-amber-400 bg-clip-text text-transparent">
-                    {player.totalPoints} pts
-                  </span>
-                </div>
-
-                <div className="text-xs text-yellow-200/80 space-y-1">
-                  <div className="flex flex-wrap gap-3">
-                    {player.awards.goldMedals > 0 && (
-                      <span className="bg-yellow-900/30 px-2 py-1 rounded-sm">
-                        🥇 {player.awards.goldMedals}
-                      </span>
-                    )}
-                    {player.awards.silverMedals > 0 && (
-                      <span className="bg-card/30 px-2 py-1 rounded-sm">
-                        🥈 {player.awards.silverMedals}
-                      </span>
-                    )}
-                    {player.awards.bronzeMedals > 0 && (
-                      <span className="bg-orange-900/30 px-2 py-1 rounded-sm">
-                        🥉 {player.awards.bronzeMedals}
-                      </span>
-                    )}
-                    {player.awards.mostDamageAwards > 0 && (
-                      <span className="bg-red-900/30 px-2 py-1 rounded-sm">
-                        💥 {player.awards.mostDamageAwards}
-                      </span>
-                    )}
-                    {(player.awards.sideBoss1Wins || 0) +
-                      (player.awards.sideBoss2Wins || 0) >
-                      0 && (
-                      <span className="bg-purple-900/30 px-2 py-1 rounded-sm">
-                        👹{' '}
-                        {(player.awards.sideBoss1Wins || 0) +
-                          (player.awards.sideBoss2Wins || 0)}
-                      </span>
-                    )}
-                    {player.awards.biggestHitAwards > 0 && (
-                      <span className="bg-blue-900/30 px-2 py-1 rounded-sm">
-                        🎯 {player.awards.biggestHitAwards}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs mt-2">
-                    <span className="text-yellow-400">
-                      ⚔️ Avg: {formatNumber(player.avgDamagePerHit)}
-                    </span>
-                    <span className="text-yellow-400">
-                      🎫 Tokens Spent: {formatNumber(player.tokenCount)}
-                    </span>
-                    <span className="text-yellow-300">
-                      🧹 Sweeps: {formatNumber(player.sweeps)}
-                    </span>
-                    <span className="text-purple-300">
-                      ⚡ One-Shots: {formatNumber(player.oneShots)}
-                    </span>
-                    <span className="text-orange-300">
-                      💣 Bombs: {formatNumber(player.bombsUsed)}
-                    </span>
-                    <span className="text-red-300">
-                      ⚠️ Crashes: {formatNumber(player.crashes)}
-                    </span>
-                  </div>
-                  {player.awards.topKiller && (
-                    <div className="text-green-400 font-bold">
-                      🔪 TOP KILLER
-                    </div>
-                  )}
-                  {player.awards.bestBomber && (
-                    <div className="text-orange-400 font-bold">
-                      💣 BEST BOMBER
-                    </div>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-
-        {/* Collapsible Full Leaderboard */}
-        {showLeaderboard && (
-          <div className="mt-6 p-4 bg-black/60 rounded-lg border border-yellow-800/30">
-            {/* Search and Pagination Controls */}
-            <div className="flex flex-col md:flex-row justify-between items-center gap-4 mb-4">
-              <input
-                type="text"
-                placeholder="🔍 Search player..."
-                value={leaderboardSearch}
-                onChange={(e) => {
-                  setLeaderboardSearch(e.target.value)
-                  setScrollTop(0) // Reset scroll position on search
-                }}
-                className="px-4 py-2 bg-yellow-950/30 border border-yellow-700/50 rounded-lg text-yellow-100 placeholder-yellow-600/50 focus:outline-hidden focus:border-yellow-500 w-full md:w-64"
-              />
-
-              {/* Results Info */}
-              <div className="text-sm text-yellow-400">
-                {filteredPlayers.length} of {playerPoints.length} players
-              </div>
-            </div>
-
-            {/* Virtual Scrolling Leaderboard */}
-            <div className="overflow-x-auto">
-              <div className="w-full text-sm">
-                {/* Fixed Header */}
-                <div className="border-b border-yellow-700/50 bg-black/40 sticky top-0 z-10">
-                  <div className="flex min-w-[1200px]">
-                    <div className="shrink-0 w-12 p-2 text-yellow-400 font-medium">
-                      #
-                    </div>
-                    <div className="shrink-0 w-48 p-2 text-yellow-400 font-medium">
-                      Player
-                    </div>
-                    <div className="shrink-0 w-20 p-2 text-center text-yellow-400 font-medium">
-                      Points
-                    </div>
-                    <div className="shrink-0 w-12 p-2 text-center text-yellow-400 font-medium">
-                      🥇
-                    </div>
-                    <div className="shrink-0 w-12 p-2 text-center text-yellow-400 font-medium">
-                      🥈
-                    </div>
-                    <div className="shrink-0 w-12 p-2 text-center text-yellow-400 font-medium">
-                      🥉
-                    </div>
-                    <div className="shrink-0 w-12 p-2 text-center text-yellow-400 font-medium">
-                      💥
-                    </div>
-                    <div className="shrink-0 w-12 p-2 text-center text-yellow-400 font-medium">
-                      👹
-                    </div>
-                    <div className="shrink-0 w-12 p-2 text-center text-yellow-400 font-medium">
-                      🎯
-                    </div>
-                    <div className="shrink-0 w-24 p-2 text-center text-yellow-400 font-medium">
-                      Avg Dmg
-                    </div>
-                    <div className="shrink-0 w-16 p-2 text-center text-yellow-400 font-medium">
-                      🎫 Tokens
-                    </div>
-                    <div className="shrink-0 w-16 p-2 text-center text-yellow-400 font-medium">
-                      🧹 Sweeps
-                    </div>
-                    <div className="shrink-0 w-16 p-2 text-center text-yellow-400 font-medium">
-                      ⚡ One-Shots
-                    </div>
-                    <div className="shrink-0 w-16 p-2 text-center text-yellow-400 font-medium">
-                      💣 Bombs
-                    </div>
-                    <div className="shrink-0 w-16 p-2 text-center text-yellow-400 font-medium">
-                      ⚠️ Crashes
-                    </div>
-                  </div>
-                </div>
-
-                {/* Virtual Scrolling Container */}
-                <div
-                  ref={containerRef}
-                  className="overflow-auto"
-                  style={{ height: `${CONTAINER_HEIGHT}px` }}
-                  onScroll={handleScroll}
-                >
-                  {/* Total height container for proper scrollbar */}
-                  <div
-                    style={{ height: `${totalHeight}px`, position: 'relative' }}
-                  >
-                    {/* Visible items container */}
-                    <div
-                      style={{
-                        transform: `translateY(${offsetY}px)`,
-                        position: 'absolute',
-                        width: '100%'
-                      }}
-                    >
-                      {visibleItems.map(({ player, index }) => (
-                        <div
-                          key={player.displayName}
-                          className="flex min-w-[1200px] border-b border-yellow-900/20 hover:bg-yellow-950/20 transition-colors"
-                          style={{ height: `${ITEM_HEIGHT}px` }}
-                        >
-                          <div className="shrink-0 w-12 p-2 font-bold text-yellow-600 flex items-center">
-                            {index + 1}
-                          </div>
-                          <div className="shrink-0 w-48 p-2 flex items-center">
-                            <PlayerLink playerName={player.displayName}>
-                              <span className="text-yellow-100 hover:text-yellow-300 transition-colors">
-                                {player.displayName}
-                              </span>
-                            </PlayerLink>
-                            {player.awards.topKiller && (
-                              <span className="ml-2 text-green-400 text-xs">
-                                🔪
-                              </span>
-                            )}
-                            {player.awards.bestBomber && (
-                              <span className="ml-2 text-orange-400 text-xs">
-                                💣
-                              </span>
-                            )}
-                          </div>
-                          <div className="shrink-0 w-20 p-2 text-center font-bold text-yellow-400 flex items-center justify-center">
-                            {player.totalPoints}
-                          </div>
-                          <div className="shrink-0 w-12 p-2 text-center text-yellow-300 flex items-center justify-center">
-                            {player.awards.goldMedals || '-'}
-                          </div>
-                          <div className="shrink-0 w-12 p-2 text-center text-primary-wh40k flex items-center justify-center">
-                            {player.awards.silverMedals || '-'}
-                          </div>
-                          <div className="shrink-0 w-12 p-2 text-center text-orange-400 flex items-center justify-center">
-                            {player.awards.bronzeMedals || '-'}
-                          </div>
-                          <div className="shrink-0 w-12 p-2 text-center text-red-400 flex items-center justify-center">
-                            {player.awards.mostDamageAwards || '-'}
-                          </div>
-                          <div className="shrink-0 w-12 p-2 text-center text-purple-400 flex items-center justify-center">
-                            {(player.awards.sideBoss1Wins || 0) +
-                              (player.awards.sideBoss2Wins || 0) || '-'}
-                          </div>
-                          <div className="shrink-0 w-12 p-2 text-center text-blue-400 flex items-center justify-center">
-                            {player.awards.biggestHitAwards || '-'}
-                          </div>
-                          <div className="shrink-0 w-24 p-2 text-center text-yellow-200 flex items-center justify-center">
-                            {formatNumber(player.avgDamagePerHit)}
-                          </div>
-                          <div className="shrink-0 w-16 p-2 text-center text-yellow-200 flex items-center justify-center">
-                            {formatNumber(player.tokenCount)}
-                          </div>
-                          <div className="shrink-0 w-16 p-2 text-center text-yellow-200 flex items-center justify-center">
-                            {formatNumber(player.sweeps)}
-                          </div>
-                          <div className="shrink-0 w-16 p-2 text-center text-purple-200 flex items-center justify-center">
-                            {formatNumber(player.oneShots)}
-                          </div>
-                          <div className="shrink-0 w-16 p-2 text-center text-orange-200 flex items-center justify-center">
-                            {formatNumber(player.bombsUsed)}
-                          </div>
-                          <div className="shrink-0 w-16 p-2 text-center text-red-200 flex items-center justify-center">
-                            {formatNumber(player.crashes)}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
         )}
-      </div>
-    </div>
+      </header>
+      {all && (
+        <div className="flex flex-wrap items-center gap-2 px-(--kit-pad) pb-2">
+          <label className="relative min-w-0 flex-1 basis-56">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-secondary-wh40k"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search player"
+              placeholder="Search player…"
+              className="min-h-11 w-full min-w-0 rounded-lg border border-slate-600 bg-(--input-bg) pr-2 pl-10! text-base text-(--input-text) sm:text-sm"
+            />
+          </label>
+          <span role="status" className="text-sm text-slate-300">
+            {matches.length} of {playerPoints.length}
+          </span>
+        </div>
+      )}
+      {rows.length ? (
+        <DataTable
+          aria-label="Season rankings"
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.player.displayName}
+          density="compact"
+          stickyFirstColumn={false}
+          tableFrom="xl"
+          mobileCard={(row) => (
+            <div className="space-y-0.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="w-8 shrink-0 text-sm font-semibold text-slate-300 tabular-nums">
+                  #{row.rank}
+                </span>
+                <div className="min-w-0 flex-1 text-sm">{name(row)}</div>
+                <div className="shrink-0">
+                  {score(row)}
+                  <span className="text-xs text-slate-300"> pts</span>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-300 tabular-nums">
+                <span>Avg. hit {average(row.player)}</span>
+                <span>{count(row.player.tokenCount, 'token')}</span>
+                <span>{count(row.player.sweeps, 'sweep')}</span>
+                {all && (
+                  <>
+                    <span>{count(row.player.oneShots, 'one-shot')}</span>
+                    <span>{count(row.player.bombsUsed, 'bomb')}</span>
+                    <span>{count(row.player.crashes, 'zero hit')}</span>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        />
+      ) : (
+        <p className="p-(--kit-pad) text-sm text-slate-300">
+          {search
+            ? 'No player matches that name.'
+            : 'Players appear here when they earn points.'}
+        </p>
+      )}
+      <p className="border-t border-slate-700 px-(--kit-pad) py-2.5 text-xs text-slate-300">
+        {onScore ? 'Open a score to see the awards behind it. ' : ''}Equal
+        scores go to more battle tokens, then the earlier first battle.
+      </p>
+    </section>
   )
 }
-
-export default memo(VOTLWLeaderboard)

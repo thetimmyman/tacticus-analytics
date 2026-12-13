@@ -1,28 +1,29 @@
 'use client'
-
-import { useState, useTransition } from 'react'
-import { Shield, AlertCircle, CheckCircle, Loader2 } from 'lucide-react'
-import { Button, StatusLabel } from '@tacticus/ui-kit'
+import { useId, useState } from 'react'
+import { ChevronDown, SlidersHorizontal } from 'lucide-react'
+import { Button } from '@tacticus/ui-kit'
 import type { UserRole } from '@tacticus/app-core/types'
-import { useToast } from '@/app/hooks/useToast'
-import { updateVOTLWSettingsAction } from './actions'
+import type { UpdateVOTLWSettingsInput } from './actions'
+import { sameRule, validCutoff, type AwardRuleSnapshot } from './award-settings'
 
-interface VOTLWGuildSettingsPanelProps {
+type Props = {
   guildCode: string
   userRole: UserRole
   initialApplyTokenOffenderFiltering: boolean
-  initialOffenderThreshold: number
-  initialAbuserThreshold: number
+  initialOffenderThreshold: number | null
+  initialAbuserThreshold: number | null
+  saveAction: (
+    input: UpdateVOTLWSettingsInput
+  ) => Promise<{ success: boolean; conflict?: boolean }>
   onSettingsSaved?: () => void
+  onRefresh?: () => void
 }
 
-const MIN_THRESHOLD = 1
-const MAX_THRESHOLD = 14
-
-function clampThreshold(value: number, fallback: number): number {
-  if (!Number.isFinite(value)) return fallback
-  return Math.max(MIN_THRESHOLD, Math.min(MAX_THRESHOLD, Math.round(value)))
-}
+const fields = (rule: AwardRuleSnapshot) => ({
+  enabled: rule.applyTokenOffenderFiltering,
+  offender: String(rule.tokenOffenderThreshold ?? 4),
+  abuser: String(rule.tokenAbuserThreshold ?? 5)
+})
 
 export default function VOTLWGuildSettingsPanel({
   guildCode,
@@ -30,220 +31,229 @@ export default function VOTLWGuildSettingsPanel({
   initialApplyTokenOffenderFiltering,
   initialOffenderThreshold,
   initialAbuserThreshold,
-  onSettingsSaved
-}: VOTLWGuildSettingsPanelProps) {
-  const { toast } = useToast()
-  const [isPending, startTransition] = useTransition()
-
-  const canEdit = userRole === 'leader' || userRole === 'officer'
-
-  const [applyFiltering, setApplyFiltering] = useState(
-    initialApplyTokenOffenderFiltering
-  )
-  const [offenderThreshold, setOffenderThreshold] = useState(
-    initialOffenderThreshold
-  )
-  const [abuserThreshold, setAbuserThreshold] = useState(initialAbuserThreshold)
-
-  if (!canEdit) {
-    return null
+  saveAction,
+  onSettingsSaved,
+  onRefresh
+}: Props) {
+  const id = useId()
+  const incoming: AwardRuleSnapshot = {
+    applyTokenOffenderFiltering: initialApplyTokenOffenderFiltering,
+    tokenOffenderThreshold: initialOffenderThreshold,
+    tokenAbuserThreshold: initialAbuserThreshold
   }
-
-  const isDirty =
-    applyFiltering !== initialApplyTokenOffenderFiltering ||
-    offenderThreshold !== initialOffenderThreshold ||
-    abuserThreshold !== initialAbuserThreshold
-
-  const validationError =
-    abuserThreshold < offenderThreshold
-      ? 'Abuser threshold must be greater than or equal to the offender threshold.'
-      : null
-
-  const handleSave = () => {
-    if (validationError) {
-      toast.error('Invalid thresholds', validationError)
+  const [seen, setSeen] = useState(incoming)
+  const [base, setBase] = useState(incoming)
+  const [draft, setDraft] = useState(() => fields(incoming))
+  const [status, setStatus] = useState<
+    'idle' | 'saving' | 'saved' | 'failed' | 'conflict'
+  >('idle')
+  const busy = status === 'saving'
+  const current = fields(base)
+  const offender = Number(draft.offender)
+  const abuser = Number(draft.abuser)
+  const dirty =
+    current.enabled !== draft.enabled ||
+    Number(current.offender) !== offender ||
+    Number(current.abuser) !== abuser
+  const invalidPrimary = !validCutoff(offender, base.tokenOffenderThreshold)
+  const invalidSecondary = !validCutoff(abuser, base.tokenAbuserThreshold)
+  const problem =
+    invalidPrimary || invalidSecondary
+      ? 'Enter whole numbers from 1 to 14 for new thresholds.'
+      : abuser < offender
+        ? 'The abuser threshold must be at least as high as the offender threshold.'
+        : null
+  if (userRole !== 'officer' && userRole !== 'leader') return null
+  // Adopt a refresh only when it cannot discard edits. A delayed refresh
+  // must not reset a locally confirmed save back to the previous values.
+  if (!busy && !sameRule(seen, incoming)) {
+    setSeen(incoming)
+    if (!sameRule(incoming, base)) {
+      if (dirty) setStatus('conflict')
+      else {
+        setBase(incoming)
+        setDraft(fields(incoming))
+        setStatus('idle')
+      }
+    }
+  }
+  const change = (patch: Partial<typeof draft>) => {
+    setDraft({ ...draft, ...patch })
+    if (status !== 'conflict') setStatus('idle')
+  }
+  const reset = () => {
+    const next = status === 'conflict' ? incoming : base
+    setBase(next)
+    setDraft(fields(next))
+    setStatus('idle')
+  }
+  const save = async () => {
+    if (busy || !dirty || problem || status === 'conflict') return
+    setStatus('saving')
+    const next = {
+      applyTokenOffenderFiltering: draft.enabled,
+      tokenOffenderThreshold: offender,
+      tokenAbuserThreshold: abuser
+    }
+    try {
+      const result = await saveAction({ guildCode, expected: base, ...next })
+      if (!result.success) {
+        setStatus(result.conflict ? 'conflict' : 'failed')
+        if (result.conflict) onRefresh?.()
+        return
+      }
+    } catch {
+      setStatus('failed')
       return
     }
-
-    startTransition(async () => {
-      const result = await updateVOTLWSettingsAction({
-        guildCode,
-        applyTokenOffenderFiltering: applyFiltering,
-        tokenOffenderThreshold: clampThreshold(offenderThreshold, 4),
-        tokenAbuserThreshold: clampThreshold(abuserThreshold, 5)
-      })
-
-      if (result.success) {
-        toast.success(
-          'VOTLW settings saved',
-          'Awards will reflect the new thresholds on next refresh.'
-        )
-        onSettingsSaved?.()
-      } else {
-        toast.error('Save failed', result.error)
-      }
-    })
+    setBase(next)
+    setDraft(fields(next))
+    setStatus('saved')
+    onSettingsSaved?.()
   }
-
   return (
-    <section className="rounded-2xl border border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-6 shadow-[0_18px_30px_rgba(4,8,20,0.35)]">
-      <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] text-(--accent)">
-            <Shield className="h-5 w-5" />
-          </span>
-          <div>
-            <h3 className="text-lg font-bold text-primary-wh40k">
-              VOTLW Award Controls
-            </h3>
-            <p className="text-sm text-secondary-wh40k">
-              Officer/Leader controls for how token usage affects medals and
-              seasonal awards.
-            </p>
-          </div>
-        </div>
-        <StatusLabel
-          type="warning"
-          className="text-[11px] uppercase tracking-wide"
-        >
-          Officer + Leader
-        </StatusLabel>
-      </header>
-
-      <div className="space-y-6">
-        {/* Toggle */}
-        <div className="rounded-xl border border-card-border/50 bg-[color-mix(in_srgb,var(--bg-tertiary)_40%,transparent)] p-4">
-          <label className="flex cursor-pointer items-start justify-between gap-4">
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-primary-wh40k">
-                  Apply token offender filtering
-                </span>
-                <StatusLabel
-                  type={applyFiltering ? 'success' : 'inactive'}
-                  size="xs"
+    <details className="group min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) text-primary-wh40k">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl px-(--kit-pad) text-sm font-bold hover:bg-(--hover-bg) [&::-webkit-details-marker]:hidden">
+        <SlidersHorizontal className="size-4" aria-hidden />
+        Award settings
+        <ChevronDown
+          aria-hidden
+          className="ml-auto size-4 group-open:rotate-180"
+        />
+      </summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+        noValidate
+        className="grid gap-3 border-t border-(--card-border) p-(--kit-pad)"
+      >
+        <p className="text-sm text-secondary-wh40k">
+          These settings apply to the whole guild across seasons. Changes can
+          affect past results.
+        </p>
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg bg-(--bg-secondary) px-3 py-2 text-sm font-semibold">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={draft.enabled}
+            disabled={busy}
+            onChange={(e) => change({ enabled: e.target.checked })}
+            className="size-5 shrink-0 cursor-pointer accent-(--accent)"
+          />
+          Filter after the season
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(['offender', 'abuser'] as const).map((key) => {
+            const primary = key === 'offender'
+            const original = Number(current[key])
+            return (
+              <div key={key} className="min-w-0">
+                <label htmlFor={id + key} className="text-sm font-semibold">
+                  {primary ? 'Offender threshold' : 'Abuser threshold'}
+                </label>
+                <div className="my-1 flex items-center gap-3">
+                  <input
+                    id={id + key}
+                    type="number"
+                    inputMode="numeric"
+                    step="1"
+                    min="1"
+                    max={
+                      original > 14 && original === Number(draft[key])
+                        ? original
+                        : 14
+                    }
+                    required
+                    disabled={busy}
+                    value={draft[key]}
+                    onChange={(e) => change({ [key]: e.target.value })}
+                    aria-invalid={
+                      primary
+                        ? invalidPrimary
+                        : invalidSecondary || abuser < offender
+                    }
+                    aria-describedby={
+                      id +
+                      key +
+                      '-hint' +
+                      (problem ? ' ' + id + '-problem' : '')
+                    }
+                    className="min-h-11 w-24 rounded-lg border border-(--card-border) bg-(--input-bg) px-3 text-base font-semibold text-(--input-text) tabular-nums"
+                  />
+                  <span className="text-sm text-secondary-wh40k">
+                    missed tokens
+                  </span>
+                </div>
+                <p
+                  id={id + key + '-hint'}
+                  className="text-sm text-secondary-wh40k"
                 >
-                  {applyFiltering ? 'On' : 'Off'}
-                </StatusLabel>
+                  {primary
+                    ? 'With filtering on, missing this many tokens or more rules a player out of stage awards.'
+                    : 'Flags missed tokens in guild reports. This cutoff does not affect awards.'}{' '}
+                  {original > 14
+                    ? 'Keep the saved value of ' + original + ' or enter 1–14.'
+                    : 'Enter 1–14.'}
+                </p>
               </div>
-              <p className="mt-1 text-sm text-secondary-wh40k">
-                When enabled, players who miss the configured number of tokens
-                are excluded from medal math, set winners, and seasonal awards.
-                Offenders are still tracked and shown elsewhere for
-                transparency.
-              </p>
-            </div>
-            <input
-              type="checkbox"
-              className="mt-1 h-5 w-5 cursor-pointer accent-(--accent)"
-              checked={applyFiltering}
-              disabled={isPending}
-              onChange={(e) => setApplyFiltering(e.target.checked)}
-            />
-          </label>
+            )
+          })}
         </div>
-
-        {/* Thresholds */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-card-border/50 bg-[color-mix(in_srgb,var(--bg-tertiary)_40%,transparent)] p-4">
-            <label
-              htmlFor="votlw-offender-threshold"
-              className="block text-sm font-semibold text-primary-wh40k"
-            >
-              Offender threshold
-            </label>
-            <p className="mb-3 mt-1 text-xs text-secondary-wh40k">
-              Players missing at least this many tokens are flagged as
-              offenders.
-            </p>
-            <div className="flex items-center gap-3">
-              <input
-                id="votlw-offender-threshold"
-                type="number"
-                min={MIN_THRESHOLD}
-                max={MAX_THRESHOLD}
-                value={offenderThreshold}
-                disabled={isPending}
-                onChange={(e) =>
-                  setOffenderThreshold(
-                    clampThreshold(
-                      Number(e.target.value),
-                      initialOffenderThreshold
-                    )
-                  )
-                }
-                className="w-24 rounded-lg border border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] px-3 py-2 text-sm text-primary-wh40k focus:border-accent-wh40k focus:outline-hidden"
-              />
-              <span className="text-xs text-(--text-tertiary)">
-                tokens missed
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-card-border/50 bg-[color-mix(in_srgb,var(--bg-tertiary)_40%,transparent)] p-4">
-            <label
-              htmlFor="votlw-abuser-threshold"
-              className="block text-sm font-semibold text-primary-wh40k"
-            >
-              Abuser threshold
-            </label>
-            <p className="mb-3 mt-1 text-xs text-secondary-wh40k">
-              Stricter cutoff for highlighting players who abuse their token
-              budget. Must be ≥ the offender threshold.
-            </p>
-            <div className="flex items-center gap-3">
-              <input
-                id="votlw-abuser-threshold"
-                type="number"
-                min={MIN_THRESHOLD}
-                max={MAX_THRESHOLD}
-                value={abuserThreshold}
-                disabled={isPending}
-                onChange={(e) =>
-                  setAbuserThreshold(
-                    clampThreshold(
-                      Number(e.target.value),
-                      initialAbuserThreshold
-                    )
-                  )
-                }
-                className="w-24 rounded-lg border border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] px-3 py-2 text-sm text-primary-wh40k focus:border-accent-wh40k focus:outline-hidden"
-              />
-              <span className="text-xs text-(--text-tertiary)">
-                tokens missed
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {validationError && (
-          <div className="flex items-start gap-3 rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-sm text-amber-200">
-            <AlertCircle className="mt-0.5 h-4 w-4" />
-            <span>{validationError}</span>
-          </div>
+        {problem && (
+          <p
+            id={id + '-problem'}
+            role="alert"
+            className="text-sm font-semibold text-(--danger)"
+          >
+            {problem}
+          </p>
         )}
-
-        <div className="flex items-center justify-end gap-3">
-          {!isDirty && !isPending && (
-            <span className="flex items-center gap-1 text-xs text-(--text-tertiary)">
-              <CheckCircle className="h-3.5 w-3.5" /> Saved
-            </span>
+        {status === 'conflict' && (
+          <p role="alert" className="text-sm font-semibold">
+            The saved settings may have changed. Refresh awards, then use the
+            latest settings to review them. Your edits are still here.
+          </p>
+        )}
+        {status === 'failed' && (
+          <p role="alert" className="text-sm font-semibold">
+            We couldn’t confirm the save. Your edits are still here. Try again
+            or refresh awards.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <p role="status" className="mr-auto text-sm text-secondary-wh40k">
+            {busy
+              ? 'Saving…'
+              : status === 'saved'
+                ? 'Settings saved.'
+                : dirty
+                  ? 'Unsaved changes'
+                  : ''}
+          </p>
+          {(dirty || status === 'conflict') && (
+            <Button
+              variant="outline"
+              type="button"
+              disabled={busy}
+              onClick={reset}
+              className="min-h-11 text-sm"
+            >
+              {status === 'conflict'
+                ? 'Use latest settings'
+                : 'Discard changes'}
+            </Button>
           )}
           <Button
-            type="button"
-            onClick={handleSave}
-            disabled={!isDirty || isPending || Boolean(validationError)}
+            type="submit"
+            disabled={!dirty || busy || !!problem || status === 'conflict'}
+            className="min-h-11 text-sm"
           >
-            {isPending ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...
-              </>
-            ) : (
-              'Save VOTLW settings'
-            )}
+            Save settings
           </Button>
         </div>
-      </div>
-    </section>
+      </form>
+    </details>
   )
 }

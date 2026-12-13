@@ -5,6 +5,7 @@ import type {
   SetWinner,
   SeasonResults
 } from '@tacticus/app-core/votlw.types'
+import { getRarityPrefix } from '@tacticus/app-core/rarity-utils'
 import { applyQualifyingSweepException } from '@/app/lib/calculations/utils/sweep-helpers'
 
 interface PlayerBattleStats {
@@ -121,6 +122,19 @@ const isCrash = (entry: BattleEntry) => {
   return entry.damageType === 'Battle' && (entry.damageDealt ?? 0) <= 0
 }
 
+function nearMissStage(entry: BattleEntry) {
+  const stage = Number(entry.set)
+  const prefix = getRarityPrefix(entry.rarity)
+  if (
+    !prefix ||
+    !String(entry.set).trim() ||
+    !Number.isInteger(stage) ||
+    stage < 0
+  )
+    return ''
+  return prefix + (stage + 1)
+}
+
 const calculateSeasonAwards = (
   lastHitData: BattleEntry[],
   bombData: BattleEntry[],
@@ -222,7 +236,7 @@ const calculateSeasonAwards = (
     almostHadHim: almostHadHimBattle
       ? {
           player: almostHadHimBattle.displayName,
-          boss: `L${(Number(almostHadHimBattle.set) || 0) + 1}`,
+          boss: nearMissStage(almostHadHimBattle),
           hpLeft: almostHadHimBattle.remainingHp ?? 0
         }
       : undefined,
