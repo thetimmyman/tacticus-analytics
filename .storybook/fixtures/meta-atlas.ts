@@ -3,6 +3,7 @@ import type {
   BossRecommendation
 } from '@/app/(dashboard)/meta-atlas/types'
 import { examplePlans, teamExamples } from './team-ideas'
+import { benchmarkExample } from './player-benchmarks'
 import { exampleTeam } from './officer-review'
 
 const encounters = [
@@ -174,6 +175,15 @@ export async function atlasResponse(
   attempt: number
 ) {
   const path = url.pathname
+  if (path === '/api/meta/performance-gaps') {
+    const season = url.searchParams.get('season') ?? '112'
+    return benchmarkExample(
+      scene,
+      url,
+      attempt,
+      encounters.map(([boss]) => resultsFor(boss, season, scene))
+    )
+  }
   if (path === '/api/meta/trends') {
     if (scene === 'retry-trends' && attempt === 1)
       return Response.json({ error: 'Unavailable' }, { status: 503 })

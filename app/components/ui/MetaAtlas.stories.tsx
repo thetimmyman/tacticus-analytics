@@ -186,3 +186,19 @@ export const SlowFloor: Story = {
 export const OfflineFloor: Story = {
   render: () => <Example selection="tab=team-ideas&rarity=M3" />
 }
+
+export const Benchmarks: Story = {
+  render: () => <Example selection="tab=your-gaps" />
+}
+export const SlowBenchmarks: Story = {
+  render: () => <Example selection="tab=your-gaps" />
+}
+export const RetryBenchmarks: Story = {
+  render: () => <Example selection="tab=your-gaps" />
+}
+export const RestrictedBenchmarks: Story = {
+  render: () => <Example selection="tab=your-gaps" />
+}
+export const IndependentBenchmarks: Story = {
+  render: () => <Example selection="tab=your-gaps" guild={false} />
+}

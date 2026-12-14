@@ -1,211 +1,176 @@
 'use client'
 
-import { useState, useCallback, useEffect, useRef } from 'react'
-import { Gauge } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
-import { Button } from '@tacticus/ui-kit'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
-import { PerformanceGapCard, PerformanceGapSummary } from './PerformanceGapCard'
-
-interface PerformanceGap {
-  boss_type: string
-  rarity: string
-  team_composition: string
-  team_hash: string
-  player_avg_damage: number
-  meta_avg_damage: number
-  meta_p90_damage: number
-  gap_percentage: number
-  improvement_potential: number
-  attack_count: number
-}
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { UserRoundSearch } from 'lucide-react'
+import { Button, EmptyState, Panel } from '@tacticus/ui-kit'
+import { type PerformanceReport } from '@/app/lib/meta/performance-comparison'
+import type { HeroMapping } from '../utils/hero-mapping'
+import { PerformanceGapSummary } from './PerformanceGapCard'
 
 interface PersonalBenchmarksSectionProps {
   guildCode: string
   season: string
   userDisplayName?: string
+  heroMappings: Map<string, HeroMapping>
 }
 
-export function PersonalBenchmarksSection({
+class ComparisonAccessError extends Error {}
+
+export function PersonalBenchmarksSection(
+  props: PersonalBenchmarksSectionProps
+) {
+  return (
+    <PlayerComparison
+      key={JSON.stringify([props.guildCode, props.userDisplayName])}
+      {...props}
+    />
+  )
+}
+
+function PlayerComparison({
   guildCode,
   season,
-  userDisplayName = ''
+  userDisplayName = '',
+  heroMappings
 }: PersonalBenchmarksSectionProps) {
-  const [playerName, setPlayerName] = useState(userDisplayName)
-  const [gaps, setGaps] = useState<PerformanceGap[]>([])
-  const [summary, setSummary] = useState<{
-    teams_analyzed: number
-    teams_with_meta_data?: number
-    teams_skipped_low_attacks?: number
-    teams_no_meta_match?: number
-    gaps_found: number
-    total_improvement_potential: number
-    overall_percentile?: number | null
-    overall_tier?:
-      | 'elite'
-      | 'excellent'
-      | 'above_average'
-      | 'average'
-      | 'below_average'
-      | 'needs_improvement'
-      | null
-    tier_distribution?: {
-      elite: number
-      excellent: number
-      above_average: number
-      average: number
-      below_average: number
-      needs_improvement: number
+  const ownName = userDisplayName.trim()
+  const [name, setName] = useState(ownName)
+  const [draft, setDraft] = useState(ownName)
+  const { data, isFetching, error, refetch } = useQuery({
+    queryKey: ['meta-atlas', 'performance', guildCode, season, name],
+    enabled: Boolean(guildCode && season && name),
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }): Promise<PerformanceReport> => {
+      const query = new URLSearchParams({
+        player_name: name,
+        guild_code: guildCode,
+        season
+      })
+      const response = await fetch('/api/meta/performance-gaps?' + query, {
+        signal
+      })
+      if (response.status === 403 || response.status === 401)
+        throw new ComparisonAccessError()
+      if (!response.ok) throw new Error('Comparison unavailable')
+      const result: PerformanceReport = await response.json()
+      if (
+        result.player_name !== name ||
+        result.guild_code !== guildCode ||
+        result.season !== season ||
+        !Array.isArray(result.all_teams) ||
+        result.summary?.teams_with_meta_data !== result.all_teams.length ||
+        !Number.isFinite(result.summary.teams_analyzed)
+      )
+        throw new Error('Incomplete comparison')
+      return result
     }
-    top_performers?: Array<{
-      boss_type: string
-      rarity: string
-      team_composition: string
-      team_hash: string
-      player_avg_damage: number
-      meta_avg_damage: number
-      meta_p75_damage: number
-      meta_p90_damage: number
-      percentile: number
-      tier:
-        | 'elite'
-        | 'excellent'
-        | 'above_average'
-        | 'average'
-        | 'below_average'
-        | 'needs_improvement'
-      attack_count: number
-      vs_average_pct: number
-    }>
-    watch_list?: Array<{
-      boss_type: string
-      rarity: string
-      team_composition: string
-      team_hash: string
-      player_avg_damage: number
-      meta_avg_damage: number
-      meta_p75_damage: number
-      meta_p90_damage: number
-      percentile: number
-      tier:
-        | 'elite'
-        | 'excellent'
-        | 'above_average'
-        | 'average'
-        | 'below_average'
-        | 'needs_improvement'
-      attack_count: number
-      vs_average_pct: number
-    }>
-  } | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [searched, setSearched] = useState(false)
-  const hasAutoSearchedRef = useRef(false)
-
-  const searchGaps = useCallback(
-    async (name?: string) => {
-      const searchName = name ?? playerName
-      if (!searchName.trim()) return
-
-      setLoading(true)
-      setSearched(true)
-      try {
-        const params = new URLSearchParams({
-          player_name: searchName.trim(),
-          guild_code: guildCode,
-          season,
-          min_attacks: '3',
-          min_gap_pct: '10',
-          limit: '10'
-        })
-        const res = await fetch(`/api/meta/performance-gaps?${params}`)
-        const data = await res.json()
-        setGaps(data.gaps || [])
-        setSummary(data.summary || null)
-      } catch {
-        setGaps([])
-        setSummary(null)
-      } finally {
-        setLoading(false)
-      }
-    },
-    [playerName, guildCode, season]
-  )
-
-  useEffect(() => {
-    if (userDisplayName && !hasAutoSearchedRef.current) {
-      hasAutoSearchedRef.current = true
-      searchGaps(userDisplayName)
-    }
-  }, [userDisplayName, searchGaps])
-
+  })
+  if (!guildCode)
+    return (
+      <EmptyState title="Join a guild to compare lineups">
+        Player results are limited to your guild. Best Teams and Trends are
+        available without a guild.
+      </EmptyState>
+    )
+  const choose = (next: string) => {
+    if (!next) return
+    setDraft(next)
+    if (next === name) {
+      if (!isFetching) void refetch()
+    } else setName(next)
+  }
   return (
-    <div className="space-y-6">
-      <Card className="bg-(--card-bg) border-(--card-border)">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Gauge className="w-5 h-5 text-purple-400" />
-            Find Your Performance Gaps
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex gap-3">
+    <div className="grid min-w-0 gap-(--kit-gap)">
+      <Panel as="div">
+        <form
+          className="flex min-w-0 flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            choose(draft.trim())
+          }}
+        >
+          <label className="flex min-w-0 flex-auto basis-40 flex-col gap-1 text-sm font-medium text-primary-wh40k sm:flex-row sm:items-center sm:gap-3">
+            <span className="shrink-0">Guild player</span>
             <input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
               type="text"
-              value={playerName}
-              onChange={(e) => setPlayerName(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && searchGaps()}
-              placeholder="Enter your player name..."
-              className="flex-1 px-4 py-2 bg-(--input-bg) border border-(--card-border) rounded-lg text-white placeholder-gray-500 focus:outline-hidden focus:ring-2 focus:ring-purple-500"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Exact player name"
+              className="min-h-11 min-w-0 grow rounded-lg border border-(--card-border) bg-(--input-bg) px-3 text-base placeholder:text-secondary-wh40k sm:text-sm"
             />
+          </label>
+          <Button
+            type="submit"
+            disabled={!draft.trim() || (isFetching && name === draft.trim())}
+            className="min-h-11 gap-2 text-sm"
+          >
+            <UserRoundSearch aria-hidden className="size-4" />
+            Analyze
+          </Button>
+          {ownName && (draft !== ownName || name !== ownName) && (
             <Button
-              onClick={() => searchGaps()}
-              disabled={loading || !playerName.trim()}
-              className="bg-purple-500 hover:bg-purple-600"
+              type="button"
+              className="min-h-11 text-sm"
+              variant="outline"
+              onClick={() => choose(ownName)}
             >
-              {loading ? <LoadingSpinner /> : 'Analyze'}
+              My results
             </Button>
-          </div>
-          <p className="text-xs text-secondary-wh40k">
-            We&apos;ll compare your team performances against meta averages to
-            identify areas for improvement.
-          </p>
-        </CardContent>
-      </Card>
-
-      {searched && summary && (
-        <PerformanceGapSummary
-          gaps={gaps}
-          playerName={playerName}
-          totalImprovementPotential={summary.total_improvement_potential}
-          overallPercentile={summary.overall_percentile}
-          overallTier={summary.overall_tier}
-          tierDistribution={summary.tier_distribution}
-          topPerformers={summary.top_performers}
-          watchList={summary.watch_list}
-          teamsWithMetaData={summary.teams_with_meta_data}
-          teamsAnalyzed={summary.teams_analyzed}
-          teamsSkippedLowAttacks={summary.teams_skipped_low_attacks}
-          teamsNoMetaMatch={summary.teams_no_meta_match}
-        />
-      )}
-
-      {gaps.length > 0 && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {gaps.map((gap, i) => (
-            <PerformanceGapCard key={gap.team_hash} gap={gap} rank={i + 1} />
-          ))}
+          )}
+        </form>
+      </Panel>
+      {!name ? (
+        <EmptyState title="Compare a guild player">
+          Enter a player’s exact name to see their lineup averages beside the
+          same fights in Season {season}.
+        </EmptyState>
+      ) : error ? (
+        <div
+          role="alert"
+          className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-sm text-primary-wh40k"
+        >
+          <span className="min-w-0 flex-1 basis-60 wrap-anywhere">
+            {error instanceof ComparisonAccessError
+              ? 'Check your sign-in and guild access to compare player lineups.'
+              : 'Couldn’t load results for ' +
+                name +
+                ' in Season ' +
+                season +
+                '.'}
+          </span>
+          <Button
+            variant="outline"
+            className="min-h-11 text-sm"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+          >
+            {isFetching ? 'Retrying…' : 'Retry comparison'}
+          </Button>
         </div>
-      )}
-
-      {searched && !loading && gaps.length === 0 && (
-        <Card className="bg-(--card-bg) border-(--card-border)">
-          <CardContent className="py-8 text-center text-secondary-wh40k">
-            {summary?.teams_analyzed === 0
-              ? `No battle data found for this player in season ${season}.`
-              : 'Great job! No significant performance gaps found.'}
-          </CardContent>
-        </Card>
+      ) : !data ? (
+        <p
+          role="status"
+          className="py-3 text-sm text-secondary-wh40k wrap-anywhere"
+        >
+          Comparing {name} in Season {season}…
+        </p>
+      ) : (
+        <>
+          {isFetching && (
+            <p role="status" className="text-sm text-secondary-wh40k">
+              Updating comparison…
+            </p>
+          )}
+          <PerformanceGapSummary
+            key={JSON.stringify([season, name])}
+            report={data}
+            heroMappings={heroMappings}
+          />
+        </>
       )}
     </div>
   )

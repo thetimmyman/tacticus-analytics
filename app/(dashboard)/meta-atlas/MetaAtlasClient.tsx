@@ -303,7 +303,7 @@ export function MetaAtlasClient({
   const benchmarksContent = (
     <DataErrorBoundary fallbackMessage="Failed to load performance benchmarks">
       <PersonalBenchmarksSection
-        key={currentSeason}
+        heroMappings={heroMappings}
         season={currentSeason}
         guildCode={guildCode}
         userDisplayName={userDisplayName}
