@@ -1,7 +1,14 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { KeyRound, ShieldOff, Users, X } from 'lucide-react'
+import {
+  CircleCheck,
+  KeyRound,
+  ShieldOff,
+  TriangleAlert,
+  Users,
+  X
+} from 'lucide-react'
 import { ROLE_TABS, type UserResult, type ViewTab } from './user-manager-shared'
 import { UserManagerSearchTab } from './UserManagerSearchTab'
 import { UserManagerRoleTab } from './UserManagerRoleTab'
@@ -21,11 +28,28 @@ export function UserManager() {
   const search = useRef<HTMLInputElement>(null)
   const [filters, setFilters] = useState(initialFilters)
   const [banTarget, setBanTarget] = useState<UserResult | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{
+    message: string
+    warning: boolean
+  } | null>(null)
+  const feedback = useRef<HTMLDivElement>(null)
+  function show(message: string, warning = false) {
+    setNotice({ message, warning })
+    requestAnimationFrame(() => {
+      feedback.current?.focus()
+      feedback.current?.scrollIntoView?.({ block: 'center' })
+    })
+  }
+  function showBans(message: string, warning = false) {
+    setBanTarget(null)
+    setBanRefreshToken((n) => n + 1)
+    setActiveTab('bans')
+    show(message, warning)
+  }
   const [banRefreshToken, setBanRefreshToken] = useState(0)
   function choose(tab: ViewTab) {
     if (tab === activeTab) return
-    setSuccess(null)
+    setNotice(null)
     setActiveTab(tab)
   }
   return (
@@ -70,16 +94,28 @@ export function UserManager() {
           </button>
         ))}
       </div>
-      {success && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-(--card-border) px-3 text-sm">
-          <p role="status" className="wrap-anywhere">
-            {success}
+      {notice && (
+        <div
+          ref={feedback}
+          tabIndex={-1}
+          className="flex items-center justify-between gap-2 rounded-lg border border-(--card-border) px-3 text-sm"
+        >
+          {notice.warning ? (
+            <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
+          ) : (
+            <CircleCheck aria-hidden="true" className="size-5 shrink-0" />
+          )}
+          <p
+            role={notice.warning ? 'alert' : 'status'}
+            className="flex-1 wrap-anywhere"
+          >
+            {notice.message}
           </p>
           <button
             type="button"
             aria-label="Dismiss message"
             className="grid size-11 shrink-0 place-items-center"
-            onClick={() => setSuccess(null)}
+            onClick={() => setNotice(null)}
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -93,7 +129,7 @@ export function UserManager() {
           onBanUser={setBanTarget}
         />
       ) : activeTab === 'bans' ? (
-        <BannedUsersTab refreshToken={banRefreshToken} onLifted={setSuccess} />
+        <BannedUsersTab refreshToken={banRefreshToken} onLifted={show} />
       ) : activeTab === 'invites' ? (
         <InviteCodeManager />
       ) : (
@@ -110,12 +146,13 @@ export function UserManager() {
         <BanUserDialog
           target={banTarget}
           onClose={() => setBanTarget(null)}
-          onBanned={(message) => {
-            setBanTarget(null)
-            setBanRefreshToken((n) => n + 1)
-            setActiveTab('bans')
-            setSuccess(message)
-          }}
+          onBanned={showBans}
+          onInspect={() =>
+            showBans(
+              'Check active bans before trying again. The last change was not confirmed.',
+              true
+            )
+          }
         />
       )}
     </div>
