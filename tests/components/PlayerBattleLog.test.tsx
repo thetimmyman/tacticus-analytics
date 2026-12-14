@@ -180,7 +180,8 @@ describe('PlayerBattleLog', () => {
     fireEvent.click(battlesButton)
 
     await waitFor(() => {
-      expect(battlesButton).toHaveClass('bg-primary-wh40k')
+      expect(battlesButton).toHaveAttribute('aria-pressed', 'true')
+      expect(battlesButton).toHaveClass('bg-(--card-bg)')
     })
   })
 

@@ -161,7 +161,8 @@ describe('BossBattleLog', () => {
     fireEvent.click(bossesButton)
 
     await waitFor(() => {
-      expect(bossesButton).toHaveClass('bg-primary-wh40k')
+      expect(bossesButton).toHaveAttribute('aria-pressed', 'true')
+      expect(bossesButton).toHaveClass('bg-(--card-bg)')
     })
   })
 
@@ -179,7 +180,8 @@ describe('BossBattleLog', () => {
     fireEvent.click(primesButton)
 
     await waitFor(() => {
-      expect(primesButton).toHaveClass('bg-accent-wh40k')
+      expect(primesButton).toHaveAttribute('aria-pressed', 'true')
+      expect(primesButton).toHaveClass('bg-(--card-bg)')
     })
   })
 
