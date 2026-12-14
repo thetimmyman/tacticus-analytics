@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import {
   CircleCheck,
   TriangleAlert,
@@ -27,12 +27,14 @@ const field =
 const iconButton = 'min-h-11 size-11 shrink-0 px-0!'
 const numbers = new Intl.NumberFormat('en-US')
 interface Props {
+  query: RefObject<HTMLInputElement | null>
   filters: DirectoryFilters
   setFilters: (filters: DirectoryFilters) => void
   onBanUser: (user: UserResult) => void
 }
 
 export function UserManagerSearchTab({
+  query,
   filters,
   setFilters,
   onBanUser
@@ -40,7 +42,6 @@ export function UserManagerSearchTab({
   const [notice, setNotice] = useState<AccessNotice | null>(null)
   const { results, guilds, hint, limit, entireGuild } =
     useAdminDirectory(filters)
-  const query = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const message = useRef<HTMLDivElement>(null)
   const { guild, role, account, offset } = filters

@@ -83,6 +83,21 @@ describe('/api/admin/app-admins', () => {
       })
     })
 
+    it('marks only the signed-in administrator as the current account', async () => {
+      mockRequireAppAdmin.mockResolvedValue({ user_id: 'example-01' })
+      mockListAppAdmins.mockResolvedValue([
+        { user_id: 'example-02' },
+        { user_id: 'example-01' }
+      ])
+      const response = await GET(
+        new NextRequest('http://localhost/api/admin/app-admins')
+      )
+      expect((await response.json()).admins).toEqual([
+        { user_id: 'example-02', is_self: false },
+        { user_id: 'example-01', is_self: true }
+      ])
+    })
+
     it('returns 500 on database error', async () => {
       mockRequireAppAdmin.mockResolvedValue({ user_id: 'admin-1' })
       mockListAppAdmins.mockRejectedValue(Errors.database('DB error'))

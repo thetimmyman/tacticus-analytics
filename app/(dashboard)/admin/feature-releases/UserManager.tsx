@@ -1,114 +1,24 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { KeyRound, ShieldOff, Users, X } from 'lucide-react'
-import { Button } from '@tacticus/ui-kit'
-import { isRecord } from '@/app/lib/utils/coerce'
-import {
-  ROLE_TABS,
-  type AdminUser,
-  type RoleType,
-  type UserGrant,
-  type UserResult,
-  type ViewTab
-} from './user-manager-shared'
+import { ROLE_TABS, type UserResult, type ViewTab } from './user-manager-shared'
 import { UserManagerSearchTab } from './UserManagerSearchTab'
 import { UserManagerRoleTab } from './UserManagerRoleTab'
 import { InviteCodeManager } from './InviteCodeManager'
 import { BanUserDialog, BannedUsersTab } from './UserBanManager'
-import { initialFilters, useAdminRead } from './useAdminDirectory'
+import { initialFilters } from './useAdminDirectory'
 
 const views = [
   { key: 'search', label: 'Directory', short: 'Directory', icon: <Users /> },
-  ...ROLE_TABS.map((tab) => ({
-    ...tab,
-    short:
-      tab.key === 'admins' ? 'Admins' : tab.key === 'alpha' ? 'Alpha' : 'Beta'
-  })),
+  ...ROLE_TABS,
   { key: 'bans', label: 'Banned Users', short: 'Banned', icon: <ShieldOff /> },
   { key: 'invites', label: 'Invite Codes', short: 'Invite', icon: <KeyRound /> }
 ] as const
 
-type RoleView = 'admins' | 'alpha' | 'beta'
-const endpoints = {
-  admin: '/api/admin/app-admins',
-  alpha_tester: '/api/admin/alpha-testers',
-  beta_tester: '/api/admin/beta-testers'
-}
-function readRoles(payload: unknown): (UserGrant | AdminUser)[] {
-  if (!isRecord(payload)) throw new Error('Missing role list')
-  const rows = payload.admins ?? payload.testers
-  if (!Array.isArray(rows)) throw new Error('Invalid role list')
-  return rows
-}
-
-function RoleList({ activeTab }: { activeTab: RoleView }) {
-  const [filterQuery, setFilterQuery] = useState('')
-  const [error, setError] = useState(false)
-  const [success, setSuccess] = useState(false)
-  const type = ROLE_TABS.find((tab) => tab.key === activeTab)!.roleType
-  const { data, failed, refresh } = useAdminRead(endpoints[type], readRoles)
-  async function removeFromRole(email: string, roleType: RoleType) {
-    if (!confirm('Remove access for ' + email + '?')) return
-    setError(false)
-    setSuccess(false)
-    try {
-      const res = await fetch(endpoints[roleType] + '/remove', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      })
-      if (!res.ok) throw new Error()
-      setSuccess(true)
-    } catch {
-      setError(true)
-    } finally {
-      refresh()
-    }
-  }
-  function filterList<
-    T extends { email: string; display_name?: string | null }
-  >(users: T[]) {
-    const q = filterQuery.trim().toLowerCase()
-    return users.filter((user) =>
-      [user.email, user.display_name].some((value) =>
-        value?.toLowerCase().includes(q)
-      )
-    )
-  }
-  return (
-    <>
-      {error && (
-        <p role="alert">
-          Could not confirm this change. Check the list before retrying.
-        </p>
-      )}
-      {success && <p role="status">Access removed.</p>}
-      <Button variant="outline" className="min-h-11" onClick={refresh}>
-        Refresh
-      </Button>
-      {failed ? (
-        <p role="alert">Could not load this list. Refresh to try again.</p>
-      ) : data ? (
-        <UserManagerRoleTab
-          activeTab={activeTab}
-          filterQuery={filterQuery}
-          setFilterQuery={setFilterQuery}
-          admins={activeTab === 'admins' ? (data as AdminUser[]) : []}
-          alphaTesters={activeTab === 'alpha' ? (data as UserGrant[]) : []}
-          betaTesters={activeTab === 'beta' ? (data as UserGrant[]) : []}
-          filterList={filterList}
-          removeFromRole={removeFromRole}
-        />
-      ) : (
-        <p role="status">Loading accounts…</p>
-      )}
-    </>
-  )
-}
-
 export function UserManager() {
   const [activeTab, setActiveTab] = useState<ViewTab>('search')
+  const search = useRef<HTMLInputElement>(null)
   const [filters, setFilters] = useState(initialFilters)
   const [banTarget, setBanTarget] = useState<UserResult | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -177,6 +87,7 @@ export function UserManager() {
       )}
       {activeTab === 'search' ? (
         <UserManagerSearchTab
+          query={search}
           filters={filters}
           setFilters={setFilters}
           onBanUser={setBanTarget}
@@ -186,7 +97,14 @@ export function UserManager() {
       ) : activeTab === 'invites' ? (
         <InviteCodeManager />
       ) : (
-        <RoleList key={activeTab} activeTab={activeTab} />
+        <UserManagerRoleTab
+          key={activeTab}
+          activeTab={activeTab}
+          onFind={() => {
+            choose('search')
+            requestAnimationFrame(() => search.current?.focus())
+          }}
+        />
       )}
       {banTarget && (
         <BanUserDialog

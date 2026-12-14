@@ -38,7 +38,6 @@ export interface UserGrant {
   guild_code: string | null
   cluster_code: string | null
   role: string | null
-  access_level: string
   granted_at: string
   expires_at: string | null
   notes: string | null
@@ -53,6 +52,7 @@ export interface AdminUser {
   role: string | null
   player_id: string | null
   is_app_admin: boolean
+  is_self: boolean
 }
 
 export type RoleType = 'alpha_tester' | 'beta_tester' | 'admin'
@@ -61,32 +61,34 @@ export type ViewTab =
 
 export const ROLE_TABS = [
   {
-    key: 'admins' as const,
+    key: 'admins',
     label: 'App Admins',
-    roleType: 'admin' as RoleType,
-    icon: <Shield className="h-4 w-4" />,
-    color: 'text-amber-400',
-    bg: 'bg-amber-500/10',
-    border: 'border-amber-500/30'
+    short: 'Admins',
+    name: 'admin',
+    icon: <Shield className="size-4" />,
+    endpoint: '/api/admin/app-admins',
+    description:
+      'Manage users, settings and homepage content across all guilds.'
   },
   {
-    key: 'alpha' as const,
+    key: 'alpha',
     label: 'Alpha Testers',
-    roleType: 'alpha_tester' as RoleType,
-    icon: <Beaker className="h-4 w-4" />,
-    color: 'text-red-400',
-    bg: 'bg-red-500/10',
-    border: 'border-red-500/30'
+    short: 'Alpha',
+    name: 'alpha',
+    icon: <Beaker className="size-4" />,
+    endpoint: '/api/admin/alpha-testers',
+    description: 'See features during alpha testing.'
   },
   {
-    key: 'beta' as const,
+    key: 'beta',
     label: 'Beta Testers',
-    roleType: 'beta_tester' as RoleType,
-    icon: <Zap className="h-4 w-4" />,
-    color: 'text-blue-400',
-    bg: 'bg-blue-500/10',
-    border: 'border-blue-500/30'
+    short: 'Beta',
+    name: 'beta',
+    icon: <Zap className="size-4" />,
+    endpoint: '/api/admin/beta-testers',
+    description: 'See features during beta testing.'
   }
-]
+] as const
+export type RoleTab = (typeof ROLE_TABS)[number]['key']
 
 export const GAME_ROLES = ['leader', 'officer', 'member']

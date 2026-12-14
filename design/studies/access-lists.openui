@@ -1,0 +1,7 @@
+root = Stack([brief,cards,lists])
+brief = StudyHeading("Access lists","Who can use each level of access?","Give administrators clear evidence of current and expired tester grants. Help them confirm the intended account before removing a role.")
+cards = StudyPanel("Cards with one delete icon","One card per user and a browser prompt on removal.","Alternative",[cost])
+cost = StudyNote("Individual cards obscure dates and email differences. An empty panel could mean a failed request, no grants or a filter miss.")
+lists = StudyPanel("Account and access history","Load only the selected list. Separate grant dates, expiry and notes from a person’s guild role. Mark your own administration access.","Chosen",[choices,proof])
+choices = StudyTable(["Task","Response"],[["Check","Name the access level and what it gives. Show active and expired grants. Distinguish users without a usable address."],["Find","Filter names and email locally. Keep counts accurate across filtering and refresh, with a clear reset."],["Review","State the exact account and role. Explain what stays. Keep cancellation first."],["Remove","Recheck the selected account and confirm the refreshed result. Mark an unavailable or inconclusive response explicitly."]])
+proof = StudyNote("Cover every list, slow and failed reads, equal display names, expired entries, changed account details, an interrupted removal and a successful simulation using synthetic data.")
