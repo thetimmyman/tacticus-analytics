@@ -354,10 +354,10 @@ export function applyThemeToCSS(theme: GuildTheme) {
   root.style.setProperty('--primary-wh40k', theme.primary)
   root.style.setProperty('--secondary-wh40k', theme.secondary)
   root.style.setProperty('--accent-wh40k', theme.accent)
-  root.style.setProperty(
-    '--text-muted',
+  const secondaryText =
     theme.semanticOverrides?.textSecondary ?? theme.text.secondary
-  )
+  root.style.setProperty('--text-muted', secondaryText)
+  root.style.setProperty('--text-tertiary', secondaryText)
   root.style.setProperty('--portrait-width', '6rem')
   root.style.setProperty('--portrait-width-medium', '4rem')
 

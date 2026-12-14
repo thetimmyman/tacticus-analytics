@@ -887,6 +887,11 @@ describe('TokenAlertNudgeCard', () => {
 
     const link = screen.getByRole('link', { name: /Turn on token alerts/ })
     expect(link).toHaveAttribute('href', '/profile#game')
+    expect(link.className).toContain('min-h-11')
+
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' })
+    expect(dismiss.className).toContain('min-h-11')
+    expect(document.querySelector('.text-2xs')).toBeNull()
 
     expect(
       screen.queryByText(/need a linked Discord account/i)

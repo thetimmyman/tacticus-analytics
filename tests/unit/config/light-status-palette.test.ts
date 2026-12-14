@@ -236,6 +236,16 @@ describe('color-scheme follows the theme', () => {
     ])
   })
 
+  it('defines --text-tertiary on the light theme at 4.5:1 or better', () => {
+    const values = declarationsOf("html[data-theme='light']", '--text-tertiary')
+    expect(values).toHaveLength(1)
+    const color = hexToLinear(values[0]!)
+    const failing = Object.entries(SURFACES)
+      .map(([surface, rgb]) => ({ surface, ratio: contrast(color, rgb) }))
+      .filter(({ ratio }) => ratio < AA_TEXT)
+    expect(failing).toEqual([])
+  })
+
   it('leaves color-scheme to globals.css and applyThemeToCSS', () => {
     // An un-layered rule would beat the layered, theme-specific ones.
     const autofill = readFileSync(

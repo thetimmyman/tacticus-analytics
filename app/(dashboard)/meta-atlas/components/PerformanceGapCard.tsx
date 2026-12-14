@@ -339,18 +339,28 @@ export function PerformanceGapSummary({
       }
       headingLevel={2}
       meta={
-        <span role="status" className="flex flex-wrap gap-x-2 gap-y-1">
+        <span role="status" className="block wrap-anywhere">
           <span>
             {teams_with_meta_data} of {teams_analyzed} compared
           </span>
           {teams_skipped_low_attacks > 0 && (
-            <span>
-              · {teams_skipped_low_attacks} with fewer than {MIN_LINEUP_ATTACKS}{' '}
-              attacks
-            </span>
+            <>
+              <span aria-hidden="true" className="opacity-60">
+                {'\u00A0· '}
+              </span>
+              <span>
+                {teams_skipped_low_attacks} with fewer than {MIN_LINEUP_ATTACKS}{' '}
+                attacks
+              </span>
+            </>
           )}
           {teams_no_meta_match > 0 && (
-            <span>· {teams_no_meta_match} without a benchmark</span>
+            <>
+              <span aria-hidden="true" className="opacity-60">
+                {'\u00A0· '}
+              </span>
+              <span>{teams_no_meta_match} without a benchmark</span>
+            </>
           )}
         </span>
       }

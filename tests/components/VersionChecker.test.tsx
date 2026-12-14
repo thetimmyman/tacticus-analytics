@@ -84,6 +84,15 @@ describe('VersionChecker', () => {
 
     expect(await screen.findByText(REFRESH_BANNER_TEXT)).toBeInTheDocument()
     expect(localStorage.getItem(BUILD_STORAGE_KEY)).toBe('build-1')
+
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent(REFRESH_BANNER_TEXT)
+    const refresh = screen.getByRole('button', { name: /refresh now/i })
+    const later = screen.getByRole('button', { name: /later/i })
+    expect(refresh).toHaveAttribute('type', 'button')
+    expect(later).toHaveAttribute('type', 'button')
+    expect(refresh.className).toContain('min-h-11')
+    expect(later.className).toContain('min-h-11')
   })
 
   it('persists dismissals for the current refresh-required update', async () => {

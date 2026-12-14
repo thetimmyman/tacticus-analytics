@@ -362,7 +362,7 @@ export async function BossAssignments({
       <div className="space-y-(--kit-gap)">
         {seasonSelector}
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-          <span className="font-semibold text-amber-100">
+          <span className="font-semibold text-amber-200">
             Planning projection — Season {selectedSeason}
           </span>
           . This is a forward/historical plan, not the live assignment queue.

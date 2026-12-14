@@ -46,7 +46,8 @@ describe('theme text WCAG AA contrast guard', () => {
         '--text-primary',
         '--text-secondary',
         '--text-accent',
-        '--text-muted'
+        '--text-muted',
+        '--text-tertiary'
       ]
       const bgPrimary = style.getPropertyValue('--bg-primary').trim()
       const bgVia = style.getPropertyValue('--bg-via').trim() || bgPrimary

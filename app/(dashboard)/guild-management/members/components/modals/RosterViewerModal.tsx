@@ -38,10 +38,9 @@ function getRankName(rank: number): string {
 function getRankColor(rank: number): string {
   if (rank >= 16) return 'text-cyan-300'
   if (rank >= 13) return 'text-yellow-400'
-  if (rank >= 10) return 'text-gray-300'
+  if (rank >= 10) return 'text-primary-wh40k'
   if (rank >= 7) return 'text-orange-400'
-  if (rank >= 4) return 'text-gray-400'
-  return 'text-stone-500'
+  return 'text-secondary-wh40k'
 }
 
 export function RosterViewerModal({ member, onClose }: RosterViewerModalProps) {
@@ -96,7 +95,7 @@ export function RosterViewerModal({ member, onClose }: RosterViewerModalProps) {
         <div className="py-8 text-center">
           <p className="text-red-400 mb-2">{error}</p>
           {error.includes('API key') && (
-            <p className="text-xs text-(--text-tertiary)">
+            <p className="text-xs text-secondary-wh40k">
               This player needs to configure their Player API key to view their
               roster.
             </p>
@@ -113,7 +112,11 @@ export function RosterViewerModal({ member, onClose }: RosterViewerModalProps) {
               </span>
             </div>
           )}
-          <div className="max-h-96 overflow-y-auto">
+          <div
+            className="max-h-96 overflow-x-auto overflow-y-auto"
+            tabIndex={0}
+            aria-label="Member roster characters"
+          >
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-(--card-bg)">
                 <tr className="border-b border-(--card-border)">
@@ -132,7 +135,7 @@ export function RosterViewerModal({ member, onClose }: RosterViewerModalProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-(--card-border)">
-                {rosterData.units
+                {[...rosterData.units]
                   .sort((a, b) => b.rank - a.rank)
                   .slice(0, 50)
                   .map((unit) => (
@@ -157,7 +160,7 @@ export function RosterViewerModal({ member, onClose }: RosterViewerModalProps) {
               </tbody>
             </table>
             {rosterData.units.length > 50 && (
-              <p className="text-xs text-(--text-tertiary) text-center mt-2">
+              <p className="text-xs text-secondary-wh40k text-center mt-2">
                 Showing top 50 of {formatNumber(rosterData.units.length)}{' '}
                 characters
               </p>
@@ -166,7 +169,7 @@ export function RosterViewerModal({ member, onClose }: RosterViewerModalProps) {
         </div>
       )}
       <div className="flex justify-end gap-3 mt-4">
-        <Button variant="ghost" onClick={onClose}>
+        <Button variant="ghost" onClick={onClose} className="min-h-11">
           Close
         </Button>
       </div>
