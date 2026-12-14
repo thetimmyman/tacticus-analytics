@@ -137,6 +137,8 @@ function GuildStatus({
             ? 'text-(--success)'
             : 'text-primary-wh40k'
 
+  const syncDisabled =
+    request.pending || request.cooldown || !guildCode || !online
   const statusBody = (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -255,12 +257,15 @@ function GuildStatus({
         </p>
         <button
           type="button"
-          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-3 py-2 font-semibold text-on-cta-wh40k hover:filter-none disabled:cursor-default disabled:border disabled:border-(--card-border) disabled:bg-(--card-bg) disabled:bg-none disabled:text-secondary-wh40k"
+          className={
+            'inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-3 py-2 font-semibold ' +
+            (syncDisabled
+              ? 'cursor-default border border-(--card-border) bg-(--card-bg) text-secondary-wh40k'
+              : 'bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) text-on-cta-wh40k hover:filter-none')
+          }
           onClick={() => void request.sync()}
           title={guildCode ? 'Click to sync guild data' : 'No guild detected'}
-          disabled={
-            request.pending || request.cooldown || !guildCode || !online
-          }
+          disabled={syncDisabled}
         >
           {request.pending ? (
             <Loader2
@@ -312,9 +317,7 @@ function GuildStatus({
         <Icon
           size={19}
           aria-hidden
-          className={
-            tone + (request.pending ? ' motion-safe:animate-spin' : '')
-          }
+          className={request.pending ? 'motion-safe:animate-spin' : undefined}
         />
       }
     >

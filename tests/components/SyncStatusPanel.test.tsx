@@ -300,6 +300,7 @@ describe('SyncStatusPanel', () => {
     mockGuildCode = 'OTHER'
     rerender(shell())
     expect(posts[0]?.[1]?.signal?.aborted).toBe(true)
+    await screen.findByRole('button', { name: /Update time unavailable/i })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(
       requests.mock.calls.filter(([url]) => url === '/api/health/status')
