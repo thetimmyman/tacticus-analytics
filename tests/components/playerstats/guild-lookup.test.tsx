@@ -235,7 +235,7 @@ it('clears pickedGuild when the selectedGuild prop changes', async () => {
   expect(api.stats).toHaveBeenLastCalledWith('Aster', 'green', '84')
 })
 
-it('clears pickedGuild when selectedGuild prop changes to match the picked guild', async () => {
+it('clears pickedGuild without resetting loaded stats when selectedGuild prop changes to match it', async () => {
   api.players.mockResolvedValue(disambiguated)
   const view = renderHook(
     ({ selectedGuild, selectedSeason }) =>
@@ -245,10 +245,47 @@ it('clears pickedGuild when selectedGuild prop changes to match the picked guild
   await act(async () => {})
   await act(async () => view.result.current.selectPlayer('Aster · West'))
   expect(view.result.current.state.selection.pickedGuild).toBe('blue')
+  expect(view.result.current.state.stats).toBeTruthy()
+  expect(view.result.current.state.status).toBe('success')
+  const callsBefore = api.stats.mock.calls.length
 
   await act(async () =>
     view.rerender({ selectedGuild: 'blue', selectedSeason: '84' })
   )
   expect(view.result.current.state.selection.pickedGuild).toBeUndefined()
   expect(view.result.current.state.selection.guild).toBe('blue')
+  expect(view.result.current.state.stats).toBeTruthy()
+  expect(view.result.current.state.status).toBe('success')
+  expect(api.stats).toHaveBeenCalledTimes(callsBefore)
+})
+
+it('does not get stuck loading when selectedGuild changes to match pickedGuild without waiting for directory', async () => {
+  api.players.mockResolvedValue(disambiguated)
+  const view = renderHook(
+    ({ selectedGuild, selectedSeason }) =>
+      usePlayerStatsController({
+        ...search,
+        initialSearch: 'Aster',
+        hasExplicitGuild: true,
+        selectedGuild,
+        selectedSeason
+      }),
+    { initialProps: { selectedGuild: 'red', selectedSeason: '84' } }
+  )
+  await act(async () => {})
+  await act(async () => view.result.current.selectPlayer('Aster · West'))
+  expect(api.stats).toHaveBeenLastCalledWith('Aster', 'blue', '84')
+  expect(view.result.current.state.selection.pickedGuild).toBe('blue')
+  expect(view.result.current.state.stats).toBeTruthy()
+  expect(view.result.current.state.status).toBe('success')
+  const callsBefore = api.stats.mock.calls.length
+
+  await act(async () =>
+    view.rerender({ selectedGuild: 'blue', selectedSeason: '84' })
+  )
+  expect(view.result.current.state.selection.pickedGuild).toBeUndefined()
+  expect(view.result.current.state.selection.guild).toBe('blue')
+  expect(view.result.current.state.stats).toBeTruthy()
+  expect(view.result.current.state.status).toBe('success')
+  expect(api.stats).toHaveBeenCalledTimes(callsBefore)
 })

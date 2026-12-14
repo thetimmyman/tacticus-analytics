@@ -129,12 +129,10 @@ export const playerStatsReducer = (
         season: action.payload.season ?? season,
         ...(nextPickedGuild ? { pickedGuild: nextPickedGuild } : {})
       }
-      if (
-        guild === next.guild &&
-        season === next.season &&
-        pickedGuild === next.pickedGuild
-      ) {
-        return state
+      if ((pickedGuild ?? guild) === next.guild && season === next.season) {
+        return pickedGuild === next.pickedGuild && guild === next.guild
+          ? state
+          : { ...state, selection: next }
       }
       // Old names, results and assignments belong to the previous season.
       return {
