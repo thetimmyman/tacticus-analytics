@@ -166,5 +166,9 @@
   {
     "sha256": "2ea0d25e51920dc0ba247fcda7f514f3e8ad6234e704277036df405af860ed6c",
     "why": "standard DOM EventInit option used by browser proof drivers"
+  },
+  {
+    "sha256": "478b19640f4c1828e181efb475e1db806b2393848ccffe4bb5536c081c345055",
+    "why": "public credit"
   }
 ]
