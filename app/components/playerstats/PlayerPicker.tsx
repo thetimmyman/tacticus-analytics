@@ -180,7 +180,7 @@ export function PlayerPicker({
                   tabIndex={-1}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => choose(name)}
-                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-primary-wh40k hover:bg-(--hover-bg) aria-selected:bg-(--accent) aria-selected:text-on-accent-wh40k"
+                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-2 text-left text-primary-wh40k hover:bg-(--hover-bg) aria-selected:bg-(--workspace-current-bg) aria-selected:text-primary-wh40k aria-selected:shadow-[inset_3px_0_0_var(--accent)]"
                 >
                   <span className="font-semibold wrap-anywhere">{label}</span>
                   {guild && (

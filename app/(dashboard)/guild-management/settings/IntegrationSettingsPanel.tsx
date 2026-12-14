@@ -296,7 +296,10 @@ export function IntegrationSettingsPanel({
                   )}
                 </div>
               </div>
-              <aside className="rounded-lg border border-(--card-border) bg-(--hover-bg) p-(--kit-pad)">
+              <aside
+                aria-label="Saved key status"
+                className="rounded-lg border border-(--card-border) bg-(--surface-well) p-(--kit-pad)"
+              >
                 <h3 className="flex flex-wrap items-center justify-between gap-1 font-semibold">
                   Saved key{' '}
                   <span className="inline-flex items-center gap-1.5 text-sm">

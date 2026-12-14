@@ -475,7 +475,10 @@ export default function GuildSettingsClient({
       </section>
       <section {...panel('identity')} className="space-y-(--kit-gap)">
         {fromThemeEditor && (
-          <aside className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) py-2 text-sm text-primary-wh40k">
+          <aside
+            aria-label="Guild theme notice"
+            className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) py-2 text-sm text-primary-wh40k"
+          >
             <p className="min-w-0 flex-1 basis-72">
               Guild theme editing is unavailable. You can still update your
               guild’s public details here.
