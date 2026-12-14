@@ -1,6 +1,7 @@
 import { withAdminGuards } from '@/app/api/admin/_lib/with-admin-guards'
 import { NextRequest, NextResponse } from 'next/server'
 import { Errors } from '@/app/lib/errors/AppError'
+import { formatGuildDisplayLabel, isGuildUuid } from '@/app/lib/format/guild'
 import { serviceDb } from '@/app/lib/db'
 
 export const dynamic = 'force-dynamic'
@@ -19,7 +20,32 @@ export const GET = withAdminGuards({ guard: 'app-admin' }, async () => {
     throw Errors.database(error.message)
   }
 
-  return NextResponse.json({ configs: data ?? [] })
+  const configs = data ?? []
+  const codes = [
+    ...new Set(configs.map((row) => row.scope).filter(isGuildUuid))
+  ]
+  if (!codes.length) return NextResponse.json({ configs })
+
+  // Internal codes are unsuitable as labels in a confirmation dialog.
+  const { data: guilds, error: lookupError } = await supabase
+    .from('guild_config')
+    .select('guild_code,display_name,guild_tag')
+    .in('guild_code', codes)
+  const labels = new Map<string, string>()
+  if (!lookupError)
+    for (const guild of guilds ?? []) {
+      if (!guild.guild_code) continue
+      const label = formatGuildDisplayLabel(guild)
+      if (label !== 'Guild' && !isGuildUuid(label))
+        labels.set(guild.guild_code, label)
+    }
+  return NextResponse.json({
+    configs: configs.map((row) =>
+      isGuildUuid(row.scope)
+        ? { ...row, guild_label: labels.get(row.scope) ?? null }
+        : row
+    )
+  })
 })
 
 export const PUT = withAdminGuards(
