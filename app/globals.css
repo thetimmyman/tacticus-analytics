@@ -587,6 +587,7 @@
     --mobile-navigation-height: 4rem;
     --desktop-sidebar-width: 15rem;
     --mobile-navigation-offset: env(safe-area-inset-bottom);
+    --service-health-banner-offset: 0px;
     --workspace-current-bg: color-mix(in srgb, var(--primary) 8%, transparent);
     --primary: #60a5fa;
     --secondary: #3b82f6;

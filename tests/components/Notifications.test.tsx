@@ -135,4 +135,11 @@ describe('Notifications', () => {
     ).toHaveLength(0)
     expect(save).toHaveFocus()
   })
+
+  it('offsets the overlay frame by the active service health banner height', () => {
+    setup()
+    const region = screen.getByRole('region', { name: 'Notifications' })
+    const frame = region.parentElement
+    expect(frame?.className).toContain('--service-health-banner-offset')
+  })
 })

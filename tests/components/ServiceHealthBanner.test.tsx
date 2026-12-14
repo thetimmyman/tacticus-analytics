@@ -178,4 +178,65 @@ describe('ServiceHealthBanner', () => {
     blocked.mockRestore()
     blockedSet.mockRestore()
   })
+
+  it('publishes its visible top offset and clears it on scroll, dismissal, or recovery', () => {
+    let rect = { top: 0, bottom: 72, height: 72 }
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(
+        () =>
+          ({
+            x: 0,
+            y: rect.top,
+            left: 0,
+            right: 1024,
+            width: 1024,
+            ...rect,
+            toJSON: () => ({})
+          }) as DOMRect
+      )
+
+    try {
+      health = unavailable
+      const { rerender } = render(<ServiceHealthBanner />)
+      expect(
+        document.documentElement.style.getPropertyValue(
+          '--service-health-banner-offset'
+        )
+      ).toBe('72px')
+
+      rect = { top: -80, bottom: -8, height: 72 }
+      fireEvent.scroll(window)
+      expect(
+        document.documentElement.style.getPropertyValue(
+          '--service-health-banner-offset'
+        )
+      ).toBe('0px')
+
+      rect = { top: 0, bottom: 68, height: 68 }
+      fireEvent.scroll(window)
+      expect(
+        document.documentElement.style.getPropertyValue(
+          '--service-health-banner-offset'
+        )
+      ).toBe('68px')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+      expect(
+        document.documentElement.style.getPropertyValue(
+          '--service-health-banner-offset'
+        )
+      ).toBe('')
+
+      health = healthy
+      rerender(<ServiceHealthBanner />)
+      expect(
+        document.documentElement.style.getPropertyValue(
+          '--service-health-banner-offset'
+        )
+      ).toBe('')
+    } finally {
+      rectSpy.mockRestore()
+    }
+  })
 })

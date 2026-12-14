@@ -192,7 +192,7 @@ function ToastContainer() {
   return (
     <div
       className={
-        'pointer-events-none fixed z-50 top-[calc(env(safe-area-inset-top)_+_3.5rem)] bottom-[calc(var(--mobile-navigation-offset)_+_0.75rem)] right-[calc(0.75rem_+_env(safe-area-inset-right))] left-[calc(0.75rem_+_env(safe-area-inset-left))] ml-auto flex max-w-sm flex-col [@media(max-height:26rem)_and_(min-width:30rem)]:max-w-lg ' +
+        'pointer-events-none fixed z-50 top-[calc(env(safe-area-inset-top)_+_min(var(--service-health-banner-offset,_0px),_12rem)_+_3.5rem)] bottom-[calc(var(--mobile-navigation-offset)_+_0.75rem)] right-[calc(0.75rem_+_env(safe-area-inset-right))] left-[calc(0.75rem_+_env(safe-area-inset-left))] ml-auto flex max-w-sm flex-col [@media(max-height:26rem)_and_(min-width:30rem)]:max-w-lg ' +
         (bottom === null
           ? 'justify-end sm:justify-start'
           : bottom
