@@ -1,14 +1,16 @@
+import {
+  readClusterPlacement,
+  type ClusterPlacement
+} from '@/app/lib/player-stats/display-scores'
 import type {
   PlayerStats,
   HistoricalPerformanceEntry,
   BossStatDetail
 } from './types'
 
-type Placements = {
+type Placements = ClusterPlacement & {
   guild_rank?: number | null
-  cluster_rank?: number | null
   total_players_in_guild?: number | null
-  total_players_in_cluster?: number | null
 }
 
 export function matchingGuild(
@@ -32,13 +34,8 @@ export function playerPlacements(
           totalPlayersInGuild: result.total_players_in_guild ?? 0
         }
       : local
-  const cluster =
-    result?.cluster_rank && result.cluster_rank > 0
-      ? {
-          clusterRank: result.cluster_rank,
-          totalPlayersInCluster: result.total_players_in_cluster ?? 0
-        }
-      : local
+  const active = readClusterPlacement(result)
+  const cluster = active ?? local
   const summary = {
     guildRanking: group?.guildRank ?? 0,
     totalPlayersInGuild: group?.totalPlayersInGuild ?? 0,
@@ -56,12 +53,7 @@ export function playerPlacements(
             totalPlayersInGuild: summary.totalPlayersInGuild
           }
         : {}),
-      ...(local && summary.clusterRanking
-        ? {
-            clusterRank: summary.clusterRanking,
-            totalPlayersInCluster: summary.totalPlayersInCluster
-          }
-        : {})
+      ...(local ? active : undefined)
     }
   }
 }

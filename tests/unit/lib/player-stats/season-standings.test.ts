@@ -76,3 +76,23 @@ it('uses all guilds only for cluster targets and keeps the season score on its g
   expect(row.primeStats.test?.vsClusterAvg).toBe(-17)
   expect(clusterSeasonReport(row, '11')).toBe(row)
 })
+
+it('updates a ranked season with its live percentage only on the corresponding guild', () => {
+  const history = {
+    guild: 'Alpha',
+    vsGuild: 4,
+    vsCluster: 19,
+    hasClusterComparison: false
+  }
+  const standing = {
+    cluster_rank: 8,
+    total_players_in_cluster: 40,
+    vs_cluster_pct: 0
+  }
+  expect(playerPlacements(history, 'Alpha', standing).season).toMatchObject({
+    vsCluster: 0,
+    hasClusterComparison: true,
+    clusterRank: 8
+  })
+  expect(playerPlacements(history, 'Beta', standing).season).toEqual(history)
+})
