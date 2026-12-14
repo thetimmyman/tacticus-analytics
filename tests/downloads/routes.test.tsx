@@ -42,6 +42,43 @@ describe('cache-safe unauthenticated downloads routes', () => {
     expect(await response.json()).toEqual({ status: 'disabled', releases: [] })
   })
 
+  it('opens browser routes and the sample report without offering an installer', async () => {
+    loader.mockResolvedValue({ status: 'disabled', releases: [], channels: [] })
+    render(await DownloadsPage())
+    expect(screen.getByRole('status')).toHaveTextContent(/on hold/i)
+    expect(screen.getByRole('link', { name: 'Open web app' })).toHaveAttribute(
+      'href',
+      '/'
+    )
+    expect(
+      screen.getByRole('link', { name: 'Explore guilds' })
+    ).toHaveAttribute('href', '/explore')
+    expect(
+      screen.getByRole('link', { name: 'How to get access' })
+    ).toHaveAttribute('href', '/faq#join-a-guild')
+    expect(
+      screen.getByRole('region', { name: 'Sample raid report' })
+    ).toBeVisible()
+    expect(
+      document.querySelector('a[download],a[href^="/api/downloads"]')
+    ).toBeNull()
+  })
+
+  it('separates a failed availability check from the on-hold state', async () => {
+    loader.mockResolvedValue({
+      status: 'unavailable',
+      releases: [],
+      channels: ['preview']
+    })
+    render(await DownloadsPage())
+    expect(screen.getByRole('status')).toHaveTextContent(/couldn’t verify/i)
+    expect(screen.getByRole('status')).not.toHaveTextContent(/on hold/i)
+    expect(screen.queryByText(/preview/i)).toBeNull()
+    expect(
+      document.querySelector('a[download],a[href^="/api/downloads"]')
+    ).toBeNull()
+  })
+
   it('never exposes private candidate metadata when the manifest is absent or invalid', async () => {
     loader.mockResolvedValue({
       status: 'unavailable',

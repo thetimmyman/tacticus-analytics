@@ -74,6 +74,18 @@ export const topics: Topic[] = [
         ]
       },
       {
+        id: 'native-apps',
+        question: 'Is there a desktop or mobile app?',
+        answer:
+          'Use Tacticus Analytics in your browser on a computer, tablet or phone. Native desktop and mobile apps are on hold. No installer has been published.',
+        keywords:
+          'download downloads install Android iOS iPhone Windows macOS Linux',
+        links: [
+          { label: 'Open web app', href: '/' },
+          { label: 'Getting access', href: '#join-a-guild' }
+        ]
+      },
+      {
         id: 'access-levels',
         question: 'What are the different access levels?',
         featured: true,
@@ -130,9 +142,9 @@ export const topics: Topic[] = [
       },
       {
         id: 'two-factor-scope',
-        question: 'Does two-factor affect the desktop app or API keys?',
+        question: 'Does two-factor authentication affect my API keys?',
         answer:
-          'Two-factor authentication applies to signing in to the website. The desktop app uses its own local workspace, and game API keys are separate from your sign-in.',
+          'Two-factor authentication adds a step when you sign in to the website. It leaves your game API keys unchanged.',
         keywords: 'MFA 2FA'
       }
     ]

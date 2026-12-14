@@ -1,0 +1,7 @@
+root = Stack([title,dead,web])
+title = StudyHeading("Download availability","Start using the web app","A player followed a bookmark or was looking for an app store link. The only supported version today runs in a browser.")
+dead = StudyPanel("Unavailable notice","A lone unavailable message leaves the visitor at a dead end.","Alternative",[risk])
+risk = StudyNote("Asking for a device or offering an install action suggests a release exists. The disabled page must never imply a date, offer a file or reveal release metadata.")
+web = StudyPanel("Browser handoff","Keep the Tacticus Analytics identity and make the web route the clearest action. Use the existing sample raid report to let visitors try switching bosses without an account.","Chosen",[steps,proof])
+steps = StudyTable(["State","What to show"],[["On hold","Desktop and mobile downloads are on hold. Send the visitor to the browser app, public guilds or account setup help."],["Unverified","If availability cannot be checked, say so without claiming whether a build exists."],["Help","Keep the existing two-factor help link working and make the native app policy easy to find by searching for devices or downloads."]])
+proof = StudyNote("Verify the browser handoff, direct help link and keyboard selection in the sample on narrow and wide screens. Preserve the server availability decision, restricted navigation and download policy. Check the status text in both light and dark themes.")

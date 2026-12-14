@@ -78,6 +78,21 @@ describe('Public FAQ', () => {
     expect(matchTopics('   ')).toEqual(topics)
     expect(matchTopics('NoMatchingExample')).toHaveLength(0)
   })
+  it('describes browser support and keeps the existing sign-in anchor', () => {
+    const results = matchTopics('desktop download').flatMap((t) => t.items)
+    expect(results.find((item) => item.id === 'native-apps')?.answer).toMatch(
+      /on hold/i
+    )
+    render(<FAQDirectory />)
+    route('two-factor-scope')
+    expect(answer(/two-factor.*API keys/i)).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(
+      screen.queryByText(/desktop app uses its own local workspace/i)
+    ).toBeNull()
+  })
   it('opens matching questions and returns focus to search after no results', async () => {
     const user = userEvent.setup()
     render(<FAQDirectory />)
