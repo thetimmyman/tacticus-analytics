@@ -11,20 +11,31 @@ export function useReadingSection(ids: readonly string[], linked?: string) {
     let frame = 0
     const update = () => {
       frame = 0
-      const line = Math.min(145, window.innerHeight * 0.4)
+      const line = Math.min(145, window.innerHeight * 0.5)
       const positions = sections.map((section) => ({
         id: section.id,
         rect: section.getBoundingClientRect()
       }))
       const requested = positions.find((section) => section.id === linked)
       const following = positions.find((section) => section.rect.bottom > line)
-      setCurrent(
+      const first = positions[0]
+      const last = positions.at(-1)
+      // A short final section may never reach the reading line. Only
+      // switch early when the browser cannot scroll any further.
+      const atEnd =
+        first &&
+        first.rect.top < 0 &&
+        Math.ceil(window.scrollY + window.innerHeight) >=
+          document.documentElement.scrollHeight
+      if (
         requested &&
-          requested.rect.top > line &&
-          requested.rect.top < window.innerHeight - 48
-          ? requested.id
-          : (following?.id ?? positions.at(-1)?.id)
-      )
+        requested.rect.bottom > line &&
+        requested.rect.top < window.innerHeight - 48
+      ) {
+        setCurrent(requested.id)
+      } else {
+        setCurrent(atEnd ? last?.id : (following?.id ?? last?.id))
+      }
     }
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update)
