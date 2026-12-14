@@ -103,3 +103,75 @@ it('keeps a choice of guild separate from the player name sent to the report', a
   await act(async () => view.result.current.selectPlayer('Solo'))
   expect(api.stats).toHaveBeenLastCalledWith('Solo', 'red', '42')
 })
+
+const pastSeason = {
+  players: ['SampleGuest', 'Previous'],
+  guildMap: { SampleGuest: 'blue', Previous: 'blue' },
+  seasonNames: { SampleGuest: 'Previous' }
+}
+
+it('resolves the historical name on both search and selection, scoped to the selected season', async () => {
+  api.players.mockImplementation(async ({ season }) =>
+    season === '42'
+      ? pastSeason
+      : {
+          players: ['SampleGuest'],
+          guildMap: { SampleGuest: 'red' }
+        }
+  )
+  const screen = renderHook(
+    (selectedSeason) => usePlayerStatsController({ ...search, selectedSeason }),
+    { initialProps: '42' }
+  )
+  await act(async () => {})
+  expect(api.stats).toHaveBeenCalledExactlyOnceWith('Previous', 'blue', '42')
+  expect(screen.result.current.state.selection.player).toBe('SampleGuest')
+  expect(screen.result.current.seasonPlayerName).toBe('Previous')
+  await act(async () => screen.result.current.selectPlayer('Previous'))
+  expect(screen.result.current.state.stats).toBeTruthy()
+  await act(async () => screen.result.current.selectPlayer('SampleGuest'))
+  expect(api.stats).toHaveBeenLastCalledWith('Previous', 'blue', '42')
+  await act(async () => screen.result.current.selectPlayer('SampleGuest'))
+  expect(screen.result.current.state.stats).toBeTruthy()
+  await act(async () => screen.rerender('43'))
+  expect(api.stats).toHaveBeenLastCalledWith('SampleGuest', 'red', '43')
+  expect(api.stats).not.toHaveBeenCalledWith('Previous', 'blue', '43')
+  expect(screen.result.current.seasonPlayerName).toBeUndefined()
+})
+
+it('keeps the requested name and guild on an explicit roster link', async () => {
+  api.players.mockResolvedValue(pastSeason)
+  renderHook(() =>
+    usePlayerStatsController({ ...search, hasExplicitGuild: true })
+  )
+  await act(async () => {})
+  expect(api.stats).toHaveBeenCalledExactlyOnceWith('SampleGuest', 'red', '42')
+})
+
+it('discards a late report while the next season is still resolving a rename', async () => {
+  let oldDone!: () => void
+  let listDone!: () => void
+  const late = new Promise((resolve) => {
+    oldDone = () =>
+      resolve({ stats: { totalDamage: 7 }, context: { resolvedGuild: 'blue' } })
+  })
+  const list = new Promise((resolve) => {
+    listDone = () =>
+      resolve({ players: ['SampleGuest'], guildMap: { SampleGuest: 'red' } })
+  })
+  api.players.mockImplementation(({ season }) =>
+    season === '42' ? Promise.resolve(pastSeason) : list
+  )
+  api.stats.mockReturnValueOnce(late)
+  const view = renderHook(
+    (selectedSeason) => usePlayerStatsController({ ...search, selectedSeason }),
+    { initialProps: '42' }
+  )
+  await act(async () => {})
+  expect(api.stats).toHaveBeenCalledExactlyOnceWith('Previous', 'blue', '42')
+  await act(async () => view.rerender('43'))
+  await act(async () => oldDone())
+  expect(view.result.current.state.stats).toBeNull()
+  await act(async () => listDone())
+  expect(api.stats).toHaveBeenLastCalledWith('SampleGuest', 'red', '43')
+})

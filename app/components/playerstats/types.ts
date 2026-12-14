@@ -139,6 +139,7 @@ export interface PlayerStatsState {
   availablePlayers: string[]
   playerGuildMap: Record<string, string> | null
   playerChoices?: PlayerChoices
+  seasonNames?: Record<string, string>
   context: PlayerStatsContext | null
   stats: PlayerStats | null
   tokens: TokenAvailability | null
@@ -157,6 +158,7 @@ export type PlayerStatsAction =
         players: string[]
         guildMap: Record<string, string>
         choices?: PlayerChoices
+        seasonNames?: Record<string, string>
       }
     }
   | { type: 'SELECT_PLAYER'; payload: { player: string; pickedGuild?: string } }

@@ -35,7 +35,8 @@ export const playerStatsReducer = (
         ...state,
         availablePlayers: action.payload.players,
         playerGuildMap: action.payload.guildMap,
-        playerChoices: action.payload.choices
+        playerChoices: action.payload.choices,
+        seasonNames: action.payload.seasonNames
       }
     case 'SELECT_PLAYER':
       return {
@@ -117,15 +118,22 @@ export const playerStatsReducer = (
         rankingsVersion: 0,
         lastUpdatedKey: ''
       }
-    case 'SET_SELECTION':
-      return {
-        ...state,
-        selection: {
-          ...state.selection,
-          guild: action.payload.guild ?? state.selection.guild,
-          season: action.payload.season ?? state.selection.season
-        }
+    case 'SET_SELECTION': {
+      const { player, guild, season } = state.selection
+      const next = {
+        player,
+        guild: action.payload.guild ?? guild,
+        season: action.payload.season ?? season
       }
+      if (guild === next.guild && season === next.season) return state
+      // Old names, results and assignments belong to the previous season.
+      return {
+        ...createInitialState(next),
+        searchTerm: state.searchTerm,
+        availablePlayers: state.availablePlayers,
+        status: player ? 'loading' : 'idle'
+      }
+    }
     default:
       return state
   }

@@ -74,6 +74,15 @@ export function usePlayerSelection(
       const choice =
         choices && Object.hasOwn(choices, label) ? choices[label] : undefined
       const player = choice?.player ?? label
+      const previous = stateRef.current
+      if (
+        previous.stats &&
+        player === previous.selection.player &&
+        choice?.guild === previous.selection.pickedGuild
+      ) {
+        dispatch({ type: 'SET_SEARCH_TERM', payload: player })
+        return
+      }
       pendingRankingRef.current = null
       bossRankingsFetchedRef.current = ''
       const normalizedPlayer = normalizeText(player)

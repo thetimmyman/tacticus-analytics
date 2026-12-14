@@ -79,7 +79,7 @@ function search(
       clusterCode: 'sample',
       isRestricted: false
     })
-  return { run, offsets }
+  return { run, offsets, pages }
 }
 
 it('selects the guild with the most hits across the entire season and includes former members', async () => {
@@ -129,4 +129,36 @@ it('does not stop at a 5000-row boundary', async () => {
   )
   expect((await source.run()).guildMap.Active).toBe('A')
   expect(source.offsets).toEqual([0, 5000])
+})
+
+it('looks up a current member by the name used in a previous guild', async () => {
+  const directory = search(['B', 'A', 'A', 'B', 'A'])
+  directory.pages[1]!.displayName = 'North'
+  directory.pages[2]!.displayName = 'North'
+  directory.pages[4]!.displayName = 'South'
+  const result = await directory.run()
+  expect(result.guildMap.Active).toBe('A')
+  expect(result.seasonNames).toEqual({ Active: 'South' })
+  expect(result.players).toEqual(['Active', 'First', 'North', 'South'])
+})
+
+it('keeps roster identity for same-guild renames and ambiguous old names', async () => {
+  const local = search(['A', 'B'])
+  local.pages[1]!.displayName = 'Early'
+  const other = search(['A', 'A'])
+  other.pages[1]!.displayName = 'First'
+  for (const source of [local, other]) {
+    const list = await source.run()
+    expect(list.guildMap.Active).toBe('B')
+    expect(list.seasonNames).toBeUndefined()
+  }
+})
+
+it('keeps a partial name history out of the picker', async () => {
+  const source = search(['A', 'A', 'A', 'A'], true)
+  source.pages[1]!.displayName = 'Past'
+  expect(await source.run()).toEqual({
+    players: ['Active'],
+    guildMap: { Active: 'B' }
+  })
 })

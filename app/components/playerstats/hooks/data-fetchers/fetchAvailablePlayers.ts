@@ -21,6 +21,7 @@ export interface FetchAvailablePlayersResult {
   players: string[]
   guildMap: Record<string, string>
   choices?: Record<string, { player: string; guild: string }>
+  seasonNames?: Record<string, string>
 }
 
 type DirectoryPlayer = {
@@ -35,7 +36,15 @@ async function guildsForSeason(
   codes: string[]
 ) {
   const best = new Map<string, DirectoryPlayer>()
+  const byId = new Map<string, { name: string; guild: string }>()
   const counts = new Map<string, Map<string, number>>()
+  const leads = (key: string, guild: string, previous?: string | null) => {
+    const totals = counts.get(key) ?? new Map<string, number>()
+    const hits = (totals.get(guild) ?? 0) + 1
+    totals.set(guild, hits)
+    counts.set(key, totals)
+    return !previous || hits >= (totals.get(previous) ?? 0)
+  }
   let start = 0
   let total: number | null = null
   const pageSize = 5000
@@ -65,13 +74,12 @@ async function guildsForSeason(
     for (const { displayName, Guild, userId } of response.data) {
       const name = displayName?.trim()
       if (!name || !Guild || !userId) continue
+      // Keep each name searchable, and separately count all hits for the
+      // account so a rename cannot split its season across two rosters.
+      if (leads(JSON.stringify([userId]), Guild, byId.get(userId)?.guild))
+        byId.set(userId, { name, guild: Guild })
       const account = JSON.stringify([userId, name])
-      const totals = counts.get(account) ?? new Map<string, number>()
-      const hits = (totals.get(Guild) ?? 0) + 1
-      totals.set(Guild, hits)
-      counts.set(account, totals)
-      const previous = best.get(account)?.guild_code
-      if (!previous || hits >= (totals.get(previous) ?? 0)) {
+      if (leads(account, Guild, best.get(account)?.guild_code)) {
         best.set(account, {
           display_name: name,
           player_id: userId,
@@ -81,22 +89,35 @@ async function guildsForSeason(
     }
     start += response.data.length
   }
-  return [...best.values()]
+  return { entries: [...best.values()], byId }
 }
 
 function pickerResults(
   roster: DirectoryPlayer[],
-  activity: DirectoryPlayer[],
+  activity: Awaited<ReturnType<typeof guildsForSeason>> | undefined,
   guildNames: Map<string, string>
 ): FetchAvailablePlayersResult {
   // Later season rows replace a roster entry only for that same account.
   const groups = new Map<string, Map<string, string>>()
-  for (const info of [...roster, ...activity]) {
+  for (const info of [...roster, ...(activity?.entries ?? [])]) {
     const name = info.display_name?.trim()
     if (!name || !info.guild_code) continue
     const accounts = groups.get(name) ?? new Map<string, string>()
     accounts.set(info.player_id ?? info.guild_code, info.guild_code)
     groups.set(name, accounts)
+  }
+  const seasonNames = new Map<string, string>()
+  for (const { display_name, player_id, guild_code } of roster) {
+    const label = display_name?.trim()
+    if (!label || !player_id) continue
+    const participant = activity?.byId.get(player_id)
+    const owners = groups.get(label)
+    if (!participant || owners?.size !== 1) continue
+    const recorded = groups.get(participant.name)
+    if (recorded?.size !== 1 || !recorded.has(player_id)) continue
+    owners.set(player_id, participant.guild)
+    if (participant.guild !== guild_code && participant.name !== label)
+      seasonNames.set(label, participant.name)
   }
   const preferred = new Map<string, string>()
   const direct = new Map<string, string>()
@@ -132,6 +153,9 @@ function pickerResults(
     guildMap: Object.fromEntries(
       [...direct, ...preferred].sort(([a], [b]) => a.localeCompare(b))
     ),
+    ...(seasonNames.size
+      ? { seasonNames: Object.fromEntries(seasonNames) }
+      : {}),
     ...(choices.size > 0 ? { choices: Object.fromEntries(choices) } : {})
   }
 }
@@ -224,7 +248,7 @@ export async function fetchAvailablePlayers(
     })
 
     const guildList = Array.from(guildAccumulator).filter(Boolean)
-    let activity: DirectoryPlayer[] = []
+    let activity: Awaited<ReturnType<typeof guildsForSeason>> | undefined
     if (guildList.length > 0) {
       try {
         activity = await guildsForSeason(supabase, season, guildList)
@@ -233,7 +257,7 @@ export async function fetchAvailablePlayers(
       }
     }
 
-    if (!players.length && !activity.length) {
+    if (!players.length && !activity?.entries.length) {
       if (userDisplayName) {
         return {
           players: [userDisplayName],
