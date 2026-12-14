@@ -89,7 +89,11 @@ async function guildsForSeason(
     }
     start += response.data.length
   }
-  return { entries: [...best.values()], byId }
+  // A second account may have used a name in this guild even if its
+  // most active guild was somewhere else.
+  const playedHere = (id: string, name: string, guild: string) =>
+    counts.get(JSON.stringify([id, name]))?.has(guild)
+  return { entries: [...best.values()], byId, playedHere }
 }
 
 function pickerResults(
@@ -107,31 +111,53 @@ function pickerResults(
     groups.set(name, accounts)
   }
   const seasonNames = new Map<string, string>()
-  for (const { display_name, player_id, guild_code } of roster) {
-    const label = display_name?.trim()
-    if (!label || !player_id) continue
-    const participant = activity?.byId.get(player_id)
-    const owners = groups.get(label)
-    if (!participant || owners?.size !== 1) continue
-    const recorded = groups.get(participant.name)
-    if (recorded?.size !== 1 || !recorded.has(player_id)) continue
-    owners.set(player_id, participant.guild)
-    if (participant.guild !== guild_code && participant.name !== label)
-      seasonNames.set(label, participant.name)
+  const unique = new Map<string, DirectoryPlayer | null>()
+  for (const row of roster) {
+    const name = row.display_name?.trim()
+    if (name) unique.set(name, unique.has(name) ? null : row)
+  }
+  const resolve = (member?: DirectoryPlayer | null) => {
+    const id = member?.player_id
+    if (!id || !activity) return
+    const played = activity.byId.get(id)
+    if (!played) return
+    // Resolve the former name only inside its guild. A current member there
+    // takes precedence over historical names in the player report.
+    if (
+      roster.some(
+        (row) =>
+          row.display_name?.trim() === played.name &&
+          row.guild_code === played.guild &&
+          row.player_id !== id
+      )
+    )
+      return
+    for (const other of groups.get(played.name)?.keys() ?? []) {
+      if (other !== id && activity.playedHere(other, played.name, played.guild))
+        return
+    }
+    return played
   }
   const preferred = new Map<string, string>()
   const direct = new Map<string, string>()
   const choices = new Map<string, { player: string; guild: string }>()
   for (const [player, accounts] of groups) {
     const codes = new Set(accounts.values())
+    const member = unique.get(player)
     if (codes.size === 1) {
-      for (const code of codes) direct.set(player, code)
+      const played = resolve(member)
+      for (const code of codes) direct.set(player, played?.guild ?? code)
+      if (
+        played &&
+        played.guild !== member?.guild_code &&
+        played.name !== player
+      )
+        seasonNames.set(player, played.name)
       continue
     }
     // A name-only link may still identify a single current roster member.
-    const members = roster.filter((p) => p.display_name?.trim() === player)
-    const active = members[0]?.player_id
-    if (members.length === 1 && active) {
+    const active = member?.player_id
+    if (active) {
       const code = accounts.get(active)
       if (code) preferred.set(player, code)
     }

@@ -162,3 +162,39 @@ it('keeps a partial name history out of the picker', async () => {
     guildMap: { Active: 'B' }
   })
 })
+
+it('prefers a unique roster match over an unrelated former member with that name', async () => {
+  const directory = search(['B', 'A'])
+  directory.pages[0]!.displayName = 'Active'
+  directory.pages[1]!.displayName = 'Previous'
+  const result = await directory.run()
+  expect(result.players).toEqual(['Active', 'Previous'])
+  expect(result.guildMap.Active).toBe('A')
+  expect(result.seasonNames?.Active).toBe('Previous')
+})
+
+it('checks every guild where the earlier name appeared before using it', async () => {
+  const directory = search(['B', 'A'])
+  directory.pages[1]!.displayName = 'First'
+  const separate = await directory.run()
+  expect(separate.seasonNames?.Active).toBe('First')
+  expect(separate.choices?.['First · River']).toEqual({
+    player: 'First',
+    guild: 'B'
+  })
+  const overlap = search(['B', 'A', 'A', 'B'])
+  for (const row of overlap.pages) row.displayName = 'First'
+  overlap.pages[2]!.userId = 'absent'
+  overlap.pages[3]!.userId = 'absent'
+  const shared = await overlap.run()
+  expect(shared.guildMap.Active).toBe('B')
+  expect(shared.seasonNames).toBeUndefined()
+})
+
+it('does not infer the owner of a shared current roster name', async () => {
+  const directory = search(['B', 'A'], false, true)
+  directory.pages[1]!.displayName = 'Previous'
+  const result = await directory.run()
+  expect(result.seasonNames).toBeUndefined()
+  expect(result.choices?.['Active · River']?.guild).toBe('B')
+})
