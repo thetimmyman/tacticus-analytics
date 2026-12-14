@@ -1,0 +1,7 @@
+root = Stack([title,actions,report])
+title = StudyHeading("Admin release information","Explain what the application can actually verify","Keep the path to service health and the admin dashboard available in every state.")
+actions = StudyPanel("Deployment manager","Keep image and rollback controls alongside an empty list even when the operator manages releases outside the app.","Alternative",[cost])
+cost = StudyNote("The current service returns version metadata on supported installations. It does not provide an image history or run release actions. A failed request should not look like an unsupported installation.")
+report = StudyPanel("A read-only release report","Start with the recorded version and time of the last successful check. Keep help in view, explain missing metadata and make Refresh available.","Chosen",[states,note])
+states = StudyTable(["Result","Display"],[["Supported","Only show fields the installation actually supplied. Label version information and the check time separately."],["Unavailable","Explain the installation type and link to service status."],["Interrupted","Keep the last successful result visibly dated. Allow a retry."],["Access changed","Clear prior results and explain that access must be checked again."]])
+note = StudyNote("Use the shared admin header on both narrow and wide screens. Exercise all states with synthetic data and check that every version request is read-only.")

@@ -8,11 +8,13 @@ export function ExampleShell({
   role,
   children,
   seed,
+  appAdmin = false,
   inactive = false
 }: {
   role: 'member' | 'officer' | 'leader'
   seed?: (client: QueryClient) => void
   inactive?: boolean
+  appAdmin?: boolean
   children?: React.ReactNode
 }) {
   const [client] = useState(() => {
@@ -30,6 +32,7 @@ export function ExampleShell({
     : {
         display_name: 'Example Vanguard with a long display name',
         guild_code: 'EXAMPLE',
+        is_app_admin: appAdmin,
         role
       }
   return (
