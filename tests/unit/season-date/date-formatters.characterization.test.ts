@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-// The WarExplorer formatter stays inline in its component, so its block keeps a copy.
+import { warStamp } from '@/app/(dashboard)/war-explorer/explorer-model'
 import {
   formatShortDate,
   formatSeasonDateTime,
@@ -53,36 +53,20 @@ describe('SeasonPlannerClient.formatDateTime (hasMounted-guarded, explicit timeZ
   })
 })
 
-// WarExplorer `formatDate` uses the local tz, so its time string is asserted only under UTC.
-describe('GuildWarExplorerClient.formatDate (hasMounted-guarded, en-US short datetime, local tz)', () => {
-  const subject = (dateStr: string | null, hasMounted: boolean): string => {
-    if (!dateStr) return '-'
-    if (!hasMounted) return '-'
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
-
-  it('null returns "-"', () => {
-    expect(subject(null, true)).toBe('-')
+describe('Guild War Explorer local time', () => {
+  it('waits for mounting and handles absent or invalid start dates', () => {
+    expect(warStamp(null, true)).toBeNull()
+    expect(warStamp('not a time', true)).toBeNull()
+    expect(warStamp(ISO_MIDDAY, false)).toBeNull()
   })
-  it('hasMounted=false returns "-" (SSR placeholder)', () => {
-    expect(subject(ISO_MIDDAY, false)).toBe('-')
-  })
-  it('hasMounted=true formats en-US "Mon D, hh:mm AM/PM" (UTC tz only)', () => {
+  it('includes the year and the local wall clock time', () => {
+    const stamp = warStamp(ISO_MIDDAY, true)
+    expect(stamp?.date).toMatch(/^Jan [56], 2026$/)
+    expect(stamp?.time).toMatch(/^\d{2}:\d{2}\s?[AP]M$/)
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-    const out = subject(ISO_MIDDAY, true)
-    if (tz === 'UTC' || tz === 'Etc/UTC') {
-      expect(out).toBe('Jan 5, 01:07 PM')
-    } else {
-      expect(out).toMatch(/^Jan \d{1,2}, \d{2}:\d{2}\s?[AP]M$/)
-    }
+    if (tz === 'UTC' || tz === 'Etc/UTC') expect(stamp?.time).toBe('01:07 PM')
   })
 })
-
 describe('WarMatchCard.formatDateShort (UTC parts, locale-independent)', () => {
   const subject = formatUtcDateShort
 

@@ -1,26 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, fireEvent } from '@testing-library/react'
+import { QueryClientProvider, QueryClient } from '@tanstack/react-query'
+import GuildWarExplorerClient from '@/app/(dashboard)/war-explorer/GuildWarExplorerClient'
 
-// Rows arrive pre-ordered, so every column is sortable:false.
-
-type MockSearchParams = { tab?: string }
-
-let currentSearchParams: MockSearchParams = {}
-const routerReplace = vi.fn()
-
+let params = new URLSearchParams()
+const navigate = vi.fn()
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: routerReplace }),
-  useSearchParams: () => ({
-    get: (key: string) =>
-      key === 'tab' ? (currentSearchParams.tab ?? null) : null
-  })
+  useRouter: () => ({ replace: navigate, push: navigate }),
+  useSearchParams: () => params
 }))
 
 const MATCH_ROW = {
+  id: 'match-1',
   war_id: 'war-1',
   guild_code: 'atk1',
   opponent_guild_code: 'opp1',
-  opponent_guild_name: 'Blood Ravens',
+  opponent_guild_name: 'Sample Rivals',
   war_status: 'completed',
   war_result: 'win',
   guild_score: 5000,
@@ -36,13 +31,15 @@ const ATTEMPT_ROW = {
   guild_code: 'atk1',
   is_guild_member: true,
   attacker_team_index: 0,
-  attacker_guild_name: 'Attackers Inc',
+  attacker_guild_name: 'Sample Guild',
   player_id: 'player-1',
-  player_name: 'Commander Shepard',
+  player_name: 'Example Pilot',
+  defender_player_name: 'Sample Target',
   attempt_number: 3,
+  guild_war_zones: { zone_type: 'ComsStation', zone_number: 5 },
   attempt_status: 'completed',
   attempt_result: 'win',
-  damage_dealt: 100000,
+  attempt_debuff: 2,
   score_earned: 4500,
   attempt_start_time: '2026-07-02T00:00:00Z',
   zone_id: 'zone-1'
@@ -56,165 +53,200 @@ const ZONE_ROW = {
   zone_number: 5,
   zone_type: 'ComsStation',
   zone_status: 'completed',
-  assigned_players: ['Commander Shepard'],
-  raw_loki_data: { attempts: [{ scoreEarned: 4500 }] }
+  assigned_players: ['Example Pilot'],
+  guild_war_player_attempts: [
+    { score_earned: 4500, is_guild_member: true },
+    { score_earned: 0, is_guild_member: false }
+  ],
+  updated_at: '2026-07-02T00:00:00Z'
 }
 
-type MatchRow = Omit<typeof MATCH_ROW, 'opponent_guild_code'> & {
-  opponent_guild_code: string | null
-}
-type MockRow = MatchRow | typeof ATTEMPT_ROW | typeof ZONE_ROW
-
-let matchRows: MatchRow[] = [MATCH_ROW]
-
-function tableFor(table: string): MockRow[] {
-  if (table === 'guild_war_matches') return matchRows
+let matches: Array<
+  Omit<typeof MATCH_ROW, 'opponent_guild_code' | 'guild_score'> & {
+    opponent_guild_code: string | null
+    guild_score: number | null
+  }
+>
+const record = vi.fn()
+const data = (table: string) => {
+  if (table === 'guild_war_matches') return matches
   if (table === 'guild_war_player_attempts') return [ATTEMPT_ROW]
   if (table === 'guild_war_zones') return [ZONE_ROW]
-  throw new Error(`Unexpected table: ${table}`)
+  throw new Error('Unexpected table ' + table)
 }
-
-class MockQuery implements PromiseLike<{
-  data: MockRow[]
-  count: number
-  error: null
-}> {
-  constructor(private readonly table: string) {}
-  select() {
-    return this
+function query(table: string) {
+  const result = {
+    select: (...args: unknown[]) => {
+      record('select', table, ...args)
+      return result
+    },
+    eq: (...args: unknown[]) => {
+      record('eq', table, ...args)
+      return result
+    },
+    order: (...args: unknown[]) => {
+      record('order', table, ...args)
+      return result
+    },
+    range: (...args: unknown[]) => {
+      record('range', table, ...args)
+      return result
+    },
+    or: (...args: unknown[]) => {
+      record('or', table, ...args)
+      return result
+    },
+    abortSignal: () => result,
+    then: (resolve: (output: unknown) => unknown) => {
+      const rows = data(table)
+      return Promise.resolve({
+        data: rows,
+        error: null,
+        count: table === 'guild_war_player_attempts' ? 51 : rows.length
+      }).then(resolve)
+    }
   }
-  order() {
-    return this
-  }
-  range() {
-    return this
-  }
-  or() {
-    return this
-  }
-  then<TResult1 = { data: MockRow[]; count: number; error: null }>(
-    onfulfilled?:
-      | ((value: {
-          data: MockRow[]
-          count: number
-          error: null
-        }) => TResult1 | PromiseLike<TResult1>)
-      | null
-  ) {
-    const rows = tableFor(this.table)
-    return Promise.resolve({
-      data: rows,
-      count: rows.length,
-      error: null
-    }).then(onfulfilled)
-  }
+  return result
 }
-
-// A new object per dbClient() call would loop the fetch effect via useCallback deps.
-const mockSupabase = {
-  from: (table: string) => new MockQuery(table)
-}
-
+const db = { from: query }
 vi.mock('@/app/lib/db/client', () => ({
   assertClientSession: vi.fn(),
-  dbClient: () => mockSupabase
+  dbClient: () => db
 }))
-
-import GuildWarExplorerClient from '@/app/(dashboard)/war-explorer/GuildWarExplorerClient'
-
+function mount(search = '') {
+  params = new URLSearchParams(search)
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } }
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <GuildWarExplorerClient guildCode="atk1" />
+    </QueryClientProvider>
+  )
+}
+async function readTable(label: string, headers: string[]) {
+  const table = await screen.findByRole('table', { name: label })
+  expect(
+    within(table)
+      .getAllByRole('columnheader')
+      .map((h) => h.textContent)
+  ).toEqual(headers)
+  const row = within(table).getAllByRole('row')[1]!
+  expect(within(row).getByRole('rowheader').getAttribute('scope')).toBe('row')
+  return row
+}
 describe('GuildWarExplorerClient', () => {
   beforeEach(() => {
-    matchRows = [MATCH_ROW]
+    matches = [MATCH_ROW]
+    vi.clearAllMocks()
   })
-
-  it('names an opponent that has a guild name but no guild code', async () => {
-    currentSearchParams = {}
-    matchRows = [{ ...MATCH_ROW, opponent_guild_code: null }]
-    render(<GuildWarExplorerClient />)
-
-    const table = await screen.findByRole('table')
-    const firstRow = within(table).getAllByRole('row')[1]!
-    const cells = within(firstRow)
-      .getAllByRole('cell')
-      .map((c) => c.textContent)
-    expect(cells[1]).toBe('Blood Ravens')
-  })
-
-  it('renders the War Results table (default tab) with header labels in order and the first row', async () => {
-    currentSearchParams = {}
-    render(<GuildWarExplorerClient />)
-
-    const table = await screen.findByRole('table')
-    const headers = within(table).getAllByRole('columnheader')
-    expect(headers.map((h) => h.textContent)).toEqual([
-      'Guild',
+  it('names an opponent with no code, scopes reads and links to that exact match', async () => {
+    matches = [{ ...MATCH_ROW, opponent_guild_code: null }]
+    mount('season=112')
+    const row = await readTable('War results', [
       'Opponent',
-      'Score',
+      'Guild vs opponent',
       'Result',
-      'Status',
-      'Date',
-      'Details'
+      'Started',
+      'Explore'
     ])
-
-    const firstRow = within(table).getAllByRole('row')[1]!
-    const cells = within(firstRow)
-      .getAllByRole('cell')
-      .map((c) => c.textContent)
-    expect(cells[0]).toBe('ATK1')
-    expect(cells[1]).toBe('Blood Ravens')
-    expect(cells[2]).toBe('5000-3200')
-    expect(cells[3]).toBe('Win')
+    expect(row.textContent).toContain('Sample Rivals')
+    expect(row.textContent).toContain('5,000')
+    expect(row.textContent).toContain('3,200')
+    expect(row.textContent).toContain('Win')
+    expect(
+      within(row)
+        .getByRole('link', { name: /Report/ })
+        .getAttribute('href')
+    ).toBe('/wars/war-1?season=112')
+    expect(record).toHaveBeenCalledWith(
+      'eq',
+      'guild_war_matches',
+      'guild_code',
+      'atk1'
+    )
+    fireEvent.click(within(row).getByRole('button', { name: /Activity/ }))
+    expect(navigate).toHaveBeenCalledWith(
+      '/war-explorer?season=112&tab=activity&war=war-1',
+      { scroll: false }
+    )
   })
-
-  it('renders the Player Activity table with header labels in order and the first row', async () => {
-    currentSearchParams = { tab: 'activity' }
-    render(<GuildWarExplorerClient />)
-
+  it('never calls a missing score zero or a cancelled match a win', async () => {
+    matches = [{ ...MATCH_ROW, war_status: 'cancelled', guild_score: null }]
+    mount()
     const table = await screen.findByRole('table')
-    const headers = within(table).getAllByRole('columnheader')
-    expect(headers.map((h) => h.textContent)).toEqual([
-      'Guild',
-      'Player',
-      'Attempt #',
+    expect(table.textContent).toContain('Cancelled')
+    expect(table.textContent).not.toContain('Win')
+    expect(table.textContent).toContain('—')
+  })
+  it('keeps a shared page, side and deterministic ordering on the server', async () => {
+    mount('tab=activity&page=2&filter=guild&sort=score&war=war-1&q=Pilot')
+    const row = await readTable('Player activity', [
+      'Attacker',
+      'Defender',
       'Result',
-      'Score',
-      'Time'
+      'Points',
+      'Debuff',
+      'Time',
+      'Match'
     ])
-
-    const firstRow = within(table).getAllByRole('row')[1]!
-    const cells = within(firstRow)
-      .getAllByRole('cell')
-      .map((c) => c.textContent)
-    expect(cells[1]).toContain('Commander Shepard')
-    expect(cells[2]).toBe('3')
-    expect(cells[3]).toBe('Win')
-    expect(cells[4]).toBe('4,500')
+    for (const value of [
+      'Example Pilot',
+      'Your guild',
+      'Sample Target',
+      'Zone 5',
+      'Win',
+      '4,500',
+      '2',
+      'Vox-Station'
+    ])
+      expect(row.textContent).toContain(value)
+    const table = 'guild_war_player_attempts'
+    expect(record).toHaveBeenCalledWith('range', table, 50, 74)
+    expect(record).toHaveBeenCalledWith('eq', table, 'war_id', 'war-1')
+    expect(record).toHaveBeenCalledWith('eq', table, 'is_guild_member', true)
+    expect(record).toHaveBeenCalledWith('eq', table, 'guild_code', 'atk1')
+    expect(record).toHaveBeenCalledWith(
+      'order',
+      table,
+      'score_earned',
+      expect.objectContaining({ ascending: false })
+    )
+    expect(record).toHaveBeenCalledWith(
+      'or',
+      table,
+      expect.stringContaining('Pilot')
+    )
+    expect(navigate).not.toHaveBeenCalled()
   })
-
-  it('renders the Zone Assignments table with header labels in order and the first row', async () => {
-    currentSearchParams = { tab: 'zones' }
-    render(<GuildWarExplorerClient />)
-
-    const table = await screen.findByRole('table')
-    const headers = within(table).getAllByRole('columnheader')
-    expect(headers.map((h) => h.textContent)).toEqual([
-      'Guild',
-      'Zone #',
+  it('names zones from their type, links the board and totals each side from current attempts', async () => {
+    mount('tab=zones&season=112')
+    const row = await readTable('Zone assignments', [
       'Zone',
       'Status',
-      'Assigned Players',
-      'Total Score'
+      'Assigned players',
+      'Your attacks',
+      'Opponent attacks',
+      'Board'
     ])
-
-    const firstRow = within(table).getAllByRole('row')[1]!
-    const cells = within(firstRow)
-      .getAllByRole('cell')
-      .map((c) => c.textContent)
-    expect(cells[0]).toBe('ATK1')
-    expect(cells[1]).toBe('5')
-    expect(cells[2]).toContain('Vox-Station')
-    expect(cells[2]).not.toContain('ComsStation')
-    expect(cells[3]).toBe('completed')
-    expect(cells[5]).toBe('4,500')
+    for (const value of [
+      '5',
+      'Vox-Station',
+      'Completed',
+      'Example Pilot',
+      '4,500',
+      '0'
+    ])
+      expect(row.textContent).toContain(value)
+    expect(row.textContent).not.toContain('ComsStation')
+    expect(within(row).getByRole('link').getAttribute('href')).toBe(
+      '/wars/war-1/board?season=112'
+    )
+    expect(record).toHaveBeenCalledWith(
+      'select',
+      'guild_war_zones',
+      expect.stringContaining('guild_war_player_attempts('),
+      { count: 'exact' }
+    )
   })
 })

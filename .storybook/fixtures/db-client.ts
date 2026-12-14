@@ -39,6 +39,7 @@ import { configScene, configTable } from './war-config'
 import { mapScene, mapsTable } from './war-maps'
 import { metricsScene, metricsTable } from './war-metrics'
 import { detailScene } from './war-detail'
+import { explorerScene, explorerQuery } from './war-explorer'
 import { warReportScene, warReportsTable } from './war-reports'
 import { managementStory, exampleCluster } from './cluster-management'
 import { guideTeams } from './boss-guide'
@@ -73,6 +74,7 @@ function scene() {
     !mapScene() &&
     !metricsScene() &&
     !detailScene() &&
+    !explorerScene() &&
     !warReportScene() &&
     !managementStory() &&
     !clusterScene() &&
@@ -228,6 +230,8 @@ const client = {
       const fixture = metricsTable(metricsScene(), table)
       if (fixture) return fixture
     }
+    if (explorerScene() && table.startsWith('guild_war_'))
+      return explorerQuery(table)
     if (warReportScene()) {
       const result = warReportsTable(warReportScene(), table)
       if (result) return result
@@ -476,6 +480,7 @@ export function authenticatedDbClient() {
 }
 export async function assertClientSession() {
   if (
+    !explorerScene() &&
     !bossScene() &&
     !clusterScene() &&
     !raidStory() &&

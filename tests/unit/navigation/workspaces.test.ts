@@ -10,6 +10,32 @@ describe('workspace visibility', () => {
   const guildOps = workspaces.find((workspace) => workspace.id === 'guild-ops')
   const tools = workspaces.find((workspace) => workspace.id === 'tools')
 
+  it('links War Explorer from active member navigation', () => {
+    const war = resolveActiveWorkspace('/war-explorer')
+    expect(war.id).toBe('war')
+    for (const effectiveRole of [
+      'member',
+      'officer',
+      'leader',
+      'onboarding'
+    ] as const) {
+      const sections = (hasProfile: boolean, hideAnalytics = false) =>
+        getVisibleWorkspaceSections(war, {
+          effectiveRole,
+          hasProfile,
+          hideAnalytics,
+          isAlphaDeployment: false
+        }).find((section) => section.href === '/war-explorer')
+      if (effectiveRole === 'onboarding') expect(sections(true)).toBeUndefined()
+      else
+        expect(sections(true)).toMatchObject({
+          label: 'War Explorer',
+          releaseStage: 'public'
+        })
+      expect(sections(false)).toBeUndefined()
+      expect(sections(true, true)).toBeUndefined()
+    }
+  })
   it('places Roster Development in Guild Ops only for active officer and leader navigation', () => {
     const href = '/roster-development'
     expect(resolveActiveWorkspace(href).id).toBe('guild-ops')

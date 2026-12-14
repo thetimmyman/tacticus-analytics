@@ -188,6 +188,12 @@ export const workspaces: Workspace[] = [
     match: ['/wars', '/war-room', '/war-explorer'],
     sections: [
       { href: '/wars', label: 'War Reports' },
+      {
+        href: '/war-explorer',
+        label: 'War Explorer',
+        releaseStage: 'public',
+        roles: ['member', 'officer', 'leader']
+      },
       { href: '/war-room', label: 'War Room' },
       { href: '/war-room/matchups', label: 'Matchups' },
       { href: '/wars/my-war', label: 'My War' },
