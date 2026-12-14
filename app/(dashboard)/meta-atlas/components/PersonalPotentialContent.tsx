@@ -2,7 +2,8 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { TrendingUp, RotateCcwClock, Package, Equal, Key } from 'lucide-react'
+import { Key } from 'lucide-react'
+import { SegmentedToggle } from '@tacticus/ui-kit'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { TeamComparisonView, parseTeamComposition } from './TeamComparisonView'
 import { useMetaAtlasTeamFloor } from '../hooks/useMetaAtlasTeamFloor'
@@ -19,10 +20,7 @@ import {
   parseTeamUnits,
   rankMetaTeamProgressions,
   resolveDefaultMetaTeamKey,
-  resolveMetaTeamAvailabilityBadge,
-  resolveMetaTeamBadge,
-  resolveMetaTeamKey,
-  resolvePotentialDelta,
+  planComparison,
   selectMetaTeamProgression,
   type PersonalPotentialContentProps,
   type SourceMode,
@@ -77,107 +75,24 @@ export function PersonalPotentialContent({
   const selectedMetaTeam = useMemo(() => {
     return selectMetaTeamProgression(metaTeamProgressions, resolvedMetaTeamKey)
   }, [metaTeamProgressions, resolvedMetaTeamKey])
-  const selectedMetaTeamRank = selectedMetaTeam
-    ? (metaTeamRankings.get(resolveMetaTeamKey(selectedMetaTeam.meta_team)) ??
-      null)
-    : null
-
-  const historyEqualsRoster = data.history_equals_roster ?? true
-  const isOptimalFromHistory = data.is_optimal_from_history ?? false
-  const isOptimalFromRoster = data.is_optimal_from_roster ?? false
   const deployableIsSuitable = data.best_buildable_is_suitable === true
   const deployableStatusKnown = data.best_buildable_is_suitable != null
-  const rosterProgression =
-    resolvedSourceMode === 'roster' ? selectedMetaTeam : null
-  const rosterBestTeamInfo =
-    rosterProgression?.best_buildable_team ?? data.best_buildable_info ?? null
-  const rosterLowestTeamInfo =
-    rosterProgression?.lowest_buildable_team ?? rosterBestTeamInfo
-  const rosterTargetTeamInfo =
-    rosterProgression?.target_team ?? data.target_team_info ?? null
-  const rosterUpgradePath =
-    rosterProgression?.upgrade_path ?? data.upgrade_path_from_roster ?? []
-
-  const currentTeam =
-    resolvedSourceMode === 'history'
-      ? data.current_team
-      : (rosterBestTeamInfo?.composition ?? data.best_buildable_team)
-
-  const currentTeamInfo =
-    resolvedSourceMode === 'history'
-      ? data.current_team_info
-      : rosterBestTeamInfo
-
-  const upgradePath =
-    resolvedSourceMode === 'history'
-      ? data.upgrade_path_from_history?.length
-        ? data.upgrade_path_from_history
-        : (data.upgrade_path ?? [])
-      : rosterUpgradePath
-
-  const findRecommendation = (team?: string | null) => {
-    if (!team) return undefined
-    const normalized = team.trim().toLowerCase()
-    return data.recommendations.find(
-      (rec) => rec.team_composition.trim().toLowerCase() === normalized
-    )
-  }
-
-  const fallbackCurrentRec = findRecommendation(currentTeam)
-  const fallbackTargetRec =
-    findRecommendation(data.target_team) || data.recommendations[0]
-  const overrideMetaTeam =
-    selectedMetaTeam?.meta_team ??
-    rosterTargetTeamInfo?.meta_team ??
-    data.target_team_info?.meta_team ??
-    fallbackTargetRec?.meta_team ??
-    null
-
-  const resolvedCurrentDamage =
-    currentTeamInfo?.damage_p90 ?? fallbackCurrentRec?.damage_p90 ?? null
-
-  const showBetterBuildableHint =
-    resolvedSourceMode === 'history' &&
-    !historyEqualsRoster &&
-    data.best_buildable_info &&
-    data.current_team_info &&
-    data.best_buildable_info.damage_p90 > data.current_team_info.damage_p90
-
-  const isOptimal =
-    resolvedSourceMode === 'history'
-      ? isOptimalFromHistory && !showBetterBuildableHint
-      : isOptimalFromRoster
-
-  const targetTeamOverride =
-    resolvedSourceMode === 'roster'
-      ? (rosterTargetTeamInfo?.composition ?? data.target_team)
-      : data.target_team
-  const targetDamageOverride =
-    resolvedSourceMode === 'roster'
-      ? (rosterTargetTeamInfo?.damage_p90 ?? data.target_team_info?.damage_p90)
-      : data.target_team_info?.damage_p90
-  const resolvedTargetTeam =
-    targetTeamOverride ||
-    fallbackTargetRec?.team_composition ||
-    (isOptimal ? currentTeam : null)
-  const resolvedTargetDamage =
-    targetDamageOverride ??
-    fallbackTargetRec?.damage_p90 ??
-    (isOptimal ? resolvedCurrentDamage : null)
-
-  const totalDamageIncrease =
-    resolvedSourceMode === 'history'
-      ? (data.total_damage_increase_from_history ??
-        data.total_damage_increase ??
-        0)
-      : (rosterProgression?.total_damage_increase ??
-        data.total_damage_increase_from_roster ??
-        0)
-  const resolvedDelta = resolvePotentialDelta(
+  const historyEqualsRoster = data.history_equals_roster === true
+  const {
+    rosterProgression,
+    rosterBestTeamInfo,
+    rosterLowestTeamInfo,
+    currentTeamInfo,
+    currentTeam,
+    upgradePath,
     resolvedCurrentDamage,
+    showBetterBuildableHint,
+    resolvedTargetTeam,
     resolvedTargetDamage,
-    totalDamageIncrease
-  )
+    targetTeamHash,
+    overrideMetaTeam,
+    resolvedDelta
+  } = planComparison(data, resolvedSourceMode, selectedMetaTeam)
   const resolvedDeltaLabel =
     resolvedDelta != null
       ? `${resolvedDelta > 0 ? '+' : resolvedDelta < 0 ? '-' : ''}${formatNumber(Math.abs(resolvedDelta))}`
@@ -186,9 +101,9 @@ export function PersonalPotentialContent({
     resolvedDelta == null
       ? 'text-primary-wh40k'
       : resolvedDelta > 0
-        ? 'text-emerald-200'
+        ? 'text-(--success)'
         : resolvedDelta < 0
-          ? 'text-rose-200'
+          ? 'text-(--danger)'
           : 'text-primary-wh40k'
 
   const yourTeamHeroes = parseTeamComposition(currentTeam, heroMappings)
@@ -197,19 +112,16 @@ export function PersonalPotentialContent({
     heroMappings
   )
   const floorSeason = data.recommendations[0]?.season ?? null
-  const targetTeamHash =
-    (resolvedSourceMode === 'roster'
-      ? rosterTargetTeamInfo?.id
-      : data.target_team_info?.id) ??
-    fallbackTargetRec?.team_hash ??
-    null
   const teamFloorQuery = useMetaAtlasTeamFloor({
     teamHash: targetTeamHash,
     bossType: data.boss_type,
     encounterIndex: data.encounter_index,
     raritySet: data.rarity_set,
     season: floorSeason,
-    enabled: hasRoster && Boolean(targetTeamHash && floorSeason)
+    enabled:
+      hasRoster &&
+      (!rosterProgression || rosterProgression.is_buildable) &&
+      Boolean(targetTeamHash && floorSeason)
   })
   const strengthThresholds = useMemo(
     () => getStrengthThresholdsForRaritySet(data.rarity_set ?? null),
@@ -377,7 +289,7 @@ export function PersonalPotentialContent({
   const showTeamFloor =
     hasRoster &&
     targetTeamUnits.length > 0 &&
-    (teamFloorQuery.isLoading || Boolean(teamFloor))
+    (teamFloorQuery.isLoading || teamFloorQuery.isError || Boolean(teamFloor))
   const strengthNeedsCount = teamStrengthUnits.filter(
     (unit) => unit.needsInvestment
   ).length
@@ -406,14 +318,6 @@ export function PersonalPotentialContent({
       : resolvedDeployableIsSuitable
         ? 'Best Buildable'
         : 'Best Available'
-  const selectedMetaTeamBadge = resolveMetaTeamBadge(
-    selectedMetaTeam?.worst_state
-  )
-  const selectedMetaTeamAvailabilityBadge = resolveMetaTeamAvailabilityBadge(
-    selectedMetaTeam?.is_buildable
-  )
-  const selectedMetaTeamLabel = selectedMetaTeam?.meta_team ?? 'Custom Team'
-
   const showToggle = hasRoster
 
   const historyUnavailable = resolvedSourceMode === 'history' && !hasHistoryData
@@ -442,115 +346,70 @@ export function PersonalPotentialContent({
   return (
     <div className="space-y-3">
       {showToggle && (
-        <div className="flex items-center justify-center">
-          <div className="inline-flex items-center rounded-full border border-(--card-border) bg-card/70 p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setSourceMode('history')
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {hasHistoryData ? (
+            <SegmentedToggle<SourceMode>
+              label="Starting lineup"
+              options={[
+                { value: 'history', label: 'Battle history' },
+                { value: 'roster', label: 'My roster' }
+              ]}
+              value={resolvedSourceMode}
+              onChange={(value) => {
+                setSourceMode(value)
                 setHasUserSelected(true)
               }}
-              disabled={!hasHistoryData}
-              className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors flex items-center gap-1.5 ${
-                resolvedSourceMode === 'history'
-                  ? 'bg-blue-500 text-white'
-                  : !hasHistoryData
-                    ? 'text-secondary-wh40k cursor-not-allowed'
-                    : 'text-secondary-wh40k hover:text-white'
-              }`}
-            >
-              <RotateCcwClock className="w-3 h-3" />
-              Battle History
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSourceMode('roster')
-                setHasUserSelected(true)
-              }}
-              className={`px-3 py-1.5 text-xs font-medium rounded-full transition-colors flex items-center gap-1.5 ${
-                resolvedSourceMode === 'roster'
-                  ? 'bg-purple-500 text-white'
-                  : 'text-secondary-wh40k hover:text-white'
-              }`}
-            >
-              <Package className="w-3 h-3" />
-              My Roster
-            </button>
-          </div>
+              className="w-full sm:w-auto [&>button]:min-h-11 [&>button]:flex-1 [&>button]:whitespace-nowrap sm:[&>button]:flex-auto"
+            />
+          ) : (
+            <p className="text-sm text-secondary-wh40k">
+              Using your roster. No matching team in this season’s battle
+              history.
+            </p>
+          )}
           {historyEqualsRoster && hasHistoryData && (
-            <div
-              className="ml-2 flex items-center gap-1 text-[11px] text-secondary-wh40k"
-              title="Your battle history team matches your best roster team"
-            >
-              <Equal className="w-3 h-3" />
-              Same
-            </div>
+            <p className="text-xs text-secondary-wh40k">
+              Your most-used team matches your best roster lineup.
+            </p>
           )}
         </div>
       )}
-
-      {resolvedSourceMode === 'roster' && metaTeamProgressions.length > 0 && (
+      {resolvedSourceMode === 'roster' && selectedMetaTeam && (
         <PersonalPotentialMetaTeamSelect
-          resolvedMetaTeamKey={resolvedMetaTeamKey}
-          setSelectedMetaTeamKey={setSelectedMetaTeamKey}
-          setHasMetaTeamSelected={setHasMetaTeamSelected}
-          selectedMetaTeamRank={selectedMetaTeamRank}
-          selectedMetaTeam={selectedMetaTeam}
-          selectedMetaTeamLabel={selectedMetaTeamLabel}
-          selectedMetaTeamAvailabilityBadge={selectedMetaTeamAvailabilityBadge}
-          selectedMetaTeamBadge={selectedMetaTeamBadge}
-          metaTeamProgressions={metaTeamProgressions}
-          metaTeamRankings={metaTeamRankings}
+          selected={selectedMetaTeam}
+          teams={metaTeamProgressions}
+          rankings={metaTeamRankings}
+          onSelect={(value) => {
+            setSelectedMetaTeamKey(value)
+            setHasMetaTeamSelected(true)
+          }}
         />
       )}
-
-      {!hasHistoryData && hasRoster && (
-        <div className="text-center text-xs text-secondary-wh40k">
-          No battle history for this boss. Showing roster-based analysis.
-        </div>
-      )}
-
       {showBetterBuildableHint && (
-        <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30">
-          <div className="flex items-center gap-2 mb-1">
-            <TrendingUp className="w-4 h-4 text-amber-400" />
-            <span className="text-sm font-semibold text-amber-300">
-              Better Team Available
-            </span>
-          </div>
-          <p className="text-xs text-amber-200/80">
-            {resolvedDeployableIsSuitable ? (
-              <>
-                You own a better deployable team! Switch to{' '}
-                <strong>My Roster</strong> view to see it,
-              </>
-            ) : (
-              <>
-                You own a higher-damage team, but some units need investment.
-                Switch to <strong>My Roster</strong> view to see it,
-              </>
-            )}{' '}
-            or gain{' '}
-            <span className="font-bold text-amber-300">
-              +
-              {formatNumber(
-                data.best_buildable_info!.damage_p90 -
-                  data.current_team_info!.damage_p90
-              )}
-            </span>{' '}
-            P90 damage.
-          </p>
-        </div>
+        <p className="rounded-lg bg-(--hover-bg) px-3 py-2 text-sm">
+          <strong>
+            {resolvedDeployableIsSuitable
+              ? 'A stronger roster lineup'
+              : 'A higher-damage lineup'}
+          </strong>{' '}
+          reached{' '}
+          {formatNumber(
+            data.best_buildable_info!.damage_p90 -
+              data.current_team_info!.damage_p90
+          )}{' '}
+          more P90 damage.{' '}
+          {resolvedDeployableIsSuitable
+            ? 'Open My roster to compare.'
+            : 'Some units may need upgrades. Check My roster to compare.'}
+        </p>
       )}
 
       {showStrengthOverview &&
         !resolvedDeployableIsSuitable &&
         resolvedSourceMode === 'roster' && (
-          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
-            Some units on this roster team are below the Suitable strength
-            threshold for this boss. Upgrade ranks or abilities to make the team
-            deployable.
+          <div className="rounded-lg border border-(--card-border) bg-(--hover-bg) p-2 text-sm text-primary-wh40k">
+            Some units are missing rank or ability data or fall below the
+            suggested levels. Check the highlighted units before you commit.
           </div>
         )}
 
@@ -562,10 +421,10 @@ export function PersonalPotentialContent({
       )}
 
       {needsApiKey && (
-        <div className="rounded-xl border-2 border-dashed border-amber-500/30 bg-amber-500/5 p-4">
+        <div className="rounded-xl border-2 border-dashed border-(--card-border) bg-amber-500/5 p-4">
           <div className="flex flex-col items-center text-center">
             <div className="w-10 h-10 rounded-full bg-amber-500/20 flex items-center justify-center mb-2">
-              <Key className="w-5 h-5 text-amber-400" />
+              <Key className="size-5 text-primary-wh40k" />
             </div>
             <h3 className="text-sm font-semibold text-primary-wh40k mb-1">
               Connect Your Roster
@@ -575,41 +434,41 @@ export function PersonalPotentialContent({
               team you can field.
             </p>
             <Link
-              href="/profile/edit"
-              className="scheme-dark inline-flex items-center gap-2 rounded-full bg-amber-500 px-4 py-2 text-xs font-semibold text-black hover:bg-amber-400 transition-colors"
+              href="/profile#api-key"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-(--card-border) px-3 text-sm font-semibold text-(--accent) hover:bg-(--hover-bg)"
             >
               <Key className="w-3.5 h-3.5" />
-              Configure API Key
+              Check API key
             </Link>
           </div>
         </div>
       )}
 
       {rosterUnavailable && (
-        <div className="p-3 rounded-lg bg-card/70 border border-(--card-border) text-xs text-primary-wh40k">
+        <p className="rounded-lg bg-(--hover-bg) p-2 text-sm">
           {selectedMetaTeam && !selectedMetaTeam.is_buildable ? (
             <>
-              No buildable team found for{' '}
-              <strong>{selectedMetaTeam.meta_team ?? 'Custom Team'}</strong>.
-              Unlock missing heroes to start progression.
-            </>
-          ) : hasBattleHistory ? (
-            <>
-              No fully deployable roster team found for this boss/rarity. Build
-              out your roster or switch to <strong>Battle History</strong> to
-              see your current team path.
+              You’re missing units for{' '}
+              <strong>{selectedMetaTeam.meta_team || 'this team'}</strong>.
+              Choose another category or check the target lineup below.
             </>
           ) : (
             <>
-              No fully deployable roster team found for this boss/rarity. Build
-              out your roster to unlock a path toward the meta team.
+              There’s no complete lineup from your roster for this fight.
+              {hasHistoryData ? ' Try Battle history.' : ''}
             </>
           )}
-        </div>
+        </p>
       )}
 
       {showUpgradeLine && (
         <PersonalPotentialUpgradeSection
+          key={[
+            resolvedSourceMode,
+            targetTeamHash,
+            overrideMetaTeam,
+            pathBaseTeam
+          ].join(':')}
           resolvedDeltaLabel={resolvedDeltaLabel}
           resolvedDeltaTone={resolvedDeltaTone}
           resolvedCurrentDamage={resolvedCurrentDamage}
@@ -640,7 +499,7 @@ export function PersonalPotentialContent({
         <TeamComparisonView
           yourTeam={{
             heroes: yourTeamHeroes,
-            damage: currentTeamInfo?.damage_p90 ?? null,
+            damage: resolvedCurrentDamage,
             label:
               resolvedSourceMode === 'history'
                 ? 'Your Current Team'
@@ -650,7 +509,7 @@ export function PersonalPotentialContent({
           }}
           globalTeam={{
             heroes: targetTeamHeroes,
-            damage: data.target_team_info?.damage_p90 ?? null,
+            damage: resolvedTargetDamage,
             label: 'Meta Target'
           }}
           heroMappings={heroMappings}

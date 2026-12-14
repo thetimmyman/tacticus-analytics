@@ -4,10 +4,13 @@ import {
   rankMetaTeamProgressions,
   resolveDefaultMetaTeamKey,
   resolvePotentialDelta,
+  planComparison,
   selectMetaTeamProgression
 } from '@/app/(dashboard)/meta-atlas/components/personal-potential-model'
 import type {
   BossData,
+  BossRecommendation,
+  UpgradeStep,
   MetaTeamProgression
 } from '@/app/(dashboard)/meta-atlas/types'
 
@@ -57,5 +60,96 @@ describe('personal potential model', () => {
     expect(resolvePotentialDelta(100.4, 151.1, 999)).toBe(51)
     expect(resolvePotentialDelta(null, null, 12.6)).toBe(13)
     expect(resolvePotentialDelta(null, null, 0)).toBeNull()
+  })
+})
+
+describe('Plan comparisons', () => {
+  const first = {
+    id: 'source',
+    composition: 'One, Two',
+    damage_p90: 400000,
+    meta_team: 'A'
+  }
+  const target = {
+    id: 'target',
+    composition: 'Two, Three',
+    damage_p90: 510000,
+    meta_team: 'B'
+  }
+  const data: BossData = {
+    boss_name: 'Boss',
+    boss_type: 'Boss',
+    boss_lookup_name: 'boss',
+    rarity_set: 'L1',
+    encounter_index: 0,
+    recommendations: [],
+    error: null,
+    loading: false,
+    current_team: first.composition,
+    current_team_info: first,
+    target_team: target.composition,
+    target_team_info: target,
+    best_buildable_team: first.composition,
+    best_buildable_info: first
+  }
+  const unavailable: MetaTeamProgression = {
+    meta_team: 'C',
+    best_buildable_team: null,
+    target_team: { ...target, id: 'other', meta_team: 'C', damage_p90: 615000 },
+    lowest_buildable_team: null,
+    upgrade_path: [],
+    is_buildable: false,
+    total_damage_increase: 0,
+    worst_state: 'Locked'
+  }
+
+  it('keeps a locked category separate from the default roster path', () => {
+    const match = planComparison(data, 'roster', unavailable)
+    expect(match.currentTeam).toBeNull()
+    expect(match.currentTeamInfo).toBeNull()
+    expect(match.targetTeamHash).toBe('other')
+    expect(match.resolvedTargetDamage).toBe(615000)
+    expect(match.resolvedDelta).toBeNull()
+    expect(match.overrideMetaTeam).toBe('C')
+  })
+  it('uses the historical target even when a different roster category was selected', () => {
+    const match = planComparison(data, 'history', unavailable)
+    expect(match.targetTeamHash).toBe('target')
+    expect(match.resolvedDelta).toBe(110000)
+    expect(match.overrideMetaTeam).toBe('B')
+  })
+  it('does not borrow the top result when the named target lacks a sample', () => {
+    const update = {
+      ...data,
+      target_team_info: null,
+      recommendations: [
+        {
+          team_composition: 'Another lineup',
+          team_hash: 'other',
+          damage_p90: 720000
+        } as BossRecommendation
+      ]
+    }
+    const match = planComparison(update, 'history', null)
+    expect(match.resolvedTargetTeam).toBe(target.composition)
+    expect(match.targetTeamHash).toBeNull()
+    expect(match.resolvedTargetDamage).toBeNull()
+    expect(match.resolvedDelta).toBeNull()
+  })
+  it('keeps a tie and an empty historical path when a generic path is also present', () => {
+    const match = planComparison(
+      {
+        ...data,
+        upgrade_path_from_history: [],
+        upgrade_path: [{} as UpgradeStep],
+        target_team_info: first,
+        target_team: first.composition,
+        total_damage_increase: 61000
+      },
+      'history',
+      null
+    )
+    expect(match.upgradePath).toEqual([])
+    expect(match.resolvedDelta).toBe(0)
   })
 })

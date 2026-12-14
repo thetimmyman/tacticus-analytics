@@ -22,15 +22,19 @@ export type TeamFloorResponse = {
   units: TeamFloorUnit[]
 }
 
-const fetchTeamFloor = async (payload: {
-  teamHash: string
-  bossType: string
-  bossUnitId?: string | null
-  encounterIndex: number
-  raritySet: string
-  season: string
-}): Promise<TeamFloorResponse> => {
+const fetchTeamFloor = async (
+  signal: AbortSignal,
+  payload: {
+    teamHash: string
+    bossType: string
+    bossUnitId?: string | null
+    encounterIndex: number
+    raritySet: string
+    season: string
+  }
+): Promise<TeamFloorResponse> => {
   const res = await fetch('/api/meta/team-floor', {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -44,7 +48,7 @@ const fetchTeamFloor = async (payload: {
   })
 
   const data = await res.json().catch(() => null)
-  if (!res.ok) {
+  if (!res.ok || data?.unavailable || !Array.isArray(data?.units)) {
     const message = data?.error || 'Failed to fetch team floor requirements'
     throw new Error(message)
   }
@@ -80,8 +84,9 @@ export function useMetaAtlasTeamFloor(options: {
       options.raritySet,
       options.season
     ],
-    queryFn: () =>
-      fetchTeamFloor({
+    retry: false,
+    queryFn: ({ signal }) =>
+      fetchTeamFloor(signal, {
         teamHash: options.teamHash as string,
         bossType: options.bossType as string,
         bossUnitId: options.bossUnitId ?? null,

@@ -49,4 +49,39 @@ describe('UpgradePathMetro step cards: keyboard access', () => {
     fireEvent.click(target)
     expect(activeCards(cards)).toEqual([cards[2], target])
   })
+  it('keeps the starting marker anchored when another step is inspected', () => {
+    render(
+      <UpgradePathMetro
+        {...METRO_FIXTURE_PROPS}
+        defaultActiveIndex={1}
+        activeBadgeLabel="My starting team"
+      />
+    )
+    const cards = screen.getAllByRole('button')
+    fireEvent.click(cards[2]!)
+    expect(cards[1]!.textContent).toContain('My starting team')
+    expect(cards[2]!.textContent).not.toContain('My starting team')
+    expect(activeCards(cards)).toEqual([cards[2], cards[STATES + 2]])
+  })
+  it('leaves the selected step alone during a vertical swipe or mouse travel', () => {
+    const cards = renderMetro()
+    const phone = cards[1]!.parentElement!
+    fireEvent.touchStart(phone, { touches: [{ clientY: 450 }] })
+    fireEvent.touchEnd(phone, { changedTouches: [{ clientY: 120 }] })
+    expect(activeCards(cards)).toEqual([cards[1], cards[STATES + 1]])
+    fireEvent.mouseMove(cards[STATES]!.parentElement!, { clientX: 16 })
+    expect(activeCards(cards)).toEqual([cards[1], cards[STATES + 1]])
+  })
+  it('does not invent a swap when the lineup is already the target', () => {
+    render(
+      <UpgradePathMetro
+        {...METRO_FIXTURE_PROPS}
+        steps={[]}
+        targetTeam={METRO_FIXTURE_PROPS.currentTeam}
+        targetDamage={METRO_FIXTURE_PROPS.currentDamage}
+      />
+    )
+    expect(screen.getAllByRole('button')).toHaveLength(2)
+    expect(screen.queryByText('+0')).toBeNull()
+  })
 })

@@ -179,3 +179,10 @@ export const MissingFloor: Story = {
 export const RetryFloor: Story = {
   render: () => <Example selection="tab=team-ideas&rarity=M3" />
 }
+
+export const SlowFloor: Story = {
+  render: () => <Example selection="tab=team-ideas&rarity=M3" />
+}
+export const OfflineFloor: Story = {
+  render: () => <Example selection="tab=team-ideas&rarity=M3" />
+}

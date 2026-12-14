@@ -1,11 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
-import type {
-  KeyboardEvent as ReactKeyboardEvent,
-  MouseEvent,
-  TouchEvent
-} from 'react'
+import { useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { RosterInputEntry } from '@/app/lib/meta/roster-input'
 import {
   buildRosterLookup,
@@ -59,34 +54,8 @@ export function UpgradePathMetro({
   heroOverrides,
   overrideMetaTeam
 }: UpgradePathMetroProps) {
-  const safeSteps = Array.isArray(steps) ? steps : []
-  const hasTargetNode = Boolean(targetTeam || targetDamage != null)
-  const shouldShowFallback = hasTargetNode && !safeSteps.length
-  const fallbackDelta =
-    currentDamage != null && targetDamage != null
-      ? targetDamage - currentDamage
-      : 0
-  const fallbackSteps: UpgradeStep[] = shouldShowFallback
-    ? [
-        {
-          step_index: 1,
-          from_team: currentTeam ?? '',
-          to_team: targetTeam ?? currentTeam ?? '',
-          swapped_out: '',
-          swapped_in: '',
-          swap_out: '',
-          swap_in: '',
-          damage_increase: fallbackDelta,
-          damage_gain: fallbackDelta,
-          percent_increase: 0,
-          new_damage_p90: targetDamage ?? currentDamage ?? 0,
-          meta_team: null,
-          is_owned: null,
-          next_node_id: ''
-        }
-      ]
-    : []
-  const displaySteps = safeSteps.length > 0 ? safeSteps : fallbackSteps
+  const displaySteps = Array.isArray(steps) ? steps : []
+  const distinctTarget = Boolean(targetTeam && targetTeam !== currentTeam)
 
   const rosterLookup = buildRosterLookup(rosterEntries)
   const hasHeroOverrides = Boolean(heroOverrides && heroOverrides.size > 0)
@@ -185,7 +154,7 @@ export function UpgradePathMetro({
       composition: baselineTeam,
       damage: baselineDamage,
       step: null,
-      isFinal: displaySteps.length === 0
+      isFinal: displaySteps.length === 0 && !distinctTarget
     })
   }
 
@@ -202,6 +171,15 @@ export function UpgradePathMetro({
     })
   })
 
+  if (!displaySteps.length && distinctTarget)
+    states.push({
+      key: 'target',
+      label: 'Target',
+      composition: targetTeam ?? null,
+      damage: targetDamage ?? null,
+      step: null,
+      isFinal: true
+    })
   const stateStrengthMap = new Map<number, StepStrengthInfo>()
   if (canScoreStrength) {
     states.forEach((state, index) => {
@@ -216,17 +194,7 @@ export function UpgradePathMetro({
   }
   const resolvePortraitMode = (index: number): PortraitMode => {
     if (index === resolvedActiveIndex) return 'full'
-    const distance = Math.abs(index - resolvedActiveIndex)
-    if (states.length <= 5) {
-      return 'compact'
-    }
-    if (states.length <= 7) {
-      return distance <= 1 ? 'compact' : 'micro'
-    }
-    if (states.length <= 9) {
-      return distance <= 1 ? 'micro' : 'hidden'
-    }
-    return 'hidden'
+    return 'compact'
   }
 
   const hasOwnershipInfo = displaySteps.some((step) => step.is_owned !== null)
@@ -246,13 +214,10 @@ export function UpgradePathMetro({
   const [activeIndex, setActiveIndex] = useState(initialActiveIndex)
   const [hasActiveSelection, setHasActiveSelection] = useState(false)
   const resolvedActiveIndex = hasActiveSelection
-    ? activeIndex
+    ? clampIndex(activeIndex)
     : initialActiveIndex
 
-  const desktopRef = useRef<HTMLDivElement | null>(null)
-  const cardRefs = useRef<Array<HTMLDivElement | null>>([])
-  const touchStartRef = useRef<number | null>(null)
-
+  const startingIndex = clampIndex(defaultActiveIndex ?? 0)
   const selectStep = (index: number) => {
     setHasActiveSelection(true)
     setActiveIndex(index)
@@ -268,44 +233,6 @@ export function UpgradePathMetro({
       event.preventDefault()
       selectStep(index)
     }
-  }
-
-  const handleMouseMove = (event: MouseEvent<HTMLDivElement>) => {
-    if (!desktopRef.current || states.length <= 1) return
-    let nearestIndex = resolvedActiveIndex
-    let nearestDistance = Number.POSITIVE_INFINITY
-    cardRefs.current.forEach((node, index) => {
-      if (!node) return
-      const rect = node.getBoundingClientRect()
-      const center = rect.left + rect.width / 2
-      const distance = Math.abs(event.clientX - center)
-      if (distance < nearestDistance) {
-        nearestDistance = distance
-        nearestIndex = index
-      }
-    })
-    const nextIndex = clampIndex(nearestIndex)
-    if (nextIndex !== resolvedActiveIndex) {
-      selectStep(nextIndex)
-    }
-  }
-
-  const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
-    touchStartRef.current = event.touches[0]?.clientY ?? null
-  }
-
-  const handleTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
-    if (touchStartRef.current == null) return
-    const endY = event.changedTouches[0]?.clientY ?? null
-    if (endY == null) return
-    const delta = endY - touchStartRef.current
-    if (Math.abs(delta) > 35) {
-      const nextIndex = clampIndex(
-        delta > 0 ? resolvedActiveIndex - 1 : resolvedActiveIndex + 1
-      )
-      selectStep(nextIndex)
-    }
-    touchStartRef.current = null
   }
 
   const resolveHeroes = (composition?: string | null) =>
@@ -362,7 +289,7 @@ export function UpgradePathMetro({
     }
   }
 
-  if (displaySteps.length === 0) {
+  if (states.length === 0) {
     return (
       <div className="py-6 text-center text-sm text-secondary-wh40k">
         No upgrade path available.
@@ -373,11 +300,7 @@ export function UpgradePathMetro({
   return (
     <div className="relative">
       <div className="sm:hidden">
-        <div
-          className="scheme-dark rounded-2xl border border-emerald-500/20 bg-black bg-linear-to-br from-slate-950/80 via-slate-900/70 to-slate-950/80 px-3 py-4 shadow-[0_12px_30px_rgba(0,0,0,0.35)] space-y-3"
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-        >
+        <div className="scheme-dark rounded-2xl border border-emerald-500/20 bg-black bg-linear-to-br from-slate-950/80 via-slate-900/70 to-slate-950/80 px-3 py-4 shadow-[0_12px_30px_rgba(0,0,0,0.35)] space-y-3">
           {states.map((state, index) => {
             const isActive = index === resolvedActiveIndex
             const meta = resolveStateMeta(state, index)
@@ -387,7 +310,7 @@ export function UpgradePathMetro({
                 role="button"
                 tabIndex={0}
                 aria-current={isActive ? 'step' : undefined}
-                className={`metro-step-focus cursor-pointer transition-all duration-300 ${isActive ? 'opacity-100' : 'opacity-60'}`}
+                className={`metro-step-focus rounded-xl cursor-pointer ${isActive ? 'opacity-100' : 'opacity-95'}`}
                 onClick={() => selectStep(index)}
                 onKeyDown={(event) => handleStepKeyDown(event, index)}
               >
@@ -415,7 +338,7 @@ export function UpgradePathMetro({
                   compact={!isActive}
                   portraitMode={resolvePortraitMode(index)}
                   activeBadgeLabel={
-                    isActive ? (activeBadgeLabel ?? null) : null
+                    index === startingIndex ? (activeBadgeLabel ?? null) : null
                   }
                 />
               </div>
@@ -424,41 +347,20 @@ export function UpgradePathMetro({
         </div>
       </div>
       <div className="relative hidden sm:block">
-        <div className="scheme-dark relative min-w-full rounded-2xl border border-emerald-500/20 bg-black bg-linear-to-br from-slate-950/80 via-slate-900/70 to-slate-950/80 px-4 py-5 shadow-[0_12px_30px_rgba(0,0,0,0.35)] sm:px-10 sm:py-6">
+        <div className="scheme-dark relative min-w-full rounded-2xl border border-emerald-500/20 bg-black bg-linear-to-br from-slate-950/80 via-slate-900/70 to-slate-950/80 p-3 shadow-[0_12px_30px_rgba(0,0,0,0.35)] sm:p-4">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(16,185,129,0.18),transparent_50%)]" />
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom,rgba(56,189,248,0.12),transparent_55%)]" />
-          <div
-            ref={desktopRef}
-            onMouseMove={handleMouseMove}
-            className="relative z-10 flex w-full items-end gap-3 pb-2"
-          >
+          <div className="relative z-10 flex w-full flex-wrap items-end gap-3">
             {states.map((state, index) => {
               const isActive = index === resolvedActiveIndex
-              const distance = Math.abs(index - resolvedActiveIndex)
               const meta = resolveStateMeta(state, index)
-              const flexGrow = isActive ? 2.6 : distance === 1 ? 1.3 : 1
-              const opacityClass = isActive
-                ? 'opacity-100'
-                : distance === 1
-                  ? 'opacity-85'
-                  : 'opacity-60'
-              const scaleClass = isActive
-                ? 'scale-[1.02]'
-                : distance === 1
-                  ? 'scale-[0.99]'
-                  : 'scale-[0.97]'
-              const zClass = isActive ? 'z-10' : 'z-0'
               return (
                 <div
                   key={`desktop-${state.key}`}
-                  ref={(node) => {
-                    cardRefs.current[index] = node
-                  }}
-                  style={{ flexGrow, flexBasis: 0 }}
                   role="button"
                   tabIndex={0}
                   aria-current={isActive ? 'step' : undefined}
-                  className={`metro-step-focus flex min-w-0 flex-col items-center gap-2 origin-bottom cursor-pointer transition-[flex-grow,opacity,transform] duration-500 ease-out ${opacityClass} ${scaleClass} ${zClass}`}
+                  className={`metro-step-focus flex min-w-0 flex-1 basis-56 flex-col items-center gap-2 self-stretch cursor-pointer justify-end rounded-xl ${isActive ? 'opacity-100' : 'opacity-95'}`}
                   onClick={() => selectStep(index)}
                   onKeyDown={(event) => handleStepKeyDown(event, index)}
                 >
@@ -479,13 +381,14 @@ export function UpgradePathMetro({
                     investmentUnits={meta.investmentUnits}
                     unitStates={meta.unitStates}
                     availabilityLabel={meta.availabilityLabel}
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    availabilityTone={meta.availabilityTone as any}
+                    availabilityTone={meta.availabilityTone}
                     tone={meta.tone}
                     compact={!isActive}
                     portraitMode={resolvePortraitMode(index)}
                     activeBadgeLabel={
-                      isActive ? (activeBadgeLabel ?? null) : null
+                      index === startingIndex
+                        ? (activeBadgeLabel ?? null)
+                        : null
                     }
                   />
                 </div>

@@ -1,124 +1,57 @@
 'use client'
 
-import type { Dispatch, SetStateAction } from 'react'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger
-} from '@tacticus/ui-kit/select'
+import { formatNumber } from '@tacticus/app-core/formatters'
 import type { MetaTeamProgression } from '../types'
-import {
-  resolveMetaTeamAvailabilityBadge,
-  resolveMetaTeamBadge,
-  resolveMetaTeamKey,
-  resolveMetaTeamLabelClass,
-  resolveRankBadgeClass
-} from './personal-potential-model'
-
-type PersonalPotentialMetaTeamSelectProps = {
-  resolvedMetaTeamKey: string | null
-  setSelectedMetaTeamKey: Dispatch<SetStateAction<string | null>>
-  setHasMetaTeamSelected: Dispatch<SetStateAction<boolean>>
-  selectedMetaTeamRank: number | null
-  selectedMetaTeam: MetaTeamProgression | null | undefined
-  selectedMetaTeamLabel: string
-  selectedMetaTeamAvailabilityBadge: { label: string; className: string }
-  selectedMetaTeamBadge: { label: string; className: string }
-  metaTeamProgressions: MetaTeamProgression[]
-  metaTeamRankings: Map<string, number>
-}
+import { resolveMetaTeamKey } from './personal-potential-model'
 
 export function PersonalPotentialMetaTeamSelect({
-  resolvedMetaTeamKey,
-  setSelectedMetaTeamKey,
-  setHasMetaTeamSelected,
-  selectedMetaTeamRank,
-  selectedMetaTeam,
-  selectedMetaTeamLabel,
-  selectedMetaTeamAvailabilityBadge,
-  selectedMetaTeamBadge,
-  metaTeamProgressions,
-  metaTeamRankings
-}: PersonalPotentialMetaTeamSelectProps) {
+  selected,
+  teams,
+  rankings,
+  onSelect
+}: {
+  selected: MetaTeamProgression
+  teams: MetaTeamProgression[]
+  rankings: Map<string, number>
+  onSelect: (key: string) => void
+}) {
+  const name = selected.meta_team || 'Custom team'
+  const status = selected.worst_state
+  const ordered = Array.from(teams).sort(
+    (a, b) =>
+      (rankings.get(resolveMetaTeamKey(a.meta_team)) ?? 0) -
+      (rankings.get(resolveMetaTeamKey(b.meta_team)) ?? 0)
+  )
   return (
-    <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
-      <span className="text-[11px] uppercase tracking-wide text-secondary-wh40k">
-        Meta Team
-      </span>
-      <Select
-        value={resolvedMetaTeamKey ?? resolveMetaTeamKey(null)}
-        onValueChange={(value) => {
-          setSelectedMetaTeamKey(value)
-          setHasMetaTeamSelected(true)
-        }}
-      >
-        <SelectTrigger className="min-w-[220px] px-3 py-2">
-          <div className="flex w-full items-center gap-2">
-            {selectedMetaTeamRank != null && (
-              <span
-                className={`order-1 inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${resolveRankBadgeClass(selectedMetaTeamRank)}`}
-              >
-                Rank #{selectedMetaTeamRank}
-              </span>
-            )}
-            <span
-              className={`order-2 inline-flex max-w-[150px] items-center truncate rounded-full border px-2 py-0.5 text-[11px] font-semibold sm:order-4 sm:ml-auto ${resolveMetaTeamLabelClass(selectedMetaTeam?.meta_team ?? null, true)}`}
-            >
-              {selectedMetaTeamLabel}
-            </span>
-            <span
-              className={`order-3 ml-auto inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold sm:order-2 sm:ml-0 ${selectedMetaTeamAvailabilityBadge.className}`}
-            >
-              {selectedMetaTeamAvailabilityBadge.label}
-            </span>
-            <span
-              className={`order-4 inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold sm:order-3 ${selectedMetaTeamBadge.className}`}
-            >
-              {selectedMetaTeamBadge.label}
-            </span>
-          </div>
-        </SelectTrigger>
-        <SelectContent>
-          {metaTeamProgressions.map((entry) => {
-            const key = resolveMetaTeamKey(entry.meta_team)
-            const badge = resolveMetaTeamBadge(entry.worst_state)
-            const availabilityBadge = resolveMetaTeamAvailabilityBadge(
-              entry.is_buildable
-            )
-            const rank = metaTeamRankings.get(key) ?? null
-            const rankClass = resolveRankBadgeClass(rank)
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <label className="flex min-w-0 grow flex-wrap items-center gap-1.5 text-sm font-medium sm:grow-0">
+        Team category
+        <select
+          className="min-h-11 min-w-0 max-w-full grow rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) pl-2 text-sm text-primary-wh40k sm:max-w-72"
+          value={resolveMetaTeamKey(selected.meta_team)}
+          onChange={(e) => onSelect(e.target.value)}
+        >
+          {ordered.map((team) => {
+            const key = resolveMetaTeamKey(team.meta_team)
             return (
-              <SelectItem key={key} value={key}>
-                <span className="flex w-full items-center gap-2">
-                  {rank != null && (
-                    <span
-                      className={`order-1 inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${rankClass}`}
-                    >
-                      Rank #{rank}
-                    </span>
-                  )}
-                  <span
-                    className={`order-2 inline-flex max-w-[150px] items-center truncate rounded-full border px-2 py-0.5 text-[11px] font-semibold sm:order-4 sm:ml-auto ${resolveMetaTeamLabelClass(entry.meta_team ?? null, false)}`}
-                  >
-                    {entry.meta_team ?? 'Custom Team'}
-                  </span>
-                  <span
-                    className={`order-3 ml-auto inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold sm:order-2 sm:ml-0 ${availabilityBadge.className}`}
-                  >
-                    {availabilityBadge.label}
-                  </span>
-                  <span
-                    className={`order-4 inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold sm:order-3 ${badge.className}`}
-                  >
-                    {badge.label}
-                  </span>
-                </span>
-              </SelectItem>
+              <option key={key} value={key}>
+                #{rankings.get(key)} {team.meta_team || 'Custom team'}
+                {team.target_team
+                  ? ` · ${formatNumber(team.target_team.damage_p90)} P90`
+                  : ''}
+              </option>
             )
           })}
-        </SelectContent>
-      </Select>
+        </select>
+      </label>
+      <p
+        role="status"
+        className="min-w-0 text-xs wrap-anywhere text-secondary-wh40k"
+      >
+        <strong>{name}</strong> ·{' '}
+        {selected.is_buildable ? 'In your roster' : 'Missing units'}
+        {status && ' · ' + (status === 'Invalid' ? 'Strength unknown' : status)}
+      </p>
     </div>
   )
 }

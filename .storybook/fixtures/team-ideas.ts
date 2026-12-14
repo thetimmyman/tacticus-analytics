@@ -237,7 +237,11 @@ export async function teamExamples(
     })
   }
   if (path === '/api/meta/team-floor') {
-    if (scene === 'retry-floor' && attempt === 1) return unavailable()
+    if (scene === 'slow-floor' && attempt === 1)
+      await new Promise((resolve) => setTimeout(resolve, 1800))
+    if (scene === 'retry-floor' && attempt === 1)
+      return Response.json({ units: [], unavailable: true })
+    if (scene === 'offline-floor' && attempt === 1) return unavailable()
     return Response.json({
       ...JSON.parse(String(init?.body)),
       sample_hits: 124,
@@ -248,7 +252,7 @@ export async function teamExamples(
           ? []
           : units.map((u) => ({
               unit_id: u.id,
-              min_rank_index: 10,
+              min_rank_index: 12,
               min_rank_name: 'Gold I',
               min_stars: 3
             }))

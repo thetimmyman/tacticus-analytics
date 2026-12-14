@@ -181,26 +181,15 @@ export function MetroNode({
   }
   const heroSizeClass =
     resolvedPortraitMode === 'micro'
-      ? 'h-5 w-5 sm:h-6 sm:w-6'
+      ? 'h-3.5 w-3.5'
       : resolvedPortraitMode === 'compact'
         ? 'h-6 w-6 sm:h-7 sm:w-7'
         : 'h-7 w-7 sm:h-8 sm:w-8'
   const heroGapClass =
     resolvedPortraitMode === 'micro' ? 'gap-1 sm:gap-1.5' : 'gap-1.5 sm:gap-2'
-  // Micro cards sit in narrow columns where a 10px badge would clip; the
-  // wider compact and full cards carry readable badge sizes.
-  const badgeSizeClass =
-    resolvedPortraitMode === 'micro'
-      ? 'text-[8px] sm:text-[9px]'
-      : 'text-[11px]'
-  const labelClass = `uppercase tracking-wide ${style.kicker} ${
-    compact ? 'text-[9px] sm:text-[10px] truncate max-w-20' : 'text-[11px]'
-  }`
-  const damageClass = `${style.label} font-semibold ${
-    compact
-      ? 'text-sm sm:text-base truncate max-w-20 mx-auto'
-      : 'text-lg sm:text-xl'
-  }`
+  const badgeSizeClass = 'text-[11px]'
+  const labelClass = `uppercase text-xs font-semibold tracking-wide wrap-anywhere ${style.kicker}`
+  const damageClass = `${style.label} font-semibold text-base tabular-nums`
 
   return (
     <div
@@ -212,30 +201,32 @@ export function MetroNode({
         />
       )}
       <div
-        className={`relative z-10 flex w-full flex-col items-center gap-2 rounded-2xl border ${compact ? 'px-3 py-3' : 'px-4 py-4 sm:px-5 sm:py-5'} backdrop-blur-sm sm:gap-3 ${style.card}`}
+        className={`relative z-10 flex w-full flex-col items-center gap-2 rounded-xl border px-2.5 py-3 backdrop-blur-sm ${style.card}`}
       >
-        {activeBadgeLabel && showDetails && (
+        {activeBadgeLabel && (
           <span className="inline-flex items-center rounded-full border border-emerald-400/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
             {activeBadgeLabel}
           </span>
         )}
-        <div
-          className={`flex h-10 w-10 items-center justify-center rounded-full border sm:h-12 sm:w-12 ${style.iconRing}`}
-        >
-          {locked ? (
-            <Lock className={`h-5 w-5 sm:h-6 sm:w-6 ${style.icon}`} />
-          ) : (
-            <Unlock className={`h-5 w-5 sm:h-6 sm:w-6 ${style.icon}`} />
-          )}
-        </div>
         <div className="w-full min-w-0 text-center">
-          <div className={labelClass}>{label}</div>
+          <div className="flex min-w-0 flex-wrap items-center justify-center gap-1.5">
+            <div
+              className={`flex h-6 w-6 items-center justify-center rounded-full border ${style.iconRing}`}
+            >
+              {locked ? (
+                <Lock className={`h-3.5 w-3.5 ${style.icon}`} />
+              ) : (
+                <Unlock className={`h-3.5 w-3.5 ${style.icon}`} />
+              )}
+            </div>
+            <div className={labelClass}>{label}</div>
+          </div>
           <div className={damageClass}>
             {damage != null ? formatNumber(Math.round(damage)) : '--'}
           </div>
           {showHeroes && heroes && heroes.length > 0 ? (
             <div
-              className={`mt-2 flex w-full min-w-0 flex-wrap max-w-full overflow-hidden justify-center ${heroGapClass} sm:mt-3 ${locked ? 'opacity-85 grayscale' : ''}`}
+              className={`mt-2 w-full min-w-0 justify-center ${showDetails ? 'grid grid-cols-3' : 'flex flex-wrap'} ${heroGapClass} sm:mt-3 ${locked ? 'opacity-85 grayscale' : ''}`}
             >
               {heroes.map((hero) => {
                 const unitState = resolveUnitState(hero.name)
@@ -262,7 +253,7 @@ export function MetroNode({
                       {hero.icon_url ? (
                         <img
                           src={hero.icon_url}
-                          alt={hero.name}
+                          alt={showDetails ? '' : hero.name}
                           className="h-full w-full object-cover"
                           loading="lazy"
                         />
@@ -272,7 +263,12 @@ export function MetroNode({
                         </span>
                       )}
                     </div>
-                    {badge && (
+                    {showDetails && (
+                      <span className="text-xs font-medium wrap-anywhere text-slate-200">
+                        {hero.name}
+                      </span>
+                    )}
+                    {showDetails && badge && (
                       <span
                         className={`inline-flex items-center justify-center rounded-full border px-1 py-0.5 font-semibold leading-none whitespace-nowrap ${badgeSizeClass} ${badge.className}`}
                         title={badge.label}
@@ -286,7 +282,7 @@ export function MetroNode({
             </div>
           ) : showDetails && composition ? (
             <div
-              className={`mt-2 text-[11px] ${locked ? 'text-slate-300' : 'text-slate-100'} truncate max-w-44 sm:max-w-48`}
+              className={`mt-2 text-[11px] ${locked ? 'text-slate-300' : 'text-slate-100'} wrap-anywhere`}
               title={composition}
             >
               {composition}

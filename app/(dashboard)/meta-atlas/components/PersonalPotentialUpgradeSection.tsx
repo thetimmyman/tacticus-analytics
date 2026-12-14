@@ -1,5 +1,6 @@
 'use client'
 
+import { Button, Stat } from '@tacticus/ui-kit'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import type { RosterInputEntry } from '@/app/lib/meta/roster-input'
 import type {
@@ -44,7 +45,12 @@ type PersonalPotentialUpgradeSectionProps = {
   heroOverrides: Map<string, HeroRequirement> | null
   overrideMetaTeam: string | null
   showTeamFloor: boolean
-  teamFloorQuery: { isLoading: boolean }
+  teamFloorQuery: {
+    isLoading: boolean
+    isFetching: boolean
+    isError: boolean
+    refetch: () => unknown
+  }
   teamFloor: TeamFloorResponse | undefined
   teamFloorUnits: TeamFloorUnit[]
   targetTeamUnits: TeamUnitInfo[]
@@ -79,45 +85,50 @@ export function PersonalPotentialUpgradeSection({
 }: PersonalPotentialUpgradeSectionProps) {
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] uppercase tracking-wide text-emerald-300">
-        <span>Upgrade Line</span>
-        {resolvedDeltaLabel && (
-          <span className={resolvedDeltaTone}>Net {resolvedDeltaLabel}</span>
-        )}
-      </div>
-      <div className="flex flex-wrap items-baseline gap-4 text-[11px] text-primary-wh40k">
-        <div>
-          <span className="text-secondary-wh40k uppercase tracking-wide text-[11px]">
-            Current P90{' '}
-          </span>
-          <span className="text-emerald-200 font-semibold">
-            {resolvedCurrentDamage != null
+      <div className="grid min-w-0 grid-cols-3 gap-1 rounded-lg bg-(--hover-bg) p-2 sm:p-3">
+        <Stat
+          label={resolvedSourceMode === 'history' ? 'Used P90' : 'Roster P90'}
+          value={
+            resolvedCurrentDamage != null
               ? formatNumber(resolvedCurrentDamage)
-              : '--'}
-          </span>
-        </div>
-        <div>
-          <span className="text-secondary-wh40k uppercase tracking-wide text-[11px]">
-            Target P90{' '}
-          </span>
-          <span className="text-amber-200 font-semibold">
-            {resolvedTargetDamage != null
+              : '—'
+          }
+        />
+        <Stat
+          label="Target P90"
+          value={
+            resolvedTargetDamage != null
               ? formatNumber(resolvedTargetDamage)
-              : '--'}
+              : '—'
+          }
+        />
+        <Stat
+          label="Change"
+          value={
+            <span className={resolvedDeltaTone}>
+              {resolvedDeltaLabel ?? '—'}
+            </span>
+          }
+          align="end"
+        />
+      </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-secondary-wh40k">
+        <h3 className="text-sm font-semibold text-primary-wh40k">
+          Upgrade path
+        </h3>
+        {upgradePath.length > 0 ? (
+          <span>Select a step to see its lineup and swaps.</span>
+        ) : (
+          <span>
+            {pathBaseTeam === resolvedTargetTeam
+              ? 'Your lineup matches the target.'
+              : 'No intermediate swaps were recorded.'}
           </span>
-        </div>
-        <div>
-          <span className="text-secondary-wh40k uppercase tracking-wide text-[11px]">
-            Net{' '}
-          </span>
-          <span className={`font-semibold ${resolvedDeltaTone}`}>
-            {resolvedDeltaLabel ?? '--'}
-          </span>
-        </div>
+        )}
       </div>
       <UpgradePathMetro
         currentLabel={
-          resolvedSourceMode === 'history' ? 'Current Team' : 'Buildable Start'
+          resolvedSourceMode === 'history' ? 'Recorded team' : 'Roster start'
         }
         currentTeam={pathBaseTeam}
         targetTeam={resolvedTargetTeam}
@@ -125,11 +136,11 @@ export function PersonalPotentialUpgradeSection({
         targetDamage={resolvedTargetDamage}
         steps={upgradePath}
         defaultActiveIndex={
-          resolvedSourceMode === 'roster'
-            ? (rosterDefaultIndex ?? 0)
-            : undefined
+          resolvedSourceMode === 'roster' ? (rosterDefaultIndex ?? 0) : 0
         }
-        activeBadgeLabel={activeBadgeLabel}
+        activeBadgeLabel={
+          resolvedSourceMode === 'roster' ? activeBadgeLabel : null
+        }
         heroMappings={heroMappings}
         rosterEntries={rosterEntries}
         strengthThresholds={strengthThresholds}
@@ -137,133 +148,163 @@ export function PersonalPotentialUpgradeSection({
         overrideMetaTeam={overrideMetaTeam}
       />
       {showTeamFloor && (
-        <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] uppercase tracking-wide text-secondary-wh40k">
-            <span>Minimums (P90 floor)</span>
-            {teamFloorQuery.isLoading ? (
-              <span className="text-secondary-wh40k">Loading...</span>
-            ) : teamFloor ? (
-              <span className="text-secondary-wh40k">
-                {teamFloor.sample_hits} hits / {teamFloor.sample_players}{' '}
-                players
+        <section aria-label="Ranks and stars" className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-1 text-sm">
+            <h3 className="font-semibold">Observed ranks and stars</h3>
+            {teamFloor && teamFloorUnits.length > 0 && (
+              <span className="text-xs text-secondary-wh40k">
+                {teamFloor.sample_hits}{' '}
+                {teamFloor.sample_hits === 1 ? 'attack' : 'attacks'} ·{' '}
+                {teamFloor.sample_players}{' '}
+                {teamFloor.sample_players === 1 ? 'player' : 'players'}
               </span>
-            ) : null}
+            )}
           </div>
-          {teamFloorUnits.length === 0 ? (
-            <div className="mt-3 text-xs text-secondary-wh40k">
-              No floor data available yet.
+          {teamFloorQuery.isError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 text-sm"
+            >
+              {teamFloor
+                ? 'Couldn’t refresh the sample. Showing earlier results.'
+                : 'The rank sample couldn’t load.'}
+              <Button
+                variant="outline"
+                className="min-h-11 text-sm"
+                onClick={() => void teamFloorQuery.refetch()}
+                disabled={teamFloorQuery.isFetching}
+              >
+                {teamFloorQuery.isFetching ? 'Retrying…' : 'Retry sample'}
+              </Button>
             </div>
+          )}
+          {teamFloorQuery.isLoading ? (
+            <p role="status" className="text-sm text-secondary-wh40k">
+              Loading observed ranks…
+            </p>
+          ) : teamFloorUnits.length === 0 ? (
+            !teamFloorQuery.isError && (
+              <p className="text-sm text-secondary-wh40k">
+                No rank sample for this lineup.
+              </p>
+            )
           ) : (
-            <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-              {targetTeamUnits.map((unit) => {
-                const floorEntry = floorUnitLookup.get(
-                  normalizeHeroKey(unit.unitId)
-                )
-                const rosterEntry = findRosterEntry(unit)
-                const rosterRank =
-                  rosterEntry &&
-                  typeof rosterEntry !== 'string' &&
-                  typeof rosterEntry.rank === 'number'
-                    ? rosterEntry.rank
-                    : null
-                const rosterStars = resolveRosterStars(rosterEntry)
-                const minRankIndex = floorEntry?.min_rank_index ?? null
-                const minStars = floorEntry?.min_stars ?? null
-                const minRankLabel =
-                  floorEntry?.min_rank_name ?? resolveRankLabel(minRankIndex)
-                const rosterRankLabel = resolveRankLabel(rosterRank)
-                const hasRosterEntry = Boolean(rosterEntry)
-                const hasFloorEntry = Boolean(floorEntry)
-                const hasMinData = minRankIndex != null || minStars != null
+            <>
+              <p className="max-w-prose text-xs leading-relaxed text-secondary-wh40k">
+                These are the lowest ranks and stars observed in rosters of
+                players who reached this lineup’s P90 damage. Each value can
+                come from a different player. Meeting both doesn’t guarantee the
+                same result.
+              </p>
+              <ul className="grid min-w-0 gap-2 md:grid-cols-2 2xl:grid-cols-3">
+                {targetTeamUnits.map((unit) => {
+                  const floorEntry = floorUnitLookup.get(
+                    normalizeHeroKey(unit.unitId)
+                  )
+                  const rosterEntry = findRosterEntry(unit)
+                  const rosterRank =
+                    rosterEntry &&
+                    typeof rosterEntry !== 'string' &&
+                    typeof rosterEntry.rank === 'number'
+                      ? rosterEntry.rank
+                      : null
+                  const rosterStars = resolveRosterStars(rosterEntry)
+                  const minRankIndex = floorEntry?.min_rank_index ?? null
+                  const minStars = floorEntry?.min_stars ?? null
+                  const minRankLabel =
+                    floorEntry?.min_rank_name ?? resolveRankLabel(minRankIndex)
+                  const rosterRankLabel = resolveRankLabel(rosterRank)
+                  const hasRosterEntry = Boolean(rosterEntry)
+                  const hasFloorEntry = Boolean(floorEntry)
+                  const hasMinData = minRankIndex != null || minStars != null
 
-                const rankKnown = minRankIndex == null || rosterRank != null
-                const starsKnown = minStars == null || rosterStars != null
-                const rankOk =
-                  minRankIndex == null ||
-                  (rosterRank != null && rosterRank >= minRankIndex)
-                const starsOk =
-                  minStars == null ||
-                  (rosterStars != null && rosterStars >= minStars)
-                const status =
-                  !hasFloorEntry || !hasMinData
-                    ? 'unknown'
-                    : !hasRosterEntry
-                      ? 'missing'
-                      : rankKnown && starsKnown
-                        ? rankOk && starsOk
-                          ? 'ready'
-                          : 'invest'
-                        : 'unknown'
-                const statusLabel =
-                  status === 'ready'
-                    ? 'Suitable'
-                    : status === 'invest'
-                      ? 'Invest'
-                      : status === 'missing'
-                        ? 'Locked'
-                        : 'Unknown'
-                const statusTone =
-                  status === 'ready'
-                    ? 'text-amber-200 border-amber-500/40 bg-amber-500/10'
-                    : status === 'invest'
-                      ? 'text-rose-200 border-rose-500/40 bg-rose-500/10'
-                      : status === 'missing'
-                        ? 'text-primary-wh40k border-slate-500/40 bg-slate-500/10'
-                        : 'text-secondary-wh40k border-(--card-border) bg-card/50'
-                const minStarsLabel =
-                  minStars != null ? `${minStars} stars` : '-- stars'
-                const minLabel = `${minRankLabel ?? '--'} / ${minStarsLabel}`
-                const rosterStarsLabel =
-                  rosterStars != null ? `${rosterStars} stars` : '-- stars'
-                const rosterLabel = hasRosterEntry
-                  ? `${rosterRankLabel ?? '--'} / ${rosterStarsLabel}`
-                  : 'Not owned'
-
-                return (
-                  <div
-                    key={unit.unitId}
-                    className="flex flex-col items-center text-center gap-0.5 rounded-lg border border-white/10 bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] px-1.5 py-1.5"
-                  >
-                    <div
-                      className="h-8 w-8 rounded-full border border-white/20 bg-card/70 overflow-hidden flex items-center justify-center"
-                      title={unit.displayName}
+                  const rankKnown = minRankIndex == null || rosterRank != null
+                  const starsKnown = minStars == null || rosterStars != null
+                  const rankOk =
+                    minRankIndex == null ||
+                    (rosterRank != null && rosterRank >= minRankIndex)
+                  const starsOk =
+                    minStars == null ||
+                    (rosterStars != null && rosterStars >= minStars)
+                  const status =
+                    !hasFloorEntry || !hasMinData
+                      ? 'unknown'
+                      : !hasRosterEntry
+                        ? 'missing'
+                        : rankKnown && starsKnown
+                          ? rankOk && starsOk
+                            ? 'ready'
+                            : 'invest'
+                          : 'unknown'
+                  const statusLabel =
+                    status === 'ready'
+                      ? 'Meets sample'
+                      : status === 'invest'
+                        ? 'Below sample'
+                        : status === 'missing'
+                          ? 'Not owned'
+                          : 'Unknown'
+                  const statusTone =
+                    status === 'ready'
+                      ? 'text-(--success)'
+                      : status === 'invest'
+                        ? 'text-(--danger)'
+                        : 'text-secondary-wh40k'
+                  return (
+                    <li
+                      key={unit.unitId}
+                      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-lg border border-(--card-border) p-2"
                     >
                       {unit.iconUrl ? (
                         <img
                           src={unit.iconUrl}
-                          alt={unit.displayName}
-                          className="h-full w-full object-cover"
+                          alt=""
                           loading="lazy"
+                          className="size-10 rounded-md object-cover"
                         />
                       ) : (
-                        <span className="text-[11px] text-secondary-wh40k font-semibold">
-                          {unit.displayName.slice(0, 2).toUpperCase()}
+                        <span
+                          aria-hidden
+                          className="grid size-10 place-items-center rounded-md bg-(--hover-bg) text-sm font-semibold"
+                        >
+                          {unit.displayName.slice(0, 2)}
                         </span>
                       )}
-                    </div>
-                    <div
-                      className="text-[11px] text-primary-wh40k truncate max-w-24"
-                      title={unit.displayName}
-                    >
-                      {unit.displayName}
-                    </div>
-                    <div className="text-[11px] text-secondary-wh40k">
-                      Min: {minLabel}
-                    </div>
-                    <div className="text-[11px] text-secondary-wh40k">
-                      You: {rosterLabel}
-                    </div>
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusTone}`}
-                    >
-                      {statusLabel}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                          <strong className="min-w-0 text-sm wrap-anywhere">
+                            {unit.displayName}
+                          </strong>
+                          <span className={'text-xs font-medium ' + statusTone}>
+                            {statusLabel}
+                          </span>
+                        </div>
+                        <p className="text-xs text-secondary-wh40k">
+                          Lowest · {minRankLabel ?? 'Rank unknown'} ·{' '}
+                          {minStars == null
+                            ? 'Stars unknown'
+                            : minStars === 1
+                              ? '1 star'
+                              : minStars + ' stars'}
+                        </p>
+                        {hasRosterEntry && (
+                          <p className="text-xs">
+                            Yours · {rosterRankLabel ?? 'Rank unknown'} ·{' '}
+                            {rosterStars == null
+                              ? 'Stars unknown'
+                              : rosterStars === 1
+                                ? '1 star'
+                                : rosterStars + ' stars'}
+                          </p>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
           )}
-        </div>
+        </section>
       )}
     </>
   )

@@ -1,6 +1,5 @@
 'use client'
 
-import { Users, Trophy } from 'lucide-react'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { resolveHeroMapping, type HeroMapping } from '../utils/hero-mapping'
 
@@ -21,41 +20,6 @@ type TeamComparisonViewProps = {
     label?: string
   } | null
   heroMappings: Map<string, HeroMapping>
-}
-
-function HeroCircle({
-  hero,
-  isYourTeam
-}: {
-  hero: HeroInfo
-  isYourTeam: boolean
-}) {
-  return (
-    <div
-      className={`w-12 h-12 rounded-full border-2 flex items-center justify-center relative overflow-hidden group ${
-        isYourTeam
-          ? 'border-emerald-500 bg-(--card-bg)'
-          : 'border-white/20 bg-(--card-bg)'
-      }`}
-      title={hero.name}
-    >
-      {isYourTeam && (
-        <div className="absolute inset-0 bg-emerald-500/20 opacity-0 group-hover:opacity-100 transition-opacity" />
-      )}
-      {hero.icon_url ? (
-        <img
-          src={hero.icon_url}
-          alt={hero.name}
-          className="w-10 h-10 rounded-full object-cover"
-          loading="lazy"
-        />
-      ) : (
-        <div
-          className={`w-8 h-8 rounded-full border ${isYourTeam ? 'bg-slate-700 border-white/10' : 'bg-(--card-bg) border-white/5'}`}
-        />
-      )}
-    </div>
-  )
 }
 
 function parseTeamComposition(
@@ -92,104 +56,58 @@ export function TeamComparisonView({
   heroMappings: _heroMappings
 }: TeamComparisonViewProps) {
   void _heroMappings
-  const yourHeroes = yourTeam?.heroes || []
-  const globalHeroes = globalTeam?.heroes || []
-
-  const damageGap = (globalTeam?.damage || 0) - (yourTeam?.damage || 0)
-  const showGap =
-    yourTeam?.damage != null && globalTeam?.damage != null && damageGap > 0
-
   return (
-    <div className="flex flex-col md:flex-row gap-8 py-4">
-      <div className="flex-1">
-        <div className="flex items-center gap-2 mb-4">
-          <Users className="w-4 h-4 text-emerald-400" />
-          <span className="text-xs font-semibold text-secondary-wh40k uppercase tracking-widest">
-            {yourTeam?.label || 'Your Team'}
-          </span>
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          {yourHeroes.length > 0
-            ? yourHeroes.map((hero) => (
-                <HeroCircle
-                  key={`your-hero-${hero.name}`}
-                  hero={hero}
-                  isYourTeam
-                />
-              ))
-            : ['slot-1', 'slot-2', 'slot-3', 'slot-4', 'slot-5'].map(
-                (slotId) => (
-                  <div
-                    key={`placeholder-your-${slotId}`}
-                    className="w-12 h-12 rounded-full border-2 border-dashed border-(--card-border) bg-card/50 flex items-center justify-center"
-                  >
-                    <span className="text-secondary-wh40k text-xs">?</span>
-                  </div>
-                )
-              )}
-        </div>
-        {yourTeam?.damage != null && (
-          <div className="mt-2 text-sm text-secondary-wh40k">
-            P90:{' '}
-            <span className="text-emerald-400 font-semibold">
-              {formatNumber(yourTeam.damage)}
-            </span>
-          </div>
-        )}
-      </div>
-
-      <div className="hidden md:flex items-center justify-center px-4">
-        <div className="w-px h-20 bg-linear-to-b from-transparent via-white/10 to-transparent" />
-      </div>
-
-      <div className="flex-1">
-        <div className="flex items-center gap-2 mb-4">
-          <Trophy className="w-4 h-4 text-yellow-500" />
-          <span className="text-xs font-semibold text-secondary-wh40k uppercase tracking-widest">
-            {globalTeam?.label || 'Global #1 Team'}
-          </span>
-        </div>
-        <div className="flex gap-2 flex-wrap">
-          {globalHeroes.length > 0
-            ? globalHeroes.map((hero) => (
-                <HeroCircle
-                  key={`global-hero-${hero.name}`}
-                  hero={hero}
-                  isYourTeam={false}
-                />
-              ))
-            : ['slot-1', 'slot-2', 'slot-3', 'slot-4', 'slot-5'].map(
-                (slotId) => (
-                  <div
-                    key={`placeholder-global-${slotId}`}
-                    className="w-12 h-12 rounded-full border border-dashed border-(--card-border) bg-card/50 flex items-center justify-center"
-                  >
-                    <span className="text-secondary-wh40k text-xs">?</span>
-                  </div>
-                )
-              )}
-        </div>
-        {globalTeam?.damage != null && (
-          <div className="mt-2 text-sm text-secondary-wh40k">
-            P90:{' '}
-            <span className="text-yellow-400 font-semibold">
-              {formatNumber(globalTeam.damage)}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {showGap && (
-        <div className="px-6 py-4 rounded-xl bg-white/5 border border-white/10 flex flex-col justify-center min-w-[120px]">
-          <span className="text-[11px] uppercase text-secondary-wh40k font-bold mb-1">
-            Gap
-          </span>
-          <span className="text-2xl font-bold text-emerald-400">
-            +{formatNumber(damageGap)}
-          </span>
-          <span className="text-xs text-secondary-wh40k">Potential Gain</span>
-        </div>
-      )}
+    <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+      {[
+        { key: 'own', team: yourTeam, name: 'Your team' },
+        { key: 'target', team: globalTeam, name: 'Target' }
+      ].map(({ key, team, name }) => (
+        <section
+          key={key}
+          className="min-w-0 rounded-lg border border-(--card-border) p-3"
+        >
+          <h3 className="flex flex-wrap items-center justify-between gap-1 text-sm font-semibold">
+            {team?.label || name}
+            {team?.damage != null && (
+              <span className="text-(--accent) tabular-nums">
+                {formatNumber(team.damage)} P90
+              </span>
+            )}
+          </h3>
+          {!team?.heroes.length ? (
+            <p className="mt-1 text-sm text-secondary-wh40k">
+              No matching lineup.
+            </p>
+          ) : (
+            <>
+              <div className="mt-2 flex flex-wrap items-center gap-1">
+                {team.heroes.map((hero) =>
+                  hero.icon_url ? (
+                    <img
+                      key={hero.name}
+                      src={hero.icon_url}
+                      alt=""
+                      title={hero.name}
+                      className="size-9 rounded-md border border-(--card-border) object-cover"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      key={hero.name}
+                      className="grid size-9 place-items-center rounded-md bg-(--hover-bg) text-xs font-semibold"
+                    >
+                      {hero.name.slice(0, 2)}
+                    </span>
+                  )
+                )}
+              </div>
+              <p className="mt-1 text-xs wrap-anywhere text-secondary-wh40k">
+                {team.heroes.map((hero) => hero.name).join(' · ')}
+              </p>
+            </>
+          )}
+        </section>
+      ))}
     </div>
   )
 }
