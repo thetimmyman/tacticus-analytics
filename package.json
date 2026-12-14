@@ -142,6 +142,10 @@
     "solid-js": {
       "seroval": "1.6.11",
       "seroval-plugins": "1.6.8"
+    },
+    "critters": {
+      "css-select": "^7.0.0",
+      "css-what": "^8.1.0"
     }
   },
   "dependencies": {
