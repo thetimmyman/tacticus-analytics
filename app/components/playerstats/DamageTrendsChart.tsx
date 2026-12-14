@@ -216,7 +216,7 @@ function DamageReport({
           <div
             role="group"
             aria-label="Damage view"
-            className="flex w-full rounded-xl border border-(--card-border) p-0.5 sm:w-auto"
+            className="flex w-full gap-0.5 rounded-xl border border-(--card-border) bg-(--surface-well) p-0.5 sm:w-auto"
           >
             {['Summary', 'By Boss'].map((name, i) => (
               <button
@@ -224,7 +224,7 @@ function DamageReport({
                 type="button"
                 aria-pressed={byBoss === (i === 1)}
                 onClick={() => setByBoss(i === 1)}
-                className="min-h-11 flex-1 whitespace-nowrap rounded-lg px-3 text-sm font-semibold text-secondary-wh40k hover:bg-(--hover-bg) aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k"
+                className="min-h-11 flex-1 whitespace-nowrap rounded-lg border border-transparent px-3 text-sm font-semibold text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
               >
                 {name}
               </button>

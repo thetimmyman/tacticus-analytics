@@ -160,12 +160,12 @@ function Releases({ items }: { items: RoadmapItem[] }) {
                 className={
                   'no-transition flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border py-1.5 text-xs font-semibold sm:flex-row sm:gap-2 sm:text-sm ' +
                   (stage === filter.key
-                    ? 'border-transparent bg-accent-wh40k text-on-accent-wh40k hover:filter-none'
-                    : 'border-(--card-border) text-secondary-wh40k hover:bg-(--hover-bg)')
+                    ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] bg-(--card-bg) text-primary-wh40k shadow-[inset_0_-2px_0_var(--accent)] hover:filter-none'
+                    : 'border-(--card-border) bg-(--surface-well) text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k')
                 }
               >
                 <span>{filter.label}</span>
-                <span className="text-base font-bold leading-tight tabular-nums">
+                <span className="font-mono text-base font-bold leading-tight tabular-nums">
                   {filter.rows.length}
                 </span>
               </button>

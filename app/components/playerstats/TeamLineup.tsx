@@ -128,7 +128,7 @@ export function TeamLineup({
       <div
         role="group"
         aria-label="Team roster view"
-        className="my-3 flex flex-wrap gap-1 rounded-xl border border-(--card-border) p-0.5 text-xs sm:text-sm"
+        className="my-3 flex flex-wrap gap-1 rounded-xl border border-(--card-border) bg-(--surface-well) p-0.5 text-xs sm:text-sm"
       >
         {filters.map((filter) => (
           <button
@@ -136,7 +136,7 @@ export function TeamLineup({
             key={filter.id}
             aria-pressed={mode === filter.id}
             onClick={() => setMode(filter.id)}
-            className="min-h-11 flex-1 rounded-lg px-1 font-semibold whitespace-nowrap text-secondary-wh40k hover:bg-(--hover-bg) aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k"
+            className="min-h-11 flex-1 rounded-lg border border-transparent px-1 font-semibold whitespace-nowrap text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
           >
             {filter.label} <span className="tabular-nums">{filter.count}</span>
           </button>

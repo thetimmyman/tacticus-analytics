@@ -74,7 +74,7 @@ export function LoopAnalysisSection({
             ))}
           </select>
           <button
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-(--card-border) px-3 text-sm font-semibold hover:bg-(--hover-bg) aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-(--card-border) bg-(--surface-well) px-3 text-sm font-semibold text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
             type="button"
             aria-pressed={chart}
             onClick={() => setChart((v) => !v)}

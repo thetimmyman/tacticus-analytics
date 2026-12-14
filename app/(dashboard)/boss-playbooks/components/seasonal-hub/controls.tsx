@@ -245,8 +245,8 @@ export function MessageIncludePicker({
               className={clsx(
                 'inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50',
                 active
-                  ? 'border-transparent bg-accent-wh40k text-on-accent-wh40k'
-                  : 'border-(--card-border) bg-(--bg-secondary) text-primary-wh40k enabled:hover:bg-(--hover-bg)'
+                  ? 'border-[color-mix(in_srgb,var(--accent)_50%,var(--card-border))] bg-(--card-bg) text-primary-wh40k shadow-[inset_0_-2px_0_var(--accent)]'
+                  : 'border-(--card-border) bg-(--surface-well) text-secondary-wh40k enabled:hover:bg-(--hover-bg) enabled:hover:text-primary-wh40k'
               )}
             >
               <Icon className="h-3.5 w-3.5" />

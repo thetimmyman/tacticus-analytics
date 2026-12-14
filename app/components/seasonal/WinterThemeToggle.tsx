@@ -69,14 +69,14 @@ export function WinterThemeToggle({
               <legend className="mb-1 text-sm font-medium text-primary-wh40k">
                 Snow Intensity
               </legend>
-              <div className="grid grid-cols-3 gap-1">
+              <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5">
                 {(['light', 'medium', 'heavy'] as const).map((value) => (
                   <button
                     key={value}
                     aria-pressed={snowIntensity === value}
                     onClick={() => setSnowIntensity(value)}
                     type="button"
-                    className="min-h-11 rounded-md border border-(--card-border) text-xs text-primary-wh40k capitalize hover:inset-ring-1 aria-pressed:bg-accent-wh40k aria-pressed:font-bold aria-pressed:text-on-accent-wh40k"
+                    className="min-h-11 rounded-md border border-transparent text-xs font-semibold text-secondary-wh40k capitalize hover:inset-ring-1 hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
                   >
                     {value}
                   </button>

@@ -18,9 +18,9 @@ import type {
 } from '@/app/components/performance/types'
 
 const choice =
-  'inline-flex no-transition min-w-0 min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1 aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k disabled:opacity-60 disabled:cursor-not-allowed'
+  'inline-flex no-transition min-w-0 min-h-11 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2 text-sm font-semibold text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1 aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)] disabled:opacity-60 disabled:cursor-not-allowed'
 const group =
-  'grid min-w-0 gap-0.5 rounded-xl border border-(--card-border) bg-(--dropdown-bg-solid) p-0.5'
+  'grid min-w-0 gap-0.5 rounded-xl border border-(--card-border) bg-(--surface-well) p-0.5'
 const toggle =
   'flex min-h-11 min-w-0 items-center gap-2 rounded-lg text-sm font-medium text-primary-wh40k cursor-pointer'
 const check = 'size-4 shrink-0 accent-(--accent)'

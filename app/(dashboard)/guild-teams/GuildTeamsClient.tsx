@@ -137,7 +137,7 @@ export function GuildTeamsClient({
         <div
           role="group"
           aria-label="Raid team"
-          className="flex min-w-0 flex-wrap gap-1 rounded-xl border border-(--card-border) bg-(--card-bg) p-1"
+          className="flex min-w-0 flex-wrap gap-1 rounded-xl border border-(--card-border) bg-(--surface-well) p-1"
         >
           {[...RAID_TEAMS, { id: 'custom', name: 'Custom', heroes: [] }].map(
             (item) => {
@@ -148,7 +148,7 @@ export function GuildTeamsClient({
                   key={item.id}
                   onClick={() => changeTeam(item.id)}
                   aria-pressed={teamId === item.id}
-                  className="inline-flex min-h-11 min-w-0 grow items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-sm font-semibold text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1 aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k"
+                  className="inline-flex min-h-11 min-w-0 grow items-center justify-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-sm font-semibold text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1 aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
                 >
                   {lead ? (
                     <TeamPortrait

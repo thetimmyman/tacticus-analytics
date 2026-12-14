@@ -47,7 +47,7 @@ interface ToolbarProps extends Selection {
 const field =
   'min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) px-2.5 text-sm font-medium text-primary-wh40k placeholder:text-secondary-wh40k'
 const toggle =
-  'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1 aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k'
+  'inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2.5 text-sm font-semibold text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1 aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]'
 const label = 'grid min-w-0 gap-1 text-xs font-medium text-secondary-wh40k'
 
 function ScoreControls({ heroes, catalog, selected, score }: Selection) {
@@ -76,7 +76,7 @@ function ScoreControls({ heroes, catalog, selected, score }: Selection) {
       <div
         role="group"
         aria-label="Scoring heroes"
-        className="flex min-w-0 flex-wrap items-center gap-0.5"
+        className="flex min-w-0 flex-wrap items-center gap-0.5 rounded-xl border border-(--card-border) bg-(--surface-well) p-0.5"
       >
         <button
           type="button"

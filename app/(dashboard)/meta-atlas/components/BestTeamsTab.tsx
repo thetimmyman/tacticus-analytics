@@ -43,10 +43,10 @@ export function BestTeamsTab(props: BestTeamsTabProps) {
   const { density, onDensityChange } = props
 
   const densityButtonClass = (mode: DensityMode) =>
-    `flex min-h-11 items-center gap-1.5 px-3 py-1 text-sm font-medium rounded-md no-transition ${
+    `flex min-h-11 items-center gap-1.5 px-3 py-1 text-sm font-medium rounded-md border no-transition ${
       density === mode
-        ? 'bg-(--accent) text-on-accent-wh40k font-semibold'
-        : 'text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k'
+        ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] bg-(--card-bg) text-primary-wh40k font-semibold shadow-[inset_0_-2px_0_var(--accent)]'
+        : 'border-transparent text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k'
     }`
 
   return (
@@ -59,7 +59,7 @@ export function BestTeamsTab(props: BestTeamsTabProps) {
         <div
           role="group"
           aria-label="Team detail level"
-          className="flex w-full items-center rounded-lg border border-(--card-border) bg-(--card-bg) p-0.5 sm:w-fit [&>button]:flex-1 [&>button]:justify-center"
+          className="flex w-full items-center gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5 sm:w-fit [&>button]:flex-1 [&>button]:justify-center"
         >
           <button
             type="button"

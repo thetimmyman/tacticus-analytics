@@ -61,7 +61,7 @@ export function GuildPicker({
         primaryFilters={
           <button
             type="button"
-            className="min-h-11 flex-auto rounded-lg border border-(--card-border) px-2 text-sm hover:bg-(--hover-bg) aria-pressed:bg-(--accent) aria-pressed:text-(--on-accent)"
+            className="min-h-11 flex-auto rounded-lg border border-(--card-border) bg-(--surface-well) px-2 text-sm font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:font-semibold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
             aria-pressed={unclaimed}
             onClick={() => setUnclaimed(!unclaimed)}
           >

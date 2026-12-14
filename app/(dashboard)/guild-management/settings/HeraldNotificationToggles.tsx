@@ -392,12 +392,12 @@ function BombAlertEditor({ settings }: { settings: Settings }) {
       </div>
       <fieldset className="min-w-0 space-y-1.5">
         <legend className="font-medium">Calculation mode</legend>
-        <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-(--card-border) p-0.5">
+        <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5">
           {BOMB_CALCULATION_MODES.map((mode) => (
             <button
               type="button"
               key={mode}
-              className="no-transition min-h-11 rounded-md px-0.5 text-xs font-semibold hover:bg-(--hover-bg) aria-pressed:bg-accent-wh40k aria-pressed:text-on-accent-wh40k sm:text-sm"
+              className="no-transition min-h-11 rounded-md border border-transparent px-0.5 text-xs font-semibold text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)] sm:text-sm"
               aria-pressed={bombAlert.calculationMode === mode}
               disabled={disabled}
               onClick={() => update({ calculationMode: mode })}
