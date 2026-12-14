@@ -131,7 +131,7 @@ export function useFetchPlayerStats({
   weightedAveragesRef,
   bossRankingsFetchedRef
 }: UseFetchPlayerStatsOptions): void {
-  const lastFetchedKeyRef = useRef<string>('')
+  const pending = useRef<{ key: string } | null>(null)
 
   // Stable signature so the effect fires when context is set.
   const context = state.context
@@ -140,10 +140,15 @@ export function useFetchPlayerStats({
     : null
 
   useEffect(() => {
-    if (!selectedPlayerName) return
-
     const currentContext = stateRef.current.context
-    if (!currentContext) return // wait for useServerStats to set context
+    if (
+      !selectedPlayerName ||
+      !currentContext ||
+      stateRef.current.stats?.playerKey !== playerStatsKey
+    ) {
+      pending.current = null
+      return
+    }
 
     const season = stateRef.current.selection.season || selectedSeason
     const resolvedGuild = currentContext.resolvedGuild
@@ -152,8 +157,9 @@ export function useFetchPlayerStats({
     const effectiveClusterCode = resolvedClusterCode ?? clusterCode
 
     const fetchKey = `${playerStatsKey}|${resolvedGuild}|${resolvedClusterCode ?? ''}`
-    if (lastFetchedKeyRef.current === fetchKey) return
-    lastFetchedKeyRef.current = fetchKey
+    if (pending.current?.key === fetchKey) return
+    const request = { key: fetchKey }
+    pending.current = request
 
     bossRankingsFetchedRef.current = '' // allow boss rankings to re-run
 
@@ -174,7 +180,7 @@ export function useFetchPlayerStats({
       effectiveClusterCode: effectiveClusterCode || ''
     })
       .then((tokenAvailability) => {
-        if (lastFetchedKeyRef.current !== fetchKey) return
+        if (pending.current !== request) return
         if (tokenAvailability) {
           dispatch({ type: 'SET_TOKENS', payload: tokenAvailability })
         }
@@ -273,7 +279,7 @@ export function useFetchPlayerStats({
           reliabilityResult,
           bossAssignmentsResult
         ]) => {
-          if (lastFetchedKeyRef.current !== fetchKey) return
+          if (pending.current !== request) return
 
           let reliabilityData: PlayerReliability | null = null
           const standings = playerPlacements(
@@ -394,11 +400,12 @@ export function useFetchPlayerStats({
         }
       )
       .catch((err) => {
-        if (lastFetchedKeyRef.current !== fetchKey) return
+        if (pending.current !== request) return
         logger.error({ err: err }, 'Supplemental player stats fetch failed')
       })
   }, [
     playerStatsKey,
+    state.stats?.playerKey,
     contextSignature,
     selectedPlayerName,
     selectedGuild,

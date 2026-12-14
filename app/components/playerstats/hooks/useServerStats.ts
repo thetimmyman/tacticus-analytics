@@ -96,20 +96,29 @@ export function useServerStats({
   resolvedSeason,
   playerStatsKey
 }: UseServerStatsOptions): UseServerStatsResult {
-  const lastFetchedKeyRef = useRef<string>('')
+  const current = useRef<{ key: string } | null>(null)
   const [retryTick, setRetryTick] = useState(0)
 
   const retry = useCallback(() => {
-    lastFetchedKeyRef.current = ''
+    current.current = null
     setRetryTick((t) => t + 1)
   }, [])
 
   useEffect(() => {
-    if (!calculationsEnabled) return
-    if (!selectedPlayerName || !resolvedGuild || !resolvedSeason) return
-    if (lastFetchedKeyRef.current === playerStatsKey) return
-
-    lastFetchedKeyRef.current = playerStatsKey
+    if (
+      !calculationsEnabled ||
+      !selectedPlayerName ||
+      !resolvedGuild ||
+      !resolvedSeason
+    ) {
+      // The next directory may still be loading. A late answer must not
+      // set its guild or publish the previous season's report.
+      current.current = null
+      return
+    }
+    if (current.current?.key === playerStatsKey) return
+    const request = { key: playerStatsKey }
+    current.current = request
 
     if (stateRef.current.status !== 'loading') {
       dispatch({ type: 'SET_STATUS', payload: 'loading' })
@@ -118,7 +127,7 @@ export function useServerStats({
 
     fetchPlayerStats(selectedPlayerName, resolvedGuild, resolvedSeason)
       .then((result) => {
-        if (lastFetchedKeyRef.current !== playerStatsKey) return
+        if (current.current !== request) return
 
         if (result.error || !result.stats) {
           dispatch({
@@ -166,7 +175,7 @@ export function useServerStats({
         }
       })
       .catch((err) => {
-        if (lastFetchedKeyRef.current !== playerStatsKey) return
+        if (current.current !== request) return
         // Stale bundle calling a rolled-over deploy's action IDs: reload instead of erroring.
         if (isStaleServerActionError(err) && reloadForStaleDeploy()) return
         dispatch({
