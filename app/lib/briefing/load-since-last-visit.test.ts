@@ -11,7 +11,6 @@ interface UpsertCall {
 
 interface FakeState {
   briefingRow: Row | null
-  carousel: Row[]
   upserts: UpsertCall[]
   upsertError: { message: string } | null
 }
@@ -19,7 +18,6 @@ interface FakeState {
 function makeState(overrides: Partial<FakeState> = {}): FakeState {
   return {
     briefingRow: null,
-    carousel: [],
     upserts: [],
     upsertError: null,
     ...overrides
@@ -36,14 +34,6 @@ function makeBuilder(table: string) {
       filters.push((r) => r[col] === val)
       return b
     },
-    gt: (col: string, val: string) => {
-      filters.push((r) => String(r[col]) > val)
-      return b
-    },
-    lte: (col: string, val: string) => {
-      filters.push((r) => String(r[col]) <= val)
-      return b
-    },
     maybeSingle: async () => {
       const row = state.briefingRow
       const hit = row && filters.every((f) => f(row)) ? row : null
@@ -56,12 +46,6 @@ function makeBuilder(table: string) {
         state.briefingRow = { ...values }
       }
       return { data: null, error: null }
-    },
-    then: (
-      resolve: (v: { data: null; count: number; error: null }) => void
-    ) => {
-      const rows = state.carousel.filter((r) => filters.every((f) => f(r)))
-      resolve({ data: null, count: rows.length, error: null })
     }
   }
   return b
@@ -79,7 +63,7 @@ vi.mock('@/app/lib/data/boss-status', () => ({
 import { loadSinceLastVisit } from '@/app/lib/briefing/load-since-last-visit'
 
 const USER = '11111111-1111-1111-1111-111111111111'
-const GUILD = 'EOT_GR'
+const GUILD = 'SAMPLE'
 const SEASON = '104'
 
 const T1 = Date.parse('2026-07-01T00:00:00.000Z') // first visit
@@ -97,6 +81,7 @@ describe('loadSinceLastVisit — bootstrap catch-22 (Part D)', () => {
       userId: USER,
       guildCode: GUILD,
       season: SEASON,
+      announcementTimes: [],
       nowMs: T1
     })
 
@@ -106,16 +91,11 @@ describe('loadSinceLastVisit — bootstrap catch-22 (Part D)', () => {
     expect(state.briefingRow).not.toBeNull()
     expect(state.briefingRow?.previous_cutoff_at).toBe(first.snapshotAtIso)
 
-    state.carousel.push({
-      id: 'a1',
-      is_active: true,
-      created_at: '2026-07-03T12:00:00.000Z'
-    })
-
     const second = await loadSinceLastVisit({
       userId: USER,
       guildCode: GUILD,
       season: SEASON,
+      announcementTimes: [Date.parse('2026-07-03T12:00:00.000Z')],
       nowMs: T2
     })
 
@@ -127,11 +107,30 @@ describe('loadSinceLastVisit — bootstrap catch-22 (Part D)', () => {
     })
   })
 
+  it('counts only the new publication times from the announcements the member can read', async () => {
+    state.briefingRow = {
+      user_id: USER,
+      guild_code: GUILD,
+      previous_cutoff_at: new Date(T1).toISOString()
+    }
+    const result = await loadSinceLastVisit({
+      userId: USER,
+      guildCode: GUILD,
+      season: SEASON,
+      nowMs: T2,
+      announcementTimes: [T1 - 1, T1, T1 + 1, T2, T2 + 1]
+    })
+    expect(result.deltas).toEqual([
+      { kind: 'announcement', label: '2 new announcements' }
+    ])
+  })
+
   it('seeds the cutoff at the render snapshot, never backdated', async () => {
     const res = await loadSinceLastVisit({
       userId: USER,
       guildCode: GUILD,
       season: SEASON,
+      announcementTimes: [],
       nowMs: T1
     })
 
@@ -147,6 +146,7 @@ describe('loadSinceLastVisit — bootstrap catch-22 (Part D)', () => {
       userId: USER,
       guildCode: GUILD,
       season: SEASON,
+      announcementTimes: [],
       nowMs: T1
     })
 
@@ -175,6 +175,7 @@ describe('loadSinceLastVisit — bootstrap catch-22 (Part D)', () => {
       userId: USER,
       guildCode: GUILD,
       season: SEASON,
+      announcementTimes: [],
       nowMs: T2
     })
 
@@ -194,6 +195,7 @@ describe('loadSinceLastVisit — bootstrap catch-22 (Part D)', () => {
       userId: USER,
       guildCode: GUILD,
       season: SEASON,
+      announcementTimes: [],
       nowMs: T1
     })
 
@@ -206,6 +208,7 @@ describe('loadSinceLastVisit — bootstrap catch-22 (Part D)', () => {
       userId: USER,
       guildCode: undefined,
       season: SEASON,
+      announcementTimes: [],
       nowMs: T1
     })
 

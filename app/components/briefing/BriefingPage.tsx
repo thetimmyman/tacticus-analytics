@@ -10,7 +10,7 @@ import { PageHeader } from '@tacticus/ui-kit/PageHeader'
 import type { UserRole } from '@tacticus/app-core/types'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { getHrefWithSeason } from '@/app/lib/utils/navigation'
-import { type NewsItem } from '@/app/components/landing/NewsBanner'
+import { type NewsItem } from '@/app/lib/briefing/announcement'
 import { deriveNextMove } from '@/app/lib/briefing/derive-next-move'
 import type { NextMoveAlternative, PrimeTarget } from '@/app/lib/briefing/types'
 import type {
@@ -381,15 +381,12 @@ export default function BriefingPage({
               onLiveTokens={onLiveTokens}
             />
 
-            {/* Gated on the merged list so the nudge alone renders the rail; hidden on mobile. */}
             {announcements.length > 0 && (
-              <div className="hidden sm:block">
-                <AnnouncementSlot
-                  items={announcements}
-                  dismissibleIds={DISMISSIBLE_ANNOUNCEMENT_IDS}
-                  onDismissItem={onDismissAnnouncement}
-                />
-              </div>
+              <AnnouncementSlot
+                items={announcements}
+                dismissibleIds={DISMISSIBLE_ANNOUNCEMENT_IDS}
+                onDismissItem={onDismissAnnouncement}
+              />
             )}
 
             {sinceLastVisit && sinceLastVisit.deltas.length > 0 && (

@@ -21,16 +21,8 @@ import {
 } from 'lucide-react'
 import { WinterCarouselEasterEgg } from '@/app/components/seasonal'
 
-export interface NewsItem {
-  id: string
-  type: 'feature' | 'promo' | 'announcement' | 'seasonal'
-  title: string
-  description: string
-  href?: string
-  external?: boolean
-  expiresAt?: Date
-  promoCode?: string
-}
+import type { NewsItem } from '@/app/lib/briefing/announcement'
+export type { NewsItem } from '@/app/lib/briefing/announcement'
 
 interface NewsBannerProps {
   items: NewsItem[]

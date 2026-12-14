@@ -20,6 +20,7 @@ interface LoadArgs {
   userId: string
   guildCode: string | undefined
   season: string
+  announcementTimes: readonly number[]
   nowMs?: number
 }
 
@@ -100,25 +101,17 @@ export async function loadSinceLastVisit(
 
     const deltas: BriefingDelta[] = []
 
-    try {
-      const { count } = await sb
-        .from('carousel_items')
-        .select('id', { count: 'exact', head: true })
-        .eq('is_active', true)
-        .gt('created_at', cutoff)
-        .lte('created_at', snapshotAtIso)
-      if (count && count > 0) {
-        deltas.push({
-          kind: 'announcement',
-          label: `${count} new announcement${count === 1 ? '' : 's'}`
-        })
-      }
-    } catch (err) {
-      logger.warn(
-        { error: err instanceof Error ? err.message : String(err) },
-        'announcement delta failed'
-      )
-    }
+    // Count only visible items in the briefing snapshot. An item scheduled
+    // in advance becomes new when its publication window opens.
+    const previous = Date.parse(cutoff)
+    const count = args.announcementTimes.filter(
+      (time) => time > previous && time <= nowMs
+    ).length
+    if (count > 0)
+      deltas.push({
+        kind: 'announcement',
+        label: count + ' new announcement' + (count === 1 ? '' : 's')
+      })
 
     try {
       const bossRows = await getCurrentBossStatusWithLifecycle(

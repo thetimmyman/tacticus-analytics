@@ -4,6 +4,7 @@ import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
 import type { SeasonForecastEnvelope } from '@/app/lib/season-forecast/forecast-service'
 import type { SeasonOutlookProjection } from '@/app/lib/season-forecast/season-outlook-reduce'
 import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
+import type { NewsItem } from '@/app/lib/briefing/announcement'
 import BriefingPage from '@/app/components/briefing/BriefingPage'
 
 const meta: Meta = {
@@ -14,6 +15,19 @@ const meta: Meta = {
   },
   beforeEach: ({ id }) => {
     const original = window.fetch
+    const bulletin = id.endsWith('--bulletins')
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    if (bulletin)
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (value: string) => {
+            if (value !== 'EXAMPLE-REWARD')
+              throw new Error('Clipboard unavailable')
+            performance.mark('briefing-example:copied')
+          }
+        }
+      })
     window.fetch = async (input, init) => {
       const url = new URL(
         input instanceof Request ? input.url : String(input),
@@ -27,7 +41,21 @@ const meta: Meta = {
           id
         )
       if (path === '/api/user/token-alerts')
-        return Response.json({ available: false })
+        return Response.json(
+          bulletin
+            ? {
+                available: true,
+                linked: true,
+                dmBlocked: false,
+                prefs: {
+                  alert_on_full: false,
+                  alert_before_full: false,
+                  alert_before_full_minutes: 120,
+                  alert_on_token_gained: false
+                }
+              }
+            : { available: false }
+        )
       if (path === '/api/player-api-key/sync')
         return Response.json({
           tokenInfo: {
@@ -52,6 +80,11 @@ const meta: Meta = {
     }
     return () => {
       window.fetch = original
+      if (bulletin) {
+        if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+        else Reflect.deleteProperty(navigator, 'clipboard')
+        performance.clearMarks('briefing-example:copied')
+      }
     }
   },
   decorators: [
@@ -254,3 +287,65 @@ export const Officer: Story = {
 }
 export const OfficerForbidden: Story = { ...Officer }
 export const OfficerUnavailable: Story = { ...Officer }
+
+const notices: NewsItem[] = [
+  {
+    id: 'preview-event',
+    type: 'event',
+    title: 'Guild raid weekend',
+    description: 'Review your team before the next reset.',
+    href: '/boss-playbooks'
+  },
+  {
+    id: 'preview-code',
+    type: 'promo',
+    title: 'Season reward',
+    description: 'Use this code in the game store.',
+    href: 'https://example.com/reward',
+    external: true,
+    promoCode: 'EXAMPLE-REWARD'
+  },
+  {
+    id: 'preview-manual',
+    type: 'promo',
+    title: 'Member reward',
+    description: 'Copy this code before it expires.',
+    promoCode: 'A-LONG-SAMPLE-FOR-A-SMALL-SCREEN'
+  },
+  {
+    id: 'preview-news',
+    type: 'news',
+    title: 'New season reports',
+    description:
+      'Compare scores from your last two seasons by guild, stage and encounter. Check individual attacks, track which teams took part and open a member’s report to compare their latest attempts. Select a different season to return to an earlier result. If you are checking a specific encounter, choose its stage before comparing teams. You can also open a single player’s report to check their participation.'
+  },
+  ...Array.from({ length: 6 }, (_, i) => ({
+    id: 'update-' + i,
+    type: 'announcement' as const,
+    title: 'Weekly update ' + (i + 1),
+    description: 'Check the schedule before raid day.'
+  }))
+]
+function BulletinExample({ items }: { items: NewsItem[] }) {
+  return (
+    <ExampleShell role="member">
+      <BriefingPage
+        profile={{
+          role: 'member',
+          guild_code: 'EXAMPLE',
+          display_name: 'Example member'
+        }}
+        guildName="Example Alliance"
+        seasonNumber="112"
+        forecast={null}
+        newsItems={items}
+      />
+    </ExampleShell>
+  )
+}
+export const Bulletins: Story = {
+  render: () => <BulletinExample items={notices} />
+}
+export const OneBulletin: Story = {
+  render: () => <BulletinExample items={notices.slice(0, 1)} />
+}

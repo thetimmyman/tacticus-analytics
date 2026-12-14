@@ -1,6 +1,6 @@
 /** Copy and slide synthesis for the token-alert nudge, framework-free for tests. */
 
-import type { NewsItem } from '@/app/components/landing/NewsBanner'
+import type { NewsItem } from '@/app/lib/briefing/announcement'
 
 /** Embla keys slides by `item.id`; a changing id remounts the slide. */
 export const TOKEN_ALERT_NUDGE_ID = 'wi4000-token-alert-nudge'
@@ -10,7 +10,6 @@ export const ALERT_SETTINGS_HREF = '/profile#game'
 /** Discord OAuth on /profile, not /profile/edit (read-only mirror once linked). */
 export const DISCORD_LINK_HREF = '/profile#connected-accounts'
 
-/** Must survive `truncate` on the slide. */
 export const TOKEN_ALERT_NUDGE_TITLE = "Get DM'd before your tokens cap"
 
 export function tokenAlertNudgeDescription(linked: boolean): string {
