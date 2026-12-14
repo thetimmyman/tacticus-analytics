@@ -24,12 +24,12 @@ function Average({
         <span className="text-secondary-wh40k">{when}</span>
       </dt>
       <dd className="row-span-2 grid grid-rows-subgrid">
-        <span className="wrap-anywhere text-lg font-bold tracking-tight tabular-nums text-primary-wh40k">
+        <span className="wrap-anywhere font-mono text-base font-bold tracking-tight tabular-nums text-primary-wh40k sm:text-lg">
           {value > 0 && value < 1 ? '<1' : damage.format(value)}
         </span>
         <span
           aria-hidden
-          className="block h-1.5 w-full overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-secondary)_17%,transparent)]"
+          className="block h-1.5 w-full overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--card-border)_55%,transparent)]"
         >
           <span
             className={
@@ -78,14 +78,17 @@ export function MoveComparison({
     <div
       role="group"
       aria-labelledby={heading}
-      className="space-y-2 px-(--kit-pad) py-3"
+      className="space-y-1.5 border-t border-(--card-border) bg-(--surface-well) px-(--kit-pad) py-2.5"
     >
-      <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-1">
-        <h4 id={heading} className="text-xs font-medium text-secondary-wh40k">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <h4
+          id={heading}
+          className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k"
+        >
           Your average damage per token
         </h4>
         {waitFor && (
-          <span className="wrap-anywhere text-xs font-semibold tabular-nums text-primary-wh40k">
+          <span className="wrap-anywhere font-mono text-xs font-semibold tabular-nums text-primary-wh40k">
             {'+' +
               Math.round(waitFor.upliftPct) +
               '% on ' +

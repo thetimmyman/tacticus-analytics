@@ -217,25 +217,25 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
   const hasReasons =
     checks.length > 0 || move.basis.length > 0 || showComparison
   const confidence = (
-    <span className="text-xs font-medium text-secondary-wh40k">
+    <span className="font-mono text-micro font-medium uppercase tracking-[0.06em] text-secondary-wh40k">
       {CONFIDENCE_LABEL[move.confidence]}
     </span>
   )
   return (
     <section
-      className="@container/move flex min-w-0 flex-col overflow-hidden rounded-xl border border-(--card-border) bg-card-bg"
+      className="@container/move flex min-w-0 flex-col overflow-hidden rounded-xl border border-(--card-border) bg-card-bg shadow-xs"
       data-testid="your-next-move-card"
       aria-label="Your next move"
     >
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-(--card-border) px-(--kit-pad) py-2.5">
-        <h2 className="text-base font-semibold tracking-tight text-primary-wh40k">
+      <header className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-(--card-border) bg-(--surface-well) px-(--kit-pad) py-2">
+        <h2 className="text-sm font-semibold tracking-[-0.01em] text-primary-wh40k sm:text-base">
           Your next move
         </h2>
         <span
-          className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold text-primary-wh40k"
+          className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-micro font-semibold uppercase tracking-[0.06em] text-primary-wh40k"
           style={{
             borderColor: `color-mix(in srgb,${style.color} 50%,var(--card-border))`,
-            backgroundColor: `color-mix(in srgb,${style.color} 9%,transparent)`
+            backgroundColor: `color-mix(in srgb,${style.color} 10%,transparent)`
           }}
         >
           <span className="inline-flex shrink-0" aria-hidden>
@@ -245,7 +245,7 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
         </span>
       </header>
       <div
-        className="flex grow flex-col justify-center gap-3 p-(--kit-pad) @lg/move:py-4"
+        className="flex grow flex-col justify-center gap-2.5 p-(--kit-pad) @lg/move:py-3.5"
         style={
           target
             ? {
@@ -267,13 +267,13 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
               <TargetPortrait target={target} stop={stop} />
             </div>
           )}
-          <div className="min-w-0 space-y-1.5 wrap-anywhere">
+          <div className="min-w-0 space-y-1 wrap-anywhere">
             {context && (
-              <p className="text-xs font-semibold text-secondary-wh40k @sm/move:text-sm">
+              <p className="font-mono text-micro font-semibold uppercase tracking-[0.09em] text-secondary-wh40k @sm/move:text-xs">
                 {context}
               </p>
             )}
-            <h3 className="text-xl font-bold tracking-tight leading-tight text-primary-wh40k @sm/move:text-2xl @xl/move:text-[1.75rem]">
+            <h3 className="text-xl font-bold tracking-[-0.02em] leading-tight text-primary-wh40k @sm/move:text-2xl @xl/move:text-[1.65rem]">
               {move.headline}
             </h3>
           </div>
@@ -320,8 +320,8 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
         <MoveComparison target={target} economy={economy} />
       )}
       {hasReasons && (
-        <details className="group/reasons border-t border-(--card-border)">
-          <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-(--kit-pad) py-2 text-primary-wh40k hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+        <details className="group/reasons border-t border-(--card-border) bg-(--surface-well)">
+          <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-(--kit-pad) py-2 text-primary-wh40k transition-colors hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
               <ChevronDown
                 className="size-4 group-open/reasons:rotate-180"

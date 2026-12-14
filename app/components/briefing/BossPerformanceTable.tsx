@@ -57,11 +57,11 @@ function SourceChip({ source }: { source: MemberBossPerfRow['targetSource'] }) {
   const isPlaybook = source === 'playbook'
   return (
     <span
-      className="inline-block max-w-full rounded-sm border px-1 py-px text-xs font-medium"
+      className="inline-block max-w-full rounded-sm border px-1 py-px font-mono text-micro font-medium"
       style={{
         color: 'var(--text-primary)',
         borderColor: isPlaybook
-          ? 'color-mix(in srgb, var(--accent) 55%, transparent)'
+          ? 'color-mix(in srgb, var(--accent) 50%, var(--card-border))'
           : 'var(--card-border)',
         backgroundColor: isPlaybook
           ? 'color-mix(in srgb, var(--accent) 12%, transparent)'
@@ -76,7 +76,7 @@ function SourceChip({ source }: { source: MemberBossPerfRow['targetSource'] }) {
 /** Shared by the mobile card and desktop row so they cannot drift. */
 function BossIdentity({ row }: { row: MemberBossPerfRow }) {
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <div className="flex min-w-0 items-center gap-2.5">
       <BossPortrait
         bossName={row.bossName}
         variant="icon"
@@ -85,11 +85,11 @@ function BossIdentity({ row }: { row: MemberBossPerfRow }) {
         className="shrink-0 rounded-md border border-(--card-border)"
       />
       <div className="min-w-0">
-        <div className="wrap-anywhere font-medium text-primary-wh40k group-hover:underline">
+        <div className="wrap-anywhere text-sm font-semibold leading-snug text-primary-wh40k group-hover:underline">
           {prettyBossName(row.bossName)}
         </div>
-        <div className="text-xs font-medium text-secondary-wh40k">
-          {`${row.isCurrentTarget ? 'Current target · ' : ''}${formatEncounterLabel(row.encounterId)}`}
+        <div className="font-mono text-micro font-medium uppercase tracking-[0.05em] text-secondary-wh40k">
+          {`${row.isCurrentTarget ? 'Current · ' : ''}${formatEncounterLabel(row.encounterId)}`}
         </div>
       </div>
     </div>
@@ -113,16 +113,18 @@ function MetricTile({
 }) {
   return (
     <div className="min-w-0 space-y-0.5 px-1">
-      <div className="text-xs font-medium text-secondary-wh40k">{label}</div>
+      <div className="font-mono text-micro font-semibold uppercase tracking-[0.07em] text-secondary-wh40k">
+        {label}
+      </div>
       <div
-        className={`wrap-anywhere text-sm tabular-nums ${emphasis ? 'font-bold text-primary-wh40k' : 'font-semibold text-secondary-wh40k'}`}
+        className={`wrap-anywhere font-mono text-sm tabular-nums ${emphasis ? 'font-bold text-primary-wh40k' : 'font-semibold text-secondary-wh40k'}`}
       >
         {value}
       </div>
       {chip}
       {delta && (
         <span
-          className="block text-xs font-semibold"
+          className="block font-mono text-micro font-bold tabular-nums"
           style={{ color: deltaTextColor }}
         >
           {delta}
@@ -132,40 +134,75 @@ function MetricTile({
   )
 }
 
-function MarkSwatch({
-  kind,
-  below
+function BulletBarTrack({
+  row,
+  compact = false
 }: {
-  kind: 'avg' | 'target' | 'guild'
-  below?: boolean
+  row: MemberBossPerfRow
+  compact?: boolean
 }) {
-  if (kind === 'avg') {
-    return (
-      <span
-        className="inline-block h-2.5 w-3.5 shrink-0 rounded-xs"
-        style={{ backgroundColor: below ? 'var(--warning)' : 'var(--success)' }}
-        aria-hidden="true"
-      />
-    )
-  }
-  if (kind === 'target') {
-    return (
-      <span
-        className="inline-block h-3.5 w-[3px] shrink-0 rounded-xs"
-        style={{ backgroundColor: 'var(--accent)' }}
-        aria-hidden="true"
-      />
-    )
-  }
+  const vals = [row.guildAvg, row.yourTarget, row.yourAvg].filter(
+    (v): v is number => v != null && v > 0
+  )
+  const rowMax = vals.length ? Math.max(...vals) * 1.1 : 1
+  const fillPos = posOf(row.yourAvg, rowMax)
+  const targetPos = posOf(row.yourTarget, rowMax)
+  const guildPos = posOf(row.guildAvg, rowMax)
+  const belowTarget =
+    row.yourAvg != null &&
+    row.yourTarget != null &&
+    row.yourAvg < row.yourTarget
+
   return (
-    <span
-      className="inline-block h-3.5 w-0 shrink-0"
-      style={{
-        borderLeft:
-          '2px dashed color-mix(in srgb, var(--text-primary) 42%, transparent)'
-      }}
-      aria-hidden="true"
-    />
+    <div
+      className={
+        'relative overflow-visible rounded-full border border-(--card-border) bg-(--surface-well) ' +
+        (compact ? 'h-1.5' : 'h-2')
+      }
+      role="img"
+      aria-label={`${prettyBossName(row.bossName)}: your ${dmg(
+        row.yourAvg
+      )}, ${SOURCE_LABEL[row.targetSource].toLowerCase()} target ${dmg(
+        row.yourTarget
+      )}, guild ${dmg(row.guildAvg)}, ${pct(row.vsTargetPct)} vs target`}
+    >
+      {fillPos != null && (
+        <div
+          className="absolute inset-y-0 left-0 rounded-full"
+          style={{
+            width: `${fillPos}%`,
+            backgroundColor: belowTarget ? 'var(--warning)' : 'var(--success)'
+          }}
+        />
+      )}
+      {guildPos != null && (
+        <div
+          className={compact ? 'absolute -inset-y-1' : 'absolute -inset-y-1.5'}
+          style={{
+            left: `${guildPos}%`,
+            transform: 'translateX(-50%)',
+            borderLeft:
+              '2px dashed color-mix(in srgb, var(--text-primary) 46%, transparent)'
+          }}
+          aria-hidden="true"
+        />
+      )}
+      {targetPos != null && (
+        <div
+          className={
+            (compact ? 'absolute -inset-y-1' : 'absolute -inset-y-1.5') +
+            ' w-[2.5px] rounded-full'
+          }
+          style={{
+            left: `${targetPos}%`,
+            transform: 'translateX(-50%)',
+            backgroundColor: 'var(--accent)',
+            boxShadow: '0 0 0 1px var(--bg-primary)'
+          }}
+          aria-hidden="true"
+        />
+      )}
+    </div>
   )
 }
 
@@ -193,6 +230,9 @@ const ROW_LINK_CHROME =
   'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-(--accent) ' +
   'focus-visible:-outline-offset-2'
 
+const DESKTOP_GRID =
+  'grid-cols-[minmax(9.5rem,1.25fr)_minmax(6rem,1.8fr)_4.75rem_5.25rem_4.25rem]'
+
 function BulletRow({
   row,
   seasonNumber
@@ -200,130 +240,50 @@ function BulletRow({
   row: MemberBossPerfRow
   seasonNumber: string | null
 }) {
-  const vals = [row.guildAvg, row.yourTarget, row.yourAvg].filter(
-    (v): v is number => v != null && v > 0
-  )
-  const rowMax = vals.length ? Math.max(...vals) * 1.1 : 1
-  const fillPos = posOf(row.yourAvg, rowMax)
-  const targetPos = posOf(row.yourTarget, rowMax)
-  const guildPos = posOf(row.guildAvg, rowMax)
-  const belowTarget =
-    row.yourAvg != null &&
-    row.yourTarget != null &&
-    row.yourAvg < row.yourTarget
-
   return (
     <Link
       href={playbookHref(row, seasonNumber)}
-      className={`${ROW_LINK_CHROME} grid grid-cols-[minmax(9rem,1fr)_minmax(5rem,2fr)_14rem] items-center gap-4 px-4 py-2.5`}
+      className={`${ROW_LINK_CHROME} grid ${DESKTOP_GRID} items-center gap-3 px-4 py-2.5 ${
+        row.isCurrentTarget ? 'border-l-2 border-l-(--accent)' : ''
+      }`}
       style={
         row.isCurrentTarget
-          ? { backgroundColor: 'rgba(var(--card-bg-rgb), 0.5)' }
+          ? {
+              backgroundColor:
+                'color-mix(in srgb, var(--accent) 6%, transparent)'
+            }
           : undefined
       }
     >
       <BossIdentity row={row} />
 
-      <div
-        className="relative h-6 overflow-visible rounded-md"
-        style={{
-          backgroundColor:
-            'color-mix(in srgb, var(--card-border) 40%, transparent)'
-        }}
-        role="img"
-        aria-label={`${prettyBossName(row.bossName)}: your ${dmg(
-          row.yourAvg
-        )}, ${SOURCE_LABEL[row.targetSource].toLowerCase()} target ${dmg(
-          row.yourTarget
-        )}, guild ${dmg(row.guildAvg)}, ${pct(row.vsTargetPct)} vs target`}
-      >
-        {fillPos != null && (
+      <BulletBarTrack row={row} />
+
+      <div className="min-w-0 text-right leading-tight">
+        <div className="font-mono text-sm font-bold tabular-nums text-primary-wh40k">
+          {dmg(row.yourAvg)}
+        </div>
+        {row.vsTargetPct != null && (
           <div
-            className="absolute inset-y-0 left-0 rounded-md"
-            style={{
-              width: `${fillPos}%`,
-              backgroundColor: belowTarget
-                ? 'var(--warning)'
-                : 'var(--success)',
-              boxShadow: 'inset -2px 0 0 rgba(255,255,255,0.28)'
-            }}
-          />
-        )}
-        {guildPos != null && (
-          <div
-            className="absolute -inset-y-0.5"
-            style={{
-              left: `${guildPos}%`,
-              transform: 'translateX(-50%)',
-              borderLeft:
-                '2px dashed color-mix(in srgb, var(--text-primary) 42%, transparent)'
-            }}
-            aria-hidden="true"
-          />
-        )}
-        {targetPos != null && (
-          <div
-            className="absolute -inset-y-0.5 w-[3px] rounded-xs"
-            style={{
-              left: `${targetPos}%`,
-              transform: 'translateX(-50%)',
-              backgroundColor: 'var(--accent)',
-              boxShadow:
-                '0 0 0 1px color-mix(in srgb, var(--text-primary) 22%, transparent)'
-            }}
-            aria-hidden="true"
-          />
+            className="font-mono text-micro font-bold tabular-nums"
+            style={{ color: deltaColor(row.vsTargetPct) }}
+          >
+            {pct(row.vsTargetPct)}
+          </div>
         )}
       </div>
 
-      {/* Each readout row carries its bar mark, mapping 1:1. */}
-      <div className="flex flex-col gap-0.5 text-right">
-        <div className="flex items-center justify-end gap-1.5">
-          {row.yourAvg != null ? (
-            <MarkSwatch kind="avg" below={belowTarget} />
-          ) : (
-            <span
-              className="inline-block h-2.5 w-3.5 shrink-0"
-              aria-hidden="true"
-            />
-          )}
-          <span className="w-12 text-left text-xs font-medium text-secondary-wh40k">
-            You
-          </span>
-          <span className="font-mono tabular-nums text-sm font-bold text-primary-wh40k">
-            {dmg(row.yourAvg)}
-          </span>
-          {row.vsTargetPct != null && (
-            <span
-              className="w-20 font-mono tabular-nums text-xs font-bold"
-              style={{ color: deltaColor(row.vsTargetPct) }}
-            >
-              {pct(row.vsTargetPct)}
-            </span>
-          )}
+      <div className="min-w-0 space-y-0.5 text-right leading-tight">
+        <div className="font-mono text-xs font-semibold tabular-nums text-primary-wh40k">
+          {dmg(row.yourTarget)}
         </div>
-        <div className="flex items-center justify-end gap-1.5">
-          <MarkSwatch kind="target" />
-          <span className="w-12 text-left text-xs font-medium text-secondary-wh40k">
-            Target
-          </span>
-          <span className="font-mono tabular-nums text-xs font-semibold text-primary-wh40k">
-            {dmg(row.yourTarget)}
-          </span>
-          <span className="w-20 text-right">
-            <SourceChip source={row.targetSource} />
-          </span>
+        <div>
+          <SourceChip source={row.targetSource} />
         </div>
-        <div className="flex items-center justify-end gap-1.5">
-          <MarkSwatch kind="guild" />
-          <span className="w-12 text-left text-xs font-medium text-secondary-wh40k">
-            Guild
-          </span>
-          <span className="font-mono tabular-nums text-xs text-secondary-wh40k">
-            {dmg(row.guildAvg)}
-          </span>
-          <span className="w-20" />
-        </div>
+      </div>
+
+      <div className="min-w-0 text-right font-mono text-xs font-medium tabular-nums text-secondary-wh40k">
+        {dmg(row.guildAvg)}
       </div>
       <span className="sr-only"> — open playbook</span>
     </Link>
@@ -340,21 +300,21 @@ export default function BossPerformanceTable({
 
   return (
     <section
-      className="rounded-xl border border-(--card-border) bg-card-bg overflow-hidden"
+      className="overflow-hidden rounded-xl border border-(--card-border) bg-card-bg shadow-xs"
       aria-label="Boss performance"
       data-testid="boss-performance-table"
     >
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-(--card-border) bg-(--surface-well) px-4 py-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 className="text-base font-semibold tracking-tight text-primary-wh40k">
+          <h2 className="text-sm font-semibold tracking-[-0.01em] text-primary-wh40k sm:text-base">
             Boss performance
           </h2>
-          <span className="text-xs font-medium text-secondary-wh40k">
+          <span className="font-mono text-micro font-semibold uppercase tracking-[0.07em] text-secondary-wh40k">
             {`Damage per token${seasonNumber ? ` · Season ${seasonNumber}` : ''}`}
           </span>
           {data.overallVsGuildPct != null && (
             <span
-              className="rounded-full border px-2 py-0.5 text-xs font-bold"
+              className="rounded-md border px-2 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.05em]"
               style={{
                 color: deltaColor(data.overallVsGuildPct),
                 borderColor: deltaColor(data.overallVsGuildPct)
@@ -372,52 +332,68 @@ export default function BossPerformanceTable({
         </Link>
       </header>
 
-      {/* Legend for the bar marks (desktop only). */}
-      <div className="hidden flex-wrap items-center gap-4 border-b border-[color-mix(in_srgb,var(--card-border)_30%,transparent)] px-4 py-2 text-xs text-secondary-wh40k sm:flex">
-        <span className="inline-flex items-center gap-2">
-          <span
-            className="inline-block h-2.5 w-5 rounded-xs"
-            style={{ backgroundColor: 'var(--success)' }}
-          />
-          Your avg
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span
-            className="inline-block h-3.5 w-[3px] rounded-xs"
-            style={{ backgroundColor: 'var(--accent)' }}
-          />
-          Clear target{' '}
-          <span className="text-secondary-wh40k">
-            (playbook HP ÷ tokens, or coaching)
+      {/* Aligned desktop column headers + inline bar legend. */}
+      <div
+        className={`hidden ${DESKTOP_GRID} items-center gap-3 border-b border-(--card-border) bg-(--surface-well) px-4 py-1.5 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k sm:grid`}
+      >
+        <span>Boss</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="inline-block h-1.5 w-3.5 rounded-full"
+              style={{ backgroundColor: 'var(--success)' }}
+              aria-hidden="true"
+            />
+            You
           </span>
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span
-            className="inline-block h-3.5"
-            style={{
-              borderLeft:
-                '2px dashed color-mix(in srgb, var(--text-primary) 42%, transparent)'
-            }}
-          />
-          Guild avg
-        </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="inline-block h-3 w-[2.5px] rounded-full"
+              style={{ backgroundColor: 'var(--accent)' }}
+              aria-hidden="true"
+            />
+            Target
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="inline-block h-3"
+              style={{
+                borderLeft:
+                  '2px dashed color-mix(in srgb, var(--text-primary) 46%, transparent)'
+              }}
+              aria-hidden="true"
+            />
+            Guild
+          </span>
+        </div>
+        <span className="text-right">You</span>
+        <span className="text-right">Target</span>
+        <span className="text-right">Guild</span>
       </div>
 
-      {/* Below 640px: stacked cards with a 3-up metric grid, no horizontal scroll. */}
-      <div className="divide-y divide-[color-mix(in_srgb,var(--card-border)_30%,transparent)] sm:hidden">
+      {/* Below 640px: stacked cards with a slim bar and 3-up metric grid, no horizontal scroll. */}
+      <div className="divide-y divide-(--card-border) sm:hidden">
         {data.rows.map((r) => (
           <Link
             key={`${r.bossName}-${r.encounterId}-card`}
             href={playbookHref(r, seasonNumber)}
-            className={`${ROW_LINK_CHROME} block px-4 py-3`}
+            className={`${ROW_LINK_CHROME} block px-3.5 py-3 ${
+              r.isCurrentTarget ? 'border-l-2 border-l-(--accent)' : ''
+            }`}
             style={
               r.isCurrentTarget
-                ? { backgroundColor: 'rgba(var(--card-bg-rgb), 0.5)' }
+                ? {
+                    backgroundColor:
+                      'color-mix(in srgb, var(--accent) 6%, transparent)'
+                  }
                 : undefined
             }
           >
             <BossIdentity row={r} />
-            <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-(--bg-secondary) py-2 text-center">
+            <div className="mt-2.5 px-0.5">
+              <BulletBarTrack row={r} compact />
+            </div>
+            <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-lg border border-(--card-border) bg-(--surface-well) py-2 text-center">
               <MetricTile label="Guild avg" value={dmg(r.guildAvg)} />
               <MetricTile
                 label="Target"
@@ -438,7 +414,7 @@ export default function BossPerformanceTable({
       </div>
 
       {/* Desktop (≥640px): per-boss bullet bars. */}
-      <div className="hidden divide-y divide-[color-mix(in_srgb,var(--card-border)_30%,transparent)] sm:block">
+      <div className="hidden divide-y divide-(--card-border) sm:block">
         {data.rows.map((r) => (
           <BulletRow
             key={`${r.bossName}-${r.encounterId}`}
@@ -449,7 +425,7 @@ export default function BossPerformanceTable({
       </div>
 
       {currentTarget && (
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--card-border)_50%,transparent)] px-4 py-2.5 text-xs text-secondary-wh40k">
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-(--card-border) bg-(--surface-well) px-4 py-2 text-xs text-secondary-wh40k">
           <span>
             <span className="font-semibold text-primary-wh40k">
               {`Current target: ${prettyBossName(currentTarget.bossName)}`}

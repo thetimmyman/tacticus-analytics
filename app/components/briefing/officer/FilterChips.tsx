@@ -36,8 +36,8 @@ export function FilterChips({
           className={cn(
             'flex min-h-11 min-w-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-left text-xs font-semibold transition-colors sm:gap-2 lg:min-h-14 lg:px-4 lg:text-sm',
             key === active
-              ? 'border-transparent bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) text-on-cta-wh40k hover:filter-none'
-              : 'border-(--card-border) bg-(--card-bg) text-primary-wh40k hover:border-(--accent) hover:bg-(--hover-bg)'
+              ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] bg-(--card-bg) font-bold text-primary-wh40k shadow-[inset_0_-2px_0_var(--accent)]'
+              : 'border-(--card-border) bg-(--surface-well) text-secondary-wh40k hover:border-(--accent) hover:bg-(--hover-bg) hover:text-primary-wh40k'
           )}
         >
           <Icon

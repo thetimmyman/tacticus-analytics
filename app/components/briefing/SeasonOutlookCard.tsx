@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle, Check, ChevronRight, TrendingUp } from 'lucide-react'
+import { AlertTriangle, ChevronRight, TrendingUp } from 'lucide-react'
 import { Panel, Stat } from '@tacticus/ui-kit'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
@@ -57,20 +57,22 @@ export function buildLapPath(lp: SeasonForecastLapProjection): LapMarker[] {
   return markers
 }
 
-const markerClass = {
-  past: 'border-transparent bg-(--card-bg) text-secondary-wh40k',
-  now: 'border-(--primary) bg-(--dropdown-bg-solid) text-primary-wh40k ring-3 ring-[color-mix(in_srgb,var(--primary)_18%,transparent)]',
-  next: 'border-(--card-border) bg-(--dropdown-bg-solid) text-secondary-wh40k',
-  finish:
-    'border-dashed border-(--primary) bg-(--dropdown-bg-solid) text-primary-wh40k'
-}
+const PROJECTED_HATCH =
+  'repeating-linear-gradient(-45deg, color-mix(in srgb, var(--primary) 38%, transparent) 0 4px, transparent 4px 8px)'
 
 function LapPath({ lap }: { lap: SeasonForecastLapProjection }) {
   const now = lap.current_lap + 1
   const destination = displayFinishLap(lap) + 1
   const markers = buildLapPath(lap)
+  const currentRatio =
+    lap.projected_lap_cost > 0
+      ? Math.max(
+          0.08,
+          Math.min(1, lap.tokens_into_current_lap / lap.projected_lap_cost)
+        )
+      : 0.5
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <div
         role="img"
         aria-label={
@@ -79,66 +81,98 @@ function LapPath({ lap }: { lap: SeasonForecastLapProjection }) {
           ' now, projected finish on ' +
           (now === destination ? 'this lap' : 'Lap ' + destination)
         }
-        className="flex justify-center px-1 pt-1 text-center text-xs font-semibold tabular-nums"
+        className="flex items-start gap-2 tabular-nums"
       >
-        {markers.map((point, index) => {
-          const past = point.kind === 'past'
-          const last = index === markers.length - 1
+        {markers.map((point) => {
+          if (point.kind === 'gap') {
+            return (
+              <span
+                key="gap"
+                className="flex h-3.5 w-4 shrink-0 items-center justify-center font-mono text-xs text-secondary-wh40k"
+              >
+                …
+              </span>
+            )
+          }
+          const isPast = point.kind === 'past'
+          const isNow = point.kind === 'now'
+          const isFinish = point.kind === 'finish'
           return (
-            <div
-              key={point.kind === 'gap' ? 'gap' : point.lap}
-              className="relative flex min-w-0 flex-1 flex-col items-center gap-1"
-            >
-              {!last && (
+            <div key={point.lap} className="flex min-w-0 flex-1 flex-col gap-1">
+              <div
+                className={
+                  'flex h-3.5 w-full overflow-hidden rounded-sm border ' +
+                  (isPast
+                    ? 'border-transparent bg-(--primary)'
+                    : isNow
+                      ? 'border-(--primary) bg-(--surface-well) ring-1 ring-[color-mix(in_srgb,var(--primary)_28%,transparent)]'
+                      : isFinish
+                        ? 'border-dashed border-(--primary) bg-(--surface-well)'
+                        : 'border-dashed border-[color-mix(in_srgb,var(--primary)_48%,var(--card-border))] bg-(--surface-well)')
+                }
+              >
+                {isNow && (
+                  <>
+                    <span
+                      className="block h-full bg-(--primary)"
+                      style={{ width: `${Math.round(currentRatio * 100)}%` }}
+                    />
+                    <span
+                      className="block h-full flex-1"
+                      style={{ backgroundImage: PROJECTED_HATCH }}
+                    />
+                  </>
+                )}
+                {(point.kind === 'next' || isFinish) && (
+                  <span
+                    className="block h-full w-full"
+                    style={{ backgroundImage: PROJECTED_HATCH }}
+                  />
+                )}
+              </div>
+              <div className="flex flex-col gap-0.5 font-mono text-micro leading-none">
                 <span
                   className={
-                    'absolute top-3.5 left-1/2 w-full border-t-2 ' +
-                    (past
-                      ? 'border-(--card-border)'
-                      : 'border-dashed border-[color-mix(in_srgb,var(--primary)_52%,transparent)]')
+                    isNow || isFinish
+                      ? 'font-bold text-primary-wh40k'
+                      : 'font-medium text-secondary-wh40k'
                   }
-                />
-              )}
-              {point.kind === 'gap' ? (
-                <span className="z-1 bg-(--card-bg) px-1 leading-7">…</span>
-              ) : (
-                <>
-                  <span
-                    className={
-                      'z-1 inline-flex h-7 min-w-7 items-center justify-center rounded-full border-2 px-0.5 ' +
-                      markerClass[point.kind]
-                    }
-                  >
-                    {past ? (
-                      <Check size={16} aria-hidden />
-                    ) : point.kind === 'next' ? (
-                      <span className="size-1.5 rounded-full bg-current" />
-                    ) : (
-                      point.lap
-                    )}
+                >
+                  {'L' + point.lap}
+                </span>
+                {isNow ? (
+                  <span className="uppercase tracking-[0.06em] text-primary-wh40k">
+                    Now
                   </span>
-                  <span
-                    className={
-                      point.kind === 'now' || point.kind === 'finish'
-                        ? 'text-primary-wh40k'
-                        : 'text-secondary-wh40k'
-                    }
-                  >
-                    {point.kind === 'now'
-                      ? 'Now'
-                      : point.kind === 'finish'
-                        ? 'Finish'
-                        : 'Lap ' + point.lap}
+                ) : isFinish ? (
+                  <span className="uppercase tracking-[0.06em] text-secondary-wh40k">
+                    Finish
                   </span>
-                </>
-              )}
+                ) : null}
+              </div>
             </div>
           )
         })}
       </div>
-      <p className="text-center text-xs text-secondary-wh40k">
-        {'Lap ' + now + ' · ' + lapSpend(lap)}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-secondary-wh40k">
+        <p className="tabular-nums">{'Lap ' + now + ' · ' + lapSpend(lap)}</p>
+        <span
+          aria-hidden="true"
+          className="inline-flex items-center gap-2.5 font-mono text-micro uppercase tracking-[0.06em]"
+        >
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block size-2 rounded-[2px] bg-(--primary)" />
+            Spent
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="inline-block size-2 rounded-[2px] border border-dashed border-(--primary)"
+              style={{ backgroundImage: PROJECTED_HATCH }}
+            />
+            Projected
+          </span>
+        </span>
+      </div>
     </div>
   )
 }
@@ -147,7 +181,7 @@ function Meter({ fraction }: { fraction: number }) {
   return (
     <div
       aria-hidden
-      className="h-1.5 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-secondary)_18%,transparent)]"
+      className="h-1.5 overflow-hidden rounded-full border border-(--card-border) bg-(--surface-well)"
     >
       <div
         className="h-full rounded-full bg-(--primary)"
@@ -247,13 +281,13 @@ export default function SeasonOutlookCard({
       flush
       className="text-primary-wh40k"
     >
-      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-(--card-border) px-(--kit-pad) py-2">
-        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-          <TrendingUp size={17} aria-hidden />
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-(--card-border) bg-(--surface-well) px-(--kit-pad) py-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold tracking-[-0.01em] sm:text-base">
+          <TrendingUp size={16} aria-hidden />
           Season outlook
         </h2>
         {finish && lap && (
-          <span className="text-xs font-medium text-secondary-wh40k first-letter:uppercase">
+          <span className="font-mono text-micro font-semibold uppercase tracking-[0.06em] text-secondary-wh40k">
             {lap.confidence + ' confidence'}
           </span>
         )}
@@ -291,10 +325,10 @@ export default function SeasonOutlookCard({
                     />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <p className="text-xs font-semibold text-secondary-wh40k">
+                    <p className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
                       {'Projected finish · Stage ' + boss.stageCode}
                     </p>
-                    <h3 className="text-xl leading-tight font-bold tracking-tight wrap-anywhere sm:text-2xl">
+                    <h3 className="text-xl leading-tight font-bold tracking-[-0.02em] wrap-anywhere sm:text-2xl">
                       {'Lap ' + finish.lapNumber + ' · ' + boss.bossName}
                     </h3>
                     <Meter fraction={finish.fraction} />

@@ -271,18 +271,21 @@ export default function TokenAvailability({
 
   return (
     <Panel aria-label="Token Availability" flush>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-(--card-border) px-(--kit-pad) py-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-primary-wh40k">
-          <Zap className="size-4" aria-hidden="true" /> Token Availability
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-(--card-border) bg-(--surface-well) px-(--kit-pad) py-1.5">
+        <h2 className="flex items-center gap-1.5 font-mono text-micro font-semibold uppercase tracking-[0.09em] text-primary-wh40k">
+          <Zap className="size-3.5" aria-hidden="true" /> Token Availability
         </h2>
         {lastSync && (
-          <span className="text-xs tabular-nums text-secondary-wh40k">
+          <span className="font-mono text-micro tabular-nums text-secondary-wh40k">
             {error ? 'Last successful sync: ' : 'Last synced: '}
             {hasMounted ? lastSync.toLocaleTimeString() : '—'}
           </span>
         )}
         {loading && tokenItems.length > 0 && (
-          <span role="status" className="text-xs text-secondary-wh40k">
+          <span
+            role="status"
+            className="font-mono text-micro text-secondary-wh40k"
+          >
             Refreshing…
           </span>
         )}
@@ -313,11 +316,13 @@ export default function TokenAvailability({
           Loading token counts…
         </p>
       ) : (
-        <ul className="grid grid-cols-2 gap-x-2 gap-y-3 p-(--kit-pad) sm:grid-cols-[repeat(auto-fit,minmax(7rem,1fr))]">
+        <ul className="grid grid-cols-2 gap-x-3 gap-y-2.5 px-(--kit-pad) py-2.5 sm:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))]">
           {tokenItems.map(({ key, data, label, img }) => {
             if (!data) return null
             const remaining = getAdjustedSeconds(data.nextInSeconds)
             const full = data.current === data.max
+            const ratio =
+              data.max > 0 ? Math.min(100, (data.current / data.max) * 100) : 0
             return (
               <li key={key} className="flex min-w-0 items-center gap-2">
                 <img
@@ -329,27 +334,42 @@ export default function TokenAvailability({
                   decoding="async"
                   className="size-6 shrink-0 object-contain sm:size-7"
                 />
-                <div className="min-w-0">
-                  <span className="block text-xs font-medium text-secondary-wh40k">
-                    {label}
-                  </span>
-                  <div className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
-                    <span className="text-sm font-bold text-primary-wh40k">{`${data.current}/${data.max}`}</span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-baseline justify-between gap-1.5">
+                    <span className="truncate font-mono text-micro font-semibold uppercase tracking-[0.05em] text-secondary-wh40k">
+                      {label}
+                    </span>
+                    <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-primary-wh40k">{`${data.current}/${data.max}`}</span>
+                  </div>
+                  <div
+                    aria-hidden="true"
+                    className="h-1 w-full overflow-hidden rounded-full bg-(--surface-well)"
+                  >
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${ratio}%`,
+                        backgroundColor: full
+                          ? 'var(--warning)'
+                          : 'var(--primary)'
+                      }}
+                    />
+                  </div>
+                  <div className="font-mono text-micro leading-none tabular-nums text-secondary-wh40k">
                     {full ? (
-                      <span
-                        key="full"
-                        className="text-xs font-medium text-secondary-wh40k"
-                      >
+                      <span key="full" className="font-semibold">
                         Full
                       </span>
                     ) : remaining !== null && remaining > 0 ? (
-                      <span key="next" className="text-xs text-secondary-wh40k">
+                      <span key="next">
                         <span className="sr-only">
                           Next refill in hours and minutes{' '}
                         </span>
                         <span>{formatTime(remaining)}</span>
                       </span>
-                    ) : null}
+                    ) : (
+                      <span key="ready">{'\u00A0'}</span>
+                    )}
                   </div>
                 </div>
               </li>

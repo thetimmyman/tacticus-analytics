@@ -65,7 +65,7 @@ export default function ReadinessStrip({
           <li
             key={figure.id}
             className={cn(
-              'min-w-0 bg-(--dropdown-bg-solid) sm:col-span-1',
+              'min-w-0 bg-(--card-bg) sm:col-span-1',
               index < 2 || figures.length !== 5 ? 'col-span-6' : 'col-span-4',
               compactRank && figure.id === 'boss' && 'col-span-5',
               compactRank && figure.id === 'your-rank' && 'col-span-3'
@@ -74,20 +74,20 @@ export default function ReadinessStrip({
             <Link
               href={getHrefWithSeason(figure.href, season)}
               aria-busy={figure.state === 'loading' || undefined}
-              className="group block min-h-11 h-full px-2 py-2 hover:filter-none hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) sm:px-3 sm:py-3"
+              className="group block min-h-11 h-full px-2.5 py-2 transition-colors hover:filter-none hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary) sm:px-3 sm:py-2.5"
             >
-              <span className="flex items-center justify-between gap-1 text-xs font-medium text-secondary-wh40k">
+              <span className="flex items-center justify-between gap-1 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
                 {figure.label}
                 <ArrowUpRight
                   aria-hidden="true"
-                  className="hidden size-3.5 shrink-0 group-hover:text-primary-wh40k min-[425px]:block"
+                  className="hidden size-3.5 shrink-0 opacity-70 transition-opacity group-hover:opacity-100 group-hover:text-primary-wh40k min-[425px]:block"
                 />
               </span>
               <span className="mt-0.5 block wrap-anywhere text-lg font-bold leading-tight tracking-tight tabular-nums text-primary-wh40k sm:text-xl">
                 <FigureValue figure={figure} />
               </span>
               {figure.detail && (
-                <span className="mt-0.5 block wrap-anywhere text-xs leading-tight text-secondary-wh40k">
+                <span className="mt-0.5 block wrap-anywhere text-micro leading-tight text-secondary-wh40k sm:text-xs">
                   {figure.detail}
                 </span>
               )}
