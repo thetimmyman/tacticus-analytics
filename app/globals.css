@@ -10,6 +10,9 @@
 
 /* Keep v3's rem line heights: v4's unitless ratios change what nested smaller text inherits. */
 @theme {
+  --font-sans:
+    'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    Roboto, sans-serif;
   --text-xs--line-height: 1rem;
   --text-sm--line-height: 1.25rem;
   --text-base--line-height: 1.5rem;
@@ -1114,13 +1117,7 @@
 @layer utilities {
   /* Base Typography */
   body {
-    font-family:
-      'Inter',
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      Roboto,
-      sans-serif;
+    font-family: var(--font-sans);
     line-height: 1.5;
     color: var(--text-primary);
     background-color: #000000; /* Fallback black background */

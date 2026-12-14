@@ -1,5 +1,6 @@
 import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 
+import '@fontsource-variable/inter/wght.css'
 import './globals.css'
 import './styles/form-autofill.css'
 import './styles/particle-effects.css'

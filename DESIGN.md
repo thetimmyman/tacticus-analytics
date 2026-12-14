@@ -11,7 +11,7 @@ colors:
   light-text: '#0f172a'
 typography:
   sans:
-    fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'Inter Variable, Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
   mono:
     fontFamily: 'ui-monospace, monospace'
 rounded:
@@ -94,9 +94,11 @@ primary accent. Forced-color mode keeps system-operable scrollbars.
 
 ## Typography
 
-Use the existing Inter/system sans stack for content and controls. Existing
-monospace branding and numeric utility treatments remain available through the
-shared utilities. Phone presentation reduces padding before reducing body text.
+Use the same locally served Inter family for content and controls. It uses
+a variable weight range and loads the Unicode subsets needed for the current
+text. The system stack remains available while files load and for scripts
+outside that range. Both the product and the component previews use the same
+font files. Keep monospace utilities and use tabular figures for comparisons. Phone presentation reduces padding before reducing body text.
 Small navigation labels remain at the existing utility scale, with complete
 workspace labels; report titles wrap rather than being ellipsized.
 

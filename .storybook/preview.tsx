@@ -1,5 +1,6 @@
 import type { Preview } from '@storybook/react-vite'
 import React from 'react'
+import '@fontsource-variable/inter/wght.css'
 import '../app/globals.css'
 import '../app/styles/form-autofill.css'
 import '../app/styles/particle-effects.css'
