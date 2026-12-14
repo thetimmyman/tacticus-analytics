@@ -84,7 +84,7 @@ export function PublicResources({ pathname }: { pathname: string | null }) {
                   href={href}
                   aria-current={pathname === href ? 'page' : undefined}
                   onClick={() => setOpen(false)}
-                  className="flex min-h-11 items-center rounded-lg px-2 py-1 text-sm font-medium text-gray-100 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white aria-current:bg-white/15"
+                  className="flex min-h-11 items-center rounded-lg px-2 py-1 text-sm font-medium text-gray-100 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white aria-[current=page]:bg-white/15"
                 >
                   {label}
                 </Link>

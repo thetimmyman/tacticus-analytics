@@ -318,7 +318,7 @@ export default function FAQDirectory() {
               }
               href={'#' + topic.id}
               onClick={(event) => follow(event, topic.id, jump)}
-              className="flex min-h-11 items-center justify-between gap-2 rounded-lg px-2 text-sm font-medium hover:bg-(--hover-bg) aria-current:bg-(--hover-bg) aria-current:font-bold aria-current:shadow-[inset_3px_0_var(--accent)]"
+              className="flex min-h-11 items-center justify-between gap-2 rounded-lg px-2 text-sm font-medium hover:bg-(--hover-bg) aria-[current=location]:bg-(--hover-bg) aria-[current=location]:font-bold aria-[current=location]:shadow-[inset_3px_0_var(--accent)]"
             >
               {topic.title}
               <span

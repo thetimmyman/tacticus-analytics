@@ -9,6 +9,7 @@ import {
   policyLinks
 } from '@/app/components/navigation/public-resources'
 import { AnalyticsIcon } from '@/app/components/icons/AnalyticsIcon'
+import { support, referralCode } from '@/app/components/homepage/support-links'
 import VersionFooter from '@/app/components/VersionFooter'
 
 interface FooterProps {
@@ -19,13 +20,6 @@ const groups = [
   { label: 'Help', links: helpLinks },
   { label: 'Community', links: communityLinks },
   { label: 'Policies', links: policyLinks }
-]
-const support = [
-  { label: 'Buy me a Coffee', href: 'https://buymeacoffee.com/TimmyMan' },
-  {
-    label: 'Patreon',
-    href: 'https://www.patreon.com/c/thetimmyman?utm_medium=unknown&utm_source=join_link&utm_campaign=creatorshare_creator&utm_content=copyLink'
-  }
 ]
 const linkClass =
   'inline-flex min-h-11 min-w-11 items-center gap-1 rounded-md py-1.5 text-sm font-medium text-secondary-wh40k hover:text-primary-wh40k hover:underline underline-offset-4'
@@ -56,7 +50,7 @@ export default function Footer({ variant = 'default' }: FooterProps) {
               <span className="text-secondary-wh40k">Referral code</span>
               <CopyableId
                 label="referral code"
-                value="TEN-05-BID"
+                value={referralCode}
                 className="rounded-md bg-(--hover-bg) pl-2 [&_code]:select-all [&_button]:min-h-11 [&_button]:min-w-11"
               />
             </div>

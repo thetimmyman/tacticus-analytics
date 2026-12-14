@@ -63,7 +63,7 @@ export function PublicNav({ guildThemeData }: PublicNavProps) {
               <Link
                 href="/explore"
                 aria-current={pathname === '/explore' ? 'page' : undefined}
-                className="inline-flex min-h-11 items-center text-gray-200 aria-current:bg-white/10 hover:bg-white/10 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200"
+                className="inline-flex min-h-11 items-center text-gray-200 aria-[current=page]:bg-white/10 hover:bg-white/10 hover:text-white px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200"
               >
                 Explore
               </Link>
@@ -85,7 +85,7 @@ export function PublicNav({ guildThemeData }: PublicNavProps) {
               <Link
                 href="/explore"
                 aria-current={pathname === '/explore' ? 'page' : undefined}
-                className="inline-flex min-h-11 items-center text-gray-200 aria-current:bg-white/10 hover:bg-white/10 hover:text-white px-2 py-1.5 rounded-md text-xs font-medium transition-colors duration-200"
+                className="inline-flex min-h-11 items-center text-gray-200 aria-[current=page]:bg-white/10 hover:bg-white/10 hover:text-white px-2 py-1.5 rounded-md text-xs font-medium transition-colors duration-200"
               >
                 Explore
               </Link>
