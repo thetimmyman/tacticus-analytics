@@ -40,8 +40,9 @@ const meta: Meta = {
   },
   render: (_, context) => {
     const compare = context.id.endsWith('--comparison')
-    const officer = context.id.endsWith('--lookup') || compare
-    const role = officer ? 'officer' : 'member'
+    const namesakes = context.id.endsWith('--namesakes')
+    const officer = context.id.endsWith('--lookup') || compare || namesakes
+    const role = namesakes ? 'leader' : officer ? 'officer' : 'member'
     const guild = 'EXAMPLE'
     const season = '112'
     return (
@@ -89,6 +90,7 @@ export const Lookup: Story = {
     nextjs: { navigation: { pathname: '/guild-ops/player-lookup' } }
   }
 }
+export const Namesakes: Story = { parameters: Lookup.parameters }
 export const Comparison: Story = { parameters: Lookup.parameters }
 export const Partial: Story = {}
 export const LapFailure: Story = {}

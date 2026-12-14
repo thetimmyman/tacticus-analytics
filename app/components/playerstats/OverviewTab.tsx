@@ -1,3 +1,4 @@
+import { matchingGuild } from './season-standings'
 import type { ReactNode } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { useGuildStanding } from './hooks/useGuildStanding'
@@ -103,6 +104,7 @@ export function PlayerOverview({
     formatGuildDisplayLabel(null, userGuildCode || 'Your Guild')
 
   const seasonEntry = playerStats.historicalPerformance?.[selectedSeason]
+  const guildEntry = matchingGuild(seasonEntry, guildCode ?? undefined)
 
   const hasHits = playerStats.tokensUsed > 0 || playerStats.avgDamagePerHit > 0
   const effectiveVsGuild = showingUserGuild
@@ -111,38 +113,38 @@ export function PlayerOverview({
       ? comparisonDelta(
           playerStats.vsGuildAvg,
           playerStats.hasGuildComparison,
-          seasonEntry?.vsGuild,
-          seasonEntry?.hasGuildComparison
+          guildEntry?.vsGuild,
+          guildEntry?.hasGuildComparison
         )
       : null
   const effectiveVsCluster = hasHits
     ? comparisonDelta(
         playerStats.vsClusterAvg,
         playerStats.hasClusterComparison,
-        seasonEntry?.vsCluster,
-        seasonEntry?.hasClusterComparison
+        guildEntry?.vsCluster,
+        guildEntry?.hasClusterComparison
       )
     : null
 
   const effectiveClusterRank =
     playerStats.clusterRanking && playerStats.clusterRanking > 0
       ? playerStats.clusterRanking
-      : seasonEntry?.clusterRank
+      : guildEntry?.clusterRank
 
   const effectiveClusterTotal =
     playerStats.totalPlayersInCluster && playerStats.totalPlayersInCluster > 0
       ? playerStats.totalPlayersInCluster
-      : seasonEntry?.totalPlayersInCluster
+      : guildEntry?.totalPlayersInCluster
 
   const effectiveGuildRank =
     playerStats.guildRanking && playerStats.guildRanking > 0
       ? playerStats.guildRanking
-      : seasonEntry?.guildRank
+      : guildEntry?.guildRank
 
   const effectiveGuildTotal =
     playerStats.totalPlayersInGuild && playerStats.totalPlayersInGuild > 0
       ? playerStats.totalPlayersInGuild
-      : seasonEntry?.totalPlayersInGuild
+      : guildEntry?.totalPlayersInGuild
 
   const seasonNumber = Number(selectedSeason)
   const recentRank = (key: 'guildRank' | 'clusterRank', latest?: number) => {

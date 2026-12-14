@@ -76,12 +76,12 @@ test('saved-plan authority statements preserve their exact canonical constraints
     )
   )
 })
-test('v18 direct and every admitted older migration are digest-bound and add planning exactly once', async () => {
+test('v19 direct and every admitted older migration are digest-bound and add planning exactly once', async () => {
   const registry = JSON.parse(
     await readFile(new URL('migrations.json', schema), 'utf8')
   )
-  assert.equal(manifest.schemaVersion, 18)
-  assert.equal(registry.length, 18)
+  assert.equal(manifest.schemaVersion, 19)
+  assert.equal(registry.length, 19)
   assert.equal(
     new Set(registry.map((entry) => entry.from)).size,
     registry.length
@@ -99,11 +99,12 @@ test('v18 direct and every admitted older migration are digest-bound and add pla
     const sql = await readMigrationSql(schema, entry)
     assert.equal(entry.to, target)
     assert.equal(entry.sha256, digest(sql))
-    // Both predecessors already contain the planning tables.
+    // These predecessors already contain the planning tables.
     if (
       [
         '755bb30a7f5e541591601f28ccf396809afd9436784dcb91dcebe9a567bcef86',
-        '4968901996948d0e961c016818e1277e162b3dcf9f04800c47430d359aaf726e'
+        '4968901996948d0e961c016818e1277e162b3dcf9f04800c47430d359aaf726e',
+        '7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb'
       ].includes(entry.from)
     ) {
       assert.equal(

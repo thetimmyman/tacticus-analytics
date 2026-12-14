@@ -69,10 +69,21 @@ export function usePlayerSelection(
   )
 
   const selectPlayer = useCallback(
-    (player: string) => {
-      // Re-selecting an unchanged key would clear the report without
-      // triggering the server request effect a second time.
-      if (player === stateRef.current.selection.player) return
+    (label: string) => {
+      const choices = stateRef.current.playerChoices
+      const choice =
+        choices && Object.hasOwn(choices, label) ? choices[label] : undefined
+      const player = choice?.player ?? label
+      // Never clear a loaded report if its request key would stay the same.
+      // A namesake in a different guild is a distinct request.
+      const { selection, context } = stateRef.current
+      const activeGuild =
+        selection.pickedGuild ?? context?.resolvedGuild ?? selection.guild
+      if (
+        player === selection.player &&
+        (!choice || choice.guild === activeGuild)
+      )
+        return
       pendingRankingRef.current = null
       bossRankingsFetchedRef.current = ''
       const normalizedPlayer = normalizeText(player)
@@ -82,7 +93,10 @@ export function usePlayerSelection(
       } else {
         dispatch({ type: 'RESET_FOR_PLAYER', payload: { player } })
       }
-      dispatch({ type: 'SELECT_PLAYER', payload: { player } })
+      dispatch({
+        type: 'SELECT_PLAYER',
+        payload: { player, pickedGuild: choice?.guild }
+      })
     },
     [userDisplayName, dispatch]
   )

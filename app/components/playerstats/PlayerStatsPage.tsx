@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { Button, EmptyState, Panel } from '@tacticus/ui-kit'
 import { Skeleton } from '@tacticus/ui-kit/loading'
+import { clusterSeasonReport } from './season-standings'
 import { PlayerPicker } from './PlayerPicker'
 import PlayerBattleLog from '@/app/components/PlayerBattleLog'
 import TokenAlertNudgeCard from '@/app/components/token-usage/TokenAlertNudgeCard'
@@ -77,7 +78,12 @@ export function PlayerStatsPage({
 
   const selectedPlayer = controllerState.selection.player ?? ''
   const selectedSeasonValue = controllerState.selection.season ?? selectedSeason
-  const playerStats = controllerState.stats
+  const playerStats = useMemo(
+    () =>
+      controllerState.stats &&
+      clusterSeasonReport(controllerState.stats, selectedSeasonValue),
+    [controllerState.stats, selectedSeasonValue]
+  )
   const tokenAvailability = controllerState.tokens
   const supabaseError = controllerState.supabaseError
   const status = controllerState.status
@@ -88,6 +94,14 @@ export function PlayerStatsPage({
     controllerState.context?.resolvedGuild ??
     controllerState.selection.guild ??
     userGuild
+  const pickerValue =
+    Object.entries(controllerState.playerChoices ?? {}).find(
+      ([, option]) =>
+        option.player === selectedPlayer &&
+        option.guild ===
+          (controllerState.selection.pickedGuild ?? resolvedGuild)
+    )?.[0] ?? selectedPlayer
+
   const fetchedResolvedGuildName = useGuildDisplayLabel(resolvedGuild)
   const fetchedUserGuildName = useGuildDisplayLabel(userGuild)
   const resolvedGuildName =
@@ -156,6 +170,7 @@ export function PlayerStatsPage({
           {canSearchOthers && (
             <div className="pt-2">
               <PlayerPicker
+                selected={pickerValue}
                 players={controllerState.availablePlayers ?? []}
                 guildMap={controllerState.playerGuildMap ?? undefined}
                 onSelect={selectPlayer}

@@ -67,9 +67,9 @@ test('saved assignment constraints, indexes, triggers and role policies retain c
   }
 })
 test('all admitted schema histories preserve one copy of assignment storage and target the complete current schema', async () => {
-  assert.equal(manifest.schemaVersion, 18)
-  assert.equal(registry.length, 18)
-  assert.equal(new Set(registry.map((entry) => entry.from)).size, 18)
+  assert.equal(manifest.schemaVersion, 19)
+  assert.equal(registry.length, 19)
+  assert.equal(new Set(registry.map((entry) => entry.from)).size, 19)
   assert.equal(
     registry.filter(
       (entry) =>
@@ -82,9 +82,10 @@ test('all admitted schema histories preserve one copy of assignment storage and 
     const sql = await readMigrationSql(root, entry)
     assert.equal(entry.to, hash(canonical + authority))
     assert.equal(entry.sha256, hash(sql))
-    const installed =
-      entry.from ===
-      '4968901996948d0e961c016818e1277e162b3dcf9f04800c47430d359aaf726e'
+    const installed = [
+      '4968901996948d0e961c016818e1277e162b3dcf9f04800c47430d359aaf726e',
+      '7f5cbd763bb2517a6b4a0d3e084fd490ff5812bd91c344ba36ff9457d03661cb'
+    ].includes(entry.from)
     for (const [kind, name] of [
       ['TABLE', 'upcoming_season_assignments'],
       ['FUNCTION', 'manage_season_assignments'],

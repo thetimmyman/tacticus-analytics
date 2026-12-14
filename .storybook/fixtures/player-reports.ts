@@ -80,7 +80,10 @@ export function reportLaps(name: string) {
   }))
 }
 
-export async function fetchPlayerStats(name: string) {
+export async function fetchPlayerStats(
+  name: string,
+  selectedGuild = 'EXAMPLE'
+) {
   const id = reportStory()
   if (!id) throw new Error('Only example player reports are available.')
   if (
@@ -89,6 +92,9 @@ export async function fetchPlayerStats(name: string) {
   )
     return { stats: null, context: null, error: 'Example report unavailable' }
   const index = Math.max(0, reportNames.indexOf(name))
+  const away = id.endsWith('--namesakes') && selectedGuild === 'OTHER'
+  if (id.endsWith('--namesakes'))
+    performance.mark('player-example:' + selectedGuild + ':' + name)
   const empty = id.endsWith('--empty')
   const tie = id.endsWith('--measured-tie')
   const hits = empty ? [] : reportHits(name)
@@ -104,9 +110,10 @@ export async function fetchPlayerStats(name: string) {
     sweeps: 0,
     oneShots: 0,
     crashes: 0,
-    vsClusterAvg: empty || tie ? 0 : 6.1 - index * 2,
+    vsClusterAvg: empty || tie || away ? 0 : 6.1 - index * 2,
     vsGuildAvg: empty || tie ? 0 : 8.6 - index * 2,
     ...(tie ? { hasGuildComparison: true, hasClusterComparison: false } : {}),
+    ...(away ? { hasGuildComparison: true, hasClusterComparison: true } : {}),
     bossStats: empty
       ? {}
       : Object.fromEntries(
@@ -149,14 +156,14 @@ export async function fetchPlayerStats(name: string) {
     error: null,
     stats,
     context: {
-      resolvedGuild: 'EXAMPLE',
-      resolvedGuildName: 'Example Alliance',
+      resolvedGuild: away ? 'OTHER' : 'EXAMPLE',
+      resolvedGuildName: away ? 'Example League' : 'Example Alliance',
       resolvedClusterCode: id.endsWith('--guild-only') ? '' : 'EX',
       mapping: {
         id: 'example-mapping-' + index,
-        player_id: 'example-roster-' + index,
+        player_id: 'example-roster-' + (away ? 'other-' : '') + index,
         user_id: 'example-player-' + index,
-        guild_code: 'EXAMPLE',
+        guild_code: away ? 'OTHER' : 'EXAMPLE',
         display_name: name,
         role: id.endsWith('--empty') ? null : 'member',
         is_active: id.endsWith('--empty') ? null : true,
@@ -190,10 +197,14 @@ const guild = {
   guild_tag: 'EX'
 }
 export function reportTable(id: string, table: string) {
+  const namesakes = id.endsWith('--namesakes')
+  const directory = namesakes
+    ? [...players, { display_name: 'Example Cedar', guild_code: 'OTHER' }]
+    : players
   if (table === 'player_mapping')
     return {
       select: () => ({
-        in: () => ({ eq: () => result(players) }),
+        in: () => ({ eq: () => result(directory) }),
         eq: () => ({ eq: () => ({ in: () => result([]) }) })
       })
     }
@@ -201,6 +212,20 @@ export function reportTable(id: string, table: string) {
     return {
       select: () => ({
         eq: () => ({
+          eq: () =>
+            result(
+              namesakes
+                ? [
+                    guild,
+                    {
+                      ...guild,
+                      guild_code: 'OTHER',
+                      display_name: 'Example League',
+                      guild_tag: 'LEAGUE'
+                    }
+                  ]
+                : [guild]
+            ),
           single: () => result(guild),
           maybeSingle: () => result(guild)
         })
@@ -213,6 +238,15 @@ export function reportTable(id: string, table: string) {
   if (table === 'player_avatar_frames') return { select: () => result([]) }
   if (table !== 'EOT_GR_data') return
   let rows = id.endsWith('--empty') ? [] : reportNames.flatMap(reportHits)
+  if (namesakes)
+    rows = rows.concat(
+      reportHits('Example Cedar').map((row) => ({
+        ...row,
+        Guild: 'OTHER',
+        userId: 'example-secondary',
+        id: 'other-' + row.id
+      }))
+    )
   const query = {
     select: () => query,
     gt: () => query,

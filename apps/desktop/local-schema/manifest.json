@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 18,
+  "schemaVersion": 19,
   "purpose": "Selected native desktop analytics, local snapshot jobs and local file imports; not the complete application schema",
   "sourceCommit": "5d41a8776f3e216c04dae14d1bfa09fd48ca730a",
   "objects": [
@@ -144,8 +144,8 @@
     {
       "kind": "FUNCTION",
       "name": "get_player_performance_in_cluster",
-      "canonicalStatementSha256": "8c6c8dc95ff8828318bfab5f00fc6fa687d6957dd53b1f636904a50fd2a7fc75",
-      "sourceFileSha256": "868403b65e648bae6d8de2f9b7c358f0235a9a3aacb9846e839a993b05e6d32a"
+      "canonicalStatementSha256": "8d1987e429c0b6c0c180e8257e632a926ada591ed6eea0f2df3fef85b21c43ee",
+      "sourceFileSha256": "003dc234b3ae373970fadd586ee2b7e189e82690c5cd2e9f27b7041ce5687b77"
     },
     {
       "kind": "FUNCTION",

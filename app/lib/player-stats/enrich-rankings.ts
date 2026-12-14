@@ -3,7 +3,12 @@ import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('lib.player-stats.enrich-rankings')
 import type { HistoricalPerformanceEntry, ReliabilityRpcResult } from './types'
 import { toNullableNumber } from '@/app/lib/utils/battle-log-performance'
-import { observedGuildScores, type GuildObservation } from './display-scores'
+import {
+  observedGuildScores,
+  type GuildObservation,
+  type ClusterPlacement,
+  readClusterPlacement
+} from './display-scores'
 
 export interface RankingEnrichmentParams {
   supabase: SupabaseClient
@@ -83,19 +88,18 @@ export async function enrichWithRankingsAndReliability(
             })
             .maybeSingle()
 
-          const typedData = data as {
-            guild_rank?: number
-            total_players_in_guild?: number
-            cluster_rank?: number
-            total_players_in_cluster?: number
-          } | null
+          const typedData = data as
+            | (ClusterPlacement & {
+                guild_rank?: number
+                total_players_in_guild?: number
+              })
+            | null
           if (!error && typedData) {
             return {
               seasonKey,
               guildRank: typedData.guild_rank || 0,
               totalPlayersInGuild: typedData.total_players_in_guild || 0,
-              clusterRank: typedData.cluster_rank || 0,
-              totalPlayersInCluster: typedData.total_players_in_cluster || 0
+              cluster: readClusterPlacement(typedData)
             }
           }
           return null
@@ -196,12 +200,7 @@ export async function enrichWithRankingsAndReliability(
         }
         performanceData[result.seasonKey] = {
           ...existingEntry,
-          ...(result.clusterRank > 0
-            ? {
-                clusterRank: result.clusterRank,
-                totalPlayersInCluster: result.totalPlayersInCluster
-              }
-            : {}),
+          ...result.cluster,
           ...(result.guildRank > 0
             ? {
                 guildRank: result.guildRank,

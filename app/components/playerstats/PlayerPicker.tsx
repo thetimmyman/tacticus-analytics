@@ -1,11 +1,13 @@
 'use client'
 
-import { Search, X } from 'lucide-react'
+import { ChevronDown, Search, X } from 'lucide-react'
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { isGuildUuid } from '@/app/lib/format/guild'
 import { useMemberLabels } from '@/app/hooks/useMemberLabels'
 
 interface PlayerPickerProps {
   players: string[]
+  selected?: string
   guildMap?: Record<string, string>
   onSelect: (player: string) => void
 }
@@ -16,6 +18,7 @@ const normalize = (value: string) => value.trim().toLowerCase()
 // also useful on touch screens and has no suggestion limit.
 export function PlayerPicker({
   players,
+  selected,
   guildMap,
   onSelect
 }: PlayerPickerProps) {
@@ -31,11 +34,12 @@ export function PlayerPicker({
         .map((name) => ({
           name,
           label: labelFor(name),
-          guild: guildMap?.[name]
+          guild: isGuildUuid(guildMap?.[name]) ? undefined : guildMap?.[name]
         }))
         .sort((a, b) => a.label.localeCompare(b.label)),
     [players, guildMap, labelFor]
   )
+  const chosen = options.find((option) => option.name === selected)
   const query = normalize(text)
   const matches = options.filter(
     ({ name, label }) =>
@@ -187,23 +191,35 @@ export function PlayerPicker({
           </div>
         </div>
       </div>
-      <select
-        aria-label="Select player"
-        value=""
-        disabled={!players.length}
-        onChange={(event) => choose(event.target.value)}
-        className="min-h-11 w-28 min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-sm text-primary-wh40k disabled:opacity-60 sm:w-32"
-      >
-        <option value="" disabled>
-          Browse
-        </option>
-        {options.map(({ name, label, guild }) => (
-          <option key={name} value={name}>
-            {label}
-            {guild ? ' · ' + guild : ''}
+      <div className="relative min-w-0 shrink-0 rounded-lg max-sm:focus-within:outline-2 max-sm:focus-within:outline-offset-2 max-sm:focus-within:outline-(--accent)">
+        <select
+          aria-label="Select player"
+          value={chosen?.name ?? ''}
+          title={chosen?.label || 'Browse players'}
+          disabled={!players.length}
+          onChange={(event) => choose(event.target.value)}
+          className="min-h-11 w-28 min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-sm text-primary-wh40k disabled:opacity-60 sm:w-48 lg:w-60"
+        >
+          <option value="" disabled>
+            Browse
           </option>
-        ))}
-      </select>
+          {options.map(({ name, label, guild }) => (
+            <option key={name} value={name}>
+              {label}
+              {guild ? ' · ' + guild : ''}
+            </option>
+          ))}
+        </select>
+        {/* The full selection is already in the report heading. On phones
+            keep the native menu and its checked item without clipping a name. */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 flex items-center justify-between rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-3 text-sm text-primary-wh40k sm:hidden"
+        >
+          Browse
+          <ChevronDown aria-hidden className="size-4" />
+        </span>
+      </div>
     </div>
   )
 }

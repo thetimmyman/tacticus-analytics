@@ -11,6 +11,7 @@ import type {
   BossAssignmentDetails,
   ReliabilityRpcResult
 } from '@/app/components/playerstats/types'
+import { playerPlacements } from '../season-standings'
 import { fetchTokenAvailability as fetchTokenAvailabilityAsync } from './data-fetchers'
 import { toNullableNumber } from '@/app/lib/utils/battle-log-performance'
 import {
@@ -296,51 +297,15 @@ export function useFetchPlayerStats({
         ]) => {
           if (abort.signal.aborted) return
 
-          let clusterRanking = 0
-          let totalPlayersInCluster = 0
-          let guildRanking = 0
-          let totalPlayersInGuild = 0
           let reliabilityData: PlayerReliability | null = null
-
-          const currentSeasonPerf = historicalData.performance[season]
-          if (currentSeasonPerf) {
-            clusterRanking = currentSeasonPerf.clusterRank || 0
-            totalPlayersInCluster = currentSeasonPerf.totalPlayersInCluster || 0
-            guildRanking = currentSeasonPerf.guildRank || 0
-            totalPlayersInGuild = currentSeasonPerf.totalPlayersInGuild || 0
-          }
-
-          if (!playerPerfResult.error && playerPerfResult.data) {
-            const perfData = playerPerfResult.data
-            if (perfData.guild_rank && perfData.guild_rank > 0) {
-              guildRanking = perfData.guild_rank
-              totalPlayersInGuild = perfData.total_players_in_guild || 0
-            }
-            if (perfData.cluster_rank && perfData.cluster_rank > 0) {
-              clusterRanking = perfData.cluster_rank
-              totalPlayersInCluster = perfData.total_players_in_cluster || 0
-            }
-            const existingEntry = historicalData.performance[season] ?? {
-              vsGuild: 0,
-              vsCluster: 0
-            }
-            historicalData.performance[season] = {
-              ...existingEntry,
-              ...(perfData.guild_rank && perfData.guild_rank > 0
-                ? {
-                    guildRank: perfData.guild_rank,
-                    totalPlayersInGuild: perfData.total_players_in_guild || 0
-                  }
-                : {}),
-              ...(perfData.cluster_rank && perfData.cluster_rank > 0
-                ? {
-                    clusterRank: perfData.cluster_rank,
-                    totalPlayersInCluster:
-                      perfData.total_players_in_cluster || 0
-                  }
-                : {})
-            }
-          } else if (playerPerfResult.error) {
+          const standings = playerPlacements(
+            historicalData.performance[season],
+            resolvedGuild,
+            playerPerfResult.error ? null : (playerPerfResult.data ?? null)
+          )
+          if (standings.season)
+            historicalData.performance[season] = standings.season
+          if (playerPerfResult.error) {
             logger.warn(
               { data: playerPerfResult.error },
               'Unable to fetch player performance ranking:'
@@ -389,10 +354,7 @@ export function useFetchPlayerStats({
             historicalTokens: historicalData.tokens,
             historicalTotalDamage: historicalData.totalDamage,
             historicalReliability: historicalData.reliability,
-            clusterRanking,
-            totalPlayersInCluster,
-            guildRanking,
-            totalPlayersInGuild,
+            ...standings.summary,
             reliability:
               reliabilityData ?? currentStats.reliability ?? undefined,
             vsGuildAvg: appliedVsGuildAvg,

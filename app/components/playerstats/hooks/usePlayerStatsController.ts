@@ -103,6 +103,8 @@ export function usePlayerStatsController(
     if (!selectedPlayerName) {
       return fallbackGuild
     }
+    if (!isRestricted && state.selection.pickedGuild)
+      return state.selection.pickedGuild
     if (explicitSelection) return selectedGuild
     if (state.context?.resolvedGuild) {
       return state.context.resolvedGuild
@@ -127,6 +129,7 @@ export function usePlayerStatsController(
     selectedPlayerName,
     state.context?.resolvedGuild,
     state.playerGuildMap,
+    state.selection.pickedGuild,
     userDisplayName
   ])
 

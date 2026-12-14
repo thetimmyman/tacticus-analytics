@@ -26,6 +26,24 @@ function picker() {
   }
 }
 describe('Player lookup', () => {
+  it('keeps a qualified player label selected and distinguishes matching names', async () => {
+    const onSelect = vi.fn()
+    const names = ['Example Cedar · South', 'Example Cedar · West']
+    render(
+      <PlayerPicker players={names} selected={names[0]} onSelect={onSelect} />
+    )
+    const picker = screen.getByLabelText('Select player')
+    expect(picker).toHaveValue(names[0])
+    expect(picker).toHaveAttribute('title', names[0])
+    const user = userEvent.setup()
+    await user.type(
+      screen.getByLabelText('Find a player'),
+      'Example Cedar{Enter}'
+    )
+    expect(onSelect).not.toHaveBeenCalled()
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(names[1])
+  })
   it('keeps typing and Escape separate from the selected player', async () => {
     const { user, search, onSelect } = picker()
     await user.type(search, 'absent')

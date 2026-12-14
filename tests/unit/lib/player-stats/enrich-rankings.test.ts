@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { computeReliabilityFallback } from '@/app/lib/player-stats/enrich-rankings'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  computeReliabilityFallback,
+  enrichWithRankingsAndReliability
+} from '@/app/lib/player-stats/enrich-rankings'
 
 describe('computeReliabilityFallback', () => {
   it('returns null for undefined bossDetails', () => {
@@ -76,4 +80,43 @@ describe('computeReliabilityFallback', () => {
     const decimals = result!.toString().split('.')[1]?.length ?? 0
     expect(decimals).toBeLessThanOrEqual(1)
   })
+})
+
+describe('ranked season percentages', () => {
+  it.each([
+    { rank: 2, value: '11.4', expected: 11.4 },
+    { rank: 5, value: 0, expected: 0 },
+    { rank: 0, value: 0, expected: -3 },
+    { rank: 4, value: null, expected: -3 },
+    { rank: 7, value: 'bad', expected: -3 }
+  ])(
+    'keeps rank $rank with comparison $value on the same sample',
+    async ({ rank, value, expected }) => {
+      const supabase = {
+        rpc: () => ({
+          maybeSingle: async () => ({
+            data: {
+              cluster_rank: rank,
+              total_players_in_cluster: 12,
+              vs_cluster_pct: value
+            }
+          }),
+          single: async () => ({ data: null })
+        })
+      } as unknown as SupabaseClient
+      const result = await enrichWithRankingsAndReliability({
+        supabase,
+        performanceData: { '9': { vsGuild: 2, vsCluster: -3 } },
+        playerClusterCode: 'sample-group',
+        guildCode: 'West',
+        resolvedPlayerId: 'example',
+        seasonsWithData: ['9'],
+        playerName: 'Example'
+      })
+      expect(result.performanceData['9']).toMatchObject({
+        vsGuild: 2,
+        vsCluster: expected
+      })
+    }
+  )
 })
