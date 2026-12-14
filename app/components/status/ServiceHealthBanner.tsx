@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { RefreshCw, X } from 'lucide-react'
 import {
   useServiceHealth,
@@ -64,30 +64,56 @@ export function ServiceHealthBanner() {
   // The first client render is always loading, so reading storage here cannot
   // disagree with the server render.
   const [dismissed, setDismissed] = useState<Severity | null>(readDismissed)
+  const bannerRef = useRef<HTMLDivElement>(null)
 
-  if (isLoading) return null
-
-  if (overall === 'healthy') {
+  if (!isLoading && overall === 'healthy' && dismissed !== null) {
     // Recovery ends the incident, so the next one is announced again.
-    if (dismissed !== null) {
-      setDismissed(null)
-      writeDismissed(null)
+    setDismissed(null)
+    writeDismissed(null)
+  }
+
+  const unavailable =
+    !isLoading && overall !== 'healthy' ? getUnavailableServices() : []
+  const degraded =
+    !isLoading && overall !== 'healthy' ? getDegradedServices() : []
+  const severity: Severity | null =
+    !isLoading &&
+    overall !== 'healthy' &&
+    unavailable.length + degraded.length > 0
+      ? overall === 'unavailable'
+        ? 'unavailable'
+        : 'degraded'
+      : null
+  const visible =
+    severity !== null &&
+    !(dismissed !== null && SEVERITY_RANK[dismissed] >= SEVERITY_RANK[severity])
+
+  useLayoutEffect(() => {
+    if (!visible) return
+    const el = bannerRef.current
+    if (!el) return
+    const root = document.documentElement
+    const sync = () => {
+      const rect = el.getBoundingClientRect()
+      const offset =
+        rect.height > 0 ? Math.max(0, Math.ceil(rect.bottom)) : el.offsetHeight
+      root.style.setProperty('--service-health-banner-offset', `${offset}px`)
     }
-    return null
-  }
+    sync()
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null
+    observer?.observe(el)
+    window.addEventListener('resize', sync)
+    window.addEventListener('scroll', sync, { passive: true })
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', sync)
+      window.removeEventListener('scroll', sync)
+      root.style.removeProperty('--service-health-banner-offset')
+    }
+  }, [visible, severity, unavailable.length, degraded.length])
 
-  const unavailable = getUnavailableServices()
-  const degraded = getDegradedServices()
-  if (unavailable.length + degraded.length === 0) return null
-
-  const severity: Severity =
-    overall === 'unavailable' ? 'unavailable' : 'degraded'
-  if (
-    dismissed !== null &&
-    SEVERITY_RANK[dismissed] >= SEVERITY_RANK[severity]
-  ) {
-    return null
-  }
+  if (!visible || severity === null) return null
 
   const areas = joinAreas([
     ...new Set([...unavailable, ...degraded].map((s) => AFFECTED_AREA[s]))
@@ -106,7 +132,7 @@ export function ServiceHealthBanner() {
   }
 
   return (
-    <div className="px-4 pt-2">
+    <div ref={bannerRef} className="px-4 pt-2">
       <InlineAlert
         tone={isUnavailable ? 'danger' : 'warning'}
         role={isUnavailable ? 'alert' : 'status'}
