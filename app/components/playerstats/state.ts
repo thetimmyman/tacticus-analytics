@@ -119,13 +119,23 @@ export const playerStatsReducer = (
         lastUpdatedKey: ''
       }
     case 'SET_SELECTION': {
-      const { player, guild, season } = state.selection
-      const next = {
+      const { player, guild, season, pickedGuild } = state.selection
+      const nextPickedGuild = action.payload.keepPickedGuild
+        ? pickedGuild
+        : undefined
+      const next: PlayerStatsSelection = {
         player,
-        guild: action.payload.guild ?? guild,
-        season: action.payload.season ?? season
+        guild: nextPickedGuild ?? action.payload.guild ?? guild,
+        season: action.payload.season ?? season,
+        ...(nextPickedGuild ? { pickedGuild: nextPickedGuild } : {})
       }
-      if (guild === next.guild && season === next.season) return state
+      if (
+        guild === next.guild &&
+        season === next.season &&
+        pickedGuild === next.pickedGuild
+      ) {
+        return state
+      }
       // Old names, results and assignments belong to the previous season.
       return {
         ...createInitialState(next),

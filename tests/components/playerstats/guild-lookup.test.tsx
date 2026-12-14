@@ -175,3 +175,80 @@ it('discards a late report while the next season is still resolving a rename', a
   await act(async () => listDone())
   expect(api.stats).toHaveBeenLastCalledWith('SampleGuest', 'red', '43')
 })
+
+const disambiguated = {
+  players: ['Aster · South', 'Aster · West'],
+  guildMap: {},
+  choices: {
+    'Aster · South': { player: 'Aster', guild: 'red' },
+    'Aster · West': { player: 'Aster', guild: 'blue' }
+  }
+}
+
+it('preserves pickedGuild on a season-only change after context resolves', async () => {
+  api.players.mockImplementation(async ({ season }) =>
+    season === '84'
+      ? disambiguated
+      : {
+          players: ['Aster'],
+          guildMap: { Aster: 'red' }
+        }
+  )
+  const view = renderHook(
+    ({ selectedGuild, selectedSeason }) =>
+      usePlayerStatsController({ ...search, selectedGuild, selectedSeason }),
+    { initialProps: { selectedGuild: 'red', selectedSeason: '84' } }
+  )
+  await act(async () => {})
+  await act(async () => view.result.current.selectPlayer('Aster · West'))
+  expect(api.stats).toHaveBeenLastCalledWith('Aster', 'blue', '84')
+  expect(view.result.current.state.context?.resolvedGuild).toBe('blue')
+  expect(view.result.current.state.selection.guild).toBe('blue')
+  expect(view.result.current.state.selection.pickedGuild).toBe('blue')
+
+  await act(async () =>
+    view.rerender({ selectedGuild: 'red', selectedSeason: '85' })
+  )
+  expect(view.result.current.state.selection.pickedGuild).toBe('blue')
+  expect(view.result.current.state.selection.guild).toBe('blue')
+  expect(api.stats).toHaveBeenLastCalledWith('Aster', 'blue', '85')
+  expect(api.stats).not.toHaveBeenCalledWith('Aster', 'red', '85')
+})
+
+it('clears pickedGuild when the selectedGuild prop changes', async () => {
+  api.players.mockResolvedValue(disambiguated)
+  const view = renderHook(
+    ({ selectedGuild, selectedSeason }) =>
+      usePlayerStatsController({ ...search, selectedGuild, selectedSeason }),
+    { initialProps: { selectedGuild: 'red', selectedSeason: '84' } }
+  )
+  await act(async () => {})
+  await act(async () => view.result.current.selectPlayer('Aster · West'))
+  expect(api.stats).toHaveBeenLastCalledWith('Aster', 'blue', '84')
+  expect(view.result.current.state.selection.pickedGuild).toBe('blue')
+
+  await act(async () =>
+    view.rerender({ selectedGuild: 'green', selectedSeason: '84' })
+  )
+  expect(view.result.current.state.selection.pickedGuild).toBeUndefined()
+  expect(view.result.current.state.selection.guild).toBe('green')
+  expect(api.stats).toHaveBeenLastCalledWith('Aster', 'green', '84')
+})
+
+it('clears pickedGuild when selectedGuild prop changes to match the picked guild', async () => {
+  api.players.mockResolvedValue(disambiguated)
+  const view = renderHook(
+    ({ selectedGuild, selectedSeason }) =>
+      usePlayerStatsController({ ...search, selectedGuild, selectedSeason }),
+    { initialProps: { selectedGuild: 'red', selectedSeason: '84' } }
+  )
+  await act(async () => {})
+  await act(async () => view.result.current.selectPlayer('Aster · West'))
+  expect(view.result.current.state.selection.pickedGuild).toBe('blue')
+
+  await act(async () =>
+    view.rerender({ selectedGuild: 'blue', selectedSeason: '84' })
+  )
+  expect(view.result.current.state.selection.pickedGuild).toBeUndefined()
+  expect(view.result.current.state.selection.guild).toBe('blue')
+})

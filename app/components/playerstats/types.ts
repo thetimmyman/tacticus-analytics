@@ -173,7 +173,10 @@ export type PlayerStatsAction =
   | { type: 'INCREMENT_RANKINGS' }
   | { type: 'RESET_FOR_PLAYER'; payload: { player: string } }
   | { type: 'RESET_FOR_SEARCH'; payload: { player: string } }
-  | { type: 'SET_SELECTION'; payload: { guild?: string; season?: string } }
+  | {
+      type: 'SET_SELECTION'
+      payload: { guild?: string; season?: string; keepPickedGuild?: boolean }
+    }
 
 export interface PlayerStatsControllerOptions {
   selectedGuild: string

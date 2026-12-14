@@ -44,17 +44,21 @@ export function usePlayerSelection(
 
   const pendingRankingRef = useRef<RankingUpdatePayload | null>(null)
   const bossRankingsFetchedRef = useRef<string>('')
+  const previousSelectedGuildRef = useRef(selectedGuild)
 
   useEffect(() => {
-    if (
-      stateRef.current.selection.guild === selectedGuild &&
-      stateRef.current.selection.season === selectedSeason
-    ) {
+    const guildChanged = previousSelectedGuildRef.current !== selectedGuild
+    previousSelectedGuildRef.current = selectedGuild
+    if (!guildChanged && stateRef.current.selection.season === selectedSeason) {
       return
     }
     dispatch({
       type: 'SET_SELECTION',
-      payload: { guild: selectedGuild, season: selectedSeason }
+      payload: {
+        guild: selectedGuild,
+        season: selectedSeason,
+        keepPickedGuild: !guildChanged
+      }
     })
   }, [selectedGuild, selectedSeason, dispatch])
 

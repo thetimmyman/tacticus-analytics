@@ -38,6 +38,9 @@ async function guildsForSeason(
   const best = new Map<string, DirectoryPlayer>()
   const byId = new Map<string, { name: string; guild: string }>()
   const counts = new Map<string, Map<string, number>>()
+  // Track every Battle row per (guild, displayName) across all rarities and
+  // zero-damage crashes so alias checks match server SQL identity resolution.
+  const nameOwners = new Map<string, string | null>()
   const leads = (key: string, guild: string, previous?: string | null) => {
     const totals = counts.get(key) ?? new Map<string, number>()
     const hits = (totals.get(guild) ?? 0) + 1
@@ -55,14 +58,12 @@ async function guildsForSeason(
     const response = await client
       .from('EOT_GR_data')
       .select(
-        'Guild, displayName, userId',
+        'Guild, displayName, userId, rarity, damageDealt',
         start === 0 ? { count: 'exact' } : {}
       )
       .in('Guild', codes)
       .eq('Season', season)
       .eq('damageType', 'Battle')
-      .in('rarity', ['Legendary', 'Mythic'])
-      .gt('damageDealt', 0)
       .order('startedOn', { ascending: true })
       .order('id', { ascending: true })
       .range(start, end - 1)
@@ -71,29 +72,49 @@ async function guildsForSeason(
     if (total == null || (!response.data.length && total > start)) {
       throw new Error('Player list ended before the last attack')
     }
-    for (const { displayName, Guild, userId } of response.data) {
+    for (const {
+      displayName,
+      Guild,
+      userId,
+      rarity,
+      damageDealt
+    } of response.data) {
       const name = displayName?.trim()
-      if (!name || !Guild || !userId) continue
+      if (!name || !Guild) continue
+      const ownerKey = JSON.stringify([Guild, name])
+      const accountId =
+        typeof userId === 'string' && userId.trim() ? userId : null
+      if (!accountId) {
+        nameOwners.set(ownerKey, null)
+        continue
+      }
+      if (!nameOwners.has(ownerKey)) {
+        nameOwners.set(ownerKey, accountId)
+      } else if (nameOwners.get(ownerKey) !== accountId) {
+        nameOwners.set(ownerKey, null)
+      }
+      const isQualifying =
+        (rarity === 'Legendary' || rarity === 'Mythic') &&
+        Number(damageDealt ?? 0) > 0
+      if (!isQualifying) continue
       // Keep each name searchable, and separately count all hits for the
       // account so a rename cannot split its season across two rosters.
-      if (leads(JSON.stringify([userId]), Guild, byId.get(userId)?.guild))
-        byId.set(userId, { name, guild: Guild })
-      const account = JSON.stringify([userId, name])
+      if (leads(JSON.stringify([accountId]), Guild, byId.get(accountId)?.guild))
+        byId.set(accountId, { name, guild: Guild })
+      const account = JSON.stringify([accountId, name])
       if (leads(account, Guild, best.get(account)?.guild_code)) {
         best.set(account, {
           display_name: name,
-          player_id: userId,
+          player_id: accountId,
           guild_code: Guild
         })
       }
     }
     start += response.data.length
   }
-  // A second account may have used a name in this guild even if its
-  // most active guild was somewhere else.
-  const playedHere = (id: string, name: string, guild: string) =>
-    counts.get(JSON.stringify([id, name]))?.has(guild)
-  return { entries: [...best.values()], byId, playedHere }
+  const soleOwner = (name: string, guild: string) =>
+    nameOwners.get(JSON.stringify([guild, name])) ?? null
+  return { entries: [...best.values()], byId, soleOwner }
 }
 
 function pickerResults(
@@ -132,10 +153,7 @@ function pickerResults(
       )
     )
       return
-    for (const other of groups.get(played.name)?.keys() ?? []) {
-      if (other !== id && activity.playedHere(other, played.name, played.guild))
-        return
-    }
+    if (activity.soleOwner(played.name, played.guild) !== id) return
     return played
   }
   const preferred = new Map<string, string>()
