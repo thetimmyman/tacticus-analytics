@@ -39,6 +39,7 @@ export function AdminHeader({
         {dashboard ? 'Back to home' : 'Admin dashboard'}
       </Link>
       <PageHeader
+        inlineActions={dashboard}
         title={title}
         description={description}
         actions={actions}

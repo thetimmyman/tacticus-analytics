@@ -160,6 +160,19 @@ describe('Panel and PageHeader', () => {
     expect(screen.queryByRole('region')).toBeNull()
   })
 
+  it('only fits compact actions alongside the heading when requested', () => {
+    const control = <button type="button">Review</button>
+    const { rerender } = render(<PageHeader title="Access" actions={control} />)
+    const actions = () =>
+      screen.getByRole('button', { name: 'Review' }).parentElement
+    expect(actions()).toHaveClass('basis-full')
+    rerender(<PageHeader title="Access" actions={control} inlineActions />)
+    expect(actions()).toHaveClass('basis-auto')
+    expect(screen.getByRole('heading').closest('header')).toHaveClass(
+      'flex-wrap'
+    )
+  })
+
   it('renders the page header as an h1 with its slots', () => {
     render(
       <PageHeader

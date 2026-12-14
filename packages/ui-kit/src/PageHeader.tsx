@@ -9,6 +9,8 @@ export interface PageHeaderProps {
   description?: ReactNode
   /** Page-level controls. They sit at the end on wide screens and wrap beneath on phones. */
   actions?: ReactNode
+  /** Let short actions share the title row on a phone when both fit. */
+  inlineActions?: boolean
   /** Heading level of `title` (default 1). */
   headingLevel?: 1 | 2
   className?: string
@@ -23,6 +25,7 @@ export function PageHeader({
   meta,
   description,
   actions,
+  inlineActions = false,
   headingLevel = 1,
   className
 }: PageHeaderProps) {
@@ -31,10 +34,16 @@ export function PageHeader({
     <header
       className={cn(
         'mb-(--kit-gap) flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2',
+        inlineActions && 'items-center justify-between gap-x-1',
         className
       )}
     >
-      <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+      <div
+        className={cn(
+          'min-w-0 sm:flex-1 sm:basis-0',
+          inlineActions ? 'basis-auto' : 'basis-full'
+        )}
+      >
         {kicker && (
           <div className="text-xs font-semibold uppercase tracking-wider text-secondary-wh40k">
             {kicker}
@@ -53,7 +62,12 @@ export function PageHeader({
         )}
       </div>
       {actions && (
-        <div className="flex min-w-0 max-w-full basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:justify-end">
+        <div
+          className={cn(
+            'flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:justify-end',
+            inlineActions ? 'basis-auto' : 'basis-full sm:basis-auto'
+          )}
+        >
           {actions}
         </div>
       )}

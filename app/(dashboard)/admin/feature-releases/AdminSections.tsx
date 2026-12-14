@@ -35,7 +35,7 @@ const tabs = sections.map(({ value, label, icon: Icon }) => ({
   icon: <Icon className="hidden size-4 min-[700px]:block" aria-hidden="true" />
 }))
 const link =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-(--card-border) px-3 py-2 text-sm font-medium hover:bg-(--hover-bg)'
+  'inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-(--card-border) px-2 py-2 sm:gap-2 sm:px-3 text-sm font-medium hover:bg-(--hover-bg)'
 
 export function AdminSections({
   selfHosted = false,

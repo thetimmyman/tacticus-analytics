@@ -198,7 +198,9 @@ Below 640px the kit tightens through two tokens, `--kit-gap` (section rhythm,
 12px, 8px on phones) and `--kit-pad` (panel padding, 14px, 10px on phones), and by
 stepping type down one size (`text-xs sm:text-sm`). Pages do not carry their own
 phone overrides for kit parts; use `kit-stack` for a column of panels. Panel and
-page-header actions stack under the title on phones. Touch targets stay 44px:
+page-header actions stack under the title on phones by default. For a short
+shortcut beside a short title, `PageHeader inlineActions` keeps them together
+when they fit. Longer actions wrap to the next line. Touch targets stay 44px:
 `SegmentedToggle` segments are 44px high below 640px.
 
 ### Text floor
