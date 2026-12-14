@@ -699,6 +699,11 @@
       "file": "20261213015000_partner_war_counter_evidence.sql",
       "reason": "production-app-schema",
       "detail": "Adds the hosted service-role counter RPC; the local desktop has no partner API or global war history."
+    },
+    {
+      "file": "20261214190000_reconcile_meta_atlas_with_production.sql",
+      "reason": "production-app-schema",
+      "detail": "Reconciles the hosted Meta Atlas aggregate and refresh; the local desktop has no Meta Atlas tables."
     }
   ]
 }
