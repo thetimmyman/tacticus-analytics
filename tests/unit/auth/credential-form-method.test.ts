@@ -20,6 +20,7 @@ const EXPECTED_CREDENTIAL_FORM_FILES = [
   'app/(dashboard)/leaderboards/components/cluster-management/components/GuildEditor.tsx',
   'app/(dashboard)/profile/edit/EditProfilePlayerIdSection.tsx',
   'app/(dashboard)/profile/change-password/ChangePasswordClient.tsx',
+  'app/(public)/onboarding/dashboard/ClusterOnboardingCard.tsx',
   'app/(public)/onboarding/dashboard/GuildSetupForm.tsx',
   'app/(public)/onboarding/dashboard/LeaderSeatClaim.tsx',
   'app/(public)/onboarding/dashboard/OnboardingStatusCards.tsx',

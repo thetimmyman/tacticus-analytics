@@ -39,16 +39,20 @@ export default function OnboardingDashboardClient({
   initialJob,
   initialCluster,
   initialClusterGuilds,
+  initialClusterIssue,
   guildAwaitingFirstClaim = false,
   canSelfClaimSeat = null
 }: OnboardingDashboardProps) {
   const hasMounted = useHasMounted()
+  const [clusterOpen, setClusterOpen] = useState(false)
   const progressState = useOnboardingProgress({
     initialProgress,
     initialSyncStatus,
     initialJob,
     initialCluster,
     initialClusterGuilds,
+    initialClusterIssue,
+    watchCluster: clusterOpen,
     guildAwaitingFirstClaim,
     canSelfClaimSeat
   })
@@ -59,6 +63,8 @@ export default function OnboardingDashboardClient({
     setPendingAction,
     cluster,
     clusterGuilds,
+    clusterIssue,
+    importing,
     awaitingFirstClaim,
     canSelfClaimSeat: selfClaimSeat,
     seatClaimed,
@@ -82,6 +88,7 @@ export default function OnboardingDashboardClient({
     clusterGuildForm,
     setClusterGuildForm,
     clusterRequeueTarget,
+    clusterError,
     handleCreateCluster,
     handleAddClusterGuild,
     handleRequeueClusterGuild
@@ -105,6 +112,10 @@ export default function OnboardingDashboardClient({
     hasMounted
   )
   const lastSyncRelative = relativeTime(syncMeta?.last_sync, hasMounted)
+  const failedImports = clusterGuilds.filter(
+    (guild) => guild.job?.status === 'failed'
+  ).length
+  const checkCluster = clusterIssue !== null || refreshFailed
   const isLeader = progress.role_intent === 'leader'
   const guildComplete = progress.guild_status === 'complete'
   const syncComplete =
@@ -113,7 +124,6 @@ export default function OnboardingDashboardClient({
   const profileComplete = progress.profile_status === 'complete'
   const allStepsComplete = guildComplete && syncComplete && profileComplete
   const [editing, setEditing] = useState(false)
-  const [clusterOpen, setClusterOpen] = useState(false)
   const current =
     !guildComplete || editing ? 0 : !syncComplete ? 1 : !profileComplete ? 2 : 3
   const task = useRef<HTMLDivElement>(null)
@@ -123,13 +133,18 @@ export default function OnboardingDashboardClient({
     previous.current = current
     // When a step replaces the control that had focus, continue at the new
     // task. A background import must not steal focus from a cluster form.
-    if (!changed || !task.current) return
+    if (
+      !changed ||
+      !task.current ||
+      (clusterOpen && document.activeElement === document.body)
+    )
+      return
     const focused = document.activeElement
     if (focused === document.body || task.current.contains(focused)) {
       task.current.focus({ preventScroll: true })
       task.current.scrollIntoView?.({ block: 'start' })
     }
-  }, [current])
+  }, [current, clusterOpen])
 
   return (
     <div className="mx-auto max-w-5xl space-y-(--kit-gap) text-primary-wh40k">
@@ -299,13 +314,20 @@ export default function OnboardingDashboardClient({
           <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-2 rounded-xl px-3 py-2 hover:bg-(--hover-bg)">
             <Network aria-hidden="true" className="size-5 text-(--accent)" />
             <span className="min-w-0 flex-1 font-semibold wrap-anywhere">
-              {cluster?.display_name || 'Set up a cluster'}
+              {cluster?.display_name ||
+                (checkCluster ? 'Your cluster' : 'Set up a cluster')}
             </span>
-            <Chip>
-              {cluster
-                ? clusterGuilds.length +
-                  (clusterGuilds.length === 1 ? ' guild' : ' guilds')
-                : 'Optional'}
+            <Chip
+              className="text-xs"
+              tone={checkCluster ? 'warn' : failedImports ? 'bad' : 'neutral'}
+            >
+              {checkCluster
+                ? 'Check status'
+                : cluster
+                  ? clusterGuilds.length +
+                    (clusterGuilds.length === 1 ? ' guild' : ' guilds') +
+                    (failedImports ? ' · ' + failedImports + ' failed' : '')
+                  : 'Optional'}
             </Chip>
             <span aria-hidden="true" className="text-lg group-open:hidden">
               +
@@ -321,6 +343,9 @@ export default function OnboardingDashboardClient({
             <ClusterOnboardingCard
               cluster={cluster}
               clusterGuilds={clusterGuilds}
+              issue={refreshFailed ? 'refresh' : clusterIssue}
+              watching={importing}
+              error={clusterError}
               clusterForm={clusterForm}
               setClusterForm={setClusterForm}
               clusterGuildForm={clusterGuildForm}

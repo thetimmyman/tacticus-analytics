@@ -94,7 +94,9 @@ export interface OnboardingJob {
   updated_at: string
 }
 
+export type ClusterSetupIssue = 'cluster' | 'guilds' | 'imports'
 export interface ClusterSummary {
+  can_requeue?: boolean
   id: string
   cluster_code: string
   display_name: string
@@ -107,5 +109,8 @@ export interface ClusterGuildSummary {
   display_name: string | null
   enabled: boolean | null
   onboarding_completed: boolean | null
-  job: OnboardingJob | null
+  job: Pick<
+    OnboardingJob,
+    'status' | 'attempts' | 'max_attempts' | 'updated_at'
+  > | null
 }

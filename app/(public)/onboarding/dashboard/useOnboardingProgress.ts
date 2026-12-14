@@ -26,9 +26,10 @@ type ProgressInputs = Pick<
   | 'initialJob'
   | 'initialCluster'
   | 'initialClusterGuilds'
+  | 'initialClusterIssue'
   | 'guildAwaitingFirstClaim'
   | 'canSelfClaimSeat'
->
+> & { watchCluster?: boolean }
 
 export function useOnboardingProgress({
   initialProgress,
@@ -36,6 +37,8 @@ export function useOnboardingProgress({
   initialJob,
   initialCluster,
   initialClusterGuilds,
+  initialClusterIssue = null,
+  watchCluster = false,
   guildAwaitingFirstClaim = false,
   canSelfClaimSeat = null
 }: ProgressInputs) {
@@ -53,6 +56,7 @@ export function useOnboardingProgress({
   )
   const [job, setJob] = useState<OnboardingJob | null>(initialJob)
   const [cluster, setCluster] = useState<ClusterSummary | null>(initialCluster)
+  const [clusterIssue, setClusterIssue] = useState(initialClusterIssue)
   const [clusterGuilds, setClusterGuilds] =
     useState<ClusterGuildSummary[]>(initialClusterGuilds)
   const [awaitingFirstClaim, setAwaitingFirstClaim] = useState<boolean | null>(
@@ -75,7 +79,8 @@ export function useOnboardingProgress({
   useEffect(() => {
     setCluster(initialCluster)
     setClusterGuilds(initialClusterGuilds)
-  }, [initialCluster, initialClusterGuilds])
+    setClusterIssue(initialClusterIssue)
+  }, [initialCluster, initialClusterGuilds, initialClusterIssue])
 
   // Changes only after a server refresh, so it cannot clobber a locally invalidated `null`.
   useEffect(() => {
@@ -113,6 +118,7 @@ export function useOnboardingProgress({
           data?.syncStatus ? (data.syncStatus as SyncStatusMeta) : null
         )
         setJob(data?.job ? (data.job as OnboardingJob) : null)
+        setClusterIssue(data.clusterIssue ?? null)
         setCluster(data?.cluster ? (data.cluster as ClusterSummary) : null)
         setClusterGuilds(
           Array.isArray(data?.clusterGuilds)
@@ -129,7 +135,7 @@ export function useOnboardingProgress({
             ? data.canSelfClaimSeat
             : null
         )
-        if (showToast) {
+        if (showToast && !data.clusterIssue) {
           toast.success(
             'Progress updated',
             'Fetched the latest onboarding state.'
@@ -147,12 +153,23 @@ export function useOnboardingProgress({
     [progress.guild_code, toast]
   )
 
+  const importing =
+    watchCluster &&
+    progress.role_intent === 'leader' &&
+    !clusterIssue &&
+    clusterGuilds.some(
+      (guild) =>
+        guild.job?.status === 'queued' || guild.job?.status === 'processing'
+    )
   useEffect(() => {
-    if (progress.sync_status !== 'syncing' || pendingAction !== null)
+    if (
+      (progress.sync_status !== 'syncing' && !importing) ||
+      pendingAction !== null
+    )
       return undefined
     const interval = window.setInterval(() => refreshProgress(false), 10000)
     return () => window.clearInterval(interval)
-  }, [progress.sync_status, pendingAction, refreshProgress])
+  }, [progress.sync_status, importing, pendingAction, refreshProgress])
 
   return {
     progress,
@@ -168,6 +185,8 @@ export function useOnboardingProgress({
     setJob,
     cluster,
     setCluster,
+    clusterIssue,
+    importing,
     clusterGuilds,
     setClusterGuilds,
     awaitingFirstClaim,
