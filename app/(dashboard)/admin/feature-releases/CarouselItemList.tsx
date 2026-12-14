@@ -61,9 +61,9 @@ function UpdateRow({
           <span>{label}</span>
           <span>Priority {item.priority}</span>
         </div>
-        <h4 className="font-semibold text-primary-wh40k sm:text-base">
+        <h3 className="font-semibold text-primary-wh40k sm:text-base">
           {item.title}
-        </h4>
+        </h3>
         {item.description && (
           <p className="line-clamp-2 text-sm text-secondary-wh40k">
             {item.description}
@@ -156,7 +156,7 @@ export function CarouselItemList({
       <div className="space-y-(--kit-gap) p-(--kit-pad)">
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1">
-            <h3 className="text-base font-semibold">Homepage updates</h3>
+            <h2 className="text-base font-semibold">Homepage updates</h2>
             <p className="text-xs text-secondary-wh40k">Member briefing</p>
           </div>
           <Button

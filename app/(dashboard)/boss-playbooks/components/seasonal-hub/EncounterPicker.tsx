@@ -164,7 +164,10 @@ export function EncounterPicker(props: PickerProps) {
   const next = cards[index + 1]
   return (
     <>
-      <aside className="sticky top-16 hidden max-h-[calc(100dvh-5rem)] min-w-0 flex-col gap-2 self-start rounded-xl border border-(--card-border) bg-(--card-bg) p-2 xl:flex">
+      <aside
+        aria-label="Season encounters"
+        className="sticky top-16 hidden max-h-[calc(100dvh-5rem)] min-w-0 flex-col gap-2 self-start rounded-xl border border-(--card-border) bg-(--card-bg) p-2 xl:flex"
+      >
         <div className="flex items-center justify-between gap-2 px-1 pt-1 text-sm">
           <h2 className="font-semibold text-primary-wh40k">Encounters</h2>
           <span className="tabular-nums text-secondary-wh40k">

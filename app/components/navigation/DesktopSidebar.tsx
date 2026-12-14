@@ -68,6 +68,7 @@ export function DesktopSidebar({
   return (
     <aside
       data-desktop-sidebar
+      aria-label="Workspace navigation"
       className="fixed inset-y-0 left-0 z-40 hidden w-(--desktop-sidebar-width) flex-col border-r border-(--card-border) bg-(--dropdown-bg-solid) lg:flex"
     >
       <Link

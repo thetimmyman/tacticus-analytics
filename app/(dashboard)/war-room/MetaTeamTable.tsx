@@ -60,7 +60,7 @@ function Floor({ row }: { row: TeamRow }) {
   if (index == null) return <span aria-label="No team floor">—</span>
   return (
     <span className="inline-flex flex-wrap items-center justify-center gap-x-1 text-xs tabular-nums">
-      <RankIcon rank={index} size="sm" />
+      <RankIcon rank={index} size="sm" decorative />
       <span>{getRankName(index)}</span>
     </span>
   )

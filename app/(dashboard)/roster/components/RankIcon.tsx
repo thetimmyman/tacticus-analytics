@@ -11,6 +11,7 @@ interface RankIconProps {
   rank: number
   size?: 'sm' | 'md' | 'lg'
   showLabel?: boolean
+  decorative?: boolean
   className?: string
 }
 
@@ -32,6 +33,7 @@ export function RankIcon({
   rank,
   size = 'md',
   showLabel = false,
+  decorative = showLabel,
   className = ''
 }: RankIconProps) {
   const iconUrl = getRankIconUrl(rank)
@@ -52,7 +54,8 @@ export function RankIcon({
     <span className={`inline-flex items-center gap-1 ${className}`}>
       <Image
         src={iconUrl}
-        alt={rankName}
+        alt={decorative ? '' : rankName}
+        aria-hidden={decorative || undefined}
         width={iconSize}
         height={iconSize}
         className="object-contain"
