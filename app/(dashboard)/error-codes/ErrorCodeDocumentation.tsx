@@ -1,512 +1,339 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import {
-  Search,
-  AlertTriangle,
-  Info,
-  AlertCircle,
-  XCircle,
+  ArrowRight,
+  ChevronDown,
   Copy,
-  CheckCircle,
-  Bug
+  Link2,
+  Search,
+  Activity,
+  HelpCircle
 } from 'lucide-react'
-import { Button } from '@tacticus/ui-kit'
-import { Input } from '@tacticus/ui-kit'
-import { ApiErrorCode } from '@tacticus/app-core/api-errors'
-import { getVersionInfo } from '@tacticus/app-core/error-handler'
+import { Button, Input, PageHeader, Panel } from '@tacticus/ui-kit'
+import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
+import { FilterBar } from '@/app/components/ui/FilterBar'
+import version from '@/version.json'
+import {
+  entries,
+  findEntries,
+  resolveCode,
+  topics,
+  type ReferenceEntry
+} from './error-reference'
 
-interface ErrorCodeInfo {
-  code: string
-  category:
-    | 'validation'
-    | 'auth'
-    | 'not-found'
-    | 'conflict'
-    | 'external'
-    | 'database'
-    | 'email'
-    | 'internal'
-  httpStatus: number
-  description: string
-  commonCauses: string[]
-  troubleshooting: string[]
-  userMessage: string
-  retryable: boolean
+const pageSize = 12
+const support = '/faq#report-a-problem'
+const action =
+  'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm font-medium text-primary-wh40k hover:bg-(--hover-bg)'
+const headingId = (code: string) => 'reference-' + code
+function changeAnchor(code: string, push: boolean) {
+  const href = location.pathname + location.search + (code ? '#' + code : '')
+  if (push) history.pushState(history.state, '', href)
+  else history.replaceState(history.state, '', href)
 }
 
-const ERROR_CODE_INFO: Record<string, ErrorCodeInfo> = {
-  [ApiErrorCode.MISSING_REQUIRED_FIELDS]: {
-    code: 'MISSING_REQUIRED_FIELDS',
-    category: 'validation',
-    httpStatus: 400,
-    description: 'Required fields are missing from the request',
-    commonCauses: [
-      'Empty form submission',
-      'Missing API parameters',
-      'Invalid JSON payload'
-    ],
-    troubleshooting: [
-      'Check that all required fields are filled out',
-      'Verify the request body contains expected parameters',
-      'Ensure JSON is properly formatted'
-    ],
-    userMessage: 'Please fill out all required fields',
-    retryable: false
-  },
-  [ApiErrorCode.INVALID_API_KEY]: {
-    code: 'INVALID_API_KEY',
-    category: 'validation',
-    httpStatus: 400,
-    description: 'The provided API key is invalid or malformed',
-    commonCauses: [
-      'Expired API key',
-      'Incorrect key format',
-      'Copy-paste errors'
-    ],
-    troubleshooting: [
-      'Verify API key format is correct',
-      'Check if API key has expired',
-      'Generate a new API key if needed',
-      'Ensure no extra spaces or characters'
-    ],
-    userMessage: 'Please check your API key and try again',
-    retryable: false
-  },
-  [ApiErrorCode.INVALID_WEBHOOK_URL]: {
-    code: 'INVALID_WEBHOOK_URL',
-    category: 'validation',
-    httpStatus: 400,
-    description: 'Discord webhook URL format is invalid',
-    commonCauses: [
-      'Malformed URL',
-      'Non-Discord webhook',
-      'Missing webhook token'
-    ],
-    troubleshooting: [
-      'Verify URL starts with https://discord.com/api/webhooks/',
-      'Check that webhook ID and token are included',
-      'Test webhook URL in Discord'
-    ],
-    userMessage: 'Please enter a valid Discord webhook URL',
-    retryable: false
-  },
-
-  [ApiErrorCode.UNAUTHORIZED]: {
-    code: 'UNAUTHORIZED',
-    category: 'auth',
-    httpStatus: 401,
-    description: 'User authentication is required',
-    commonCauses: ['Expired session', 'Not logged in', 'Invalid credentials'],
-    troubleshooting: [
-      'Log out and log back in',
-      'Clear browser cookies and cache',
-      'Check if session has expired',
-      'Verify network connectivity'
-    ],
-    userMessage: 'Please log in to continue',
-    retryable: true
-  },
-  [ApiErrorCode.INSUFFICIENT_PERMISSIONS]: {
-    code: 'INSUFFICIENT_PERMISSIONS',
-    category: 'auth',
-    httpStatus: 403,
-    description: 'User lacks required permissions for this action',
-    commonCauses: [
-      'Member trying to access officer features',
-      'Wrong guild membership',
-      'Role not updated'
-    ],
-    troubleshooting: [
-      'Contact guild leadership for permission changes',
-      'Verify you are in the correct guild',
-      'Check your current role assignment',
-      'Refresh the page to update permissions'
-    ],
-    userMessage: 'You do not have permission to perform this action',
-    retryable: false
-  },
-  [ApiErrorCode.ADMIN_ACCESS_REQUIRED]: {
-    code: 'ADMIN_ACCESS_REQUIRED',
-    category: 'auth',
-    httpStatus: 403,
-    description: 'Administrative privileges are required',
-    commonCauses: [
-      'Non-admin attempting admin functions',
-      'Admin role not properly assigned'
-    ],
-    troubleshooting: [
-      'Contact a system administrator',
-      'Verify admin role assignment',
-      'Check if admin features are enabled'
-    ],
-    userMessage: 'Administrator access is required for this feature',
-    retryable: false
-  },
-
-  [ApiErrorCode.DISCORD_API_FAILURE]: {
-    code: 'DISCORD_API_FAILURE',
-    category: 'external',
-    httpStatus: 502,
-    description: 'Failed to communicate with Discord API',
-    commonCauses: [
-      'Discord API downtime',
-      'Rate limiting',
-      'Invalid webhook',
-      'Network issues'
-    ],
-    troubleshooting: [
-      'Check Discord service status',
-      'Wait a few minutes and retry',
-      'Verify webhook is still valid',
-      'Test webhook manually in Discord'
-    ],
-    userMessage:
-      'Discord service is temporarily unavailable. Please try again later.',
-    retryable: true
-  },
-  [ApiErrorCode.TACTICUS_API_FAILURE]: {
-    code: 'TACTICUS_API_FAILURE',
-    category: 'external',
-    httpStatus: 502,
-    description: 'Failed to communicate with Tacticus API',
-    commonCauses: ['Tacticus API downtime', 'Invalid API key', 'Rate limiting'],
-    troubleshooting: [
-      'Check Tacticus API status',
-      'Verify API key is valid',
-      'Wait for rate limit reset',
-      'Contact Tacticus support if persistent'
-    ],
-    userMessage:
-      'Tacticus API is temporarily unavailable. Please try again later.',
-    retryable: true
-  },
-
-  [ApiErrorCode.DATABASE_ERROR]: {
-    code: 'DATABASE_ERROR',
-    category: 'database',
-    httpStatus: 500,
-    description: 'Database operation failed',
-    commonCauses: ['Connection timeout', 'Query error', 'Database maintenance'],
-    troubleshooting: [
-      'Retry the operation',
-      'Check if data is valid',
-      'Wait a few minutes if database is under maintenance',
-      'Contact support if error persists'
-    ],
-    userMessage: 'Database error occurred. Please try again.',
-    retryable: true
-  },
-  [ApiErrorCode.FETCH_FAILED]: {
-    code: 'FETCH_FAILED',
-    category: 'database',
-    httpStatus: 500,
-    description: 'Failed to retrieve data from database',
-    commonCauses: [
-      'Connection issues',
-      'Query timeout',
-      'Invalid query parameters'
-    ],
-    troubleshooting: [
-      'Refresh the page',
-      'Check your internet connection',
-      'Try again in a few moments',
-      'Clear browser cache'
-    ],
-    userMessage: 'Failed to load data. Please refresh and try again.',
-    retryable: true
-  },
-
-  [ApiErrorCode.INTERNAL_SERVER_ERROR]: {
-    code: 'INTERNAL_SERVER_ERROR',
-    category: 'internal',
-    httpStatus: 500,
-    description: 'An unexpected server error occurred',
-    commonCauses: [
-      'Server overload',
-      'Unhandled exception',
-      'Configuration error'
-    ],
-    troubleshooting: [
-      'Retry the operation',
-      'Try again in a few minutes',
-      'Contact support with error details',
-      'Include the error ID if provided'
-    ],
-    userMessage:
-      'An unexpected error occurred. Please try again or contact support.',
-    retryable: true
+function ReferenceDetails({ entry }: { entry: ReferenceEntry }) {
+  const [feedback, setFeedback] = useState<{ manual?: string } | null>(null)
+  const sequence = useRef(0)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      sequence.current++
+      if (timer.current) clearTimeout(timer.current)
+    },
+    []
+  )
+  async function copy(link = false) {
+    const attempt = ++sequence.current
+    const value = link
+      ? location.origin + '/error-codes#' + entry.code
+      : entry.code
+    if (timer.current) clearTimeout(timer.current)
+    setFeedback(null)
+    try {
+      await navigator.clipboard.writeText(value)
+      if (attempt !== sequence.current) return
+      setFeedback({})
+      timer.current = setTimeout(() => setFeedback(null), 2200)
+    } catch {
+      if (attempt === sequence.current) setFeedback({ manual: value })
+    }
   }
+  return (
+    <div
+      role="region"
+      aria-labelledby={headingId(entry.code)}
+      id={'help-' + entry.code}
+      className="space-y-2 border-t border-(--card-border) bg-(--bg-secondary) px-(--kit-pad) py-3"
+    >
+      <p className="max-w-prose text-sm leading-relaxed text-primary-wh40k">
+        {entry.next}
+      </p>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-secondary-wh40k">
+        <span>{entry.topic}</span>
+        {entry.number && <span>· App code {entry.number}</span>}
+        {entry.status && <span>· HTTP {entry.status} by default</span>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => copy()} className={action}>
+          <Copy className="size-4" aria-hidden="true" />
+          Copy code
+        </button>
+        <button type="button" onClick={() => copy(true)} className={action}>
+          <Link2 className="size-4" aria-hidden="true" />
+          Copy link
+        </button>
+        <span role="status" className="text-sm text-primary-wh40k">
+          {feedback?.manual
+            ? 'Could not copy. Select the text below to copy it.'
+            : feedback
+              ? 'Copied'
+              : ''}
+        </span>
+      </div>
+      {feedback?.manual && (
+        <Input
+          className="min-h-11 text-base sm:text-sm"
+          aria-label="Copy manually"
+          readOnly
+          value={feedback.manual}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      )}
+    </div>
+  )
 }
 
-const getCategoryIcon = (category: string) => {
-  switch (category) {
-    case 'validation':
-      return <AlertCircle className="w-5 h-5 text-yellow-400" />
-    case 'auth':
-      return <XCircle className="w-5 h-5 text-red-400" />
-    case 'not-found':
-      return <Info className="w-5 h-5 text-blue-400" />
-    case 'external':
-      return <AlertTriangle className="w-5 h-5 text-orange-400" />
-    case 'database':
-      return <Bug className="w-5 h-5 text-purple-400" />
-    default:
-      return <XCircle className="w-5 h-5 text-red-400" />
-  }
-}
-
-const getCategoryColor = (category: string) => {
-  switch (category) {
-    case 'validation':
-      return 'border-yellow-500/30 bg-yellow-500/5'
-    case 'auth':
-      return 'border-red-500/30 bg-red-500/5'
-    case 'not-found':
-      return 'border-blue-500/30 bg-blue-500/5'
-    case 'external':
-      return 'border-orange-500/30 bg-orange-500/5'
-    case 'database':
-      return 'border-purple-500/30 bg-purple-500/5'
-    default:
-      return 'border-red-500/30 bg-red-500/5'
-  }
+function CodeRow({
+  entry,
+  open,
+  toggle
+}: {
+  entry: ReferenceEntry
+  open: boolean
+  toggle: () => void
+}) {
+  return (
+    <li
+      className={
+        'min-w-0 ' +
+        (open ? 'bg-(--hover-bg) inset-ring-1 inset-ring-(--accent)' : '')
+      }
+    >
+      <h2>
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center gap-2 px-(--kit-pad) py-3 text-left text-primary-wh40k hover:bg-(--hover-bg) focus-visible:-outline-offset-2"
+          aria-expanded={open}
+          id={headingId(entry.code)}
+          aria-controls={open ? 'help-' + entry.code : undefined}
+          onClick={toggle}
+        >
+          <span className="grid min-w-0 flex-1 gap-x-4 gap-y-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:items-center xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_10rem]">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <code className="min-w-0 text-xs font-semibold wrap-anywhere sm:text-sm">
+                {entry.code}
+              </code>
+              {entry.number && (
+                <span className="rounded-md border border-(--card-border) px-1.5 text-xs tabular-nums">
+                  {entry.number}
+                </span>
+              )}
+            </span>
+            <span className="text-sm font-normal leading-snug text-primary-wh40k">
+              {entry.meaning}
+            </span>
+            <span className="hidden text-xs font-medium text-secondary-wh40k xl:block">
+              {entry.topic}
+            </span>
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={
+              'size-4 shrink-0 motion-safe:transition-transform ' +
+              (open ? 'rotate-180' : '')
+            }
+          />
+        </button>
+      </h2>
+      {open && <ReferenceDetails entry={entry} />}
+    </li>
+  )
 }
 
 export function ErrorCodeDocumentation() {
-  const [searchTerm, setSearchTerm] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState<string>('all')
-  const [copiedCode, setCopiedCode] = useState<string | null>(null)
-
-  const versionInfo = getVersionInfo()
-
-  const filteredErrors = useMemo(() => {
-    let filtered = Object.values(ERROR_CODE_INFO)
-
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase()
-      filtered = filtered.filter(
-        (error) =>
-          error.code.toLowerCase().includes(term) ||
-          error.description.toLowerCase().includes(term) ||
-          error.userMessage.toLowerCase().includes(term) ||
-          error.troubleshooting.some((step) =>
-            step.toLowerCase().includes(term)
-          )
-      )
+  const input = useRef<HTMLInputElement>(null)
+  const [query, setQuery] = useState('')
+  const [topic, setTopic] = useState('')
+  const [limit, setLimit] = useState(pageSize)
+  const [current, setCurrent] = useState('')
+  const [pinned, setPinned] = useState('')
+  const [focus, setFocus] = useState('')
+  const rows = useMemo(() => {
+    const found = findEntries(query, topic)
+    const item = resolveCode(pinned)
+    return item ? [item, ...found.filter((entry) => entry !== item)] : found
+  }, [query, topic, pinned])
+  useEffect(() => {
+    function follow() {
+      const code = resolveCode(location.hash.slice(1))?.code ?? ''
+      if (code) {
+        setTopic('')
+        setQuery('')
+        setLimit(pageSize)
+      }
+      setCurrent(code)
+      setPinned(code)
+      setFocus(code)
     }
-
-    if (selectedCategory !== 'all') {
-      filtered = filtered.filter((error) => error.category === selectedCategory)
-    }
-
-    return filtered.sort((a, b) => a.code.localeCompare(b.code))
-  }, [searchTerm, selectedCategory])
-
-  const categories = useMemo(() => {
-    const cats = Array.from(
-      new Set(Object.values(ERROR_CODE_INFO).map((e) => e.category))
-    )
-    return [{ value: 'all', label: 'All Categories' }].concat(
-      cats.map((cat) => ({
-        value: cat,
-        label: cat.charAt(0).toUpperCase() + cat.slice(1)
-      }))
-    )
+    follow()
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
   }, [])
-
-  const copyErrorCode = async (code: string) => {
-    await navigator.clipboard.writeText(code)
-    setCopiedCode(code)
-    setTimeout(() => setCopiedCode(null), 2000)
+  useEffect(() => {
+    if (!focus) return
+    const target = document.getElementById(headingId(focus))
+    if (!target) return
+    target.focus({ preventScroll: true })
+    target.scrollIntoView?.({ block: 'start' })
+    setFocus('')
+  }, [focus])
+  function toggle(code: string) {
+    const next = current === code ? '' : code
+    changeAnchor(next, true)
+    setCurrent(next)
+    if (next) setFocus(next)
   }
-
+  function filter(text: string, value: string) {
+    if (location.hash) changeAnchor('', false)
+    setCurrent('')
+    setPinned('')
+    setFocus('')
+    setLimit(pageSize)
+    setQuery(text)
+    setTopic(value)
+  }
+  const matches = rows.slice(0, limit)
+  const total = rows.length
+  const more = total > limit
   return (
-    <div className="space-y-6">
-      {/* Header Info */}
-      <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-bold text-primary-wh40k">
-            Error Code System
-          </h2>
-          <div className="text-sm text-secondary-wh40k">
-            Version:{' '}
-            <span className="font-mono text-(--primary)">
-              {versionInfo.version}
-            </span>
-          </div>
-        </div>
-        <p className="text-secondary-wh40k mb-4">
-          All errors in the application include a unique error code and version
-          number for precise debugging. Use this reference to understand error
-          meanings and find troubleshooting steps.
-        </p>
-        <div className="bg-(--bg-secondary) hover:bg-card/80 transition-colors duration-200 rounded-lg p-4 font-mono text-sm">
-          <div className="text-secondary-wh40k mb-2">
-            Example Error Response:
-          </div>
-          <pre className="text-primary-wh40k">{`{
-  "success": false,
-  "error": {
-    "code": "UNAUTHORIZED",
-    "message": "Authentication required",
-    "retryable": true
-  },
-  "context": {
-    "version": "${versionInfo.version}",
-    "timestamp": "2025-09-16T...",
-    "endpoint": "/api/..."
-  }
-}`}</pre>
-        </div>
-      </div>
-
-      {/* Search and Filters */}
-      <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6">
-        <div className="flex flex-col md:flex-row gap-4">
-          <div className="flex-1">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-secondary-wh40k" />
+    <div className="mx-auto max-w-6xl space-y-(--kit-gap)">
+      <PageHeader
+        title="Error code reference"
+        description="Look up a code or describe what went wrong. Open a result for the next step."
+        meta={
+          <span className="text-xs text-secondary-wh40k">
+            v{version.version}
+          </span>
+        }
+        actions={
+          <Link href="/status" prefetch={false} className={action}>
+            <Activity aria-hidden="true" className="size-4" />
+            Service status
+          </Link>
+        }
+      />
+      <Panel>
+        <FilterBar
+          inlineSearch
+          search={
+            <div className="relative min-w-0 flex-1 basis-56">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-secondary-wh40k"
+                aria-hidden="true"
+              />
               <Input
-                type="text"
-                placeholder="Search error codes, descriptions, or troubleshooting steps..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10"
+                aria-label="Find an error"
+                ref={input}
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
+                value={query}
+                placeholder="Code, number or HTTP status"
+                className="min-h-11 min-w-0 pl-9! text-base placeholder:opacity-100! sm:text-sm"
+                onChange={(e) => filter(e.target.value, topic)}
               />
             </div>
-          </div>
-          <div className="md:w-48">
+          }
+          primaryFilters={
             <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="w-full px-4 py-2 bg-(--card-bg) border border-(--card-border) rounded-lg text-primary-wh40k"
+              aria-label="Topic"
+              className="h-11 min-w-0 flex-1 basis-48 rounded-lg border border-(--card-border) bg-(--input-bg) pl-2 text-base text-primary-wh40k sm:max-w-56 sm:text-sm"
+              value={topic}
+              onChange={(e) => filter(query, e.target.value)}
             >
-              {categories.map((cat) => (
-                <option key={cat.value} value={cat.value}>
-                  {cat.label}
+              <option value="">All topics</option>
+              {topics.map((name) => (
+                <option key={name} value={name}>
+                  {name}
                 </option>
               ))}
             </select>
-          </div>
-        </div>
-
-        <div className="mt-4 flex items-center gap-4 text-sm text-secondary-wh40k">
-          <span>
-            Found {filteredErrors.length} error code
-            {filteredErrors.length !== 1 ? 's' : ''}
-          </span>
-          {searchTerm && (
-            <button
-              onClick={() => setSearchTerm('')}
-              className="text-(--primary) hover:underline"
-            >
-              Clear search
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Error Code List */}
-      <div className="space-y-4">
-        {filteredErrors.map((error) => (
-          <div
-            key={error.code}
-            className={`border rounded-lg p-6 ${getCategoryColor(error.category)}`}
+          }
+          activeCount={Number(!!topic) + Number(!!query)}
+          onReset={() => {
+            filter('', '')
+            input.current?.focus()
+          }}
+          resultCount={
+            total === entries.length
+              ? 'Showing ' + matches.length + ' of ' + total + ' codes'
+              : total === 1
+                ? '1 matching code'
+                : total + ' matching codes'
+          }
+        />
+      </Panel>
+      {total ? (
+        <Panel flush>
+          <ul
+            className="divide-y divide-(--card-border)"
+            aria-label="Error codes"
           >
-            <div className="flex items-start justify-between mb-4">
-              <div className="flex items-center gap-3">
-                {getCategoryIcon(error.category)}
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-bold text-primary-wh40k font-mono">
-                      {error.code}
-                    </h3>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => copyErrorCode(error.code)}
-                      className="p-1 h-auto"
-                    >
-                      {copiedCode === error.code ? (
-                        <CheckCircle className="w-4 h-4 text-green-400" />
-                      ) : (
-                        <Copy className="w-4 h-4" />
-                      )}
-                    </Button>
-                  </div>
-                  <p className="text-secondary-wh40k text-sm">
-                    {error.category.charAt(0).toUpperCase() +
-                      error.category.slice(1)}{' '}
-                    Error • HTTP {error.httpStatus}
-                  </p>
-                </div>
-              </div>
-              <div
-                className={`px-3 py-1 rounded text-xs font-medium ${
-                  error.retryable
-                    ? 'bg-green-500/20 text-green-400'
-                    : 'bg-gray-500/20 text-gray-400'
-                }`}
+            {matches.map((entry) => (
+              <CodeRow
+                key={entry.code}
+                entry={entry}
+                open={entry.code === current}
+                toggle={() => toggle(entry.code)}
+              />
+            ))}
+          </ul>
+          {more && (
+            <div className="border-t border-(--card-border) p-2">
+              <Button
+                variant="ghost"
+                className="min-h-11 w-full gap-2 text-sm"
+                onClick={() => {
+                  setLimit(limit + pageSize)
+                  setFocus(rows[limit]?.code ?? '')
+                }}
               >
-                {error.retryable ? 'Retryable' : 'Not Retryable'}
-              </div>
+                Show more · {total - limit} remaining
+                <ChevronDown className="size-4" aria-hidden="true" />
+              </Button>
             </div>
-
-            <div className="space-y-4">
-              <div>
-                <h4 className="font-semibold text-primary-wh40k mb-2">
-                  Description
-                </h4>
-                <p className="text-secondary-wh40k">{error.description}</p>
-              </div>
-
-              <div>
-                <h4 className="font-semibold text-primary-wh40k mb-2">
-                  User Message
-                </h4>
-                <p className="text-secondary-wh40k italic">
-                  &quot;{error.userMessage}&quot;
-                </p>
-              </div>
-
-              <div>
-                <h4 className="font-semibold text-primary-wh40k mb-2">
-                  Common Causes
-                </h4>
-                <ul className="list-disc list-inside text-secondary-wh40k space-y-1">
-                  {error.commonCauses.map((cause) => (
-                    <li key={cause}>{cause}</li>
-                  ))}
-                </ul>
-              </div>
-
-              <div>
-                <h4 className="font-semibold text-primary-wh40k mb-2">
-                  Troubleshooting Steps
-                </h4>
-                <ol className="list-decimal list-inside text-secondary-wh40k space-y-1">
-                  {error.troubleshooting.map((step) => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {filteredErrors.length === 0 && (
-        <div className="text-center py-12">
-          <Search className="w-12 h-12 text-secondary-wh40k mx-auto mb-4" />
-          <h3 className="text-lg font-semibold text-primary-wh40k mb-2">
-            No error codes found
-          </h3>
-          <p className="text-secondary-wh40k">
-            Try adjusting your search terms or category filter
+          )}
+        </Panel>
+      ) : (
+        <Panel title="No matching codes" headingLevel={2}>
+          <p className="text-sm">
+            Try the code without the version number, or clear the topic filter.
           </p>
-        </div>
+        </Panel>
       )}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <p className="max-w-prose text-xs leading-relaxed text-secondary-wh40k">
+          HTTP status can vary by request. When reporting a problem, include the
+          code, app version and page. Leave out private details.
+        </p>
+        <Link className={action} href={support} prefetch={false}>
+          <HelpCircle className="size-4" aria-hidden="true" />
+          Report a problem
+          <ArrowRight className="size-4" aria-hidden="true" />
+        </Link>
+      </div>
     </div>
   )
 }

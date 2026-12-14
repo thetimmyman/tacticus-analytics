@@ -10,6 +10,28 @@ describe('workspace visibility', () => {
   const guildOps = workspaces.find((workspace) => workspace.id === 'guild-ops')
   const tools = workspaces.find((workspace) => workspace.id === 'tools')
 
+  it('lists the error code reference in Settings for active guild members', () => {
+    const href = '/error-codes'
+    const workspace = resolveActiveWorkspace(href)
+    expect(workspace.id).toBe('settings')
+    for (const effectiveRole of [
+      'member',
+      'officer',
+      'leader',
+      'onboarding'
+    ] as const) {
+      const entry = (inactive = false) =>
+        getVisibleWorkspaceSections(workspace, {
+          effectiveRole,
+          hideAnalytics: inactive,
+          hasProfile: !inactive
+        }).find((s) => s.href === href)
+      if (effectiveRole === 'onboarding') expect(entry()).toBeUndefined()
+      else expect(entry()?.label).toBe('Error codes')
+      expect(entry(true)).toBeUndefined()
+    }
+  })
+
   it('opens the roadmap within Community from signed-in navigation', () => {
     const workspace = resolveActiveWorkspace('/community/roadmap')
     expect(workspace.id).toBe('community')

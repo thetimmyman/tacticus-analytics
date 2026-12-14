@@ -40,7 +40,7 @@ export type LegacyErrorOptions = {
   [key: string]: unknown
 }
 
-const LEGACY_STATUS_BY_CODE: Record<string, number> = {
+export const LEGACY_STATUS_BY_CODE: Readonly<Record<string, number>> = {
   AUTHENTICATION_REQUIRED: 401,
   UNAUTHORIZED: 401,
   SESSION_EXPIRED: 401,

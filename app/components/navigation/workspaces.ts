@@ -301,7 +301,7 @@ export const workspaces: Workspace[] = [
     mobileTab: true,
     icon: Settings,
     primaryHref: '/profile',
-    match: ['/profile', '/api-keys', '/guild-settings'],
+    match: ['/profile', '/api-keys', '/guild-settings', '/error-codes'],
     sections: [
       { href: '/profile', label: 'Profile' },
       // Makes `/guild-management/settings` reachable without Guild Ops; its ONLY nav entry.
@@ -318,6 +318,11 @@ export const workspaces: Workspace[] = [
       {
         href: '/api-keys',
         label: 'Guild API Key',
+        roles: ['member', 'officer', 'leader']
+      },
+      {
+        href: '/error-codes',
+        label: 'Error codes',
         roles: ['member', 'officer', 'leader']
       }
     ]
