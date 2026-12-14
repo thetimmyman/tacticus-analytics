@@ -26,13 +26,13 @@ const accentByVariant = {
     fill: 'from-(--accent) to-(--warning)',
     dotActive:
       'bg-(--warning) ring-[color-mix(in_srgb,var(--warning)_40%,transparent)]',
-    readout: 'text-(--warning)'
+    readout: 'text-primary-wh40k'
   },
   accent: {
     fill: 'from-[color-mix(in_srgb,var(--accent)_60%,transparent)] to-(--accent)',
     dotActive:
       'bg-accent-wh40k ring-[color-mix(in_srgb,var(--accent)_40%,transparent)]',
-    readout: 'text-(--accent)'
+    readout: 'text-primary-wh40k'
   }
 }
 
@@ -88,15 +88,18 @@ export function SnapPointSlider({
     }
   }
 
-  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+  const setFromPointer = (event: PointerEvent<HTMLDivElement>) => {
     if (disabled || ordered.length <= 1) return
     const bounds = event.currentTarget.getBoundingClientRect()
+    if (!bounds.width) return
     const ratio = (event.clientX - bounds.left) / bounds.width
     setIndex(Math.round(ratio * (ordered.length - 1)))
   }
 
   return (
-    <div className={clsx('flex w-full min-w-0 items-center gap-3', className)}>
+    <div
+      className={clsx('flex w-full min-w-0 items-center gap-5 pl-3', className)}
+    >
       <div
         role="slider"
         tabIndex={disabled ? -1 : 0}
@@ -108,9 +111,21 @@ export function SnapPointSlider({
         aria-disabled={disabled || undefined}
         aria-describedby={ariaDescribedBy}
         onKeyDown={handleKeyDown}
-        onPointerDown={handlePointerDown}
+        onPointerDown={(event) => {
+          if (disabled || event.button !== 0 || !event.isPrimary) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          if (event.pointerType !== 'touch') setFromPointer(event)
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId))
+            setFromPointer(event)
+        }}
+        onPointerUp={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId))
+            setFromPointer(event)
+        }}
         className={clsx(
-          'relative min-h-[44px] flex-1 min-w-0 cursor-pointer touch-manipulation py-5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-primary)',
+          'relative min-h-[44px] flex-1 min-w-0 cursor-pointer touch-pan-y select-none pt-5 pb-5 sm:pb-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg-primary)',
           disabled && 'cursor-not-allowed opacity-50'
         )}
       >
@@ -124,39 +139,37 @@ export function SnapPointSlider({
             )}
             style={{ width: `${fillPercent}%` }}
           />
-        </div>
-
-        {/* Snap dots */}
-        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 pointer-events-none">
-          {ordered.map((snap, i) => {
-            const isActive = i === selectedIndex
-            const isPassed = i < selectedIndex
-            const left =
-              ordered.length <= 1 ? 0 : (i / (ordered.length - 1)) * 100
-            return (
-              <span
-                key={snap}
-                className="absolute flex h-11 w-11 -translate-x-1/2 items-center justify-center"
-                style={{ left: `${left}%` }}
-                aria-hidden="true"
-              >
+          {/* Snap dots */}
+          <div className="pointer-events-none absolute inset-0">
+            {ordered.map((snap, i) => {
+              const isActive = i === selectedIndex
+              const isPassed = i < selectedIndex
+              const left =
+                ordered.length <= 1 ? 0 : (i / (ordered.length - 1)) * 100
+              return (
                 <span
-                  className={clsx(
-                    'rounded-full ring-2 ring-transparent transition-all',
-                    isActive
-                      ? clsx('h-4 w-4 ring-4', styles.dotActive)
-                      : isPassed
-                        ? 'h-2.5 w-2.5 bg-accent-wh40k'
-                        : 'h-2.5 w-2.5 bg-[color-mix(in_srgb,var(--text-secondary)_50%,transparent)]'
-                  )}
-                />
-              </span>
-            )
-          })}
+                  key={snap}
+                  className="absolute top-1/2 flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+                  style={{ left: `${left}%` }}
+                  aria-hidden="true"
+                >
+                  <span
+                    className={clsx(
+                      'rounded-full ring-2 ring-transparent transition-all',
+                      isActive
+                        ? clsx('h-4 w-4 ring-4', styles.dotActive)
+                        : isPassed
+                          ? 'h-2.5 w-2.5 bg-accent-wh40k'
+                          : 'h-2.5 w-2.5 bg-[color-mix(in_srgb,var(--text-secondary)_50%,transparent)]'
+                    )}
+                  />
+                </span>
+              )
+            })}
+          </div>
         </div>
-
         {/* Snap labels */}
-        <div className="relative mt-4 hidden h-4 text-xs font-mono text-[color-mix(in_srgb,var(--text-secondary)_70%,transparent)] sm:block">
+        <div className="relative mt-4 hidden h-4 text-xs font-mono text-secondary-wh40k sm:block">
           {ordered.map((snap, i) => {
             const left =
               ordered.length <= 1 ? 0 : (i / (ordered.length - 1)) * 100

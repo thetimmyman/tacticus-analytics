@@ -1,113 +1,25 @@
 'use client'
-
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { dbClient } from '@/app/lib/db/client'
 import { Button } from '@tacticus/ui-kit'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
-import {
-  Copy,
-  RefreshCw,
-  Trash,
-  Plus,
-  CheckCircle2,
-  AlertCircle,
-  MessageSquare
-} from 'lucide-react'
+import { Copy, RefreshCw, Plus, CheckCircle2 } from 'lucide-react'
 import { createComponentLogger } from '@/app/lib/logging/client'
-const logger = createComponentLogger('components.discord.DiscordIntegration')
 import { cn } from '@/app/lib/utils/cn'
 import { useGuildDisplayLabel } from '@/app/lib/hooks/useGuildDisplayLabel'
+import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
+import { BotCommandGuide } from './BotCommandGuide'
 
+const logger = createComponentLogger('components.discord.DiscordIntegration')
 const DISCORD_APP_ID =
   process.env.NEXT_PUBLIC_DISCORD_APPLICATION_ID || '1362473802243637389'
 const BOT_INVITE_BASE_URL = `https://discord.com/api/oauth2/authorize?client_id=${DISCORD_APP_ID}&permissions=2048&scope=bot%20applications.commands`
-
-const BOT_COMMANDS: { command: string; description: string; hint?: string }[] =
-  [
-    {
-      command: '/help',
-      description: 'List every slash command with output previews.'
-    },
-    {
-      command: '/link <invite-code>',
-      description:
-        'Manually link this Discord server using a dashboard invite code.',
-      hint: 'Use only if the OAuth flow fails or you need to relink without generating a fresh invite.'
-    },
-    {
-      command: '/link-cluster <invite-code>',
-      description:
-        'Link every guild tied to a cluster invite to this server all at once.',
-      hint: 'Only works with cluster-scope invites and will fail if the server already hosts another cluster.'
-    },
-    {
-      command: '/set-default-guild guild:<tag-or-code>',
-      description:
-        'Bind the current channel (or the provided channel) to a default guild context.',
-      hint: 'Set this once per channel so `/tokens`, `/bombs`, and reminders know which guild to target.'
-    },
-    {
-      command: '/set-user-guild guild:<tag-or-code>',
-      description:
-        'Set or clear your personal default guild so commands auto-target it for you.',
-      hint: 'Use `action:clear` to remove the personal default. Overrides channel defaults for your user.'
-    },
-    {
-      command: '/unlink guild:<tag-or-code>',
-      description:
-        'Remove a guild link from this server if it leaves your cluster or needs a dedicated Discord.'
-    },
-    {
-      command: '/status',
-      description:
-        'Display the guild linked to this server with quick action reminders.'
-    },
-    {
-      command: '/tokens',
-      description:
-        'Guild token reserves plus bomb readiness for all active members.'
-    },
-    {
-      command: '/bombs',
-      description:
-        'Bomb cooldown tracker with an option to show only ready players.'
-    },
-    {
-      command: '/token-reminder',
-      description:
-        'Enable or disable automated token cap reminders for a chosen channel.'
-    },
-    {
-      command: '/token-usage',
-      description:
-        'Highlight top token spenders, season totals, and distribution stats.'
-    },
-    {
-      command: '/guild-stats',
-      description:
-        "Summarize the current season's boss progress by tier and loop."
-    },
-    {
-      command: '/raid-status',
-      description:
-        'Raid damage overview with recent activity feed and top performers.'
-    },
-    {
-      command: '/player-tokens <player>',
-      description: 'Quick token and bomb snapshot for a specific roster member.'
-    },
-    {
-      command: '/player-stats <player>',
-      description: 'Drill into a single player’s battle and bomb performance.'
-    }
-  ]
 
 interface DiscordInvite {
   id: number
   invite_code: string
   created_at: string
-  expires_at: string
+  expires_at: string | null
   is_active: boolean
   current_uses: number
   max_uses: number
@@ -148,16 +60,14 @@ function resolveDiscordError(
   if (code === DISCORD_TABLE_MISSING_CODE) {
     return {
       kind: 'missing_tables',
-      message:
-        'Discord integration tables were not found. Run your latest database migrations (e.g. npm run db:migrate) to create the discord_invite_codes and discord_server_guilds tables.'
+      message: 'Discord setup is unavailable. Try again later.'
     }
   }
 
   if (code === DISCORD_PERMISSION_CODE) {
     return {
       kind: 'permission',
-      message:
-        'The current database role lacks access to the Discord integration tables. Verify Row Level Security policies and service-role permissions.'
+      message: 'Your account doesn’t have access to this Discord connection.'
     }
   }
 
@@ -177,7 +87,18 @@ export function DiscordIntegration({
   const [mappings, setMappings] = useState<DiscordMapping[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
-  const [copiedCode, setCopiedCode] = useState<string | null>(null)
+
+  const [removing, selectInvite] = useState<DiscordInvite | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [copy, setCopy] = useState<{
+    id: number
+    kind: 'link' | 'code'
+    fallback?: string
+  } | null>(null)
+  const [notice, report] = useState('')
+  const fallback = useRef<HTMLInputElement>(null)
+  const add = useRef<HTMLButtonElement>(null)
   const [error, setError] = useState<DiscordErrorState | null>(null)
   const hasMounted = useHasMounted()
 
@@ -188,6 +109,9 @@ export function DiscordIntegration({
   const loadDiscordData = useCallback(async () => {
     try {
       setLoading(true)
+      setFailed(false)
+      setCopy(null)
+      report('')
       setError(null)
 
       const { data: inviteData, error: inviteError } = await supabase
@@ -201,7 +125,9 @@ export function DiscordIntegration({
         inviteData?.filter(
           (invite) =>
             invite.is_active &&
-            (invite.current_uses ?? 0) < (invite.max_uses ?? 1)
+            (!invite.expires_at ||
+              new Date(invite.expires_at).getTime() > Date.now()) &&
+            (invite.current_uses ?? 0) < (invite.max_uses ?? 0)
         ) ?? []
       setInvites(filteredInvites as DiscordInvite[])
 
@@ -215,6 +141,7 @@ export function DiscordIntegration({
       setMappings((mappingData || []) as DiscordMapping[])
     } catch (error) {
       logger.error({ err: error }, 'Failed to load Discord data:')
+      setFailed(true)
       setInvites([])
       setMappings([])
       setError(
@@ -230,7 +157,10 @@ export function DiscordIntegration({
 
   const createInviteCode = async () => {
     try {
+      if (creating || loading || failed || isMember) return
       setCreating(true)
+      setError(null)
+      report('')
 
       const { data, error } = await supabase
         .from('discord_invite_codes')
@@ -249,7 +179,7 @@ export function DiscordIntegration({
       if (error) throw error
 
       setInvites((prev) => [data as DiscordInvite, ...prev])
-      logger.info('Discord invite code created')
+      report('Invite created. Copy the bot link or code below.')
     } catch (error) {
       logger.error({ err: error }, 'Failed to create invite code:')
       setError(
@@ -261,6 +191,10 @@ export function DiscordIntegration({
   }
 
   const deactivateInvite = async (inviteId: number) => {
+    if (deleting || isMember || failed) return
+    setDeleting(true)
+    setError(null)
+    report('')
     try {
       const { error } = await supabase
         .from('discord_invite_codes')
@@ -270,33 +204,17 @@ export function DiscordIntegration({
       if (error) throw error
 
       setInvites((prev) => prev.filter((invite) => invite.id !== inviteId))
+      if (copy?.id === inviteId) setCopy(null)
+      report('Invite disabled.')
     } catch (error) {
       logger.error({ err: error }, 'Failed to deactivate invite:')
       setError(
         resolveDiscordError(error, 'Unable to deactivate the invite code.')
       )
-    }
-  }
-
-  const copyInviteLink = async (inviteCode: string) => {
-    const botInviteUrl = `${BOT_INVITE_BASE_URL}&state=${encodeURIComponent(inviteCode)}`
-
-    try {
-      await navigator.clipboard.writeText(botInviteUrl)
-      setCopiedCode(`link-${inviteCode}`)
-      setTimeout(() => setCopiedCode(null), 2000)
-    } catch (error) {
-      logger.error({ err: error }, 'Failed to copy to clipboard:')
-    }
-  }
-
-  const copyInviteCode = async (inviteCode: string) => {
-    try {
-      await navigator.clipboard.writeText(inviteCode)
-      setCopiedCode(`code-${inviteCode}`)
-      setTimeout(() => setCopiedCode(null), 2000)
-    } catch (error) {
-      logger.error({ err: error }, 'Failed to copy to clipboard:')
+    } finally {
+      setDeleting(false)
+      selectInvite(null)
+      requestAnimationFrame(() => add.current?.focus())
     }
   }
 
@@ -305,438 +223,260 @@ export function DiscordIntegration({
       setLoading(false)
       return
     }
-
-    loadDiscordData()
+    void loadDiscordData()
   }, [isMember, loadDiscordData])
 
-  if (isMember) {
-    return (
-      <div className={cn(className)}>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <AlertCircle className="w-8 h-8 text-yellow-500 mx-auto mb-2" />
-            <p className="text-secondary-wh40k">
-              Discord integration is only available to guild officers and
-              leaders.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+  const copyInvite = async (invite: DiscordInvite, kind: 'code' | 'link') => {
+    const value =
+      kind === 'code'
+        ? invite.invite_code
+        : BOT_INVITE_BASE_URL +
+          '&state=' +
+          encodeURIComponent(invite.invite_code)
+    if (
+      invite.expires_at &&
+      new Date(invite.expires_at).getTime() <= Date.now()
+    ) {
+      setInvites((current) => current.filter((row) => row.id !== invite.id))
+      report('This invite expired. Create a new one to connect.')
+      return
+    }
+    report('')
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopy({ id: invite.id, kind })
+    } catch {
+      setCopy({ id: invite.id, kind, fallback: value })
+      requestAnimationFrame(() => fallback.current?.select())
+    }
+  }
+  function formatDate(time: string) {
+    const date = new Date(time)
+    if (!hasMounted || !Number.isFinite(date.getTime())) return '—'
+    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(
+      date
     )
   }
-
-  const activeMappings = mappings.filter((m: any) => m.is_active)
-  const botInviteTemplate = `${BOT_INVITE_BASE_URL}&state=<INVITE_CODE>`
-
+  if (isMember)
+    return <p>Ask your guild’s officers or leader to connect Discord.</p>
+  const links = mappings.filter((mapping) => mapping.is_active)
   return (
-    <div className={cn('space-y-6', className)}>
-      {error && (
-        <Card className="border-red-500/40 bg-red-500/10">
-          <CardContent className="p-4 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-red-500 mt-0.5" />
-            <div>
-              <p className="text-sm text-red-100">{error.message}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-3 border-red-500/40 text-red-200 hover:bg-red-500/10"
-                onClick={loadDiscordData}
-              >
-                <RefreshCw className="w-4 h-4 mr-2" />
-                Retry
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+    <div
+      className={cn(
+        'space-y-(--kit-pad) text-sm text-primary-wh40k',
+        className
       )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="h-5 w-5 text-[#5865F2]" />
-              Discord Bot Integration
-            </div>
-            {/* Status Badge */}
-            {activeMappings.length > 0 ? (
-              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-green-100 text-green-800 text-sm">
-                <CheckCircle2 className="w-4 h-4" />
-                <span className="font-medium">Connected</span>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-gray-100 text-gray-600 text-sm">
-                <AlertCircle className="w-4 h-4" />
-                <span>Not Connected</span>
-              </div>
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-40 wrap-anywhere">
+          <p className="flex items-center gap-1.5 font-semibold">
+            {!!links.length && (
+              <CheckCircle2 aria-hidden="true" className="size-4 shrink-0" />
             )}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {/* Current Status */}
-          <div className="p-4 bg-(--bg-secondary) rounded-lg">
-            <div className="flex items-start gap-3">
-              <div className="text-[#5865F2] mt-1">
-                <MessageSquare className="h-6 w-6" />
-              </div>
-              <div className="flex-1">
-                <h4 className="font-medium text-primary-wh40k mb-1">
-                  Discord Bot Commands
-                </h4>
-                {activeMappings.length > 0 ? (
-                  <p className="text-secondary-wh40k text-sm mb-2">
-                    Your guild is connected to {activeMappings.length} Discord
-                    server{activeMappings.length !== 1 ? 's' : ''}. Members can
-                    now use bot commands like{' '}
-                    <code className="bg-(--bg-primary) px-1 rounded-sm">
-                      /tokens
-                    </code>{' '}
-                    and{' '}
-                    <code className="bg-(--bg-primary) px-1 rounded-sm">
-                      /help
-                    </code>
-                    .
-                  </p>
-                ) : (
-                  <p className="text-secondary-wh40k text-sm mb-2">
-                    Connect your Discord server to enable bot commands for guild
-                    members. The bot provides real-time token tracking, raid
-                    status, and more.
-                  </p>
-                )}
-                <div className="flex items-center gap-4 text-xs text-(--text-tertiary)">
-                  <span>&bull; Real-time token &amp; bomb status</span>
-                  <span>&bull; Raid progress updates</span>
-                  <span>&bull; Player performance stats</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {!activeMappings.length && (
-            <>
-              {/* Setup Instructions */}
-              <div className="p-4 bg-blue-500/5 border border-blue-500/10 rounded-lg space-y-4">
-                <div>
-                  <h4 className="font-medium text-primary-wh40k mb-3 flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-blue-500" />
-                    Quick Setup Guide
-                  </h4>
-                  <ol className="text-sm text-secondary-wh40k space-y-3 pl-4">
-                    <li className="flex items-start gap-2">
-                      <span className="shrink-0 w-5 h-5 bg-blue-100 text-blue-600 rounded-full text-xs font-semibold flex items-center justify-center mt-0.5">
-                        1
-                      </span>
-                      <span>
-                        Click <strong>Create Invite</strong>. This mints a
-                        single-use code and adds it to the invite list on the
-                        right.
-                      </span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="shrink-0 w-5 h-5 bg-blue-100 text-blue-600 rounded-full text-xs font-semibold flex items-center justify-center mt-0.5">
-                        2
-                      </span>
-                      <span>
-                        Next to that code, choose <strong>Copy Bot Link</strong>
-                        . It copies the full Discord OAuth URL (template below)
-                        with your invite code in the <code>state</code>{' '}
-                        parameter. Paste the link into a new browser tab to open
-                        the Discord authorization screen.
-                      </span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="shrink-0 w-5 h-5 bg-blue-100 text-blue-600 rounded-full text-xs font-semibold flex items-center justify-center mt-0.5">
-                        3
-                      </span>
-                      <span>
-                        Select the Discord server where you have the{' '}
-                        <strong>Manage Server</strong> permission, then click{' '}
-                        <strong>Authorize</strong> to add the bot.
-                      </span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="shrink-0 w-5 h-5 bg-blue-100 text-blue-600 rounded-full text-xs font-semibold flex items-center justify-center mt-0.5">
-                        4
-                      </span>
-                      <span>
-                        In your Discord server, type{' '}
-                        <code className="bg-(--bg-primary) px-1 rounded-sm">
-                          /link
-                        </code>{' '}
-                        and paste the invite code (use{' '}
-                        <strong>Copy Code</strong> above, or paste the full bot
-                        link — the bot will extract the code automatically).
-                      </span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="shrink-0 w-5 h-5 bg-green-100 text-green-600 rounded-full flex items-center justify-center mt-0.5">
-                        <CheckCircle2 className="w-3 h-3" />
-                      </span>
-                      <span>
-                        Once linked, try commands like{' '}
-                        <code className="bg-(--bg-primary) px-1 rounded-sm">
-                          /tokens
-                        </code>{' '}
-                        or{' '}
-                        <code className="bg-(--bg-primary) px-1 rounded-sm">
-                          /help
-                        </code>
-                        . Create another invite if you need to link an
-                        additional server.
-                      </span>
-                    </li>
-                  </ol>
-                </div>
-                <div className="rounded-lg bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] border border-card-border/50 p-3 text-xs text-secondary-wh40k">
-                  <p className="font-semibold text-primary-wh40k mb-2">
-                    Manual bot invite URL template
-                  </p>
-                  <div className="overflow-x-auto">
-                    <code className="whitespace-nowrap bg-[color-mix(in_srgb,var(--bg-primary)_80%,transparent)] px-2 py-1 rounded-sm">
-                      {botInviteTemplate}
-                    </code>
-                  </div>
-                  <p className="mt-2">
-                    Replace <code>&lt;INVITE_CODE&gt;</code> with the code shown
-                    in the list. The <code>state</code> value is how Tacticus
-                    Analytics links your Discord server to{' '}
-                    <strong>{guildDisplayLabel}</strong>.
-                  </p>
-                  <p className="mt-2">
-                    Used or disabled invites disappear from this list
-                    automatically, keeping only the links that are ready for
-                    deployment.
-                  </p>
-                </div>
-              </div>
-            </>
-          )}
-
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-primary-wh40k">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]">
-                <MessageSquare className="w-4 h-4 text-(--accent)" />
-              </span>
-              <h4 className="font-medium">Slash Command Reference</h4>
-            </div>
-            <div className="text-sm space-y-3">
-              {BOT_COMMANDS.map((entry) => (
-                <div key={entry.command} className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <code className="bg-[color-mix(in_srgb,var(--bg-secondary)_70%,transparent)] px-2 py-1 rounded-sm text-primary-wh40k font-mono text-sm">
-                      {entry.command}
-                    </code>
-                    <span className="text-secondary-wh40k">
-                      {entry.description}
-                    </span>
-                  </div>
-                  {entry.hint && (
-                    <p className="text-xs text-(--text-tertiary)">
-                      {entry.hint}
-                    </p>
-                  )}
-                </div>
+            {loading
+              ? 'Checking servers…'
+              : failed
+                ? 'Connection unavailable'
+                : links.length
+                  ? links.length +
+                    ' server' +
+                    (links.length === 1 ? '' : 's') +
+                    ' connected'
+                  : 'No server connected'}
+          </p>
+          <p className="text-xs text-secondary-wh40k">{guildDisplayLabel}</p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="min-h-11 gap-2"
+          onClick={loadDiscordData}
+          disabled={loading || creating || deleting}
+        >
+          <RefreshCw aria-hidden="true" className="size-4" />
+          {failed ? 'Try again' : 'Refresh'}
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="border-l-2 border-(--danger) pl-2">
+          {error.message}
+        </p>
+      )}
+      {!failed && !loading && (
+        <>
+          {links.length > 0 && (
+            <ul className="space-y-1">
+              {links.map((mapping) => (
+                <li
+                  key={mapping.discord_guild_id}
+                  className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-(--hover-bg) px-3 py-2"
+                >
+                  <span>Server · …{mapping.discord_guild_id.slice(-4)}</span>
+                  <span className="text-xs text-secondary-wh40k">
+                    Linked {formatDate(mapping.linked_at)}
+                  </span>
+                </li>
               ))}
-            </div>
-          </div>
-          {/* Permission Info */}
-          <div className="p-3 bg-amber-500/5 border border-amber-500/10 rounded-lg">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
-              <div className="text-sm">
-                <div className="font-medium text-amber-700 dark:text-amber-400 mb-1">
-                  Bot Access Permissions
-                </div>
-                <div className="text-secondary-wh40k space-y-1">
-                  <div>
-                    <strong>Officers:</strong> Access to {guildDisplayLabel}{' '}
-                    guild data only
-                  </div>
-                  {clusterCode && userRole === 'leader' && (
-                    <div>
-                      <strong>Leaders:</strong> Access to entire {clusterCode}{' '}
-                      cluster data
-                    </div>
-                  )}
-                  <div className="text-xs text-(--text-tertiary) mt-2">
-                    Bot commands are secure - users can only access data
-                    they&#39;re authorized for
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Active Invites */}
-      <Card>
-        <CardContent className="pt-6 space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-primary-wh40k uppercase tracking-wide leading-tight">
-                Discord Invite Codes
-              </h3>
-              <p className="text-xs text-secondary-wh40k mt-1 leading-relaxed">
-                Generate a Discord invite code to link the Tacticus Analytics
-                Discord Bot to your server.
+            </ul>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-(--card-border) pt-(--kit-gap)">
+            <div className="min-w-0 flex-1 basis-40">
+              <h3 className="font-semibold">Bot invites · {invites.length}</h3>
+              <p className="text-xs text-secondary-wh40k">
+                Each new invite works once and expires in 30 days.
               </p>
             </div>
             <Button
-              onClick={createInviteCode}
-              disabled={creating}
+              type="button"
               size="sm"
-              className="flex items-center gap-2 w-full sm:w-auto justify-center"
+              ref={add}
+              className="min-h-11 gap-1"
+              disabled={creating || deleting}
+              onClick={createInviteCode}
             >
-              {creating ? (
-                <RefreshCw className="w-4 h-4 animate-spin" />
-              ) : (
-                <Plus className="w-4 h-4" />
-              )}
-              Create Invite
+              <Plus aria-hidden="true" className="size-4" />
+              {creating ? 'Creating…' : 'Create invite'}
             </Button>
           </div>
-
-          {loading ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] py-8">
-              <RefreshCw className="w-6 h-6 animate-spin mb-2 text-secondary-wh40k" />
-              <p className="text-sm text-secondary-wh40k">
-                Loading invite codes...
-              </p>
-            </div>
-          ) : invites.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-6 text-sm text-secondary-wh40k">
-              No active invite codes right now.
-            </div>
-          ) : (
-            <div className="space-y-3">
+          <p role="status" className="font-medium empty:hidden">
+            {notice}
+          </p>
+          {invites.length ? (
+            <ul className="space-y-2">
               {invites.map((invite) => (
-                <div
+                <li
                   key={invite.id}
-                  className="flex flex-col gap-3 rounded-lg border border-card-border/50 bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] p-3 md:flex-row md:items-center md:justify-between"
+                  className="rounded-lg border border-(--card-border) p-2.5"
                 >
-                  <div className="flex-1">
-                    <div className="flex flex-wrap items-center gap-2 mb-2">
-                      <code className="text-sm font-mono bg-[color-mix(in_srgb,var(--bg-primary)_80%,transparent)] px-2 py-1 rounded-sm">
-                        {invite.invite_code}
-                      </code>
-                      <span
-                        className={cn(
-                          'px-2 py-1 rounded-sm text-xs font-medium',
-                          invite.is_active
-                            ? 'bg-green-100 text-green-800'
-                            : 'bg-gray-100 text-gray-800'
-                        )}
-                      >
-                        {invite.is_active ? 'Active' : 'Inactive'}
-                      </span>
-                      {invite.current_uses >= invite.max_uses && (
-                        <span className="px-2 py-1 rounded-sm text-xs font-medium bg-red-100 text-red-800">
-                          Used
-                        </span>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <code className="text-base font-semibold tracking-wider wrap-anywhere select-text">
+                      {invite.invite_code}
+                    </code>
+                    <span className="text-xs tabular-nums text-secondary-wh40k">
+                      {invite.expires_at
+                        ? 'Expires ' + formatDate(invite.expires_at)
+                        : 'No expiry'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs tabular-nums text-secondary-wh40k">
+                    Created {formatDate(invite.created_at)} ·{' '}
+                    {invite.current_uses ?? 0} of {invite.max_uses ?? 0} uses
+                  </p>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 md:flex md:flex-wrap [&>button]:min-h-11 [&>button:last-child]:col-span-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="gap-1"
+                      onClick={() => copyInvite(invite, 'link')}
+                    >
+                      <Copy
+                        aria-hidden="true"
+                        className="hidden size-3 sm:block"
+                      />
+                      Copy Bot Link
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="gap-1"
+                      onClick={() => copyInvite(invite, 'code')}
+                    >
+                      <Copy
+                        aria-hidden="true"
+                        className="hidden size-3 sm:block"
+                      />
+                      Copy Code
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      className="w-full md:w-auto"
+                      disabled={deleting || creating}
+                      onClick={() => selectInvite(invite)}
+                    >
+                      Disable
+                    </Button>
+                  </div>
+                  {copy?.id === invite.id && (
+                    <div className="mt-1.5 text-xs">
+                      <p role="status">
+                        {copy.fallback
+                          ? 'Clipboard unavailable. Copy the selected text.'
+                          : copy.kind === 'link'
+                            ? 'Bot link copied.'
+                            : 'Invite code copied.'}
+                      </p>
+                      {copy.fallback && (
+                        <input
+                          className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-(--card-border) bg-(--card-bg) px-2 font-mono text-primary-wh40k"
+                          aria-label={
+                            copy.kind === 'link' ? 'Bot link' : 'Invite code'
+                          }
+                          ref={fallback}
+                          readOnly
+                          value={copy.fallback}
+                          onFocus={(event) => event.target.select()}
+                        />
                       )}
                     </div>
-                    <div className="text-xs text-secondary-wh40k">
-                      Created:{' '}
-                      {hasMounted
-                        ? new Date(invite.created_at).toLocaleDateString()
-                        : '—'}
-                      {' · '}
-                      Expires:{' '}
-                      {hasMounted
-                        ? new Date(invite.expires_at).toLocaleDateString()
-                        : '—'}
-                      {' · '}
-                      Uses: {invite.current_uses}/{invite.max_uses}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2 md:flex-row md:items-center">
-                    {invite.is_active &&
-                      invite.current_uses < invite.max_uses && (
-                        <>
-                          <Button
-                            onClick={() => copyInviteLink(invite.invite_code)}
-                            size="sm"
-                            variant="outline"
-                            className="flex items-center gap-2 justify-center w-full md:w-auto"
-                          >
-                            {copiedCode === `link-${invite.invite_code}` ? (
-                              <CheckCircle2 className="w-4 h-4 text-green-500" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
-                            )}
-                            {copiedCode === `link-${invite.invite_code}`
-                              ? 'Copied!'
-                              : 'Copy Bot Link'}
-                          </Button>
-                          <Button
-                            onClick={() => copyInviteCode(invite.invite_code)}
-                            size="sm"
-                            variant="outline"
-                            className="flex items-center gap-2 justify-center w-full md:w-auto"
-                          >
-                            {copiedCode === `code-${invite.invite_code}` ? (
-                              <CheckCircle2 className="w-4 h-4 text-green-500" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
-                            )}
-                            {copiedCode === `code-${invite.invite_code}`
-                              ? 'Copied!'
-                              : 'Copy Code'}
-                          </Button>
-                        </>
-                      )}
-
-                    {invite.is_active && (
-                      <Button
-                        onClick={() => deactivateInvite(invite.id)}
-                        size="sm"
-                        variant="danger"
-                        className="justify-center w-full md:w-auto"
-                      >
-                        <Trash className="w-4 h-4" />
-                        Disable
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                  )}
+                </li>
               ))}
-            </div>
+            </ul>
+          ) : (
+            <p className="rounded-lg bg-(--hover-bg) p-(--kit-pad) text-secondary-wh40k">
+              No active invites. Create one to connect a Discord server.
+            </p>
           )}
-        </CardContent>
-      </Card>
-      {/* Connected Servers */}
-      {activeMappings.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Connected Discord Servers</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              {activeMappings.map((mapping) => (
-                <div
-                  key={mapping.discord_guild_id}
-                  className="flex items-center justify-between p-3 bg-(--bg-secondary) rounded-lg"
-                >
-                  <div>
-                    <div className="font-medium">Discord Server</div>
-                    <div className="text-xs text-secondary-wh40k">
-                      Connected:{' '}
-                      {hasMounted
-                        ? new Date(mapping.linked_at).toLocaleDateString()
-                        : '—'}
-                    </div>
-                  </div>
-                  <span className="px-2 py-1 rounded-sm text-xs bg-green-100 text-green-800">
-                    Connected
-                  </span>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+          <details
+            open={links.length === 0}
+            className="border-t border-(--card-border)"
+          >
+            <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+              How to connect a server
+            </summary>
+            <ol className="ml-5 list-decimal space-y-2 text-sm text-secondary-wh40k">
+              <li>
+                Create an invite and choose <strong>Copy Bot Link</strong>. Open
+                it in a new tab.
+              </li>
+              <li>
+                Select a server where you have Manage Server permission.
+                Authorize the bot.
+              </li>
+              <li>
+                Check <code>/status</code> in Discord. If you still need to link
+                the server, use <code>/link</code> with the invite code.
+              </li>
+            </ol>
+            <p className="mt-3 text-xs text-secondary-wh40k">
+              Invite links are private. For manual setup, replace the
+              placeholder with your code.
+            </p>
+            <code className="mt-1 block rounded-lg bg-(--hover-bg) p-2 text-xs wrap-anywhere select-text">
+              {BOT_INVITE_BASE_URL + '&state=<INVITE_CODE>'}
+            </code>
+          </details>
+        </>
       )}
+      <BotCommandGuide />
+      <ConfirmDialog
+        open={!!removing}
+        title="Disable this invite?"
+        tone="danger"
+        description="This code and its bot link will stop working. Servers already connected will stay linked."
+        confirmLabel="Disable invite"
+        busy={deleting}
+        busyLabel="Disabling…"
+        onCancel={() => selectInvite(null)}
+        onConfirm={() => {
+          if (removing) void deactivateInvite(removing.id)
+        }}
+      />
     </div>
   )
 }

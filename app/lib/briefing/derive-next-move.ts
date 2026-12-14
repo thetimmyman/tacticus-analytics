@@ -1,5 +1,6 @@
 /** Missing inputs give `unknown`; a bomb-range kill target overrides every token-spend branch. */
 
+import { formatBossHp } from './format-boss-hp'
 import type {
   BossTargetRef,
   MoveEconomy,
@@ -145,6 +146,47 @@ export function holdForfeitsAlternative(
   return regenByEta < 1 // no token available by the ETA → must hold to hit it
 }
 
+// The timing rule may select a later, more valuable target. Show that exact
+// comparison when it does. Otherwise show the first comparable main by ETA,
+// without mutating the forecast or treating a missing observation as zero.
+function comparisonFor(
+  candidates: NextMoveAlternative[],
+  chosen: NextMoveAlternative | null,
+  currentValue: number | null,
+  timeToCap: number | null
+): MoveEconomy['comparison'] {
+  if (
+    currentValue == null ||
+    !Number.isFinite(currentValue) ||
+    currentValue < 0
+  )
+    return
+  let next: NextMoveAlternative | undefined
+  for (const candidate of chosen ? [chosen] : candidates) {
+    const { value, etaSeconds } = candidate
+    if (
+      candidate.encounterId !== 0 ||
+      value == null ||
+      !Number.isFinite(value) ||
+      value < 0 ||
+      etaSeconds == null ||
+      !Number.isFinite(etaSeconds) ||
+      etaSeconds <= 0
+    )
+      continue
+    if (etaSeconds < (next?.etaSeconds ?? Infinity)) next = candidate
+  }
+  if (!next || next.etaSeconds == null || next.value == null) return
+  return {
+    displayName: next.displayName,
+    levelCode: next.levelCode,
+    value: next.value,
+    etaLabel: '~' + formatDuration(next.etaSeconds),
+    etaSource: next.etaSource,
+    afterCap: timeToCap == null ? null : next.etaSeconds > timeToCap
+  }
+}
+
 export function deriveNextMove(input: NextMoveInput): NextMove {
   const sourceTimestamps = input.sourceTimestamps ?? {}
   const openEncounter = { label: 'Open encounter', href: input.encounterHref }
@@ -281,7 +323,7 @@ export function deriveNextMove(input: NextMoveInput): NextMove {
         return {
           state: 'attack',
           headline: `Bomb ${top.displayName}`,
-          detail: `${top.displayName} is down to ${Math.round(top.hpPercentage)}% — it's in bomb range${others}. Drop your guild bomb on it and save your raid token for the next boss.`,
+          detail: `${top.displayName} is down to ${formatBossHp(top.hpPercentage)} — it's in bomb range${others}. Drop your guild bomb on it and save your raid token for the next boss.`,
           target: primeRef,
           primeTargets: liveTargets,
           reasonCodes: [...bombReasons, 'bomb_available'],
@@ -409,7 +451,7 @@ export function deriveNextMove(input: NextMoveInput): NextMove {
       return {
         state: 'attack',
         headline: `Bomb ${boss.displayName}`,
-        detail: `${boss.displayName} is down to ${Math.round(boss.hpPercentage)}% — it's in bomb range. Drop your guild bomb on it and save your raid token for the next boss.`,
+        detail: `${boss.displayName} is down to ${formatBossHp(boss.hpPercentage)} — it's in bomb range. Drop your guild bomb on it and save your raid token for the next boss.`,
         target,
         reasonCodes: [...reasonCodes, 'bomb_available'],
         confidence: 'high',
@@ -503,7 +545,7 @@ export function deriveNextMove(input: NextMoveInput): NextMove {
     return {
       state: 'attack',
       headline: `Attack ${boss.displayName} now`,
-      detail: `You're at your token cap — spend it on ${boss.displayName} now or you forfeit token regeneration.`,
+      detail: `Spend a token on ${boss.displayName} so your next token can start refilling.`,
       target,
       reasonCodes,
       confidence: 'high',
@@ -520,6 +562,13 @@ export function deriveNextMove(input: NextMoveInput): NextMove {
     timeToCap,
     VALUE_MARGIN
   )
+  const comparison = comparisonFor(
+    alternatives,
+    bestAlt,
+    currentValue,
+    timeToCap
+  )
+  if (comparison) economy.comparison = comparison
   if (bestAlt && currentValue != null && bestAlt.value != null) {
     const upliftPct = ((bestAlt.value - currentValue) / currentValue) * 100
     const etaLabel = `~${formatDuration(bestAlt.etaSeconds)}`
@@ -537,7 +586,7 @@ export function deriveNextMove(input: NextMoveInput): NextMove {
       return {
         state: 'hold',
         headline: `Hold for ${bestAlt.displayName}`,
-        detail: `You hit ${bestAlt.displayName} about ${Math.round(upliftPct)}% harder, and the guild should reach it in ${etaLabel} — before your token ${capLabel ?? 'caps'}. Hold this token for it.`,
+        detail: `Save this token. Your guild should reach ${bestAlt.displayName} before your next refill.`,
         target,
         reasonCodes,
         confidence: bestAlt.etaSource === 'history' ? 'high' : 'medium',
@@ -551,7 +600,7 @@ export function deriveNextMove(input: NextMoveInput): NextMove {
     return {
       state: 'attack',
       headline: `Attack ${boss.displayName} now`,
-      detail: `Spend a token on ${boss.displayName} now — you'll still have one for ${bestAlt.displayName} (${Math.round(upliftPct)}% harder, ${etaLabel}) when the guild reaches it.`,
+      detail: `Spend a token now. You should still have one for ${bestAlt.displayName}, where your average damage is ${Math.round(upliftPct)}% higher.`,
       target,
       reasonCodes,
       confidence: 'high',
@@ -569,9 +618,15 @@ export function deriveNextMove(input: NextMoveInput): NextMove {
     return {
       state: 'attack',
       headline: `Attack ${boss.displayName} now`,
-      detail: couldCompare
-        ? `${boss.displayName} is the strongest target you can reach before your token ${capLabel ?? 'caps'} — no upcoming boss beats it in time. Spend your token here.`
-        : `You have a token and ${boss.displayName} is up — a strong target for you. We can't project upcoming bosses right now, so spend it here.`,
+      detail: !comparison
+        ? `Spend a token on ${boss.displayName}. We don't have enough data to compare the upcoming bosses.`
+        : timeToCap == null
+          ? "Spend a token now. We can't tell when you'll reach the token cap."
+          : currentValue === 0
+            ? 'Spend a token now. A zero average here makes a percentage comparison unavailable.'
+            : comparison.afterCap
+              ? `Spend a token before you reach the cap in ${formatDuration(timeToCap)}. ${comparison.displayName} is due later.`
+              : `Spend a token now. No target with a big enough advantage is expected before the cap in ${formatDuration(timeToCap)}.`,
       target,
       reasonCodes,
       confidence: couldCompare ? 'high' : 'medium',

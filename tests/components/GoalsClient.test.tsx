@@ -271,6 +271,179 @@ describe('GoalsClient', () => {
     }
   })
 
+  it('merges an import into the latest list when a player edits during the read', async () => {
+    seed('user-a', [goal('a')])
+    const user = userEvent.setup()
+    await renderGoals()
+    let finish!: (text: string) => void
+    const pending = new Promise<string>((resolve) => {
+      finish = resolve
+    })
+    const file = new File(['export'], 'goals.json', {
+      type: 'application/json'
+    })
+    vi.spyOn(file, 'text').mockReturnValue(pending)
+    const input = screen.getByLabelText('Choose a goals file to import')
+    await user.upload(input as HTMLInputElement, file)
+    await user.click(screen.getByRole('button', { name: 'Mark done: Goal a' }))
+    expect(stored('user-a')[0]?.done).toBe(true)
+    await act(async () => {
+      finish(exportGoalsJson([goal('b')], new Date()))
+      await pending
+    })
+    await waitFor(() => expect(stored('user-a')).toHaveLength(2))
+    expect(stored('user-a')[0]?.done).toBe(true)
+  })
+  it('does not commit a file after switching accounts or keep an old draft open', async () => {
+    const user = userEvent.setup()
+    seed('user-a', [goal('a')])
+    seed('user-b', [goal('b')])
+    const { rerender } = render(<GoalsClient userId="user-a" />)
+    let finish!: (text: string) => void
+    const pending = new Promise<string>((resolve) => {
+      finish = resolve
+    })
+    const file = new File(['export'], 'goals.json', {
+      type: 'application/json'
+    })
+    vi.spyOn(file, 'text').mockReturnValue(pending)
+    await user.upload(
+      screen.getByLabelText(
+        'Choose a goals file to import'
+      ) as HTMLInputElement,
+      file
+    )
+    await user.click(screen.getByRole('button', { name: 'Edit: Goal a' }))
+    rerender(<GoalsClient userId="user-b" />)
+    await act(async () => {
+      finish(exportGoalsJson([goal('c')], new Date()))
+      await pending
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(stored('user-a')).toEqual([goal('a')])
+    expect(stored('user-b')).toEqual([goal('b')])
+    expect(screen.queryByText('Goal c')).toBeNull()
+  })
+  it('preserves a draft and offers a copy when another tab updates the same goal', async () => {
+    const user = userEvent.setup()
+    seed('user-a', [goal('a')])
+    await renderGoals()
+    await user.click(screen.getByRole('button', { name: 'Edit: Goal a' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Title'), ' extended')
+    seed('user-a', [goal('a', { title: 'Changed elsewhere' })])
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: goalsStorageKey('user-a') })
+      )
+    })
+    expect(
+      within(dialog).getByText(/changed in another tab/)
+    ).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Title')).toHaveValue(
+      'Goal a extended'
+    )
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Save as new goal' })
+    )
+    expect(stored('user-a').map((g) => g.title)).toEqual([
+      'Changed elsewhere',
+      'Goal a extended'
+    ])
+  })
+  it('keeps almost complete distinct from reached and saves a change to the value only', async () => {
+    const user = userEvent.setup()
+    seed('user-a', [
+      goal('a', {
+        target: 1000,
+        current: 999.5,
+        unit: 'points',
+        note: 'Keep this note'
+      })
+    ])
+    await renderGoals()
+    expect(screen.getByRole('progressbar')).toHaveAttribute(
+      'aria-valuenow',
+      '99'
+    )
+    expect(screen.queryByText('100%')).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole('button', { name: 'Update progress for Goal a' })
+    )
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('radio', { name: 'Add amount' }))
+    await user.type(within(dialog).getByLabelText('Amount to add'), '0.5')
+    expect(dialog).toHaveTextContent('1,000')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Save progress' })
+    )
+    expect(stored('user-a')).toEqual([
+      goal('a', {
+        target: 1000,
+        current: 1000,
+        unit: 'points',
+        note: 'Keep this note'
+      })
+    ])
+    expect(screen.getByRole('progressbar')).toHaveAttribute(
+      'aria-valuenow',
+      '100'
+    )
+    expect(
+      screen.getByRole('button', { name: 'Mark done: Goal a' })
+    ).toBeInTheDocument()
+  })
+
+  it('retains an unsaved local copy if another tab changed storage before its event arrived', async () => {
+    const user = userEvent.setup()
+    seed('user-a', [goal('a')])
+    await renderGoals()
+    seed('user-a', [goal('a'), goal('b')])
+    await user.click(screen.getByRole('button', { name: 'Mark done: Goal a' }))
+    expect(
+      screen.getByText(/Saved goals changed in another tab/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Reopen goal: Goal a' })
+    ).toBeInTheDocument()
+    expect(stored('user-a')).toEqual([goal('a'), goal('b')])
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: goalsStorageKey('user-a') })
+      )
+    })
+    expect(
+      screen.getByRole('button', { name: 'Reopen goal: Goal a' })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Load saved list' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Load saved list' })
+    )
+    expect(screen.getByText('Goal b')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Mark done: Goal a' })
+    ).toBeInTheDocument()
+  })
+  it('declines a stale deletion when the title has changed in another tab', async () => {
+    const user = userEvent.setup()
+    seed('user-a', [goal('a')])
+    await renderGoals()
+    await user.click(screen.getByRole('button', { name: 'Delete: Goal a' }))
+    seed('user-a', [goal('a', { title: 'Another title' })])
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: goalsStorageKey('user-a') })
+      )
+    })
+    const dialog = screen.getByRole('dialog')
+    expect(
+      within(dialog).queryByRole('button', { name: 'Delete goal' })
+    ).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(stored('user-a')[0]?.title).toBe('Another title')
+  })
+
   describe('import and export', () => {
     function pick(file: File) {
       const input = screen.getByLabelText('Choose a goals file to import')

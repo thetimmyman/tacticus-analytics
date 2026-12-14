@@ -1,4 +1,12 @@
 export interface TeamComposition {
+  /** Observed values from the aggregate, separate from legacy display fallbacks. */
+  observed?: {
+    p90: number | null
+    minimum: number | null
+    variation: number | null
+    players: number | null
+    guilds: number | null
+  }
   compositionKey: string
   compositionDisplay: string
   heroNames: string[]
@@ -32,6 +40,7 @@ export interface TeamComposition {
 }
 
 export interface RecommendedTeam {
+  encounterId?: number
   rarity: string
   set: number
   levelString: string

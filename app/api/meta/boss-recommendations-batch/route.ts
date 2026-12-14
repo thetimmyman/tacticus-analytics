@@ -38,6 +38,7 @@ interface BossDataResult {
   boss_name: string
   recommendations: BossRecommendation[]
   error: string | null
+  unavailable_progressions?: string[]
   progressions?: Record<string, DagProgressionResult>
   current_team?: DagProgressionResult['current_team']
   target_team?: DagProgressionResult['target_team']
@@ -257,6 +258,8 @@ export const POST = withErrorHandler(async (request: Request) => {
         )
 
         if ('error' in progression) {
+          result.unavailable_progressions ??= []
+          result.unavailable_progressions.push(`${raritySet}|${encounterIndex}`)
           result.progression_error = progression.error
           continue
         }

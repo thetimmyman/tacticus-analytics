@@ -287,11 +287,13 @@ it('keeps the current season deletion pending when an old season deletion is ref
   render(<SeasonPlannerClient {...props} desktopMode canEdit />)
   const saved = screen.getByLabelText('Saved season plans')
   fireEvent.click(await within(saved).findByRole('button', { name: 'Delete' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete plan' }))
   fireEvent.change(screen.getByLabelText('Saved season'), {
     target: { value: '141' }
   })
   await within(saved).findByText('New saved plan')
   fireEvent.click(within(saved).getByRole('button', { name: 'Delete' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete plan' }))
   expect(
     within(saved).getByRole('button', { name: 'Deleting…' })
   ).toBeDisabled()

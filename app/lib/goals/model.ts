@@ -95,7 +95,7 @@ export function isValidNumber(value: unknown): value is number {
   )
 }
 
-function parseNumberText(
+export function parseNumberText(
   text: string,
   label: string
 ): { value: number | null; error?: string } {

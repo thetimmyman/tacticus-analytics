@@ -38,7 +38,7 @@ describe('BossSearchCombobox', () => {
     })
 
     fireEvent.focus(input)
-    const option = screen.getByRole('option', { name: /Avatar Current/ })
+    const option = screen.getByRole('option', { name: /Avatar S106/ })
     expect(option.className).toContain('min-h-11')
 
     const showAll = screen.getByRole('checkbox', {
@@ -72,7 +72,7 @@ describe('BossSearchCombobox', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' })
 
     const listbox = screen.getByRole('listbox', { name: 'Boss options' })
-    const option = screen.getByRole('option', { name: /Avatar Current/ })
+    const option = screen.getByRole('option', { name: /Avatar S106/ })
     expect(input.getAttribute('aria-expanded')).toBe('true')
     expect(input.getAttribute('aria-controls')).toBe(listbox.id)
     expect(input.getAttribute('aria-activedescendant')).toBe(option.id)

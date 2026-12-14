@@ -10,6 +10,9 @@
 
 /* Keep v3's rem line heights: v4's unitless ratios change what nested smaller text inherits. */
 @theme {
+  --font-sans:
+    'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    Roboto, sans-serif;
   --text-xs--line-height: 1rem;
   --text-sm--line-height: 1.25rem;
   --text-base--line-height: 1.5rem;
@@ -81,11 +84,11 @@
   /* Cards */
   background: var(--card-bg);
   border: 1px solid var(--card-border);
-  @apply backdrop-blur-md rounded-lg shadow-2xl transition-all duration-300;
+  @apply rounded-xl shadow-sm;
 
-  &:hover {
-    @apply shadow-2xl transform -translate-y-0.5;
+  &:is(a, button, [role='button']):is(:hover, :focus-visible) {
     border-color: var(--accent);
+    @apply shadow-md;
   }
   @media (max-width: 640px) {
     @apply p-3;
@@ -328,7 +331,7 @@
 
 @utility btn-wh40k {
   /* Buttons */
-  @apply px-4 py-2 rounded-sm font-semibold uppercase tracking-wider text-sm;
+  @apply px-4 py-2 rounded-lg font-semibold text-sm max-sm:min-h-11 pointer-coarse:min-h-11;
   /* Hover swaps the fill to the accent, so the label follows through a
      variable: a tinted variant that sets its own text-* keeps that label on
      hover instead of a rule here overriding it. The global anchor brightening
@@ -350,7 +353,7 @@
     background: var(--accent);
     border-color: var(--accent);
     filter: none;
-    @apply transform -translate-y-0.5 shadow-lg;
+    @apply shadow-sm;
   }
 }
 
@@ -365,10 +368,9 @@
 }
 
 @utility input-wh40k {
-  /* Inputs */
-  @apply px-3 py-2 rounded-sm text-sm transition-all duration-300;
-  background: var(--card-bg);
-  backdrop-filter: blur(8px);
+  /* Preserve the native select indicator and its position. */
+  @apply px-3 py-2 rounded-lg text-base sm:text-sm max-sm:min-h-11 pointer-coarse:min-h-11;
+  background-color: var(--card-bg);
   border: 1px solid var(--card-border);
   color: var(--text-primary);
 
@@ -585,33 +587,35 @@
     --mobile-navigation-height: 4rem;
     --desktop-sidebar-width: 15rem;
     --mobile-navigation-offset: env(safe-area-inset-bottom);
+    --workspace-current-bg: color-mix(in srgb, var(--primary) 8%, transparent);
     --primary: #60a5fa;
     --secondary: #3b82f6;
     --accent: #93c5fd;
-    --bg-from: #0f172a;
-    --bg-via: #1e293b;
-    --bg-to: #0f172a;
-    --card-bg: rgba(30, 41, 59, 0.8);
-    --card-border: rgba(71, 85, 105, 0.5);
-    --text-primary: #f3f4f6;
-    --text-secondary: #d1d5db;
+    --bg-from: #07090e;
+    --bg-via: #0c1018;
+    --bg-to: #07090e;
+    --card-bg: rgba(18, 22, 31, 0.92);
+    --card-border: rgba(148, 163, 184, 0.18);
+    --text-primary: #f3f5f8;
+    --text-secondary: #b0bac9;
     --text-accent: #60a5fa;
     --accent-opacity-20: rgba(96, 165, 250, 0.2);
-    --hover-bg: rgba(96, 165, 250, 0.1);
-    --dropdown-bg: rgba(15, 23, 42, 0.95);
-    --dropdown-bg-solid: #0f172a;
+    --hover-bg: rgba(255, 255, 255, 0.06);
+    --dropdown-bg: rgba(12, 16, 24, 0.96);
+    --dropdown-bg-solid: #0c1018;
     --modal-overlay-bg: rgba(0, 0, 0, 0.8);
 
     /* Form inputs - high contrast for dark themes */
-    --input-bg: rgba(30, 41, 59, 0.9);
-    --input-text: #f3f4f6;
-    --input-border: rgba(71, 85, 105, 0.6);
+    --input-bg: rgba(11, 14, 21, 0.88);
+    --input-text: #f3f5f8;
+    --input-border: rgba(148, 163, 184, 0.28);
     --select-arrow: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2393c5fd' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
 
     /* Additional variables for compatibility */
-    --bg-primary: #0f172a;
-    --bg-secondary: rgba(30, 41, 59, 0.55);
-    --bg-tertiary: rgba(0, 0, 0, 0.2);
+    --bg-primary: #07090e;
+    --bg-secondary: rgba(18, 22, 31, 0.92);
+    --bg-tertiary: rgba(255, 255, 255, 0.06);
+    --surface-well: color-mix(in srgb, var(--bg-primary) 72%, var(--card-bg));
     --primary-wh40k: #60a5fa;
     --secondary-wh40k: #3b82f6;
     --accent-wh40k: #93c5fd;
@@ -626,21 +630,21 @@
     --cta-from: #60a5fa;
     --cta-to: #93c5fd;
     --on-cta: #000000;
-    --card: rgba(30, 41, 59, 0.8);
-    --card-bg-rgb: 30 41 59;
-    --card-border-rgb: 71 85 105;
-    --card-hover: rgba(51, 65, 85, 0.75);
-    --card-bg-hover: rgba(51, 65, 85, 0.85);
-    --card-hover-rgb: 51, 65, 85;
+    --card: rgba(18, 22, 31, 0.92);
+    --card-bg-rgb: 18 22 31;
+    --card-border-rgb: 148 163 184;
+    --card-hover: rgba(28, 34, 48, 0.92);
+    --card-bg-hover: rgba(28, 34, 48, 0.96);
+    --card-hover-rgb: 28, 34, 48;
     --card-border-hover: #93c5fd;
     --card-header: var(--card-bg);
-    --light: rgba(71, 85, 105, 0.5);
+    --light: rgba(148, 163, 184, 0.18);
     --border: var(--card-border);
     --border-color: var(--card-border);
     --border-primary: var(--card-border);
     --background: var(--bg-primary);
     --surface: var(--card-bg);
-    --surface-raised: rgba(51, 65, 85, 0.9);
+    --surface-raised: rgba(26, 31, 44, 0.96);
     --accent-primary: var(--accent);
     --accent-hover: #bfdbfe;
     --accent-rgb: 147, 197, 253;
@@ -697,7 +701,7 @@
     ); /* Grid lines - subtle but visible */
 
     /* Ensure dark background even before JS loads */
-    background-color: #0f172a;
+    background-color: #07090e;
 
     /* The status palette below resolves light-dark() against this, so the
      default must be dark; the light theme and applyThemeToCSS override it. */
@@ -748,16 +752,17 @@
     --dropdown-bg: rgba(255, 255, 255, 0.95);
     --dropdown-bg-solid: #ffffff;
     --modal-overlay-bg: rgba(0, 0, 0, 0.6);
-    --text-primary: #1f2937;
-    --text-secondary: #4b5563;
-    --chart-axis: #4b5563;
-    --card-bg: rgba(255, 255, 255, 0.8);
-    --card-border: rgba(75, 85, 99, 0.3);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-tertiary: #475569;
+    --chart-axis: #475569;
+    --card-bg: rgba(255, 255, 255, 0.96);
+    --card-border: rgba(100, 116, 139, 0.24);
     --card-bg-rgb: 255 255 255;
-    --card-border-rgb: 75 85 99;
-    --bg-primary: #ffffff;
-    --bg-secondary: rgba(243, 244, 246, 0.85);
-    --bg-tertiary: rgba(229, 231, 235, 0.85);
+    --card-border-rgb: 100 116 139;
+    --bg-primary: #f4f6f9;
+    --bg-secondary: rgba(241, 244, 248, 0.92);
+    --bg-tertiary: rgba(226, 232, 240, 0.85);
     --border: var(--card-border);
     --border-color: var(--card-border);
     --border-primary: var(--card-border);
@@ -812,8 +817,8 @@
     --cta-to: #93c5fd;
     --on-cta: #000000;
 
-    --text-primary: #f3f4f6;
-    --text-secondary: #d1d5db;
+    --text-primary: #f3f5f8;
+    --text-secondary: #b0bac9;
     --text-muted: #9ca3af;
     --text-tertiary: #9ca3af;
     --text-accent: #60a5fa;
@@ -825,33 +830,34 @@
     --btn-text-primary: rgba(0, 0, 0, 0.87);
     --btn-text-secondary: rgba(0, 0, 0, 0.87);
 
-    --bg-primary: #0f172a;
-    --bg-secondary: rgba(30, 41, 59, 0.55);
-    --bg-tertiary: rgba(0, 0, 0, 0.2);
-    --background: #0f172a;
-    --card-bg: rgba(30, 41, 59, 0.8);
-    --card: rgba(30, 41, 59, 0.8);
-    --card-bg-rgb: 30 41 59;
-    --card-border: rgba(71, 85, 105, 0.5);
-    --card-border-rgb: 71 85 105;
-    --border: rgba(71, 85, 105, 0.5);
-    --border-color: rgba(71, 85, 105, 0.5);
-    --border-primary: rgba(71, 85, 105, 0.5);
-    --light: rgba(71, 85, 105, 0.5);
-    --surface: rgba(30, 41, 59, 0.8);
-    --surface-raised: rgba(51, 65, 85, 0.9);
-    --card-hover: rgba(51, 65, 85, 0.75);
-    --card-bg-hover: rgba(51, 65, 85, 0.85);
-    --card-hover-rgb: 51, 65, 85;
+    --bg-primary: #07090e;
+    --bg-secondary: rgba(18, 22, 31, 0.92);
+    --bg-tertiary: rgba(255, 255, 255, 0.06);
+    --surface-well: color-mix(in srgb, var(--bg-primary) 72%, var(--card-bg));
+    --background: #07090e;
+    --card-bg: rgba(18, 22, 31, 0.92);
+    --card: rgba(18, 22, 31, 0.92);
+    --card-bg-rgb: 18 22 31;
+    --card-border: rgba(148, 163, 184, 0.18);
+    --card-border-rgb: 148 163 184;
+    --border: rgba(148, 163, 184, 0.18);
+    --border-color: rgba(148, 163, 184, 0.18);
+    --border-primary: rgba(148, 163, 184, 0.18);
+    --light: rgba(148, 163, 184, 0.18);
+    --surface: rgba(18, 22, 31, 0.92);
+    --surface-raised: rgba(26, 31, 44, 0.96);
+    --card-hover: rgba(28, 34, 48, 0.92);
+    --card-bg-hover: rgba(28, 34, 48, 0.96);
+    --card-hover-rgb: 28, 34, 48;
     --card-border-hover: #93c5fd;
-    --card-header: rgba(30, 41, 59, 0.8);
-    --hover-bg: rgba(96, 165, 250, 0.1);
-    --dropdown-bg: rgba(15, 23, 42, 0.95);
-    --dropdown-bg-solid: #0f172a;
+    --card-header: rgba(18, 22, 31, 0.92);
+    --hover-bg: rgba(255, 255, 255, 0.06);
+    --dropdown-bg: rgba(12, 16, 24, 0.96);
+    --dropdown-bg-solid: #0c1018;
 
-    --input-bg: rgba(30, 41, 59, 0.9);
-    --input-text: #f3f4f6;
-    --input-border: rgba(71, 85, 105, 0.6);
+    --input-bg: rgba(11, 14, 21, 0.88);
+    --input-text: #f3f5f8;
+    --input-border: rgba(148, 163, 184, 0.28);
     --select-arrow: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2393c5fd' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
 
     --warning: #fbbf24;
@@ -1114,13 +1120,7 @@
 @layer utilities {
   /* Base Typography */
   body {
-    font-family:
-      'Inter',
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      Roboto,
-      sans-serif;
+    font-family: var(--font-sans);
     line-height: 1.5;
     color: var(--text-primary);
     background-color: #000000; /* Fallback black background */
@@ -1184,7 +1184,7 @@
     background-position: right 0.5rem center;
     background-repeat: no-repeat;
     background-size: 1.5em 1.5em;
-    padding-right: 2.5rem !important;
+    padding-right: var(--select-arrow-space, 2.5rem) !important;
     text-overflow: ellipsis;
   }
 
@@ -1429,4 +1429,45 @@
   @media (min-width: 1024px) {
     padding-bottom: 2rem;
   }
+}
+
+/* Keep the finder pinned near the top as results narrow or the keyboard opens. */
+.page-finder[role='dialog'] {
+  inset: max(env(safe-area-inset-top), 5dvh) 0 auto;
+  margin: 0 auto;
+  width: min(36rem, calc(100% - 1rem));
+  max-height: min(38rem, 85dvh);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  border-radius: 1rem;
+  padding: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+}
+.page-finder[role='dialog'] > button {
+  top: 0.375rem;
+  right: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.page-finder:has(input:focus-visible) li:first-child a {
+  background: var(--hover-bg);
+  box-shadow: inset 3px 0 var(--primary);
+}
+
+.page-finder [type='search']:focus-visible {
+  box-shadow: 0 2px var(--primary);
+}
+
+/* Keep links and keyboard targets clear of the sticky public navigation. */
+html:has(nav[data-public-navigation]) {
+  scroll-padding-top: 4.5rem;
+}
+
+/* Keep keyboard focus and report links clear of both fixed navigation rows. */
+html:has([data-app-chrome]) {
+  scroll-padding-top: calc(3.5rem + env(safe-area-inset-top));
+  scroll-padding-bottom: calc(var(--mobile-navigation-offset) + 0.5rem);
 }

@@ -6,31 +6,7 @@ const logger = createComponentLogger('api.meta.trends')
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 
-export interface MetaTrend {
-  meta_team: string
-  current_season: string
-  previous_season: string
-  current_avg_p90: number
-  previous_avg_p90: number
-  current_usage: number
-  previous_usage: number
-  damage_delta: number
-  damage_delta_pct: number
-  usage_delta: number
-  usage_delta_pct: number
-  trend: 'rising' | 'falling' | 'stable'
-}
-
-export interface OffMetaGem {
-  team_hash: string
-  team_composition: string
-  meta_team: string | null
-  boss_type: string
-  rarity: string
-  damage_p90: number
-  attack_count: number
-  efficiency_score: number
-}
+import type { MetaTrend, OffMetaGem } from '@/app/lib/meta/season-trends'
 
 interface AggregatedData {
   meta_team: string | null
@@ -44,7 +20,7 @@ function aggregateBySeason(data: AggregatedData[]) {
     { totalP90: number; count: number; usage: number }
   > = {}
   for (const row of data) {
-    if (!row.meta_team || !row.damage_p90 || !row.attack_count) continue
+    if (!row.meta_team || row.damage_p90 == null || !row.attack_count) continue
     const key = row.meta_team
     const bucket =
       grouped[key] ?? (grouped[key] = { totalP90: 0, count: 0, usage: 0 })
@@ -55,7 +31,11 @@ function aggregateBySeason(data: AggregatedData[]) {
   return Object.fromEntries(
     Object.entries(grouped).map(([team, stats]) => [
       team,
-      { avgP90: stats.totalP90 / stats.count, usage: stats.usage }
+      {
+        avgP90: stats.totalP90 / stats.count,
+        usage: stats.usage,
+        lineups: stats.count
+      }
     ])
   )
 }
@@ -100,7 +80,7 @@ async function fetchSeasonData(
 
   if (liveError) {
     logger.error({ season, error: liveError }, 'Live aggregation error')
-    return []
+    throw liveError
   }
 
   interface LiveDataRow {
@@ -194,6 +174,8 @@ export const GET = withErrorHandler(async (request: Request) => {
         previous_avg_p90: Math.round(previousAvgP90),
         current_usage: currentUsage,
         previous_usage: previousUsage,
+        current_lineups: current?.lineups ?? 0,
+        previous_lineups: previous?.lineups ?? 0,
         damage_delta: Math.round(damageDelta),
         damage_delta_pct: Math.round(damageDeltaPct),
         usage_delta: usageDelta,
@@ -207,7 +189,7 @@ export const GET = withErrorHandler(async (request: Request) => {
     let offMetaQuery = supabase
       .from('meta_atlas_data')
       .select(
-        'team_hash, team_composition, meta_team, boss_type, rarity, rarity_set, damage_p90, attack_count'
+        'team_hash, team_composition, meta_team, boss_type, rarity, rarity_set, set_num, encounter_index, sub_boss_name, damage_p90, attack_count'
       )
       .eq('season', currentSeason)
       .gte('attack_count', 10)
@@ -226,7 +208,7 @@ export const GET = withErrorHandler(async (request: Request) => {
     const offMetaGems: OffMetaGem[] = []
     if (!offMetaError && offMetaData) {
       for (const row of offMetaData) {
-        if (!row.damage_p90 || !row.attack_count) continue
+        if (row.damage_p90 == null || !row.attack_count) continue
         const efficiencyScore = row.damage_p90 / Math.log2(row.attack_count + 1)
         offMetaGems.push({
           team_hash: row.team_hash,
@@ -234,6 +216,10 @@ export const GET = withErrorHandler(async (request: Request) => {
           meta_team: row.meta_team,
           boss_type: row.boss_type,
           rarity: row.rarity || '',
+          rarity_set: row.rarity_set,
+          set_num: row.set_num,
+          encounter_index: row.encounter_index,
+          sub_boss_name: row.sub_boss_name,
           damage_p90: row.damage_p90,
           attack_count: row.attack_count,
           efficiency_score: Math.round(efficiencyScore)
@@ -250,6 +236,7 @@ export const GET = withErrorHandler(async (request: Request) => {
       trends,
       rising_stars: trends.filter((t) => t.trend === 'rising').slice(0, 10),
       falling_off: trends.filter((t) => t.trend === 'falling').slice(0, 10),
+      off_meta_unavailable: Boolean(offMetaError),
       off_meta_gems: offMetaGems.slice(0, 15)
     })
   } catch (error) {

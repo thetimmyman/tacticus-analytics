@@ -1,29 +1,43 @@
-import type { ReactNode } from 'react'
+import type { ComponentType } from 'react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { ChartErrorBoundary } from '@/app/components/error/ChartErrorBoundary'
 
-const loggerErrorMock = vi.hoisted(() => vi.fn())
+const { loggerErrorMock, reset } = vi.hoisted(() => ({
+  loggerErrorMock: vi.fn(),
+  reset: vi.fn()
+}))
 
 vi.mock('@/app/components/error/ErrorBoundary', () => ({
   ErrorBoundary: ({
-    fallback,
+    fallbackRender: Fallback,
+    section,
+    onRetry,
     onError
   }: {
-    fallback: ReactNode
+    section?: string
+    onRetry?: () => void
+    fallbackRender: ComponentType<{
+      resetErrorBoundary: () => void
+      section?: string
+    }>
     onError?: (error: Error, errorInfo: { componentStack?: string }) => void
   }) => {
     onError?.(new Error('Boom'), { componentStack: 'stack' })
-    return <div data-testid="error-boundary">{fallback}</div>
+    return (
+      <Fallback
+        section={section}
+        resetErrorBoundary={() => {
+          onRetry?.()
+          reset()
+        }}
+      />
+    )
   }
 }))
 
 vi.mock('@/app/lib/logging/client', () => ({
   createComponentLogger: () => ({ error: loggerErrorMock })
-}))
-
-vi.mock('lucide-react', () => ({
-  BarChart3: () => <svg data-testid="chart-icon" />
 }))
 
 describe('ChartErrorBoundary', () => {
@@ -38,7 +52,9 @@ describe('ChartErrorBoundary', () => {
       </ChartErrorBoundary>
     )
 
-    expect(screen.getByText('Damage Chart Unavailable')).toBeInTheDocument()
+    expect(screen.getByText('Damage Chart unavailable')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(reset).toHaveBeenCalledTimes(1)
     expect(loggerErrorMock).toHaveBeenCalledWith(
       expect.objectContaining({ chartName: 'Damage Chart' }),
       'Chart rendering error:'

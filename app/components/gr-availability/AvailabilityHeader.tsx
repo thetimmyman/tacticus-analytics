@@ -1,261 +1,291 @@
 'use client'
 
-import { type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useId, useState } from 'react'
 import {
-  Button,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  StatusLabel
+  RadixDropdownMenu,
+  RadixDropdownMenuTrigger,
+  RadixDropdownMenuContent,
+  RadixDropdownMenuItem,
+  RadixDropdownMenuCheckboxItem,
+  RadixDropdownMenuSeparator,
+  RadixDialog,
+  RadixDialogTrigger,
+  RadixDialogContent,
+  RadixDialogTitle,
+  RadixDialogDescription
 } from '@tacticus/ui-kit'
-import { ChevronDown, Clock, Copy, RefreshCw, Send } from 'lucide-react'
-import type { PlayerAvailability } from '@/app/components/gr-availability/types'
+import { Copy, ChevronDown, RefreshCw, Send } from 'lucide-react'
+import type {
+  AvailabilityFilter,
+  useAvailabilityExport
+} from './useAvailabilityExport'
 
-interface AvailabilityHeaderProps {
+type ExportTools = ReturnType<typeof useAvailabilityExport>
+const choices = [
+  { id: 'full', name: 'Full Details' },
+  { id: 'capped', name: 'Players at cap' },
+  { id: 'bombs', name: 'Bombs available' }
+] as const
+const button =
+  'inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-sm font-medium hover:bg-(--hover-bg) disabled:opacity-60 sm:px-3'
+const item =
+  'no-transition min-h-11 gap-2 rounded-md focus:bg-(--hover-bg)! focus:text-primary-wh40k! hover:text-primary-wh40k!'
+
+interface Props {
+  titleId: string
+  guild: string
   season: string
-  useMentions: boolean
-  setUseMentions: Dispatch<SetStateAction<boolean>>
-  copyDropdownRef: RefObject<HTMLDivElement | null>
-  postDropdownRef: RefObject<HTMLDivElement | null>
   loading: boolean
-  exporting: boolean
-  players: PlayerAvailability[]
-  showCopyDropdown: boolean
-  setShowCopyDropdown: Dispatch<SetStateAction<boolean>>
-  showPostDropdown: boolean
-  setShowPostDropdown: Dispatch<SetStateAction<boolean>>
-  exportToDiscord: (
-    postToWebhook?: boolean,
-    filterType?: 'full' | 'capped' | 'bombs'
-  ) => Promise<void>
-  hasApiKey: boolean
-  setError: Dispatch<SetStateAction<string | null>>
-  setShowDetails: Dispatch<SetStateAction<boolean>>
-  autoRefresh: boolean
-  setAutoRefresh: Dispatch<SetStateAction<boolean>>
-  syncGuildData: () => Promise<void>
+  count: number
   syncing: boolean
+  syncGuildData: () => Promise<void>
+  tools: ExportTools
 }
 
-export const AvailabilityHeader = ({
+export function AvailabilityHeader({
+  titleId,
+  guild,
   season,
-  useMentions,
-  setUseMentions,
-  copyDropdownRef,
-  postDropdownRef,
   loading,
-  exporting,
-  players,
-  showCopyDropdown,
-  setShowCopyDropdown,
-  showPostDropdown,
-  setShowPostDropdown,
-  exportToDiscord,
-  hasApiKey,
-  setError,
-  setShowDetails,
-  autoRefresh,
-  setAutoRefresh,
+  count,
+  syncing,
   syncGuildData,
-  syncing
-}: AvailabilityHeaderProps) => {
+  tools
+}: Props) {
+  const [mentions, toggle] = useState(false)
+  const [manualCopy, setManualCopy] = useState('')
+  const { prepare, exportToDiscord, exporting } = tools
+  const disabled = loading || syncing || exporting || !count
+  async function copy(type: AvailabilityFilter) {
+    const { content } = prepare(type, mentions)
+    const done = await exportToDiscord(false, content)
+    setManualCopy(done ? '' : content)
+  }
   return (
-    <CardHeader className="pb-3 pt-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-4">
-          <div>
-            <CardTitle className="text-base">Guild Raid Availability</CardTitle>
-            <CardDescription className="text-xs">
-              Season {season}
-            </CardDescription>
-          </div>
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 id={titleId} className="text-lg font-semibold">
+            Guild Raid Availability
+          </h2>
+          <p className="text-xs text-secondary-wh40k">
+            {guild} · Season {season}
+          </p>
         </div>
-        <div className="flex items-center gap-0.5 sm:gap-1 flex-wrap">
-          {/* Use @mentions toggle */}
-          <Button
-            size="sm"
-            variant={useMentions ? 'default' : 'ghost'}
-            onClick={() => setUseMentions(!useMentions)}
-            className="h-7 px-2 sm:px-3"
-            title="When enabled, players with linked Discord accounts will be @mentioned (pinged) in capped/bombs lists"
-          >
-            <span className="text-xs">@</span>
-            <StatusLabel
-              type={useMentions ? 'success' : 'inactive'}
-              size="sm"
-              className="ml-1"
+        <div className="grid min-w-0 basis-full grid-cols-[1fr_1.1fr_1fr] gap-1.5 sm:flex sm:basis-auto">
+          <RadixDropdownMenu modal={false}>
+            <RadixDropdownMenuTrigger asChild>
+              <button type="button" className={button} disabled={disabled}>
+                <Copy className="size-4 max-[359px]:hidden" aria-hidden />
+                Copy
+                <ChevronDown size={14} aria-hidden />
+              </button>
+            </RadixDropdownMenuTrigger>
+            <RadixDropdownMenuContent
+              aria-labelledby={undefined}
+              aria-label="Copy availability"
+              align="start"
+              collisionPadding={12}
+              className="w-60 max-w-[calc(100vw_-_24px)] overflow-y-auto max-h-(--radix-dropdown-menu-content-available-height)"
             >
-              {useMentions ? 'ON' : 'OFF'}
-            </StatusLabel>
-          </Button>
-          {/* Copy dropdown */}
-          <div ref={copyDropdownRef} className="relative">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={loading || exporting || players.length === 0}
-              className="h-7 px-2 sm:px-3"
-              title="Copy to clipboard"
-              onClick={() => {
-                setShowCopyDropdown(!showCopyDropdown)
-                setShowPostDropdown(false)
-              }}
-            >
-              <Copy className="h-3 w-3" />
-              <span className="hidden sm:inline ml-1 text-xs">Copy</span>
-              <ChevronDown className="h-3 w-3 ml-0.5 sm:ml-1" />
-            </Button>
-            {showCopyDropdown && (
-              <div className="absolute right-0 mt-1 z-50 min-w-40 rounded-md dropdown-menu p-1">
-                <button
-                  className="w-full text-left px-3 py-2 text-sm rounded-sm hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] hover:text-(--accent) transition-colors"
-                  onClick={() => {
-                    exportToDiscord(false, 'full')
-                    setShowCopyDropdown(false)
+              {choices.map((choice) => (
+                <RadixDropdownMenuItem
+                  className={item}
+                  key={choice.id}
+                  onSelect={() => {
+                    void copy(choice.id)
                   }}
                 >
-                  Full Details
-                </button>
-                <button
-                  className="w-full text-left px-3 py-2 text-sm rounded-sm hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] hover:text-(--accent) transition-colors"
-                  onClick={() => {
-                    exportToDiscord(false, 'capped')
-                    setShowCopyDropdown(false)
-                  }}
-                >
-                  Capped Players (3/3)
-                </button>
-                <button
-                  className="w-full text-left px-3 py-2 text-sm rounded-sm hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] hover:text-(--accent) transition-colors"
-                  onClick={() => {
-                    exportToDiscord(false, 'bombs')
-                    setShowCopyDropdown(false)
-                  }}
-                >
-                  Bombs Available
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Post dropdown */}
-          <div ref={postDropdownRef} className="relative">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={loading || exporting || players.length === 0}
-              className="h-7 px-2 sm:px-3"
-              title="Post to Discord"
-              onClick={() => {
-                setShowPostDropdown(!showPostDropdown)
-                setShowCopyDropdown(false)
-              }}
-            >
-              <Send className="h-3 w-3" />
-              <span className="hidden sm:inline ml-1 text-xs">Post</span>
-              <ChevronDown className="h-3 w-3 ml-0.5 sm:ml-1" />
-            </Button>
-            {showPostDropdown && (
-              <div className="absolute right-0 mt-1 z-50 min-w-40 rounded-md dropdown-menu p-1">
-                <button
-                  className="w-full text-left px-3 py-2 text-sm rounded-sm hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] hover:text-(--accent) transition-colors"
-                  onClick={() => {
-                    exportToDiscord(true, 'full')
-                    setShowPostDropdown(false)
-                  }}
-                >
-                  Full Details
-                </button>
-                <button
-                  className="w-full text-left px-3 py-2 text-sm rounded-sm hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] hover:text-(--accent) transition-colors"
-                  onClick={() => {
-                    exportToDiscord(true, 'capped')
-                    setShowPostDropdown(false)
-                  }}
-                >
-                  Capped Players (3/3)
-                </button>
-                <button
-                  className="w-full text-left px-3 py-2 text-sm rounded-sm hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] hover:text-(--accent) transition-colors"
-                  onClick={() => {
-                    exportToDiscord(true, 'bombs')
-                    setShowPostDropdown(false)
-                  }}
-                >
-                  Bombs Available
-                </button>
-              </div>
-            )}
-          </div>
-          {/* Future: custom role permissions. */}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              if (!hasApiKey) {
-                setError(
-                  'Auto-refresh requires an API key. Please add your Player API key below.'
-                )
-                setShowDetails(true)
-                setTimeout(() => {
-                  const apiInput = document.getElementById('api-key-input')
-                  if (apiInput) {
-                    apiInput.scrollIntoView({
-                      behavior: 'smooth',
-                      block: 'center'
-                    })
-                    apiInput.classList.add(
-                      'ring-2',
-                      'ring-yellow-400',
-                      'ring-opacity-75',
-                      'animate-pulse'
-                    )
-                    setTimeout(() => {
-                      apiInput.classList.remove('animate-pulse')
-                      setTimeout(() => {
-                        apiInput.classList.remove(
-                          'ring-2',
-                          'ring-yellow-400',
-                          'ring-opacity-75'
-                        )
-                      }, 2000)
-                    }, 2000)
-                    apiInput.focus()
-                  }
-                }, 100)
-                return
-              }
-              setAutoRefresh(!autoRefresh)
-            }}
-            className="h-7 px-2 sm:px-3"
-            title="Auto-refresh"
-            disabled={!hasApiKey && autoRefresh}
-          >
-            <Clock className="h-3 w-3" />
-            <span className="hidden sm:inline ml-1 text-xs">Auto</span>
-            <StatusLabel
-              type={autoRefresh && hasApiKey ? 'success' : 'inactive'}
-              size="sm"
-              className="ml-0.5 sm:ml-1"
-            >
-              {autoRefresh && hasApiKey ? 'ON' : 'OFF'}
-            </StatusLabel>
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={syncGuildData}
+                  {choice.name}
+                </RadixDropdownMenuItem>
+              ))}
+              <RadixDropdownMenuSeparator />
+              <RadixDropdownMenuCheckboxItem
+                checked={mentions}
+                onCheckedChange={(v) => toggle(!!v)}
+                onSelect={(e) => e.preventDefault()}
+                className={
+                  item +
+                  ' [&>span:first-child]:rounded-sm [&>span:first-child]:border [&>span:first-child]:border-current'
+                }
+              >
+                Mention linked players in short lists
+              </RadixDropdownMenuCheckboxItem>
+            </RadixDropdownMenuContent>
+          </RadixDropdownMenu>
+          <DiscordReview
+            guild={guild}
+            season={season}
+            tools={tools}
+            disabled={disabled}
+          />
+          <button
+            type="button"
             disabled={loading || syncing}
-            className="h-7 px-2 sm:px-3"
-            title="Sync guild data"
+            aria-label={syncing ? 'Syncing guild data' : 'Sync guild data'}
+            onClick={() => void syncGuildData()}
+            className={button}
           >
             <RefreshCw
-              className={`h-3 w-3 ${loading || syncing ? 'animate-spin' : ''}`}
+              className={
+                'size-4 max-[359px]:hidden ' +
+                (syncing ? 'motion-safe:animate-spin' : '')
+              }
+              aria-hidden
             />
-            <span className="hidden sm:inline ml-1 text-xs">Sync</span>
-          </Button>
+            {syncing ? 'Syncing' : 'Sync'}
+          </button>
         </div>
       </div>
-    </CardHeader>
+      {manualCopy && (
+        <div>
+          <label className="block text-sm font-medium">
+            Copy manually
+            <textarea
+              aria-label="Copy manually"
+              value={manualCopy}
+              readOnly
+              onFocus={(e) => e.target.select()}
+              className="mt-1 block w-full rounded-lg border border-(--card-border) bg-(--input-bg) p-2 text-sm text-(--input-text)"
+              rows={5}
+            />
+          </label>
+          <button
+            type="button"
+            className={button}
+            onClick={() => {
+              tools.clearExport()
+              setManualCopy('')
+            }}
+          >
+            Done
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function DiscordReview({
+  tools,
+  disabled,
+  guild,
+  season
+}: {
+  tools: ExportTools
+  disabled: boolean
+  guild: string
+  season: string
+}) {
+  const id = useId()
+  const { exporting, exportStatus, prepare, exportToDiscord, clearExport } =
+    tools
+  const [review, setReview] = useState<{
+    filter: AvailabilityFilter
+    mentions: boolean
+    content: string
+    preview: string
+  } | null>(null)
+  function select(filter: AvailabilityFilter, mentions = false) {
+    clearExport()
+    setReview({ filter, mentions, ...prepare(filter, mentions) })
+  }
+  function close() {
+    if (!exporting) {
+      setReview(null)
+      clearExport()
+    }
+  }
+  return (
+    <RadixDialog
+      open={!!review}
+      onOpenChange={(open) => (open ? select('full') : close())}
+    >
+      <RadixDialogTrigger asChild>
+        <button type="button" disabled={disabled} className={button}>
+          <Send className="size-4 max-[359px]:hidden" aria-hidden />
+          Discord
+        </button>
+      </RadixDialogTrigger>
+      {review && (
+        <RadixDialogContent className="min-w-0 gap-3">
+          <RadixDialogTitle className="pr-10">
+            Review Discord post
+          </RadixDialogTitle>
+          <RadixDialogDescription className="text-sm text-secondary-wh40k">
+            Send this Season {season} availability report to the Discord channel
+            configured for {guild}. Player search only affects the list on this
+            page.
+          </RadixDialogDescription>
+          <div className="min-w-0">
+            <label className="text-sm font-semibold" htmlFor={id}>
+              Report
+            </label>
+            <select
+              id={id}
+              disabled={exporting}
+              className="mt-1 h-11 w-full rounded-lg border border-(--card-border) bg-(--input-bg) px-3 text-base text-(--input-text) sm:text-sm"
+              value={review.filter}
+              onChange={(e) => select(e.target.value as AvailabilityFilter)}
+            >
+              {choices.map((choice) => (
+                <option key={choice.id} value={choice.id}>
+                  {choice.name}
+                </option>
+              ))}
+            </select>
+            {review.filter !== 'full' && (
+              <label className="mt-1 inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={review.mentions}
+                  disabled={exporting}
+                  className="size-5 accent-(--primary)"
+                  onChange={(e) => select(review.filter, e.target.checked)}
+                />
+                Mention linked players
+              </label>
+            )}
+          </div>
+          <pre
+            aria-label="Message preview"
+            tabIndex={0}
+            className="max-h-[min(30dvh,18rem)] min-h-14 min-w-0 overflow-auto rounded-lg border border-(--card-border) bg-(--bg-secondary) p-2 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap"
+          >
+            {review.preview}
+          </pre>
+          {review.mentions && (
+            <p className="text-sm font-medium">
+              Linked players in this list may receive a notification.
+            </p>
+          )}
+          {exportStatus.type === 'error' && (
+            <p role="alert" className="text-sm wrap-anywhere">
+              {exportStatus.message}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={close}
+              className={button}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              className="min-h-11 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-3 text-sm font-semibold text-on-cta-wh40k hover:filter-none"
+              onClick={async () => {
+                if (await exportToDiscord(true, review.content)) setReview(null)
+              }}
+            >
+              {exporting ? 'Posting…' : 'Post to Discord'}
+            </button>
+          </div>
+        </RadixDialogContent>
+      )}
+    </RadixDialog>
   )
 }

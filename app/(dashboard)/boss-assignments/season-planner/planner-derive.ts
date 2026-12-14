@@ -243,16 +243,18 @@ export function buildStageTimelineWindow(
     const stageCode = action.stageCode
     const loopIndex = action.loopIndex
     const bossName = action.bossName
-    const key = `${loopIndex}:${stageCode}:${bossName}`
+    const key = `${loopIndex}:${stageCode}:${action.encounterId}:${bossName}`
 
     const currentKey = current
-      ? `${current.loopIndex}:${current.stageCode}:${current.bossName}`
+      ? `${current.loopIndex}:${current.stageCode}:${current.encounterId}:${current.bossName}`
       : null
     if (!current || currentKey !== key) {
       current = {
+        segmentKey: `${key}:${action.at}:${timeline.length}`,
         stageCode,
         loopIndex,
         bossName,
+        encounterId: action.encounterId,
         startAt: action.at,
         endAt: action.at,
         tokens: 0,
@@ -296,53 +298,41 @@ export function buildStageTimelineWindow(
 export function buildLoopTimelineWindow(
   stageTimelineWindow: StageTimelineRow[]
 ): LoopTimelineRow[] {
-  const map = new Map<
+  // A stage may be split into several targets or separate runs.
+  // Count each stage and player once within that pass.
+  const byLoop = new Map<
     number,
-    {
-      loopIndex: number
-      startAt: string
-      endAt: string
-      stages: number
-      tokens: number
-      uniquePlayers: number
-    }
+    { row: LoopTimelineRow; stages: Set<string>; players: Set<string> }
   >()
-
-  stageTimelineWindow.forEach((row) => {
-    const existing = map.get(row.loopIndex)
-    const startAt = existing ? existing.startAt : row.startAt
-    const endAt = existing ? existing.endAt : row.endAt
-
-    const next = {
-      loopIndex: row.loopIndex,
-      startAt,
-      endAt,
-      stages: (existing?.stages ?? 0) + 1,
-      tokens: (existing?.tokens ?? 0) + row.tokens,
-      uniquePlayers: 0
+  for (const segment of stageTimelineWindow) {
+    const { loopIndex, startAt, endAt } = segment
+    let group = byLoop.get(loopIndex)
+    if (!group) {
+      group = {
+        row: {
+          loopIndex,
+          startAt,
+          endAt,
+          stages: 0,
+          tokens: 0,
+          uniquePlayers: 0
+        },
+        stages: new Set(),
+        players: new Set()
+      }
+      byLoop.set(loopIndex, group)
     }
-
-    map.set(row.loopIndex, next)
-
-    if (row.startAt < startAt) next.startAt = row.startAt
-    if (row.endAt > endAt) next.endAt = row.endAt
-  })
-
-  const rows = Array.from(map.values()).sort(
+    group.stages.add(segment.stageCode)
+    for (const player of segment.players) group.players.add(player.playerId)
+    group.row.tokens += segment.tokens
+    group.row.stages = group.stages.size
+    group.row.uniquePlayers = group.players.size
+    if (startAt < group.row.startAt) group.row.startAt = startAt
+    if (endAt > group.row.endAt) group.row.endAt = endAt
+  }
+  return Array.from(byLoop.values(), (group) => group.row).sort(
     (a, b) => a.loopIndex - b.loopIndex
   )
-
-  rows.forEach((row) => {
-    const playerIds = new Set<string>()
-    stageTimelineWindow
-      .filter((segment) => segment.loopIndex === row.loopIndex)
-      .forEach((segment) =>
-        segment.players.forEach((p) => playerIds.add(p.playerId))
-      )
-    row.uniquePlayers = playerIds.size
-  })
-
-  return rows
 }
 
 export function buildPerPlayerTotals(

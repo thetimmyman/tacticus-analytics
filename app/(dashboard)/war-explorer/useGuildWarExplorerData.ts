@@ -1,238 +1,179 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState, useTransition, useOptimistic } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { dbClient } from '@/app/lib/db/client'
-import { useDebounce } from '@/app/hooks/useDebounce'
+import { useQuery } from '@tanstack/react-query'
+import { dbClient, assertClientSession } from '@/app/lib/db/client'
+import { completeRows } from '@/app/lib/analytics/complete-rows'
 import {
-  KNOWN_ZONE_TYPES,
-  zoneDisplayName,
-  zoneShortName
-} from '@/app/lib/war/war-naming'
+  buildZoneSearchClauses,
+  searchClauses,
+  explorerSelection,
+  explorerHref,
+  matchPage,
+  pageSize,
+  type ExplorerSelection,
+  type WarExplorerTab
+} from './explorer-model'
 
-export const WAR_EXPLORER_PAGE_SIZE = 25
-
-export type WarExplorerTab = 'matches' | 'activity' | 'zones'
-
-export interface DataState<T> {
-  data: T[]
-  page: number
-  total: number
-  loading: boolean
-  error: string | null
-}
-
-export function isValidWarExplorerTab(
-  value: string | null
-): value is WarExplorerTab {
-  return value === 'matches' || value === 'activity' || value === 'zones'
-}
-
-// The Type column shows a derived name, so also match the term against zone types client-side.
-export function buildZoneSearchClauses(search: string) {
-  const needle = search.toLowerCase()
-  return [
-    `guild_code.ilike.%${search}%`,
-    `zone_type.ilike.%${search}%`,
-    ...KNOWN_ZONE_TYPES.filter(
-      (zoneType) =>
-        zoneDisplayName(zoneType).toLowerCase().includes(needle) ||
-        zoneShortName(zoneType).toLowerCase().includes(needle)
-    ).map((zoneType) => `zone_type.eq.${zoneType}`)
-  ].join(',')
-}
-
-function initialState<T>(page: number): DataState<T> {
-  return { data: [], page, total: 0, loading: true, error: null }
-}
-
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'An unexpected error occurred'
-}
-
-export function useGuildWarExplorerData<
-  WarMatch,
-  PlayerAttempt,
-  ZoneAssignment
->() {
-  const supabase = dbClient()
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const urlTab = searchParams.get('tab')
-  const urlSearch = searchParams.get('q') || ''
-  const urlPage = parseInt(searchParams.get('page') || '0', 10)
-  const initialTab: WarExplorerTab = isValidWarExplorerTab(urlTab)
-    ? urlTab
-    : 'matches'
-
-  const [activeTab, setActiveTab] = useState<WarExplorerTab>(initialTab)
-  const [searchTerm, setSearchTerm] = useState(urlSearch)
-  const debouncedSearch = useDebounce(searchTerm, 300)
-  const [matchesState, setMatchesState] = useState<DataState<WarMatch>>(() =>
-    initialState(activeTab === 'matches' ? urlPage : 0)
-  )
-  const [attemptsState, setAttemptsState] = useState<DataState<PlayerAttempt>>(
-    () => initialState(activeTab === 'activity' ? urlPage : 0)
-  )
-  const [zonesState, setZonesState] = useState<DataState<ZoneAssignment>>(() =>
-    initialState(activeTab === 'zones' ? urlPage : 0)
-  )
-
-  const fetchMatches = useCallback(async () => {
-    setMatchesState((state) => ({ ...state, loading: true, error: null }))
-    try {
-      let query = supabase
+async function readMatches(guild: string, signal: AbortSignal) {
+  await assertClientSession()
+  return completeRows(
+    (from, to) =>
+      dbClient()
         .from('guild_war_matches')
-        .select('*', { count: 'exact' })
-        .order('war_start_date', { ascending: false })
-        .range(
-          matchesState.page * WAR_EXPLORER_PAGE_SIZE,
-          (matchesState.page + 1) * WAR_EXPLORER_PAGE_SIZE - 1
+        .select(
+          'id,war_id,opponent_guild_name,opponent_guild_code,opponent_is_unknown,war_status,war_result,guild_score,opponent_score,war_start_date,war_end_date,war_season,battlefield_level',
+          { count: 'exact' }
         )
-      if (debouncedSearch) {
-        query = query.or(
-          `guild_code.ilike.%${debouncedSearch}%,opponent_guild_name.ilike.%${debouncedSearch}%,opponent_guild_code.ilike.%${debouncedSearch}%`
-        )
-      }
-      const { data, count, error } = await query
-      if (error) throw error
-      setMatchesState((state) => ({
-        ...state,
-        data: (data || []) as WarMatch[],
-        total: count || 0,
-        loading: false,
-        error: null
-      }))
-    } catch (error) {
-      setMatchesState((state) => ({
-        ...state,
-        loading: false,
-        error: errorMessage(error)
-      }))
-    }
-  }, [supabase, matchesState.page, debouncedSearch])
+        .eq('guild_code', guild)
+        .order('war_start_date', { ascending: false, nullsFirst: false })
+        .order('id')
+        .range(from, to)
+        .abortSignal(signal),
+    (row) => row.id
+  )
+}
 
-  const fetchAttempts = useCallback(async () => {
-    setAttemptsState((state) => ({ ...state, loading: true, error: null }))
-    try {
-      let query = supabase
-        .from('guild_war_player_attempts')
-        .select('*', { count: 'exact' })
-        .order('attempt_start_time', { ascending: false })
-        .range(
-          attemptsState.page * WAR_EXPLORER_PAGE_SIZE,
-          (attemptsState.page + 1) * WAR_EXPLORER_PAGE_SIZE - 1
-        )
-      if (debouncedSearch) {
-        query = query.or(
-          `guild_code.ilike.%${debouncedSearch}%,attacker_guild_name.ilike.%${debouncedSearch}%,player_name.ilike.%${debouncedSearch}%`
-        )
-      }
-      const { data, count, error } = await query
-      if (error) throw error
-      setAttemptsState((state) => ({
-        ...state,
-        data: (data || []) as PlayerAttempt[],
-        total: count || 0,
-        loading: false,
-        error: null
-      }))
-    } catch (error) {
-      setAttemptsState((state) => ({
-        ...state,
-        loading: false,
-        error: errorMessage(error)
-      }))
-    }
-  }, [supabase, attemptsState.page, debouncedSearch])
+function readRows<T>(
+  output: {
+    data: T[] | null
+    count: number | null
+    error: { code: string } | null
+  },
+  page: number
+) {
+  const { data, count, error } = output
+  if (error?.code === 'PGRST103' && page > 0) return { rows: [], count: 0 }
+  if (error) throw error
+  if (!data || count == null) throw new Error('Incomplete war report')
+  return { rows: data, count }
+}
 
-  const fetchZones = useCallback(async () => {
-    setZonesState((state) => ({ ...state, loading: true, error: null }))
-    try {
-      let query = supabase
-        .from('guild_war_zones')
-        .select('*', { count: 'exact' })
-        .order('updated_at', { ascending: false })
-        .range(
-          zonesState.page * WAR_EXPLORER_PAGE_SIZE,
-          (zonesState.page + 1) * WAR_EXPLORER_PAGE_SIZE - 1
-        )
-      if (debouncedSearch) {
-        query = query.or(buildZoneSearchClauses(debouncedSearch))
-      }
-      const { data, count, error } = await query
-      if (error) throw error
-      setZonesState((state) => ({
-        ...state,
-        data: (data || []) as ZoneAssignment[],
-        total: count || 0,
-        loading: false,
-        error: null
-      }))
-    } catch (error) {
-      setZonesState((state) => ({
-        ...state,
-        loading: false,
-        error: errorMessage(error)
-      }))
-    }
-  }, [supabase, zonesState.page, debouncedSearch])
+async function readDetail(
+  guild: string,
+  { tab, q, filter, page, war, sort }: ExplorerSelection,
+  signal: AbortSignal
+) {
+  await assertClientSession()
+  const start = page * pageSize
+  if (tab === 'activity') {
+    let query = dbClient()
+      .from('guild_war_player_attempts')
+      .select(
+        'id,war_id,player_name,attacker_guild_name,defender_player_name,is_guild_member,attempt_number,attempt_status,attempt_result,score_earned,attempt_debuff,attempt_start_time,guild_war_zones(zone_type,zone_number)',
+        { count: 'exact' }
+      )
+      .eq('guild_code', guild)
+    if (war) query = query.eq('war_id', war)
+    if (filter) query = query.eq('is_guild_member', filter === 'guild')
+    if (q) query = query.or(searchClauses(q))
+    const key =
+      sort === 'score'
+        ? 'score_earned'
+        : sort === 'debuff'
+          ? 'attempt_debuff'
+          : 'attempt_start_time'
+    const output = await query
+      .order(key, { ascending: sort === 'old', nullsFirst: false })
+      .order('id')
+      .range(start, start + pageSize - 1)
+      .abortSignal(signal)
+    return { tab, ...readRows(output, page) }
+  }
+  if (tab === 'zones') {
+    let query = dbClient()
+      .from('guild_war_zones')
+      .select(
+        'id,war_id,zone_number,zone_type,zone_status,assigned_players,updated_at,guild_war_player_attempts(score_earned,is_guild_member)',
+        { count: 'exact' }
+      )
+      .eq('guild_code', guild)
+    if (war) query = query.eq('war_id', war)
+    if (filter) query = query.eq('zone_status', filter)
+    if (q) query = query.or(buildZoneSearchClauses(q))
+    const output = await query
+      .order(sort === 'number' ? 'zone_number' : 'updated_at', {
+        ascending: sort === 'old' || sort === 'number',
+        nullsFirst: false
+      })
+      .order('id')
+      .range(start, start + pageSize - 1)
+      .abortSignal(signal)
+    return { tab, ...readRows(output, page) }
+  }
+  throw new Error('No detail tab selected')
+}
+export type ExplorerPage =
+  Awaited<ReturnType<typeof readDetail>> | ReturnType<typeof matchPage>
 
+export function useGuildWarExplorerData(guild: string | null | undefined) {
+  const params = useSearchParams()
+  const router = useRouter()
+  const [pending, transition] = useTransition()
+  const [selection, select] = useOptimistic(explorerSelection(params))
+  const [draft, type] = useState<string | null>(null)
+  const text = draft ?? selection.q
+  const q = text.trim()
+  const editing = q !== selection.q
+  const target = explorerHref(params, { ...selection, q, page: 0 })
   useEffect(() => {
-    if (activeTab === 'matches') void fetchMatches()
-  }, [activeTab, fetchMatches])
+    const restore = () => type(null)
+    window.addEventListener('popstate', restore)
+    return () => window.removeEventListener('popstate', restore)
+  }, [])
   useEffect(() => {
-    if (activeTab === 'activity') void fetchAttempts()
-  }, [activeTab, fetchAttempts])
-  useEffect(() => {
-    if (activeTab === 'zones') void fetchZones()
-  }, [activeTab, fetchZones])
+    if (!editing || pending) return
+    const timer = window.setTimeout(
+      () => router.replace(target, { scroll: false }),
+      250
+    )
+    return () => window.clearTimeout(timer)
+  }, [target, router, editing, pending])
 
-  useEffect(() => {
-    setMatchesState((state) => ({ ...state, page: 0 }))
-    setAttemptsState((state) => ({ ...state, page: 0 }))
-    setZonesState((state) => ({ ...state, page: 0 }))
-  }, [debouncedSearch])
-
-  useEffect(() => {
-    const page =
-      activeTab === 'matches'
-        ? matchesState.page
-        : activeTab === 'activity'
-          ? attemptsState.page
-          : zonesState.page
-    const params = new URLSearchParams()
-    if (activeTab !== 'matches') params.set('tab', activeTab)
-    if (page > 0) params.set('page', String(page))
-    if (debouncedSearch) params.set('q', debouncedSearch)
-    const query = params.toString()
-    router.replace(`/war-explorer${query ? `?${query}` : ''}`, {
-      scroll: false
+  const change = (patch: Partial<ExplorerSelection>) => {
+    const next = { ...selection, q, page: 0, ...patch }
+    type(null)
+    transition(() => {
+      select(next)
+      router.push(explorerHref(params, next), { scroll: false })
     })
-  }, [
-    activeTab,
-    matchesState.page,
-    attemptsState.page,
-    zonesState.page,
-    debouncedSearch,
-    router
-  ])
-
+  }
+  const switchTab = (tab: WarExplorerTab, war = selection.war) => {
+    if (tab !== selection.tab)
+      change({
+        tab,
+        war: tab === 'matches' ? '' : war,
+        q: '',
+        filter: '',
+        sort: ''
+      })
+  }
+  const matches = useQuery({
+    queryKey: ['warExplorer', 'matches', guild],
+    queryFn: ({ signal }) => readMatches(guild!, signal),
+    staleTime: 60000,
+    enabled: !!guild
+  })
+  const details = useQuery({
+    queryKey: ['warExplorer', 'details', guild, selection],
+    queryFn: ({ signal }) => readDetail(guild!, selection, signal),
+    enabled: !!guild && selection.tab !== 'matches',
+    staleTime: 30000
+  })
+  const archive = selection.tab === 'matches'
+  const query = archive ? matches : details
+  const result = archive
+    ? matches.data && matchPage(matches.data, selection)
+    : details.data
   return {
-    activeTab,
-    setActiveTab,
-    searchTerm,
-    setSearchTerm,
-    debouncedSearch,
-    matchesState,
-    attemptsState,
-    zonesState,
-    setMatchesPage: (page: number) =>
-      setMatchesState((state) => ({ ...state, page })),
-    setAttemptsPage: (page: number) =>
-      setAttemptsState((state) => ({ ...state, page })),
-    setZonesPage: (page: number) =>
-      setZonesState((state) => ({ ...state, page })),
-    fetchMatches,
-    fetchAttempts,
-    fetchZones
+    selection,
+    text,
+    type,
+    editing,
+    change,
+    switchTab,
+    result,
+    query,
+    matches,
+    season: params.get('season')
   }
 }

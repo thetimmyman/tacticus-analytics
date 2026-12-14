@@ -40,7 +40,7 @@ export async function generateMetadata() {
 }
 
 interface PageProps {
-  searchParams: Promise<{ season?: string }>
+  searchParams: Promise<{ season?: string; tab?: string }>
 }
 
 export default async function ClusterStatsPage({ searchParams }: PageProps) {
@@ -58,15 +58,15 @@ export default async function ClusterStatsPage({ searchParams }: PageProps) {
   const { data: latestSeason } = await supabase.rpc('get_cluster_latest_season')
 
   const defaultSeason = latestSeason || '81'
-  const selectedSeason = params.season || defaultSeason
-
+  const selectedSeason =
+    typeof params.season === 'string' && /^\d{1,6}$/.test(params.season)
+      ? params.season
+      : String(defaultSeason)
   return (
-    <div className="space-y-6">
-      <div className="border-b border-(--card-border) pb-4">
-        <h1 className="text-3xl font-bold text-primary-wh40k">Leaderboards</h1>
-      </div>
-
-      <ClusterStatsClient profile={profile} latestSeason={selectedSeason} />
-    </div>
+    <ClusterStatsClient
+      profile={{ guild_code: profile.guild_code }}
+      latestSeason={selectedSeason}
+      initialTab={params.tab}
+    />
   )
 }

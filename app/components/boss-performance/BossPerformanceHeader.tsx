@@ -1,72 +1,58 @@
 'use client'
 
-import { RefObject } from 'react'
-import { Card, CardContent } from '@tacticus/ui-kit'
+import { BossMessageTrigger } from '@/app/components/ui/BossEasterEgg'
 import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { formatDamage } from '@tacticus/app-core/formatters'
 import { useBossHeaderStats } from '@/app/components/boss-performance/hooks/useBossPerformanceData'
 
-interface BossPerformanceHeaderProps {
-  desktopTitleRef: RefObject<HTMLHeadingElement | null>
-  mobileTitleRef: RefObject<HTMLHeadingElement | null>
+export function BossPerformanceHeader() {
+  return <BossPerformanceHeading {...useBossHeaderStats()} />
 }
 
-export function BossPerformanceHeader({
-  desktopTitleRef,
-  mobileTitleRef
-}: BossPerformanceHeaderProps) {
-  const { bossName, bossSlug, level, averageDamage } = useBossHeaderStats()
+export function BossPerformanceHeading({
+  bossName,
+  bossSlug,
+  level,
+  averageDamage,
+  sampleSize
+}: Omit<ReturnType<typeof useBossHeaderStats>, 'sampleSize'> & {
+  sampleSize?: number
+}) {
+  const portrait = Boolean(bossName && bossName !== 'TempBoss')
   return (
-    <div className="sticky top-24 lg:top-12 z-10 bg-[color-mix(in_srgb,var(--bg-primary)_95%,transparent)] backdrop-blur-xs border-b border-(--card-border)">
-      <Card className="bg-transparent border-0 shadow-none">
-        <CardContent className="p-4 space-y-4">
-          <div className="hidden md:flex items-center justify-between">
-            <h1
-              ref={desktopTitleRef}
-              className="heading-wh40k text-2xl flex items-center gap-4"
-            >
-              {bossName && bossName !== 'TempBoss' && (
-                <BossPortrait
-                  bossName={bossName}
-                  lookupName={bossSlug}
-                  size="header"
-                  variant="portrait"
-                  className="shrink-0"
-                />
-              )}
-              <span>
-                {level} - {bossName}
-              </span>
-            </h1>
-            <div className="text-right">
-              <div className="stat-label-wh40k">Average Damage</div>
-              <div className="stat-value-wh40k">
-                {formatDamage(averageDamage)}
-              </div>
-            </div>
-          </div>
-
-          <div className="md:hidden flex items-center justify-center">
-            <h1
-              ref={mobileTitleRef}
-              className="heading-wh40k text-xl flex items-center gap-3"
-            >
-              {bossName && bossName !== 'TempBoss' && (
-                <BossPortrait
-                  bossName={bossName}
-                  lookupName={bossSlug}
-                  size="header"
-                  variant="portrait"
-                  className="shrink-0"
-                />
-              )}
-              <span>
-                {level} - {bossName}
-              </span>
-            </h1>
-          </div>
-        </CardContent>
-      </Card>
+    <div className="flex items-center gap-2 rounded-xl border border-(--card-border) bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_10%,var(--card-bg))] to-(--card-bg) px-(--kit-pad) py-1.5 shadow-sm sm:gap-4 sm:py-2.5">
+      {portrait && (
+        <BossPortrait
+          bossName={bossName}
+          lookupName={bossSlug}
+          size="medium"
+          lazy={false}
+          variant="portrait"
+          className="shrink-0 max-sm:h-12 max-sm:w-12"
+        />
+      )}
+      <div className="flex min-w-0 grow flex-col justify-between sm:flex-row sm:items-center sm:gap-3">
+        <h2 className="flex min-h-11 min-w-0 items-center text-base leading-tight font-semibold wrap-anywhere text-primary-wh40k sm:text-xl">
+          <BossMessageTrigger>
+            <span>
+              {level} · {bossName}
+            </span>
+          </BossMessageTrigger>
+        </h2>
+        <div className="flex flex-wrap items-baseline gap-x-2 sm:grid sm:shrink-0 sm:grid-cols-[auto_auto] sm:items-center sm:text-right">
+          <span className="block text-xs font-medium uppercase tracking-wide text-secondary-wh40k sm:col-start-2">
+            Average Damage
+          </span>
+          <span className="block font-bold text-primary-wh40k tabular-nums sm:col-start-2 sm:text-2xl sm:leading-tight">
+            {averageDamage === null ? '—' : formatDamage(averageDamage)}
+          </span>
+          {sampleSize !== undefined && (
+            <span className="text-xs tabular-nums text-secondary-wh40k sm:col-start-1 sm:row-span-2 sm:row-start-1 sm:mr-2 sm:border-r sm:border-(--card-border) sm:pr-4">
+              {sampleSize} scored {sampleSize === 1 ? 'hit' : 'hits'}
+            </span>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

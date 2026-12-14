@@ -1,37 +1,289 @@
 'use client'
 
-import { Button } from '@tacticus/ui-kit'
-import { TableSkeleton } from '@tacticus/ui-kit/loading'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
-  Plus,
-  Copy,
-  RefreshCw,
-  Trash,
-  AlertTriangle,
-  CheckCircle,
-  MessageSquare,
-  Globe,
-  Users
-} from 'lucide-react'
-import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import type { GuildDiscordLink, ClusterInvite } from '../types'
+  Button,
+  ClientDate,
+  DataTable,
+  Panel,
+  type DataTableColumn
+} from '@tacticus/ui-kit'
+import { Copy, Check, Link2, Plus, RefreshCw, Unlink2 } from 'lucide-react'
+import { ModalShell } from '@/app/components/ui/ModalShell'
+import { FilterBar } from '@/app/components/ui/FilterBar'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
+import { inviteStatus } from '../invite-status'
+import type {
+  GuildDiscordLink as Link,
+  ClusterInvite as Invite
+} from '../types'
+import { fieldStyle, primaryStyle } from './GuildDialog'
 
-interface DiscordBotSectionProps {
+interface Props {
   clusterCode: string
-  discordLinks: GuildDiscordLink[]
+  discordLinks: Link[]
   discordLinksLoading: boolean
   discordLinksError: string | null
-  clusterInvites: ClusterInvite[]
+  clusterInvites: Invite[]
   copiedInvite: string | null
   generatingInviteFor: string | null
   inviteSuccessMessage: string | null
+  inviteError?: string | null
+  copyFailure?: string | null
   deletingInviteId: number | null
   onRefresh: () => void
-  onGenerateInvite: (guildCode?: string | null) => void
-  onCopyInvite: (inviteCode: string) => void
-  onDeleteInvite: (inviteId: number) => void
+  onGenerateInvite: (guildCode: string) => Promise<boolean> | void
+  onCopyInvite: (code: string) => void
+  onDeleteInvite: (id: number) => Promise<boolean> | void
+  onClearFeedback?: () => void
+}
+
+type Action = { guild: Link } | { invite: Invite; name: string }
+const guildName = (link: Link) =>
+  formatGuildDisplayLabel({
+    display_name: link.displayName,
+    guild_code: link.guildCode
+  })
+const button =
+  'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) px-2 text-xs font-semibold text-primary-wh40k hover:bg-(--hover-bg) disabled:cursor-default disabled:opacity-50'
+const date = (value: string | null) =>
+  value && Number.isFinite(Date.parse(value)) ? (
+    <ClientDate date={value} format="full" />
+  ) : (
+    '—'
+  )
+
+function Connection({ link }: { link: Link }) {
+  if (!link.discordLink)
+    return (
+      <div className="inline-flex items-center gap-1.5 text-sm font-medium text-secondary-wh40k">
+        <Unlink2 aria-hidden className="size-4" />
+        Not linked
+      </div>
+    )
+  const { linkedAt, discordGuildId, linkedByUserId, invitedWithCode } =
+    link.discordLink
+  return (
+    <div className="min-w-0 space-y-0.5 text-xs text-secondary-wh40k">
+      <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-wh40k">
+        <Link2 aria-hidden className="size-4 text-(--success)" />
+        Linked
+      </span>
+      {linkedAt && <p>{date(linkedAt)}</p>}
+      <details className="min-w-0">
+        <summary className="min-h-11 cursor-pointer py-3 text-xs font-semibold text-primary-wh40k">
+          Server details
+        </summary>
+        <dl className="space-y-1 wrap-anywhere">
+          <div>
+            <dt>Server ID</dt>
+            <dd className="font-mono text-primary-wh40k">{discordGuildId}</dd>
+          </div>
+          {linkedByUserId && (
+            <div>
+              <dt>Linked by</dt>
+              <dd className="text-primary-wh40k">{linkedByUserId}</dd>
+            </div>
+          )}
+          {invitedWithCode && (
+            <div>
+              <dt>Original invite</dt>
+              <dd className="font-mono text-primary-wh40k">
+                {invitedWithCode}
+              </dd>
+            </div>
+          )}
+        </dl>
+      </details>
+    </div>
+  )
+}
+
+type CodeProps = {
+  codes: Invite[]
+  name: string
+  now: number
+  unavailable: boolean
+  copied: string | null
+  failed?: string | null
+  error?: string | null
+  copy: (code: string) => void
+  confirm: (action: Action) => void
+}
+function InviteList({
+  codes,
+  name,
+  now,
+  unavailable,
+  copied,
+  failed,
+  error,
+  copy,
+  confirm
+}: CodeProps) {
+  if (codes.length === 0)
+    return <p className="text-sm text-secondary-wh40k">No invites</p>
+  return (
+    <ul className="min-w-0 divide-y divide-(--card-border)">
+      {codes.map((invite) => {
+        const state = inviteStatus(invite, now)
+        const active = state === 'Active'
+        const code = invite.inviteCode
+        const done = code === copied
+        return (
+          <li
+            key={invite.id}
+            className="min-w-0 space-y-1.5 py-2 first:pt-0 last:pb-0"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <code className="min-w-0 text-sm font-semibold wrap-anywhere text-primary-wh40k select-all">
+                {code || 'Unavailable'}
+              </code>
+              <span className="rounded-md border border-(--card-border) px-1.5 py-0.5 text-xs font-medium text-primary-wh40k">
+                {state}
+              </span>
+            </div>
+            <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-xs leading-relaxed text-secondary-wh40k tabular-nums">
+              <span>
+                {invite.currentUses} of {invite.maxUses} uses
+              </span>
+              <span>
+                {invite.expiresAt ? (
+                  <>
+                    {state === 'Expired' ? 'Expired' : 'Expires'}{' '}
+                    {date(invite.expiresAt)}
+                  </>
+                ) : (
+                  'No expiry'
+                )}
+              </span>
+              {invite.createdAt && (
+                <span>Created {date(invite.createdAt)}</span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {active && (
+                <button
+                  type="button"
+                  aria-label={(done ? 'Copied invite ' : 'Copy invite ') + code}
+                  className={button}
+                  disabled={unavailable}
+                  onClick={() => {
+                    if (inviteStatus(invite, Date.now()) === 'Active')
+                      copy(code)
+                  }}
+                >
+                  {done ? (
+                    <Check aria-hidden className="size-4" />
+                  ) : (
+                    <Copy aria-hidden className="size-4" />
+                  )}
+                  {done ? 'Copied' : 'Copy'}
+                </button>
+              )}
+              {invite.isActive && (
+                <button
+                  type="button"
+                  disabled={unavailable}
+                  className={button}
+                  aria-label={'Disable invite ' + code}
+                  aria-haspopup="dialog"
+                  onClick={() => confirm({ invite, name })}
+                >
+                  Disable
+                </button>
+              )}
+            </div>
+            {failed === code && error && (
+              <p
+                role="alert"
+                className="border-l-2 border-(--danger) pl-2 text-sm text-primary-wh40k"
+              >
+                {error}
+              </p>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function InviteDecision({
+  choice,
+  cancel,
+  submit,
+  error,
+  busy
+}: {
+  choice: Action
+  cancel: () => void
+  submit: () => void
+  error?: string | null
+  busy: boolean
+}) {
+  const id = useId()
+  const create = 'guild' in choice
+  return (
+    <ModalShell
+      size="sm"
+      titleId={id}
+      onClose={busy ? undefined : cancel}
+      closeOnBackdropClick={false}
+      contentClassName="bg-(--dropdown-bg-solid)! p-4!"
+    >
+      <h2 id={id} className="text-lg font-bold wrap-anywhere">
+        {create
+          ? 'New invite for ' + guildName(choice.guild)
+          : 'Disable invite for ' + choice.name + '?'}
+      </h2>
+      {create ? (
+        <p className="text-sm leading-relaxed text-secondary-wh40k">
+          This code works once and expires in 30 days. An officer can use it to
+          link this guild or every enabled guild in the cluster. Only share it
+          with a trusted officer.
+        </p>
+      ) : (
+        <>
+          <code className="block rounded-md bg-(--hover-bg) p-3 text-sm font-semibold wrap-anywhere">
+            {choice.invite.inviteCode}
+          </code>
+          <p className="text-sm leading-relaxed text-secondary-wh40k">
+            This code will stop working. Existing server connections will stay
+            in place.
+          </p>
+        </>
+      )}
+      {error && (
+        <p
+          role="alert"
+          className="border-l-2 border-(--danger) pl-2 text-sm text-primary-wh40k"
+        >
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          type="button"
+          disabled={busy}
+          variant="outline"
+          className="min-h-11 px-3! text-sm"
+          onClick={cancel}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          disabled={busy}
+          variant={create ? 'default' : 'danger'}
+          className={create ? primaryStyle : 'min-h-11 px-3! text-sm'}
+          onClick={submit}
+        >
+          {busy ? 'Working…' : create ? 'Create invite' : 'Disable invite'}
+        </Button>
+      </div>
+    </ModalShell>
+  )
 }
 
 export function DiscordBotSection({
@@ -43,595 +295,276 @@ export function DiscordBotSection({
   copiedInvite,
   generatingInviteFor,
   inviteSuccessMessage,
+  inviteError,
+  copyFailure,
   deletingInviteId,
   onRefresh,
   onGenerateInvite,
   onCopyInvite,
-  onDeleteInvite
-}: DiscordBotSectionProps) {
-  return (
-    <div className="mt-8">
-      <div className="card-wh40k p-6 space-y-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <h2 className="text-xl font-bold text-(--primary) flex items-center gap-2">
-              <MessageSquare className="w-6 h-6" />
-              Discord Bot Integration
-            </h2>
-            <p className="text-sm text-secondary-wh40k max-w-2xl">
-              Manage Discord server links and invite codes for all guilds in
-              cluster {clusterCode}. Generate cluster-wide invites for easy
-              multi-guild bot deployment.
-            </p>
-          </div>
-          <Button
-            onClick={onRefresh}
-            disabled={discordLinksLoading}
-            variant="outline"
-            className="flex items-center gap-2 self-start sm:self-auto"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${discordLinksLoading ? 'animate-spin' : ''}`}
-            />
-            {discordLinksLoading ? 'Refreshing...' : 'Refresh'}
-          </Button>
-        </div>
-
-        {discordLinksError && (
-          <div className="p-4 bg-red-900/20 border border-red-600/30 rounded-lg text-red-300 text-sm flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0" />
-            <div>
-              <p className="font-medium">Error Loading Discord Links</p>
-              <p className="mt-1">{discordLinksError}</p>
-            </div>
-          </div>
-        )}
-        {inviteSuccessMessage && (
-          <div className="p-4 bg-green-900/20 border border-green-600/30 rounded-lg text-green-300 text-sm flex items-start gap-3">
-            <CheckCircle className="w-5 h-5 mt-0.5 shrink-0" />
-            <div>
-              <p className="font-medium">Success</p>
-              <p className="mt-1">{inviteSuccessMessage}</p>
-            </div>
-          </div>
-        )}
-
-        <div className="border border-(--card-border) rounded-lg overflow-hidden bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)]">
-          <div className="px-4 py-3 border-b border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <h3 className="text-lg font-semibold text-(--primary) flex items-center gap-2">
-                  <Globe className="w-5 h-5" />
-                  Cluster-Wide Invite Codes
-                </h3>
-                <p className="text-xs text-secondary-wh40k leading-relaxed">
-                  These invites work for any guild in the cluster. Share with
-                  guild officers to run:
-                  <br />
-                  <code className="mt-1 inline-block px-2 py-1 bg-[color-mix(in_srgb,var(--bg-primary)_20%,transparent)] rounded-sm text-primary-wh40k text-xs">
-                    /link guild:GUILDCODE invite:INVITECODE
-                  </code>
-                </p>
-              </div>
-              <Button
-                size="sm"
-                onClick={() => onGenerateInvite(null)}
-                disabled={
-                  generatingInviteFor === 'cluster' || discordLinksLoading
-                }
-                className="bg-primary-wh40k hover:bg-[color-mix(in_srgb,var(--primary)_90%,transparent)] text-on-primary-wh40k flex items-center gap-2 self-start sm:self-auto"
-              >
-                {generatingInviteFor === 'cluster' ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    Creating...
-                  </>
-                ) : (
-                  <>
-                    <Plus className="w-4 h-4" />
-                    Generate Invite
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-
-          <div className="p-4">
-            {clusterInvites.length === 0 ? (
-              <div className="text-center py-8 text-secondary-wh40k">
-                <Globe className="w-12 h-12 mx-auto mb-3 opacity-50" />
-                <p className="text-sm font-medium">No cluster invites yet</p>
-                <p className="text-xs mt-1">
-                  Generate an invite to get started
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {clusterInvites.map((invite) => (
-                  <InviteCard
-                    key={invite.id}
-                    invite={invite}
-                    copiedInvite={copiedInvite}
-                    deletingInviteId={deletingInviteId}
-                    onCopy={onCopyInvite}
-                    onDelete={onDeleteInvite}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-(--primary)" />
-            <h3 className="text-lg font-semibold text-(--primary)">
-              Guild Discord Links
-            </h3>
-          </div>
-
-          {discordLinksLoading ? (
-            <TableSkeleton rows={3} columns={3} />
-          ) : discordLinks.length === 0 ? (
-            <div className="text-center py-8 text-secondary-wh40k">
-              <Users className="w-12 h-12 mx-auto mb-3 opacity-50" />
-              <p className="text-sm font-medium">No guild data available</p>
-              <p className="text-xs mt-1">Check cluster configuration</p>
-            </div>
-          ) : (
-            <>
-              <div className="hidden lg:block overflow-x-auto border border-(--card-border) rounded-lg">
-                <GuildDiscordTable
-                  discordLinks={discordLinks}
-                  copiedInvite={copiedInvite}
-                  generatingInviteFor={generatingInviteFor}
-                  deletingInviteId={deletingInviteId}
-                  onGenerateInvite={onGenerateInvite}
-                  onCopyInvite={onCopyInvite}
-                  onDeleteInvite={onDeleteInvite}
-                />
-              </div>
-
-              <div className="lg:hidden space-y-4">
-                {discordLinks.map((link) => (
-                  <GuildDiscordCard
-                    key={`${link.guildCode}-mobile`}
-                    link={link}
-                    copiedInvite={copiedInvite}
-                    generatingInviteFor={generatingInviteFor}
-                    deletingInviteId={deletingInviteId}
-                    onGenerateInvite={onGenerateInvite}
-                    onCopyInvite={onCopyInvite}
-                    onDeleteInvite={onDeleteInvite}
-                  />
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+  onDeleteInvite,
+  onClearFeedback
+}: Props) {
+  const [action, setAction] = useState<Action | null>(null)
+  const [search, setSearch] = useState('')
+  const [state, setState] = useState('')
+  const [now, setNow] = useState(() => Date.now())
+  const input = useRef<HTMLInputElement>(null)
+  const busy = !!generatingInviteFor || deletingInviteId !== null
+  const unavailable = busy || discordLinksLoading || !!discordLinksError
+  const connected = discordLinks.filter((link) => link.discordLink).length
+  const rows = discordLinks.filter(
+    (link) =>
+      (!state || (state === 'linked') === !!link.discordLink) &&
+      guildName(link).toLowerCase().includes(search.toLowerCase().trim())
   )
-}
-
-function InviteCard({
-  invite,
-  copiedInvite,
-  deletingInviteId,
-  onCopy,
-  onDelete
-}: {
-  invite: ClusterInvite
-  copiedInvite: string | null
-  deletingInviteId: number | null
-  onCopy: (code: string) => void
-  onDelete: (id: number) => void
-}) {
-  const hasMounted = useHasMounted()
-  return (
-    <div className="border border-(--card-border) rounded-lg p-4 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="font-mono text-sm text-primary-wh40k break-all">
-            {invite.inviteCode}
-          </div>
-          <div className="flex items-center gap-2 mt-2">
-            <span
-              className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-medium ${
-                invite.isActive
-                  ? 'bg-green-900/30 text-green-300 border border-green-600/30'
-                  : 'bg-gray-900/30 text-gray-400 border border-gray-600/30'
-              }`}
-            >
-              {invite.isActive ? 'Active' : 'Inactive'}
-            </span>
-          </div>
-        </div>
-        <div className="flex items-center gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => onCopy(invite.inviteCode)}
-            aria-label={`Copy invite ${invite.inviteCode}`}
-            className="text-secondary-wh40k hover:text-primary-wh40k"
-          >
-            {copiedInvite === invite.inviteCode ? (
-              <CheckCircle className="w-4 h-4 text-green-400" />
-            ) : (
-              <Copy className="w-4 h-4" />
-            )}
-          </Button>
-          {invite.isActive && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => onDelete(invite.id)}
-              disabled={deletingInviteId === invite.id}
-              aria-label={`Delete invite ${invite.inviteCode}`}
-              className="text-red-400 hover:text-red-300"
-            >
-              {deletingInviteId === invite.id ? (
-                <RefreshCw className="w-4 h-4 animate-spin" />
-              ) : (
-                <Trash className="w-4 h-4" />
-              )}
-            </Button>
-          )}
-        </div>
-      </div>
-      <div className="space-y-1 text-xs text-secondary-wh40k">
-        <div className="flex items-center justify-between">
-          <span>Usage:</span>
-          <span className="font-medium">
-            {invite.currentUses}/{invite.maxUses}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Expires:</span>
-          <span className="font-medium">
-            {}
-            {hasMounted
-              ? invite.expiresAt
-                ? new Date(invite.expiresAt).toLocaleDateString()
-                : 'Never'
-              : '—'}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Created:</span>
-          <span className="font-medium">
-            {}
-            {hasMounted
-              ? invite.createdAt
-                ? new Date(invite.createdAt).toLocaleDateString()
-                : '—'
-              : '—'}
-          </span>
-        </div>
-      </div>
-    </div>
+  const reset = () => {
+    setSearch('')
+    setState('')
+    input.current?.focus()
+  }
+  useEffect(() => {
+    const expiries = [
+      ...clusterInvites,
+      ...discordLinks.flatMap((link) => link.invites)
+    ]
+      .map((item) => Date.parse(item.expiresAt ?? ''))
+      .filter((n) => n > now)
+    if (!expiries.length) return
+    const remaining = Math.max(1, Math.min(...expiries) - Date.now() + 1)
+    const timer = setTimeout(
+      () => setNow(Date.now()),
+      Math.min(remaining, 2147483647)
+    )
+    return () => clearTimeout(timer)
+  }, [now, clusterInvites, discordLinks])
+  const choose = (next: Action | null) => {
+    onClearFeedback?.()
+    setAction(next)
+  }
+  async function confirm() {
+    if (!action || unavailable) return
+    const success = await ('guild' in action
+      ? onGenerateInvite(action.guild.guildCode)
+      : onDeleteInvite(action.invite.id))
+    if (success !== false) setAction(null)
+  }
+  const codes = (name: string, invites: Invite[]) => (
+    <InviteList
+      name={name}
+      now={now}
+      copied={copiedInvite}
+      failed={copyFailure}
+      error={inviteError}
+      copy={onCopyInvite}
+      confirm={choose}
+      unavailable={unavailable}
+      codes={invites}
+    />
   )
-}
-
-function GuildDiscordTable({
-  discordLinks,
-  copiedInvite,
-  generatingInviteFor,
-  deletingInviteId,
-  onGenerateInvite,
-  onCopyInvite,
-  onDeleteInvite
-}: {
-  discordLinks: GuildDiscordLink[]
-  copiedInvite: string | null
-  generatingInviteFor: string | null
-  deletingInviteId: number | null
-  onGenerateInvite: (guildCode?: string | null) => void
-  onCopyInvite: (code: string) => void
-  onDeleteInvite: (id: number) => void
-}) {
-  const hasMounted = useHasMounted()
-
-  const columns: DataTableColumn<GuildDiscordLink>[] = [
+  const newInvite = (link: Link) => (
+    <button
+      type="button"
+      className={button}
+      disabled={unavailable}
+      aria-label={'New invite for ' + guildName(link)}
+      aria-haspopup="dialog"
+      onClick={() => choose({ guild: link })}
+    >
+      <Plus aria-hidden className="size-4" />
+      New invite
+    </button>
+  )
+  const columns: DataTableColumn<Link>[] = [
     {
       key: 'guild',
       header: 'Guild',
-      sortable: false,
-      className: 'align-top',
+      rowHeader: true,
+      sortValue: guildName,
       render: (link) => (
-        <div className="space-y-1">
-          {/* text-base keeps this in step with the mobile card; DataTable's text-sm would shrink it. */}
-          <div className="text-base font-semibold text-primary-wh40k">
-            {formatGuildDisplayLabel(
-              {
-                display_name: link.displayName,
-                guild_code: link.guildCode
-              },
-              link.guildCode
-            )}
-          </div>
-        </div>
+        <span className="block min-w-24 max-w-52 text-sm font-semibold wrap-anywhere text-primary-wh40k">
+          {guildName(link)}
+        </span>
       )
     },
     {
-      key: 'discordServer',
-      header: 'Discord Server',
-      sortable: false,
-      className: 'align-top',
-      render: (link) =>
-        link.discordLink ? (
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-900/30 text-green-300 border border-green-600/30">
-                Connected
-              </span>
-            </div>
-            <div className="font-mono text-sm text-primary-wh40k break-all">
-              {link.discordLink.discordGuildId}
-            </div>
-            <div className="text-xs text-secondary-wh40k space-y-1">
-              <div>
-                Linked:{' '}
-                {hasMounted
-                  ? link.discordLink.linkedAt
-                    ? new Date(link.discordLink.linkedAt).toLocaleDateString()
-                    : '—'
-                  : '—'}
-              </div>
-              {link.discordLink.linkedByUserId && (
-                <div>By: {link.discordLink.linkedByUserId}</div>
-              )}
-              {link.discordLink.invitedWithCode && (
-                <div>Code: {link.discordLink.invitedWithCode}</div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-900/30 text-yellow-300 border border-yellow-600/30">
-              Not Connected
-            </span>
-          </div>
-        )
+      key: 'linked',
+      header: 'Discord server',
+      sortValue: (link) => Number(!!link.discordLink),
+      render: (link) => <Connection link={link} />
     },
     {
-      key: 'invites',
-      header: 'Guild-Specific Invites',
+      key: 'codes',
+      header: 'Invites',
+      sortValue: (link) =>
+        link.invites.filter((invite) => inviteStatus(invite, now) === 'Active')
+          .length,
+      render: (link) => codes(guildName(link), link.invites)
+    },
+    {
+      key: 'actions',
+      header: 'Manage',
       sortable: false,
-      className: 'align-top',
-      render: (link) => (
-        <div className="space-y-3">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onGenerateInvite(link.guildCode)}
-            disabled={generatingInviteFor === link.guildCode}
-            className="text-secondary-wh40k hover:text-primary-wh40k"
-          >
-            {generatingInviteFor === link.guildCode ? (
-              <>
-                <RefreshCw className="w-3 h-3 animate-spin mr-2" />
-                Creating...
-              </>
-            ) : (
-              <>
-                <Plus className="w-3 h-3 mr-2" />
-                Generate Invite
-              </>
-            )}
-          </Button>
-          {link.invites.length === 0 ? (
-            <p className="text-xs text-secondary-wh40k">
-              No guild-specific invites
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {link.invites.map((invite) => (
-                <SmallInviteCard
-                  key={invite.id}
-                  invite={invite}
-                  copiedInvite={copiedInvite}
-                  deletingInviteId={deletingInviteId}
-                  onCopy={onCopyInvite}
-                  onDelete={onDeleteInvite}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      )
+      align: 'right',
+      render: newInvite
     }
   ]
-
   return (
-    <DataTable
-      rows={discordLinks}
-      columns={columns}
-      rowKey={(link) => link.guildCode}
-      tableClassName="[&_tbody]:bg-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)]"
-    />
-  )
-}
-
-function SmallInviteCard({
-  invite,
-  copiedInvite,
-  deletingInviteId,
-  onCopy,
-  onDelete
-}: {
-  invite: ClusterInvite
-  copiedInvite: string | null
-  deletingInviteId: number | null
-  onCopy: (code: string) => void
-  onDelete: (id: number) => void
-}) {
-  return (
-    <div className="border border-(--card-border) rounded-sm p-2 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-xs text-primary-wh40k break-all">
-          {invite.inviteCode}
-        </span>
-        <div className="flex items-center gap-1">
+    <div className="min-w-0 space-y-(--kit-gap)">
+      <Panel
+        title="Discord connections"
+        headingLevel={2}
+        meta={
+          discordLinks.length
+            ? connected + ' of ' + discordLinks.length + ' guilds linked'
+            : undefined
+        }
+        actions={
           <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => onCopy(invite.inviteCode)}
-            aria-label={`Copy invite ${invite.inviteCode}`}
-            className="text-secondary-wh40k hover:text-primary-wh40k"
+            type="button"
+            className="min-h-11 gap-1.5 text-sm"
+            variant="outline"
+            disabled={busy || discordLinksLoading}
+            onClick={() => {
+              onClearFeedback?.()
+              onRefresh()
+            }}
           >
-            {copiedInvite === invite.inviteCode ? (
-              <CheckCircle className="w-3 h-3 text-green-400" />
-            ) : (
-              <Copy className="w-3 h-3" />
-            )}
+            <RefreshCw aria-hidden className="size-4" />
+            {discordLinksLoading
+              ? 'Refreshing…'
+              : discordLinksError
+                ? 'Retry connections'
+                : 'Refresh'}
           </Button>
-          {invite.isActive && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => onDelete(invite.id)}
-              disabled={deletingInviteId === invite.id}
-              aria-label={`Delete invite ${invite.inviteCode}`}
-              className="text-red-400 hover:text-red-300"
-            >
-              {deletingInviteId === invite.id ? (
-                <RefreshCw className="w-3 h-3 animate-spin" />
-              ) : (
-                <Trash className="w-3 h-3" />
-              )}
-            </Button>
-          )}
-        </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <span
-          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-            invite.isActive
-              ? 'bg-green-900/30 text-green-300 border border-green-600/30'
-              : 'bg-gray-900/30 text-gray-400 border border-gray-600/30'
-          }`}
+        }
+      >
+        <p className="text-sm leading-relaxed text-secondary-wh40k">
+          Choose a guild to create a code. In Discord, use{' '}
+          <code className="font-semibold text-primary-wh40k">/link</code> for
+          that guild or{' '}
+          <code className="font-semibold text-primary-wh40k">
+            /link-cluster
+          </code>{' '}
+          for every enabled guild in the cluster. Enter the code in{' '}
+          <code className="text-primary-wh40k">invite-code</code>.
+        </p>
+      </Panel>
+      {discordLinksError && (
+        <p
+          role="alert"
+          className="border-l-2 border-(--danger) pl-2 text-sm text-primary-wh40k"
         >
-          {invite.isActive ? 'Active' : 'Inactive'}
-        </span>
-        <span className="text-xs text-secondary-wh40k">
-          {invite.currentUses}/{invite.maxUses} uses
-        </span>
-      </div>
-    </div>
-  )
-}
-
-function GuildDiscordCard({
-  link,
-  copiedInvite,
-  generatingInviteFor,
-  deletingInviteId,
-  onGenerateInvite,
-  onCopyInvite,
-  onDeleteInvite
-}: {
-  link: GuildDiscordLink
-  copiedInvite: string | null
-  generatingInviteFor: string | null
-  deletingInviteId: number | null
-  onGenerateInvite: (guildCode?: string | null) => void
-  onCopyInvite: (code: string) => void
-  onDeleteInvite: (id: number) => void
-}) {
-  const hasMounted = useHasMounted()
-  return (
-    <div className="border border-(--card-border) rounded-lg p-4 bg-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)] space-y-4">
-      <div className="flex items-start justify-between">
-        <div>
-          <h4 className="font-semibold text-primary-wh40k">
-            {formatGuildDisplayLabel(
-              {
-                display_name: link.displayName,
-                guild_code: link.guildCode
-              },
-              link.guildCode
-            )}
-          </h4>
-        </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => onGenerateInvite(link.guildCode)}
-          disabled={generatingInviteFor === link.guildCode}
-          className="text-secondary-wh40k hover:text-primary-wh40k"
+          {discordLinks.length
+            ? 'Couldn’t refresh connections. Showing the previous results. Retry before using an invite.'
+            : 'Couldn’t load Discord connections. Try again.'}
+        </p>
+      )}
+      {inviteError && !action && !copyFailure && (
+        <p
+          role="alert"
+          className="border-l-2 border-(--danger) pl-2 text-sm text-primary-wh40k"
         >
-          {generatingInviteFor === link.guildCode ? (
-            <>
-              <RefreshCw className="w-3 h-3 animate-spin mr-1" />
-              Creating...
-            </>
-          ) : (
-            <>
-              <Plus className="w-3 h-3 mr-1" />
-              Generate
-            </>
-          )}
-        </Button>
-      </div>
-
-      <div className="border-t border-(--card-border) pt-3">
-        <h5 className="text-xs font-medium text-secondary-wh40k uppercase tracking-wide mb-2">
-          Discord Connection
-        </h5>
-        {link.discordLink ? (
-          <div className="space-y-2">
-            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-900/30 text-green-300 border border-green-600/30">
-              Connected
-            </span>
-            <div className="text-xs text-secondary-wh40k space-y-1">
-              <div>
-                Server ID:{' '}
-                <span className="font-mono">
-                  {link.discordLink.discordGuildId}
-                </span>
-              </div>
-              {}
-              <div>
-                Linked:{' '}
-                {hasMounted
-                  ? link.discordLink.linkedAt
-                    ? new Date(link.discordLink.linkedAt).toLocaleDateString()
-                    : '—'
-                  : '—'}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-900/30 text-yellow-300 border border-yellow-600/30">
-            Not Connected
-          </span>
-        )}
-      </div>
-
-      <div className="border-t border-(--card-border) pt-3">
-        <h5 className="text-xs font-medium text-secondary-wh40k uppercase tracking-wide mb-2">
-          Guild-Specific Invites
-        </h5>
-        {link.invites.length === 0 ? (
-          <p className="text-xs text-secondary-wh40k">
-            No guild-specific invites yet
+          {inviteError}
+        </p>
+      )}
+      {(inviteSuccessMessage || copiedInvite) && (
+        <p role="status" className="text-sm font-medium text-primary-wh40k">
+          {copiedInvite ? 'Invite copied.' : inviteSuccessMessage}
+        </p>
+      )}
+      {clusterInvites.length > 0 && (
+        <Panel title="Existing cluster invites" headingLevel={3}>
+          {codes(clusterCode, clusterInvites)}
+        </Panel>
+      )}
+      {!discordLinks.length ? (
+        discordLinksLoading ? (
+          <p role="status" className="text-sm text-secondary-wh40k">
+            Loading connections…
           </p>
         ) : (
-          <div className="space-y-2">
-            {link.invites.map((invite) => (
-              <SmallInviteCard
-                key={invite.id}
-                invite={invite}
-                copiedInvite={copiedInvite}
-                deletingInviteId={deletingInviteId}
-                onCopy={onCopyInvite}
-                onDelete={onDeleteInvite}
+          !discordLinksError && (
+            <p className="text-sm text-secondary-wh40k">
+              Add a guild before creating a Discord invite.
+            </p>
+          )
+        )
+      ) : (
+        <>
+          <FilterBar
+            inlineSearch
+            search={
+              <input
+                type="search"
+                className={fieldStyle + ' mt-0! flex-[1_1_10rem]'}
+                ref={input}
+                aria-label="Search connections"
+                value={search}
+                onChange={(e) => setSearch(e.currentTarget.value)}
+                placeholder="Search guilds"
               />
-            ))}
-          </div>
-        )}
-      </div>
+            }
+            primaryFilters={
+              <select
+                className={
+                  fieldStyle +
+                  ' mt-0! w-auto! grow [--select-arrow-space:1.6rem] [background-size:16px_16px] [background-position:right_5px_center] sm:max-w-52'
+                }
+                aria-label="Server connection"
+                value={state}
+                onChange={(e) => setState(e.currentTarget.value)}
+              >
+                <option value="">All guilds</option>
+                <option value="linked">Linked</option>
+                <option value="unlinked">Not linked</option>
+              </select>
+            }
+            activeCount={Number(!!search) + Number(!!state)}
+            onReset={reset}
+          />
+          {rows.length ? (
+            <div className="min-w-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-(--card-border) lg:bg-(--card-bg)">
+              <DataTable<Link>
+                columns={columns}
+                rows={rows}
+                rowKey={(link) => link.guildCode}
+                stickyHeader
+                defaultSort={{ key: 'guild', direction: 'asc' }}
+                density="compact"
+                aria-label="Discord connections"
+                tableClassName="[&_tbody]:bg-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)]"
+                mobileCard={(link) => (
+                  <div className="min-w-0 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="min-w-0 text-sm font-bold wrap-anywhere text-primary-wh40k">
+                        {guildName(link)}
+                      </h3>
+                      {newInvite(link)}
+                    </div>
+                    <Connection link={link} />
+                    <div className="border-t border-(--card-border) pt-2">
+                      {codes(guildName(link), link.invites)}
+                    </div>
+                  </div>
+                )}
+              />
+            </div>
+          ) : (
+            <p role="status" className="py-3 text-sm text-secondary-wh40k">
+              No connections match your filters.
+            </p>
+          )}
+        </>
+      )}
+      {action && (
+        <InviteDecision
+          choice={action}
+          error={inviteError}
+          busy={busy}
+          cancel={() => choose(null)}
+          submit={() => void confirm()}
+        />
+      )}
     </div>
   )
 }

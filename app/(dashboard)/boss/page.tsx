@@ -1,14 +1,10 @@
 import dynamicImport from 'next/dynamic'
 import { requireAuth } from '@/app/lib/auth'
-import BossLevelSelector from '@/app/components/BossLevelSelector'
+import { db } from '@/app/lib/db'
+import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import { getLatestSeason } from '@/app/lib/utils/season'
 import { resolveEffectiveSeason } from '@/app/lib/season-date/precedence'
-import { EmptyState } from '@tacticus/ui-kit'
-import {
-  normalizeRarity,
-  sortRaritiesByHierarchy
-} from '@tacticus/app-core/rarity-utils'
-import type { Rarity } from '@tacticus/app-core/rarity-utils'
+import { EmptyState, PageHeader } from '@tacticus/ui-kit'
 import { createPageMetadata } from '@/app/lib/metadata'
 
 export const metadata = createPageMetadata({
@@ -18,86 +14,78 @@ export const metadata = createPageMetadata({
   path: '/boss'
 })
 
-interface PageProps {
-  searchParams: Promise<{
-    guild?: string
-    season?: string
-    level?: string
-    rarity?: string
-    rarities?: string
-  }>
-}
-
 const BossPerformanceContainer = dynamicImport(
   () => import('@/app/components/boss-performance/BossPerformanceContainer'),
   {
     loading: () => (
-      <div className="rounded-md border border-card-border/60 bg-(--card-bg) p-4 text-secondary-wh40k">
-        Loading boss performance…
-      </div>
+      <>
+        <PageHeader title="Boss performance" />
+        <p role="status" className="text-sm text-secondary-wh40k">
+          Loading boss performance…
+        </p>
+      </>
     )
   }
 )
 
-export default async function BossPerformancePage({ searchParams }: PageProps) {
-  const authData = await requireAuth()
-  const userGuild = authData.profile.guild_code
+async function guildDetails(guild: string) {
+  try {
+    const client = await db()
+    const { data, error } = await client
+      .from('guild_config')
+      .select('guild_code,guild_tag,display_name,cluster_code')
+      .eq('guild_code', guild)
+      .maybeSingle()
+    return error ? null : data
+  } catch {
+    // A missing display label shouldn't keep a member from their own report.
+    return null
+  }
+}
 
+export default async function BossPerformancePage({
+  searchParams
+}: {
+  searchParams: Promise<{ guild?: string; season?: string }>
+}) {
+  const { profile } = await requireAuth()
   const params = await searchParams
-
-  const selectedGuild = params.guild || userGuild || ''
-  const latestSeason = await getLatestSeason()
+  const selectedGuild = params.guild || profile.guild_code || ''
+  const [latestSeason, guild] = await Promise.all([
+    getLatestSeason(),
+    selectedGuild ? guildDetails(selectedGuild) : null
+  ])
   const selectedSeason = resolveEffectiveSeason(params.season, latestSeason)
-  const selectedLevel = params.level || 'L1' // Default to L1 if not specified
-
-  if (!selectedSeason) {
+  if (!selectedGuild || !selectedSeason) {
     return (
-      <div className="px-4 py-6">
-        <h1 className="text-3xl font-bold text-primary-wh40k">
-          Boss Performance
-        </h1>
-        <EmptyState title="Season data unavailable" className="mt-6">
-          We couldn&apos;t determine the latest season right now. Please try
-          again shortly.
-        </EmptyState>
-      </div>
+      <>
+        <PageHeader title="Boss performance" />
+        {selectedGuild ? (
+          <EmptyState title="Season data unavailable">
+            We couldn’t load the latest season. Try again shortly.
+          </EmptyState>
+        ) : (
+          <EmptyState title="Select a guild">
+            Choose a guild to see its raid stages and damage.
+          </EmptyState>
+        )}
+      </>
     )
   }
-  const selectedRaritiesParam = params.rarity ?? params.rarities
 
-  let initialRarities: Rarity[] | undefined
-  if (selectedRaritiesParam) {
-    const parsed = selectedRaritiesParam
-      .split(',')
-      .map((value) => normalizeRarity(value))
-      .filter((value): value is Rarity => Boolean(value))
-    if (parsed.length > 0) {
-      initialRarities = sortRaritiesByHierarchy(parsed)
-    }
-  }
-
+  const ownGuild = profile.guild_code === selectedGuild
   return (
-    <div className="px-4 py-6">
-      <div className="space-y-6">
-        {/* Boss Performance Title */}
-        <h1 className="text-3xl font-bold text-primary-wh40k">
-          Boss Performance
-        </h1>
-
-        {/* Boss Level Sub-Navigation */}
-        <BossLevelSelector
-          selectedLevel={selectedLevel}
-          selectedSeason={selectedSeason}
-          initialRarities={initialRarities ?? []}
-        />
-
-        {/* Boss Performance Component */}
-        <BossPerformanceContainer
-          selectedGuild={selectedGuild}
-          selectedSeason={selectedSeason}
-          level={selectedLevel}
-        />
-      </div>
-    </div>
+    <BossPerformanceContainer
+      selectedGuild={selectedGuild}
+      selectedSeason={selectedSeason}
+      guildLabel={
+        guild || ownGuild
+          ? formatGuildDisplayLabel(guild, selectedGuild)
+          : 'Selected guild'
+      }
+      clusterCode={
+        guild ? guild.cluster_code : ownGuild ? profile.cluster_code : null
+      }
+    />
   )
 }

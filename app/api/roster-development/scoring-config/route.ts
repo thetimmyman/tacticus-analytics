@@ -10,120 +10,15 @@ import {
   resolveCurrentMembership
 } from '@/app/lib/api/session-user'
 import { isOfficerLeaderOrAdminRole } from '@/app/lib/auth/role-predicates'
-import type { TypedSupabaseClient } from '@tacticus/app-core/types'
+import {
+  isPrimarySource,
+  SETTINGS_FIELDS,
+  fetchAvailableRaritySets,
+  loadConfigRow,
+  readScoringConfig,
+  buildConfigResponse
+} from '@/app/lib/roster-development/scoring-config'
 export const dynamic = 'force-dynamic'
-
-type PrimarySource = 'playbook' | 'global_thresholds'
-
-const DEFAULT_TIERS = { optimal: 100, strong: 80, suitable: 60 }
-const DEFAULT_RARITY_SETS = ['M1', 'L5']
-
-const isPrimarySource = (value: unknown): value is PrimarySource =>
-  value === 'playbook' || value === 'global_thresholds'
-
-const rankRaritySet = (value: string) => {
-  const match = value.match(/^([LM])(\d+)$/i)
-  if (!match) return -1
-  const prefix = match[1]?.toUpperCase()
-  const setNumber = Number.parseInt(match[2] ?? '', 10)
-  if (!prefix || !Number.isFinite(setNumber)) return -1
-  return (prefix === 'M' ? 100 : 0) + setNumber
-}
-
-const parseTierValue = (value: unknown, fallback: number) => {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(0, Math.min(100, Math.round(parsed)))
-}
-
-const fetchAvailableRaritySets = async (supabase: TypedSupabaseClient) => {
-  const { data, error } = (await supabase.rpc(
-    'get_meta_atlas_distinct_rarity_sets'
-  )) as unknown as {
-    data: Array<{ rarity_set?: string | null }> | null
-    error: unknown
-  }
-
-  if (!error && Array.isArray(data)) {
-    const sorted = data
-      .map((row) => row.rarity_set ?? null)
-      .filter((value): value is string => Boolean(value))
-      .sort((a, b) => rankRaritySet(b) - rankRaritySet(a))
-    if (sorted.length > 0) return sorted
-  }
-
-  return DEFAULT_RARITY_SETS
-}
-
-const loadConfigRow = async (
-  supabase: TypedSupabaseClient,
-  guildCode: string
-) => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase as any)
-    .from('guild_roster_scoring_config')
-    .select(
-      'primary_source, strength_target_rarity_set, tier_optimal_pct, tier_strong_pct, tier_suitable_pct'
-    )
-    .eq('guild_code', guildCode)
-    .maybeSingle()
-
-  if (error) {
-    logger.warn(
-      { error, guildCode },
-      'Failed to load guild_roster_scoring_config'
-    )
-  }
-
-  return data ?? null
-}
-
-const buildConfigResponse = (
-  guildCode: string,
-  configRow: Record<string, unknown> | null,
-  availableRaritySets: string[],
-  canEdit: boolean
-) => {
-  const defaultRaritySet = availableRaritySets[0] ?? null
-
-  const primarySource = isPrimarySource(configRow?.primary_source)
-    ? (configRow?.primary_source as PrimarySource)
-    : 'playbook'
-
-  const rawRaritySet = configRow?.strength_target_rarity_set
-  const strengthTargetRaritySet =
-    typeof rawRaritySet === 'string' &&
-    availableRaritySets.includes(rawRaritySet)
-      ? rawRaritySet
-      : defaultRaritySet
-
-  const tierOptimal = parseTierValue(
-    configRow?.tier_optimal_pct,
-    DEFAULT_TIERS.optimal
-  )
-  const tierStrong = parseTierValue(
-    configRow?.tier_strong_pct,
-    DEFAULT_TIERS.strong
-  )
-  const tierSuitable = parseTierValue(
-    configRow?.tier_suitable_pct,
-    DEFAULT_TIERS.suitable
-  )
-
-  return {
-    guild_code: guildCode,
-    config: {
-      primary_source: primarySource,
-      strength_target_rarity_set: strengthTargetRaritySet,
-      tier_optimal_pct: tierOptimal,
-      tier_strong_pct: tierStrong,
-      tier_suitable_pct: tierSuitable
-    },
-    available_rarity_sets: availableRaritySets,
-    default_rarity_set: defaultRaritySet,
-    can_edit: canEdit
-  }
-}
 
 export const GET = withErrorHandler(async (_request: NextRequest) => {
   try {
@@ -147,17 +42,10 @@ export const GET = withErrorHandler(async (_request: NextRequest) => {
       })
     }
 
-    const serviceClient = serviceDb()
-    const [configRow, availableRaritySets] = await Promise.all([
-      loadConfigRow(serviceClient, profile.guild_code),
-      fetchAvailableRaritySets(serviceClient)
-    ])
-
     return NextResponse.json(
-      buildConfigResponse(
+      await readScoringConfig(
+        serviceDb(),
         profile.guild_code,
-        configRow,
-        availableRaritySets,
         isOfficerLeaderOrAdminRole(profile.role)
       )
     )
@@ -200,65 +88,74 @@ export const PUT = withErrorHandler(async (request: NextRequest) => {
       throw Errors.fromResponse(400, { error: 'Invalid primary_source value' })
     }
 
-    const tierOptimal = parseTierValue(
-      body?.tier_optimal_pct,
-      DEFAULT_TIERS.optimal
-    )
-    const tierStrong = parseTierValue(
-      body?.tier_strong_pct,
-      DEFAULT_TIERS.strong
-    )
-    const tierSuitable = parseTierValue(
-      body?.tier_suitable_pct,
-      DEFAULT_TIERS.suitable
-    )
-
-    if (tierOptimal < tierStrong || tierStrong < tierSuitable) {
+    const values = [
+      body.tier_optimal_pct,
+      body.tier_strong_pct,
+      body.tier_suitable_pct
+    ]
+    if (
+      values.some(
+        (value) => !Number.isInteger(value) || value < 0 || value > 100
+      ) ||
+      body.tier_optimal_pct < body.tier_strong_pct ||
+      body.tier_strong_pct < body.tier_suitable_pct
+    ) {
       throw Errors.fromResponse(400, {
-        error: 'Tier thresholds must satisfy: optimal >= strong >= suitable'
+        error:
+          'Choose whole percentages from 0 to 100, with Optimal at least Strong and Strong at least Suitable.'
       })
     }
 
     const serviceClient = serviceDb()
-
-    const { error: upsertError } = await serviceClient
-      .from('guild_roster_scoring_config')
-      .upsert(
-        {
-          guild_code: profile.guild_code,
-          primary_source: body.primary_source,
-          strength_target_rarity_set: body.strength_target_rarity_set ?? null,
-          tier_optimal_pct: tierOptimal,
-          tier_strong_pct: tierStrong,
-          tier_suitable_pct: tierSuitable,
-          updated_at: new Date().toISOString()
-        },
-        { onConflict: 'guild_code' }
+    const stages = await fetchAvailableRaritySets(serviceClient)
+    if (
+      body.strength_target_rarity_set != null &&
+      !stages.includes(body.strength_target_rarity_set)
+    ) {
+      throw Errors.fromResponse(400, { error: 'Choose an available stage.' })
+    }
+    const guild = profile.guild_code
+    // Older clients do not supply a version. Protect their read/write interval too.
+    const expected =
+      body.expected_updated_at === undefined
+        ? ((await loadConfigRow(serviceClient, guild))?.updated_at ?? null)
+        : body.expected_updated_at
+    if (
+      expected !== null &&
+      (typeof expected !== 'string' || !Number.isFinite(Date.parse(expected)))
+    )
+      throw Errors.fromResponse(400, { error: 'Invalid scoring revision.' })
+    const change = {
+      primary_source: body.primary_source,
+      strength_target_rarity_set: body.strength_target_rarity_set ?? null,
+      tier_optimal_pct: body.tier_optimal_pct,
+      tier_strong_pct: body.tier_strong_pct,
+      tier_suitable_pct: body.tier_suitable_pct,
+      updated_at: new Date().toISOString()
+    }
+    const { data, error } =
+      expected === null
+        ? await serviceClient
+            .from('guild_roster_scoring_config')
+            .insert({ ...change, guild_code: guild })
+            .select(SETTINGS_FIELDS)
+            .maybeSingle()
+        : await serviceClient
+            .from('guild_roster_scoring_config')
+            .update(change)
+            .eq('guild_code', guild)
+            .eq('updated_at', expected)
+            .select(SETTINGS_FIELDS)
+            .maybeSingle()
+    if (error?.code === '23505' || (!error && !data))
+      throw Errors.conflict(
+        'Scoring settings changed. Review the latest settings before saving.'
       )
-
-    if (upsertError) {
-      logger.error(
-        { error: upsertError, guildCode: profile.guild_code },
-        'scoring-config PUT upsert failed'
-      )
+    if (error || !data)
       throw Errors.fromResponse(500, {
         error: 'Failed to save scoring settings'
       })
-    }
-
-    const [configRow, availableRaritySets] = await Promise.all([
-      loadConfigRow(serviceClient, profile.guild_code),
-      fetchAvailableRaritySets(serviceClient)
-    ])
-
-    return NextResponse.json(
-      buildConfigResponse(
-        profile.guild_code,
-        configRow,
-        availableRaritySets,
-        true
-      )
-    )
+    return NextResponse.json(buildConfigResponse(guild, data, stages, true))
   } catch (error) {
     rethrowIfAppError(error)
     logger.error({ error }, 'scoring-config PUT error')

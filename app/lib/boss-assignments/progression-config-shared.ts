@@ -165,3 +165,67 @@ export function nextStage(
     wrapsLoop: false
   }
 }
+
+/** The planner and the override preview follow the same stage rules. */
+export function validateProgressionConfig(
+  config: ProgressionConfig,
+  source: string
+): ProgressionConfig {
+  const fail = (message: string): never => {
+    throw new Error(`Invalid ${source} progression config: ${message}`)
+  }
+  const validateSequence = (value: unknown, field: string): string[] => {
+    if (!Array.isArray(value)) {
+      return fail(`${field} must contain at least one stage`)
+    }
+    const rawStages: unknown[] = value
+    if (rawStages.length === 0) {
+      return fail(`${field} must contain at least one stage`)
+    }
+    const stages = rawStages.map((stage, index) => {
+      if (typeof stage !== 'string') {
+        return fail(`${field}[${index}] must be a nonblank trimmed stage code`)
+      }
+      if (stage.trim() === '' || stage !== stage.trim()) {
+        return fail(`${field}[${index}] must be a nonblank trimmed stage code`)
+      }
+      return stage
+    })
+    if (new Set(stages).size !== stages.length) {
+      fail(`${field} must not contain duplicate stages`)
+    }
+    return stages
+  }
+
+  const firstPassSequence = validateSequence(
+    config.firstPassSequence,
+    'firstPassSequence'
+  )
+  const loopSequence = validateSequence(config.loopSequence, 'loopSequence')
+  if (
+    typeof config.loopStartStage !== 'string' ||
+    config.loopStartStage.trim() === '' ||
+    config.loopStartStage !== config.loopStartStage.trim()
+  ) {
+    fail('loopStartStage must be a nonblank trimmed stage code')
+  }
+  if (config.loopStartStage !== loopSequence[0]) {
+    fail('loopStartStage must equal the first loopSequence stage')
+  }
+
+  const firstPassStages = new Set(firstPassSequence)
+  const missingLoopStage = loopSequence.find(
+    (stage) => !firstPassStages.has(stage)
+  )
+  if (missingLoopStage) {
+    fail(`loop stage ${missingLoopStage} is absent from firstPassSequence`)
+  }
+
+  return {
+    firstPassSequence,
+    loopSequence,
+    loopStartStage: config.loopStartStage,
+    gameVersion:
+      typeof config.gameVersion === 'string' ? config.gameVersion : null
+  }
+}

@@ -17,11 +17,7 @@ function LoginFormWithSuspense() {
     <Suspense
       fallback={
         <div className="flex justify-center p-8">
-          <LoadingSpinner
-            message="🔐 Preparing authentication protocols..."
-            variant="protocol"
-            size="md"
-          />
+          <LoadingSpinner message="Loading sign-in…" size="md" />
         </div>
       }
     >

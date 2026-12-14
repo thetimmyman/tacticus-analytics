@@ -4,13 +4,10 @@ import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
 import { GuildConfigService } from '@/app/lib/services/guild-config-service'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('api.onboarding.progress')
+import { readSetupCluster } from '@/app/lib/onboarding/cluster-progress'
 import { getOrCreateOnboardingProgress } from '@/app/lib/onboarding/progress'
 import { fetchLatestJobForGuild } from '@/app/lib/onboarding/jobs'
-import type {
-  OnboardingJob,
-  ClusterSummary,
-  ClusterGuildSummary
-} from '@tacticus/app-core/onboarding.types'
+import type { OnboardingJob } from '@tacticus/app-core/onboarding.types'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { requireSessionUser } from '@/app/lib/api/session-user'
@@ -92,26 +89,8 @@ export const GET = withErrorHandler(async () => {
       updated_at: string | null
     }
 
-    type ClusterRow = {
-      id: string
-      cluster_code: string
-      display_name: string | null
-      description: string | null
-      onboarding_completed: boolean | null
-      created_by: string | null
-    }
-
-    type ClusterGuildRow = {
-      guild_code: string
-      display_name: string | null
-      enabled: boolean | null
-      onboarding_completed: boolean | null
-    }
-
     let syncMeta: SyncStatusMeta | null = null
     let latestJob: OnboardingJob | null = null
-    let cluster: ClusterSummary | null = null
-    let clusterGuilds: ClusterGuildSummary[] = []
 
     try {
       if (progress.guild_code) {
@@ -152,122 +131,14 @@ export const GET = withErrorHandler(async () => {
       )
     }
 
-    try {
-      if (membershipState !== 'inactive' && progress.role_intent === 'leader') {
-        let clusterRow: ClusterRow | null = null
-
-        const { data: leaderCluster, error: leaderClusterError } =
-          await serviceSupabase
-            .from('clusters')
-            .select(
-              'id, cluster_code, display_name, description, onboarding_completed, created_by'
-            )
-            .eq('created_by', user.id)
-            .order('created_at', { ascending: true })
-            .limit(1)
-            .maybeSingle()
-
-        if (leaderClusterError) {
-          logger.warn(
-            { leaderClusterError: leaderClusterError },
-            'Onboarding cluster lookup by creator failed'
+    const setupCluster =
+      membershipState !== 'inactive' && progress.role_intent === 'leader'
+        ? await readSetupCluster(
+            serviceSupabase,
+            user.id,
+            profile?.cluster_code
           )
-        }
-
-        if (leaderCluster) {
-          clusterRow = leaderCluster
-        } else if (profile?.cluster_code) {
-          const { data: profileCluster, error: profileClusterError } =
-            await serviceSupabase
-              .from('clusters')
-              .select(
-                'id, cluster_code, display_name, description, onboarding_completed, created_by'
-              )
-              .eq('cluster_code', profile.cluster_code)
-              .maybeSingle()
-
-          if (profileClusterError) {
-            logger.warn(
-              { profileClusterError: profileClusterError },
-              'Onboarding cluster lookup by code failed'
-            )
-          } else if (profileCluster) {
-            clusterRow = profileCluster
-          }
-        }
-
-        if (clusterRow) {
-          cluster = {
-            id: clusterRow.id,
-            cluster_code: clusterRow.cluster_code,
-            display_name: clusterRow.display_name ?? '',
-            description: clusterRow.description || null,
-            onboarding_completed: clusterRow.onboarding_completed ?? null
-          }
-
-          let clusterGuildRowsData: ClusterGuildRow[] = []
-          try {
-            const clusterGuildRows = await GuildConfigService.getClusterGuilds(
-              serviceSupabase,
-              clusterRow.cluster_code,
-              {
-                includeDisabled: true,
-                orderBy: 'display_name',
-                throwOnError: true
-              }
-            )
-            clusterGuildRowsData = clusterGuildRows as ClusterGuildRow[]
-          } catch (clusterGuildError) {
-            logger.warn(
-              { clusterGuildError: clusterGuildError },
-              'Onboarding cluster guild lookup failed'
-            )
-          }
-
-          if (clusterGuildRowsData.length > 0) {
-            const guildCodes = clusterGuildRowsData
-              .map((row) => row.guild_code)
-              .filter((code): code is string => Boolean(code))
-
-            const jobMap = new Map<string, OnboardingJob | null>()
-            if (guildCodes.length > 0) {
-              const { data: jobRows, error: jobError } = await serviceSupabase
-                .from('onboarding_jobs')
-                .select('*')
-                .in('guild_code', guildCodes)
-                .order('created_at', { ascending: false })
-
-              if (jobError) {
-                logger.warn(
-                  { jobError: jobError },
-                  'Onboarding cluster job lookup failed'
-                )
-              } else {
-                const jobRowsData: OnboardingJob[] =
-                  (jobRows as unknown as OnboardingJob[]) ?? []
-                for (const row of jobRowsData) {
-                  if (!row.guild_code || jobMap.has(row.guild_code)) continue
-                  jobMap.set(row.guild_code, row)
-                }
-              }
-            }
-
-            clusterGuilds = clusterGuildRowsData.map((row) => ({
-              guild_code: row.guild_code,
-              display_name: row.display_name || null,
-              enabled: row.enabled || false,
-              onboarding_completed: row.onboarding_completed || false,
-              job: row.guild_code ? jobMap.get(row.guild_code) || null : null
-            }))
-          }
-        }
-      }
-    } catch (clusterError) {
-      logger.warn(
-        { clusterError: clusterError },
-        'Onboarding cluster data retrieval failed'
-      )
-    }
+        : null
 
     // RLS hides an unjoined guild's roster from the dashboard, so compute it here.
     const guildAwaitingFirstClaim = await isGuildAwaitingFirstClaim(
@@ -289,8 +160,9 @@ export const GET = withErrorHandler(async () => {
       profile: profile || null,
       syncStatus: syncMeta,
       job: latestJob,
-      cluster,
-      clusterGuilds,
+      cluster: setupCluster?.cluster ?? null,
+      clusterGuilds: setupCluster?.clusterGuilds ?? [],
+      clusterIssue: setupCluster?.clusterIssue ?? null,
       guildAwaitingFirstClaim,
       canSelfClaimSeat
     })

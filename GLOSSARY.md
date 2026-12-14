@@ -2,6 +2,21 @@
 
 These terms distinguish saved local planning inputs from current activity.
 
+## Raid dashboard
+
+**Lap** means one pass through the raid rotation. The latest recorded lap is
+current in the newest season and the last lap in an earlier season.
+
+**Bosses hit** counts distinct bosses with a recorded result on the lap.
+The comparison uses the most bosses recorded on any lap of that season.
+
+**Season damage** includes the guild’s recorded damage across rarities.
+Choosing rarities narrows the target comparisons and token counts.
+
+**Damage per token** in the lap ledger compares Legendary and Mythic damage
+with tokens from the same two rarities. Other selections show the counts
+separately because the damage report retains its original scope.
+
 ## Imported character rosters
 
 **Roster observation**: The database-timed identity assigned before an authorized

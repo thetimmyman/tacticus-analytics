@@ -1,16 +1,12 @@
+import { DataErrorBoundary } from '@/app/components/error/DataErrorBoundary'
+import { ChartErrorBoundary } from '@/app/components/error/ChartErrorBoundary'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import type { ButtonHTMLAttributes } from 'react'
+
 import { ErrorBoundary } from '@/app/components/error/ErrorBoundary'
 import { captureSentryException } from '@/app/lib/monitoring/sentry'
 // Real guard: it must share state with the window listeners and global-error.tsx.
 import { handleChunkLoadError } from '@/app/lib/client/chunk-reload'
-
-vi.mock('@tacticus/ui-kit', () => ({
-  Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button {...props} />
-  )
-}))
 
 vi.mock(
   '@tacticus/app-core/logger',
@@ -89,9 +85,7 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>
     )
 
-    expect(
-      screen.getByText('++ Cogitator fault ++ The Machine Spirit faltered.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('This section could not load')).toBeInTheDocument()
     expect(onError).toHaveBeenCalled()
     expect(captureSentryException).toHaveBeenCalled()
   })
@@ -108,7 +102,9 @@ describe('ErrorBoundary', () => {
     )
 
     expect(captureSentryException).toHaveBeenCalledTimes(1)
-    const [captured, context] = vi.mocked(captureSentryException).mock.calls[0]
+    const call = vi.mocked(captureSentryException).mock.calls[0]
+    if (!call) throw new Error('Expected an error report')
+    const [captured, context] = call
     // The real Error, not parseError()'s plain object.
     expect(captured).toBe(original)
     expect(context?.tags).toMatchObject({ component: 'ErrorBoundary' })
@@ -159,7 +155,7 @@ describe('ErrorBoundary', () => {
       )
 
       expect(
-        screen.getByText('++ Cogitator fault ++ The Machine Spirit faltered.')
+        screen.getByText('This section could not load')
       ).toBeInTheDocument()
       expect(captureSentryException).not.toHaveBeenCalled()
     }
@@ -224,7 +220,9 @@ describe('ErrorBoundary', () => {
     expect(reloadMock).not.toHaveBeenCalled()
 
     expect(captureSentryException).toHaveBeenCalledTimes(1)
-    const [captured, context] = vi.mocked(captureSentryException).mock.calls[0]
+    const call = vi.mocked(captureSentryException).mock.calls[0]
+    if (!call) throw new Error('Expected an error report')
+    const [captured, context] = call
     expect(captured).toBe(secondOccurrence)
     expect(context?.tags).toMatchObject({
       component: 'ErrorBoundary',
@@ -239,9 +237,7 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>
     )
 
-    expect(
-      screen.getByText('++ Cogitator fault ++ The Machine Spirit faltered.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('This section could not load')).toBeInTheDocument()
 
     rerender(
       <ErrorBoundary resetKeys={[1]}>
@@ -259,9 +255,7 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>
     )
 
-    expect(
-      screen.getByText('++ Cogitator fault ++ The Machine Spirit faltered.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('This section could not load')).toBeInTheDocument()
 
     rerender(
       <ErrorBoundary>
@@ -318,4 +312,48 @@ describe('ErrorBoundary', () => {
 
     expect(screen.getByText('Safe content')).toBeInTheDocument()
   })
+  it('invokes a data refresh only when a visitor asks to retry', () => {
+    const request = vi.fn()
+    const { rerender } = render(
+      <DataErrorBoundary onRetry={request}>
+        <ProblemChild shouldThrow />
+      </DataErrorBoundary>
+    )
+    rerender(
+      <DataErrorBoundary onRetry={request}>
+        <ProblemChild shouldThrow={false} />
+      </DataErrorBoundary>
+    )
+    expect(request).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Safe content')).toBeTruthy()
+  })
+  it.each([
+    ['chart', ChartErrorBoundary],
+    ['data', DataErrorBoundary]
+  ] as const)(
+    'remounts a recovered %s section on retry without reloading the page',
+    (_, Wrapper) => {
+      const { rerender } = render(
+        <Wrapper>
+          <ProblemChild shouldThrow />
+        </Wrapper>
+      )
+      const button = screen.getByRole('button', { name: 'Retry' })
+      button.focus()
+      expect(screen.queryByText('Boom')).toBeNull()
+      rerender(
+        <Wrapper>
+          <ProblemChild shouldThrow={false} />
+        </Wrapper>
+      )
+      expect(screen.queryByText('Safe content')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Retry' })).toBe(button)
+      expect(button).toHaveFocus()
+      fireEvent.click(button)
+      expect(screen.getByText('Safe content')).toBeTruthy()
+      expect(reloadMock).not.toHaveBeenCalled()
+    }
+  )
 })

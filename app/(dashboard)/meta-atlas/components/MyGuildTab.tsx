@@ -1,415 +1,411 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { ArrowUpRight, Columns2 } from 'lucide-react'
+import { Button, EmptyState, Panel } from '@tacticus/ui-kit'
 import { dbClient } from '@/app/lib/db/client'
-import { formatNumber, formatPercentage } from '@tacticus/app-core/formatters'
 import { BossLink } from '@/app/components/ui/BossLink'
-import { BarChart3, Users, Crown, Shield, Zap } from 'lucide-react'
-import TeamCompositionDisplay from '@/app/components/TeamCompositionDisplay'
-import MultipleCategoryBadges from '@/app/components/MultipleCategoryBadges'
-import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import { useGuildLeaderboardContext } from '@/app/(dashboard)/leaderboards/hooks/useGuildLeaderboardContext'
+import type { HeroMapping } from '../utils/hero-mapping'
 import {
-  RadixTabs,
-  RadixTabsList,
-  RadixTabsTrigger
-} from '@tacticus/ui-kit/radix-tabs'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
+  guildEncounters,
+  guildMeasures,
+  matchGuildEncounters,
+  normalizeMetaAnalysisRows,
+  type GuildEncounter,
+  type GuildLineup,
+  type GuildMeasure,
+  type MetaAnalysisEntry
+} from '../utils/guild-results'
+import { AtlasLineup } from './AtlasLineup'
+import { GuildLineupComparison, resultNumber } from './GuildLineupComparison'
 
-interface MyGuildTabProps {
-  guildCode: string
-}
+export { normalizeMetaAnalysisRows }
+export type { MetaAnalysisEntry }
 
-interface TeamCompositionDetails {
-  heroDetails: string | null
-  machineOfWarDetails: string | null
-}
-
-export interface MetaAnalysisEntry {
-  bossName: string
-  encounterIndex: number
-  teamComposition: TeamCompositionDetails | null
-  avgDamage: number
-  maxDamage: number
-  battleCount: number
-  winRate: number
-  // Raw coefficient of variation (rendered as 100 − CV); not Meta Atlas's global stability metric.
-  consistency: number
-  categories: string[]
-}
-
-// RETURNS TABLE columns arrive lowercase; teamcomposition's inner jsonb keys stay camelCase.
-interface RawMetaAnalysisEntry {
-  bossname?: string
-  encounterindex?: number
-  teamcomposition?: {
-    heroDetails?: string | null
-    machineOfWarDetails?: string | null
-  } | null
-  avgdamage?: number
-  maxdamage?: number
-  battlecount?: number
-  winrate?: number
-  consistency?: number
-  categories?: string[]
-}
-
-export function normalizeMetaAnalysisRows(
-  metaData: unknown
-): MetaAnalysisEntry[] {
-  return ((metaData ?? []) as unknown as RawMetaAnalysisEntry[]).map(
-    (entry) => {
-      const teamComp = entry.teamcomposition
-      return {
-        bossName: entry.bossname || 'Unknown Boss',
-        encounterIndex: entry.encounterindex ?? 0,
-        teamComposition: teamComp
-          ? {
-              heroDetails: teamComp.heroDetails ?? null,
-              machineOfWarDetails: teamComp.machineOfWarDetails ?? null
-            }
-          : null,
-        avgDamage: entry.avgdamage ?? 0,
-        maxDamage: entry.maxdamage ?? 0,
-        battleCount: entry.battlecount ?? 0,
-        winRate: entry.winrate ?? 0,
-        consistency: entry.consistency ?? 0,
-        categories: entry.categories ?? []
-      }
-    }
-  )
-}
+type Mappings = Map<string, HeroMapping>
+type Scope = { guildCode: string; season: string; heroMappings: Mappings }
+const noMappings: Mappings = new Map()
 
 export async function fetchGuildMetaAnalysis(
   guildCode: string,
-  season: string,
-  selectedBoss: string
+  season: string
 ) {
-  // User-JWT `dbClient()` required: the RPC gates on `auth.uid()`, which service-role would null.
-  const supabase = dbClient()
-
-  const { data: metaData, error: metaError } = await supabase.rpc(
-    'get_guild_meta_analysis',
-    {
-      p_guild_code: guildCode,
-      p_season: season,
-      p_boss_name: selectedBoss === 'all' ? undefined : selectedBoss
-    }
-  )
-
-  if (metaError)
-    throw new Error(`Failed to get meta analysis: ${metaError.message}`)
-
-  const normalizedData = normalizeMetaAnalysisRows(metaData)
-  const uniqueBosses = [...new Set(normalizedData.map((item) => item.bossName))]
-
-  return {
-    data: normalizedData,
-    availableBosses: uniqueBosses
-  }
+  // Keep the membership check in the signed-in client. The season response
+  // includes every eligible encounter, so filters need no extra requests.
+  const { data, error } = await dbClient().rpc('get_guild_meta_analysis', {
+    p_guild_code: guildCode,
+    p_season: season,
+    p_boss_name: undefined
+  })
+  if (error) throw new Error(error.message)
+  if (!Array.isArray(data)) throw new Error('Incomplete guild results')
+  return normalizeMetaAnalysisRows(data)
 }
 
-export default function MyGuildTab({ guildCode }: MyGuildTabProps) {
-  const [selectedBoss, setSelectedBoss] = useState<string>('all')
-
-  const {
-    data: leaderboardContext,
-    isLoading: contextLoading,
-    error: contextError
-  } = useGuildLeaderboardContext(guildCode)
-  const contextSeason = leaderboardContext?.season
-
-  const hasGuild = !!guildCode
-
-  const allBossesQuery = useQuery({
-    queryKey: ['myGuildMetaAnalysis', guildCode, contextSeason, 'all'],
-    queryFn: () =>
-      fetchGuildMetaAnalysis(guildCode, leaderboardContext!.season, 'all'),
-    enabled: hasGuild && !!contextSeason,
+export default function MyGuildTab({
+  guildCode,
+  season: chosenSeason,
+  heroMappings = noMappings
+}: {
+  guildCode: string
+  season?: string
+  heroMappings?: Mappings
+}) {
+  const context = useGuildLeaderboardContext(guildCode)
+  const season = chosenSeason || context.data?.season || ''
+  const results = useQuery({
+    queryKey: ['meta-atlas', 'guild-results', guildCode, season],
+    queryFn: () => fetchGuildMetaAnalysis(guildCode, season),
+    enabled: Boolean(guildCode && season),
     staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000
+    retry: false
   })
-  const filteredBossQuery = useQuery({
-    queryKey: ['myGuildMetaAnalysis', guildCode, contextSeason, selectedBoss],
-    queryFn: () =>
-      fetchGuildMetaAnalysis(
-        guildCode,
-        leaderboardContext!.season,
-        selectedBoss
-      ),
-    enabled: hasGuild && !!contextSeason && selectedBoss !== 'all',
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000
-  })
-
-  const activeQuery =
-    selectedBoss === 'all' ? allBossesQuery : filteredBossQuery
-  const queryResult = activeQuery.data
-  const data = queryResult?.data ?? []
-  const season = leaderboardContext?.season ?? ''
-  const guildDisplayName = leaderboardContext?.guildDisplayName ?? ''
-  const availableBosses = allBossesQuery.data?.availableBosses ?? []
-  const isLoading =
-    hasGuild &&
-    (contextLoading ||
-      allBossesQuery.isLoading ||
-      (selectedBoss !== 'all' && filteredBossQuery.isLoading))
-  const displayError =
-    contextError ??
-    allBossesQuery.error ??
-    (selectedBoss !== 'all' ? filteredBossQuery.error : null)
-
-  const filteredData =
-    selectedBoss === 'all'
-      ? data
-      : data.filter((item) => item.bossName === selectedBoss)
-
-  const groupedData = filteredData.reduce<Record<string, MetaAnalysisEntry[]>>(
-    (acc, item) => {
-      const key = `${item.bossName}-${item.encounterIndex}`
-      if (!acc[key]) {
-        acc[key] = []
-      }
-      acc[key].push(item)
-      return acc
-    },
-    {} as Record<string, MetaAnalysisEntry[]>
-  )
-
-  const getPerformanceColor = (
-    value: number,
-    type: 'winRate' | 'consistency'
-  ) => {
-    if (type === 'winRate') {
-      if (value >= 80) return 'text-green-400'
-      if (value >= 60) return 'text-yellow-400'
-      return 'text-red-400'
-    } else {
-      // Lower std-dev ratio is better.
-      if (value <= 20) return 'text-green-400'
-      if (value <= 40) return 'text-yellow-400'
-      return 'text-red-400'
-    }
-  }
-
-  if (!hasGuild) {
+  if (!guildCode)
     return (
-      <div className="text-center py-8">
-        <Users className="w-12 h-12 text-secondary-wh40k mx-auto mb-4" />
-        <h3 className="text-lg font-semibold text-primary-wh40k mb-2">
-          No Guild Linked
-        </h3>
-        <p className="text-secondary-wh40k">
-          Join a guild to see your guild&apos;s meta.
+      <EmptyState title="No guild linked">
+        Join a guild to see your guild’s lineups.
+      </EmptyState>
+    )
+  const error = season ? results.error : context.error
+  if (error) {
+    const denied = error.message.includes('Access denied')
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-sm text-primary-wh40k"
+      >
+        <p className="min-w-0 flex-1 basis-60">
+          {denied
+            ? 'Only a current member of this guild can see its results. Check your linked guild.'
+            : 'Couldn’t load the guild results. Try again.'}
         </p>
-      </div>
-    )
-  }
-
-  if (isLoading) {
-    return (
-      <div className="min-h-[400px] flex items-center justify-center">
-        <LoadingSpinner
-          message="Analyzing meta team compositions..."
-          variant="sacred"
-          size="lg"
-          showBinary={true}
-        />
-      </div>
-    )
-  }
-
-  if (displayError) {
-    // A stale profile guild_code trips the RPC gate; show friendly copy, not "Access denied".
-    const rawMessage =
-      displayError instanceof Error
-        ? displayError.message
-        : 'Failed to load meta analysis data'
-    const isAccessDenied = rawMessage.includes('Access denied')
-    return (
-      <div className="bg-red-900/20 border border-red-600/30 rounded-lg p-4">
-        <p className="text-red-400">
-          {isAccessDenied
-            ? "You're not a current member of this guild, so its meta data isn't available to you."
-            : rawMessage}
-        </p>
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-6">
-      {/* Summary line; Meta Atlas owns the <h1>. */}
-      <div className="flex items-center gap-2">
-        <BarChart3 className="w-5 h-5 text-purple-400" />
-        <span className="text-primary-wh40k font-semibold">
-          {guildDisplayName || 'Your Guild'}
-        </span>
-        <span className="text-secondary-wh40k flex items-center gap-2">
-          <Users className="w-4 h-4" />
-          Season {season} • {data.length} Team Compositions
-        </span>
-      </div>
-
-      {/* Boss Tabs */}
-      {availableBosses.length > 0 && (
-        <RadixTabs
-          value={selectedBoss}
-          onValueChange={setSelectedBoss}
-          className="w-full"
+        <Button
+          variant="outline"
+          className="min-h-11 text-sm"
+          disabled={season ? results.isFetching : context.isFetching}
+          onClick={() => {
+            if (season) void results.refetch()
+            else void context.refetch()
+          }}
         >
-          <RadixTabsList className="bg-(--bg-secondary) p-1 rounded-lg w-full justify-start overflow-x-auto">
-            <RadixTabsTrigger value="all" className="whitespace-nowrap">
-              All Bosses
-            </RadixTabsTrigger>
-            {availableBosses.map((boss) => (
-              <RadixTabsTrigger
-                key={boss}
-                value={boss}
-                className="whitespace-nowrap"
-              >
-                {getBossDisplayName(boss)}
-              </RadixTabsTrigger>
-            ))}
-          </RadixTabsList>
+          Retry guild results
+        </Button>
+      </div>
+    )
+  }
+  if (!results.data)
+    return (
+      <p role="status" className="py-3 text-sm text-secondary-wh40k">
+        Loading guild lineups{season ? ' for Season ' + season : ''}…
+      </p>
+    )
+  const guild = context.data?.guildDisplayName || 'Your guild'
+  if (!results.data.length)
+    return (
+      <EmptyState title="No qualifying lineups">
+        {guild} has no results with at least three battles for the same lineup
+        and encounter in Season {season}. Try another season.
+      </EmptyState>
+    )
+  return (
+    <GuildResults
+      key={JSON.stringify([guildCode, season])}
+      entries={results.data}
+      guild={guild}
+      guildCode={guildCode}
+      season={season}
+      heroMappings={heroMappings}
+    />
+  )
+}
 
-          <div className="mt-6">
-            {/* Meta Analysis Content */}
-            {Object.entries(groupedData).map(([key, entries]) => {
-              const [bossNameRaw, encounterIndexStrRaw] = key.split('-')
-              const bossName = bossNameRaw ?? 'Unknown Boss'
-              const encounterIndex = parseInt(encounterIndexStrRaw ?? '0', 10)
-              const isPrime = encounterIndex > 0
+const metricLabels = {
+  avgDamage: 'Average',
+  maxDamage: 'Highest',
+  battleCount: 'Battles',
+  winRate: 'Finish rate',
+  consistency: 'Variation'
+} as const
+const measures = Object.keys(metricLabels) as (keyof typeof metricLabels)[]
 
-              return (
-                <div key={key} className="mb-8">
-                  <div className="flex items-center gap-2 mb-4">
-                    <BossLink bossName={bossName}>
-                      {getBossDisplayName(bossName)}
-                    </BossLink>
-                    {isPrime && <Crown className="w-4 h-4 text-yellow-400" />}
-                    <span className="text-secondary-wh40k">
-                      ({entries.length} team variations)
-                    </span>
-                  </div>
-
-                  <div className="grid gap-4">
-                    {entries
-                      .sort((a, b) => b.avgDamage - a.avgDamage)
-                      .map((entry, entryIndex) => {
-                        const teamKey =
-                          entry.teamComposition?.heroDetails ?? 'no-heroes'
-                        const mowKey =
-                          entry.teamComposition?.machineOfWarDetails ?? 'no-mow'
-                        const uniqueKey = `${entry.bossName}-${entry.encounterIndex}-${teamKey}-${mowKey}-${entry.avgDamage}`
-
-                        return (
-                          <div
-                            key={uniqueKey}
-                            className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-lg border border-(--card-border) p-4 space-y-3"
-                          >
-                            {/* Header: rank + category badges */}
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-medium text-primary-wh40k">
-                                #{entryIndex + 1} Team Composition
-                              </span>
-                              {entry.categories &&
-                                entry.categories.length > 0 && (
-                                  <MultipleCategoryBadges
-                                    categories={entry.categories}
-                                  />
-                                )}
-                            </div>
-
-                            {/* Team icons — sized to match battle-log team displays */}
-                            {entry.teamComposition && (
-                              <TeamCompositionDisplay
-                                heroDetails={entry.teamComposition.heroDetails}
-                                machineOfWarDetails={
-                                  entry.teamComposition.machineOfWarDetails
-                                }
-                                iconSize={40}
-                                className="flex-wrap"
-                              />
-                            )}
-
-                            {/* Metrics strip fills the card width. */}
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                              <div className="rounded-lg bg-(--bg-secondary) px-3 py-2">
-                                <div className="flex items-center gap-1 text-[11px] uppercase tracking-wide text-secondary-wh40k">
-                                  <Zap className="w-3 h-3 text-yellow-400" />
-                                  Avg Damage
-                                </div>
-                                <div className="text-sm font-semibold text-(--accent) tabular-nums">
-                                  {formatNumber(Math.round(entry.avgDamage))}
-                                </div>
-                              </div>
-                              <div className="rounded-lg bg-(--bg-secondary) px-3 py-2">
-                                <div className="text-[11px] uppercase tracking-wide text-secondary-wh40k">
-                                  Max Damage
-                                </div>
-                                <div className="text-sm font-semibold text-primary-wh40k tabular-nums">
-                                  {formatNumber(entry.maxDamage)}
-                                </div>
-                              </div>
-                              <div className="rounded-lg bg-(--bg-secondary) px-3 py-2">
-                                <div className="text-[11px] uppercase tracking-wide text-secondary-wh40k">
-                                  Battles
-                                </div>
-                                <div className="text-sm font-semibold text-primary-wh40k tabular-nums">
-                                  {formatNumber(entry.battleCount)}
-                                </div>
-                              </div>
-                              <div className="rounded-lg bg-(--bg-secondary) px-3 py-2">
-                                <div className="flex items-center gap-1 text-[11px] uppercase tracking-wide text-secondary-wh40k">
-                                  <Shield className="w-3 h-3 text-blue-400" />
-                                  Win Rate
-                                </div>
-                                <div
-                                  className={`text-sm font-semibold tabular-nums ${getPerformanceColor(entry.winRate, 'winRate')}`}
-                                >
-                                  {formatPercentage(entry.winRate / 100)}
-                                </div>
-                              </div>
-                              <div className="rounded-lg bg-(--bg-secondary) px-3 py-2">
-                                <div className="text-[11px] uppercase tracking-wide text-secondary-wh40k">
-                                  Consistency
-                                </div>
-                                <div
-                                  className={`text-sm font-semibold tabular-nums ${getPerformanceColor(entry.consistency, 'consistency')}`}
-                                >
-                                  {formatPercentage(
-                                    (100 - entry.consistency) / 100
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        )
-                      })}
-                  </div>
-                </div>
-              )
-            })}
+function GuildRow({
+  row,
+  measure,
+  peak,
+  heroMappings
+}: {
+  row: GuildLineup
+  measure: GuildMeasure
+  peak: number
+  heroMappings: Mappings
+}) {
+  const value = row[measure]
+  return (
+    <li className="grid min-w-0 items-center gap-x-4 gap-y-2.5 bg-(--card-bg) p-(--kit-pad) text-sm text-primary-wh40k xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+      <div className="grid min-w-0 gap-1.5">
+        <AtlasLineup
+          rec={{ team_composition: row.composition }}
+          heroMappings={heroMappings}
+          label={row.rank ? 'Rank ' + row.rank + ' lineup' : 'Unranked lineup'}
+        />
+        {row.categories.length > 0 && (
+          <p className="text-xs font-semibold wrap-anywhere text-(--accent)">
+            {row.categories.join(' · ')}
+          </p>
+        )}
+      </div>
+      <div className="grid min-w-0 gap-2">
+        <dl className="grid min-w-0 grid-cols-3 gap-x-1.5 gap-y-2 sm:grid-cols-[0.55fr_repeat(5,minmax(0,1fr))]">
+          <div>
+            <dt className="text-xs">Rank</dt>
+            <dd className="mt-0.5 font-bold tabular-nums">
+              {row.rank ? '#' + row.rank : '—'}
+            </dd>
           </div>
-        </RadixTabs>
-      )}
+          {measures.map((key) => (
+            <div
+              key={key}
+              className={
+                'min-w-0 ' +
+                (measure === key ? 'font-bold text-(--accent)' : 'font-medium')
+              }
+            >
+              <dt className="text-xs">{metricLabels[key]}</dt>
+              <dd className="mt-0.5 tabular-nums wrap-anywhere">
+                {resultNumber(
+                  row[key],
+                  key === 'winRate' || key === 'consistency'
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {value != null && peak > 0 && (
+          <div aria-hidden className="h-1.5 rounded-full bg-(--hover-bg)">
+            <div
+              className="h-full rounded-full bg-(--accent)"
+              style={{ width: (value / peak) * 100 + '%' }}
+            />
+          </div>
+        )}
+      </div>
+    </li>
+  )
+}
+const field =
+  'min-h-11 min-w-0 w-full rounded-lg border border-(--card-border) bg-(--bg-secondary) px-2.5 text-base font-medium text-primary-wh40k sm:text-sm'
 
-      {data.length === 0 && (
-        <div className="text-center py-8">
-          <BarChart3 className="w-12 h-12 text-secondary-wh40k mx-auto mb-4" />
-          <h3 className="text-lg font-semibold text-primary-wh40k mb-2">
-            No Meta Analysis Data Available
-          </h3>
-          <p className="text-secondary-wh40k">
-            Not enough battle data found for {guildDisplayName || 'your guild'}{' '}
-            in season {season} to generate meta analysis.
-          </p>
-          <p className="text-xs text-secondary-wh40k mt-2">
-            Meta analysis requires at least 3 battles per team composition.
-          </p>
+function GuildResults({
+  entries,
+  guild,
+  guildCode,
+  season,
+  heroMappings
+}: Scope & { entries: MetaAnalysisEntry[]; guild: string }) {
+  const [measure, setMeasure] = useState<GuildMeasure>('avgDamage')
+  const [query, setQuery] = useState('')
+  const [encounter, setEncounter] = useState('all')
+  const [comparison, setComparison] = useState<GuildEncounter | null>(null)
+  const groups = useMemo(
+    () => guildEncounters(entries, heroMappings, measure),
+    [entries, heroMappings, measure]
+  )
+  const selection = groups.some((group) => group.id === encounter)
+    ? encounter
+    : 'all'
+  const visible = matchGuildEncounters(groups, selection, query)
+  const variants = visible.flatMap((fight) => fight.rows)
+  const battles = variants.every((row) => row.battleCount != null)
+    ? variants.reduce((sum, row) => sum + (row.battleCount ?? 0), 0)
+    : null
+  const hasFilter = Boolean(query || selection !== 'all')
+  const showAll = () => {
+    setQuery('')
+    setEncounter('all')
+  }
+  return (
+    <div className="grid min-w-0 gap-(--kit-gap)">
+      <Panel
+        headingLevel={2}
+        title={guild + ' · Season ' + season}
+        meta={
+          <span role="status">
+            {visible.length} {visible.length === 1 ? 'encounter' : 'encounters'}{' '}
+            · {hasFilter ? variants.length + ' of ' : ''}
+            {entries.length} {entries.length === 1 ? 'lineup' : 'lineups'}
+            {battles != null ? ' · ' + resultNumber(battles) + ' battles' : ''}
+          </span>
+        }
+      >
+        <div className="grid min-w-0 grid-cols-2 gap-2 text-sm font-medium text-primary-wh40k lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_minmax(10rem,0.75fr)]">
+          <label className="grid min-w-0 gap-1 col-span-2 lg:col-auto">
+            Search lineups
+            <input
+              className={field + ' placeholder:text-secondary-wh40k'}
+              type="search"
+              value={query}
+              placeholder="Hero, machine or boss"
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <label className="grid min-w-0 gap-1">
+            Encounter
+            <select
+              className={
+                field +
+                ' cursor-pointer max-sm:text-sm max-sm:[--select-arrow-space:1.5rem] max-sm:[background-size:16px_16px] max-sm:[background-position:right_4px_center]'
+              }
+              value={selection}
+              onChange={(e) => setEncounter(e.target.value)}
+            >
+              <option value="all">All fights</option>
+              {groups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.title} · {group.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid min-w-0 gap-1">
+            Rank by
+            <select
+              className={
+                field +
+                ' cursor-pointer max-sm:text-sm max-sm:[--select-arrow-space:1.5rem] max-sm:[background-size:16px_16px] max-sm:[background-position:right_4px_center]'
+              }
+              value={measure}
+              onChange={(e) => setMeasure(e.target.value as GuildMeasure)}
+            >
+              {Object.entries(guildMeasures).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
+        <div className="relative mt-1 -mb-2 text-sm">
+          <details>
+            <summary className="min-h-11 cursor-pointer py-3 pr-32 font-medium text-(--accent) hover:underline">
+              Ranking guide
+            </summary>
+            <div className="grid gap-2 pb-3 text-secondary-wh40k lg:grid-cols-2 lg:gap-6">
+              <p>
+                Each lineup needs three battles with positive damage in this
+                encounter. Different unit details can put the same heroes in
+                separate rows. All stages count together. Bombs are excluded.
+              </p>
+              <p>
+                Finish rate counts battles that ended with zero boss health.
+                Variation is the standard deviation divided by average damage.
+                Lower variation ranks first. Bars show the selected value
+                against the highest in each encounter. Search keeps original
+                ranks.
+              </p>
+            </div>
+          </details>
+          {hasFilter && (
+            <Button
+              variant="outline"
+              className="absolute right-0 top-0 min-h-11 px-2 text-sm"
+              onClick={showAll}
+            >
+              Reset filters
+            </Button>
+          )}
+        </div>
+      </Panel>
+      {!variants.length && (
+        <EmptyState title="No matching lineups">
+          Try a different unit or reset the filters to see every encounter.
+        </EmptyState>
+      )}
+      {visible.map((group) => (
+        <Panel
+          key={group.id}
+          flush
+          aria-label={group.title + ' · ' + group.label}
+        >
+          <header className="flex min-w-0 items-center justify-between gap-1.5 border-b border-(--card-border) px-(--kit-pad) py-1.5 sm:py-2">
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-(--accent) sm:text-base">
+                <BossLink
+                  className="inline-flex min-h-11 min-w-0 items-center gap-1 wrap-anywhere"
+                  guild={guildCode}
+                  season={season}
+                  bossName={group.bossName}
+                >
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span>
+                      {group.title} · {group.label}{' '}
+                      <ArrowUpRight
+                        className="inline size-4 align-middle"
+                        aria-hidden
+                      />
+                    </span>
+                    <span
+                      aria-hidden
+                      className="text-xs font-normal text-secondary-wh40k"
+                    >
+                      {group.rows.length === group.total
+                        ? group.total
+                        : group.rows.length + ' of ' + group.total}{' '}
+                      {group.total === 1 ? 'lineup' : 'lineups'} ·{' '}
+                      {metricLabels[measure]}{' '}
+                      {measure === 'consistency'
+                        ? 'low to high'
+                        : 'high to low'}
+                    </span>
+                  </span>
+                </BossLink>
+              </h3>
+              <p className="sr-only">
+                {group.rows.length}{' '}
+                {group.rows.length === 1 ? 'lineup' : 'lineups'} by{' '}
+                {metricLabels[measure]}{' '}
+                {measure === 'consistency' ? 'low to high' : 'high to low'}
+              </p>
+            </div>
+            {group.rows.length >= 2 && (
+              <Button
+                variant="outline"
+                className="min-h-11 shrink-0 gap-2 px-2 text-sm sm:px-4"
+                onClick={() => setComparison(group)}
+              >
+                <Columns2 className="size-4 max-[350px]:hidden" aria-hidden />
+                Compare
+                <span className="sr-only">
+                  {' '}
+                  {group.title} · {group.label} lineups
+                </span>
+              </Button>
+            )}
+          </header>
+          <ol
+            aria-label={group.title + ' · ' + group.label + ' lineups'}
+            className="grid min-w-0 gap-px bg-(--card-border)"
+          >
+            {group.rows.map((row) => (
+              <GuildRow
+                row={row}
+                key={row.id}
+                measure={measure}
+                peak={group.peak}
+                heroMappings={heroMappings}
+              />
+            ))}
+          </ol>
+        </Panel>
+      ))}
+      {comparison && (
+        <GuildLineupComparison
+          fight={comparison}
+          season={season}
+          heroMappings={heroMappings}
+          close={() => setComparison(null)}
+        />
       )}
     </div>
   )

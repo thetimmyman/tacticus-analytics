@@ -89,6 +89,27 @@ beforeEach(() => {
 })
 
 describe('useCurrentBossStatus prime source (F7)', () => {
+  it('distinguishes an unavailable boss report from an empty season', async () => {
+    rpcMock.mockResolvedValue({
+      data: null,
+      error: { message: 'Temporary failure' }
+    })
+    const { result } = renderHook(
+      () =>
+        useCurrentBossStatus({
+          guildCode: 'EXAMPLE',
+          seasonNumber: '112',
+          progressionConfig: null,
+          enabled: true
+        }),
+      { wrapper: createWrapper() }
+    )
+    await waitFor(() => expect(result.current.isError).toBe(true), {
+      timeout: 3000
+    })
+    expect(result.current.data).toBeUndefined()
+  })
+
   it('builds prime encounters from the RPC rows without any inline table query', async () => {
     const { result } = renderHook(
       () =>

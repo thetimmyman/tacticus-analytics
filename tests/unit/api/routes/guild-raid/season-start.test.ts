@@ -384,6 +384,39 @@ describe('/api/guild-raid/season-start', () => {
       ])
     })
 
+    it('scopes a reviewed release to the exact opening boss, including set zero', async () => {
+      mappingByCall = [memberMapping('officer')]
+      results.season_start_claims = { data: { tier: 2 }, error: null }
+      expect(
+        (await route.DELETE(del('season=114&playerId=p-peer&tier=2&set=0')))
+          .status
+      ).toBe(200)
+      expect(claimChains()[0]!.eq.mock.calls).toEqual([
+        ['guild_code', 'GUILD-A'],
+        ['season', 114],
+        ['player_id', 'p-peer'],
+        ['tier', 2],
+        ['set_index', 0]
+      ])
+    })
+    it.each([
+      'tier=1',
+      'set=1',
+      'tier=0&set=0',
+      'tier=2&set=5',
+      'tier=2&set=',
+      'tier=3&set=1.5'
+    ])('rejects an ambiguous release target %s', async (query) => {
+      expect((await route.DELETE(del('season=114&' + query))).status).toBe(400)
+      expect(claimChains()).toHaveLength(0)
+    })
+    it('reports when the reviewed claim has changed before release', async () => {
+      results.season_start_claims = { data: null, error: null }
+      expect((await route.DELETE(del('season=114&tier=1&set=3'))).status).toBe(
+        409
+      )
+    })
+
     it('answers not found when there was nothing to release', async () => {
       results.season_start_claims = { data: null, error: null }
       expect((await route.DELETE(del('season=114'))).status).toBe(404)

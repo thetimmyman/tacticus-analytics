@@ -1,0 +1,8 @@
+root = Stack([heading,full,limited,behavior,verification])
+heading = StudyHeading("Optional dashboard effects","Can players enjoy seasonal surprises while reading a report?","Keep the identity and humor of each effect without losing navigation, keyboard access or reliable statistics.")
+full = StudyPanel("Whole report takeover","Animate the report area and replace terms in the page for a short time.","Alternative",[tradeoff])
+tradeoff = StudyNote("An interruption can obscure navigation or change the wording of a report control. Replacing live content also competes with new data as it arrives.")
+limited = StudyPanel("A message from the boss","Keep the surprise, vocabulary and visual effect in a compact temporary notice. Leave the report intact.","Chosen",[steps])
+steps = StudyTable(["Interaction","Result"],[["Boss heading","Use a keyboard or touch to open and dismiss a message. Escape also closes it."],["Seasonal decorations","Keep snow and gifts behind navigation. Decorations must never receive input meant for another control."],["Motion preference","Pause effects when reduced motion is requested. Keep device settings for later."]])
+behavior = StudyNote("Use current boss configurations and device preferences. Keep all statistics and controls available. No messages leave the page.")
+verification = StudyNote("Check several screen widths, longest available messages, effect boundaries, a disabled state, keyboard focus, timed removal, reduced motion and the live navigation and report controls under the effects.")

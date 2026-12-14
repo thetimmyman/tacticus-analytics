@@ -1,273 +1,258 @@
 'use client'
 
-import type { ReactNode } from 'react'
-import { StatusLabel } from '@tacticus/ui-kit'
+import { ChevronRight, CircleCheck, CircleMinus, Shield } from 'lucide-react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
-import type {
-  BossAssignmentDetails,
-  PlayerStats as PlayerStatsData,
-  TokenAvailability
-} from '@/app/components/playerstats/types'
-import type { PlayerMapping, PlayerRole } from '@tacticus/app-core/types'
+import { getBossLevelFromSetAndRarity } from '@/app/lib/catalogs/rarity-set'
+import { BossLink } from '@/app/components/ui/BossLink'
+import type { BossAssignmentDetails, PlayerMapping } from './types'
 
+// The lookup response is deliberately narrower than the full player record.
+type ProfileRecord = Pick<PlayerMapping, 'display_name'> &
+  Partial<
+    Pick<
+      PlayerMapping,
+      | 'role'
+      | 'guild_code'
+      | 'primary_boss'
+      | 'secondary_boss'
+      | 'boss_preferences'
+      | 'discord_username'
+      | 'is_active'
+      | 'api_key_is_valid'
+      | 'created_at'
+      | 'updated_at'
+    >
+  >
 interface ProfileTabProps {
-  playerMapping: PlayerMapping | null
+  playerMapping: ProfileRecord | null
   assignments: BossAssignmentDetails | null
-  tokenAvailability: TokenAvailability | null
-  playerStats: PlayerStatsData
   resolvedGuildCode: string
   resolvedGuildName: string
-  userRole: PlayerRole | string
-  hasValidCluster: boolean
+  selectedSeason: string
 }
 
-export function ProfileTab(props: ProfileTabProps) {
-  const hasMounted = useHasMounted()
-  const {
-    playerMapping,
-    assignments,
-    resolvedGuildCode,
-    resolvedGuildName,
-    userRole
-  } = props
-  const guildDisplayName =
-    resolvedGuildName ||
-    formatGuildDisplayLabel(
-      { guild_code: playerMapping?.guild_code ?? resolvedGuildCode },
-      resolvedGuildCode
+const panel =
+  'min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)'
+const label = 'text-xs font-medium text-secondary-wh40k'
+const preferenceGroups = [
+  { key: 'preferred', title: 'Preferred', icon: CircleCheck },
+  { key: 'neutral', title: 'Neutral', icon: Shield },
+  { key: 'avoid', title: 'Avoid', icon: CircleMinus }
+] as const
+
+function Preferences({
+  preferences
+}: {
+  preferences: PlayerMapping['boss_preferences'] | undefined
+}) {
+  if (preferences === undefined)
+    return (
+      <p className="text-sm text-secondary-wh40k">
+        Preferences aren’t available in this report.
+      </p>
     )
-
-  const primaryAssignmentName =
-    assignments?.primary?.name ?? playerMapping?.primary_boss ?? null
-  const secondaryAssignmentName =
-    assignments?.secondary?.name ?? playerMapping?.secondary_boss ?? null
-  const bossPreferences = playerMapping?.boss_preferences ?? null
-  // Keys are `main_<bossType>` or `side_<primeName>` (already a real name). Resolve
-  // ONLY main keys: normalizeBossKey would collapse some primes onto their main.
-  const prefBossLabel = (key: string) =>
-    key.startsWith('side_')
-      ? key.slice('side_'.length)
-      : getBossDisplayName(key.replace(/^main_/, ''))
-  const preferredBosses = bossPreferences
-    ? Object.entries(bossPreferences)
-        .filter(([, preference]) => preference === 'preferred')
-        .map(([boss]) => boss)
-        .sort((a, b) => a.localeCompare(b))
-    : []
-  const avoidBosses = bossPreferences
-    ? Object.entries(bossPreferences)
-        .filter(([, preference]) => preference === 'avoid')
-        .map(([boss]) => boss)
-        .sort((a, b) => a.localeCompare(b))
-    : []
-  const neutralBosses = bossPreferences
-    ? Object.entries(bossPreferences)
-        .filter(([, preference]) => preference === 'neutral')
-        .map(([boss]) => boss)
-        .sort((a, b) => a.localeCompare(b))
-    : []
-
+  const pairs =
+    preferences &&
+    typeof preferences === 'object' &&
+    !Array.isArray(preferences)
+      ? Object.entries(preferences)
+      : []
+  const groups = preferenceGroups.map((group) => ({
+    ...group,
+    targets: pairs
+      .filter(([, state]) => group.key === state)
+      .map(([key]) => ({
+        key,
+        // A prime may share a prefix with its main boss. Preserve the prime's name.
+        name: key.startsWith('side_')
+          ? key.slice(5)
+          : getBossDisplayName(key.replace(/^main_/, ''))
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }))
+  if (!groups.some((g) => g.targets.length))
+    return (
+      <p className="text-sm text-secondary-wh40k">
+        No boss preferences recorded for this player.
+      </p>
+    )
   return (
-    <div className="space-y-6">
-      <section className="bg-(--card-bg) rounded-lg border border-(--card-border) p-4">
-        <h3 className="text-sm font-semibold text-secondary-wh40k uppercase tracking-wider mb-4">
-          Player Profile
-        </h3>
-        {playerMapping ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            <InfoBlock label="Display Name">
-              <span className="text-lg font-semibold text-primary-wh40k">
-                {playerMapping.display_name}
-              </span>
-              {playerMapping.discord_username && (
-                <span className="text-sm text-secondary-wh40k block">
-                  @{playerMapping.discord_username}
-                </span>
-              )}
-            </InfoBlock>
-            <InfoBlock label="Guild">
-              <div className="space-y-1">
-                <div className="text-lg font-semibold text-primary-wh40k">
-                  {guildDisplayName}
-                </div>
-              </div>
-            </InfoBlock>
-            <InfoBlock label="Status">
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusLabel
-                  type={playerMapping.is_active ? 'success' : 'inactive'}
-                  size="sm"
+    <div className="grid gap-3 text-sm sm:grid-cols-3">
+      {groups.map(({ key, title, targets, icon: Icon }) => (
+        <div className="min-w-0" key={key}>
+          <h4 className="flex items-center gap-1.5 font-semibold">
+            <Icon aria-hidden className="size-4" />
+            {title}
+            <span className={label}>{targets.length}</span>
+          </h4>
+          {targets.length ? (
+            <ul className="mt-1 space-y-1">
+              {targets.map((target) => (
+                <li
+                  key={target.key}
+                  className="flex items-baseline gap-1.5 wrap-anywhere"
                 >
-                  {playerMapping.is_active ? 'Active' : 'Inactive'}
-                </StatusLabel>
-                {playerMapping.tacticus_api_key_encrypted && (
-                  <StatusLabel type="success" size="sm">
-                    API Linked
-                  </StatusLabel>
-                )}
-              </div>
-            </InfoBlock>
-            <InfoBlock label="User Role">
-              <span className="text-primary-wh40k">{String(userRole)}</span>
-            </InfoBlock>
-            <InfoBlock label="Last Updated">
-              <span className="text-primary-wh40k">
-                {!playerMapping.updated_at
-                  ? 'Unknown'
-                  : hasMounted
-                    ? new Date(playerMapping.updated_at).toLocaleDateString()
-                    : '—'}
-              </span>
-            </InfoBlock>
-            <InfoBlock label="Joined">
-              <span className="text-primary-wh40k">
-                {!playerMapping.created_at
-                  ? 'Unknown'
-                  : hasMounted
-                    ? new Date(playerMapping.created_at).toLocaleDateString()
-                    : '—'}
-              </span>
-            </InfoBlock>
-          </div>
-        ) : (
-          <div className="text-sm text-secondary-wh40k">
-            No active player mapping found for this account.
-          </div>
-        )}
-      </section>
-
-      <section className="bg-(--card-bg) rounded-lg border border-(--card-border) p-4">
-        <h3 className="text-sm font-semibold text-secondary-wh40k uppercase tracking-wider mb-4">
-          Assignments
-        </h3>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <InfoBlock label="Primary Assignment">
-            {primaryAssignmentName ? (
-              <div className="text-primary-wh40k space-y-1">
-                <div className="text-base font-semibold">
-                  {primaryAssignmentName}
-                </div>
-                {assignments?.primary && (
-                  <div className="text-xs text-secondary-wh40k">
-                    Set {assignments.primary.set}, {assignments.primary.rarity}
-                  </div>
-                )}
-                {playerMapping?.assignment_notes && (
-                  <div className="text-xs text-secondary-wh40k">
-                    Notes: {playerMapping.assignment_notes}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <span className="text-secondary-wh40k">Not assigned</span>
-            )}
-          </InfoBlock>
-          <InfoBlock label="Secondary Assignment">
-            {secondaryAssignmentName ? (
-              <div className="text-primary-wh40k space-y-1">
-                <div className="text-base font-semibold">
-                  {secondaryAssignmentName}
-                </div>
-                {assignments?.secondary && (
-                  <div className="text-xs text-secondary-wh40k">
-                    Set {assignments.secondary.set},{' '}
-                    {assignments.secondary.rarity}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <span className="text-secondary-wh40k">Not assigned</span>
-            )}
-          </InfoBlock>
-        </div>
-      </section>
-
-      <section className="bg-(--card-bg) rounded-lg border border-(--card-border) p-4">
-        <h3 className="text-sm font-semibold text-secondary-wh40k uppercase tracking-wider mb-4">
-          Boss Preferences
-        </h3>
-        <InfoBlock label="Preference Map">
-          {bossPreferences && Object.keys(bossPreferences).length > 0 ? (
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300 uppercase tracking-wide">
-                  <span className="h-2 w-2 rounded-full bg-emerald-300" />
-                  Preferred
-                </div>
-                {preferredBosses.length > 0 ? (
-                  <ul className="space-y-1 text-sm text-primary-wh40k">
-                    {preferredBosses.map((bossName) => (
-                      <li
-                        key={bossName}
-                        className="flex items-center justify-between"
-                      >
-                        <span>{prefBossLabel(bossName)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="text-xs text-secondary-wh40k">
-                    No preferred bosses set.
-                  </div>
-                )}
-                {neutralBosses.length > 0 && (
-                  <div className="pt-2 border-t border-card-border/60">
-                    <div className="text-xs uppercase tracking-wide text-secondary-wh40k mb-1">
-                      Neutral
-                    </div>
-                    <ul className="space-y-1 text-sm text-primary-wh40k">
-                      {neutralBosses.map((bossName) => (
-                        <li key={bossName}>{prefBossLabel(bossName)}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-sm font-semibold text-rose-300 uppercase tracking-wide">
-                  <span className="h-2 w-2 rounded-full bg-rose-300" />
-                  Avoid
-                </div>
-                {avoidBosses.length > 0 ? (
-                  <ul className="space-y-1 text-sm text-primary-wh40k">
-                    {avoidBosses.map((bossName) => (
-                      <li key={bossName}>{prefBossLabel(bossName)}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="text-xs text-secondary-wh40k">
-                    No avoid bosses set.
-                  </div>
-                )}
-              </div>
-            </div>
+                  <span>{target.name}</span>
+                  {target.key.startsWith('side_') && (
+                    <span className={label}>Prime</span>
+                  )}
+                </li>
+              ))}
+            </ul>
           ) : (
-            <span className="text-secondary-wh40k">
-              No boss preferences recorded for this player.
-            </span>
+            <p className={'mt-1 ' + label}>None</p>
           )}
-        </InfoBlock>
-      </section>
+        </div>
+      ))}
     </div>
   )
 }
 
-interface InfoBlockProps {
-  label: string
-  children: ReactNode
+function dateLabel(value: string | null | undefined, mounted: boolean) {
+  if (!value || !Number.isFinite(Date.parse(value))) return 'Unknown'
+  return mounted ? new Date(value).toLocaleDateString() : '—'
 }
 
-function InfoBlock({ label, children }: InfoBlockProps) {
+export function ProfileTab({
+  playerMapping: player,
+  assignments,
+  resolvedGuildCode,
+  resolvedGuildName,
+  selectedSeason
+}: ProfileTabProps) {
+  const mounted = useHasMounted()
+  const guild =
+    resolvedGuildName ||
+    formatGuildDisplayLabel(
+      { guild_code: player?.guild_code ?? resolvedGuildCode },
+      resolvedGuildCode
+    )
+  const role = player?.role?.toLowerCase()
+  const status =
+    player?.is_active == null
+      ? 'Unknown'
+      : player.is_active
+        ? 'Active'
+        : 'Inactive'
+  const slots = [
+    {
+      title: 'Primary',
+      name: assignments?.primary?.name || player?.primary_boss,
+      entry: assignments?.primary
+    },
+    {
+      title: 'Secondary',
+      name: assignments?.secondary?.name || player?.secondary_boss,
+      entry: assignments?.secondary
+    }
+  ]
+  if (!player && !assignments)
+    return (
+      <p className={panel + ' text-sm'}>
+        No player profile is available for this report.
+      </p>
+    )
   return (
-    <div className="space-y-2">
-      <div className="text-xs font-medium uppercase tracking-wide text-secondary-wh40k">
-        {label}
-      </div>
-      <div className="text-sm leading-relaxed text-primary-wh40k">
-        {children}
-      </div>
+    <div className="space-y-(--kit-gap) text-primary-wh40k">
+      {player && (
+        <section className={panel} aria-label="Player profile">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-lg font-semibold wrap-anywhere">
+                {player.display_name}
+              </h3>
+              <p className="text-sm wrap-anywhere text-secondary-wh40k">
+                {guild}
+                {player.discord_username && <> · @{player.discord_username}</>}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              {role && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-(--card-border) px-2 py-1 font-medium">
+                  <Shield aria-hidden className="size-4" />
+                  {role.charAt(0).toUpperCase() + role.slice(1)}
+                </span>
+              )}
+              {player.api_key_is_valid === true && (
+                <span className="text-xs font-medium">API linked</span>
+              )}
+            </div>
+          </div>
+          <dl className="mt-2 grid grid-cols-3 gap-2 border-t border-(--card-border) pt-2 text-sm tabular-nums">
+            <div>
+              <dt className={label}>Status</dt>
+              <dd>{status}</dd>
+            </div>
+            <div>
+              <dt className={label}>Record created</dt>
+              <dd className="wrap-anywhere">
+                {dateLabel(player.created_at, mounted)}
+              </dd>
+            </div>
+            <div>
+              <dt className={label}>Last updated</dt>
+              <dd className="wrap-anywhere">
+                {dateLabel(player.updated_at, mounted)}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      )}
+      <section className={panel}>
+        <h3 className="mb-2 text-base font-semibold">Assignments</h3>
+        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+          {slots.map(({ title, name, entry }) =>
+            name ? (
+              <div
+                key={title}
+                className="relative min-w-0 rounded-lg border border-(--card-border) hover:bg-(--hover-bg)"
+              >
+                <BossLink
+                  bossName={name}
+                  season={selectedSeason}
+                  showPortrait
+                  portraitVariant="portrait"
+                  portraitSize="medium"
+                  className="flex min-w-0 items-center rounded-lg p-1.5 pr-5"
+                >
+                  <span className="block min-w-0">
+                    <span className={'block ' + label}>{title}</span>
+                    <span className="block text-base font-semibold wrap-anywhere">
+                      {getBossDisplayName(name)}
+                    </span>
+                    {entry && (
+                      <span className={label}>
+                        {getBossLevelFromSetAndRarity(entry.set, entry.rarity)}{' '}
+                        · {entry.rarity}
+                      </span>
+                    )}
+                  </span>
+                </BossLink>
+                <ChevronRight
+                  className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-secondary-wh40k"
+                  aria-hidden
+                />
+              </div>
+            ) : (
+              <div
+                key={title}
+                className="flex flex-col justify-center rounded-lg border border-dashed border-(--card-border) p-3"
+              >
+                <span className={label}>{title}</span>
+                <span className="text-sm">
+                  {player ? 'Not assigned' : 'Unavailable'}
+                </span>
+              </div>
+            )
+          )}
+        </div>
+      </section>
+      <section className={panel}>
+        <h3 className="mb-2 text-base font-semibold">Boss preferences</h3>
+        <Preferences preferences={player?.boss_preferences} />
+      </section>
     </div>
   )
 }

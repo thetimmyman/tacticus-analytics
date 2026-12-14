@@ -93,6 +93,23 @@ async function queryAndAggregate(rows: HistoricalDataRow[]) {
 }
 
 describe('historical query results consumed by season aggregation', () => {
+  it('surfaces failed player reads so a report can be retried', async () => {
+    const client = createSupabaseMock(() =>
+      createChainedMock(null, { message: 'Read failed' }, ['gt'])
+    )
+    client.rpc.mockResolvedValue({ data: [], error: null })
+    await expect(
+      executeBulkQueries(
+        client as unknown as SupabaseClient,
+        'synthetic-player-a',
+        'SYN001',
+        ['SYN001'],
+        ['9999'],
+        null
+      )
+    ).rejects.toThrow('Could not read player battles')
+  })
+
   it('uses a single guild per season for averages, rank and roster size after transfers', async () => {
     const rows = [
       { ...battle(120, 880), Guild: 'SYN002' },
@@ -172,9 +189,9 @@ describe('historical query results consumed by season aggregation', () => {
       guildRank: 2,
       totalPlayersInGuild: 2
     })
-    expect(result.performanceData['9997'].hasGuildComparison).toBe(false)
-    expect(result.performanceData['9997'].guildRank).toBeUndefined()
-    expect(result.performanceData['9997'].totalPlayersInGuild).toBeUndefined()
+    expect(result.performanceData['9997']?.hasGuildComparison).toBe(false)
+    expect(result.performanceData['9997']?.guildRank).toBeUndefined()
+    expect(result.performanceData['9997']?.totalPlayersInGuild).toBeUndefined()
     expect(client.rpc).toHaveBeenCalledWith('get_guild_boss_averages_batch', {
       p_guild_code: 'SYN002',
       p_seasons: ['9999']
@@ -195,15 +212,15 @@ describe('historical query results consumed by season aggregation', () => {
     ])
 
     // Non-sweep average is 150: the 175 sweep qualifies, while the 50 sweep does not.
-    expect(result.performanceData['9999'].vsGuild).toBeCloseTo(58.3333333333)
-    expect(result.performanceData['9999'].bossDetails?.[0].battles).toBe(3)
+    expect(result.performanceData['9999']?.vsGuild).toBeCloseTo(58.3333333333)
+    expect(result.performanceData['9999']?.bossDetails?.[0]?.battles).toBe(3)
     expect(result.historicalTokens['9999']).toBe(5)
     expect(result.historicalTotalDamage['9999']).toBe(105)
   })
 
   it('retains the ordinary two-battle average', async () => {
     const result = await queryAndAggregate([battle(100, 900), battle(200, 800)])
-    expect(result.performanceData['9999'].vsGuild).toBe(50)
+    expect(result.performanceData['9999']?.vsGuild).toBe(50)
     expect(result.historicalTokens['9999']).toBe(2)
     expect(result.historicalTotalDamage['9999']).toBe(150)
   })

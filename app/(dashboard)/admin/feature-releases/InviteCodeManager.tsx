@@ -1,609 +1,463 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import { extractErrorMessage } from '@/app/lib/utils/error-message'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
-import { Button } from '@tacticus/ui-kit'
-import { CopyableId, DataTable, type DataTableColumn } from '@tacticus/ui-kit'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  KeyRound,
-  BuildingComplex,
-  Search,
   ChevronDown,
-  Copy,
-  Check,
-  X,
-  AlertTriangle,
+  ChevronRight,
+  CircleCheck,
+  KeyRound,
   RefreshCw,
-  Loader2,
-  UserCheck,
-  Clock,
-  Ban,
-  Plus
+  TriangleAlert,
+  X
 } from 'lucide-react'
-import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
+import { Button, Chip, Panel } from '@tacticus/ui-kit'
+import { guildLabel, readGuilds, visibleGuildCode } from './admin-guilds'
+import {
+  inviteDate,
+  memberState,
+  type GuildMember,
+  type Invitation
+} from './admin-invites'
+import { GuildPicker, InviteReview } from './AdminInviteDialogs'
+import { useInviteFilters } from './InviteFilters'
+import { RecentInviteCodes } from './RecentInviteCodes'
+import { useAdminRead } from './useAdminRead'
+import { useAdminInvites } from './useAdminInvites'
+import type { Guild } from './user-manager-shared'
 
-interface Guild {
-  guild_code: string
-  guild_name: string
-  cluster_code: string | null
-  member_count: number
-  accounts_count: number
+function Retry({
+  name,
+  message,
+  refresh
+}: {
+  name: string
+  message: string
+  refresh: () => void
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <p role="alert">{message}</p>
+      <Button
+        className="min-h-11 gap-2 text-sm"
+        variant="outline"
+        onClick={refresh}
+      >
+        <RefreshCw className="size-4" aria-hidden="true" />
+        Retry {name}
+      </Button>
+    </div>
+  )
 }
 
-interface GuildMember {
-  player_id: string
-  display_name: string
-  role: string | null
-  has_account: boolean
-  active_invite_code: { code: string; expires_at: string } | null
+const order = { Ready: 0, Invited: 1, Claimed: 2 }
+
+function InviteRoster({
+  members,
+  open,
+  now,
+  fallback
+}: {
+  members: GuildMember[]
+  fallback?: ReactNode
+  open: (action: Invitation) => void
+  now: number
+}) {
+  const state = (item: GuildMember) => memberState(item, now)
+  const sorted = [...members].sort(
+    (a, b) =>
+      order[state(a)] - order[state(b)] ||
+      a.display_name.localeCompare(b.display_name)
+  )
+  const { filters, rows } = useInviteFilters(
+    sorted,
+    state,
+    8,
+    'members',
+    Object.keys(order)
+  )
+  if (fallback) return fallback
+  if (!members.length)
+    return (
+      <p className="text-sm text-secondary-wh40k">
+        This guild has no current members.
+      </p>
+    )
+  return (
+    <div className="space-y-(--kit-gap)">
+      {filters}
+      {!rows.length ? (
+        <p role="status" className="text-sm">
+          No players match these filters.
+        </p>
+      ) : (
+        <ul className="grid gap-2 md:grid-cols-2">
+          {rows.map((member) => {
+            const status = state(member)
+            const invite =
+              status === 'Invited' ? member.active_invite_code : null
+            const detail = member.role ? ' · ' + member.role : ''
+            const name = member.display_name
+            return (
+              <li
+                key={member.player_id}
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-(--card-border) bg-(--bg-secondary) px-3 py-2"
+              >
+                <div className="min-w-0 flex-[1_1_7rem] space-y-0.5 text-sm wrap-anywhere">
+                  <strong className="block">{name}</strong>
+                  {(member.role || invite) && (
+                    <p className="text-xs text-secondary-wh40k capitalize">
+                      {[member.role, invite ? 'Invited' : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
+                  {invite && (
+                    <p className="text-xs text-secondary-wh40k">
+                      Expires {inviteDate(invite.expires_at)}
+                    </p>
+                  )}
+                </div>
+                {invite ? (
+                  <Button
+                    variant="outline"
+                    className="min-h-11 px-3! text-sm"
+                    aria-label={'View current code for ' + name + detail}
+                    onClick={() =>
+                      open({
+                        kind: 'view',
+                        invite: { ...invite, name, detail: member.role }
+                      })
+                    }
+                  >
+                    View code
+                  </Button>
+                ) : status === 'Claimed' ? (
+                  <Chip tone="good">Claimed</Chip>
+                ) : (
+                  <Button
+                    variant="outline"
+                    aria-label={'Invite ' + name + detail}
+                    className="min-h-11 gap-2 px-3! text-sm [&>span>svg]:text-(--accent)"
+                    onClick={() => open({ kind: 'create', target: member })}
+                  >
+                    <KeyRound aria-hidden="true" className="size-4" />
+                    Invite
+                  </Button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
 }
 
-interface InviteCode {
-  id: string
-  code: string | null
-  player_id: string
-  display_name: string
-  guild_code: string
-  created_at: string
-  expires_at: string
-  used_at: string | null
-  revoked_at: string | null
+function GuildInvites({ guild, change }: { guild: Guild; change: () => void }) {
+  const {
+    members,
+    history,
+    now,
+    review,
+    busy,
+    notice,
+    open,
+    dismiss,
+    refresh,
+    close,
+    confirm
+  } = useAdminInvites(guild.guild_code)
+  const feedback = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true })
+  }, [])
+  function closeReview() {
+    close()
+    // Creation replaces the original Invite button with a new action.
+    if (review?.kind === 'view' && review.created)
+      requestAnimationFrame(() => {
+        heading.current?.focus()
+        heading.current?.scrollIntoView?.({ block: 'center' })
+      })
+  }
+  useEffect(() => {
+    if (!notice) return
+    feedback.current?.focus()
+    feedback.current?.scrollIntoView?.({ block: 'center' })
+  }, [notice])
+  const totals = Object.keys(order).map((status) => ({
+    status,
+    count:
+      members.data?.filter((item) => memberState(item, now) === status)
+        .length ?? 0
+  }))
+  return (
+    <>
+      {notice && (
+        <div
+          tabIndex={-1}
+          ref={feedback}
+          className="flex items-center gap-2 rounded-lg border border-(--card-border) bg-(--card-bg) px-3 text-sm"
+        >
+          {notice.warning ? (
+            <TriangleAlert className="size-5 shrink-0" aria-hidden="true" />
+          ) : (
+            <CircleCheck className="size-5 shrink-0" aria-hidden="true" />
+          )}
+          <p className="flex-1" role={notice.warning ? 'alert' : 'status'}>
+            {notice.message}
+          </p>
+          <button
+            type="button"
+            className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-(--hover-bg)"
+            onClick={dismiss}
+            aria-label="Dismiss invite message"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      <Panel>
+        <div className="mb-(--kit-gap) space-y-2 border-b border-(--card-border) pb-(--kit-pad)">
+          <div className="flex items-center gap-1">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold tracking-wider wrap-anywhere text-secondary-wh40k uppercase">
+                {visibleGuildCode(guild) || 'Player invites'}
+              </p>
+              <h3
+                ref={heading}
+                tabIndex={-1}
+                className="text-base font-bold wrap-anywhere"
+              >
+                {guildLabel(guild)}
+              </h3>
+            </div>
+            <Button
+              variant="outline"
+              aria-label="Change guild"
+              className="min-h-11 min-w-11 shrink-0 gap-1 px-2! text-sm"
+              onClick={change}
+            >
+              <span className="hidden min-[380px]:inline">Change guild</span>
+              <span className="min-[380px]:hidden">Guild</span>{' '}
+              <ChevronDown className="size-4" aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              aria-label="Refresh invites"
+              className="size-11 min-h-11 shrink-0 px-0!"
+              onClick={refresh}
+            >
+              <RefreshCw className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+          {!!members.data?.length && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div
+                className="flex min-w-0 flex-1 basis-32 gap-0.5 overflow-hidden rounded-full sm:max-w-52"
+                aria-hidden="true"
+              >
+                {totals.map(({ status, count }) =>
+                  count > 0 ? (
+                    <span
+                      key={status}
+                      style={{ flex: count }}
+                      className={
+                        'h-1.5 rounded-full ' +
+                        (status === 'Ready'
+                          ? 'bg-(--accent)'
+                          : status === 'Invited'
+                            ? 'bg-(--warning)'
+                            : 'bg-(--success)')
+                      }
+                    />
+                  ) : null
+                )}
+              </div>
+              <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-secondary-wh40k">
+                {totals.map(({ status, count }) => (
+                  <li key={status} className="flex items-center gap-1">
+                    <span
+                      aria-hidden="true"
+                      className={
+                        'size-2 rounded-full ' +
+                        (status === 'Ready'
+                          ? 'bg-(--accent)'
+                          : status === 'Invited'
+                            ? 'bg-(--warning)'
+                            : 'bg-(--success)')
+                      }
+                    />
+                    <strong className="text-primary-wh40k">{count}</strong>
+                    {status}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+        <InviteRoster
+          members={members.data ?? []}
+          open={open}
+          now={now}
+          fallback={
+            members.failed ? (
+              <Retry
+                name="members"
+                message="Could not load guild members."
+                refresh={members.refresh}
+              />
+            ) : !members.data ? (
+              <p role="status" className="text-sm">
+                Loading members…
+              </p>
+            ) : null
+          }
+        />
+      </Panel>
+      <Panel
+        title="Recent Invite Codes"
+        meta="Up to 100 invites for this guild, newest first."
+      >
+        <RecentInviteCodes
+          codes={history.data ?? []}
+          open={open}
+          now={now}
+          fallback={
+            history.failed ? (
+              <Retry
+                name="invites"
+                message="Could not load recent invites."
+                refresh={history.refresh}
+              />
+            ) : !history.data ? (
+              <p role="status" className="text-sm">
+                Loading invites…
+              </p>
+            ) : null
+          }
+        />
+      </Panel>
+      {review && (
+        <InviteReview
+          guild={guild}
+          review={review}
+          now={now}
+          busy={busy}
+          close={closeReview}
+          confirm={confirm}
+        />
+      )}
+    </>
+  )
 }
 
 export function InviteCodeManager() {
-  const hasMounted = useHasMounted()
-  const [guilds, setGuilds] = useState<Guild[]>([])
-  const [selectedGuild, setSelectedGuild] = useState<Guild | null>(null)
-  const [members, setMembers] = useState<GuildMember[]>([])
-  const [recentCodes, setRecentCodes] = useState<InviteCode[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadingMembers, setLoadingMembers] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [showGuildDropdown, setShowGuildDropdown] = useState(false)
-  const [guildFilter, setGuildFilter] = useState('')
-  const [generating, setGenerating] = useState<string | null>(null)
-  const [copiedCode, setCopiedCode] = useState<string | null>(null)
-
-  const dropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(e.target as Node)
-      ) {
-        setShowGuildDropdown(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  const fetchGuilds = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/users/guilds')
-      if (res.ok) {
-        const data = await res.json()
-        setGuilds(data.guilds || [])
-      }
-    } catch {
-      setError('Failed to load guilds')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  const fetchMembers = useCallback(async (guildCode: string) => {
-    setLoadingMembers(true)
-    try {
-      const res = await fetch(
-        `/api/admin/invite-codes/guild-members?guild_code=${guildCode}`
-      )
-      if (res.ok) {
-        const data = await res.json()
-        setMembers(data.members || [])
-      }
-    } catch {
-      setError('Failed to load guild members')
-    } finally {
-      setLoadingMembers(false)
-    }
-  }, [])
-
-  const fetchRecentCodes = useCallback(async (guildCode?: string) => {
-    try {
-      const url = guildCode
-        ? `/api/admin/invite-codes?guild_code=${guildCode}`
-        : '/api/admin/invite-codes'
-      const res = await fetch(url)
-      if (res.ok) {
-        const data = await res.json()
-        setRecentCodes(data.codes || [])
-      }
-    } catch {
-      // Recent codes are best-effort.
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchGuilds()
-    fetchRecentCodes()
-  }, [fetchGuilds, fetchRecentCodes])
-
-  const selectGuild = (guild: Guild) => {
-    setSelectedGuild(guild)
-    setShowGuildDropdown(false)
-    setGuildFilter('')
-    fetchMembers(guild.guild_code)
-    fetchRecentCodes(guild.guild_code)
-  }
-
-  const generateCode = async (member: GuildMember) => {
-    if (!selectedGuild) return
-
-    setGenerating(member.player_id)
-    setError(null)
-
-    try {
-      const res = await fetch('/api/admin/invite-codes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          player_id: member.player_id,
-          display_name: member.display_name,
-          guild_code: selectedGuild.guild_code,
-          expires_hours: 168
-        })
-      })
-
-      const data = await res.json()
-
-      if (!res.ok) {
-        throw new Error(extractErrorMessage(data, 'Failed to generate code'))
-      }
-
-      setSuccess(`Generated code ${data.code} for ${member.display_name}`)
-      fetchMembers(selectedGuild.guild_code)
-      fetchRecentCodes(selectedGuild.guild_code)
-      setTimeout(() => setSuccess(null), 5000)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate code')
-    } finally {
-      setGenerating(null)
-    }
-  }
-
-  const copyCode = async (code: string) => {
-    try {
-      await navigator.clipboard.writeText(code)
-      setCopiedCode(code)
-      setTimeout(() => setCopiedCode(null), 2000)
-    } catch {
-      setError('Failed to copy code')
-    }
-  }
-
-  const revokeCode = async (codeId: string) => {
-    if (!confirm('Revoke this invite code?')) return
-
-    try {
-      const res = await fetch(`/api/admin/invite-codes?id=${codeId}`, {
-        method: 'DELETE'
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(extractErrorMessage(data, 'Failed to revoke code'))
-      }
-
-      setSuccess('Code revoked')
-      if (selectedGuild) {
-        fetchMembers(selectedGuild.guild_code)
-        fetchRecentCodes(selectedGuild.guild_code)
-      }
-      setTimeout(() => setSuccess(null), 3000)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to revoke code')
-    }
-  }
-
-  const filteredGuilds = guilds.filter(
-    (g) =>
-      g.guild_name.toLowerCase().includes(guildFilter.toLowerCase()) ||
-      g.guild_code.toLowerCase().includes(guildFilter.toLowerCase())
-  )
-
-  const unclaimedMembers = members.filter((m) => !m.has_account)
-  const claimedMembers = members.filter((m) => m.has_account)
-
-  const formatExpiry = (expiresAt: string) => {
-    const exp = new Date(expiresAt)
-    const now = new Date()
-    const hoursLeft = Math.round(
-      (exp.getTime() - now.getTime()) / (1000 * 60 * 60)
-    )
-    if (hoursLeft < 1) return 'Expires soon'
-    if (hoursLeft < 24) return `${hoursLeft}h left`
-    return `${Math.round(hoursLeft / 24)}d left`
-  }
-
-  const recentCodeColumns: DataTableColumn<InviteCode>[] = [
-    {
-      key: 'code',
-      header: 'Code',
-      sortable: false,
-      render: (code) =>
-        code.code ? (
-          <CopyableId value={code.code} label="invite code" />
-        ) : (
-          <span className="text-xs text-(--text-tertiary)">Redacted</span>
-        )
-    },
-    {
-      key: 'player',
-      header: 'Player',
-      sortable: false,
-      render: (code) => (
-        <span className="text-primary-wh40k">{code.display_name}</span>
-      )
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      sortable: false,
-      render: (code) =>
-        code.used_at ? (
-          <span className="flex items-center gap-1 text-green-400 text-xs">
-            <UserCheck className="h-3 w-3" />
-            Used
-          </span>
-        ) : code.revoked_at ? (
-          <span className="flex items-center gap-1 text-red-400 text-xs">
-            <Ban className="h-3 w-3" />
-            Revoked
-          </span>
-        ) : new Date(code.expires_at) < new Date() ? (
-          <span className="flex items-center gap-1 text-(--text-tertiary) text-xs">
-            <Clock className="h-3 w-3" />
-            Expired
-          </span>
-        ) : (
-          <span className="flex items-center gap-1 text-amber-400 text-xs">
-            <Clock className="h-3 w-3" />
-            {formatExpiry(code.expires_at)}
-          </span>
-        )
-    },
-    {
-      key: 'created',
-      header: 'Created',
-      sortable: false,
-      render: (code) => (
-        <span className="text-xs text-(--text-tertiary)">
-          {hasMounted ? new Date(code.created_at).toLocaleDateString() : '—'}
-        </span>
-      )
-    },
-    {
-      key: 'actions',
-      header: '',
-      sortable: false,
-      render: (code) =>
-        !code.used_at &&
-        !code.revoked_at &&
-        new Date(code.expires_at) > new Date() && (
-          <button
-            type="button"
-            aria-label="Revoke invite code"
-            onClick={() => revokeCode(code.id)}
-            className="text-red-400 hover:text-red-300"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        )
-    }
-  ]
-
-  if (loading) {
-    return (
-      <div className="animate-pulse space-y-4">
-        <div className="h-12 bg-(--bg-secondary) rounded-sm w-1/3" />
-        <div className="h-[300px] bg-(--bg-secondary) rounded-sm" />
-      </div>
-    )
-  }
-
+  const guilds = useAdminRead('/api/admin/users/guilds', readGuilds)
+  const [selected, setSelected] = useState('')
+  const [picker, setPicker] = useState(false)
+  const guild = guilds.data?.find((item) => item.guild_code === selected)
+  const unclaimed =
+    guilds.data
+      ?.filter((item) => item.accounts_count === 0 && !!item.member_count)
+      .sort((a, b) => (b.member_count ?? 0) - (a.member_count ?? 0)) ?? []
   return (
-    <div className="space-y-6">
-      {error && (
-        <div className="flex items-center gap-2 p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400">
-          <AlertTriangle className="h-5 w-5 shrink-0" />
-          {error}
-          <button onClick={() => setError(null)} className="ml-auto">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {success && (
-        <div className="flex items-center gap-2 p-4 rounded-lg bg-green-500/10 border border-green-500/30 text-green-400">
-          <Check className="h-5 w-5 shrink-0" />
-          {success}
-        </div>
-      )}
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <BuildingComplex className="h-5 w-5" />
-            Select Guild
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div ref={dropdownRef} className="relative max-w-md">
-            <button
-              onClick={() => setShowGuildDropdown(!showGuildDropdown)}
-              className="w-full flex items-center justify-between gap-2 px-4 py-3 bg-(--dropdown-bg-solid) border border-(--card-border) rounded-lg text-left"
-            >
-              {selectedGuild ? (
-                <div>
-                  <span className="text-primary-wh40k font-medium">
-                    {selectedGuild.guild_name}
-                  </span>
-                  <span className="text-(--text-tertiary) text-sm ml-2">
-                    ({selectedGuild.accounts_count}/{selectedGuild.member_count}{' '}
-                    claimed)
-                  </span>
-                </div>
-              ) : (
-                <span className="text-(--text-tertiary)">
-                  Select a guild...
-                </span>
-              )}
-              <ChevronDown className="h-4 w-4 text-(--text-tertiary)" />
-            </button>
-
-            {showGuildDropdown && (
-              <div className="absolute z-50 w-full mt-1 rounded-lg max-h-80 overflow-hidden dropdown-menu">
-                <div className="p-2 border-b border-(--card-border)">
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-(--text-tertiary)" />
-                    <input
-                      type="text"
-                      value={guildFilter}
-                      onChange={(e) => setGuildFilter(e.target.value)}
-                      placeholder="Search guilds..."
-                      className="w-full pl-9 pr-3 py-2 bg-(--input-bg) border border-(--card-border) rounded-sm text-sm text-primary-wh40k"
-                      autoFocus
-                    />
-                  </div>
-                </div>
-                <div className="max-h-60 overflow-y-auto">
-                  {filteredGuilds.map((guild) => (
-                    <button
-                      key={guild.guild_code}
-                      onClick={() => selectGuild(guild)}
-                      className="w-full px-4 py-3 text-left hover:bg-(--bg-secondary) border-b border-(--card-border) last:border-0"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-primary-wh40k font-medium">
-                            {formatGuildDisplayLabel(
-                              {
-                                display_name: guild.guild_name,
-                                guild_code: guild.guild_code
-                              },
-                              guild.guild_code
-                            )}
-                          </span>
-                        </div>
-                        <div className="text-right">
-                          <span
-                            className={`text-sm ${guild.accounts_count === 0 ? 'text-amber-400' : 'text-secondary-wh40k'}`}
-                          >
-                            {guild.accounts_count}/{guild.member_count}
-                          </span>
-                          {guild.accounts_count === 0 && (
-                            <span className="block text-xs text-amber-400">
-                              No accounts
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
+    <div className="space-y-(--kit-gap) text-primary-wh40k">
+      {guild ? (
+        <GuildInvites
+          guild={guild}
+          key={guild.guild_code}
+          change={() => setPicker(true)}
+        />
+      ) : (
+        <Panel>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="hidden size-12 shrink-0 place-items-center rounded-xl border border-(--card-border) bg-(--bg-secondary) text-(--accent) sm:grid">
+              <KeyRound aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-[1_1_18rem]">
+              <h3 className="font-semibold">Invite a player</h3>
+              <p className="max-w-prose text-sm text-secondary-wh40k">
+                Help a guild get its first account. Choose a player to create a
+                single-use code that lasts seven days.
+              </p>
+            </div>
+            {guilds.failed ? (
+              <Retry
+                name="guilds"
+                message="Could not load guilds."
+                refresh={guilds.refresh}
+              />
+            ) : !guilds.data ? (
+              <p role="status" className="text-sm">
+                Loading guilds…
+              </p>
+            ) : guilds.data.length ? (
+              <Button
+                className="min-h-11 w-full gap-2 text-sm sm:w-auto"
+                onClick={() => setPicker(true)}
+              >
+                Select a guild{' '}
+                <ChevronDown aria-hidden="true" className="size-4" />
+              </Button>
+            ) : (
+              <p className="text-sm">No guilds have sync enabled.</p>
             )}
           </div>
-        </CardContent>
-      </Card>
-
-      {selectedGuild && (
-        <>
-          <Card className="border-amber-500/30">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <KeyRound className="h-5 w-5 text-amber-400" />
-                  <span className="text-amber-400">Unclaimed Players</span>
-                  <span className="text-sm font-normal text-secondary-wh40k">
-                    ({unclaimedMembers.length})
-                  </span>
-                </CardTitle>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fetchMembers(selectedGuild.guild_code)}
-                  className="gap-2"
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  Refresh
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {loadingMembers ? (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 className="h-6 w-6 animate-spin text-(--text-tertiary)" />
-                </div>
-              ) : unclaimedMembers.length === 0 ? (
-                <p className="text-center py-8 text-secondary-wh40k">
-                  All players in this guild have claimed their profiles!
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {unclaimedMembers.map((member) => (
-                    <div
-                      key={member.player_id}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-(--bg-secondary) border border-(--card-border)"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-primary-wh40k text-sm font-medium truncate">
-                            {member.display_name}
-                          </span>
-                          {member.role && (
-                            <span className="text-xs px-1.5 py-0.5 rounded-sm bg-(--bg-tertiary) text-(--text-tertiary) capitalize">
-                              {member.role}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {member.active_invite_code ? (
-                          <>
-                            <button
-                              onClick={() =>
-                                copyCode(member.active_invite_code!.code)
-                              }
-                              className="flex items-center gap-1 px-2 py-1 rounded-sm bg-green-500/10 border border-green-500/30 text-green-400 text-xs hover:bg-green-500/20"
-                            >
-                              {copiedCode === member.active_invite_code.code ? (
-                                <Check className="h-3 w-3" />
-                              ) : (
-                                <Copy className="h-3 w-3" />
-                              )}
-                              {member.active_invite_code.code}
-                            </button>
-                            <span className="text-xs text-(--text-tertiary)">
-                              {formatExpiry(
-                                member.active_invite_code.expires_at
-                              )}
-                            </span>
-                          </>
-                        ) : (
-                          <Button
-                            size="sm"
-                            onClick={() => generateCode(member)}
-                            disabled={generating === member.player_id}
-                            className="gap-1 h-7 text-xs"
-                          >
-                            {generating === member.player_id ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <Plus className="h-3 w-3" />
-                            )}
-                            Generate
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <UserCheck className="h-5 w-5 text-green-400" />
-                <span className="text-green-400">Claimed Players</span>
-                <span className="text-sm font-normal text-secondary-wh40k">
-                  ({claimedMembers.length})
+          {unclaimed.length > 0 && (
+            <div className="mt-(--kit-pad) border-t border-(--card-border) pt-(--kit-pad)">
+              <h4 className="mb-2 text-sm font-semibold">
+                Guilds with no accounts{' '}
+                <span className="text-xs font-normal text-secondary-wh40k">
+                  · {unclaimed.length > 3 ? '3 of ' : ''}
+                  {unclaimed.length}
                 </span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {claimedMembers.length === 0 ? (
-                <p className="text-center py-4 text-secondary-wh40k">
-                  No players have claimed their profiles yet.
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {claimedMembers.map((member) => (
-                    <div
-                      key={member.player_id}
-                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-green-500/10 border border-green-500/30 text-sm"
+              </h4>
+              <ul className="grid gap-2 md:grid-cols-3">
+                {unclaimed.slice(0, 3).map((item) => (
+                  <li key={item.guild_code}>
+                    <button
+                      type="button"
+                      onClick={() => setSelected(item.guild_code)}
+                      className="flex min-h-14 w-full items-center gap-2 rounded-lg border border-(--card-border) bg-(--bg-secondary) px-3 py-2 text-left text-sm hover:bg-(--hover-bg)"
                     >
-                      <UserCheck className="h-3 w-3 text-green-400" />
-                      <span className="text-primary-wh40k">
-                        {member.display_name}
-                      </span>
-                      {member.role && (
-                        <span className="text-xs text-green-400 capitalize">
-                          {member.role}
+                      <span className="min-w-0 flex-1 wrap-anywhere">
+                        <strong className="block">{guildLabel(item)}</strong>
+                        <span className="block text-xs text-secondary-wh40k">
+                          {[
+                            visibleGuildCode(item),
+                            item.member_count === 1
+                              ? '1 player'
+                              : item.member_count + ' players'
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {recentCodes.length > 0 && (
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <Clock className="h-5 w-5" />
-                  Recent Invite Codes
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <DataTable
-                  mobileCard="auto"
-                  columns={recentCodeColumns}
-                  rows={recentCodes.slice(0, 20)}
-                  rowKey={(code) => code.id}
-                  empty={<></>}
-                />
-              </CardContent>
-            </Card>
+                      </span>
+                      <ChevronRight
+                        className="size-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
-        </>
+        </Panel>
       )}
-
-      <Card className="border-blue-500/30 bg-blue-500/5">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-lg flex items-center gap-2">
-            <KeyRound className="h-5 w-5 text-blue-400" />
-            <span className="text-blue-400">Admin Invite Codes</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-secondary-wh40k">
-            Use this tool to generate invite codes for guilds that have{' '}
-            <strong className="text-amber-400">no existing users</strong>.
-            Normally, guild leaders/officers generate codes for their members,
-            but if no one has claimed a profile yet, this admin tool provides a
-            bootstrap mechanism.
-          </p>
-          <div className="mt-3 text-xs text-(--text-tertiary) space-y-1">
-            <p>• Codes expire after 7 days by default</p>
-            <p>
-              • Each code is tied to a specific player and can only be used once
-            </p>
-            <p>
-              • Give the code to the player - they enter it at /onboarding/claim
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      {picker && guilds.data && (
+        <GuildPicker
+          guilds={guilds.data}
+          selected={selected}
+          choose={(item) => {
+            setSelected(item.guild_code)
+            setPicker(false)
+          }}
+          close={() => setPicker(false)}
+        />
+      )}
     </div>
   )
 }

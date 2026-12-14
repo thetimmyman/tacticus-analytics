@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/app/lib/db'
-import {
-  requireSessionUser,
-  resolveCurrentMembership
-} from '@/app/lib/api/session-user'
+import { completeRows } from '@/app/lib/analytics/complete-rows'
+import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
+import { requireSessionUser } from '@/app/lib/api/session-user'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors } from '@/app/lib/errors/AppError'
 
@@ -16,10 +15,17 @@ export const GET = withErrorHandler(async () => {
     Errors.unauthorized('Authentication required')
   )
 
-  const mapping = await resolveCurrentMembership(supabase, user.id)
-
-  if (!mapping?.player_id) {
+  const { data: mapping, error } = await supabase
+    .from(CURRENT_USER_PLAYER_MAPPING)
+    .select('player_id')
+    .eq('user_id', user.id)
+    .eq('is_current', true)
+    .maybeSingle()
+  if (error) throw Errors.fetchFailed('Lifetime activity unavailable')
+  const player = mapping?.player_id
+  if (!player) {
     return NextResponse.json({
+      linked: false,
       seasonsParticipated: 0,
       lordsFelled: 0,
       bestDamage: null,
@@ -28,56 +34,51 @@ export const GET = withErrorHandler(async () => {
     })
   }
 
-  const playerId = mapping.player_id
+  // Derive the four raid facts from the same rows. The previous separate
+  // totals and top hit could disagree with a truncated list of seasons.
+  const [raids, wars] = await Promise.all([
+    completeRows(
+      (from, to) =>
+        supabase
+          .from('EOT_GR_data')
+          .select('id,Season,remainingHp,damageDealt,Name', { count: 'exact' })
+          .eq('userId', player)
+          .order('id')
+          .range(from, to),
+      (row) => row.id
+    ),
+    completeRows(
+      (from, to) =>
+        supabase
+          .from('guild_war_player_attempts')
+          .select('id,war_id', { count: 'exact' })
+          .eq('player_id', player)
+          .order('id')
+          .range(from, to),
+      (row) => row.id
+    )
+  ]).catch(() => {
+    throw Errors.fetchFailed('Lifetime activity unavailable')
+  })
 
-  const [seasonsRes, killsRes, bestDmgRes, submissionsRes, warsRes] =
-    await Promise.all([
-      supabase
-        .from('EOT_GR_data')
-        .select('Season', { count: 'exact', head: false })
-        .eq('userId', playerId)
-        .not('Season', 'is', null)
-        .order('startedOn', { ascending: false }),
-
-      supabase
-        .from('EOT_GR_data')
-        .select('id', { count: 'exact', head: true })
-        .eq('userId', playerId)
-        .eq('remainingHp', 0),
-
-      supabase
-        .from('EOT_GR_data')
-        .select('damageDealt, Name')
-        .eq('userId', playerId)
-        .not('damageDealt', 'is', null)
-        .order('damageDealt', { ascending: false })
-        .limit(1),
-
-      supabase
-        .from('EOT_GR_data')
-        .select('id', { count: 'exact', head: true })
-        .eq('userId', playerId),
-
-      supabase
-        .from('guild_war_player_attempts')
-        .select('war_id')
-        .eq('player_id', playerId)
-    ])
-
-  const uniqueSeasons = new Set((seasonsRes.data ?? []).map((r) => r.Season))
-    .size
-
-  const uniqueWars = new Set((warsRes.data ?? []).map((r) => r.war_id)).size
-
-  const bestRow = bestDmgRes.data?.[0] ?? null
-
+  const seasons = new Set<string>()
+  let lordsFelled = 0
+  let bestDamage: { damage: number; bossName: string | null } | null = null
+  for (const row of raids) {
+    if (row.Season != null) seasons.add(row.Season)
+    if (row.remainingHp === 0) lordsFelled++
+    if (
+      row.damageDealt != null &&
+      (!bestDamage || row.damageDealt > bestDamage.damage)
+    ) {
+      bestDamage = { damage: row.damageDealt, bossName: row.Name }
+    }
+  }
   return NextResponse.json({
-    seasonsParticipated: uniqueSeasons,
-    lordsFelled: killsRes.count ?? 0,
-    bestDamage: bestRow
-      ? { damage: bestRow.damageDealt, bossName: bestRow.Name }
-      : null,
-    submissionCount: submissionsRes.count ?? 0,
-    guildWarsParticipated: uniqueWars
+    seasonsParticipated: seasons.size,
+    lordsFelled,
+    bestDamage,
+    submissionCount: raids.length,
+    guildWarsParticipated: new Set(wars.map((row) => row.war_id)).size
   })
 })

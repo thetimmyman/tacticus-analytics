@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   displayFinishLap,
+  finishProgress,
   finishFromRotationSim,
   finishIsStale,
   mergeLapProjection
@@ -140,36 +141,55 @@ describe('finishIsStale', () => {
   })
 })
 
-describe('feasibility tone under cache skew (SeasonFeasibilityCard input)', () => {
-  const cardToneInput = (l: SeasonForecastLapProjection) =>
-    finishFromRotationSim(l)
-      ? { ...l, projected_finish_lap: displayFinishLap(l) }
-      : l
-
-  it('a skewed merged projection does not force at_risk once clamped', () => {
-    const env = lp({ current_lap: 7, projected_finish_lap: 7 })
-    const merged = mergeLapProjection(
-      env,
-      outlook({
-        finish: {
-          ...outlook().finish!,
-          loopIndex: 6, // sim finish fell behind the live lap (cache skew)
-          pctIntoFinalStage: 0.6
-        }
-      })
-    )!
-    // Unclamped, finish<current reads at_risk under an ahead-of-pace headline.
-    expect(lapFeasibilityTone(merged)).toBe('at_risk')
-    expect(lapFeasibilityTone(cardToneInput(merged))).not.toBe('at_risk')
-    expect(lapFeasibilityTone(cardToneInput(merged))).toBe('watch')
-  })
-
-  it('a genuine RPC shortfall (non-merged) still tones at_risk', () => {
-    const env = lp({
+describe('finishProgress', () => {
+  it('preserves a genuine token shortfall and distinguishes next-lap capacity', () => {
+    const short = lp({
       current_lap: 7,
       projected_finish_lap: 6,
       projected_finish_pct: 0.8
     })
-    expect(lapFeasibilityTone(cardToneInput(env))).toBe('at_risk')
+    expect(lapFeasibilityTone(short)).toBe('at_risk')
+    expect(finishProgress(short)).toMatchObject({
+      lapNumber: 8,
+      description: '80% of lap cost covered',
+      tone: 'at_risk',
+      fraction: 0.8
+    })
+    expect(finishProgress({ ...short, projected_finish_lap: 7 })).toMatchObject(
+      {
+        lapNumber: 8,
+        description: '80% of lap cost available for Lap 9',
+        tone: 'watch'
+      }
+    )
+  })
+  it('treats a rotation finish as stage damage even without boss metadata', () => {
+    const merged = mergeLapProjection(lp({ current_lap: 5 }), outlook())!
+    expect(finishProgress(merged)).toEqual({
+      lapNumber: 6,
+      description: '42% of stage boss HP dealt',
+      tone: null,
+      fraction: 0.42
+    })
+    expect(finishProgress({ ...merged, current_lap: 7 })).toBeNull()
+  })
+  it.each([
+    [0, '0%'],
+    [0.001, '<1%'],
+    [0.42, '42%'],
+    [0.99, '99%'],
+    [0.996, '>99%'],
+    [0.999, '>99%'],
+    [1, '100%']
+  ] as const)('keeps %s distinct from the endpoints', (fraction, label) => {
+    const merged = mergeLapProjection(lp(), outlook())!
+    expect(
+      finishProgress({ ...merged, projected_finish_pct: fraction })?.description
+    ).toBe(label + ' of stage boss HP dealt')
+  })
+  it('does not promote the token model cap of 0.999 to a completed lap', () => {
+    expect(
+      finishProgress(lp({ projected_finish_pct: 0.999 }))?.description
+    ).toMatch(/^>99% of lap cost/)
   })
 })

@@ -178,7 +178,11 @@ describe('GET /api/roster-development/analysis', () => {
         eq: vi.fn().mockReturnThis(),
         order: vi.fn().mockResolvedValue({ data: [], error: null })
       }
-      mockServiceSupabase.from.mockReturnValue(serviceChain)
+      mockServiceSupabase.from.mockImplementation((table: string) =>
+        table === 'hero_mappings'
+          ? { select: vi.fn().mockResolvedValue({ data: [], error: null }) }
+          : serviceChain
+      )
       mockServiceSupabase.rpc.mockResolvedValue({ data: '83' })
 
       mockAnalyzeRoster.mockReturnValue({
@@ -211,7 +215,11 @@ describe('GET /api/roster-development/analysis', () => {
         eq: vi.fn().mockReturnThis(),
         order: vi.fn().mockResolvedValue({ data: [], error: null })
       }
-      mockServiceSupabase.from.mockReturnValue(serviceChain)
+      mockServiceSupabase.from.mockImplementation((table: string) =>
+        table === 'hero_mappings'
+          ? { select: vi.fn().mockResolvedValue({ data: [], error: null }) }
+          : serviceChain
+      )
       mockServiceSupabase.rpc.mockResolvedValue({ data: '83' })
 
       mockAnalyzeRoster.mockReturnValue({
@@ -244,7 +252,11 @@ describe('GET /api/roster-development/analysis', () => {
         eq: vi.fn().mockReturnThis(),
         order: vi.fn().mockResolvedValue({ data: [], error: null })
       }
-      mockServiceSupabase.from.mockReturnValue(serviceChain)
+      mockServiceSupabase.from.mockImplementation((table: string) =>
+        table === 'hero_mappings'
+          ? { select: vi.fn().mockResolvedValue({ data: [], error: null }) }
+          : serviceChain
+      )
       mockServiceSupabase.rpc.mockResolvedValue({ data: '83' })
 
       mockAnalyzeRoster.mockReturnValue({
@@ -330,6 +342,146 @@ describe('GET /api/roster-development/analysis', () => {
       mockSupabase.from.mockReturnValue(profileChain)
     })
 
+    function sampleAnalysis() {
+      const rows = Array.from({ length: 3 }, (_, i) => ({
+        player_id: 'example-' + i,
+        display_name: 'Example ' + i,
+        tacticus_api_key_encrypted: 'example',
+        api_key_is_valid: true
+      }))
+      const lineup = {
+        boss_type: 'Magnus',
+        team_composition: 'hero1, Hero Two + Example Engine',
+        damage_p90: 12000,
+        damage_avg: 8000,
+        attack_count: 30,
+        rarity: 'Mythic',
+        rarity_set: 'M3',
+        set_num: 3,
+        sub_boss_name: 'Abraxas',
+        encounter_index: 1
+      }
+      const range = vi
+        .fn()
+        .mockResolvedValueOnce({
+          data: [{ ...lineup, team_hash: 'first' }],
+          count: 2,
+          error: null
+        })
+        .mockResolvedValueOnce({
+          data: [{ ...lineup, team_hash: 'second', boss_type: 'Other' }],
+          count: 2,
+          error: null
+        })
+      mockServiceSupabase.from.mockImplementation((table: string) => {
+        if (table === 'hero_mappings')
+          return {
+            select: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  unit_id: 'hero1',
+                  display_name: 'Hero One',
+                  game_id: 'nativeFirst'
+                }
+              ],
+              error: null
+            })
+          }
+        if (table === 'player_mapping')
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            order: vi.fn().mockResolvedValue({ data: rows, error: null })
+          }
+        if (table === 'meta_atlas_data')
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            gte: vi.fn().mockReturnThis(),
+            not: vi.fn().mockReturnThis(),
+            order: vi.fn().mockReturnThis(),
+            range
+          }
+        throw Error('Unexpected table')
+      })
+      mockServiceSupabase.rpc.mockResolvedValue({ data: '122', error: null })
+      mockGetPlayerApiKey.mockResolvedValue('test-only')
+      mockTacticusAPI.getPlayer
+        .mockResolvedValueOnce({ units: [{ id: 'hero1' }] })
+        .mockRejectedValueOnce(new Error('example read failure'))
+        .mockResolvedValueOnce({
+          units: [{ id: 'hero2', name: 'Hero Two' }],
+          machinesOfWar: [{ id: 'machine', name: 'Example Engine' }]
+        })
+      mockAnalyzeRoster.mockReturnValue({
+        gaps: [],
+        development_priorities: [],
+        coverage_by_boss: [],
+        recommendations_by_boss: [],
+        meta_teams_analyzed: 0
+      })
+      return range
+    }
+    it('keeps separate anonymous rosters after a failed read and completes the benchmark sample across pages', async () => {
+      const range = sampleAnalysis()
+      const response = await GET(createNextRequest())
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.summary).toMatchObject({
+        members_total: 3,
+        members_with_roster: 2,
+        partial_roster: true,
+        hero_count: 3
+      })
+      expect(body.season).toBe('122')
+      expect(range).toHaveBeenCalledTimes(2)
+      expect(mockAnalyzeRoster).toHaveBeenCalledWith(
+        expect.objectContaining({
+          memberRosters: [
+            new Set(['heroone']),
+            new Set(['herotwo', 'exampleengine'])
+          ],
+          roster: new Set(['heroone', 'herotwo', 'exampleengine']),
+          teams: [
+            expect.objectContaining({
+              boss_type: 'Magnus',
+              encounter_index: 1
+            }),
+            expect.objectContaining({ boss_type: 'Other' })
+          ]
+        })
+      )
+      expect(
+        mockAnalyzeRoster.mock.calls[0]?.[0].canonicalNameByNormalized.get(
+          'hero1'
+        )
+      ).toBe('Hero One')
+      expect(JSON.stringify(body)).not.toMatch(
+        /example read failure|example-0|test-only|memberRosters/
+      )
+    })
+    it('reports unavailable benchmarks instead of showing a truncated sample', async () => {
+      const range = sampleAnalysis()
+      range.mockReset().mockResolvedValue({ data: [], count: 2, error: null })
+      const response = await GET(createNextRequest())
+      const body = await response.json()
+      expect(response.status).toBe(200)
+      expect(body.warnings.join(' ')).toMatch(/Meta Atlas data unavailable/)
+      expect(body.summary.members_with_roster).toBe(2)
+      expect(mockAnalyzeRoster).toHaveBeenCalledWith(
+        expect.objectContaining({ teams: [] })
+      )
+    })
+    it('never guesses the benchmark season or starts live roster reads when season lookup fails', async () => {
+      sampleAnalysis()
+      mockServiceSupabase.rpc.mockResolvedValue({
+        data: null,
+        error: { message: 'unavailable' }
+      })
+      const response = await GET(createNextRequest())
+      expect(response.status).toBe(503)
+      expect(mockTacticusAPI.getPlayer).not.toHaveBeenCalled()
+    })
     it('aggregates member rosters via Tacticus API', async () => {
       const members = [
         {
@@ -374,7 +526,10 @@ describe('GET /api/roster-development/analysis', () => {
             eq: vi.fn().mockReturnThis(),
             gte: vi.fn().mockReturnThis(),
             not: vi.fn().mockReturnThis(),
-            order: vi.fn().mockResolvedValue({ data: [], error: null })
+            order: vi.fn().mockReturnThis(),
+            range: vi
+              .fn()
+              .mockResolvedValue({ data: [], error: null, count: 0 })
           }
         }
         return { select: vi.fn().mockResolvedValue({ data: [], error: null }) }
@@ -452,7 +607,10 @@ describe('GET /api/roster-development/analysis', () => {
             eq: vi.fn().mockReturnThis(),
             gte: vi.fn().mockReturnThis(),
             not: vi.fn().mockReturnThis(),
-            order: vi.fn().mockResolvedValue({ data: [], error: null })
+            order: vi.fn().mockReturnThis(),
+            range: vi
+              .fn()
+              .mockResolvedValue({ data: [], error: null, count: 0 })
           }
         }
         return { select: vi.fn().mockResolvedValue({ data: [], error: null }) }
@@ -510,7 +668,10 @@ describe('GET /api/roster-development/analysis', () => {
             eq: vi.fn().mockReturnThis(),
             gte: vi.fn().mockReturnThis(),
             not: vi.fn().mockReturnThis(),
-            order: vi.fn().mockResolvedValue({ data: [], error: null })
+            order: vi.fn().mockReturnThis(),
+            range: vi
+              .fn()
+              .mockResolvedValue({ data: [], error: null, count: 0 })
           }
         }
         return { select: vi.fn().mockResolvedValue({ data: [], error: null }) }
@@ -562,7 +723,10 @@ describe('GET /api/roster-development/analysis', () => {
             eq: vi.fn().mockReturnThis(),
             gte: vi.fn().mockReturnThis(),
             not: vi.fn().mockReturnThis(),
-            order: vi.fn().mockResolvedValue({ data: [], error: null })
+            order: vi.fn().mockReturnThis(),
+            range: vi
+              .fn()
+              .mockResolvedValue({ data: [], error: null, count: 0 })
           }
         }
         return { select: vi.fn().mockResolvedValue({ data: [], error: null }) }

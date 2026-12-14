@@ -130,14 +130,23 @@ export function useGuildComparisonOverlay(options: {
   const effectiveStats = useMemo(() => {
     if (!userGuildAverages) return playerStats
     const history = playerStats.historicalPerformance?.[season]?.bossDetails
+    // The batch benchmark is per name, rarity and set. A key shared by
+    // distinct boss and prime encounters cannot distinguish them.
+    const shared = Object.keys(playerStats.primeStats ?? {}).filter(
+      (key) =>
+        (playerStats.bossStats?.[key]?.encounterId ?? 0) === 0 &&
+        playerStats.bossStats?.[key]
+    )
+    const benchmarks = new Map(userGuildAverages)
+    for (const key of shared) benchmarks.delete(key)
     const bossStats = overlayBossStats(
       playerStats.bossStats ?? {},
-      userGuildAverages,
+      benchmarks,
       history
     )
     const primeStats = overlayBossStats(
       playerStats.primeStats ?? {},
-      userGuildAverages,
+      benchmarks,
       history
     )
     return {
@@ -155,7 +164,7 @@ export function useGuildComparisonOverlay(options: {
       formatGuildDisplayLabel(null, playerGuildCode || 'Guild')
 
   return {
-    isCompareToUserGuild,
+    isCompareToUserGuild: comparing,
     setCompareToUserGuild,
     canCompare,
     showingUserGuild: Boolean(userGuildAverages),

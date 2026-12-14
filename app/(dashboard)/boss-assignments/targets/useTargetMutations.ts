@@ -42,18 +42,33 @@ export function describeSeedResult(body: SeedResult): string {
 export function useTargetMutations({
   guildCode,
   selectedSeason,
-  canEdit
+  canEdit,
+  canSeed
 }: {
   guildCode: string
   selectedSeason: string
   canEdit: boolean
+  canSeed: boolean
 }) {
   const queryClient = useQueryClient()
   const [editingKey, setEditingKey] = useState<string | null>(null)
-  const [editValue, setEditValue] = useState('')
+  const [editValue, changeValue] = useState('')
+  const [invalid, setInvalid] = useState(false)
+  const [notice, announce] = useState<string | null>(null)
   const [seedStatus, setSeedStatus] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
 
+  const clearFeedback = () => {
+    setSaveError(null)
+    announce(null)
+    setInvalid(false)
+    setSeedStatus(null)
+  }
+  const setEditValue = (text: string) => {
+    changeValue(text)
+    setInvalid(false)
+    setSaveError(null)
+  }
   const invalidateTargets = () =>
     queryClient.invalidateQueries({
       queryKey: ['boss-target-tokens', guildCode]
@@ -74,9 +89,14 @@ export function useTargetMutations({
         guildCode
       })
     },
-    onSuccess: () => {
+    onSuccess: async (_, input) => {
       setSaveError(null)
-      void invalidateTargets()
+      await invalidateTargets()
+      announce(
+        input.skip
+          ? 'Prime skipped.'
+          : 'Target saved for season ' + selectedSeason + '.'
+      )
       setEditingKey(null)
       setEditValue('')
     },
@@ -112,12 +132,10 @@ export function useTargetMutations({
       if (!response.ok)
         throw new Error(`Could not save target note (HTTP ${response.status})`)
     },
-    onSuccess: () => {
-      setSaveError(null)
-      void invalidateTargets()
-    },
-    onError: (error) =>
-      setSaveError(error instanceof Error ? error.message : 'Save failed')
+    onSuccess: async () => {
+      await invalidateTargets()
+      announce('Target note saved.')
+    }
   })
 
   const seedMutation = useMutation({
@@ -131,11 +149,12 @@ export function useTargetMutations({
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return response.json() as Promise<SeedResult>
     },
-    onSuccess: (body) => {
+    onSuccess: async (body) => {
       setSeedStatus(describeSeedResult(body))
-      void invalidateTargets()
+      await invalidateTargets()
     },
-    onError: () => setSeedStatus('Seed failed — check server logs')
+    onError: () =>
+      setSaveError('Unable to refresh estimates for this season. Try again.')
   })
 
   const deleteMutation = useMutation({
@@ -158,31 +177,54 @@ export function useTargetMutations({
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       return response.json()
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       setSaveError(null)
-      void invalidateTargets()
+      await invalidateTargets()
+      announce('Manual target reset.')
     },
     onError: (error) =>
       setSaveError(error instanceof Error ? error.message : 'Delete failed')
   })
 
+  const busy =
+    upsertMutation.isPending ||
+    notesMutation.isPending ||
+    seedMutation.isPending ||
+    deleteMutation.isPending
   const startEdit = (row: MergedRow) => {
     // AUTH-CRITICAL read-only gate: members never enter edit mode.
-    if (!canEdit) return
+    if (!canEdit || busy) return
+    clearFeedback()
     setEditingKey(targetRowKey(row))
-    setEditValue(row.target ? String(row.target.target_tokens) : '')
+    const state = deriveSeedState(row.target)
+    const placeholder =
+      state.isNoneAvailable ||
+      (state.isSkipped && (row.target?.target_tokens ?? 0) <= 1)
+    setEditValue(
+      row.target && !placeholder ? String(row.target.target_tokens) : ''
+    )
   }
 
-  const cancelEdit = () => setEditingKey(null)
+  const cancelEdit = () => {
+    if (busy) return
+    setEditingKey(null)
+    clearFeedback()
+  }
 
   const saveEdit = (row: MergedRow) => {
     // AUTH-CRITICAL read-only gate: members never upsert a target.
-    if (!canEdit) return
-    const value = Number.parseFloat(editValue)
-    if (!Number.isFinite(value) || value <= 0) {
-      cancelEdit()
+    if (!canEdit || busy || editingKey !== targetRowKey(row)) return
+    const value = Number(editValue)
+    if (
+      !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(editValue.trim()) ||
+      !Number.isFinite(value) ||
+      value <= 0
+    ) {
+      setInvalid(true)
+      setSaveError('Enter a token amount greater than zero.')
       return
     }
+    clearFeedback()
     // Keyed by raw bossType; saving a real value always clears skip.
     upsertMutation.mutate({
       boss_name: row.boss_type,
@@ -196,7 +238,8 @@ export function useTargetMutations({
 
   const toggleSkip = (row: MergedRow) => {
     // AUTH-CRITICAL read-only gate: members never toggle a prime skip. Mains are never skipped.
-    if (!canEdit || row.encounter_id === 0) return
+    if (!canEdit || busy || row.encounter_id === 0) return
+    clearFeedback()
     const { isSkipped } = deriveSeedState(row.target)
     const currentTokens = row.target?.target_tokens ?? 0
     // "None Available" rows carry a skip=true seed sentinel but show unset, so key off isSkipped.
@@ -219,6 +262,10 @@ export function useTargetMutations({
   }
 
   return {
+    busy,
+    clearFeedback,
+    invalid,
+    notice,
     editingKey,
     editValue,
     setEditValue,
@@ -229,14 +276,23 @@ export function useTargetMutations({
     saveEdit,
     toggleSkip,
     saveNotes: async (row: MergedRow, notes: string) => {
-      if (!canEdit || !row.target) return
+      if (!canEdit || !row.target || busy) return
+      clearFeedback()
       await notesMutation.mutateAsync({
         target: row.target,
         notes
       })
     },
-    resetTarget: (row: MergedRow) => deleteMutation.mutate(row),
-    seedFromHistory: () => seedMutation.mutate(),
+    resetTarget: (row: MergedRow, done: () => void) => {
+      if (!canEdit || busy || row.target?.source !== 'officer_manual') return
+      clearFeedback()
+      deleteMutation.mutate(row, { onSuccess: done })
+    },
+    seedFromHistory: (done: () => void) => {
+      if (!canSeed || busy) return
+      clearFeedback()
+      seedMutation.mutate(undefined, { onSuccess: done })
+    },
     isSaving: upsertMutation.isPending || notesMutation.isPending,
     isResetting: deleteMutation.isPending,
     isSeeding: seedMutation.isPending

@@ -160,22 +160,32 @@ export function VersionChecker() {
   }
 
   return (
-    <div className="fixed top-0 left-0 right-0 z-9999 bg-blue-600 text-white px-4 py-2 flex items-center justify-center gap-4 shadow-lg">
-      <span className="text-sm font-medium">
-        A refresh is required to apply the latest update.
-      </span>
-      <button
-        onClick={handleRefresh}
-        className="px-3 py-1 bg-white text-blue-600 rounded-sm text-sm font-semibold hover:bg-blue-50 transition-colors"
-      >
-        Refresh Now
-      </button>
-      <button
-        onClick={handleDismiss}
-        className="text-white/80 hover:text-white text-sm underline"
-      >
-        Later
-      </button>
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed top-0 left-0 right-0 z-9999 border-b border-(--card-border) bg-(--dropdown-bg-solid) px-4 py-2 text-primary-wh40k shadow-lg"
+    >
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-3 gap-y-2">
+        <span className="text-center text-sm font-medium">
+          A refresh is required to apply the latest update.
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-4 py-2 text-sm font-semibold text-on-cta-wh40k hover:from-(--cta-to) hover:to-(--cta-from) hover:filter-none focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            Refresh Now
+          </button>
+          <button
+            type="button"
+            onClick={handleDismiss}
+            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-(--card-border) px-3 py-2 text-sm font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            Later
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

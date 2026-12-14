@@ -332,7 +332,9 @@ describe('DOM translation resilience for home and dashboard components', () => {
     const { container, rerender } = render(
       <LoopAnalysisSection {...baseProps} />
     )
-    expect(screen.getByRole('button', { name: /show details/i })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /show lap table/i, expanded: false })
+    ).toBeTruthy()
     expect(simulateBrowserTranslation(container)).toBeGreaterThan(0)
 
     rerender(
@@ -342,7 +344,9 @@ describe('DOM translation resilience for home and dashboard components', () => {
         showPrimesOnly={true}
       />
     )
-    expect(screen.getByRole('button', { name: /hide details/i })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /hide lap table/i, expanded: true })
+    ).toBeTruthy()
 
     expect(simulateBrowserTranslation(container)).toBeGreaterThan(0)
 
@@ -353,7 +357,9 @@ describe('DOM translation resilience for home and dashboard components', () => {
         selectedDashboardBoss="L5 Mortarion"
       />
     )
-    expect(screen.getByRole('button', { name: /show details/i })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /show lap table/i, expanded: false })
+    ).toBeTruthy()
   })
 
   it('updates SeasonOutlookCard pluralization and finish details under translated DOM', () => {
@@ -446,6 +452,43 @@ describe('DOM translation resilience for home and dashboard components', () => {
       'players may cap tokens'
     )
   })
+
+  it.each([
+    [null, 'No target comparison yet'],
+    [0, 'At target'],
+    [12, 'Above target'],
+    [-2, 'Below target']
+  ] as const)(
+    'distinguishes a missing target comparison from a tie (%s)',
+    (vsTargetPct, expected) => {
+      render(
+        <BossPerformanceTable
+          data={{
+            strongestAlternate: null,
+            overallVsGuildPct: null,
+            rows: [
+              {
+                bossName: 'Magnus',
+                encounterId: 0,
+                isCurrentTarget: true,
+                guildAvg: 100,
+                yourTarget: 100,
+                targetSource: 'guild',
+                yourAvg: vsTargetPct === null ? null : 100 + vsTargetPct,
+                vsTargetPct,
+                vsGuildPct: vsTargetPct,
+                battleCount: vsTargetPct === null ? 0 : 1
+              }
+            ]
+          }}
+          seasonNumber="112"
+        />
+      )
+      expect(screen.getByTestId('boss-performance-table')).toHaveTextContent(
+        expected
+      )
+    }
+  )
 
   it('updates BossPerformanceTable and PrimeTargetsCard dynamic badges under translated DOM', () => {
     const initialPerf: MemberBossPerformance = {

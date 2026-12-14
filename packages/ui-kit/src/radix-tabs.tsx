@@ -12,8 +12,8 @@ const RadixTabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={`
-      inline-flex min-h-9 md:min-h-10 items-center justify-center rounded-md
-      bg-(--card-bg) p-1 text-secondary-wh40k
+      inline-flex min-h-9 md:min-h-10 items-center justify-center rounded-lg
+      bg-(--surface-well) p-1 text-secondary-wh40k
       border border-(--card-border)
       ${className || ''}
     `}
@@ -34,9 +34,10 @@ const RadixTabsTrigger = React.forwardRef<
       transition-all focus-visible:outline-hidden focus-visible:ring-2
       focus-visible:ring-(--accent) focus-visible:ring-offset-2
       disabled:pointer-events-none disabled:opacity-50
-      data-[state=active]:bg-accent-wh40k
-      data-[state=active]:text-on-accent-wh40k
-      data-[state=active]:shadow-xs
+      data-[state=active]:bg-(--card-bg)
+      data-[state=active]:text-primary-wh40k
+      data-[state=active]:font-semibold
+      data-[state=active]:shadow-[inset_0_-2px_0_var(--accent)]
       hover:bg-(--hover-bg) hover:text-primary-wh40k
       ${className || ''}
     `}

@@ -1,79 +1,39 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useState, useMemo, useCallback } from 'react'
 import {
-  normalizeRarity,
+  RARITY_HIERARCHY,
   sortRaritiesByHierarchy,
-  Rarity
+  type Rarity
 } from '@tacticus/app-core/rarity-utils'
 import type { GuildData } from '../types'
 
 export function useRaritySelection(guilds: GuildData[]) {
-  const [availableRarities, setAvailableRarities] = useState<Rarity[]>([])
-  const [defaultRarities, setDefaultRarities] = useState<Rarity[]>([])
-  const [selectedRarities, setSelectedRarities] = useState<Rarity[]>([])
-  const hasUserOverrideRef = useRef(false)
-
-  const rarityCounts = useMemo(() => {
-    const counts: Partial<Record<Rarity, number>> = {}
-    guilds.forEach((g) => {
-      const hits = Array.isArray(g.top_boss_hits) ? g.top_boss_hits : []
-      hits.forEach((hit) => {
-        if (hit && typeof hit === 'object' && 'rarity' in hit) {
-          const rarity = normalizeRarity((hit as { rarity?: unknown }).rarity)
-          if (rarity) {
-            counts[rarity] = (counts[rarity] ?? 0) + 1
-          }
-        }
-      })
-    })
-    return counts
-  }, [guilds])
-
-  useEffect(() => {
-    if (guilds.length === 0) {
-      setAvailableRarities([])
-      setDefaultRarities([])
-      if (!hasUserOverrideRef.current) {
-        setSelectedRarities([])
-      }
-      return
-    }
-
-    const allRarities = sortRaritiesByHierarchy(
-      Array.from(new Set(guilds.flatMap((g) => g.available_rarities)))
-    )
-
-    setAvailableRarities(allRarities)
-
-    const defaults = allRarities.slice(0, Math.min(2, allRarities.length))
-    setDefaultRarities(defaults)
-
-    if (!hasUserOverrideRef.current) {
-      setSelectedRarities(defaults)
-    }
-  }, [guilds])
-
-  useEffect(() => {
-    if (!hasUserOverrideRef.current && defaultRarities.length > 0) {
-      setSelectedRarities(defaultRarities)
-    }
-  }, [defaultRarities])
-
-  const handleRarityChange = useCallback((rarities: Rarity[]) => {
-    hasUserOverrideRef.current = true
-    setSelectedRarities(rarities)
-  }, [])
-
-  const handleRarityReset = useCallback(() => {
-    hasUserOverrideRef.current = false
-    setSelectedRarities(defaultRarities)
-  }, [defaultRarities])
-
+  const [override, select] = useState<Rarity[] | null>(null)
+  // A directory summary deliberately omits the hits. Offer all game rarities
+  // without presenting zero counts for records we haven't loaded.
+  const availableRarities = useMemo(
+    () =>
+      guilds.some((row) => row.detailsDeferred)
+        ? RARITY_HIERARCHY
+        : sortRaritiesByHierarchy(
+            Array.from(new Set(guilds.flatMap((row) => row.available_rarities)))
+          ),
+    [guilds]
+  )
+  const defaultRarities = availableRarities.slice(0, 2)
+  const selectedRarities = override?.filter((rarity) =>
+    availableRarities.includes(rarity)
+  )
+  const customRarity =
+    !!selectedRarities?.length &&
+    (selectedRarities.length !== defaultRarities.length ||
+      selectedRarities.some((r) => !defaultRarities.includes(r)))
+  const handleRarityReset = useCallback(() => select(null), [])
   return {
-    selectedRarities,
-    defaultRarities,
     availableRarities,
-    rarityCounts,
-    handleRarityChange,
-    handleRarityReset
+    defaultRarities,
+    selectedRarities: customRarity ? selectedRarities : defaultRarities,
+    customRarity,
+    handleRarityReset,
+    handleRarityChange: select
   }
 }

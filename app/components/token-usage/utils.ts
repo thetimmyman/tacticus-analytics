@@ -48,9 +48,8 @@ export {
 export function parseRpcTokenRow(
   row: RpcTokenUsageRow
 ): { nameKey: string; data: RpcTokenData } | null {
-  const nameKey = (row.display_name || row.displayName || '')
-    .trim()
-    .toUpperCase()
+  const displayName = (row.display_name || row.displayName || '').trim()
+  const nameKey = displayName.toUpperCase()
   if (!nameKey) return null
   const playerId = normalizePlayerId(row.player_id ?? row.user_id)
 
@@ -58,20 +57,20 @@ export function parseRpcTokenRow(
     nameKey,
     data: {
       playerId,
-      displayName: nameKey,
+      displayName,
       tokens: Number(row.tokens_used ?? 0),
       bossTokens: Number(row.boss_tokens ?? 0),
       primeTokens: Number(row.prime_tokens ?? 0),
       maxPossible: Number(row.max_possible ?? 0),
       tokensAvailable:
-        row.tokens_available !== undefined
-          ? Number(row.tokens_available)
-          : undefined,
+        row.tokens_available != null ? Number(row.tokens_available) : undefined,
       tokenNextSeconds: row.token_next_in_seconds ?? null,
       bombsAvailable:
-        row.bombs_available_live !== undefined
+        row.bombs_available_live != null
           ? Number(row.bombs_available_live)
-          : Number(row.bombs_available ?? 0),
+          : row.bombs_available == null
+            ? undefined
+            : Number(row.bombs_available),
       bombNextSeconds: row.bomb_next_in_seconds ?? null,
       burnedTokens: row.burned_tokens ?? null,
       timeOverCapSeconds: row.time_over_cap_seconds ?? null
@@ -82,7 +81,8 @@ export function parseRpcTokenRow(
 export function parseAvailabilityRow(
   row: TokenAvailabilityRow
 ): { nameKey: string; data: TokenAvailabilityData } | null {
-  const nameKey = (row.display_name || '').trim().toUpperCase()
+  const displayName = (row.display_name || '').trim()
+  const nameKey = displayName.toUpperCase()
   if (!nameKey) return null
   const playerId = normalizePlayerId(row.player_id)
 
@@ -95,7 +95,7 @@ export function parseAvailabilityRow(
     nameKey,
     data: {
       playerId,
-      displayName: nameKey,
+      displayName,
       tokensAvailable:
         row.tokens_available != null ? Number(row.tokens_available) : undefined,
       tokenNextSeconds: row.token_next_in_seconds ?? null,
@@ -189,9 +189,7 @@ export function calculateTotalStats(
     totalTokens: number
     tokensAvailable?: number
     bombsAvailable?: number
-  }[],
-  rpcTotals: Map<string, RpcTokenData>,
-  totalTokensUsed: number
+  }[]
 ): {
   totalTokens: number
   maxTokens: number
@@ -200,27 +198,20 @@ export function calculateTotalStats(
   bombsAvailableCount: number
 } {
   const maxPlayerTokens = Math.max(0, ...players.map((p) => p.totalTokens))
-  const avgUsage =
-    players.length > 0
-      ? players.reduce((sum, p) => sum + p.totalTokens, 0) / players.length
-      : 0
-  const tokensAvailableAvg =
-    players.length > 0
-      ? players.reduce(
-          (sum, p) => sum + cappedAvailable(p.tokensAvailable),
-          0
-        ) / players.length
-      : 0
+  const totalTokens = players.reduce((sum, p) => sum + p.totalTokens, 0)
+  const avgUsage = players.length ? totalTokens / players.length : 0
+  const known = players.filter((p) => Number.isFinite(p.tokensAvailable))
+  const tokensAvailableAvg = known.length
+    ? known.reduce((sum, p) => sum + cappedAvailable(p.tokensAvailable), 0) /
+      known.length
+    : 0
   const bombsAvailableCount = players.reduce(
     (sum, p) => sum + ((p.bombsAvailable ?? 0) > 0 ? 1 : 0),
     0
   )
 
   return {
-    totalTokens:
-      rpcTotals.size > 0
-        ? Array.from(rpcTotals.values()).reduce((sum, r) => sum + r.tokens, 0)
-        : totalTokensUsed,
+    totalTokens,
     maxTokens: maxPlayerTokens,
     averageUsage: avgUsage,
     tokensAvailableAvg,

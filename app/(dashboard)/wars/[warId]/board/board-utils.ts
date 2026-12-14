@@ -274,6 +274,7 @@ export function resolveOutcome(war: WarInfo): WarOutcome {
   if (war.result === 'win') return 'guild'
   if (war.result === 'loss') return 'opponent'
 
+  if (war.guild.score == null || war.opponent.score == null) return 'pending'
   if (war.guild.score > war.opponent.score) return 'guild'
   if (war.opponent.score > war.guild.score) return 'opponent'
   return 'draw'

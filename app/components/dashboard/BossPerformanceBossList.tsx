@@ -1,389 +1,302 @@
 'use client'
 
-import {
-  AlertTriangle,
-  BarChart3,
-  ChevronRight,
-  ChevronUp,
-  Clock,
-  Target,
-  TrendingUp as TrendingUpAlt
-} from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import {
   formatDamage,
   formatDuration,
-  formatNumber,
   formatPercentage
 } from '@tacticus/app-core/formatters'
+import { Stat } from '@tacticus/ui-kit'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { ChartErrorBoundary } from '@/app/components/error'
-import type { DamageByBossLoopResult } from '@/app/lib/data/dashboard-calculations'
 import {
   bossMetricTooltips,
   type TrendDirection
 } from './boss-performance-tooltips'
-import { type BossMetrics } from './boss-performance-trends-types'
-import {
-  getProblemSeverityColor,
-  getTrendIcon
-} from './boss-performance-trend-visuals'
-import { Tooltip } from './BossPerformanceTrendsTooltip'
+import type {
+  BossMetrics,
+  DetailedLoopStat
+} from './boss-performance-trends-types'
+import { getProblemSeverityColor } from './boss-performance-trend-visuals'
+import { PerformanceNotes } from './PerformanceNotes'
 
-export type DetailedLoopStat =
-  DamageByBossLoopResult['detailedData'][number] & {
-    trend: TrendDirection
-    durationMinutes: number | null
-  }
+const direction = (trend: TrendDirection, lower = false) =>
+  trend === 'unavailable'
+    ? '—'
+    : trend === 'stable'
+      ? 'Steady'
+      : (trend === 'improving') !== lower
+        ? 'Up'
+        : 'Down'
+const timing = (minutes: number | null) =>
+  minutes === null ? '—' : formatDuration(minutes * 60)
+const priorities = {
+  high: 'Needs attention',
+  medium: 'Review',
+  low: 'Performing well'
+}
+
+const percentChange = new Intl.NumberFormat('en-US', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+  signDisplay: 'exceptZero'
+})
+
+function LastChange({ rows }: { rows: DetailedLoopStat[] }) {
+  const first = rows[0],
+    previous = rows.at(-2),
+    last = rows.at(-1)
+  if (
+    !first ||
+    !last ||
+    !previous ||
+    previous.avgDamage <= 0 ||
+    first.lap >= last.lap
+  )
+    return (
+      <span className="text-xs text-secondary-wh40k max-sm:hidden">
+        {last ? 'One lap' : 'No laps'}
+      </span>
+    )
+  const maximum = Math.max(1, ...rows.map((item) => item.avgDamage))
+  const points = rows.map((item) => ({
+    x: 3 + (90 * (item.lap - first.lap)) / (last.lap - first.lap),
+    y: 29 - (25 * item.avgDamage) / maximum,
+    lap: item.lap
+  }))
+  const latest = points.at(-1)!
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-secondary-wh40k max-sm:col-span-2">
+      <svg
+        aria-hidden
+        viewBox="0 0 96 32"
+        className="h-auto w-20 max-w-full text-(--accent)"
+      >
+        <path d="M3 29H93" stroke="var(--card-border)" />
+        {points.map((point, index) => {
+          const start = points[index - 1]
+          if (!start) return null
+          return (
+            <line
+              key={point.lap}
+              x1={start.x}
+              y1={start.y}
+              x2={point.x}
+              y2={point.y}
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeDasharray={point.lap > start.lap + 1 ? '2 4' : undefined}
+            />
+          )
+        })}
+        <circle cx={latest.x} cy={latest.y} r="3" fill="currentColor" />
+      </svg>
+      <span>
+        Lap {previous.lap} → {last.lap}{' '}
+        <strong className="text-primary-wh40k">
+          {percentChange.format(
+            (last.avgDamage - previous.avgDamage) / previous.avgDamage
+          )}
+        </strong>
+        <span className="sr-only"> average hit change</span>
+      </span>
+    </span>
+  )
+}
+
+function TargetDetails({
+  boss,
+  rows
+}: {
+  boss: BossMetrics
+  rows: DetailedLoopStat[]
+}) {
+  return (
+    <div className="border-t border-(--card-border) px-3 py-2">
+      <div className="grid grid-cols-2 gap-3 py-1 sm:grid-cols-3 lg:grid-cols-4">
+        <Stat label="Hits averaged" value={boss.hitCount} />
+        <Stat label="Total damage" value={formatDamage(boss.totalDamage)} />
+        <Stat label="Tokens" value={boss.tokenCount ?? '—'} />
+        <Stat label="Avg. hit" value={formatDamage(boss.averageDamagePerHit)} />
+        <Stat label="Best hit" value={formatDamage(boss.maxDamage)} />
+        <Stat
+          label="Avg. time to kill"
+          value={timing(boss.averageTimeToKill)}
+        />
+        <Stat
+          label="Last time to kill"
+          value={timing(boss.lastLoopTimeToKill)}
+        />
+        <Stat
+          label="Damage per hour"
+          value={
+            boss.avgDamagePerHour === null
+              ? '—'
+              : formatDamage(boss.avgDamagePerHour)
+          }
+        />
+        <Stat label="Damage trend" value={direction(boss.timeTrend)} />
+        <Stat label="Token trend" value={direction(boss.tokenTrend, true)} />
+        <Stat
+          label="Clear time trend"
+          value={direction(boss.durationTrend, true)}
+        />
+        <Stat
+          label="Avg. vs best"
+          value={formatPercentage(boss.damageEfficiencyPct / 100, 1)}
+        />
+      </div>
+      {boss.trendAnalysis && (
+        <p className="mt-2 text-sm text-secondary-wh40k">
+          Overall trend · {boss.trendAnalysis.direction} ·{' '}
+          {Math.round(boss.trendAnalysis.confidence)}% confidence
+        </p>
+      )}
+      <PerformanceNotes
+        label="How to read this result"
+        notes={[
+          'Changes compare the last two measured laps. Differences below 5% count as steady. A dash means there is no comparison yet.',
+          bossMetricTooltips.damageEfficiency(boss),
+          bossMetricTooltips.tokenUsage(boss),
+          bossMetricTooltips.timeToKill(boss),
+          bossMetricTooltips.damagePerHour(boss),
+          bossMetricTooltips.priority(boss),
+          ...(boss.consistencyScore ? [bossMetricTooltips.analytics(boss)] : [])
+        ]}
+      />
+      {rows.length ? (
+        <div
+          role="region"
+          aria-label={boss.name + ' results by lap'}
+          tabIndex={0}
+          className="overflow-x-auto rounded-lg border border-(--card-border)"
+        >
+          <table className="w-full text-right text-xs whitespace-nowrap tabular-nums sm:text-sm">
+            <thead className="text-secondary-wh40k">
+              <tr>
+                {[
+                  'Lap',
+                  'Best hit',
+                  'Avg. hit',
+                  'Total damage',
+                  'Tokens',
+                  'Time span',
+                  'Trend'
+                ].map((name) => (
+                  <th
+                    scope="col"
+                    key={name}
+                    className="px-3 py-2 font-medium first:sticky first:left-0 first:bg-(--dropdown-bg-solid) first:text-left"
+                  >
+                    {name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.loop} className="border-t border-(--card-border)">
+                  <th
+                    scope="row"
+                    className="sticky left-0 bg-(--dropdown-bg-solid) px-3 py-2 text-left font-semibold"
+                  >
+                    Lap {row.lap}
+                  </th>
+                  <td className="px-3 py-2">{formatDamage(row.maxDamage)}</td>
+                  <td className="px-3 py-2">{formatDamage(row.avgDamage)}</td>
+                  <td className="px-3 py-2">{formatDamage(row.totalDamage)}</td>
+                  <td className="px-3 py-2">{row.tokenCount}</td>
+                  <td className="px-3 py-2">{timing(row.durationMinutes)}</td>
+                  <td className="px-3 py-2">{direction(row.trend)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm text-secondary-wh40k">
+          No lap breakdown recorded for this target.
+        </p>
+      )}
+    </div>
+  )
+}
 
 export function BossPerformanceBossList({
   bossMetrics,
   expandedBosses,
-  toggleBossExpansion,
-  getDetailedLoopStats
+  toggleBossExpansion
 }: {
   bossMetrics: BossMetrics[]
   expandedBosses: Set<string>
   toggleBossExpansion: (bossId: string) => void
-  getDetailedLoopStats: (bossName: string, level: string) => DetailedLoopStat[]
 }) {
   return (
     <ChartErrorBoundary chartName="Boss Performance Trends">
-      <div className="space-y-2 max-h-96 overflow-y-auto">
+      <ul className="space-y-2">
         {bossMetrics.map((boss) => {
-          const isExpanded = expandedBosses.has(`${boss.level} ${boss.name}`)
-          const detailedStats = isExpanded
-            ? getDetailedLoopStats(boss.name, boss.level)
-            : []
-
+          const name = (boss.level + ' ' + boss.name).trim()
+          const key = name + '-' + boss.encounterId
+          const expanded = expandedBosses.has(key)
           return (
-            <div
-              key={`${boss.name}-${boss.level}`}
-              className={`border-l-4 p-3 rounded-r-lg ${getProblemSeverityColor(boss.problemSeverity)} hover:bg-(--card-hover) transition-colors`}
+            <li
+              key={key}
+              className="min-w-0 overflow-hidden rounded-lg border border-(--card-border)"
             >
-              <div
-                className="cursor-pointer"
-                onClick={() =>
-                  toggleBossExpansion(`${boss.level} ${boss.name}`)
-                }
+              <button
+                type="button"
+                aria-expanded={expanded}
+                className="grid min-h-11 w-full grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1 p-3 text-left hover:bg-(--hover-bg) sm:grid-cols-[minmax(9rem,1.75fr)_1fr_1.25fr_0.8fr_1.35fr_auto]"
+                onClick={() => toggleBossExpansion(key)}
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="text-secondary-wh40k">
-                      {isExpanded ? (
-                        <ChevronUp className="h-4 w-4" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4" />
-                      )}
-                    </div>
-                    <div>
-                      <div className="font-semibold text-primary-wh40k">
-                        {boss.level} {boss.name}
-                      </div>
-                      <div className="text-xs text-secondary-wh40k flex items-center gap-4">
-                        <Tooltip content="Total damage dealt to this boss across all encounters this season">
-                          <span className="flex items-center gap-1 cursor-help">
-                            <Clock className="h-3 w-3" />
-                            Total:{' '}
-                            {formatNumber(
-                              boss.averageDamagePerHit * boss.hitCount,
-                              0
-                            )}
-                          </span>
-                        </Tooltip>
-                        <Tooltip content="Number of tokens (attacks) used against this boss">
-                          <span className="flex items-center gap-1 cursor-help">
-                            <Target className="h-3 w-3" />
-                            Tokens: {boss.hitCount}
-                          </span>
-                        </Tooltip>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 sm:gap-4 text-sm">
-                    {/* Damage Efficiency */}
-                    <Tooltip
-                      content={bossMetricTooltips.damageEfficiency(boss)}
+                <span className="flex min-w-0 items-center gap-2">
+                  <span aria-hidden className="shrink-0 max-[365px]:hidden">
+                    <BossPortrait
+                      size="small"
+                      bossName={boss.name}
+                      lazy={false}
+                      variant="portrait"
+                    />
+                  </span>
+                  <span className="flex min-w-0 flex-col items-start gap-1">
+                    <span className="font-semibold wrap-anywhere">{name}</span>
+                    <span
+                      className={`rounded border-l-2 px-1.5 py-0.5 text-xs text-primary-wh40k ${getProblemSeverityColor(boss.problemSeverity)}`}
                     >
-                      <div className="flex items-center gap-1 cursor-help">
-                        {getTrendIcon(boss.timeTrend)}
-                        <span
-                          className={`font-mono text-xs sm:text-sm ${boss.timeTrend === 'declining' ? 'text-red-400' : boss.timeTrend === 'improving' ? 'text-green-400' : 'text-yellow-400'}`}
-                        >
-                          {formatDamage(boss.averageDamagePerHit)}
-                        </span>
-                      </div>
-                    </Tooltip>
-
-                    {/* Total Tokens Used - Hidden on mobile */}
-                    <Tooltip content={bossMetricTooltips.tokenUsage(boss)}>
-                      <div className="hidden sm:flex items-center gap-1 cursor-help">
-                        {getTrendIcon(boss.tokenTrend)}
-                        <span
-                          className={`font-mono ${boss.tokenTrend === 'declining' ? 'text-red-400' : boss.tokenTrend === 'improving' ? 'text-green-400' : 'text-yellow-400'}`}
-                        >
-                          {boss.hitCount} tokens
-                        </span>
-                      </div>
-                    </Tooltip>
-
-                    {/* Damage per Hour - Hidden on mobile */}
-                    <Tooltip content={bossMetricTooltips.damagePerHour(boss)}>
-                      <div className="hidden sm:flex items-center gap-1 cursor-help">
-                        <TrendingUpAlt
-                          className={`h-4 w-4 ${boss.avgDamagePerHour === null ? 'text-secondary-wh40k' : boss.avgDamagePerHour > 1000000 ? 'text-green-400' : boss.avgDamagePerHour > 500000 ? 'text-yellow-400' : 'text-red-400'}`}
-                        />
-                        <span
-                          className={`font-mono text-xs ${boss.avgDamagePerHour === null ? 'text-secondary-wh40k' : boss.avgDamagePerHour > 1000000 ? 'text-green-400' : boss.avgDamagePerHour > 500000 ? 'text-yellow-400' : 'text-red-400'}`}
-                        >
-                          {boss.avgDamagePerHour !== null
-                            ? `${formatDamage(boss.avgDamagePerHour)}/h`
-                            : 'N/A'}
-                        </span>
-                      </div>
-                    </Tooltip>
-
-                    {/* Performance Analytics Indicator */}
-                    {boss.consistencyScore && (
-                      <Tooltip content={bossMetricTooltips.analytics(boss)}>
-                        <div className="cursor-help">
-                          <BarChart3
-                            className={`h-4 w-4 ${
-                              boss.riskLevel === 'high'
-                                ? 'text-red-400'
-                                : boss.riskLevel === 'medium'
-                                  ? 'text-yellow-400'
-                                  : 'text-green-400'
-                            }`}
-                          />
-                        </div>
-                      </Tooltip>
-                    )}
-
-                    {/* Problem Indicator */}
-                    <Tooltip content={bossMetricTooltips.priority(boss)}>
-                      <div className="cursor-help">
-                        {boss.problemSeverity === 'high' && (
-                          <AlertTriangle className="h-4 w-4 text-red-400" />
-                        )}
-                        {boss.problemSeverity === 'medium' && (
-                          <AlertTriangle className="h-4 w-4 text-yellow-400" />
-                        )}
-                      </div>
-                    </Tooltip>
-                  </div>
-                </div>
-
-                {/* Detailed Metrics */}
-                <div className="mt-2 pt-2 border-t border-card-border/30">
-                  <div className="grid grid-cols-2 sm:grid-cols-7 gap-2 text-xs text-secondary-wh40k">
-                    <Tooltip content="Maximum single hit damage vs average damage - shows damage consistency and best performance">
-                      <div className="cursor-help">
-                        <div>Max Hit: {formatDamage(boss.maxDamage)}</div>
-                        <div>
-                          Avg Hit: {formatDamage(boss.averageDamagePerHit)}
-                        </div>
-                      </div>
-                    </Tooltip>
-                    <Tooltip content="Total hits/tokens used against this boss and total damage dealt">
-                      <div className="cursor-help">
-                        <div>Total Hits: {boss.hitCount}</div>
-                        <div>Total Dmg: {formatDamage(boss.totalDamage)}</div>
-                      </div>
-                    </Tooltip>
-                    <Tooltip content={bossMetricTooltips.timeToKill(boss)}>
-                      <div className="cursor-help">
-                        <div>
-                          Avg Time:{' '}
-                          {boss.averageTimeToKill !== null
-                            ? formatDuration(boss.averageTimeToKill * 60)
-                            : 'N/A'}
-                        </div>
-                        <div>
-                          Last Loop:{' '}
-                          {boss.lastLoopTimeToKill !== null
-                            ? formatDuration(boss.lastLoopTimeToKill * 60)
-                            : 'N/A'}
-                        </div>
-                      </div>
-                    </Tooltip>
-                    <Tooltip content={bossMetricTooltips.damagePerHour(boss)}>
-                      <div className="cursor-help">
-                        <div>
-                          Dmg/Hour:{' '}
-                          {boss.avgDamagePerHour !== null
-                            ? formatDamage(boss.avgDamagePerHour)
-                            : 'N/A'}
-                        </div>
-                        <div
-                          className={`font-semibold ${boss.avgDamagePerHour !== null && boss.avgDamagePerHour > 1000000 ? 'text-green-400' : boss.avgDamagePerHour !== null && boss.avgDamagePerHour > 500000 ? 'text-yellow-400' : 'text-red-400'}`}
-                        >
-                          {boss.avgDamagePerHour !== null
-                            ? boss.avgDamagePerHour > 1000000
-                              ? 'HIGH'
-                              : boss.avgDamagePerHour > 500000
-                                ? 'MODERATE'
-                                : 'LOW'
-                            : 'NO DATA'}
-                        </div>
-                      </div>
-                    </Tooltip>
-                    {boss.consistencyScore ? (
-                      <Tooltip
-                        content={`Performance consistency analysis: ${boss.consistencyScore.description}. Score based on damage variation patterns over multiple encounters.`}
-                      >
-                        <div className="cursor-help">
-                          <div>
-                            Consistency: {boss.consistencyScore.score}/100
-                          </div>
-                          <div
-                            className={`font-semibold ${
-                              boss.consistencyScore.rating === 'excellent'
-                                ? 'text-green-400'
-                                : boss.consistencyScore.rating === 'good'
-                                  ? 'text-blue-400'
-                                  : boss.consistencyScore.rating === 'fair'
-                                    ? 'text-yellow-400'
-                                    : 'text-red-400'
-                            }`}
-                          >
-                            {boss.consistencyScore.rating.toUpperCase()}
-                          </div>
-                        </div>
-                      </Tooltip>
-                    ) : (
-                      <Tooltip content="Performance variance - lower is more consistent">
-                        <div className="cursor-help">
-                          <div>
-                            Variance: {formatPercentage(boss.variance / 100, 0)}
-                          </div>
-                          <div>
-                            Consistency:{' '}
-                            {boss.variance < 20
-                              ? 'High'
-                              : boss.variance < 50
-                                ? 'Medium'
-                                : 'Low'}
-                          </div>
-                        </div>
-                      </Tooltip>
-                    )}
-                    {boss.trendAnalysis && (
-                      <Tooltip
-                        content={`Statistical trend analysis: ${boss.trendAnalysis.direction} trend with ${boss.trendAnalysis.strength} strength (${Math.round(boss.trendAnalysis.confidence)}% confidence)`}
-                      >
-                        <div className="cursor-help">
-                          <div>Trend: {boss.trendAnalysis.direction}</div>
-                          <div
-                            className={`font-semibold ${
-                              boss.trendAnalysis.direction === 'improving'
-                                ? 'text-green-400'
-                                : boss.trendAnalysis.direction === 'declining'
-                                  ? 'text-red-400'
-                                  : 'text-yellow-400'
-                            }`}
-                          >
-                            {Math.round(boss.trendAnalysis.confidence)}% sure
-                          </div>
-                        </div>
-                      </Tooltip>
-                    )}
-                    <div>
-                      <div
-                        className={`font-semibold ${
-                          boss.problemSeverity === 'high'
-                            ? 'text-red-400'
-                            : boss.problemSeverity === 'medium'
-                              ? 'text-yellow-400'
-                              : 'text-green-400'
-                        }`}
-                      >
-                        {boss.problemSeverity.toUpperCase()} PRIORITY
-                      </div>
-                      <div className="text-xs">
-                        {boss.problemSeverity === 'high'
-                          ? 'Needs Attention'
-                          : boss.problemSeverity === 'medium'
-                            ? 'Room for Improvement'
-                            : 'Performing Well'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Loop Details Table */}
-              {isExpanded && detailedStats.length > 0 && (
-                <div
-                  className="mt-4 overflow-x-auto animate-in fade-in slide-in-from-top-2 duration-200"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <table className="w-full text-xs text-left border-collapse bg-card/30 rounded-lg">
-                    <thead className="text-secondary-wh40k uppercase bg-card/50">
-                      <tr>
-                        <th className="px-3 py-2">Loop</th>
-                        <th className="px-3 py-2 text-right">Max Hit</th>
-                        <th className="px-3 py-2 text-right">Avg Hit</th>
-                        <th className="px-3 py-2 text-right">Total Dmg</th>
-                        <th className="px-3 py-2 text-right">Hits</th>
-                        <th className="px-3 py-2 text-right">Duration</th>
-                        <th className="px-3 py-2 text-center">Trend</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detailedStats.map((stat) => (
-                        <tr
-                          key={`loop-${stat.loop}`}
-                          className="border-b border-card-border/30 hover:bg-[color-mix(in_srgb,var(--card-hover)_50%,transparent)] transition-colors"
-                        >
-                          <td className="px-3 py-2 font-medium">
-                            Loop {stat.loop + 1}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono">
-                            {formatDamage(stat.maxDamage)}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono text-blue-400">
-                            {formatDamage(stat.avgDamage)}
-                          </td>
-                          <td className="px-3 py-2 text-right font-mono text-yellow-400">
-                            {formatDamage(stat.totalDamage)}
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            {stat.hitCount}
-                          </td>
-                          <td className="px-3 py-2 text-right text-secondary-wh40k">
-                            {stat.durationMinutes
-                              ? formatDuration(stat.durationMinutes * 60)
-                              : '-'}
-                          </td>
-                          <td className="px-3 py-2 text-center">
-                            <div className="flex items-center justify-center gap-1">
-                              {getTrendIcon(stat.trend)}
-                              <span
-                                className={`
-                                              text-[11px] uppercase font-semibold
-                                              ${
-                                                stat.trend === 'improving'
-                                                  ? 'text-green-400'
-                                                  : stat.trend === 'declining'
-                                                    ? 'text-red-400'
-                                                    : 'text-yellow-400'
-                                              }
-                                          `}
-                              >
-                                {stat.trend}
-                              </span>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+                      {priorities[boss.problemSeverity]}
+                    </span>
+                  </span>
+                </span>
+                <span className="flex flex-col text-xs text-secondary-wh40k">
+                  Avg. hit
+                  <strong className="text-sm tabular-nums text-primary-wh40k">
+                    {formatDamage(boss.averageDamagePerHit)}
+                  </strong>
+                </span>
+                <span className="text-xs tabular-nums text-secondary-wh40k">
+                  {boss.consistencyScore
+                    ? `Consistency: ${boss.consistencyScore.score}/100 · ${boss.consistencyScore.rating}`
+                    : `Avg. vs best · ${formatPercentage(boss.damageEfficiencyPct / 100, 1)}`}
+                </span>
+                <span className="text-xs tabular-nums text-secondary-wh40k">
+                  {boss.tokenCount == null
+                    ? boss.hitCount + (boss.hitCount === 1 ? ' hit' : ' hits')
+                    : boss.tokenCount +
+                      (boss.tokenCount === 1 ? ' token' : ' tokens')}
+                </span>
+                <LastChange rows={boss.rows} />
+                <ChevronDown
+                  aria-hidden
+                  size={18}
+                  className={`shrink-0 justify-self-end text-secondary-wh40k max-sm:col-start-3 max-sm:row-span-3 max-sm:row-start-1 ${expanded ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {expanded && <TargetDetails boss={boss} rows={boss.rows} />}
+            </li>
           )
         })}
-      </div>
+      </ul>
     </ChartErrorBoundary>
   )
 }

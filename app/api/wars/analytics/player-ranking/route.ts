@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireActiveMembershipForApi } from '@/app/lib/auth'
+import { completeRows } from '@/app/lib/analytics/complete-rows'
 import { serviceDb } from '@/app/lib/db'
 import { createComponentLogger } from '@/app/lib/logging'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { isFeatureEnabled } from '@/app/lib/utils/feature-flags'
 import {
+  WAR_RANKING_MAX_WARS,
   WAR_RANKING_FORMULA_VERSION,
   buildPlayerRanking,
   type RankingBattleRow,
@@ -19,7 +21,6 @@ import { captureScoreCap } from '@/app/(dashboard)/wars/[warId]/board/board-util
 
 const logger = createComponentLogger('api.wars.analytics.player-ranking')
 
-const MAX_WAR_COUNT = 50
 const DEFAULT_WAR_COUNT = 6
 
 /**
@@ -56,7 +57,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     }
     const warCount = Math.min(
-      MAX_WAR_COUNT,
+      WAR_RANKING_MAX_WARS,
       Math.max(
         1,
         typeof warCountRaw === 'number' && Number.isFinite(warCountRaw)
@@ -65,14 +66,27 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       )
     )
 
+    const season = body['warSeason']
+    if (
+      season != null &&
+      (typeof season !== 'number' ||
+        !Number.isSafeInteger(season) ||
+        season < 0 ||
+        season > 2147483647)
+    ) {
+      throw Errors.fromResponse(400, { error: 'Invalid war season' })
+    }
     const supabase = serviceDb()
 
-    const { data: warRows, error: warError } = await supabase
+    let matches = supabase
       .from('guild_war_matches')
       .select('war_id, opponent_guild_name, war_season, war_end_date')
       .eq('guild_code', guildCode)
       .eq('war_status', 'completed')
-      .order('war_end_date', { ascending: false })
+    if (season != null) matches = matches.eq('war_season', season)
+    const { data: warRows, error: warError } = await matches
+      .order('war_end_date', { ascending: false, nullsFirst: false })
+      .order('war_id', { ascending: false })
       .limit(warCount)
 
     if (warError) {
@@ -100,57 +114,39 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     }
 
-    // PostgREST silently truncates at max rows, which would make the cross-check exclude
-    // healthy wars as incomplete; the ceiling fails loudly on pathological data.
-    const PAGE_SIZE = 1000
-    const MAX_BATTLE_ROWS = 100_000
-    const battles: RankingBattleRow[] = []
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-      if (offset >= MAX_BATTLE_ROWS) {
-        logger.error(
-          { guildCode, offset },
-          'battle pagination exceeded MAX_BATTLE_ROWS ceiling'
-        )
-        throw Errors.fromResponse(500, { error: 'Battle set too large' })
-      }
-      const page = await supabase
-        .from('guild_war_battles')
-        .select(
-          'war_id, zone_id, player_id:attacker_player_id, player_name:attacker_player_name, is_guild_member, defender_player_id, score_earned, attempt_result, attempt_end_time, buffs, attacker_units_json, defender_units_json, attacker_units_lost'
-        )
-        .eq('guild_code', guildCode)
-        .in('war_id', warIds)
-        .eq('attempt_status', 'completed')
-        .order('attempt_end_time', { ascending: true })
-        .order('id', { ascending: true })
-        .range(offset, offset + PAGE_SIZE - 1)
-      if (page.error) {
-        logger.error(
-          { error: page.error, guildCode },
-          'Failed to fetch battles'
-        )
-        throw Errors.fromResponse(500, { error: 'Failed to fetch battles' })
-      }
-      const rows = (page.data ?? []) as unknown as RankingBattleRow[]
-      battles.push(...rows)
-      if (rows.length < PAGE_SIZE) break
-    }
-
-    const eventsRes = await supabase
-      .from('guild_war_zone_events')
-      .select('war_id, zone_id, event_type')
-      .eq('guild_code', guildCode)
-      .in('war_id', warIds)
-
-    if (eventsRes.error) {
-      logger.error(
-        { error: eventsRes.error, guildCode },
-        'Failed to fetch zone events'
-      )
-      throw Errors.fromResponse(500, { error: 'Failed to fetch zone events' })
-    }
-
-    const events = (eventsRes.data ?? []) as unknown as ZoneEventRow[]
+    // A server page can be shorter than the requested range. Without
+    // the full set, an event on the last page can change the ranking.
+    const maxBattleRows = 100_000
+    const battles = (await completeRows(
+      (from, to) => {
+        if (from >= maxBattleRows)
+          throw Errors.fromResponse(500, { error: 'Battle set too large' })
+        return supabase
+          .from('guild_war_battles')
+          .select(
+            'id, war_id, zone_id, player_id:attacker_player_id, player_name:attacker_player_name, is_guild_member, defender_player_id, score_earned, attempt_result, attempt_end_time, buffs, attacker_units_json, defender_units_json, attacker_units_lost',
+            { count: 'exact' }
+          )
+          .eq('guild_code', guildCode)
+          .in('war_id', warIds)
+          .eq('attempt_status', 'completed')
+          .order('attempt_end_time', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, Math.min(to, maxBattleRows - 1))
+      },
+      (row) => row.id
+    )) as unknown as RankingBattleRow[]
+    const events = (await completeRows(
+      (from, to) =>
+        supabase
+          .from('guild_war_zone_events')
+          .select('id, war_id, zone_id, event_type', { count: 'exact' })
+          .eq('guild_code', guildCode)
+          .in('war_id', warIds)
+          .order('id', { ascending: true })
+          .range(from, to),
+      (row) => row.id
+    )) as unknown as ZoneEventRow[]
 
     // Always log the examined population: a clean report over 0 rows checked nothing.
     const crossCheck = crossCheckZoneEvents(battles, events)

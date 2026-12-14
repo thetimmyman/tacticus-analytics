@@ -25,6 +25,24 @@ export interface GuildSummary {
   pctAtOrAbove: number | null
 }
 
+/** The report and the aggregation must agree about which tokens count. */
+export function hasPerformanceScore(
+  entry: TokenPerformanceEntry
+): entry is TokenPerformanceEntry & {
+  score: number
+  expectedDamage: number
+  expectedTokens: number
+} {
+  return (
+    entry.tokensSpent > 0 &&
+    entry.expectedTokens !== null &&
+    entry.expectedDamage !== null &&
+    entry.expectedDamage > 0 &&
+    entry.score !== null &&
+    Number.isFinite(entry.score)
+  )
+}
+
 export function aggregateByPlayer(
   data: TokenPerformanceData
 ): PlayerAggregateRow[] {
@@ -63,13 +81,7 @@ export function aggregateByPlayer(
       tokensSpent += entry.tokensSpent
       tierCounts[entry.tier] = (tierCounts[entry.tier] ?? 0) + 1
 
-      if (
-        entry.expectedTokens !== null &&
-        entry.expectedDamage !== null &&
-        entry.expectedDamage > 0 &&
-        entry.score !== null &&
-        Number.isFinite(entry.score)
-      ) {
+      if (hasPerformanceScore(entry)) {
         scoredBossCount += 1
         expectedTokens += entry.expectedTokens
         weightedScoreNumerator += entry.score * entry.tokensSpent

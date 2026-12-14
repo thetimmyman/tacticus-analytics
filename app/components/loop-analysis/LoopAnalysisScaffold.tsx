@@ -10,7 +10,7 @@ export const LOOP_TABLE_CLASSES = {
   viewport: 'overflow-x-auto border border-(--card-border) rounded-lg',
   headerRow: 'text-left text-xs uppercase tracking-wide text-secondary-wh40k',
   row: 'border-t border-card-border/60 cursor-pointer hover:bg-card/50 transition-colors',
-  disclosureCell: 'px-2 py-2 text-secondary-wh40k',
+  disclosureCell: 'px-1 py-0.5 text-secondary-wh40k',
   loopCell: 'px-4 py-2 font-medium text-primary-wh40k',
   blueCell: 'px-4 py-2 text-right font-mono text-blue-400',
   yellowCell: 'px-4 py-2 text-right font-mono text-yellow-400',
@@ -61,10 +61,10 @@ export function LoopFilterChips({
             type="button"
             onClick={() => onSelect(option.key)}
             aria-pressed={selected}
-            className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+            className={`min-h-11 rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
               selected
-                ? 'border-primary-wh40k bg-primary-wh40k text-on-primary-wh40k'
-                : 'border-(--card-border) text-secondary-wh40k hover:border-primary-wh40k hover:text-(--primary)'
+                ? 'border-(--primary) bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] font-bold text-primary-wh40k'
+                : 'border-(--card-border) text-secondary-wh40k hover:border-(--primary) hover:text-primary-wh40k'
             }`}
           >
             {option.label}
@@ -95,11 +95,13 @@ export interface LoopTableRow {
 }
 
 export function LoopExpandableTable({
+  firstColumn = 'Loop',
   headers,
   rows,
   expanded,
   onToggle
 }: {
+  firstColumn?: string
   headers: ReactNode[]
   rows: LoopTableRow[]
   expanded: Set<number>
@@ -112,7 +114,7 @@ export function LoopExpandableTable({
           <thead className="bg-(--card-bg)">
             <tr className={LOOP_TABLE_CLASSES.headerRow}>
               <th className="w-8 px-2 py-2" />
-              <th className="px-4 py-2">Loop</th>
+              <th className="px-4 py-2">{firstColumn}</th>
               {headers.map((header) => (
                 <th key={String(header)} className="px-4 py-2 text-right">
                   {header}
@@ -131,11 +133,18 @@ export function LoopExpandableTable({
                     onClick={() => onToggle(row.key)}
                   >
                     <td className={LOOP_TABLE_CLASSES.disclosureCell}>
-                      {isExpanded ? (
-                        <ChevronDown className="h-4 w-4" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4" />
-                      )}
+                      <button
+                        type="button"
+                        className="grid size-11 place-items-center rounded-lg hover:bg-(--hover-bg)"
+                        aria-expanded={isExpanded}
+                        aria-label={`Toggle details for ${typeof row.loopLabel === 'string' ? row.loopLabel : firstColumn + ' ' + row.key}`}
+                      >
+                        {isExpanded ? (
+                          <ChevronDown className="h-4 w-4" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4" />
+                        )}
+                      </button>
                     </td>
                     <td className={LOOP_TABLE_CLASSES.loopCell}>
                       {row.loopLabel}

@@ -14,6 +14,17 @@ describe('UnifiedCache', () => {
       expect(cache.get('key1')).toBe('value1')
     })
 
+    it('accepts catalog data in a browser without Node globals', () => {
+      const entries = [{ id: 'example-hero', name: 'Example' }]
+      vi.stubGlobal('Buffer', undefined)
+      try {
+        cache.set('catalog', entries)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+      expect(cache.get('catalog')).toEqual(entries)
+    })
+
     it('should return null for non-existent keys', () => {
       expect(cache.get('nonexistent')).toBeNull()
     })

@@ -102,11 +102,12 @@ export const buildBossOverview = (
       readNumericProp(source, ['hp_remaining', 'remainingHp'])
     ) ?? DEFAULT_BOSS.remainingHp
   const hpPercentageRaw = readNumericProp(source, ['hp_percentage'])
+  // Preserve fractional HP so live edges (<1% or just above a prime stop) stay accurate.
   const hpPercentage =
     hpPercentageRaw !== null && Number.isFinite(hpPercentageRaw)
-      ? Math.max(0, Math.min(100, Math.round(hpPercentageRaw)))
+      ? Math.max(0, Math.min(100, hpPercentageRaw))
       : maxHp > 0
-        ? Math.max(0, Math.min(100, Math.round((remainingHp / maxHp) * 100)))
+        ? Math.max(0, Math.min(100, (remainingHp * 100) / maxHp))
         : DEFAULT_BOSS.hpPercentage
   const levelCode = tierLabel ?? `${prefix}${displaySet}`
   const encounterRaw = readNumericProp(source, [

@@ -1,3 +1,4 @@
+import { lapNumbering } from './lap-numbering'
 import { rarityRank } from '@/app/lib/config'
 import type {
   BossPerformanceSummary,
@@ -164,19 +165,13 @@ export function buildDamageLoopModel(value: unknown): DamageLoopModel {
   const loops = data
     .map((entry) => numericLoop((entry as Record<string, unknown>).loop))
     .sort((left, right) => left - right)
-  const zeroBased = loops.includes(0)
-  // The game API can send tier values that step by 2 (0,2,4,6).
-  const skipping =
-    loops.length >= 2 &&
-    loops
-      .slice(1)
-      .every((loop, index) => loop === (loops[index] ?? Number.NaN) + 2)
+  const display = lapNumbering(loops)
   const processed = data.map((item) => {
     const entry = item as Record<string, unknown>
     const loop = numericLoop(entry.loop)
     return {
       ...entry,
-      loop: skipping ? Math.floor(loop / 2) + 1 : zeroBased ? loop + 1 : loop
+      loop: display(loop)
     }
   })
   const bosses = Array.isArray(payload.bosses)
@@ -214,20 +209,10 @@ function loopSource(value: unknown) {
   return { map, object, indices, record }
 }
 
-function loopNumbering(indices: number[]) {
-  return {
-    zeroBased: indices.includes(0),
-    skipping:
-      indices.length >= 2 &&
-      indices
-        .slice(1)
-        .every((loop, index) => loop === (indices[index] ?? Number.NaN) + 2)
-  }
-}
-
 export function buildLoopTokenData(
   value: unknown,
-  completedLoops: number
+  completedLoops: number,
+  seasonLap?: (loop: number) => number
 ): LoopTokenEntry[] {
   if (!value || typeof value !== 'object') return []
   const source = loopSource(value)
@@ -235,7 +220,7 @@ export function buildLoopTokenData(
     completedLoops,
     source.indices.length > 0 ? Math.max(...source.indices) : -1
   )
-  const numbering = loopNumbering(source.indices)
+  const display = seasonLap ?? lapNumbering(source.indices)
   const rows: LoopTokenEntry[] = []
   for (let index = 0; index <= maximum; index++) {
     const record = source.record(index)
@@ -243,16 +228,8 @@ export function buildLoopTokenData(
     const primeTokens = toNumber(readRecordValue(record, 'primes'))
     if (bossTokens + primeTokens <= 0) continue
     rows.push({
-      loop: numbering.skipping
-        ? Math.floor(index / 2) + 1
-        : numbering.zeroBased
-          ? index + 1
-          : index,
-      actualLoop: numbering.skipping
-        ? Math.floor(index / 2)
-        : numbering.zeroBased
-          ? index
-          : Math.max(index - 1, 0),
+      loop: display(index),
+      actualLoop: Math.max(display(index) - 1, 0),
       bossTokens,
       primeTokens,
       totalTokens: bossTokens + primeTokens,
@@ -268,14 +245,22 @@ export function buildDashboardLoopAggregates(
   primeStatus: Map<string, boolean>,
   tokens: LoopTokenEntry[]
 ) {
+  // The chart passes display lap numbers. Direct, zero-based rows still
+  // use the corresponding zero-based index.
+  const zeroBased = damageRows.some((row) => row.loop === 0)
   const tokenLookup = new Map(
-    tokens.map((token) => [token.actualLoop, token] as const)
+    tokens.map(
+      (token) => [zeroBased ? token.actualLoop : token.loop, token] as const
+    )
   )
   // Keyed by loop so duplicate display loops collapse (last wins); otherwise Loop
   // Analysis duplicates the row and the trend compares it with its twin.
   const byLoop = new Map<number, ReturnType<typeof buildRow>[number]>()
   function buildRow(entry: Record<string, unknown> & { loop: number }) {
+    // The chart also carries a pre-averaged line for all primes. It is not
+    // another encounter and must not enter the per-target comparison.
     const bosses = bossNames
+      .filter((name) => name !== 'All Primes')
       .map((name) => ({
         name,
         avgDamage: toNumber(entry[name], 0),
@@ -324,7 +309,8 @@ export function buildDashboardLoopAggregates(
 
 export function buildLoopTokenDataBySet(
   value: unknown,
-  completedLoops: number
+  completedLoops: number,
+  seasonLap?: (loop: number) => number
 ): LoopTokenSetData | null {
   if (!value || typeof value !== 'object') return null
   const source = loopSource(value)
@@ -347,23 +333,15 @@ export function buildLoopTokenDataBySet(
     completedLoops,
     source.indices.length > 0 ? Math.max(...source.indices) : -1
   )
-  const numbering = loopNumbering(source.indices)
+  const display = seasonLap ?? lapNumbering(source.indices)
   const chartData: Array<Record<string, number | string>> = []
   for (let index = 0; index <= maximum; index++) {
     const record = source.record(index)
     const total = toNumber(readRecordValue(record, 'total'))
     if (total <= 0) continue
     const row: Record<string, number | string> = {
-      lap: numbering.skipping
-        ? Math.floor(index / 2) + 1
-        : numbering.zeroBased
-          ? index + 1
-          : index,
-      actualLoop: numbering.skipping
-        ? Math.floor(index / 2)
-        : numbering.zeroBased
-          ? index
-          : Math.max(index - 1, 0),
+      lap: display(index),
+      actualLoop: Math.max(display(index) - 1, 0),
       total
     }
     sortedKeys.forEach((key) => {
@@ -411,13 +389,7 @@ export function buildLapLedger(
     .map((entry) => toNumber(toRecord(entry)?.loop, Number.NaN))
     .filter(Number.isFinite)
   if (rawLoops.length === 0) return []
-  const numbering = loopNumbering([...rawLoops].sort((a, b) => a - b))
-  const display = (raw: number) =>
-    numbering.skipping
-      ? Math.floor(raw / 2) + 1
-      : numbering.zeroBased
-        ? raw + 1
-        : raw
+  const display = lapNumbering(rawLoops)
 
   const bossNames = (Array.isArray(payload.bosses) ? payload.bosses : [])
     .map((boss) => toStringSafe(boss, ''))
@@ -425,11 +397,14 @@ export function buildLapLedger(
   const detailed = Array.isArray(payload.detailedData)
     ? payload.detailedData
     : []
+  const primeNames = new Set<string>()
   const damageByRawLoop = new Map<number, number | null>()
   for (const sample of detailed) {
     const record = toRecord(sample)
     if (!record) continue
     const raw = toNumber(record.loop, Number.NaN)
+    if (record.isPrime === true && typeof record.bossName === 'string')
+      primeNames.add(record.bossName)
     const total = Number(record.totalDamage)
     if (!Number.isFinite(raw)) continue
     const previous = damageByRawLoop.get(raw) ?? null
@@ -450,6 +425,7 @@ export function buildLapLedger(
     const raw = toNumber(record.loop, Number.NaN)
     if (!Number.isFinite(raw)) continue
     const bossesHit = bossNames.filter((name) => {
+      if (primeNames.has(name)) return false
       const value = record[name]
       return typeof value === 'number' && Number.isFinite(value)
     }).length

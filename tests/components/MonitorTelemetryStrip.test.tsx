@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import MonitorTelemetryStrip from '@/app/(dashboard)/_components/MonitorTelemetryStrip'
 
 afterEach(() => {
@@ -40,6 +40,13 @@ it('leaves measured cadence unavailable when the response only provides a legacy
     )
   )
   render(<MonitorTelemetryStrip />)
+  const toggle = await screen.findByRole('button', {
+    name: /all guilds activity details/i
+  })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByText(/exclude suppressed/i)).toBeVisible()
   const cadence = await screen.findByText('Cadence')
   expect(cadence.parentElement).toHaveTextContent('Unavailable')
   expect(cadence.parentElement).not.toHaveTextContent('1 min')

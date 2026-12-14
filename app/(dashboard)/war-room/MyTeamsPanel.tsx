@@ -1,454 +1,327 @@
 'use client'
-
-import { useEffect, useRef, useState } from 'react'
-import {
-  ArrowDown,
-  ArrowUp,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Trash2,
-  X
-} from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { ArrowDown, LockKeyhole, Plus } from 'lucide-react'
 import {
   Button,
   Chip,
   EmptyState,
   Panel,
   SegmentedToggle,
-  Spinner
+  Skeleton
 } from '@tacticus/ui-kit'
-import type { HeroCatalog } from '@/app/lib/catalogs'
-import type { RosterHero } from '@/app/lib/hooks/shared/types'
 import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
-import { InlineAlert } from '@/app/components/ui/InlineAlert'
 import {
   DEFENCE_LINE_SLOTS,
   MAX_TEAMS_PER_SIDE,
   defenceLine,
-  moveInLine,
   type PersonalTeam
 } from '@/app/lib/war/personal-teams'
-import HeroCard from './HeroCard'
+import { Formation, TeamActions, type TeamRoster } from './TeamDisplay'
+import { DefenseLine } from './DefenseLine'
 import TeamFormDialog from './TeamFormDialog'
 import { usePersonalTeams } from './hooks/usePersonalTeams'
+import { matchesTeam } from './team-status'
 import type { TeamPayload, WarSide } from './types'
 
-interface MyTeamsPanelProps {
-  catalog: HeroCatalog | undefined
-  getHeroById: (unitId: string) => RosterHero | undefined
-  rosterStatus: 'loading' | 'error' | 'ready'
-}
-
-const iconButton =
-  'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-(--card-border) text-primary-wh40k hover:inset-ring-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--primary) disabled:pointer-events-none disabled:opacity-40 sm:h-8 sm:w-8 sm:pointer-coarse:h-11 sm:pointer-coarse:w-11'
-
-const textButton =
-  'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-(--card-border) px-3 text-xs font-medium text-primary-wh40k hover:inset-ring-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--primary) disabled:pointer-events-none disabled:opacity-40 sm:min-h-8 sm:pointer-coarse:min-h-11'
-
-/** A member's own teams and the defence line built from their defence teams. */
-export default function MyTeamsPanel({
-  catalog,
-  getHeroById,
-  rosterStatus
-}: MyTeamsPanelProps) {
+export default function MyTeamsPanel(
+  info: TeamRoster & { retryCatalog?: () => void }
+) {
   const { teams, isLoading, error, refetch, save, remove, setLine } =
     usePersonalTeams()
   const [side, setSide] = useState<WarSide>('offense')
-  const [editing, setEditing] = useState<PersonalTeam | null>(null)
-  const [creating, setCreating] = useState(false)
-  const [pendingDelete, setPendingDelete] = useState<PersonalTeam | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [lastOrder, setLastOrder] = useState<string[] | null>(null)
-  const lineHeading = useRef<HTMLHeadingElement>(null)
-  const teamsHeading = useRef<HTMLHeadingElement>(null)
-  const [pendingFocus, setPendingFocus] = useState<string | null>(null)
-  const lineRoot = useRef<HTMLDivElement>(null)
-
-  const line = defenceLine(teams)
-  const lineIds = line.map((team) => team.id)
-  const defenceTeams = teams.filter((team) => team.side === 'defense')
-  const offered = defenceTeams.filter((team) => team.linePosition === null)
-  const shown = teams.filter((team) => team.side === side)
+  const [editing, edit] = useState<PersonalTeam | null>()
+  const [pendingDelete, requestDelete] = useState<PersonalTeam>()
+  const [deleteError, fail] = useState('')
+  const [text, search] = useState('')
+  const [notice, notify] = useState('')
+  const status = useRef<HTMLParagraphElement>(null)
+  const libraryId = useId()
+  const lineId = useId()
   const counts = {
-    offense: teams.filter((team) => team.side === 'offense').length,
-    defense: defenceTeams.length
+    offense: teams.filter((t) => t.side === 'offense').length,
+    defense: teams.filter((t) => t.side === 'defense').length
   }
-  const nameOf = (unitId: string) =>
-    catalog?.getById(unitId)?.displayName ?? unitId
+  const full = counts[side] >= MAX_TEAMS_PER_SIDE
+  const busy = save.isPending || remove.isPending || setLine.isPending
+  const displayed = teams.filter(
+    (t) => t.side === side && matchesTeam(t, text, info.catalog)
+  )
 
-  // Keep keyboard focus on the control the member just used, even though the
-  // row it belongs to has moved or gone.
   useEffect(() => {
-    if (!pendingFocus || setLine.isPending) return
-    const find = (key: string) =>
-      lineRoot.current?.querySelector<HTMLElement>(
-        `[data-focus="${key}"]:not(:disabled)`
-      ) ?? null
-    // At either end of the line the pressed arrow is disabled; use the other.
-    const opposite = pendingFocus.endsWith(':up')
-      ? pendingFocus.replace(/:up$/, ':down')
-      : pendingFocus.replace(/:down$/, ':up')
-    const target =
-      find(pendingFocus) ?? find(opposite) ?? lineHeading.current ?? null
-    target?.focus()
-    setPendingFocus(null)
-  }, [pendingFocus, teams, setLine.isPending])
-
-  async function applyLine(ids: string[], focus: string) {
-    setActionError(null)
-    setLastOrder(ids)
-    setPendingFocus(focus)
-    try {
-      await setLine.mutateAsync(ids)
-    } catch (failure) {
-      setActionError(
-        failure instanceof Error
-          ? failure.message
-          : 'Failed to save your defence line'
-      )
-    }
-  }
-
-  function move(id: string, delta: -1 | 1) {
-    void applyLine(
-      moveInLine(lineIds, id, delta),
-      `${id}:${delta < 0 ? 'up' : 'down'}`
+    if (
+      notice &&
+      editing === undefined &&
+      !pendingDelete &&
+      document.activeElement === document.body
     )
-  }
-
-  function addToLine(id: string) {
-    void applyLine([...lineIds, id], 'line:heading')
-  }
-
-  function removeFromLine(id: string) {
-    void applyLine(
-      lineIds.filter((value) => value !== id),
-      'line:heading'
-    )
-  }
+      status.current?.focus()
+  }, [notice, editing, pendingDelete])
 
   async function saveTeam(payload: TeamPayload) {
-    const { use_against: _unused, ...rest } = payload
-    void _unused
-    await save.mutateAsync({ id: editing?.id, ...rest })
-    if (!editing) setSide(payload.side)
+    const { side: next, name, priority, notes, heroes } = payload
+    const fields = { name, priority, notes, heroes }
+    await save.mutateAsync(
+      editing ? { id: editing.id, ...fields } : { side: next, ...fields }
+    )
+    if (!editing || (text && !matchesTeam(payload, text, info.catalog)))
+      search('')
+    setSide(next)
+    notify('Saved ' + name + '.')
   }
 
   async function confirmDelete() {
-    if (!pendingDelete) return
-    setActionError(null)
+    if (!pendingDelete || busy) return
+    fail('')
     try {
       await remove.mutateAsync(pendingDelete.id)
-      setPendingDelete(null)
-      teamsHeading.current?.focus()
-    } catch (failure) {
-      setPendingDelete(null)
-      setActionError(
-        failure instanceof Error ? failure.message : 'Failed to delete team'
+      requestDelete(undefined)
+      notify('Deleted ' + pendingDelete.name + '.')
+    } catch (reason) {
+      fail(
+        reason instanceof Error ? reason.message : 'Could not delete the team.'
       )
     }
   }
 
-  if (isLoading) {
+  if (isLoading)
     return (
       <Panel>
-        <div className="flex justify-center py-12">
-          <Spinner label="Loading your teams" />
-        </div>
+        <p role="status" className="mb-2 text-sm">
+          Loading your teams…
+        </p>
+        <Skeleton className="h-36 rounded-lg" />
       </Panel>
     )
-  }
-
-  if (error) {
+  if (error)
     return (
       <Panel>
-        <EmptyState
-          title="Your teams could not be loaded"
-          action={
-            <Button variant="outline" onClick={() => void refetch()}>
-              <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
-              Retry
-            </Button>
-          }
-        >
-          {error instanceof Error ? error.message : 'Unknown error'}
-        </EmptyState>
-      </Panel>
-    )
-  }
-
-  const lineFull = line.length >= DEFENCE_LINE_SLOTS
-
-  return (
-    <div className="space-y-4">
-      {actionError ? (
-        <InlineAlert
-          tone="danger"
-          role="alert"
-          title="That change was not saved"
-          action={
-            lastOrder ? (
+        <div role="alert">
+          <EmptyState
+            title="Your teams could not be loaded"
+            action={
               <Button
-                size="sm"
                 variant="outline"
-                className="min-h-11 sm:min-h-8"
-                onClick={() => void applyLine(lastOrder, 'line:heading')}
+                type="button"
+                className="min-h-11 text-sm"
+                onClick={() => void refetch()}
               >
-                Try again
+                Retry
               </Button>
-            ) : undefined
-          }
+            }
+          >
+            Your personal teams and defense line are unavailable.
+          </EmptyState>
+        </div>
+      </Panel>
+    )
+
+  const actions = {
+    ...info,
+    canEdit: true,
+    disabled: busy,
+    onEdit: (team: PersonalTeam) => {
+      notify('')
+      edit(team)
+    },
+    onDelete: (team: PersonalTeam) => {
+      notify('')
+      fail('')
+      requestDelete(team)
+    }
+  }
+  return (
+    <div className="@container/teams min-w-0">
+      <div className="grid min-w-0 items-start gap-(--kit-gap) @min-[52rem]/teams:grid-cols-[minmax(0,1.4fr)_minmax(21rem,1fr)]">
+        <div
+          id={libraryId}
+          tabIndex={-1}
+          className="min-w-0 scroll-mt-20 space-y-2 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--primary)"
         >
-          {actionError}
-        </InlineAlert>
-      ) : null}
-
-      <Panel
-        title="Defence line"
-        headingLevel={2}
-        meta={`${line.length} of ${DEFENCE_LINE_SLOTS} placed · only you see this`}
-        actions={
-          setLine.isPending ? (
-            <span
-              role="status"
-              className="text-micro text-secondary-wh40k sm:text-xs"
-            >
-              Saving...
-            </span>
-          ) : null
-        }
-      >
-        <div ref={lineRoot} className="space-y-3">
-          <h3
-            ref={lineHeading}
-            tabIndex={-1}
-            className="sr-only"
-            id="my-line-heading"
-          >
-            Defence line order
-          </h3>
-          {line.length === 0 ? (
-            <p className="rounded-md border border-dashed border-(--card-border) px-3 py-4 text-center text-xs text-secondary-wh40k">
-              {defenceTeams.length === 0
-                ? 'Save a defence team below, then place it on your line.'
-                : 'Nothing is placed yet. Add a defence team to start your line.'}
-            </p>
-          ) : (
-            <ol aria-labelledby="my-line-heading" className="space-y-2">
-              {line.map((team, index) => (
-                <li
-                  key={team.id}
-                  className="flex items-center gap-2 rounded-md border border-(--card-border) bg-(--bg-secondary) p-2"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-wh40k text-xs font-bold text-on-accent-wh40k"
-                  >
-                    {index + 1}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="line-clamp-2 break-words text-sm font-semibold text-primary-wh40k">
-                      <span className="sr-only">Position {index + 1}: </span>
-                      {team.name}
-                    </div>
-                    <div className="line-clamp-2 break-words text-micro text-secondary-wh40k sm:text-xs">
-                      {team.heroes
-                        .map((hero) => nameOf(hero.unitId))
-                        .join(', ')}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className={iconButton}
-                    data-focus={`${team.id}:up`}
-                    aria-label={`Move ${team.name} up`}
-                    disabled={index === 0 || setLine.isPending}
-                    onClick={() => move(team.id, -1)}
-                  >
-                    <ArrowUp className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className={iconButton}
-                    data-focus={`${team.id}:down`}
-                    aria-label={`Move ${team.name} down`}
-                    disabled={index === line.length - 1 || setLine.isPending}
-                    onClick={() => move(team.id, 1)}
-                  >
-                    <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className={iconButton}
-                    aria-label={`Remove ${team.name} from the line`}
-                    disabled={setLine.isPending}
-                    onClick={() => removeFromLine(team.id)}
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-
-          {offered.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="mb-1.5 text-micro font-semibold uppercase tracking-wider text-secondary-wh40k">
-                {lineFull ? 'Line is full' : 'Add to line'}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {offered.map((team) => (
-                  <button
-                    key={team.id}
-                    type="button"
-                    className={`${textButton} max-w-full`}
-                    disabled={lineFull || setLine.isPending}
-                    onClick={() => addToLine(team.id)}
-                  >
-                    <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{team.name}</span>
-                  </button>
-                ))}
-              </div>
+              <h2 className="text-base font-semibold">My teams</h2>
+              <p className="inline-flex items-center gap-1 text-xs text-secondary-wh40k">
+                <LockKeyhole className="size-3" aria-hidden />
+                Only you can see these teams
+              </p>
             </div>
-          ) : null}
-        </div>
-      </Panel>
-
-      <Panel
-        title="My teams"
-        headingLevel={2}
-        meta="Saved for you alone; guild members cannot see them"
-        actions={
-          <Button
-            size="sm"
-            className="min-h-11 sm:min-h-8"
-            onClick={() => setCreating(true)}
-            disabled={counts[side] >= MAX_TEAMS_PER_SIDE}
-          >
-            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            New team
-          </Button>
-        }
-      >
-        <div className="space-y-3">
-          <h3 ref={teamsHeading} tabIndex={-1} className="sr-only">
-            {side === 'offense' ? 'Offense teams' : 'Defence teams'}
-          </h3>
-          <SegmentedToggle
-            label="Team side"
-            value={side}
-            onChange={setSide}
-            options={[
-              { value: 'offense', label: `Offense (${counts.offense})` },
-              { value: 'defense', label: `Defence (${counts.defense})` }
-            ]}
-          />
-          {counts[side] >= MAX_TEAMS_PER_SIDE ? (
-            <p className="text-xs text-secondary-wh40k">
-              You have reached the limit of {MAX_TEAMS_PER_SIDE} teams on this
-              side. Delete one to add another.
-            </p>
-          ) : null}
-
-          {shown.length === 0 ? (
-            <EmptyState size="sm" title="No teams yet">
-              {side === 'offense'
-                ? 'Save the attack teams you rely on, with the heroes and role for each.'
-                : 'Save your defence teams, then place up to five on your line.'}
-            </EmptyState>
-          ) : (
-            <ul className="space-y-3">
-              {shown.map((team) => (
-                <li
-                  key={team.id}
-                  className="space-y-2 rounded-md border border-(--card-border) bg-(--bg-secondary) p-3"
+            <Button
+              type="button"
+              className="min-h-11 gap-1 px-3 text-sm"
+              disabled={full || busy}
+              onClick={() => {
+                notify('')
+                edit(null)
+              }}
+            >
+              <Plus aria-hidden className="size-4" />
+              New team
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <SegmentedToggle<WarSide>
+              label="Team side"
+              value={side}
+              onChange={(s) => {
+                setSide(s)
+                notify('')
+              }}
+              className="flex-1 sm:flex-none [&_button]:min-h-11 [&_button]:px-1.5 sm:[&_button]:px-3 sm:[&_button]:text-sm"
+              options={[
+                { value: 'offense', label: 'Offense (' + counts.offense + ')' },
+                { value: 'defense', label: 'Defense (' + counts.defense + ')' }
+              ]}
+            />
+            <a
+              href={'#' + lineId}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md px-1 text-xs font-semibold tabular-nums hover:underline @min-[52rem]/teams:hidden"
+            >
+              Line {defenceLine(teams).length}/{DEFENCE_LINE_SLOTS}{' '}
+              <ArrowDown className="size-4" aria-hidden />
+            </a>
+          </div>
+          {(Math.max(counts.offense, counts.defense) > 3 || text) && (
+            <div className="flex min-w-0 items-center gap-1">
+              <input
+                aria-label="Search my teams"
+                placeholder="Team, hero or notes"
+                value={text}
+                type="search"
+                onChange={(e) => search(e.target.value)}
+                className="min-h-11 min-w-0 flex-1 rounded-lg border border-(--card-border) bg-(--input-bg) px-2 text-base sm:text-sm"
+              />
+              {text && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="min-h-11 text-sm"
+                  onClick={() => search('')}
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="min-w-0 flex-1 truncate text-sm font-semibold text-primary-wh40k">
-                      {team.name}
-                    </h4>
-                    {team.priority !== null ? (
-                      <Chip tone="neutral" icon={null}>
-                        Priority {team.priority}
-                      </Chip>
-                    ) : null}
-                    {team.linePosition !== null ? (
-                      <Chip tone="accent" icon={null}>
-                        Line {team.linePosition}
-                      </Chip>
-                    ) : null}
-                    <button
-                      type="button"
-                      className={iconButton}
-                      aria-label={`Edit ${team.name}`}
-                      onClick={() => setEditing(team)}
-                    >
-                      <Pencil className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className={iconButton}
-                      aria-label={`Delete ${team.name}`}
-                      onClick={() => setPendingDelete(team)}
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap items-start gap-1.5">
-                    {team.heroes.map((hero) => (
-                      <HeroCard
-                        key={hero.unitId}
-                        unitId={hero.unitId}
-                        role={hero.role}
-                        catalog={catalog}
-                        rosterHero={getHeroById(hero.unitId)}
-                        rosterStatus={rosterStatus}
-                      />
-                    ))}
-                  </div>
-                  {team.notes ? (
-                    <p className="text-xs text-secondary-wh40k">{team.notes}</p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+                  Reset
+                </Button>
+              )}
+            </div>
+          )}
+          {notice && (
+            <p
+              role="status"
+              ref={status}
+              tabIndex={-1}
+              className="scroll-mt-20 rounded-md text-sm font-medium wrap-anywhere"
+            >
+              {notice}
+            </p>
+          )}
+          {full && (
+            <p className="text-sm text-secondary-wh40k">
+              You have all {MAX_TEAMS_PER_SIDE} teams on this side. Delete one
+              to add another.
+            </p>
+          )}
+          {!counts[side] ? (
+            <Panel>
+              <EmptyState size="sm" title="No teams yet">
+                {side === 'offense'
+                  ? 'Save an attack team with your preferred heroes and roles.'
+                  : 'Save your defense teams, then place up to five on your line.'}
+              </EmptyState>
+            </Panel>
+          ) : (
+            <>
+              {text && (
+                <p role="status" className="text-sm text-secondary-wh40k">
+                  {displayed.length
+                    ? displayed.length + ' of ' + counts[side] + ' teams'
+                    : 'No matching teams. Reset your search or try the other side.'}
+                </p>
+              )}
+              <ul aria-label="Personal teams" className="space-y-2">
+                {displayed.map((team) => (
+                  <li
+                    key={team.id}
+                    className="space-y-1.5 rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) pt-1.5 pb-(--kit-pad)"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-x-1">
+                      <h3 className="min-w-0 flex-1 basis-28 text-base font-semibold wrap-anywhere">
+                        {team.name}
+                      </h3>
+                      <TeamActions team={team} info={actions} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 empty:hidden">
+                      {team.linePosition !== null && (
+                        <Chip tone="accent" icon={null}>
+                          Line {team.linePosition}
+                        </Chip>
+                      )}
+                      {team.priority !== null && (
+                        <span className="text-xs tabular-nums text-secondary-wh40k">
+                          Priority {team.priority}
+                        </span>
+                      )}
+                    </div>
+                    <Formation team={team} info={info} />
+                    {team.notes && (
+                      <p className="whitespace-pre-wrap text-sm text-secondary-wh40k wrap-anywhere">
+                        {team.notes}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </div>
-      </Panel>
-
-      {creating || editing ? (
+        <DefenseLine
+          teams={teams}
+          setLine={setLine}
+          catalog={info.catalog}
+          libraryId={libraryId}
+          lineId={lineId}
+          disabled={save.isPending || remove.isPending}
+        />
+      </div>
+      {editing !== undefined && (
         <TeamFormDialog
           key={editing?.id ?? 'new'}
           personal
+          counts={counts}
+          retryCatalog={info.retryCatalog}
+          initialSide={side}
           team={editing ? { ...editing, use_against: null } : null}
-          catalog={catalog}
+          catalog={info.catalog}
           onOpenChange={(open) => {
-            if (!open) {
-              setCreating(false)
-              setEditing(null)
-            }
+            if (!open) edit(undefined)
           }}
           onSave={saveTeam}
         />
-      ) : null}
-
+      )}
       <ConfirmDialog
-        open={pendingDelete !== null}
-        tone="danger"
+        open={!!pendingDelete}
         title="Delete this team?"
+        tone="danger"
+        confirmLabel="Delete"
+        busyLabel="Deleting…"
+        busy={remove.isPending}
         description={
           pendingDelete
-            ? `"${pendingDelete.name}" will be removed${pendingDelete.linePosition !== null ? ' from your defence line too' : ''}.`
+            ? 'Remove “' +
+              pendingDelete.name +
+              '” from My teams' +
+              (pendingDelete.linePosition !== null
+                ? ' and your defense line'
+                : '') +
+              '? This cannot be undone.'
             : undefined
         }
-        confirmLabel="Delete"
-        busy={remove.isPending}
-        busyLabel="Deleting..."
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => void confirmDelete()}
-      />
+        onCancel={() => requestDelete(undefined)}
+        onConfirm={confirmDelete}
+      >
+        {deleteError && (
+          <p role="alert" className="text-sm wrap-anywhere">
+            {deleteError}
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   )
 }

@@ -90,7 +90,9 @@ const mockTokenUsageData = vi.hoisted(() => ({
 vi.mock('@/app/components/token-usage', () => ({
   SummaryStats: () => <div data-testid="summary-stats" />,
   BossDistributionChart: () => <div data-testid="boss-distribution-chart" />,
-  PlayerTokenChart: () => <div data-testid="player-token-chart" />,
+  PlayerTokenChart: ({ filters }: { filters?: React.ReactNode }) => (
+    <div data-testid="player-token-chart">{filters}</div>
+  ),
   RarityDistributionChart: () => (
     <div data-testid="rarity-distribution-chart" />
   ),

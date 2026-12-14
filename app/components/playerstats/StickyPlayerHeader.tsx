@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@tacticus/ui-kit'
+import { ArrowLeft, UserRound } from 'lucide-react'
 import { MemberName } from '@/app/components/ui/MemberName'
 import { cn } from '@/app/lib/utils/cn'
 
@@ -10,6 +11,8 @@ interface StickyPlayerHeaderProps {
   guildName: string
   season: string
   showBackButton: boolean
+  clusterCode?: string
+  title?: string
   onBackClick: () => void
 }
 
@@ -30,6 +33,8 @@ export function StickyPlayerHeader({
   guildName,
   season,
   showBackButton,
+  clusterCode,
+  title,
   onBackClick
 }: StickyPlayerHeaderProps) {
   // The panel sits in flow and condenses once under the chrome, never covering stats.
@@ -96,58 +101,67 @@ export function StickyPlayerHeader({
         data-condensed={condensed || undefined}
         style={chromeOffset === null ? undefined : { top: chromeOffset }}
         className={cn(
-          'sticky top-12 z-40 border-b border-(--card-border) backdrop-blur-sm transition-shadow duration-200 motion-reduce:transition-none',
-          condensed
-            ? 'bg-[color-mix(in_srgb,var(--bg-primary)_88%,transparent)] shadow-lg shadow-black/30'
-            : 'bg-[color-mix(in_srgb,var(--bg-primary)_95%,transparent)]'
+          'sticky top-12 z-40 border-b border-(--card-border) bg-(--dropdown-bg-solid) transition-shadow motion-reduce:transition-none',
+          condensed ? 'shadow-md' : 'rounded-t-xl border-x border-t'
         )}
       >
         <div
           className={cn(
-            'mx-auto max-w-6xl px-4 transition-[padding] duration-200 motion-reduce:transition-none',
-            condensed
-              ? 'flex flex-row items-center justify-between gap-2 py-1.5'
-              : 'flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between'
+            'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-(--kit-pad)',
+            condensed ? 'py-1' : 'py-2'
           )}
         >
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             {!condensed && (
-              <p className="text-xs uppercase tracking-wide text-secondary-wh40k">
-                Selected Player
-              </p>
+              <span className="hidden size-11 shrink-0 items-center justify-center rounded-xl border border-(--card-border) bg-[color-mix(in_srgb,var(--accent)_9%,transparent)] text-primary-wh40k sm:inline-flex">
+                <UserRound aria-hidden size={21} />
+              </span>
             )}
-            <p
-              className={cn(
-                'truncate font-semibold text-primary-wh40k',
-                condensed ? 'text-sm' : 'text-base'
+            <div className="min-w-0">
+              {!condensed && (
+                <p className="text-xs font-medium text-secondary-wh40k">
+                  {title ?? 'Selected Player'}
+                </p>
               )}
-            >
-              <MemberName value={playerName} />
-            </p>
+              <h1
+                className={cn(
+                  'font-bold text-primary-wh40k',
+                  condensed
+                    ? 'text-sm'
+                    : 'text-lg leading-tight wrap-anywhere sm:text-xl'
+                )}
+                title={playerName}
+              >
+                <span className={condensed ? 'block truncate' : undefined}>
+                  <MemberName value={playerName} />
+                </span>
+              </h1>
+              {!condensed && (
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pt-1 text-xs text-secondary-wh40k">
+                  <span className="wrap-anywhere">{guildName}</span>
+                  <span className="font-semibold tabular-nums">
+                    Season {season}
+                  </span>
+                  {clusterCode && (
+                    <span className="wrap-anywhere">Cluster {clusterCode}</span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-sm text-secondary-wh40k sm:gap-3">
-            <span
-              className={cn(
-                'rounded-md border border-(--card-border) px-2 py-1 font-mono text-xs uppercase tracking-wide',
-                condensed && 'hidden sm:inline-flex'
-              )}
+          {showBackButton && (
+            <Button
+              type="button"
+              className="min-h-11 shrink-0 gap-1 px-2 text-sm"
+              variant="outline"
+              size="sm"
+              onClick={onBackClick}
+              aria-label="Back to My Stats"
             >
-              {guildName}
-            </span>
-            <span
-              className={cn(
-                'rounded-md border border-(--card-border) px-2 py-1 font-mono text-xs uppercase tracking-wide',
-                condensed && 'hidden md:inline-flex'
-              )}
-            >
-              Season {season}
-            </span>
-            {showBackButton && (
-              <Button variant="outline" size="sm" onClick={onBackClick}>
-                Back to My Stats
-              </Button>
-            )}
-          </div>
+              <ArrowLeft aria-hidden size={16} />
+              <span className="hidden md:inline">Back to</span> My Stats
+            </Button>
+          )}
         </div>
       </div>
     </>

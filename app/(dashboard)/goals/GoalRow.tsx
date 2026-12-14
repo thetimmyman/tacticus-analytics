@@ -7,11 +7,12 @@ import {
   CheckCircle2,
   Circle,
   Pencil,
+  Plus,
   Trash2
 } from 'lucide-react'
 import { Chip } from '@tacticus/ui-kit'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import { MetricBar } from '@/app/components/ui'
+import { BarMeter } from '@/app/components/ui/BarMeter'
+import { formatAmount, displayPercent } from './goal-view'
 import {
   dueStatus,
   goalProgress,
@@ -80,14 +81,15 @@ export interface GoalRowProps {
   onToggleDone: (goal: Goal) => void
   onEdit: (goal: Goal) => void
   onDelete: (goal: Goal) => void
+  onProgress: (goal: Goal) => void
   onMove?: (goal: Goal, direction: 'up' | 'down') => void
 }
 
 function progressText(goal: Goal): string {
   const unit = goal.unit ? ` ${goal.unit}` : ''
   const current =
-    goal.current === null ? 'Not entered' : formatNumber(goal.current)
-  return `${current} / ${formatNumber(goal.target ?? 0)}${unit}`
+    goal.current === null ? 'Not entered' : formatAmount(goal.current)
+  return `${current} / ${formatAmount(goal.target ?? 0)}${unit}`
 }
 
 export function GoalRow({
@@ -98,11 +100,13 @@ export function GoalRow({
   onToggleDone,
   onEdit,
   onDelete,
+  onProgress,
   onMove
 }: GoalRowProps) {
   const progress = goalProgress(goal)
   const due = dueStatus(goal, todayKey)
-  const hasBar = progress.percent !== null
+  const percent = displayPercent(goal)
+  const hasBar = percent !== null
 
   const meta = (
     <>
@@ -119,14 +123,14 @@ export function GoalRow({
           )}
           {!hasBar && goal.current !== null && (
             <Chip tone="neutral">
-              {formatNumber(goal.current)}
+              {formatAmount(goal.current)}
               {goal.unit ? ` ${goal.unit}` : ''}
             </Chip>
           )}
         </span>
       ) : null}
       {goal.note && (
-        <span className="mt-1 block whitespace-pre-line break-words text-micro text-secondary-wh40k sm:text-xs">
+        <span className="mt-1 block whitespace-pre-line break-words text-sm wrap-anywhere text-secondary-wh40k">
           {goal.note}
         </span>
       )}
@@ -136,7 +140,7 @@ export function GoalRow({
   return (
     <li
       data-goal-id={goal.id}
-      className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-1 border-t border-(--card-border) px-1 py-1 first:border-t-0 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-2"
+      className="grid grid-cols-[auto_minmax(0,1fr)] scroll-mt-20 scroll-mb-36 items-start gap-x-1 border-t border-(--card-border) px-1 py-2 first:border-t-0 hover:bg-(--hover-bg)/45 lg:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-2 sm:px-2"
     >
       <button
         type="button"
@@ -155,44 +159,51 @@ export function GoalRow({
         )}
       </button>
 
-      <div className="min-w-0 py-1.5">
-        {hasBar ? (
-          <MetricBar
-            className="!px-1 !py-0"
-            label={goal.title}
-            meta={meta}
-            value={progress.percent ?? 0}
-            tone={progress.reached ? 'success' : 'accent'}
-            stats={[
-              {
-                key: 'progress',
-                label: progress.reached ? 'Reached' : 'Progress',
-                value: progressText(goal)
-              },
-              {
-                key: 'percent',
-                label: 'Complete',
-                value: `${Math.round(progress.percent ?? 0)}%`
-              }
-            ]}
-          />
-        ) : (
-          <div className="px-1">
-            <div
-              className={`break-words text-xs font-semibold sm:text-sm ${
-                goal.done
-                  ? 'text-secondary-wh40k line-through decoration-1'
-                  : 'text-primary-wh40k'
-              }`}
-            >
-              {goal.title}
+      <div className="min-w-0 py-2 pr-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5">
+          <h3
+            className={`min-w-0 text-base leading-snug font-semibold wrap-anywhere ${goal.done ? 'text-secondary-wh40k line-through decoration-1' : 'text-primary-wh40k'}`}
+          >
+            {goal.title}
+          </h3>
+          {hasBar && (
+            <div className="flex flex-wrap items-baseline gap-x-2 text-sm tabular-nums">
+              <span className="wrap-anywhere text-secondary-wh40k">
+                {progressText(goal)}
+              </span>
+              <strong className="text-primary-wh40k">
+                {progress.reached
+                  ? 'Reached'
+                  : (percent === 0 && goal.current ? '<1' : percent) + '%'}
+              </strong>
             </div>
-            {meta}
-          </div>
+          )}
+        </div>
+        {hasBar && (
+          <BarMeter
+            ariaLabel={goal.title + ' · ' + progressText(goal)}
+            className="mt-2"
+            size="sm"
+            value={percent}
+            tone={progress.reached ? 'success' : 'accent'}
+            animate={false}
+          />
         )}
+        {meta}
       </div>
-
-      <div className="col-span-2 flex items-center justify-end sm:col-span-1">
+      <div className="col-span-2 flex flex-wrap items-center justify-end lg:col-span-1 lg:self-center">
+        {!goal.done && (hasBar || goal.current !== null) && (
+          <button
+            type="button"
+            aria-label={'Update progress for ' + goal.title}
+            onClick={() => onProgress(goal)}
+            aria-haspopup="dialog"
+            className="mr-auto inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-(--card-border) px-2 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg) focus-visible:ring-2 focus-visible:ring-(--accent) lg:mr-2"
+          >
+            <Plus aria-hidden className="size-4" />
+            Update
+          </button>
+        )}
         {onMove && (
           <>
             <button

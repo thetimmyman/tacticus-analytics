@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { createComponentLogger } from '@/app/lib/logging/client'
 import type { Guild } from '../types'
@@ -62,16 +62,33 @@ export function useGuildOnboardingActions({
   clusterCode,
   clusterId,
   fetchGuilds,
-  toast
+  toast: notify
 }: Options) {
   const [addingGuild, setAddingGuild] = useState(false)
-  const [newGuild, setNewGuild] = useState<Partial<Guild>>(emptyGuildDraft)
+  const [newGuild, setDraft] = useState<Partial<Guild>>(emptyGuildDraft)
   const [addingGuildPending, setAddingGuildPending] = useState(false)
   const [claimMode, setClaimMode] = useState(false)
   const [claimGuildInfo, setClaimGuildInfo] = useState<ClaimGuildInfo | null>(
     null
   )
   const [checkingGuild, setCheckingGuild] = useState(false)
+
+  const [guildFeedback, setFeedback] = useState<{
+    message: string
+    failed: boolean
+  } | null>(null)
+  const request = useRef(0)
+  const writing = useRef(false)
+  const report = (kind: 'warning' | 'info' | 'error', message: string) => {
+    setFeedback({ message, failed: kind !== 'info' })
+    notify[kind](message)
+  }
+  const toast = {
+    success: notify.success,
+    error: (message: string) => report('error', message),
+    warning: (message: string) => report('warning', message),
+    info: (message: string) => report('info', message)
+  }
 
   const resetClaimMode = () => {
     setClaimMode(false)
@@ -80,7 +97,27 @@ export function useGuildOnboardingActions({
 
   const resetDraft = () => {
     setAddingGuild(false)
-    setNewGuild(emptyGuildDraft())
+    setDraft(emptyGuildDraft())
+    request.current++
+    setCheckingGuild(false)
+    setFeedback(null)
+    resetClaimMode()
+  }
+  const setNewGuild = (draft: Partial<Guild>) => {
+    if (writing.current) return
+    const changed =
+      newGuild.guild_code?.trim().toUpperCase() !==
+      draft.guild_code?.trim().toUpperCase()
+    if (changed) {
+      request.current++
+      setCheckingGuild(false)
+      resetClaimMode()
+      setFeedback(null)
+    }
+    if (changed && newGuild.guild_code) {
+      // The previous key, owner and ranks belonged to a different target.
+      setDraft({ ...emptyGuildDraft(), guild_code: draft.guild_code })
+    } else setDraft(draft)
   }
 
   const lookupGuild = async (guildCode: string): Promise<GuildLookup> => {
@@ -102,8 +139,11 @@ export function useGuildOnboardingActions({
   }
 
   const checkGuildExists = async (guildCode: string) => {
+    const ticket = ++request.current
+    setFeedback(null)
     const trimmed = guildCode.trim().toUpperCase()
     if (!trimmed || trimmed.length < 2) {
+      setCheckingGuild(false)
       resetClaimMode()
       return
     }
@@ -111,6 +151,7 @@ export function useGuildOnboardingActions({
     setCheckingGuild(true)
     try {
       const lookup = await lookupGuild(trimmed)
+      if (ticket !== request.current) return
       if (lookup.status === 'failed') {
         toast.error(`Could not check guild ${trimmed}. Please try again.`)
         resetClaimMode()
@@ -131,7 +172,7 @@ export function useGuildOnboardingActions({
       setClaimMode(true)
       setClaimGuildInfo(lookup.config)
     } finally {
-      setCheckingGuild(false)
+      if (ticket === request.current) setCheckingGuild(false)
     }
   }
 
@@ -290,11 +331,25 @@ export function useGuildOnboardingActions({
     }
   }
 
-  const handleAddGuild = async () =>
-    claimMode ? handleClaimGuild() : handleCreateGuild()
+  const handleAddGuild = async () => {
+    if (writing.current || checkingGuild) return
+    writing.current = true
+    setFeedback(null)
+    request.current++
+    try {
+      if (claimMode) await handleClaimGuild()
+      else await handleCreateGuild()
+    } finally {
+      writing.current = false
+    }
+  }
 
   return {
     addingGuild,
+    guildFeedback,
+    cancelAdding: () => {
+      if (!writing.current) resetDraft()
+    },
     setAddingGuild,
     newGuild,
     setNewGuild,

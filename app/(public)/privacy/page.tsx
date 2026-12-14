@@ -1,8 +1,8 @@
 import { NavigationServer } from '@/app/components/NavigationServer'
 import { getAuthUser } from '@/app/lib/auth'
-import PrivacyPolicyClient from './PrivacyPolicyClient'
-import { Metadata } from 'next'
-
+import type { Metadata } from 'next'
+import { CONTACT_EMAIL } from '@tacticus/app-core/app-config'
+import { PrivacyPolicy } from '../_policies/PrivacyPolicy'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
@@ -16,15 +16,13 @@ export const metadata: Metadata = {
   }
 }
 
-export default async function PrivacyPolicy() {
+export default async function PrivacyPolicyPage() {
   const authData = await getAuthUser()
 
   return (
-    <div className="min-h-screen bg-(--bg-primary) text-primary-wh40k">
-      {/* Navigation */}
+    <>
       <NavigationServer user={authData?.user} profile={authData?.profile} />
-
-      <PrivacyPolicyClient />
-    </div>
+      <PrivacyPolicy email={CONTACT_EMAIL} />
+    </>
   )
 }

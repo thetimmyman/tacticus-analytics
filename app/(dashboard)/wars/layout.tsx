@@ -14,7 +14,7 @@ export default function WarsLayout({
   children: React.ReactNode
 }) {
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-(--kit-gap)">
       <WarSubnavWrapper />
       {children}
       <WarsFAQ />

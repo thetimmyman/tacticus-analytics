@@ -299,7 +299,12 @@ export function applyThemeToCSS(theme: GuildTheme) {
 
   root.style.setProperty('--text-primary', theme.text.primary)
   root.style.setProperty('--text-secondary', theme.text.secondary)
-  root.style.setProperty('--text-accent', theme.text.accent)
+  root.style.setProperty(
+    '--text-accent',
+    theme.semanticOverrides?.textAccent ??
+      theme.semanticOverrides?.accent ??
+      theme.text.accent
+  )
 
   root.style.setProperty('--fx-psychic', theme.palette?.fxPsychic ?? '#59c1ff')
   root.style.setProperty('--fx-nurgle', theme.palette?.fxNurgle ?? '#88a347')
@@ -349,7 +354,10 @@ export function applyThemeToCSS(theme: GuildTheme) {
   root.style.setProperty('--primary-wh40k', theme.primary)
   root.style.setProperty('--secondary-wh40k', theme.secondary)
   root.style.setProperty('--accent-wh40k', theme.accent)
-  root.style.setProperty('--text-muted', theme.text.secondary)
+  const secondaryText =
+    theme.semanticOverrides?.textSecondary ?? theme.text.secondary
+  root.style.setProperty('--text-muted', secondaryText)
+  root.style.setProperty('--text-tertiary', secondaryText)
   root.style.setProperty('--portrait-width', '6rem')
   root.style.setProperty('--portrait-width-medium', '4rem')
 
@@ -380,10 +388,10 @@ export function applyThemeToCSS(theme: GuildTheme) {
     root.style.setProperty('--warning-text', overrides?.warning ?? '#854d0e')
     root.style.setProperty('--info', overrides?.info ?? '#0369a1')
   } else {
-    root.style.setProperty('--hover-bg', 'rgba(255, 255, 255, 0.05)')
-    root.style.setProperty('--input-bg', 'rgba(30, 41, 59, 0.9)')
-    root.style.setProperty('--input-text', '#f3f4f6')
-    root.style.setProperty('--input-border', 'rgba(71, 85, 105, 0.6)')
+    root.style.setProperty('--hover-bg', 'rgba(255, 255, 255, 0.06)')
+    root.style.setProperty('--input-bg', 'rgba(11, 14, 21, 0.88)')
+    root.style.setProperty('--input-text', '#f3f5f8')
+    root.style.setProperty('--input-border', 'rgba(148, 163, 184, 0.28)')
     root.style.setProperty(
       '--dropdown-bg-solid',
       theme.background.via || theme.background.from
@@ -415,7 +423,6 @@ export function applyThemeToCSS(theme: GuildTheme) {
     root.style.setProperty('--text-secondary', overrides.textSecondary)
   if (overrides?.accent) {
     root.style.setProperty('--accent', overrides.accent)
-    root.style.setProperty('--text-accent', overrides.accent)
   }
 
   // Filled controls read their label colour from these, not a fixed white or

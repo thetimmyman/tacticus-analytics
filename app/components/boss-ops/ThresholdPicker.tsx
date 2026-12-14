@@ -1,32 +1,36 @@
 'use client'
 
-import clsx from 'clsx'
 // Same snaps as clampThreshold(), so the picker never offers a value the writer rewrites.
 import { THRESHOLD_SNAPS } from '@/app/lib/boss-ops/persistence'
 
 export function ThresholdPicker({
   value,
   disabled,
+  busy = false,
   onChange
 }: {
   value: number
   disabled: boolean
+  busy?: boolean
   onChange: (value: number) => void
 }) {
   return (
-    <div className="flex flex-wrap gap-1">
+    <div
+      role="group"
+      aria-label="HP remaining"
+      className="grid grid-cols-5 gap-1 rounded-xl border border-(--card-border) bg-(--surface-well) p-1"
+    >
       {THRESHOLD_SNAPS.map((choice) => (
         <button
           key={choice}
           type="button"
           disabled={disabled}
-          onClick={() => onChange(choice)}
-          className={clsx(
-            'rounded-md border px-2 py-1 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40',
-            value === choice
-              ? 'border-[color-mix(in_srgb,var(--warning)_80%,transparent)] bg-(--warning-bg) text-(--warning)'
-              : 'border-(--card-border) bg-black/15 text-secondary-wh40k hover:text-primary-wh40k'
-          )}
+          aria-disabled={busy || disabled}
+          onClick={() => {
+            if (!busy && choice !== value) onChange(choice)
+          }}
+          aria-pressed={value === choice}
+          className="no-transition min-h-11 min-w-0 rounded-lg border border-transparent text-xs font-medium tabular-nums text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:font-bold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)] sm:text-sm"
         >
           {choice}%
         </button>

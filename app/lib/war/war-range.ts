@@ -41,7 +41,7 @@ export async function loadWarRange(
         )
         .eq('guild_code', guild)
         .eq('war_status', 'completed')
-        .order('war_end_date', { ascending: false })
+        .order('war_end_date', { ascending: false, nullsFirst: false })
         .order('war_id', { ascending: false })
         .range(from, to),
     (row) => row.war_id

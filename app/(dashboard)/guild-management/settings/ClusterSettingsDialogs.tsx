@@ -1,10 +1,12 @@
-import { Shield } from 'lucide-react'
-import { Button } from '@tacticus/ui-kit'
-import type { ReactNode } from 'react'
+import { useState } from 'react'
+import type { GuildSettingsRecord } from '@/app/lib/services/guild-settings-service'
+import { isGuildUuid } from '@/app/lib/format/guild'
+import { ModalShell } from '@/app/components/ui/ModalShell'
 import ClusterCreationWizard from '@/app/(dashboard)/clusters/create/ClusterCreationWizard'
 import GuildJoinFlow from '@/app/components/clusters/GuildJoinFlow'
 
 interface ClusterSettingsDialogsProps {
+  guild: GuildSettingsRecord
   showCreate: boolean
   showJoin: boolean
   onCloseCreate: () => void
@@ -12,76 +14,63 @@ interface ClusterSettingsDialogsProps {
   onClusterCreated: (created: Record<string, unknown>) => void
 }
 
-function DialogFrame({
-  title,
-  sizeClass,
-  onClose,
-  children
-}: {
-  title: string
-  sizeClass: string
-  onClose: () => void
-  children: ReactNode
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div
-        className={`w-full ${sizeClass} overflow-hidden rounded-3xl border border-card-border/60 bg-(--bg-primary) shadow-[0_30px_60px_rgba(4,8,20,0.65)]`}
-      >
-        <div className="flex items-center justify-between border-b border-card-border/50 px-6 py-4">
-          <h2 className="text-xl font-semibold text-primary-wh40k">{title}</h2>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onClose}
-            className="rounded-xl px-3"
-          >
-            <Shield className="h-5 w-5 text-secondary-wh40k" />
-            <span className="sr-only">Close</span>
-          </Button>
-        </div>
-        <div className="max-h-[80vh] overflow-y-auto p-6">{children}</div>
-      </div>
-    </div>
-  )
-}
-
 export function ClusterSettingsDialogs({
+  guild,
   showCreate,
   showJoin,
   onCloseCreate,
   onCloseJoin,
   onClusterCreated
 }: ClusterSettingsDialogsProps) {
+  const [busy, setBusy] = useState(false)
   return (
     <>
       {showCreate && (
-        <DialogFrame
-          title="Create new cluster"
-          sizeClass="max-w-4xl"
-          onClose={onCloseCreate}
+        <ModalShell
+          titleId="create-cluster-heading"
+          size="xl"
+          closeOnBackdropClick={false}
+          onClose={busy ? undefined : onCloseCreate}
         >
+          <h2 id="create-cluster-heading" className="text-lg font-semibold">
+            Create new cluster
+          </h2>
           <ClusterCreationWizard
+            onBusyChange={setBusy}
             onClusterCreated={onClusterCreated}
             onCancel={onCloseCreate}
           />
-        </DialogFrame>
+        </ModalShell>
       )}
 
       {showJoin && (
-        <DialogFrame
-          title="Join existing cluster"
-          sizeClass="max-w-2xl"
-          onClose={onCloseJoin}
+        <ModalShell
+          titleId="join-cluster-heading"
+          size="lg"
+          closeOnBackdropClick={false}
+          onClose={busy ? undefined : onCloseJoin}
         >
+          <h2 id="join-cluster-heading" className="text-lg font-semibold">
+            Join existing cluster
+          </h2>
           <GuildJoinFlow
+            onBusyChange={setBusy}
+            initialGuild={{
+              guildCode:
+                guild.guild_tag ||
+                (!isGuildUuid(guild.guild_code) ? guild.guild_code : ''),
+              displayName: guild.display_name,
+              tagline: guild.tagline ?? '',
+              description: guild.description ?? '',
+              logoUrl: guild.logo_url ?? ''
+            }}
             onJoinSuccess={() => {
               onCloseJoin()
               window.location.reload()
             }}
             onCancel={onCloseJoin}
           />
-        </DialogFrame>
+        </ModalShell>
       )}
     </>
   )

@@ -18,7 +18,8 @@ type TableData = Record<string, MockResult>
 /** `.range()` slices like PostgREST, so the page-until-short loop really runs. */
 function buildSupabaseMock(
   tables: TableData,
-  calls: Record<string, unknown[][]>
+  calls: Record<string, unknown[][]>,
+  cap = 1000
 ) {
   return {
     from(table: string) {
@@ -39,13 +40,18 @@ function buildSupabaseMock(
         chain[m] = record(m)
       }
       chain.then = (resolve: (v: MockResult) => void) => {
-        const sliced =
-          result.data && rangeArgs
-            ? {
-                ...result,
-                data: result.data.slice(rangeArgs[0], rangeArgs[1] + 1)
-              }
-            : result
+        const offset = rangeArgs?.[0] ?? 0
+        const end = Math.min(offset + cap, (rangeArgs?.[1] ?? cap - 1) + 1)
+        const sliced = result.data
+          ? {
+              ...result,
+              count: result.data.length,
+              data: result.data.slice(offset, end).map((row, index) => ({
+                id: 'sample-' + (offset + index),
+                ...row
+              }))
+            }
+          : result
         return Promise.resolve(sliced).then(resolve)
       }
       return chain
@@ -167,6 +173,58 @@ describe('POST /api/wars/analytics/player-ranking', () => {
       ['range', 1000, 1999]
     ])
   })
+
+  it('reads short server pages through the last zone event and battle', async () => {
+    mockRequireMembership.mockResolvedValue({ profile: { guild_code: 'AAAA' } })
+    const rows = Array.from({ length: 3 }, (_, i) => ({
+      war_id: 'w1',
+      zone_id: 'z' + i,
+      player_id: 'p',
+      is_guild_member: true,
+      attempt_result: null
+    }))
+    mockServiceDb.mockReturnValue(
+      buildSupabaseMock(
+        {
+          guild_war_matches: { data: [{ war_id: 'w1' }], error: null },
+          guild_war_battles: { data: rows, error: null },
+          guild_war_zone_events: {
+            data: rows.map((row) => ({ ...row, event_type: 'zoneDestroyed' })),
+            error: null
+          }
+        },
+        queryCalls,
+        2
+      )
+    )
+    const res = await postRanking()
+    expect(res.status).toBe(200)
+    expect((await res.json()).zoneEventPopulation).toBe(3)
+    for (const table of ['guild_war_battles', 'guild_war_zone_events'])
+      expect(queryCalls[table]).toContainEqual(['range', 2, 1001])
+  })
+  it('applies the selected season before taking the latest matches within it', async () => {
+    mockRequireMembership.mockResolvedValue({ profile: { guild_code: 'AAAA' } })
+    mockServiceDb.mockReturnValue(buildSupabaseMock({}, queryCalls))
+    const response = await postRanking({ warSeason: 16, warCount: 6 })
+    expect(response.status).toBe(200)
+    const calls = queryCalls.guild_war_matches!
+    expect(calls).toContainEqual(['eq', 'war_season', 16])
+    expect(calls.findIndex((call) => call[1] === 'war_season')).toBeLessThan(
+      calls.findIndex((call) => call[0] === 'limit')
+    )
+    expect(calls).toContainEqual(['order', 'war_id', { ascending: false }])
+  })
+  it.each(['sixteen', 16.5, -3])(
+    'rejects a malformed season instead of switching to the latest wars: %s',
+    async (warSeason) => {
+      mockRequireMembership.mockResolvedValue({
+        profile: { guild_code: 'AAAA' }
+      })
+      mockServiceDb.mockReturnValue(buildSupabaseMock({}, queryCalls))
+      expect((await postRanking({ warSeason })).status).toBe(400)
+    }
+  )
 
   it('rejects an unknown formulaVersion', async () => {
     mockRequireMembership.mockResolvedValue({ profile: { guild_code: 'AAAA' } })

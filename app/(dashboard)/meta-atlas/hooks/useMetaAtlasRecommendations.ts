@@ -55,52 +55,34 @@ export function useMetaAtlasRecommendations(options: {
   /** When false no batch is issued; `filters`-derived values (displayBosses) still resolve. */
   enabled?: boolean
 }) {
-  const displayBosses = useMemo(() => {
-    const currentSeasonBosses = options.filters?.current_season_bosses || []
-    const allBosses = options.filters?.bosses || []
-
-    let baseBosses: CurrentSeasonBoss[]
-    if (options.showAllBosses) {
-      baseBosses = allBosses.map((bossType) =>
-        options.resolveBoss(bossType, getBossDisplayName(bossType))
+  // current_season_bosses describes only the latest snapshot. Let the
+  // selected season's response determine which fights have observations.
+  const { filters, resolveBoss } = options
+  const allBosses = useMemo(() => {
+    const current = filters?.current_season_bosses ?? []
+    const byType = new Map(current.map((boss) => [boss.boss_type, boss]))
+    const types = new Set([...(filters?.bosses ?? []), ...byType.keys()])
+    return Array.from(types, (type) => {
+      const source = byType.get(type)
+      return resolveBoss(
+        type,
+        source?.boss_name || getBossDisplayName(type),
+        source?.boss_unit_id
       )
-    } else {
-      baseBosses =
-        currentSeasonBosses.length > 0
-          ? currentSeasonBosses.map((boss) =>
-              options.resolveBoss(
-                boss.boss_type,
-                boss.boss_name,
-                boss.boss_unit_id
-              )
-            )
-          : allBosses
-              .slice(0, 5)
-              .map((bossType) =>
-                options.resolveBoss(bossType, getBossDisplayName(bossType))
-              )
-    }
-
-    if (options.bossFilter.trim()) {
-      const filterLower = options.bossFilter.toLowerCase()
-      return baseBosses.filter(
-        (boss) =>
-          boss.boss_name.toLowerCase().includes(filterLower) ||
-          boss.boss_type.toLowerCase().includes(filterLower)
-      )
-    }
-
-    return baseBosses
-  }, [options])
+    })
+  }, [filters, resolveBoss])
 
   const gateEnabled = options.enabled ?? true
 
   const {
     bossData,
     loading: recsLoading,
-    isPending
+    isPending,
+    error,
+    refetch,
+    isFetching
   } = useMultiBossRecommendations(
-    displayBosses,
+    allBosses,
     {
       raritySets: Array.from(options.selectedRaritySets),
       season: options.currentSeason,
@@ -120,26 +102,58 @@ export function useMetaAtlasRecommendations(options: {
   const visibleBossData = personalizationPending ? EMPTY_BOSS_DATA : bossData
   // A just-opened gate reports `isLoading: false` for one render; treat it as loading.
   const awaitingFirstFetch =
-    gateEnabled &&
-    isPending &&
-    displayBosses.length > 0 &&
-    !!options.currentSeason
+    gateEnabled && isPending && allBosses.length > 0 && !!options.currentSeason
   const resolvedLoading =
     recsLoading || personalizationPending || awaitingFirstFetch
+
+  // Search within the batch. Typing and clearing filters must never
+  // re-submit a roster or reuse another season's suggestions.
+  const seasonBosses = useMemo(() => {
+    const names = new Map<string, string>()
+    for (const data of visibleBossData.values()) {
+      if (data.recommendations.length > 0)
+        names.set(
+          data.boss_type,
+          data.parentBossName ||
+            (data.encounter_index === 0 ? data.boss_name : '')
+        )
+    }
+    return allBosses
+      .filter((b) => names.has(b.boss_type))
+      .map((b) => ({ ...b, boss_name: names.get(b.boss_type) || b.boss_name }))
+  }, [allBosses, visibleBossData])
+
+  const search = options.bossFilter.toLowerCase().trim()
+  const displayBosses = useMemo(
+    () =>
+      seasonBosses.filter(
+        (b) =>
+          !search ||
+          b.boss_name.toLowerCase().includes(search) ||
+          b.boss_type.toLowerCase().includes(search)
+      ),
+    [seasonBosses, search]
+  )
+  const visibleTypes = useMemo(
+    () => new Set(displayBosses.map((b) => b.boss_type)),
+    [displayBosses]
+  )
 
   const availableMetaTeams = useMemo(() => {
     const teams = new Set<string>()
     visibleBossData.forEach((data) => {
+      if (!visibleTypes.has(data.boss_type)) return
       data.recommendations.forEach((rec: BossRecommendation) => {
         if (rec.meta_team) teams.add(rec.meta_team)
       })
     })
     return Array.from(teams).sort()
-  }, [visibleBossData])
+  }, [visibleBossData, visibleTypes])
 
   const filteredBossData = useMemo(() => {
     const filtered = new Map<string, BossData>()
     visibleBossData.forEach((data, key) => {
+      if (!visibleTypes.has(data.boss_type)) return
       if (
         options.selectedRaritySets.size > 0 &&
         !options.selectedRaritySets.has(data.rarity_set)
@@ -162,7 +176,12 @@ export function useMetaAtlasRecommendations(options: {
       }
     })
     return filtered
-  }, [visibleBossData, options.selectedMetaTeams, options.selectedRaritySets])
+  }, [
+    visibleBossData,
+    visibleTypes,
+    options.selectedMetaTeams,
+    options.selectedRaritySets
+  ])
 
   const groupedByRaritySet = useMemo<GroupedBossEntry[]>(() => {
     const groups = new Map<
@@ -218,7 +237,10 @@ export function useMetaAtlasRecommendations(options: {
           ...group,
           key: groupKey,
           raritySet,
-          bossName: primaryData?.boss_name || 'Unknown',
+          bossName:
+            primaryData?.parentBossName ||
+            group.main?.boss_name ||
+            getBossDisplayName(group.bossType),
           bossType: group.bossType || primaryData?.boss_type || ''
         }
       })
@@ -246,6 +268,10 @@ export function useMetaAtlasRecommendations(options: {
     displayBosses,
     availableMetaTeams,
     groupedByRaritySet,
-    recsLoading: resolvedLoading
+    seasonBosses,
+    recsLoading: resolvedLoading,
+    recsError: gateEnabled && !personalizationPending ? error : null,
+    refreshing: isFetching,
+    retryRecommendations: refetch
   }
 }

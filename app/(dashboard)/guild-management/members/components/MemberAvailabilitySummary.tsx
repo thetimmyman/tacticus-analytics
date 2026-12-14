@@ -1,7 +1,6 @@
 'use client'
 
 import type { TokenUsageData, ExtendedMember } from './types'
-import { TOKEN_CAP } from './types'
 import { getTokenUsageSummary, getBombStatus } from './utils'
 
 interface MemberAvailabilitySummaryProps {
@@ -9,6 +8,7 @@ interface MemberAvailabilitySummaryProps {
   tokenData: Record<string, TokenUsageData>
   selectedSeason: string
   tokenDataError?: string | null
+  tokenDataLoading?: boolean
   onRetryTokenData?: () => void
 }
 
@@ -16,69 +16,91 @@ export function MemberAvailabilitySummary({
   members,
   tokenData,
   selectedSeason,
-  tokenDataError = null,
+  tokenDataError,
+  tokenDataLoading,
   onRetryTokenData
 }: MemberAvailabilitySummaryProps) {
-  if (!selectedSeason) return null
-
-  const totals = members.reduce(
-    (acc, member) => {
-      const usage = getTokenUsageSummary(member, tokenData)
-      if (usage) {
-        acc.tokensAvailable += usage.available ?? 0
-        acc.tokensMax += usage.max ?? TOKEN_CAP
-      }
-      const bombStatus = getBombStatus(member, tokenData)
-      if (bombStatus) {
-        acc.bombsAvailable += bombStatus.available ? 1 : 0
-        acc.bombsTotal += 1
-      }
-      return acc
-    },
-    { tokensAvailable: 0, tokensMax: 0, bombsAvailable: 0, bombsTotal: 0 }
+  if (!selectedSeason || !members.length) return null
+  const tokens = members.flatMap(
+    (m) => getTokenUsageSummary(m, tokenData)?.available ?? []
   )
-
-  const tokensSummary =
-    totals.tokensMax > 0
-      ? `${totals.tokensAvailable} / ${totals.tokensMax}`
-      : '—'
-  const bombsSummary =
-    totals.bombsTotal > 0
-      ? `${totals.bombsAvailable} / ${totals.bombsTotal}`
-      : '—'
-
+  const bombs = members.flatMap(
+    (m) => getBombStatus(m, tokenData)?.available ?? []
+  )
+  const known = tokens.length || bombs.length
+  const coverage = (n: number) =>
+    n === members.length
+      ? 'All members'
+      : n + ' of ' + members.length + ' reporting'
   return (
-    <div className="px-6 pb-4">
+    <section
+      aria-label="Guild availability"
+      className="rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) py-2 text-sm"
+    >
       {tokenDataError && (
         <div
           role="alert"
-          className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100"
+          className="flex flex-wrap items-center justify-between gap-x-2"
         >
           <span>
-            Token availability is temporarily unavailable. Existing member data
-            is still shown.
+            Token availability is temporarily unavailable.
+            {!!known && ' Showing the last report.'}
           </span>
           {onRetryTokenData && (
             <button
               type="button"
+              className="min-h-11 px-2 font-semibold underline"
               onClick={onRetryTokenData}
-              className="rounded-sm border border-amber-400/40 px-2 py-1 font-medium text-amber-50 hover:bg-amber-400/10"
             >
               Retry
             </button>
           )}
         </div>
       )}
-      <div className="flex flex-wrap gap-4 text-xs text-secondary-wh40k">
-        <span>
-          Tokens Available (Player API):{' '}
-          <span className="font-mono text-primary-wh40k">{tokensSummary}</span>
-        </span>
-        <span>
-          Bombs Ready (Player API):{' '}
-          <span className="font-mono text-primary-wh40k">{bombsSummary}</span>
-        </span>
-      </div>
-    </div>
+      {tokenDataLoading ? (
+        <p role="status">Checking guild availability…</p>
+      ) : known ? (
+        <div className="grid grid-cols-2 divide-x divide-(--card-border)">
+          {[
+            {
+              label: 'Tokens ready',
+              icon: '/images/tokens/ui_icon_resource_token_battle_guildboss.png',
+              value: tokens.reduce((a, b) => a + b, 0),
+              count: tokens.length
+            },
+            {
+              label: 'Bombs ready',
+              icon: '/images/tokens/ui_icon_bomb.png',
+              value: bombs.filter(Boolean).length,
+              count: bombs.length
+            }
+          ].map(({ label, icon, value, count }) => (
+            <div
+              key={label}
+              className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-center sm:gap-x-3"
+            >
+              <span className="inline-flex items-center gap-1 font-semibold max-[379px]:text-xs">
+                <img
+                  className="size-6 object-contain max-[359px]:size-5 sm:size-7"
+                  alt=""
+                  width={28}
+                  height={28}
+                  src={icon}
+                />
+                {label}
+              </span>
+              <strong className="text-lg leading-6 sm:text-xl tabular-nums">
+                {count ? value : '—'}
+              </strong>
+              <span className="text-xs text-secondary-wh40k">
+                {count ? coverage(count) : 'No reports'}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : tokenDataError ? null : (
+        <p>No members have reported availability.</p>
+      )}
+    </section>
   )
 }

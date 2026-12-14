@@ -1,11 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { buildLapPath } from '@/app/components/briefing/SeasonOutlookCard'
 import {
-  buildLapBars,
-  finishIsComplete
-} from '@/app/components/briefing/SeasonOutlookCard'
-import {
-  displayFinishLap,
-  mergeLapProjection
+  mergeLapProjection,
+  lapSpend
 } from '@/app/lib/season-forecast/lap-projection-display'
 import type { SeasonForecastLapProjection } from '@/app/lib/season-forecast/forecast-service'
 import type { SeasonOutlookProjection } from '@/app/lib/season-forecast/season-outlook-reduce'
@@ -25,17 +22,6 @@ function lp(
     ...over
   }
 }
-
-describe('finishIsComplete', () => {
-  it('true when the pct rounds to a full lap (no contradictory +100%)', () => {
-    expect(finishIsComplete(lp({ projected_finish_pct: 0.996 }))).toBe(true)
-    expect(finishIsComplete(lp({ projected_finish_pct: 0.999 }))).toBe(true)
-  })
-  it('false below the rounding boundary', () => {
-    expect(finishIsComplete(lp({ projected_finish_pct: 0.99 }))).toBe(false)
-    expect(finishIsComplete(lp({ projected_finish_pct: 0.6 }))).toBe(false)
-  })
-})
 
 function outlook(
   over: Partial<SeasonOutlookProjection> = {}
@@ -65,100 +51,76 @@ function outlook(
   }
 }
 
-describe('mergeLapProjection → lap chart integration', () => {
-  it('the corrected projection drives a multi-lap chart (current=1 → finish=5)', () => {
-    const env = lp({
-      current_lap: 1,
-      tokens_into_current_lap: 30,
-      projected_lap_cost: 147
-    })
-    const merged = mergeLapProjection(env, outlook())!
-    expect(displayFinishLap(merged)).toBe(5) // header "Lap 6"
-    const bars = buildLapBars(merged)
-    // window from cur-4 (clamped 0) up to min(finish, cur+4) = 5
-    expect(bars.map((b) => b.lap)).toEqual([0, 1, 2, 3, 4, 5])
-    expect(bars.find((b) => b.lap === 1)?.kind).toBe('live')
-    expect(bars.find((b) => b.lap === 5)?.kind).toBe('finish')
-  })
-})
-
-describe('buildLapBars', () => {
-  it('shows recent completed laps as ✓ + the live lap (header lap === live bar lap)', () => {
-    const bars = buildLapBars(
-      lp({ current_lap: 4, projected_finish_lap: 4, projected_finish_pct: 0.6 })
-    )
-    expect(bars.map((b) => b.lap)).toEqual([0, 1, 2, 3, 4])
-    const done = bars.slice(0, 4)
-    expect(
-      done.every((b) => b.kind === 'done' && b.solid === 1 && b.value === '✓')
-    ).toBe(true)
-    const live = bars[4]!
-    expect(live.kind).toBe('live')
-    expect(live.lap).toBe(4) // == displayFinishLap → header "Lap 5" matches bar "L5"
-    expect(live.solid).toBeCloseTo(0.6) // tokens_into 6 / cost 10
-    expect(live.value).toBe('6/10')
-  })
-
-  it('shortfall projection: live lap carries the pct, no contradictory ✓ finish bar', () => {
-    const bars = buildLapBars(
-      lp({ current_lap: 4, projected_finish_lap: 3, projected_finish_pct: 0.8 })
-    )
-    const live = bars[bars.length - 1]!
-    expect(live.lap).toBe(4) // displayFinishLap clamps to current
-    expect(live.kind).toBe('live')
-    // Ghost = projected fill of the current lap (max of liveSolid, pct).
-    expect(live.ghost).toBeCloseTo(0.8)
-    // No standalone 'finish' bar: finish === cur lives on the live bar.
-    expect(bars.some((b) => b.kind === 'finish')).toBe(false)
-  })
-
-  it('early laps: only as many bars as exist (cur=1 → 2 bars)', () => {
-    const bars = buildLapBars(lp({ current_lap: 1, projected_finish_lap: 1 }))
-    expect(bars.map((b) => b.lap)).toEqual([0, 1])
-  })
-
-  it('zero projected_lap_cost does not divide-by-zero', () => {
-    const bars = buildLapBars(
-      lp({
-        current_lap: 0,
-        projected_finish_lap: 0,
-        projected_lap_cost: 0,
-        tokens_into_current_lap: 3
-      })
-    )
-    const live = bars[bars.length - 1]!
-    expect(live.solid).toBe(0)
-    expect(live.value).toBe('3')
-  })
-
-  it('keeps the finish bar + pct when the projection is >4 laps ahead', () => {
-    const bars = buildLapBars(
+describe('Lap path', () => {
+  it('anchors a rotation forecast to the current lap and keeps the finish in view', () => {
+    const merged = mergeLapProjection(
       lp({
         current_lap: 1,
-        projected_finish_lap: 7,
-        projected_finish_pct: 0.42
-      })
-    )
-    const finishBar = bars.find((b) => b.kind === 'finish')
-    expect(finishBar).toBeDefined()
-    expect(finishBar!.lap).toBe(7) // displays "L8"
-    expect(finishBar!.value).toBe('42%')
-    expect(bars.some((b) => b.kind === 'live' && b.lap === 1)).toBe(true)
-    // The rightmost bar is the finish, never a stray 'projected' endpoint.
-    expect(bars[bars.length - 1]!.kind).toBe('finish')
+        tokens_into_current_lap: 30,
+        projected_lap_cost: 147
+      }),
+      outlook()
+    )!
+    expect(buildLapPath(merged)).toEqual([
+      { lap: 2, kind: 'now' },
+      { lap: 3, kind: 'next' },
+      { lap: 4, kind: 'next' },
+      { lap: 5, kind: 'next' },
+      { lap: 6, kind: 'finish' }
+    ])
+    expect(lapSpend(merged)).toBe('30 tokens used · 147 estimated')
   })
 
-  it('caps intermediate projected bars but still shows the finish', () => {
-    const bars = buildLapBars(
+  it('uses one marker if the guild is projected to finish on its current lap', () => {
+    expect(buildLapPath(lp())).toEqual([
+      { lap: 1, kind: 'past' },
+      { lap: 2, kind: 'past' },
+      { lap: 3, kind: 'past' },
+      { lap: 4, kind: 'past' },
+      { lap: 5, kind: 'now' }
+    ])
+    expect(
+      buildLapPath(lp({ current_lap: 0, projected_finish_lap: 0 }))
+    ).toEqual([{ lap: 1, kind: 'now' }])
+  })
+  it('includes only completed laps before the current one, including a shortfall or superseded forecast', () => {
+    for (const projection of [
+      lp({ current_lap: 1, projected_finish_lap: 0 }),
+      mergeLapProjection(lp({ current_lap: 8 }), outlook())!
+    ]) {
+      const route = buildLapPath(projection)
+      expect(route.at(-1)).toEqual({
+        kind: 'now',
+        lap: projection.current_lap + 1
+      })
+      expect(route.slice(0, -1).every((node) => node.kind === 'past')).toBe(
+        true
+      )
+      expect(route).toHaveLength(Math.min(5, projection.current_lap + 1))
+    }
+  })
+  it('marks omitted laps explicitly and preserves both ends for a distant finish', () => {
+    const route = buildLapPath(
       lp({
         current_lap: 0,
         projected_finish_lap: 12,
         projected_finish_pct: 0.1
       })
     )
-    const projected = bars.filter((b) => b.kind === 'projected')
-    expect(projected.length).toBeLessThanOrEqual(5)
-    expect(bars[bars.length - 1]!.kind).toBe('finish')
-    expect(bars[bars.length - 1]!.lap).toBe(12)
+    expect(route).toEqual([
+      { lap: 1, kind: 'now' },
+      { lap: 2, kind: 'next' },
+      { kind: 'gap' },
+      { lap: 12, kind: 'next' },
+      { lap: 13, kind: 'finish' }
+    ])
+  })
+  it('does not fabricate a denominator for an unknown lap cost', () => {
+    expect(
+      lapSpend(lp({ projected_lap_cost: 0, tokens_into_current_lap: 3 }))
+    ).toBe('3 tokens used')
+    expect(
+      lapSpend(lp({ projected_lap_cost: 10.7, tokens_into_current_lap: 1 }))
+    ).toBe('1 token used · 11 estimated')
   })
 })

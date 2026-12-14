@@ -10,6 +10,8 @@ export interface LiveStats {
   battlesTracked: number
   guilds: number
   totalDamage: number
+  /** Only present for the dated fallback, never an observation timestamp. */
+  snapshotDate?: string
 }
 
 type SupabaseServerClient = TypedSupabaseClient
@@ -39,6 +41,7 @@ interface StatsFetchResult {
 }
 
 const FALLBACK_STATS: LiveStats = {
+  snapshotDate: '2026-03-15',
   activePlayers: 12902,
   battlesTracked: 2326450,
   guilds: 331,
@@ -141,7 +144,7 @@ async function fetchStatsWithClient(
 export async function getLiveStats(): Promise<LiveStats> {
   try {
     const cached = await apiCache.getOrFetch(
-      'live_stats',
+      'live_stats_with_source',
       async () => {
         const rpcCandidates: Array<{
           name: 'get_public_stats' | 'get_public_stats_cached'

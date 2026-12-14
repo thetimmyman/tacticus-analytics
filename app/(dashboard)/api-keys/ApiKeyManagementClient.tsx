@@ -1,455 +1,401 @@
 'use client'
-
-import { useState } from 'react'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  createError,
-  formatErrorForUser
-} from '@tacticus/app-core/error-handler'
-import { createComponentLogger } from '@/app/lib/logging/client'
-const logger = createComponentLogger('api-keys.ApiKeyManagementClient')
-import { StatusLabel } from '@tacticus/ui-kit'
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  CircleAlert,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LockKeyhole,
+  RefreshCw,
+  ShieldCheck,
+  Trash2
+} from 'lucide-react'
+import { Button, PageHeader, Panel } from '@tacticus/ui-kit'
 import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
-import { LinkifiedText } from '@/app/components/ui/LinkifiedText'
 import { TACTICUS_API } from '@tacticus/app-core/app-config'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
-import { formatRelativeTime } from '@/app/lib/utils/date-format'
+import { ConnectionSummary } from './ConnectionSummary'
+import {
+  updateConnection,
+  type GuildConfig,
+  type RequestKind,
+  type ConnectionResult
+} from './connection'
 
-interface GuildConfig {
-  id: number
-  guild_code: string
-  display_name: string
-  has_api_key: boolean
-  API_Owner?: string | null
-  api_key_is_valid: boolean | null
-  enabled: boolean | null
-  updated_at: string | null
-  api_key_last_validated: string | null
-}
-
-interface ApiKeyManagementClientProps {
-  initialConfig: GuildConfig
-  /** Officer/leader only (enforced server-side); hides a remove control that would 403. */
-  canRemove: boolean
-}
-
-export default function ApiKeyManagementClient({
-  initialConfig,
-  canRemove
-}: ApiKeyManagementClientProps) {
-  const hasMounted = useHasMounted()
-  const [guildConfig, setGuildConfig] = useState<GuildConfig>(initialConfig)
-  const [showApiKey, setShowApiKey] = useState(false)
-  const [newApiKey, setNewApiKey] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [replacing, setReplacing] = useState(false)
-  const [success, setSuccess] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  // Removal breaks sync for the whole guild, so it needs confirmation.
-  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false)
-  const tacticusSite = `${TACTICUS_API.ORIGIN}/`
-
-  // Hydration-safe: SSR renders "—"; locale/now-dependent formatting runs after mount.
-  const lastVerifiedDisplay = !guildConfig.api_key_last_validated
-    ? 'Never'
-    : !hasMounted
-      ? '—'
-      : `Last verified ${formatRelativeTime(guildConfig.api_key_last_validated, Date.now())}`
-
-  // Hoisted out of JSX so the eslint-disable stays adjacent after Prettier.
-  let lastUpdatedDisplay: string
-  if (!guildConfig.updated_at) {
-    lastUpdatedDisplay = 'Never'
-  } else if (!hasMounted) {
-    lastUpdatedDisplay = '—'
-  } else {
-    // eslint-disable-next-line no-restricted-syntax -- guarded by hasMounted above
-    lastUpdatedDisplay = new Date(guildConfig.updated_at).toLocaleString()
-  }
-
-  // Requires a non-empty key; on failure the old key is kept server-side.
-  const handleReplace = async () => {
-    if (!newApiKey.trim()) {
-      setError('Paste a key into the field before clicking Replace + Verify.')
-      return
-    }
-    setReplacing(true)
-    setError(null)
-    setSuccess(false)
-    try {
-      const response = await fetch('/api/guild/replace-api-key', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          guild_code: guildConfig.guild_code,
-          api_key: newApiKey
-        })
-      })
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string
-        details?: string
-        recommendation?: string
-        success?: boolean
-        verified_at?: string
-      }
-      if (!response.ok || !payload.success) {
-        const message = [payload.error, payload.details, payload.recommendation]
-          .filter(Boolean)
-          .join(' — ')
-        throw new Error(message || 'Replace + Verify failed')
-      }
-      setGuildConfig({
-        ...guildConfig,
-        has_api_key: true,
-        api_key_is_valid: true,
-        api_key_last_validated: payload.verified_at ?? new Date().toISOString(),
-        updated_at: payload.verified_at ?? new Date().toISOString()
-      })
-      setNewApiKey('')
-      setSuccess(true)
-      setTimeout(() => setSuccess(false), 3000)
-    } catch (err) {
-      logger.error({ err }, 'replace-api-key failed')
-      setError(err instanceof Error ? err.message : 'Replace + Verify failed')
-    } finally {
-      setReplacing(false)
-    }
-  }
-
-  // `keyOverride` avoids a stale closure that could make Remove save a typed key.
-  const handleSave = async (keyOverride?: string | null) => {
-    const keyToSave = keyOverride === undefined ? newApiKey : keyOverride
-    setSaving(true)
-    setError(null)
-    setSuccess(false)
-
-    try {
-      // The route handles encryption; removal is an explicit flag (it rejects api_key: null).
-      const response = await fetch('/api/guild/update-api-key', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(
-          keyToSave
-            ? { guild_code: guildConfig.guild_code, api_key: keyToSave }
-            : { guild_code: guildConfig.guild_code, remove: true }
-        )
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json()
-        const errorMessage =
-          typeof errorData.error === 'string'
-            ? errorData.error
-            : errorData.error?.message || 'Failed to update API key'
-        throw new Error(errorMessage)
-      }
-
-      setGuildConfig({
-        ...guildConfig,
-        has_api_key: !!keyToSave,
-        ...(keyToSave
-          ? {}
-          : { api_key_is_valid: null, api_key_last_validated: null }),
-        updated_at: new Date().toISOString()
-      })
-      setNewApiKey('')
-      setSuccess(true)
-      setTimeout(() => setSuccess(false), 3000)
-    } catch (err) {
-      logger.error({ err: err }, 'API key update failed:')
-      const enhancedError = createError(
-        'API_KEY_SAVE_FAILED',
-        err instanceof Error ? err.message : 'Failed to update API key',
-        {
-          component: 'ApiKeyManagementClient',
-          action: 'save_api_key',
-          guildCode: guildConfig.guild_code
-        },
-        err
-      )
-      const userError = formatErrorForUser(enhancedError)
-      setError(userError.displayMessage)
-    } finally {
-      setSaving(false)
-    }
-  }
-
+export function GuildConnectionUnavailable() {
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold text-primary-wh40k">
-          API Key Management
-        </h1>
-        <p className="mt-2 text-secondary-wh40k">
-          Manage the API key for{' '}
-          {formatGuildDisplayLabel(
-            {
-              display_name: guildConfig.display_name,
-              guild_code: guildConfig.guild_code
-            },
-            guildConfig.guild_code
-          )}
-        </p>
-      </div>
-
-      <div className="card-wh40k p-6 space-y-6">
-        {/* Warning Banner */}
-        <div className="bg-amber-500/10 border border-amber-500/30 rounded-md p-4">
-          <div className="flex">
-            <div className="shrink-0">
-              <svg
-                className="h-5 w-5 text-yellow-400"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-              >
-                <path
-                  fillRule="evenodd"
-                  d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
-                  clipRule="evenodd"
-                />
-              </svg>
-            </div>
-            <div className="ml-3">
-              <h3 className="text-sm font-medium text-yellow-400">
-                Important Security Notice
-              </h3>
-              <div className="mt-2 text-sm text-secondary-wh40k">
-                <ul className="list-disc list-inside space-y-1">
-                  <li>Keep your API key secure and never share it publicly</li>
-                  <li>This key provides access to your guild&apos;s data</li>
-                  <li>If compromised, regenerate your key immediately</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {success && (
-          <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-md p-3">
-            <p className="text-sm text-emerald-400">
-              API key updated successfully!
-            </p>
-          </div>
-        )}
-
-        {error && (
-          <div className="bg-red-500/10 border border-red-500/30 rounded-md p-3">
-            <StatusLabel type="error">
-              <LinkifiedText text={error} />
-            </StatusLabel>
-          </div>
-        )}
-
-        {/* API Key Input */}
-        <div>
-          <label
-            htmlFor="apiKey"
-            className="block text-sm font-medium text-secondary-wh40k mb-2"
-          >
-            Guild API Key
-          </label>
-          <div className="relative">
-            <input
-              id="apiKey"
-              type={showApiKey ? 'text' : 'password'}
-              value={newApiKey}
-              onChange={(e) => setNewApiKey(e.target.value)}
-              className="input-wh40k w-full pr-10"
-              placeholder="Enter your guild's API key"
-              disabled={saving}
-            />
-            <button
-              type="button"
-              onClick={() => setShowApiKey(!showApiKey)}
-              className="absolute inset-y-0 right-0 flex items-center pr-3 text-secondary-wh40k hover:text-primary-wh40k"
-            >
-              {showApiKey ? (
-                <EyeSlashIcon className="h-5 w-5" />
-              ) : (
-                <EyeIcon className="h-5 w-5" />
-              )}
-            </button>
-          </div>
-          <p className="mt-2 text-xs text-secondary-wh40k">
-            Get your API key from{' '}
-            <a
-              href={tacticusSite}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-(--accent) hover:text-(--primary) underline"
-            >
-              {TACTICUS_API.ORIGIN}
-            </a>
+    <div className="mx-auto max-w-4xl">
+      <PageHeader title="Guild API key" />
+      <Panel>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p role="alert" className="text-sm text-primary-wh40k">
+            Couldn’t load this guild’s connection. Check the current status
+            before making a change.
           </p>
-          {/* Live "Last verified X ago" anchor, recomputed on each render. */}
-          <p
-            className="mt-1 text-xs text-(--text-tertiary)"
-            data-testid="last-verified-display"
-          >
-            {lastVerifiedDisplay}
-          </p>
-        </div>
-
-        {/* Guild Info */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-(--card-border)">
-          <div>
-            <dt className="text-sm font-medium text-secondary-wh40k">
-              Guild Status
-            </dt>
-            <dd className="mt-1">
-              {guildConfig.enabled ? (
-                <StatusLabel type="success">Active</StatusLabel>
-              ) : (
-                <StatusLabel type="error">Inactive</StatusLabel>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-sm font-medium text-secondary-wh40k">
-              Last Updated
-            </dt>
-            <dd className="mt-1 text-sm text-primary-wh40k">
-              {lastUpdatedDisplay}
-            </dd>
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-(--card-border)">
-          {/* Removal is officer+ server-side; hide, don't 403. */}
-          {canRemove && (
-            <button
-              type="button"
-              onClick={() => setConfirmRemoveOpen(true)}
-              className="btn-wh40k"
-              disabled={saving || replacing || !guildConfig.has_api_key}
-            >
-              Remove API Key
-            </button>
-          )}
-          {/* Replace + Verify: disabled until a key is pasted; failure keeps the old key. */}
-          <button
+          <Button
             type="button"
-            onClick={handleReplace}
-            className="btn-wh40k"
-            disabled={saving || replacing || !newApiKey.trim()}
-            data-testid="replace-verify-button"
+            variant="outline"
+            className="min-h-11 gap-2"
+            onClick={() => window.location.reload()}
           >
-            {replacing ? 'Verifying…' : 'Replace + Verify'}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleSave()}
-            className="btn-accent-wh40k"
-            disabled={saving || replacing || !newApiKey}
-          >
-            {saving ? 'Saving...' : 'Save API Key'}
-          </button>
+            <RefreshCw className="size-4" aria-hidden />
+            Try again
+          </Button>
         </div>
-      </div>
-
-      {canRemove && (
-        <ConfirmDialog
-          open={confirmRemoveOpen}
-          tone="danger"
-          title="Remove the guild API key?"
-          description={`Roster and raid sync for ${formatGuildDisplayLabel({ display_name: guildConfig.display_name, guild_code: guildConfig.guild_code })} will stop until a new key is saved. This cannot be undone.`}
-          confirmLabel="Remove key"
-          busyLabel="Removing..."
-          busy={saving}
-          onCancel={() => setConfirmRemoveOpen(false)}
-          onConfirm={async () => {
-            await handleSave(null)
-            setConfirmRemoveOpen(false)
-          }}
-        />
-      )}
-
-      {/* Help Section */}
-      <div className="card-wh40k p-6">
-        <h2 className="text-lg font-semibold text-primary-wh40k mb-4">
-          How to Get Your API Key
-        </h2>
-        <ol className="space-y-3 text-sm text-secondary-wh40k">
-          <li className="flex">
-            <span className="shrink-0 w-6 h-6 bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-(--accent) rounded-full flex items-center justify-center text-xs font-medium mr-3">
-              1
-            </span>
-            <span>
-              Visit{' '}
-              <a
-                href={tacticusSite}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-(--accent) hover:text-(--primary) underline"
-              >
-                {TACTICUS_API.ORIGIN}
-              </a>
-            </span>
-          </li>
-          <li className="flex">
-            <span className="shrink-0 w-6 h-6 bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-(--accent) rounded-full flex items-center justify-center text-xs font-medium mr-3">
-              2
-            </span>
-            <span>Sign in with your game account</span>
-          </li>
-          <li className="flex">
-            <span className="shrink-0 w-6 h-6 bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-(--accent) rounded-full flex items-center justify-center text-xs font-medium mr-3">
-              3
-            </span>
-            <span>Generate or copy your Guild API Key</span>
-          </li>
-          <li className="flex">
-            <span className="shrink-0 w-6 h-6 bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-(--accent) rounded-full flex items-center justify-center text-xs font-medium mr-3">
-              4
-            </span>
-            <span>Paste it in the field above and click Save</span>
-          </li>
-        </ol>
-      </div>
+      </Panel>
     </div>
   )
 }
 
-function EyeIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      strokeWidth={1.5}
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"
-      />
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-      />
-    </svg>
+export default function ApiKeyManagementClient({
+  initialConfig,
+  canRemove,
+  refreshing = false,
+  refreshAction
+}: {
+  initialConfig: GuildConfig
+  canRemove: boolean
+  refreshing?: boolean
+  refreshAction?: () => void
+}) {
+  // Show the acknowledged write immediately, then defer to the server when a
+  // new reading arrives. A background refresh never discards field contents.
+  const [saved, setSaved] = useState<{
+    before: GuildConfig
+    after: GuildConfig
+  } | null>(null)
+  const config = saved?.before === initialConfig ? saved.after : initialConfig
+  const [revealed, reveal] = useState(false)
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState<RequestKind | null>(null)
+  const lock = useRef(false)
+  const [result, setResult] = useState<ConnectionResult | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  const focusAfterClear = useRef(false)
+  const feedback = useRef<HTMLDivElement>(null)
+  const guild = formatGuildDisplayLabel(
+    { display_name: config.display_name, guild_code: config.guild_code },
+    config.guild_code
   )
-}
+  const pending = busy !== null || refreshing
+  const disabled = pending || !value.trim()
 
-function EyeSlashIcon({ className }: { className?: string }) {
+  useEffect(() => {
+    function hide() {
+      reveal(false)
+    }
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('blur', hide)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('blur', hide)
+    }
+  }, [])
+  useEffect(() => {
+    if (result) feedback.current?.focus()
+  }, [result])
+
+  // Wait for the input to be empty and the old alert to leave the DOM.
+  // Focusing in the click handler races the previous result's focus effect.
+  useLayoutEffect(() => {
+    if (!focusAfterClear.current || value || result) return
+    focusAfterClear.current = false
+    field.current?.focus()
+  }, [value, result])
+
+  function change(next: string) {
+    if (lock.current) return
+    setValue(next)
+    setResult(null)
+    if (!next) reveal(false)
+  }
+
+  async function submit(action: RequestKind) {
+    if (
+      lock.current ||
+      refreshing ||
+      (action === 'remove'
+        ? !canRemove || !confirming || !config.has_api_key
+        : disabled)
+    )
+      return
+    lock.current = true
+    setBusy(action)
+    reveal(false)
+    setResult(null)
+    try {
+      const next = await updateConnection(config, action, value)
+      if (next.ok) {
+        setValue('')
+        setSaved({ before: initialConfig, after: next.config })
+        refreshAction?.()
+      }
+      setResult(next)
+    } finally {
+      if (action === 'remove') setConfirming(false)
+      lock.current = false
+      setBusy(null)
+    }
+  }
+
   return (
-    <svg
-      className={className}
-      fill="none"
-      viewBox="0 0 24 24"
-      strokeWidth={1.5}
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"
+    <div className="mx-auto min-w-0 max-w-5xl space-y-(--kit-gap)">
+      <PageHeader
+        kicker={<span className="wrap-anywhere">{guild}</span>}
+        meta={
+          config.enabled === false ? (
+            <span className="text-sm font-semibold text-(--danger)">
+              Inactive guild
+            </span>
+          ) : null
+        }
+        title="Guild API key"
+        description="This connection supplies raid and roster updates for the whole guild."
       />
-    </svg>
+      <ConnectionSummary
+        config={config}
+        actions={
+          refreshAction && (
+            <Button
+              variant="outline"
+              type="button"
+              className="min-h-11 min-w-11 shrink-0 gap-2 p-0 text-sm"
+              title={
+                value ? 'Clear the field to refresh status' : 'Refresh status'
+              }
+              aria-disabled={pending || !!value}
+              aria-busy={refreshing}
+              onClick={() => {
+                if (!pending && !value) {
+                  setResult(null)
+                  refreshAction()
+                }
+              }}
+            >
+              <RefreshCw
+                aria-hidden
+                className={
+                  'size-4 ' + (refreshing ? 'motion-safe:animate-spin' : '')
+                }
+              />
+              <span className="sr-only">
+                {refreshing ? 'Refreshing…' : 'Refresh status'}
+              </span>
+            </Button>
+          )
+        }
+      />
+      {result && (
+        <div
+          ref={feedback}
+          role={result.ok ? 'status' : 'alert'}
+          tabIndex={-1}
+          className="flex min-w-0 scroll-mt-20 items-start gap-2 rounded-lg border border-(--card-border) bg-(--card-bg) p-3 text-sm font-medium text-primary-wh40k focus:outline-2 focus:outline-(--accent)"
+        >
+          {result.ok ? (
+            <Check className="size-5 shrink-0 text-(--success)" aria-hidden />
+          ) : (
+            <CircleAlert
+              className="size-5 shrink-0 text-(--danger)"
+              aria-hidden
+            />
+          )}
+          <p>{result.message}</p>
+        </div>
+      )}
+      <Panel aria-label="Update guild connection">
+        <div className="grid min-w-0 gap-(--kit-gap) lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-6">
+          <div className="min-w-0 space-y-2">
+            <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2">
+              <label
+                htmlFor="guild-connection-value"
+                className="inline-flex items-center gap-1.5 font-semibold text-primary-wh40k"
+              >
+                <KeyRound aria-hidden className="size-4 text-(--accent)" />
+                Guild API Key
+              </label>
+              {value && (
+                <button
+                  type="button"
+                  className="min-h-11 rounded-md px-2 text-sm font-semibold text-primary-wh40k underline underline-offset-4 disabled:opacity-50"
+                  disabled={pending}
+                  onClick={() => {
+                    focusAfterClear.current = true
+                    change('')
+                  }}
+                >
+                  Clear field
+                </button>
+              )}
+            </div>
+            <div
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget))
+                  reveal(false)
+              }}
+              className="relative"
+            >
+              <input
+                id="guild-connection-value"
+                ref={field}
+                type={revealed ? 'text' : 'password'}
+                value={value}
+                onChange={(e) => change(e.target.value)}
+                disabled={pending}
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-describedby="key-privacy"
+                placeholder="Paste a guild key"
+                className="min-h-12 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) pr-14! pl-3 text-base text-(--input-text)"
+              />
+              <button
+                type="button"
+                aria-label={revealed ? 'Hide key' : 'Show key'}
+                aria-controls="guild-connection-value"
+                className="absolute top-1/2 right-0.5 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-primary-wh40k hover:bg-(--hover-bg) disabled:opacity-60"
+                disabled={!value || pending}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  // Keep the field active on touch screens. When opened from
+                  // elsewhere, give the control a blur target of its own.
+                  if (
+                    !event.currentTarget.parentElement?.contains(
+                      document.activeElement
+                    )
+                  )
+                    event.currentTarget.focus({ preventScroll: true })
+                  reveal((open) => !open)
+                }}
+              >
+                {revealed ? (
+                  <EyeOff aria-hidden className="size-5" />
+                ) : (
+                  <Eye aria-hidden className="size-5" />
+                )}
+              </button>
+            </div>
+            <p
+              id="key-privacy"
+              className="flex items-start gap-1.5 text-sm text-secondary-wh40k"
+            >
+              <LockKeyhole aria-hidden className="mt-0.5 size-4 shrink-0" />
+              <span>
+                The saved key stays hidden. Keep your key private and replace it
+                if it has been shared.
+              </span>
+            </p>
+            <a
+              href={TACTICUS_API.ORIGIN + '/'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-primary-wh40k underline underline-offset-4"
+            >
+              Get a key from Tacticus{' '}
+              <ArrowUpRight className="size-4" aria-hidden />
+              <span className="sr-only">Opens in a new tab</span>
+            </a>
+          </div>
+          <div className="min-w-0 space-y-3 border-t border-(--card-border) pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+            <h2 className="text-base font-semibold text-primary-wh40k">
+              Choose how to update
+            </h2>
+            <div className="space-y-1.5">
+              <Button
+                type="button"
+                disabled={disabled}
+                onClick={() => void submit('save')}
+                className="min-h-11 w-full gap-2"
+                aria-describedby="guild-save-description"
+              >
+                <RefreshCw aria-hidden className="size-4" />
+                {busy === 'save' ? 'Saving…' : 'Save API Key'}
+              </Button>
+              <p
+                id="guild-save-description"
+                className="text-sm text-secondary-wh40k"
+              >
+                Verify and save the key, then request a guild sync now.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="replace-verify-button"
+                disabled={disabled}
+                onClick={() => void submit('replace')}
+                className="min-h-11 w-full gap-2"
+                aria-describedby="guild-replace-description"
+              >
+                <ShieldCheck aria-hidden className="size-4" />
+                {busy === 'replace' ? 'Verifying…' : 'Replace + Verify'}
+              </Button>
+              <p
+                id="guild-replace-description"
+                className="text-sm text-secondary-wh40k"
+              >
+                Verify and save the key. Leave the next sync to the usual
+                schedule.
+              </p>
+            </div>
+          </div>
+        </div>
+      </Panel>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <details className="group min-w-0 flex-1 basis-56">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg)">
+            Getting your guild key
+            <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+          </summary>
+          <ol className="max-w-prose list-decimal space-y-1 pl-7 text-sm text-secondary-wh40k">
+            <li>
+              Open the Tacticus link above and sign in with your game account.
+            </li>
+            <li>Generate or copy a Guild &amp; Guild Raid key for {guild}.</li>
+            <li>
+              Paste it here and choose whether to request a sync immediately.
+            </li>
+          </ol>
+        </details>
+        {canRemove && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => {
+              reveal(false)
+              setConfirming(true)
+            }}
+            disabled={pending || !config.has_api_key}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-(--card-border) px-3 text-sm font-medium text-(--danger) hover:inset-ring-2 disabled:opacity-60"
+          >
+            <Trash2 aria-hidden className="size-4" />
+            Remove API Key
+          </button>
+        )}
+      </div>
+      {canRemove && (
+        <ConfirmDialog
+          open={confirming}
+          tone="danger"
+          title="Remove the guild API key?"
+          description={
+            'Automatic roster and raid updates for ' +
+            guild +
+            ' will stop until a new key is saved.'
+          }
+          confirmLabel="Remove key"
+          busyLabel="Removing…"
+          busy={busy === 'remove'}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void submit('remove')}
+        />
+      )}
+    </div>
   )
 }

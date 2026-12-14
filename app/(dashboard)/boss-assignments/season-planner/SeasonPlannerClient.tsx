@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { useMemberLabels } from '@/app/hooks/useMemberLabels'
 import type { PlanFromNowSnapshot } from '@/app/lib/boss-assignments/season-planner/snapshot-types'
-import { summarizeSequenceBudget } from '@/app/lib/season-forecast/boss-feasibility-math'
+import {
+  summarizeSequenceBudget,
+  stageBudgetTokens
+} from '@/app/lib/season-forecast/boss-feasibility-math'
 import type { SeasonConfigInfo } from '@/app/(dashboard)/boss-playbooks/types'
 import {
   IANA_TIME_ZONES,
@@ -37,6 +40,7 @@ import {
   filterStrategyTargetMembers,
   selectDisplayedPlan
 } from './planner-derive'
+import { jumpTo, validSeason, validTime, validLookback } from './plan-controls'
 import PlannerHeaderCard from './PlannerHeaderCard'
 import PlannerInputsSection from '@/app/(dashboard)/boss-assignments/season-planner/PlannerInputsSection'
 import RosterStrategySection from '@/app/(dashboard)/boss-assignments/season-planner/RosterStrategySection'
@@ -81,6 +85,7 @@ export default function SeasonPlannerClient({
   const [snapshotError, setSnapshotError] = useState<string | null>(null)
   const [roster, setRoster] = useState<RosterEntry[]>([])
 
+  const typingSeason = useRef(false)
   const [season, setSeason] = useState<string>(initialSeason ?? '')
   const [planningSnapshotAt, setPlanningSnapshotAt] = useState('')
   const planningSnapshotAtRef = useRef('')
@@ -88,7 +93,12 @@ export default function SeasonPlannerClient({
     planningSnapshotAtRef.current = value
     setPlanningSnapshotAt(value)
   }, [])
-  const [lookbackDays, setLookbackDays] = useState(30)
+  const [lookbackInput, setLookbackDays] = useState('30')
+  const lookbackDays = Number(lookbackInput)
+  const validSettings =
+    validLookback(lookbackInput) &&
+    validSeason(season) &&
+    (!desktopMode || validTime(planningSnapshotAt))
   const [sessionsPerDay, setSessionsPerDay] = useState(1)
   const [timeZone, setTimeZone] = useState('UTC')
   const seasonConfigByNumber = useMemo(
@@ -117,7 +127,7 @@ export default function SeasonPlannerClient({
   const [deletingPlanId, setDeletingPlanId] = useState<string | null>(null)
   const [saveLoading, setSaveLoading] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [saveSuccess, setSaveSuccess] = useState<string | null>(null)
+  const [savedPlanId, setSavedPlanId] = useState<string | null>(null)
 
   const [showRaw, setShowRaw] = useState(false)
   const [scheduleWindow, setScheduleWindow] = useState<ScheduleWindow>('48h')
@@ -132,6 +142,7 @@ export default function SeasonPlannerClient({
   const [strategyOptimizerRequested, setStrategyOptimizerRequested] =
     useState(false)
   const seasonContextIdRef = useRef(0)
+  const saveRequestIdRef = useRef(0)
   const planRequestIdRef = useRef(0)
   const snapshotRequestIdRef = useRef(0)
   const savedPlansRequestIdRef = useRef(0)
@@ -141,19 +152,19 @@ export default function SeasonPlannerClient({
   const clearGeneratedPlanState = useCallback(
     (options?: { clearSnapshot?: boolean }) => {
       planRequestIdRef.current += 1
-      savedPlansRequestIdRef.current += 1
+      saveRequestIdRef.current += 1
+      setSaveLoading(false)
       savedPlanRequestIdRef.current += 1
       strategyRequestIdRef.current += 1
       if (options?.clearSnapshot) {
         seasonContextIdRef.current += 1
-        setSaveLoading(false)
+        savedPlansRequestIdRef.current += 1
+        setSavedPlansLoading(false)
         setDeletingPlanId(null)
         setEditingPlanId(null)
         snapshotRequestIdRef.current += 1
         setSnapshotLoading(false)
-      }
-      setSavedPlansLoading(false)
-      if (options?.clearSnapshot) {
+        setSnapshotError(null)
         setSnapshot(null)
         setRoster([])
         setSavedPlans([])
@@ -166,7 +177,7 @@ export default function SeasonPlannerClient({
       setActiveSavedPlan(null)
       setLoadingSavedPlanId(null)
       setSaveError(null)
-      setSaveSuccess(null)
+      setSavedPlanId(null)
       setStrategy(null)
       setStrategyError(null)
       setStrategyLoading(false)
@@ -177,66 +188,51 @@ export default function SeasonPlannerClient({
     []
   )
 
-  const loadSnapshot = useCallback(
-    async (options?: { configId?: string | null; selectedConfig?: string }) => {
-      clearGeneratedPlanState({ clearSnapshot: true })
-      const requestId = snapshotRequestIdRef.current + 1
-      snapshotRequestIdRef.current = requestId
-      savedPlansRequestIdRef.current += 1
-      const isCurrentRequest = () => snapshotRequestIdRef.current === requestId
-      const selectedConfigForRequest =
-        options?.selectedConfig ?? selectedSeasonConfig
+  const loadSnapshot = useCallback(async () => {
+    clearGeneratedPlanState({ clearSnapshot: true })
+    const requestId = snapshotRequestIdRef.current + 1
+    snapshotRequestIdRef.current = requestId
+    const isCurrentRequest = () => snapshotRequestIdRef.current === requestId
 
-      try {
-        setSnapshotLoading(true)
-        setSnapshotError(null)
-        setSavedPlans([])
-        setSavedPlansError(null)
-        setSavedPlansLoading(false)
+    try {
+      setSnapshotLoading(true)
 
-        const params = new URLSearchParams()
-        if (season) params.set('season', season)
-        if (desktopMode && planningSnapshotAtRef.current)
-          params.set('snapshot_at', planningSnapshotAtRef.current)
-        const configToUse =
-          options && 'configId' in options
-            ? options.configId
-            : selectedConfigForRequest !== 'current'
-              ? selectedConfigForRequest
-              : null
-        if (configToUse) params.set('config_id', configToUse)
-        const query = params.toString() ? `?${params.toString()}` : ''
+      const params = new URLSearchParams()
+      if (season) params.set('season', season)
+      if (desktopMode && planningSnapshotAtRef.current)
+        params.set('snapshot_at', planningSnapshotAtRef.current)
+      if (selectedSeasonConfig !== 'current')
+        params.set('config_id', selectedSeasonConfig)
+      const query = params.toString() ? `?${params.toString()}` : ''
 
-        const data = await fetchJson<{
-          snapshot: PlanFromNowSnapshot
-          roster?: RosterEntry[]
-          detectedConfigId?: string
-        }>(`/api/guild-raid/season-plan/snapshot${query}`)
+      const data = await fetchJson<{
+        snapshot: PlanFromNowSnapshot
+        roster?: RosterEntry[]
+        detectedConfigId?: string
+      }>(`/api/guild-raid/season-plan/snapshot${query}`)
 
-        if (!isCurrentRequest()) return
-        setSnapshot(data.snapshot)
-        setSeason(data.snapshot.season || '')
-        setRoster(Array.isArray(data.roster) ? data.roster : [])
+      if (!isCurrentRequest()) return
+      setSnapshot(data.snapshot)
+      setSeason(data.snapshot.season || '')
+      setRoster(Array.isArray(data.roster) ? data.roster : [])
 
-        if (data.detectedConfigId && selectedConfigForRequest === 'current') {
-          setDetectedConfigId(data.detectedConfigId)
-          setSelectedSeasonConfig(data.detectedConfigId)
-        }
-      } catch (err) {
-        if (!isCurrentRequest()) return
-        setSnapshotError(
-          err instanceof Error ? err.message : 'Failed to load snapshot'
-        )
-        setSnapshot(null)
-        setRoster([])
-      } finally {
-        if (isCurrentRequest()) {
-          setSnapshotLoading(false)
-        }
+      if (data.detectedConfigId && selectedSeasonConfig === 'current') {
+        setDetectedConfigId(data.detectedConfigId)
+        setSelectedSeasonConfig(data.detectedConfigId)
       }
-    },
-    [clearGeneratedPlanState, season, selectedSeasonConfig, desktopMode]
-  )
+    } catch (err) {
+      if (!isCurrentRequest()) return
+      setSnapshotError(
+        err instanceof Error ? err.message : 'Failed to load snapshot'
+      )
+      setSnapshot(null)
+      setRoster([])
+    } finally {
+      if (isCurrentRequest()) {
+        setSnapshotLoading(false)
+      }
+    }
+  }, [clearGeneratedPlanState, season, selectedSeasonConfig, desktopMode])
 
   const loadSavedPlans = useCallback(
     async (seasonId: string) => {
@@ -280,11 +276,12 @@ export default function SeasonPlannerClient({
         setLoadingSavedPlanId(planId)
         setActiveSavedPlanId(null)
         setActiveSavedPlan(null)
+        setEditingPlanId(null)
         setPlan(null)
         setPlanError(null)
         setPlanLoading(false)
         setSaveError(null)
-        setSaveSuccess(null)
+        setSavedPlanId(null)
         strategyRequestIdRef.current += 1
         setStrategy(null)
         setStrategyError(null)
@@ -297,12 +294,15 @@ export default function SeasonPlannerClient({
         )
         if (!isCurrentRequest()) return
         const generated = selectDisplayedPlan(data.plan?.plan, null)
-        if (generated?.time_zone) setTimeZone(generated.time_zone)
+        if (!generated)
+          throw new Error(
+            'Saved plan details are unavailable. Try another plan.'
+          )
+        if (generated.time_zone) setTimeZone(generated.time_zone)
         if (desktopMode && edit && data.plan && canEdit) {
-          if (!generated) throw new Error('Saved plan payload is unavailable')
           setPlan(generated)
           setEditingPlanId(planId)
-          setLookbackDays(generated.lookback_days)
+          setLookbackDays(String(generated.lookback_days))
           setSessionsPerDay(generated.sessions_per_day)
           setSnapshotAt(generated.snapshot_at)
         } else {
@@ -327,7 +327,7 @@ export default function SeasonPlannerClient({
   )
 
   const generatePlan = useCallback(async () => {
-    if (desktopMode && !canEdit) return
+    if (!validSettings || (desktopMode && !canEdit) || saveLoading) return
     const requestId = planRequestIdRef.current + 1
     planRequestIdRef.current = requestId
     const isCurrentRequest = () => planRequestIdRef.current === requestId
@@ -341,7 +341,7 @@ export default function SeasonPlannerClient({
       setActiveSavedPlan(null)
       setLoadingSavedPlanId(null)
       setSaveError(null)
-      setSaveSuccess(null)
+      setSavedPlanId(null)
       strategyRequestIdRef.current += 1
       setStrategy(null)
       setStrategyError(null)
@@ -392,15 +392,28 @@ export default function SeasonPlannerClient({
     detectedConfigId,
     liveConfigId,
     desktopMode,
-    canEdit
+    canEdit,
+    validSettings,
+    saveLoading
   ])
 
-  const displayedPlanSnapshotAt =
-    (activeSavedPlan?.plan as GeneratedSeasonPlanPayload | undefined)
-      ?.snapshot_at ||
-    plan?.snapshot_at ||
-    snapshot?.snapshotAt ||
-    null
+  const displayedPlan = useMemo(
+    () => selectDisplayedPlan(activeSavedPlan?.plan, plan),
+    [activeSavedPlan?.plan, plan]
+  )
+  const displayedPlanSnapshotAt = validSettings
+    ? displayedPlan?.snapshot_at || snapshot?.snapshotAt || null
+    : null
+  // A rotation may be shared by several seasons. A comparison made from
+  // an archived schedule must use that schedule’s settings and season.
+  const strategySeason = displayedPlan?.season || season
+  const strategyLookback = displayedPlan?.lookback_days ?? lookbackDays
+  const strategySessions = displayedPlan?.sessions_per_day ?? sessionsPerDay
+  const strategyZone = displayedPlan?.time_zone || timeZone
+  useEffect(() => {
+    if (displayedPlan)
+      jumpTo(editingPlanId && activeSavedPlanId === null ? 'setup' : 'schedule')
+  }, [displayedPlan, editingPlanId, activeSavedPlanId])
 
   const runRosterStrategy = useCallback(
     async (options: { includeOptimizer: boolean }) => {
@@ -424,14 +437,14 @@ export default function SeasonPlannerClient({
               incomingPlayerId: swapIncomingPlayerId
             }
           : null
-      const keepRosterVisibleForSwap =
-        Boolean(strategy) && Boolean(selectedSwap) && !options.includeOptimizer
 
       try {
         setStrategyLoading(true)
         setStrategyError(null)
         setStrategyOptimizerRequested(options.includeOptimizer)
-        if (keepRosterVisibleForSwap) {
+        // The inputs already clear the strategy on a scope change. Retain
+        // this roster for a retry when a comparison or optimization fails.
+        if (strategy) {
           setStrategy((current) =>
             current?.swap
               ? {
@@ -457,11 +470,11 @@ export default function SeasonPlannerClient({
           } | null
         ): StrategyRequestBody => {
           const body: StrategyRequestBody = {
-            season: season || undefined,
+            season: strategySeason || undefined,
             snapshot_at: displayedPlanSnapshotAt || undefined,
-            lookback_days: lookbackDays,
-            sessions_per_day: sessionsPerDay,
-            time_zone: timeZone,
+            lookback_days: strategyLookback,
+            sessions_per_day: strategySessions,
+            time_zone: strategyZone,
             season_count: strategySeasonCount,
             include_optimizer: options.includeOptimizer,
             include_investments: true
@@ -496,7 +509,7 @@ export default function SeasonPlannerClient({
             ? err.message
             : 'Failed to generate roster strategy'
         )
-        setStrategy(null)
+        setStrategyOptimizerRequested(false)
       } finally {
         if (isCurrentRequest()) {
           setStrategyLoading(false)
@@ -505,15 +518,15 @@ export default function SeasonPlannerClient({
     },
     [
       displayedPlanSnapshotAt,
-      lookbackDays,
-      season,
+      strategyLookback,
+      strategySeason,
       selectedSeasonConfig,
-      sessionsPerDay,
+      strategySessions,
       strategy,
       strategySeasonCount,
       swapIncomingPlayerId,
       swapOutgoingPlayerId,
-      timeZone
+      strategyZone
     ]
   )
 
@@ -533,13 +546,16 @@ export default function SeasonPlannerClient({
 
   const savePlan = useCallback(async () => {
     // AUTH-CRITICAL read-only gate: members never persist saved plans.
-    if (!canEdit) return
+    if (!canEdit || saveLoading || savedPlanId) return
     const contextId = seasonContextIdRef.current
-    const isCurrentContext = () => seasonContextIdRef.current === contextId
+    const request = ++saveRequestIdRef.current
+    const isCurrentContext = () =>
+      seasonContextIdRef.current === contextId &&
+      request === saveRequestIdRef.current
     try {
       setSaveLoading(true)
       setSaveError(null)
-      setSaveSuccess(null)
+      setSavedPlanId(null)
 
       if (!plan?.season_id) {
         throw new Error('Missing season_id; generate a plan first.')
@@ -564,7 +580,11 @@ export default function SeasonPlannerClient({
       )
 
       if (!isCurrentContext()) return
-      setSaveSuccess(`Saved plan ${res.id}`)
+      if (!res.success || !res.id)
+        throw new Error(
+          'Could not confirm this save. Check saved plans before trying again.'
+        )
+      setSavedPlanId(res.id)
       if (snapshot?.seasonId) {
         await loadSavedPlans(snapshot.seasonId)
       }
@@ -579,6 +599,8 @@ export default function SeasonPlannerClient({
     canEdit,
     desktopMode,
     editingPlanId,
+    saveLoading,
+    savedPlanId,
     loadSavedPlans,
     plan,
     snapshot?.seasonId
@@ -598,6 +620,7 @@ export default function SeasonPlannerClient({
         )
         if (!isCurrentContext()) return
         setSavedPlans((current) => current.filter((row) => row.id !== id))
+        setSavedPlanId((current) => (current === id ? null : current))
         if (activeSavedPlanId === id) {
           setActiveSavedPlanId(null)
           setActiveSavedPlan(null)
@@ -626,12 +649,20 @@ export default function SeasonPlannerClient({
   }, [])
 
   useEffect(() => {
-    if (desktopMode && !canEdit) {
+    if (!validSeason(season) || (desktopMode && !canEdit)) {
       setSnapshotLoading(false)
       return
     }
+    if (typingSeason.current) {
+      const timer = window.setTimeout(() => {
+        typingSeason.current = false
+        void loadSnapshot()
+      }, 300)
+      return () => window.clearTimeout(timer)
+    }
     void loadSnapshot()
-  }, [loadSnapshot, desktopMode, canEdit])
+    return undefined
+  }, [loadSnapshot, desktopMode, canEdit, season])
 
   // Keep the active zone selectable even if the runtime does not list it.
   const timeZoneOptions = useMemo(
@@ -707,6 +738,9 @@ export default function SeasonPlannerClient({
     ) {
       setSwapIncomingPlayerId(strategyIncomingMembers[0].playerId)
     }
+    if (!strategyTargetMembers.length && swapOutgoingPlayerId) {
+      setSwapOutgoingPlayerId('')
+    }
     if (strategyIncomingMembers.length === 0 && swapIncomingPlayerId) {
       setSwapIncomingPlayerId('')
     }
@@ -727,29 +761,24 @@ export default function SeasonPlannerClient({
       !swapOutgoingPlayerId ||
       !swapIncomingPlayerId)
 
+  const savedSeasonId = desktopMode
+    ? canEdit && !snapshot && !snapshotError
+      ? null
+      : (seasonConfigByNumber.get(Number(season)) ?? null)
+    : (snapshot?.seasonId ?? null)
+  // Trigger a read only when the archive scope changes. A new mapping
+  // object or a UI-only rerender must not refetch the list.
   useEffect(() => {
-    const seasonId = desktopMode
-      ? seasonConfigByNumber.get(Number(season))
-      : snapshot?.seasonId
-    if (seasonId) void loadSavedPlans(seasonId)
-  }, [
-    loadSavedPlans,
-    snapshot?.seasonId,
-    desktopMode,
-    seasonConfigByNumber,
-    season
-  ])
-
-  const displayedPlan = useMemo(
-    () => selectDisplayedPlan(activeSavedPlan?.plan, plan),
-    [activeSavedPlan?.plan, plan]
-  )
+    if (savedSeasonId) void loadSavedPlans(savedSeasonId)
+  }, [loadSavedPlans, savedSeasonId])
 
   const metrics = displayedPlan?.plan?.metrics ?? null
   // Officer-budget rollup; null unless some stage has an officer target.
   const sequenceBudget = useMemo(
     () =>
-      displayedPlan?.remainingBossSequence
+      displayedPlan?.remainingBossSequence?.every(
+        (entry) => stageBudgetTokens(entry) > 0
+      )
         ? summarizeSequenceBudget(displayedPlan.remainingBossSequence)
         : null,
     [displayedPlan?.remainingBossSequence]
@@ -760,7 +789,14 @@ export default function SeasonPlannerClient({
     [displayedPlan?.plan?.sessions]
   )
 
-  const rosterNameById = useMemo(() => buildRosterNameById(roster), [roster])
+  const rosterNameById = useMemo(() => {
+    const names = buildRosterNameById(roster)
+    for (const entry of sessions) {
+      if (entry.playerDisplayName?.trim())
+        names.set(entry.playerId, entry.playerDisplayName)
+    }
+    return names
+  }, [roster, sessions])
 
   const sessionsWindow = useMemo(
     () => filterSessionsWindow(displayedPlan, scheduleWindow, sessions),
@@ -795,8 +831,8 @@ export default function SeasonPlannerClient({
     stageTimelineWindow.length > visibleStageTimeline.length
 
   const perPlayer = useMemo(
-    () => buildPerPlayerTotals(sessions, rosterNameById),
-    [rosterNameById, sessions]
+    () => buildPerPlayerTotals(sessionsWindow, rosterNameById),
+    [rosterNameById, sessionsWindow]
   )
 
   const totalTokens = useMemo(() => sumSessionTokens(sessions), [sessions])
@@ -806,14 +842,13 @@ export default function SeasonPlannerClient({
     [displayedPlan, rosterNameById, showRaw]
   )
 
-  const investmentRows = useMemo(
-    () => strategy?.investments.slice(0, 40) ?? [],
-    [strategy]
-  )
-
   return (
-    <div className="space-y-6">
-      <PlannerHeaderCard />
+    <div className="@container/planner min-w-0 space-y-(--kit-gap)">
+      <PlannerHeaderCard
+        hasStrategy={canEdit && !desktopMode}
+        hasResults={!!displayedPlan}
+        savedCount={savedPlans.length}
+      />
       {desktopMode && (
         <p role="status" className="text-sm text-secondary-wh40k">
           Saved season inputs and captured boss configuration. Calculations run
@@ -839,10 +874,13 @@ export default function SeasonPlannerClient({
         allSeasons={allSeasons}
         detectedConfigId={detectedConfigId}
         season={season}
-        setSeason={setSeason}
+        setSeason={(value) => {
+          typingSeason.current = !desktopMode
+          setSeason(value)
+        }}
         liveConfigId={liveConfigId}
         seasonConfigByNumber={seasonConfigByNumber}
-        lookbackDays={lookbackDays}
+        lookbackDays={lookbackInput}
         setLookbackDays={setLookbackDays}
         sessionsPerDay={sessionsPerDay}
         setSessionsPerDay={setSessionsPerDay}
@@ -853,73 +891,28 @@ export default function SeasonPlannerClient({
         planLoading={planLoading}
         loadingSavedPlanId={loadingSavedPlanId}
         canEdit={canEdit}
-        savePlan={savePlan}
         saveLoading={saveLoading}
         plan={plan}
         showRaw={showRaw}
         setShowRaw={setShowRaw}
         planError={planError}
-        saveError={saveError}
-        saveSuccess={saveSuccess}
-      />
-
-      {canEdit && !desktopMode && (
-        <RosterStrategySection
-          strategySeasonCount={strategySeasonCount}
-          setStrategySeasonCount={setStrategySeasonCount}
-          strategyRequestIdRef={strategyRequestIdRef}
-          setStrategy={setStrategy}
-          setStrategyError={setStrategyError}
-          setStrategyLoading={setStrategyLoading}
-          setSwapOutgoingPlayerId={setSwapOutgoingPlayerId}
-          setSwapIncomingPlayerId={setSwapIncomingPlayerId}
-          setSwapIncomingGuildFilter={setSwapIncomingGuildFilter}
-          runRosterStrategy={runRosterStrategy}
-          strategyLoading={strategyLoading}
-          snapshotLoading={snapshotLoading}
-          displayedPlanSnapshotAt={displayedPlanSnapshotAt}
-          swapSimulationUnavailable={swapSimulationUnavailable}
-          loadingSavedPlanId={loadingSavedPlanId}
-          strategyOptimizerRequested={strategyOptimizerRequested}
-          strategy={strategy}
-          strategyError={strategyError}
-          guildLabel={guildLabel}
-          labelFor={labelFor}
-          strategyTargetMembers={strategyTargetMembers}
-          strategyAllIncomingMembers={strategyAllIncomingMembers}
-          strategyIncomingGuildOptions={strategyIncomingGuildOptions}
-          strategyIncomingMembers={strategyIncomingMembers}
-          swapOutgoingPlayerId={swapOutgoingPlayerId}
-          swapIncomingPlayerId={swapIncomingPlayerId}
-          swapIncomingGuildFilter={swapIncomingGuildFilter}
-          clearSwapResult={clearSwapResult}
-          investmentRows={investmentRows}
-        />
-      )}
-
-      <SavedPlansCard
-        canEdit={desktopMode && canEdit}
-        deleteSavedPlan={deleteSavedPlan}
-        deletingPlanId={deletingPlanId}
-        editSavedPlan={(id) => loadSavedPlan(id, true)}
-        savedPlans={savedPlans}
-        savedPlansLoading={savedPlansLoading}
-        savedPlansError={savedPlansError}
-        snapshotSeasonId={
-          snapshot?.seasonId ??
-          (desktopMode
-            ? (seasonConfigByNumber.get(Number(season)) ?? null)
-            : null)
-        }
-        loadSavedPlans={loadSavedPlans}
-        loadSavedPlan={loadSavedPlan}
-        loadingSavedPlanId={loadingSavedPlanId}
-        activeSavedPlanId={activeSavedPlanId}
-        timeZone={timeZone}
-        hasMounted={hasMounted}
       />
 
       <PlanOutputSection
+        key={displayedPlan?.snapshot_at ?? 'draft'}
+        saved={!!activeSavedPlanId}
+        save={
+          canEdit && plan
+            ? {
+                savePlan,
+                saveLoading,
+                savedPlanId,
+                editingPlanId,
+                saveError
+              }
+            : null
+        }
+        viewOnly={desktopMode && !canEdit}
         scheduleWindow={scheduleWindow}
         setScheduleWindow={setScheduleWindow}
         displayedPlan={displayedPlan}
@@ -942,6 +935,65 @@ export default function SeasonPlannerClient({
         hasMounted={hasMounted}
         labelFor={labelFor}
       />
+
+      <SavedPlansCard
+        canEdit={desktopMode && canEdit}
+        deleteSavedPlan={deleteSavedPlan}
+        deletingPlanId={deletingPlanId}
+        saving={saveLoading}
+        desktopMode={desktopMode}
+        editingPlanId={editingPlanId}
+        editSavedPlan={(id) => loadSavedPlan(id, true)}
+        savedPlans={savedPlans}
+        savedPlansLoading={savedPlansLoading}
+        savedPlansError={savedPlansError}
+        snapshotSeasonId={savedSeasonId}
+        loadSavedPlans={loadSavedPlans}
+        loadSavedPlan={loadSavedPlan}
+        loadingSavedPlanId={loadingSavedPlanId}
+        activeSavedPlanId={activeSavedPlanId}
+        timeZone={timeZone}
+        hasMounted={hasMounted}
+      />
+
+      <div tabIndex={-1} id="planner-strategy">
+        {canEdit && !desktopMode && (
+          <RosterStrategySection
+            strategySeasonCount={strategySeasonCount}
+            season={strategySeason}
+            onSeasonsChange={(count) => {
+              clearSwapResult()
+              setStrategy(null)
+              setSwapOutgoingPlayerId('')
+              setSwapIncomingPlayerId('')
+              setSwapIncomingGuildFilter('all')
+              setStrategySeasonCount(count)
+            }}
+            setSwapOutgoingPlayerId={setSwapOutgoingPlayerId}
+            setSwapIncomingPlayerId={setSwapIncomingPlayerId}
+            setSwapIncomingGuildFilter={setSwapIncomingGuildFilter}
+            runRosterStrategy={runRosterStrategy}
+            strategyLoading={strategyLoading}
+            snapshotLoading={snapshotLoading}
+            displayedPlanSnapshotAt={displayedPlanSnapshotAt}
+            swapSimulationUnavailable={swapSimulationUnavailable}
+            loadingSavedPlanId={loadingSavedPlanId}
+            strategyOptimizerRequested={strategyOptimizerRequested}
+            strategy={strategy}
+            strategyError={strategyError}
+            guildLabel={guildLabel}
+            labelFor={labelFor}
+            strategyTargetMembers={strategyTargetMembers}
+            strategyAllIncomingMembers={strategyAllIncomingMembers}
+            strategyIncomingGuildOptions={strategyIncomingGuildOptions}
+            strategyIncomingMembers={strategyIncomingMembers}
+            swapOutgoingPlayerId={swapOutgoingPlayerId}
+            swapIncomingPlayerId={swapIncomingPlayerId}
+            swapIncomingGuildFilter={swapIncomingGuildFilter}
+            clearSwapResult={clearSwapResult}
+          />
+        )}
+      </div>
     </div>
   )
 }

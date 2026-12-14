@@ -61,7 +61,7 @@ describe('GET /api/meta/performance-gaps', () => {
   describe('validation', () => {
     it('returns 400 when player_name is missing', async () => {
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -89,7 +89,7 @@ describe('GET /api/meta/performance-gaps', () => {
       mockAuthSupabase.auth.getUser.mockResolvedValue({ data: { user: null } })
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -114,7 +114,7 @@ describe('GET /api/meta/performance-gaps', () => {
       })
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -133,7 +133,7 @@ describe('GET /api/meta/performance-gaps', () => {
       mockSupabase.rpc.mockResolvedValue({ data: [], error: null })
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -162,7 +162,7 @@ describe('GET /api/meta/performance-gaps', () => {
       })
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -179,9 +179,14 @@ describe('GET /api/meta/performance-gaps', () => {
       {
         boss_type: 'Hive_Tyrant',
         rarity: 'Legendary',
+        set_num: 2,
+        rarity_set: 'L2',
+        encounter_index: 0,
         team_hash: 'abc123',
         team_composition: 'Hero1, Hero2, Hero3, Hero4, Hero5',
         attack_count: 10,
+        boss_name: 'Hive Tyrant',
+        meta_team: 'Other',
         avg_damage: 300000
       }
     ]
@@ -191,6 +196,10 @@ describe('GET /api/meta/performance-gaps', () => {
         team_hash: 'abc123',
         boss_type: 'Hive_Tyrant',
         rarity: 'Legendary',
+        set_num: 2,
+        rarity_set: 'L2',
+        encounter_index: 0,
+        season: '45',
         damage_avg: 400000,
         damage_p75: 450000,
         damage_p90: 500000,
@@ -209,11 +218,142 @@ describe('GET /api/meta/performance-gaps', () => {
       mockCheckFeatureAccess.mockResolvedValue({ has_access: true })
     })
 
+    function readBenchmarks(data: unknown[], error: unknown = null) {
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        in: vi.fn().mockReturnThis(),
+        gte: vi.fn().mockReturnThis(),
+        order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data, count: data.length, error })
+      }
+      mockSupabase.from.mockReturnValue(query)
+      return query
+    }
+
+    const requestFor = (options = '') =>
+      new Request(
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST' +
+          options
+      )
+
+    it('resolves the current season once and matches the same boss, stage and encounter', async () => {
+      mockSupabase.rpc
+        .mockResolvedValueOnce({ data: '45', error: null })
+        .mockResolvedValueOnce({ data: mockPlayerTeams, error: null })
+      const query = readBenchmarks([
+        ...mockMetaData,
+        { ...mockMetaData[0], set_num: 3, damage_avg: 650000 },
+        { ...mockMetaData[0], encounter_index: 1, damage_avg: 700000 },
+        { ...mockMetaData[0], boss_type: 'Magnus', damage_avg: 800000 }
+      ])
+      const response = await GET(requestFor())
+      expect(response.status).toBe(200)
+      expect(mockSupabase.rpc).toHaveBeenNthCalledWith(1, 'get_current_season')
+      expect(mockSupabase.rpc).toHaveBeenNthCalledWith(
+        2,
+        'get_player_team_usage',
+        { p_player_name: 'TestPlayer', p_guild_code: 'TEST', p_season: '45' }
+      )
+      expect(query.eq).toHaveBeenCalledWith('season', '45')
+      expect(query.gte).toHaveBeenCalledWith('attack_count', 20)
+      expect(query.in).toHaveBeenCalledWith('team_hash', ['abc123'])
+      expect(await response.json()).toMatchObject({
+        season: '45',
+        summary: { teams_with_meta_data: 1, gaps_found: 1 },
+        all_teams: [
+          {
+            meta_avg_damage: 400000,
+            meta_attack_count: 100,
+            is_gap: true,
+            vs_average_pct: -25,
+            encounter_index: 0,
+            rarity_set: 'L2'
+          }
+        ],
+        gaps: [{ gap_percentage: 25, improvement_potential: 100000 }]
+      })
+    })
+
+    it('skips the benchmark read if no lineup meets the minimum and keeps the selected season', async () => {
+      mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
+      const response = await GET(requestFor('&season=42&min_attacks=11'))
+      expect(response.status).toBe(200)
+      expect(mockSupabase.rpc).toHaveBeenCalledTimes(1)
+      expect(mockSupabase.from).not.toHaveBeenCalled()
+      expect(await response.json()).toMatchObject({
+        season: '42',
+        summary: {
+          teams_analyzed: 1,
+          teams_skipped_low_attacks: 1,
+          teams_with_meta_data: 0
+        }
+      })
+    })
+
+    it('fails clearly if the current season cannot be read', async () => {
+      mockSupabase.rpc.mockResolvedValue({ data: null, error: null })
+      const response = await GET(requestFor())
+      expect(response.status).toBe(500)
+      expect(mockSupabase.rpc).toHaveBeenCalledTimes(1)
+      expect(mockSupabase.from).not.toHaveBeenCalled()
+    })
+
+    it('does not report a clean result if a benchmark read fails', async () => {
+      mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
+      readBenchmarks([], { message: 'Unavailable' })
+      const response = await GET(requestFor('&season=45'))
+      expect(response.status).toBe(500)
+    })
+
+    it('collects a shortened server page before matching the lineup', async () => {
+      mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
+      const query = readBenchmarks([])
+      query.range
+        .mockResolvedValueOnce({
+          data: [{ ...mockMetaData[0], set_num: 1 }],
+          count: 2,
+          error: null
+        })
+        .mockResolvedValueOnce({ data: mockMetaData, count: 2, error: null })
+      const response = await GET(requestFor('&season=45'))
+      expect(response.status).toBe(200)
+      expect(query.range).toHaveBeenNthCalledWith(2, 1, 1000)
+      expect(await response.json()).toMatchObject({
+        summary: { teams_with_meta_data: 1 }
+      })
+    })
+    it.each(['limit=-1', 'min_gap_pct=NaN', 'min_attacks=1.5'])(
+      'validates the filter %s before making a query',
+      async (option) => {
+        const response = await GET(requestFor('&' + option))
+        expect(response.status).toBe(400)
+        expect(mockSupabase.rpc).not.toHaveBeenCalled()
+      }
+    )
+    it('splits a long list of unique team hashes into bounded reads without losing lineups', async () => {
+      const hashes = Array.from({ length: 205 }, (_, index) => 'team-' + index)
+      mockSupabase.rpc.mockResolvedValue({
+        data: hashes.map((team_hash) => ({ ...mockPlayerTeams[0], team_hash })),
+        error: null
+      })
+      const query = readBenchmarks([])
+      const response = await GET(requestFor('&season=45'))
+      expect(response.status).toBe(200)
+      const batches = query.in.mock.calls.map(([, batch]) => batch as string[])
+      expect(batches.flat()).toEqual(hashes)
+      expect(batches.every((batch) => batch.length <= 100)).toBe(true)
+      expect(query.eq).toHaveBeenCalledTimes(batches.length)
+      expect(await response.json()).toMatchObject({
+        summary: { teams_analyzed: 205, teams_no_meta_match: 205 }
+      })
+    })
+
     it('returns empty gaps when no player data found', async () => {
       mockSupabase.rpc.mockResolvedValue({ data: [], error: null })
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -228,14 +368,10 @@ describe('GET /api/meta/performance-gaps', () => {
 
     it('returns performance gaps for player', async () => {
       mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
-      mockSupabase.from.mockReturnValue({
-        select: vi.fn().mockReturnThis(),
-        in: vi.fn().mockReturnThis(),
-        gte: vi.fn().mockResolvedValue({ data: mockMetaData, error: null })
-      })
+      readBenchmarks(mockMetaData)
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -250,14 +386,10 @@ describe('GET /api/meta/performance-gaps', () => {
 
     it('includes tier distribution in summary', async () => {
       mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
-      mockSupabase.from.mockReturnValue({
-        select: vi.fn().mockReturnThis(),
-        in: vi.fn().mockReturnThis(),
-        gte: vi.fn().mockResolvedValue({ data: mockMetaData, error: null })
-      })
+      readBenchmarks(mockMetaData)
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -275,14 +407,10 @@ describe('GET /api/meta/performance-gaps', () => {
 
     it('applies min_attacks filter', async () => {
       mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
-      mockSupabase.from.mockReturnValue({
-        select: vi.fn().mockReturnThis(),
-        in: vi.fn().mockReturnThis(),
-        gte: vi.fn().mockResolvedValue({ data: mockMetaData, error: null })
-      })
+      readBenchmarks(mockMetaData)
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&min_attacks=5'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45&min_attacks=5'
       )
 
       const response = await GET(request)
@@ -293,14 +421,10 @@ describe('GET /api/meta/performance-gaps', () => {
 
     it('applies min_gap_pct filter', async () => {
       mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
-      mockSupabase.from.mockReturnValue({
-        select: vi.fn().mockReturnThis(),
-        in: vi.fn().mockReturnThis(),
-        gte: vi.fn().mockResolvedValue({ data: mockMetaData, error: null })
-      })
+      readBenchmarks(mockMetaData)
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&min_gap_pct=15'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45&min_gap_pct=15'
       )
 
       const response = await GET(request)
@@ -311,14 +435,10 @@ describe('GET /api/meta/performance-gaps', () => {
 
     it('applies limit parameter', async () => {
       mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
-      mockSupabase.from.mockReturnValue({
-        select: vi.fn().mockReturnThis(),
-        in: vi.fn().mockReturnThis(),
-        gte: vi.fn().mockResolvedValue({ data: mockMetaData, error: null })
-      })
+      readBenchmarks(mockMetaData)
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&limit=5'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45&limit=5'
       )
 
       const response = await GET(request)
@@ -329,14 +449,10 @@ describe('GET /api/meta/performance-gaps', () => {
 
     it('includes top_performers and watch_list in summary', async () => {
       mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
-      mockSupabase.from.mockReturnValue({
-        select: vi.fn().mockReturnThis(),
-        in: vi.fn().mockReturnThis(),
-        gte: vi.fn().mockResolvedValue({ data: mockMetaData, error: null })
-      })
+      readBenchmarks(mockMetaData)
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -367,7 +483,7 @@ describe('GET /api/meta/performance-gaps', () => {
       })
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)
@@ -383,7 +499,7 @@ describe('GET /api/meta/performance-gaps', () => {
       })
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45'
       )
 
       const response = await GET(request)

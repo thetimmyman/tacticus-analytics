@@ -37,7 +37,7 @@ describe('DataTable rowClassName', () => {
     expect(selected).toHaveClass('border-l-2')
     expect(selected).toHaveClass('border-l-blue-500')
     expect(selected).toHaveClass('border-b')
-    expect(selected).toHaveClass('hover:bg-(--bg-secondary)')
+    expect(selected).toHaveClass('hover:bg-(--hover-bg)')
 
     const unselected = rowByName('Alpha')
     expect(unselected).not.toHaveClass('bg-blue-900/30')
@@ -92,4 +92,29 @@ describe('DataTable rowClassName', () => {
     expect(selected).toHaveClass('cursor-pointer')
     expect(selected).toHaveClass('bg-green-500/5')
   })
+})
+
+it('labels a numeric comparison and associates metric names with their rows', () => {
+  render(
+    <DataTable<Row>
+      aria-label="Comparison"
+      columns={[
+        { ...columns[0]!, rowHeader: true },
+        {
+          key: 'selected',
+          header: 'Value',
+          render: (row) => Number(row.selected),
+          sortable: false
+        }
+      ]}
+      rows={rows}
+      rowKey={(row) => row.id}
+    />
+  )
+  expect(screen.getByRole('table', { name: 'Comparison' })).toBeInTheDocument()
+  expect(screen.getByRole('rowheader', { name: 'Alpha' })).toHaveAttribute(
+    'scope',
+    'row'
+  )
+  expect(screen.getAllByRole('cell')).toHaveLength(rows.length)
 })

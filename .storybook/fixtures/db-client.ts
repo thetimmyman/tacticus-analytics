@@ -1,20 +1,120 @@
-/** Read-only synthetic data for explicitly declared native navigation stories.
+import { bossScene, bossTable, bossRpc } from './boss-performance'
+import { guildResultsExample } from './guild-results'
+import { sampleHeroes } from './war-activity'
+import {
+  profileGrants,
+  profileTable,
+  profileScene,
+  profilePasswordResult
+} from './personal-profile'
+/** Synthetic data for explicitly declared native stories.
  * This module is selected only by Storybook's resolver. Production uses the
- * real client. Unknown reads and every write are unsupported; no network or
- * credentials are used here. These fixtures qualify presentation, not auth.
+ * real client. Unknown operations are unsupported. Simulated changes stay in
+ * memory for the current example. No network or credentials are used here.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
+
+import {
+  performanceStory,
+  performanceTable,
+  performanceRpc
+} from './performance'
+import { settingsScene, settingsTable } from './guild-settings'
+import { memberScene, memberTable, memberRpc } from './guild-members'
+import { trendsScene, trendsTable, trendsRpc } from './guild-trends'
+import { usageStory, usageRpc } from './token-usage'
+import { guildTeamsScene, rosterResult } from './guild-teams'
+import { reportStory, reportTable, reportRpc } from './player-reports'
+import { exampleTeam } from './officer-review'
+import { standingRpc, standingTable } from './standings'
+import {
+  clusterScene,
+  clusterReportTable,
+  clusterReportRpc
+} from './cluster-analytics'
+import { warRoomScene, roomCatalog } from './war-room'
+import { combinationsCatalog, combinationsScene } from './war-combinations'
+import { configScene, configTable } from './war-config'
+import { mapScene, mapsTable } from './war-maps'
+import { metricsScene, metricsTable } from './war-metrics'
+import { detailScene } from './war-detail'
+import { publicDirectory } from './public-guilds'
+import { explorerScene, explorerQuery } from './war-explorer'
+import { warReportScene, warReportsTable } from './war-reports'
+import { managementStory, exampleCluster } from './cluster-management'
+import { guideTeams } from './boss-guide'
+import { raidLog } from './raid-log'
+
+function atlasScene() {
+  const id = new URLSearchParams(window.location.search).get('id') ?? ''
+  return id.startsWith('ui-meta-atlas--') ? id.split('--')[1] : null
+}
+
+function standingsStory() {
+  const id = new URLSearchParams(window.location.search).get('id')
+  return id?.startsWith('ui-season-standings--') ? id : null
+}
+const raidStory = () => {
+  const id = new URLSearchParams(window.location.search).get('id')
+  return id?.startsWith('ui-raid-command--') ? id : null
+}
 
 function scene() {
   const id = new URLSearchParams(window.location.search).get('id') ?? ''
   if (
     !id.startsWith('navigation-mobile-nav--') &&
+    !id.startsWith('ui-guild-briefing--') &&
+    !id.startsWith('ui-sync-status--') &&
+    !id.startsWith('ui-roster-collection--') &&
+    !id.startsWith('ui-roster-development--') &&
+    !id.startsWith('ui-raid-command--') &&
+    !bossScene() &&
+    !warRoomScene() &&
+    !combinationsScene() &&
+    !configScene() &&
+    !mapScene() &&
+    !metricsScene() &&
+    !detailScene() &&
+    !explorerScene() &&
+    !warReportScene() &&
+    !managementStory() &&
+    !clusterScene() &&
+    !atlasScene() &&
+    !standingsStory() &&
+    !performanceStory() &&
+    !usageStory() &&
+    !settingsScene() &&
+    !memberScene() &&
+    !trendsScene() &&
+    !guildTeamsScene() &&
+    !reportStory() &&
     id !== 'ui-mobile-primitives--corner-stack'
   )
     return null
   const inactive = id.endsWith('--inactive-account')
-  const role = id.endsWith('--officer') ? 'officer' : 'member'
+  const role =
+    managementStory() ||
+    clusterScene() ||
+    (settingsScene() && !id.endsWith('--officer'))
+      ? 'leader'
+      : id.startsWith('ui-guild-briefing--officer') ||
+          id.startsWith('ui-roster-development--') ||
+          id.endsWith('--officer') ||
+          (Boolean(standingsStory()) && !id.endsWith('--member')) ||
+          (Boolean(configScene()) && !id.endsWith('--member')) ||
+          (Boolean(mapScene()) && !id.endsWith('--member')) ||
+          Boolean(usageStory()) ||
+          Boolean(memberScene()) ||
+          (Boolean(trendsScene()) && !id.endsWith('--member')) ||
+          (Boolean(performanceStory()) && !id.endsWith('--member')) ||
+          (Boolean(guildTeamsScene()) && !id.endsWith('--local')) ||
+          id === 'ui-player-reports--lookup' ||
+          id === 'ui-player-reports--comparison' ||
+          id === 'ui-guild-briefing--daily' ||
+          id === 'ui-roster-collection--member'
+        ? 'officer'
+        : 'member'
   return {
     inactive,
     role,
@@ -54,7 +154,9 @@ const mfaApi = {
   listFactors: async () => {
     const scene = mfaScene() ?? ''
     const enrolled =
-      scene.startsWith('enrolled') || scene.startsWith('challenge')
+      scene.startsWith('enrolled') ||
+      scene.startsWith('challenge') ||
+      profileScene() === 'password-code'
     const factors = enrolled ? [exampleFactor] : []
     return {
       data: { all: factors, totp: factors, phone: [], webauthn: [] },
@@ -99,16 +201,179 @@ const client = {
       error: null
     }),
     mfa: mfaApi,
+    updateUser: async () => profilePasswordResult('change') ?? unsupported(),
+    resetPasswordForEmail: async () =>
+      profilePasswordResult('reset') ?? unsupported(),
+    oauth: {
+      listGrants: async () => profileGrants() ?? unsupported()
+    },
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (table === 'public_guild_snapshots_explore') return publicDirectory()
+    if (bossScene()) {
+      const data = bossTable(table)
+      if (data) return data
+    }
+    const profile = profileTable(table)
+    if (profile) return profile
+    if (warRoomScene() && table === 'hero_mappings') return roomCatalog()
+    if (combinationsScene() && table === 'hero_mappings')
+      return combinationsCatalog()
+    if (configScene()) {
+      const data = configTable(configScene(), table)
+      if (data) return data
+    }
+    if (mapScene()) {
+      const data = mapsTable(mapScene(), table)
+      if (data) return data
+    }
+    if (metricsScene()) {
+      const fixture = metricsTable(metricsScene(), table)
+      if (fixture) return fixture
+    }
+    if (explorerScene() && table.startsWith('guild_war_'))
+      return explorerQuery(table)
+    if (warReportScene()) {
+      const result = warReportsTable(warReportScene(), table)
+      if (result) return result
+    }
+    if (managementStory() && table === 'clusters') {
+      return {
+        select: () => ({
+          eq: () => ({
+            single: () =>
+              managementStory() === 'identity-error'
+                ? Promise.resolve({
+                    data: null,
+                    error: { message: 'Example interrupted' }
+                  })
+                : resolved(exampleCluster)
+          })
+        })
+      }
+    }
+    if (clusterScene()) {
+      const result = clusterReportTable(clusterScene(), table)
+      if (result) return result
+    }
+    if (
+      table === 'meta_teams' &&
+      new URLSearchParams(window.location.search)
+        .get('id')
+        ?.startsWith('ui-boss-guide--')
+    ) {
+      return {
+        select: () => ({
+          order: () => ({ order: () => ({ eq: () => resolved(guideTeams) }) })
+        })
+      }
+    }
+    if (settingsScene()) {
+      const fixture = settingsTable(table)
+      if (fixture) return fixture
+    }
+    if (memberScene()) {
+      const fixture = memberTable(table)
+      if (fixture) return fixture
+    }
+    if (trendsScene()) {
+      const fixture = trendsTable(table)
+      if (fixture) return fixture
+    }
+    if (performanceStory()) {
+      const fixture = performanceTable(table)
+      if (fixture) return fixture
+    }
+    const report = reportStory()
+    if (report) {
+      const fixture = reportTable(report, table)
+      if (fixture) return fixture
+    }
+    const standings = standingsStory()
+    if (standings) {
+      const fixture = standingTable(standings, table)
+      if (fixture) return fixture
+    }
+    if (
+      (detailScene().startsWith('activity-') ||
+        new URLSearchParams(window.location.search)
+          .get('id')
+          ?.startsWith('wars-my-war--')) &&
+      table === 'hero_mappings'
+    )
+      return { select: () => ({ order: () => resolved(sampleHeroes) }) }
+    if (
+      table === 'hero_mappings' &&
+      new URLSearchParams(window.location.search)
+        .get('id')
+        ?.startsWith('ui-guild-briefing--officer')
+    )
+      return { select: () => ({ not: () => resolved(exampleTeam) }) }
+    const raid = raidStory()
+    if (raid) {
+      if (table === 'EOT_GR_data') return raidLog(raid)
+      if (table === 'meta_teams')
+        return { select: () => ({ order: () => resolved([]) }) }
+      if (table === 'guild_config')
+        return {
+          select: () => ({
+            eq: () => ({
+              single: () => resolved(null),
+              abortSignal: () => ({ maybeSingle: () => resolved(null) })
+            })
+          })
+        }
+      if (table === 'player_mapping')
+        return {
+          select: () => ({
+            eq: () => ({ eq: () => ({ in: () => resolved([]) }) })
+          })
+        }
+      if (table === 'player_avatar_frames')
+        return { select: () => resolved([]) }
+    }
+    if (
+      new URLSearchParams(window.location.search)
+        .get('id')
+        ?.startsWith('ui-roster-collection--')
+    ) {
+      if (table === 'hero_mappings')
+        return { select: () => ({ order: () => resolved([]) }) }
+      if (table === 'meta_teams') {
+        const ordered = { eq: () => resolved([]) }
+        return { select: () => ({ order: () => ({ order: () => ordered }) }) }
+      }
+    }
+    if (atlasScene() && table === 'guild_config')
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () => resolved(null),
+            single: () =>
+              resolved({
+                guild_code: 'EXAMPLE',
+                display_name: 'Example Vanguard',
+                guild_tag: 'Example',
+                cluster_code: null
+              })
+          })
+        })
+      }
     if (table !== 'player_with_cluster') return unsupported()
     const chain = {
       select(fields: string) {
         if (
           fields !==
-          'guild_code, cluster_code, role, display_name, theme_preference'
+            'guild_code, cluster_code, role, display_name, theme_preference' &&
+          !(
+            (standings ||
+              atlasScene() ||
+              performanceStory() ||
+              clusterScene()) &&
+            fields === 'cluster_code, guild_code'
+          )
         )
           return unsupported()
         return chain
@@ -120,11 +385,23 @@ const client = {
       single() {
         const current = scene()
         return resolved(
-          !current || current.inactive
+          !current ||
+            current.inactive ||
+            atlasScene() === 'no-guild' ||
+            standings?.endsWith('--no-guild')
             ? null
             : {
                 guild_code: 'EXAMPLE',
-                cluster_code: null,
+                cluster_code:
+                  managementStory() ||
+                  clusterScene() ||
+                  standings ||
+                  atlasScene() ||
+                  report ||
+                  (performanceStory() &&
+                    !performanceStory().endsWith('--member'))
+                    ? 'EX'
+                    : null,
                 role: current.role,
                 display_name: 'Example Vanguard with a long display name',
                 theme_preference: 'dark'
@@ -136,6 +413,50 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    const atlas = atlasScene()
+    if (atlas && name === 'get_guild_meta_analysis')
+      return guildResultsExample(atlas, args)
+    if (bossScene()) {
+      const data = bossRpc(name, args)
+      if (data) return data
+    }
+    if (clusterScene()) {
+      const result = clusterReportRpc(clusterScene(), name)
+      if (result) return result
+    }
+    if (memberScene()) {
+      const fixture = memberRpc(memberScene(), name, args)
+      if (fixture) return fixture
+    }
+    if (trendsScene()) {
+      const fixture = trendsRpc(trendsScene(), name, args)
+      if (fixture) return fixture
+    }
+    if (usageStory()) {
+      const fixture = usageRpc(name)
+      if (fixture) return fixture
+    }
+    if (performanceStory()) {
+      const fixture = performanceRpc(performanceStory(), name, args)
+      if (fixture) return fixture
+    }
+    if (guildTeamsScene() && name === 'get_guild_team_roster')
+      return rosterResult(guildTeamsScene(), args)
+    const report = reportStory()
+    if (report) {
+      const fixture = reportRpc(report, name, args)
+      if (fixture) return fixture
+    }
+    const standings = standingsStory()
+    if (standings) {
+      const fixture = standingRpc(standings, name)
+      if (fixture) return fixture
+    }
+    if (raidStory() && name === 'get_player_performance_summary') {
+      return { abortSignal: () => resolved([]) }
+    }
+    if (raidStory() && name === 'get_player_boss_performance')
+      return resolved([])
     if (
       name === 'get_duplicate_display_labels' &&
       Object.keys(args).length === 0
@@ -145,6 +466,27 @@ const client = {
       name === 'get_distinct_seasons_for_guild' &&
       args.p_guild === 'EXAMPLE'
     ) {
+      const id = new URLSearchParams(location.search).get('id')
+      if (id === 'ui-sync-status--season-retry') {
+        performance.mark('season-example:read')
+        if (performance.getEntriesByName('season-example:read').length === 1) {
+          return {
+            abortSignal: async () => ({
+              error: { message: 'Seasons unavailable in this example' },
+              data: null,
+              status: 503
+            })
+          }
+        }
+      }
+      if (id === 'ui-sync-status--season-loading') {
+        return {
+          abortSignal: async () => {
+            await new Promise((resolve) => setTimeout(resolve, 2200))
+            return { data: ['112', '111'], error: null, status: 200 }
+          }
+        }
+      }
       return resolved(['112', '111'])
     }
     return unsupported()
@@ -156,5 +498,19 @@ export function dbClient(): SupabaseClient<Database> {
 }
 
 export const storageClient = unsupported
-export const authenticatedDbClient = unsupported
-export const assertClientSession = unsupported
+export function authenticatedDbClient() {
+  if (reportStory().endsWith('--lap-failure')) return dbClient()
+  return unsupported()
+}
+export async function assertClientSession() {
+  if (
+    !explorerScene() &&
+    !bossScene() &&
+    !clusterScene() &&
+    !raidStory() &&
+    !reportStory() &&
+    !performanceStory() &&
+    !trendsScene()
+  )
+    return unsupported()
+}

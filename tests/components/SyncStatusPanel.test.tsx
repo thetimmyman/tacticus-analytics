@@ -1,8 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within
+} from '@testing-library/react'
 import { useEffect } from 'react'
 import { SyncStatusPanel } from '@/app/components/ui/SyncStatusPanel'
 import {
+  StatusSlot,
+  HostedStatusScope,
   CornerDockProvider,
   useCornerDock
 } from '@/app/providers/CornerDockContext'
@@ -17,6 +25,7 @@ vi.mock('@/app/hooks/useToast', () => ({
     toast: {
       success: mockToastSuccess,
       error: mockToastError,
+      info: vi.fn(),
       warning: mockToastWarning
     }
   })
@@ -61,11 +70,14 @@ const syncOk = {
 function mockFetch(options: {
   freshness?: unknown
   sync?: unknown
+  health?: unknown
 }): ReturnType<typeof vi.fn> {
   const fn = vi.fn(async (url: string, _init?: RequestInit) => {
     if (String(url).includes('/api/sync/freshness')) {
       return options.freshness ?? freshnessResponse(null)
     }
+    if (String(url) === '/api/health/status')
+      return options.health ?? syncFailed
     return options.sync ?? syncFailed
   })
   global.fetch = fn as unknown as typeof fetch
@@ -81,8 +93,10 @@ function RegisteredDockProbe() {
 }
 
 async function expandPanel() {
-  const sys = await screen.findByText('SYS')
-  fireEvent.click(sys)
+  const toggle = await screen.findByRole('button', {
+    name: /open sync status panel/i
+  })
+  fireEvent.click(toggle)
 }
 
 describe('SyncStatusPanel', () => {
@@ -103,11 +117,33 @@ describe('SyncStatusPanel', () => {
   it('renders collapsed indicator after mount', async () => {
     render(<SyncStatusPanel />)
 
-    expect(await screen.findByText('SYS')).toBeInTheDocument()
-    expect(screen.queryByText('MACHINE SPIRIT')).toBeNull()
+    expect(await screen.findByText('Sync')).toBeInTheDocument()
+    expect(screen.queryByText('Guild sync')).toBeNull()
   })
 
-  it('hides the floating SYS chip while a corner dock is active', async () => {
+  it('names the sync button, focuses the panel and restores focus after Escape', async () => {
+    render(<SyncStatusPanel />)
+    const trigger = await screen.findByRole('button', {
+      name: /open sync status panel/i
+    })
+    expect(trigger).toHaveTextContent('Sync')
+    fireEvent.click(trigger)
+    const collapse = await screen.findByRole('button', {
+      name: /collapse sync status panel/i
+    })
+    await waitFor(() => expect(collapse).toHaveFocus())
+    const focus = vi.spyOn(trigger, 'focus')
+    fireEvent.keyDown(collapse, { key: 'Escape' })
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: /open sync status panel/i })
+      ).toHaveFocus()
+    )
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(screen.queryByRole('dialog', { name: /guild sync/i })).toBeNull()
+  })
+
+  it('hides the floating sync control while a corner dock is active', async () => {
     render(
       <CornerDockProvider>
         <RegisteredDockProbe />
@@ -116,9 +152,160 @@ describe('SyncStatusPanel', () => {
     )
 
     expect(await screen.findByText('dock active')).toBeInTheDocument()
-    expect(screen.queryByText('SYS')).toBeNull()
+    expect(screen.queryByText('Sync')).toBeNull()
   })
 
+  it('moves the same check into the active header and distinguishes a failed check from an outage', async () => {
+    mockGuildCode = 'GUILD'
+    const requests = mockFetch({
+      freshness: freshnessResponse(12),
+      health: {
+        ok: false,
+        status: 503,
+        json: async () => ({ state: 'red', summary: 'Status check failed' })
+      }
+    })
+    render(
+      <CornerDockProvider>
+        <header>
+          <StatusSlot layout="mobile" />
+          <StatusSlot layout="desktop" />
+        </header>
+        <HostedStatusScope />
+        <SyncStatusPanel />
+      </CornerDockProvider>
+    )
+    const header = within(screen.getByRole('banner'))
+    expect(
+      await header.findByRole('button', { name: /open sync status panel/i })
+    ).toBeVisible()
+    expect(
+      screen.getAllByRole('button', { name: /open sync status panel/i })
+    ).toHaveLength(1)
+    await expandPanel()
+    expect(await screen.findByText('Service status unavailable')).toBeVisible()
+    expect(screen.queryByText('Down')).toBeNull()
+    expect(screen.getByText('Feeds current')).toBeVisible()
+    const retry = screen.getByRole('button', { name: 'Check again' })
+    requests.mockImplementation(async (url: string) =>
+      url === '/api/health/status'
+        ? {
+            ok: true,
+            json: async () => ({
+              state: 'yellow',
+              summary: 'Updates delayed across the service'
+            })
+          }
+        : freshnessResponse(10)
+    )
+    fireEvent.click(retry)
+    expect(
+      await screen.findByText('Updates delayed across the service')
+    ).toBeVisible()
+    expect(screen.getByText('Degraded')).toBeVisible()
+    expect(
+      requests.mock.calls.every(([, init]) => init?.method !== 'POST')
+    ).toBe(true)
+  })
+  it('keeps invalid service reports and failed guild checks out of the outage state', async () => {
+    mockGuildCode = 'GUILD'
+    mockFetch({
+      freshness: syncFailed,
+      health: { ok: true, json: async () => ({ state: 'blue' }) }
+    })
+    render(
+      <CornerDockProvider>
+        <HostedStatusScope />
+        <SyncStatusPanel />
+      </CornerDockProvider>
+    )
+    await expandPanel()
+    expect(await screen.findByText('Service status unavailable')).toBeVisible()
+    expect(screen.getByText('Update time unavailable')).toBeVisible()
+    expect(screen.queryByText(/Feeds stopped|No data yet|^Down$/)).toBeNull()
+  })
+  it.each([
+    [
+      202,
+      { success: true, skipped: 'sync_in_progress' },
+      'A guild sync is already running.'
+    ],
+    [
+      200,
+      { success: true, partial: true },
+      'Only part of the guild data was updated.'
+    ],
+    [
+      429,
+      { error: { metadata: { retryAfter: 73 } } },
+      'Please wait 73 seconds before syncing again.'
+    ],
+    [
+      500,
+      { error: { metadata: { requiresNewKey: true } } },
+      'Ask a guild leader to check the saved API key.'
+    ]
+  ] as const)(
+    'never reports completion for a non-final response %s',
+    async (status, body, notice) => {
+      mockGuildCode = 'GUILD'
+      const requests = mockFetch({
+        freshness: freshnessResponse(120),
+        sync: { status, ok: status < 300, json: async () => body }
+      })
+      render(<SyncStatusPanel />)
+      await expandPanel()
+      const sync = await screen.findByTitle('Click to sync guild data')
+      fireEvent.click(sync)
+      expect(await screen.findByText(notice)).toBeVisible()
+      expect(mockToastSuccess).not.toHaveBeenCalled()
+      expect(screen.queryByText('Sync completed')).toBeNull()
+      expect(screen.getByText('Feeds current')).toBeVisible()
+      if (status === 202 || status === 429) expect(sync).toBeDisabled()
+      expect(
+        requests.mock.calls.filter(([, init]) => init?.method === 'POST')
+      ).toHaveLength(1)
+    }
+  )
+  it('keeps one service check during guild resolution and aborts an old request before an account change', async () => {
+    const requests = mockFetch({ freshness: freshnessResponse(120) })
+    requests.mockImplementation(async (url: string) => {
+      if (url === '/api/guild/trigger-sync') return new Promise(() => {})
+      if (url === '/api/sync/freshness') return freshnessResponse(120)
+      return {
+        ok: true,
+        json: async () => ({ state: 'green', summary: 'Last sync 2m ago' })
+      }
+    })
+    const shell = () => (
+      <CornerDockProvider>
+        <HostedStatusScope />
+        <SyncStatusPanel />
+      </CornerDockProvider>
+    )
+    const { rerender } = render(shell())
+    await screen.findByRole('button', { name: /Operational/ })
+    mockGuildCode = 'GUILD'
+    rerender(shell())
+    await screen.findByRole('button', { name: /Up to date/ })
+    await expandPanel()
+    const sync = await screen.findByTitle('Click to sync guild data')
+    fireEvent.click(sync)
+    fireEvent.click(sync)
+    const posts = requests.mock.calls.filter(
+      ([, init]) => init?.method === 'POST'
+    )
+    expect(posts).toHaveLength(1)
+    expect(posts[0]?.[1]?.signal?.aborted).toBe(false)
+    mockGuildCode = 'OTHER'
+    rerender(shell())
+    expect(posts[0]?.[1]?.signal?.aborted).toBe(true)
+    await screen.findByRole('button', { name: /Update time unavailable/i })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(
+      requests.mock.calls.filter(([url]) => url === '/api/health/status')
+    ).toHaveLength(1)
+  })
   it('expands and triggers manual sync', async () => {
     mockGuildCode = 'GUILD'
     const fetchMock = mockFetch({})
@@ -170,8 +357,8 @@ describe('SyncStatusPanel', () => {
     render(<SyncStatusPanel />)
     await expandPanel()
 
-    expect(await screen.findByText('INGEST_STOPPED')).toBeInTheDocument()
-    expect(screen.getByText('FEED_STOPPED')).toBeInTheDocument()
+    expect(await screen.findByText('Feeds stopped')).toBeInTheDocument()
+    expect(screen.getByText('Updates stopped')).toBeInTheDocument()
     expect(screen.getByText('5 days ago')).toBeInTheDocument()
   })
 
@@ -189,9 +376,9 @@ describe('SyncStatusPanel', () => {
     fireEvent.click(await screen.findByTitle('Click to sync guild data'))
 
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled())
-    expect(await screen.findByText('SYNC SUCCESSFUL')).toBeInTheDocument()
-    expect(screen.getByText('INGEST_STOPPED')).toBeInTheDocument()
-    expect(screen.getByText('FEED_STOPPED')).toBeInTheDocument()
+    expect(await screen.findByText('Sync completed')).toBeInTheDocument()
+    expect(screen.getByText('Feeds stopped')).toBeInTheDocument()
+    expect(screen.getByText('Updates stopped')).toBeInTheDocument()
   })
 
   it('never claims API degradation the way the old panel did on a healthy feed', async () => {
@@ -201,9 +388,9 @@ describe('SyncStatusPanel', () => {
     render(<SyncStatusPanel />)
     await expandPanel()
 
-    expect(await screen.findByText('INGEST_OK')).toBeInTheDocument()
-    expect(screen.getByText('OPERATIONAL')).toBeInTheDocument()
-    expect(screen.queryByText(/^API_/)).toBeNull()
+    expect(await screen.findByText('Feeds current')).toBeInTheDocument()
+    expect(screen.getByText('Up to date')).toBeInTheDocument()
+    expect(screen.queryByText(/API.+(?:down|degraded|unavailable)/i)).toBeNull()
   })
 
   it('surfaces a failed manual sync without touching the ingest verdict', async () => {
@@ -216,8 +403,8 @@ describe('SyncStatusPanel', () => {
     fireEvent.click(await screen.findByTitle('Click to sync guild data'))
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalled())
-    expect(await screen.findByText('SYNC_FAILED')).toBeInTheDocument()
-    expect(screen.getByText('INGEST_OK')).toBeInTheDocument()
-    expect(screen.queryByText('SYNC SUCCESSFUL')).toBeNull()
+    expect(await screen.findByText('Sync failed')).toBeInTheDocument()
+    expect(screen.getByText('Feeds current')).toBeInTheDocument()
+    expect(screen.queryByText('Sync completed')).toBeNull()
   })
 })

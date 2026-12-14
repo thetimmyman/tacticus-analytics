@@ -50,7 +50,9 @@ export function zoneIconUrl(
 ): string | null {
   if (!visualId) return null
   // Config is camelCase; bundles are lowercase.
-  const rel = index.zoneIcons[visualId.toLowerCase()]
+  // The game config spells the Armoury visual differently from the asset.
+  const key = visualId.toLowerCase()
+  const rel = index.zoneIcons[key === 'armory' ? 'armoury' : key]
   return rel ? `${ASSET_BASE}/${rel}` : null
 }
 
@@ -59,26 +61,42 @@ export function boardThumbnailUrl(boardId: string): string | null {
   return rel ? `${ASSET_BASE}/${rel}` : null
 }
 
-/** Season whose zone grid best explains the observed zone types; the first one without signal. */
-export function inferSeasonId(observedZoneTypes: readonly string[]): string {
-  const fallback = guildWarSeasonIds[0] ?? ''
-  if (observedZoneTypes.length === 0) return fallback
-  const observed = new Set(observedZoneTypes)
-  let bestId = fallback
-  let bestScore = -1
-  for (const id of guildWarSeasonIds) {
-    const grid = index.seasons[id]?.zoneGrid ?? []
-    const zones = grid.flat()
-    if (zones.length === 0) continue
-    const score = zones.reduce((n, z) => n + (observed.has(z) ? 1 : 0), 0)
-    if (score > bestScore) {
-      bestScore = score
-      bestId = id
-    }
-  }
-  return bestId
+/** Several rotations share a grid. Never break a tie with a made-up season. */
+export function matchSeasonIds(observedZoneTypes: readonly string[]) {
+  const layouts = guildWarSeasonIds.map((id) => ({
+    id,
+    zones: new Set(index.seasons[id]?.zoneGrid.flat() ?? [])
+  }))
+  const observed = [
+    ...new Set(observedZoneTypes.map((zone) => zone.trim()))
+  ].filter((zone) => layouts.some((layout) => layout.zones.has(zone)))
+  if (!observed.length) return []
+  return layouts
+    .filter((layout) => observed.every((zone) => layout.zones.has(zone)))
+    .map((layout) => layout.id)
 }
 
+const effects: Record<string, string> = {
+  EnvFlakFire_Regional: 'Flak fire · Regional',
+  EnvDefenderHealthBuff2_Global: 'Defender health · Global',
+  EnvArmourSupplies_Regional: 'Armour supplies · Regional',
+  EnvArtillerySupport_Regional: 'Artillery support · Regional',
+  EnvAngelsOfDeath_Regional: 'Angels of Death · Regional',
+  EnvFortified_Local: 'Fortified · Local',
+  EnvValkyrieStrike_Global: 'Valkyrie strike · Global'
+}
+export function zoneEffect(buffId?: string | null) {
+  if (!buffId) return 'None'
+  return effects[buffId] ?? 'Unknown effect'
+}
+export function boardsForSpawn(pool: GuildWarMapPoolEntry[], spawn: string) {
+  return spawn === 'all'
+    ? pool
+    : pool.filter(
+        (entry) =>
+          entry.spawnPointsSet != null && String(entry.spawnPointsSet) === spawn
+      )
+}
 export function seasonLabel(seasonId: string): string {
   const suffix = seasonId.replace(/^guildWarSeason/, '')
   return suffix ? `Season ${suffix}` : seasonId

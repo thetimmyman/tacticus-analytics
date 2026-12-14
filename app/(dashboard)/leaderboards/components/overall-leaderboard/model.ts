@@ -83,7 +83,18 @@ export function attachHistoricalRankings(
         ? historicalRanks.reduce((sum, rank) => sum + rank, 0) /
           historicalRanks.length
         : undefined
-    const nextPlayer: PlayerStats = { ...player }
+    const nextPlayer: PlayerStats = {
+      ...player,
+      rankHistory: [
+        ...last5Seasons
+          .map(
+            (season) =>
+              rankingsBySeason.get(season)?.get(player.stableKey) ?? null
+          )
+          .reverse(),
+        currentRank
+      ]
+    }
 
     if (typeof priorRank === 'number') nextPlayer.priorSeasonRank = priorRank
     if (typeof rankChange === 'number') nextPlayer.rankChange = rankChange
@@ -98,11 +109,11 @@ export function attachHistoricalRankings(
 export function buildLeaderboardTokenRatioMaps(
   players: PlayerStats[],
   tokenStats: SeasonTokenStats[] | null
-): TokenRatioMaps {
+): TokenRatioMaps & { usesParticipation: boolean } {
   if (tokenStats && tokenStats.length > 0) {
     const clusterRatios = buildTokenRatioMapsFromStats(tokenStats, ['cluster'])
     if (clusterRatios.max.size > 0 || clusterRatios.average.size > 0) {
-      return clusterRatios
+      return { ...clusterRatios, usesParticipation: false }
     }
   }
 
@@ -154,6 +165,7 @@ export function buildLeaderboardTokenRatioMaps(
   })
 
   return {
+    usesParticipation: true,
     max: deriveParticipationShareRatiosFromParticipants(participants, 'max'),
     average: deriveParticipationShareRatiosFromParticipants(
       participants,
@@ -176,7 +188,7 @@ export function enhanceLeaderboardPlayers(options: {
       typeof player.percentVsCluster === 'number'
         ? player.percentVsCluster
         : null
-    const safeBasePercent = basePercent ?? -999
+
     const ratio = options.selectedTokenModeAvailable
       ? getTokenRatioForIdentifiers(
           options.selectedTokenRatios,
@@ -185,13 +197,12 @@ export function enhanceLeaderboardPlayers(options: {
           1
         )
       : 1
-    const tokenWeightedPercent = options.selectedTokenModeAvailable
-      ? applyTokenWeightingPercent(safeBasePercent, ratio)
-      : safeBasePercent
+    const tokenWeightedPercent =
+      options.selectedTokenModeAvailable && basePercent != null
+        ? applyTokenWeightingPercent(basePercent, ratio)
+        : null
     const performanceValue =
-      effectiveMode === 'token-weighted'
-        ? tokenWeightedPercent
-        : safeBasePercent
+      effectiveMode === 'token-weighted' ? tokenWeightedPercent : basePercent
 
     return {
       ...player,
@@ -241,29 +252,24 @@ export function filterAndSortLeaderboardPlayers(options: {
     )
   }
 
-  if (options.searchTerm) {
-    const lowered = options.searchTerm.toLowerCase()
+  const lowered = options.searchTerm.trim().toLowerCase()
+  if (lowered) {
     filtered = filtered.filter((player) =>
       player.displayName.toLowerCase().includes(lowered)
     )
   }
 
   filtered.sort((left, right) => {
-    // Unranked rows always trail ranked rows, in either direction.
-    if (options.sortField === 'rank') {
-      const leftRanked = left.scoreRank != null
-      const rightRanked = right.scoreRank != null
-      if (leftRanked !== rightRanked) return leftRanked ? -1 : 1
-    }
-
-    const getValue = (player: EnhancedPlayerStats): number | string => {
+    const getValue = (
+      player: EnhancedPlayerStats
+    ): number | string | null | undefined => {
       switch (options.sortField) {
         case 'rank':
-          return player.scoreRank ?? 999
+          return player.scoreRank
         case 'rankChange':
-          return player.rankChange ?? -999
+          return player.rankChange
         case 'fiveSeasonAvg':
-          return player.fiveSeasonAvgRank ?? 999
+          return player.fiveSeasonAvgRank
         case 'name':
           return player.displayName.toLowerCase()
         case 'guild':
@@ -271,19 +277,22 @@ export function filterAndSortLeaderboardPlayers(options: {
         case 'totalDamage':
           return player.totalDamage
         case 'battles':
-          return player.battleCount
+          return player.allBattleCount
         case 'avgDamage':
           return player.avgDamage
         case 'percentVsCluster':
-          return player.performanceValue ?? -999
+          return player.performanceValue
         case 'bombs':
           return player.bombsUsed
         case 'kills':
-          return player.bossesKilled
+          return player.allBossesKilled
       }
     }
     const leftValue = getValue(left)
     const rightValue = getValue(right)
+    // Missing readings always trail recorded values, including zero.
+    if (leftValue == null) return rightValue == null ? 0 : 1
+    if (rightValue == null) return -1
 
     if (options.sortDirection === 'asc') {
       return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0
@@ -334,14 +343,6 @@ export function getScoringPresentation(options: {
       ? description
       : 'Token weighting unavailable - showing battle-weighted results.'
   }
-}
-
-export function getRankBadge(rank: number | null | undefined): string {
-  return rank ? `#${rank}` : '#-'
-}
-
-export function getGuildColor(guild: string, userGuild: string): string {
-  return guild === userGuild ? 'text-(--primary)' : 'text-primary-wh40k'
 }
 
 export function getLeaderboardRowKey(player: PlayerStats): string {

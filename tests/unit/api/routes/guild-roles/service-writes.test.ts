@@ -13,7 +13,10 @@ vi.mock('@/app/lib/discord/role-reconciler', () => ({
   reconcileGuildRoles: vi.fn().mockResolvedValue({ assigned: 0 })
 }))
 
-import { POST as saveConfig } from '@/app/api/guild-roles/config/route'
+import {
+  GET as readConfig,
+  POST as saveConfig
+} from '@/app/api/guild-roles/config/route'
 import { POST as reconcile } from '@/app/api/guild-roles/reconcile/route'
 import { db, serviceDb } from '@/app/lib/db'
 import { requireGuildOfficerOrClusterLeader } from '@/app/lib/auth/guild-permissions'
@@ -99,5 +102,48 @@ describe('guild Role Reconciler routes write with the service client', () => {
       'TEST',
       expect.objectContaining({ trigger_source: 'manual_resync' })
     )
+  })
+})
+
+describe('Assignment settings and coverage shown to guilds', () => {
+  const get = () =>
+    readConfig(
+      new NextRequest(
+        'http://localhost/api/guild-roles/config?guild_code=EXAMPLE'
+      )
+    )
+  function row(data: unknown, error: unknown = null) {
+    sessionClient.from.mockReturnValueOnce({
+      select: () => ({
+        eq: () => ({ maybeSingle: () => Promise.resolve({ data, error }) })
+      })
+    })
+  }
+  it('shows effective custom percentages even when the automatic switch is off', async () => {
+    row({
+      auto_role_assign_enabled: false,
+      auto_role_assign_tier: 'optimal',
+      tier_optimal_pct: 95,
+      tier_strong_pct: 75,
+      tier_suitable_pct: 55
+    })
+    const response = await get()
+    expect(await response.json()).toMatchObject({
+      auto_role_assign_enabled: false,
+      auto_role_assign_tier: 'optimal',
+      thresholds: { optimal: 95, strong: 75, suitable: 55 }
+    })
+    expect(serviceDb).not.toHaveBeenCalled()
+  })
+  it('uses the standard thresholds only for an empty or unconfigured row', async () => {
+    row(null)
+    expect(await (await get()).json()).toMatchObject({
+      auto_role_assign_enabled: false,
+      thresholds: { optimal: 100, strong: 80, suitable: 60 }
+    })
+  })
+  it('keeps an unavailable lookup distinct from a disabled switch', async () => {
+    row(null, { message: 'Unavailable' })
+    expect((await get()).ok).toBe(false)
   })
 })

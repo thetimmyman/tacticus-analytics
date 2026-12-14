@@ -41,7 +41,7 @@ describe('PublicThemeProvider', () => {
 
     const wrapper = container.firstElementChild as HTMLElement
     await waitFor(() => {
-      expect(wrapper.style.getPropertyValue('--bg-from')).toBe('#ffffff')
+      expect(wrapper.style.getPropertyValue('--bg-from')).toBe('#f4f6f9')
     })
     expect(wrapper.style.getPropertyValue('--text-primary')).toBe('#0f172a')
     expect(document.documentElement.getAttribute('data-theme')).toBe('light')

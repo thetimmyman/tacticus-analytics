@@ -14,22 +14,15 @@ export type Unit = {
   startingHp?: number
 }
 
-export type LineupStats = {
-  lineupId: string
-  units: Unit[]
-  uses: number
-  wins: number
-  losses: number
-  winRate: number
-}
-
 export type WarResult = 'win' | 'loss' | 'draw'
 
 export type WarInfo = {
   warId: string
   warSlug: string
   status: WarStatus
-  startTime: string
+  startTime: string | null
+  warSeason?: number | null
+  battlefieldLevel?: number | null
   endTime?: string
   result?: WarResult | null
   guild: {
@@ -37,14 +30,14 @@ export type WarInfo = {
     guildName: string
     guildTag: string
     logoUrl?: string
-    score: number
+    score: number | null
   }
   opponent: {
     guildCode?: string
     guildName: string
     guildTag: string
     logoUrl?: string
-    score: number
+    score: number | null
   }
 }
 
@@ -104,6 +97,7 @@ export type ZoneCell = {
   /** Raw `zone_type`; names come from `zoneDisplayName()`, never the legacy `zone_name` column. */
   zoneType: string
   assignedPlayer?: string | null
+  assignedPlayers?: string[]
   status: 'assigned' | 'available' | 'locked' | 'destroyed'
   offense: {
     attacks: number
@@ -124,14 +118,14 @@ export type RecentAttempt = {
   attackerUnits: Unit[]
   defenderUnits: Unit[]
   zoneType: string
-  score: number
-  kills: number
-  buffLevel: number
+  score: number | null
+  kills: number | null
+  buffLevel: number | null
   time: string
   isGuildMember: boolean
   /** Null = unavailable (older syncs). */
   isPerfect: boolean | null
-  isFailed: boolean
+  isFailed: boolean | null
 }
 
 export type MapStats = {
@@ -152,41 +146,19 @@ export type MapStats = {
   }
 }
 
-export type CoreComposition = {
-  coreId: string
-  coreUnits: Unit[]
-  coreSize: number
-  totalUses: number
-  wins: number
-  winRate: number
-  flexOptions: Array<{
-    unit: Unit
-    frequency: number
-    winRateWithCore: number
-    uses: number
-  }>
-}
-
 export type UnitPerformance = {
   unit: Unit
+  /** Keep distinct source rows stable if two aliases resolve to the same portrait. */
+  sourceKey?: string
   uses: number
   wins: number
   losses: number
   winRate: number
-  avgScore: number
-  avgKills: number
+  avgScore: number | null
+  avgKills: number | null
 }
 
-export type TeamAnalysis = {
-  totalUsed: number
-  wins: number
-  losses: number
-  winRate: number
-  matchups: Array<{ defenderTeam: string; winRate: number; uses: number }>
-  /** The RPC returns `zone_type` under `zoneName`; the route renames it. */
-  zoneBreakdown: Array<{ zoneType: string; winRate: number; uses: number }>
-  debuffBreakdown: Array<{ debuffLevel: string; winRate: number; uses: number }>
-}
+export type { TeamAnalysis } from '@/app/lib/war/team-analysis'
 
 export type WarPlayerStatsRow = {
   player_id: string | null
@@ -220,25 +192,4 @@ export type WarStatsRow = {
   win_rate: number
   hold_rate: number
   avg_score: number
-}
-
-export type LineupStatsRow = {
-  lineup_id: string
-  units_json: unknown
-  machine_of_war: unknown
-  uses: number
-  wins: number
-  losses: number
-  win_rate: number
-  avg_score: number
-}
-
-export type HeroPerformanceRow = {
-  hero_key: string
-  uses: number
-  wins: number
-  losses: number
-  win_rate: number
-  avg_score: number
-  avg_kills: number
 }

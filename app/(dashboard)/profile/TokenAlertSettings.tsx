@@ -1,106 +1,76 @@
 'use client'
 
-import { Switch, Button } from '@tacticus/ui-kit'
-import {
-  Bell,
-  Bomb,
-  Clock,
-  Flame,
-  Loader2,
-  Moon,
-  Save as SaveIcon,
-  AlertTriangle
-} from 'lucide-react'
+import Link from 'next/link'
+import { Button, Chip, Panel, Skeleton } from '@tacticus/ui-kit'
+import { Bell, LoaderCircle, Save } from 'lucide-react'
 import { useTokenAlertSettings } from './useTokenAlertSettings'
-import {
-  DEFAULT_QUIET_END,
-  DEFAULT_QUIET_START,
-  detectTimeZone
-} from './token-alert-settings-model'
+import type { TokenAlertPrefs } from './token-alert-settings-model'
+import { AlertRow, AlertInterval } from './AlertControls'
+import { QuietHours } from './QuietHours'
 
-// Toggles need a linked Discord (also enforced on PUT); nothing renders when `available: false`.
+const fullIntervals = [15, 30, 60, 90, 120, 180, 240, 360, 480, 720]
+const burnIntervals = [15, 30, 60, 90, 120, 180, 240, 360]
+const bombIntervals = [15, 30, 60, 120, 180, 240, 360, 480, 720, 960]
+const repeatIntervals = [11, 12, 24, 48, 72, 168]
 
-// Offered values within the `alert_before_full_minutes` CHECK (15..720).
-const MINUTE_OPTIONS = [30, 60, 90, 120, 180, 240, 360, 480, 720]
-
-// DB range 11..168 hours; 11h matches the full-alert anti-flap window.
-const FULL_REPEAT_HOUR_OPTIONS = [11, 12, 24, 48, 72, 168]
-
-// Bomb regen is 18h (DB cap 960 min); a window equal to it would fire as soon as a bomb is spent.
-const BOMB_MINUTE_OPTIONS = [30, 60, 120, 180, 240, 360, 480, 720, 960]
-
-// DB range 15..360; the 6h ceiling must stay below the 11h burn re-alert hysteresis.
-const BURN_MINUTE_OPTIONS = [15, 30, 60, 90, 120, 180, 240, 360]
-
-// DB range 15..180.
-const PRE_QUIET_MINUTE_OPTIONS = [15, 30, 45, 60, 90, 120, 180]
-
-function formatMinutesLabel(minutes: number): string {
-  if (minutes < 60) return `${minutes} minutes`
-  const hours = minutes / 60
-  const hoursLabel = Number.isInteger(hours) ? String(hours) : hours.toFixed(1)
-  return `${hoursLabel} hour${hours === 1 ? '' : 's'}`
+function alertCount(draft: TokenAlertPrefs) {
+  return [
+    draft.alert_on_full,
+    draft.alert_before_full,
+    draft.alert_before_burn,
+    draft.alert_on_token_gained,
+    draft.alert_on_bomb_ready,
+    draft.alert_before_bomb_ready,
+    draft.alert_before_quiet_hours
+  ].filter(Boolean).length
 }
 
-/** 0 -> "12 AM", 13 -> "1 PM"; whole hours, matching the smallint columns. */
-function formatHourLabel(hour: number): string {
-  const suffix = hour < 12 ? 'AM' : 'PM'
-  const display = hour % 12 === 0 ? 12 : hour % 12
-  return `${display}:00 ${suffix}`
-}
-
-const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => hour)
-
-function PanelHeading() {
+function LinkDiscord() {
   return (
-    <>
-      <h2 className="text-lg font-semibold text-primary-wh40k mb-1 flex items-center gap-2">
-        <Bell className="w-5 h-5 text-(--accent)" />
-        Token Alert DMs
-      </h2>
-      <p className="text-sm text-secondary-wh40k mb-4">
-        Get a Discord DM when your raid tokens are full, about to cap, about to
-        burn, or every time you gain one — and optionally when a raid bomb is
-        ready.
-      </p>
-    </>
+    <a
+      href="#connected-accounts"
+      className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-(--card-border) px-3 py-2 text-sm font-semibold hover:inset-ring-2"
+    >
+      Link Discord
+    </a>
   )
 }
 
-/** Discord only DMs users sharing a server with the bot, so toggles would opt into nothing. */
-function BotSetupCta({ canSetupBot }: { canSetupBot: boolean }) {
+function BotSetup({ canSetupBot }: { canSetupBot: boolean }) {
   return (
-    <div className="card-wh40k p-6">
-      <PanelHeading />
-      <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 text-sm text-amber-200 space-y-2">
-        <p>
-          Token alerts arrive as DMs from the Tacticus Analytics Discord bot,
-          and Discord only lets the bot message players who share a server with
-          it — your guild&apos;s Discord server doesn&apos;t have the bot
-          installed yet.
+    <div className="space-y-2 text-sm">
+      <p>
+        Discord can only deliver alerts if you share a server with the Tacticus
+        Analytics bot.
+      </p>
+      {canSetupBot ? (
+        <Link
+          href="/guild-management/settings"
+          className="inline-flex min-h-11 items-center rounded-md bg-accent-wh40k px-3 py-2 font-medium text-on-accent-wh40k hover:inset-ring-2"
+        >
+          Set up the Tacticus Analytics Discord bot
+        </Link>
+      ) : (
+        <p className="font-medium">
+          Ask your guild leader to set up the Tacticus Analytics Discord bot.
         </p>
-        {canSetupBot ? (
-          <a
-            href="/guild-management/settings"
-            className="inline-flex px-3 py-1.5 text-xs font-semibold rounded-md bg-amber-500/20 text-amber-100 hover:bg-amber-500/30 transition-colors"
-          >
-            Set up the Tacticus Analytics Discord bot
-          </a>
-        ) : (
-          <p>
-            Ask your guild leader to set up the Tacticus Analytics Discord bot.
-            Once your guild&apos;s server has it, your alert settings unlock
-            here.
-          </p>
-        )}
-      </div>
+      )}
     </div>
   )
 }
 
+const title = (
+  <span className="flex items-center gap-2">
+    <Bell className="size-4 shrink-0" aria-hidden="true" />
+    Token alert DMs
+  </span>
+)
+
 export function TokenAlertSettings() {
   const {
     loading,
+    loadFailed,
+    reload,
     available,
     linked,
     dmBlocked,
@@ -114,538 +84,274 @@ export function TokenAlertSettings() {
     needsLink,
     showBombDetails,
     quietHoursOn,
-    quietHoursInvalid,
     fullRepeatEnabled,
     canSave,
     setBombsGroup,
     setQuietHours,
-    handleSave
+    handleSave,
+    dirty,
+    discard
   } = useTokenAlertSettings()
 
-  // No flash of "unavailable" before the first fetch.
-  if (loading || !available) return null
-
-  // Only an explicit `false` lands here; the server still accepts saves.
-  if (!botInstalled) return <BotSetupCta canSetupBot={canSetupBot} />
-
-  const disableToggles = !linked || saving
-
-  return (
-    <div className="card-wh40k p-6">
-      <PanelHeading />
-
-      {!linked && (
-        <div className="mb-4 p-3 rounded-lg border border-amber-500/30 bg-amber-500/5 text-sm text-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <span>Link your Discord account to enable token alert DMs.</span>
-          <a
-            href="#connected-accounts"
-            className="inline-flex px-3 py-1.5 text-xs font-semibold rounded-md bg-amber-500/20 text-amber-100 hover:bg-amber-500/30 transition-colors shrink-0"
+  if (loading)
+    return (
+      <Panel title={title} headingLevel={2} className="only:col-span-full">
+        <div role="status" aria-label="Loading reminders">
+          <Skeleton className="h-36 w-full rounded-lg" />
+        </div>
+      </Panel>
+    )
+  if (loadFailed)
+    return (
+      <Panel title={title} headingLevel={2} className="only:col-span-full">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="alert" className="text-sm">
+            Could not load your alert settings.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 text-sm"
+            onClick={reload}
           >
-            Link Discord
-          </a>
+            Try again
+          </Button>
+        </div>
+      </Panel>
+    )
+  if (!available) return null
+  if (!botInstalled)
+    return (
+      <Panel title={title} headingLevel={2} className="only:col-span-full">
+        <BotSetup canSetupBot={canSetupBot} />
+      </Panel>
+    )
+
+  const disabled = !linked || saving
+  function update(fields: Partial<TokenAlertPrefs>) {
+    setDraft((current) => ({ ...current, ...fields }))
+  }
+  const count = alertCount(draft)
+  return (
+    <Panel
+      title={title}
+      headingLevel={2}
+      className="only:col-span-full"
+      meta="Get Discord reminders about your raid tokens and bombs."
+      actions={
+        <Chip
+          tone={
+            !linked || dmBlocked || needsLink
+              ? 'warn'
+              : count
+                ? 'good'
+                : 'neutral'
+          }
+        >
+          {!linked || needsLink
+            ? 'Link Discord'
+            : dmBlocked
+              ? 'DMs blocked'
+              : count === 0
+                ? 'Off'
+                : count === 1
+                  ? '1 reminder'
+                  : count + ' reminders'}
+        </Chip>
+      }
+    >
+      {!linked && (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--card-border) bg-(--warning-bg) p-3 text-sm">
+          <span>Link your Discord account to enable token alert DMs.</span>
+          <LinkDiscord />
         </div>
       )}
-
       {dmBlocked && (
-        <div className="mb-4 p-3 rounded-lg border border-red-500/30 bg-red-500/5 text-sm text-red-200">
-          We couldn&apos;t DM you (DMs from server members may be off). Fix your
-          Discord privacy settings, then save to retry.
-        </div>
+        <p className="mb-2 rounded-lg border border-(--danger) bg-(--error-bg) p-3 text-sm">
+          We couldn’t DM you. Allow direct messages from server members in
+          Discord, then save to retry.
+        </p>
       )}
 
-      <div className="space-y-2">
-        <ToggleRow
+      <div className="divide-y divide-(--card-border)">
+        <AlertRow
           label="Alert when tokens are full"
           checked={draft.alert_on_full}
-          onCheckedChange={(next) =>
-            setDraft((d) => ({
-              ...d,
+          onChange={(next) =>
+            update({
               alert_on_full: next,
-              // Clear the subordinate cadence when the parent turns off (the DB enforces it).
               alert_on_full_repeat_hours: next
-                ? d.alert_on_full_repeat_hours
+                ? draft.alert_on_full_repeat_hours
                 : null
-            }))
+            })
           }
-          disabled={disableToggles}
+          disabled={disabled}
         />
-
-        <div className="flex items-start justify-between gap-4 rounded-lg border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] px-3 py-2.5">
-          <div className="flex items-start gap-3 min-w-0">
-            <Clock className="w-4 h-4 mt-0.5 text-secondary-wh40k shrink-0" />
-            <div className="min-w-0 space-y-1.5">
-              <p className="text-sm font-medium text-primary-wh40k">
-                Repeat reminders while still full
-              </p>
-              <p className="text-xs text-secondary-wh40k">
-                Re-send the full-token reminder if you remain capped.
-              </p>
-              {fullRepeatEnabled && (
-                <>
-                  <label
-                    htmlFor="token-alert-full-repeat-hours"
-                    className="sr-only"
-                  >
-                    Repeat reminder cadence
-                  </label>
-                  <select
-                    id="token-alert-full-repeat-hours"
-                    value={draft.alert_on_full_repeat_hours ?? 11}
-                    onChange={(e) =>
-                      setDraft((d) => ({
-                        ...d,
-                        alert_on_full_repeat_hours: Number(e.target.value)
-                      }))
-                    }
-                    disabled={disableToggles || !draft.alert_on_full}
-                    className="block w-full max-w-[220px] rounded-md border border-card-border/60 bg-(--bg-secondary) px-2 py-1.5 text-sm text-primary-wh40k disabled:opacity-50"
-                  >
-                    {FULL_REPEAT_HOUR_OPTIONS.map((hours) => (
-                      <option key={hours} value={hours}>
-                        Every {hours === 168 ? 'week' : `${hours} hours`}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              )}
-            </div>
-          </div>
-          <label className="flex items-center gap-2 shrink-0 cursor-pointer">
-            <span className="sr-only">Repeat reminders while still full</span>
-            <Switch
-              checked={fullRepeatEnabled}
-              onCheckedChange={(next) =>
-                setDraft((d) => ({
-                  ...d,
-                  alert_on_full_repeat_hours: next
-                    ? (d.alert_on_full_repeat_hours ?? 11)
-                    : null
-                }))
+        <AlertRow
+          label="Repeat reminders while still full"
+          hint={
+            draft.alert_on_full ? undefined : 'Turn on full-token alerts first.'
+          }
+          checked={fullRepeatEnabled}
+          onChange={(next) =>
+            update({ alert_on_full_repeat_hours: next ? 11 : null })
+          }
+          disabled={disabled || !draft.alert_on_full}
+        >
+          {fullRepeatEnabled && (
+            <AlertInterval
+              id="token-alert-full-repeat-hours"
+              label="Repeat reminder cadence"
+              choices={repeatIntervals}
+              value={draft.alert_on_full_repeat_hours ?? 11}
+              repeat
+              onChange={(alert_on_full_repeat_hours) =>
+                update({ alert_on_full_repeat_hours })
               }
-              disabled={disableToggles || !draft.alert_on_full}
+              disabled={disabled || !draft.alert_on_full}
             />
-          </label>
-        </div>
-
-        <div className="flex items-start justify-between gap-4 rounded-lg border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] px-3 py-2.5">
-          <div className="flex items-start gap-3 min-w-0">
-            <Clock className="w-4 h-4 mt-0.5 text-secondary-wh40k shrink-0" />
-            <div className="min-w-0 space-y-1.5">
-              <label
-                htmlFor="token-alert-minutes"
-                className="text-sm font-medium text-primary-wh40k block"
-              >
-                Alert {formatMinutesLabel(draft.alert_before_full_minutes)}{' '}
-                before capping
-              </label>
-              <select
-                id="token-alert-minutes"
-                value={draft.alert_before_full_minutes}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    alert_before_full_minutes: Number(e.target.value)
-                  }))
-                }
-                disabled={disableToggles}
-                className="block w-full max-w-[220px] rounded-md border border-card-border/60 bg-(--bg-secondary) px-2 py-1.5 text-sm text-primary-wh40k disabled:opacity-50"
-              >
-                {MINUTE_OPTIONS.map((minutes) => (
-                  <option key={minutes} value={minutes}>
-                    {formatMinutesLabel(minutes)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          {/* Native <label>: the shared Switch drops aria-label. */}
-          <label className="flex items-center gap-2 shrink-0 cursor-pointer">
-            <span className="sr-only">Alert before capping</span>
-            <Switch
-              checked={draft.alert_before_full}
-              onCheckedChange={(next) =>
-                setDraft((d) => ({ ...d, alert_before_full: next }))
-              }
-              disabled={disableToggles}
-            />
-          </label>
-        </div>
-
-        {/* Separate control: capping is not a loss, burning is (12h after the cap). */}
-        <div className="flex items-start justify-between gap-4 rounded-lg border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] px-3 py-2.5">
-          <div className="flex items-start gap-3 min-w-0">
-            <Flame className="w-4 h-4 mt-0.5 text-secondary-wh40k shrink-0" />
-            <div className="min-w-0 space-y-1.5">
-              <label
-                htmlFor="token-alert-burn-minutes"
-                className="text-sm font-medium text-primary-wh40k block"
-              >
-                Alert {formatMinutesLabel(draft.alert_before_burn_minutes)}{' '}
-                before burning a token
-              </label>
-              <p className="text-xs text-secondary-wh40k">
-                Once you&apos;re capped you lose a token every 12 hours. This
-                warns you while you can still spend it.
-              </p>
-              <select
-                id="token-alert-burn-minutes"
-                value={draft.alert_before_burn_minutes}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    alert_before_burn_minutes: Number(e.target.value)
-                  }))
-                }
-                disabled={disableToggles || !draft.alert_before_burn}
-                className="block w-full max-w-[220px] rounded-md border border-card-border/60 bg-(--bg-secondary) px-2 py-1.5 text-sm text-primary-wh40k disabled:opacity-50"
-              >
-                {BURN_MINUTE_OPTIONS.map((minutes) => (
-                  <option key={minutes} value={minutes}>
-                    {formatMinutesLabel(minutes)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <label className="flex items-center gap-2 shrink-0 cursor-pointer">
-            <span className="sr-only">Alert before burning a token</span>
-            <Switch
-              checked={draft.alert_before_burn}
-              onCheckedChange={(next) =>
-                setDraft((d) => ({ ...d, alert_before_burn: next }))
-              }
-              disabled={disableToggles}
-            />
-          </label>
-        </div>
-
-        <ToggleRow
+          )}
+        </AlertRow>
+        <AlertRow
+          label="Warn me before capping"
+          checked={draft.alert_before_full}
+          onChange={(alert_before_full) => update({ alert_before_full })}
+          disabled={disabled}
+        >
+          <AlertInterval
+            id="token-alert-minutes"
+            label="Time before capping"
+            value={draft.alert_before_full_minutes}
+            choices={fullIntervals}
+            onChange={(alert_before_full_minutes) =>
+              update({ alert_before_full_minutes })
+            }
+            disabled={disabled || !draft.alert_before_full}
+          />
+        </AlertRow>
+        <AlertRow
+          label="Warn me before burning a token"
+          hint="Spend a token before you miss the next one."
+          checked={draft.alert_before_burn}
+          onChange={(alert_before_burn) => update({ alert_before_burn })}
+          disabled={disabled}
+        >
+          <AlertInterval
+            id="token-alert-burn-minutes"
+            label="Time before burning a token"
+            value={draft.alert_before_burn_minutes}
+            choices={burnIntervals}
+            onChange={(alert_before_burn_minutes) =>
+              update({ alert_before_burn_minutes })
+            }
+            disabled={disabled || !draft.alert_before_burn}
+          />
+        </AlertRow>
+        <AlertRow
           label="Alert on every token gained"
           checked={draft.alert_on_token_gained}
-          onCheckedChange={(next) =>
-            setDraft((d) => ({ ...d, alert_on_token_gained: next }))
+          onChange={(alert_on_token_gained) =>
+            update({ alert_on_token_gained })
           }
-          disabled={disableToggles}
+          disabled={disabled}
         />
-      </div>
 
-      {/* Bombs: one parent control, sub-settings on demand. */}
-      <div className="mt-3 rounded-lg border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)]">
-        <label className="flex items-center justify-between gap-4 px-3 py-2.5 cursor-pointer">
-          <span className="flex items-center gap-2.5 min-w-0">
-            <Bomb className="w-4 h-4 text-secondary-wh40k shrink-0" />
-            <span className="min-w-0">
-              <span className="text-sm font-medium text-primary-wh40k block">
-                Also alert me about bombs
-              </span>
-              <span className="text-xs text-secondary-wh40k block">
-                Raid bombs recharge every 18 hours
-              </span>
-            </span>
-          </span>
-          <Switch
+        <div className={showBombDetails ? 'pb-2' : ''}>
+          <AlertRow
+            label="Also alert me about bombs"
             checked={showBombDetails}
-            onCheckedChange={setBombsGroup}
-            disabled={disableToggles}
+            onChange={setBombsGroup}
+            disabled={disabled}
           />
-        </label>
-
-        {showBombDetails && (
-          <div className="border-t border-card-border/40 px-3 py-3 space-y-2">
-            <label className="flex items-center justify-between gap-4 cursor-pointer">
-              <span className="text-sm text-primary-wh40k">
-                When a bomb is ready
-              </span>
-              <Switch
+          {showBombDetails && (
+            <div className="divide-y divide-(--card-border) rounded-lg border border-(--card-border) bg-(--bg-secondary) px-3">
+              <AlertRow
+                label="When a bomb is ready"
                 checked={draft.alert_on_bomb_ready}
-                onCheckedChange={(next) =>
-                  setDraft((d) => ({ ...d, alert_on_bomb_ready: next }))
+                onChange={(alert_on_bomb_ready) =>
+                  update({ alert_on_bomb_ready })
                 }
-                disabled={disableToggles}
+                disabled={disabled}
               />
-            </label>
-
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1.5">
-                <label
-                  htmlFor="bomb-alert-minutes"
-                  className="text-sm text-primary-wh40k block"
-                >
-                  {formatMinutesLabel(draft.alert_before_bomb_ready_minutes)}{' '}
-                  before it&apos;s ready
-                </label>
-                <select
+              <AlertRow
+                label="Before a bomb is ready"
+                checked={draft.alert_before_bomb_ready}
+                onChange={(alert_before_bomb_ready) =>
+                  update({ alert_before_bomb_ready })
+                }
+                disabled={disabled}
+              >
+                <AlertInterval
                   id="bomb-alert-minutes"
+                  label="Time before a bomb is ready"
                   value={draft.alert_before_bomb_ready_minutes}
-                  onChange={(e) =>
-                    setDraft((d) => ({
-                      ...d,
-                      alert_before_bomb_ready_minutes: Number(e.target.value)
-                    }))
+                  choices={bombIntervals}
+                  onChange={(alert_before_bomb_ready_minutes) =>
+                    update({ alert_before_bomb_ready_minutes })
                   }
-                  disabled={disableToggles || !draft.alert_before_bomb_ready}
-                  className="block w-full max-w-[220px] rounded-md border border-card-border/60 bg-(--bg-secondary) px-2 py-1.5 text-sm text-primary-wh40k disabled:opacity-50"
-                >
-                  {BOMB_MINUTE_OPTIONS.map((minutes) => (
-                    <option key={minutes} value={minutes}>
-                      {formatMinutesLabel(minutes)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <label className="flex items-center gap-2 shrink-0 cursor-pointer">
-                <span className="sr-only">Alert before the bomb is ready</span>
-                <Switch
-                  checked={draft.alert_before_bomb_ready}
-                  onCheckedChange={(next) =>
-                    setDraft((d) => ({ ...d, alert_before_bomb_ready: next }))
-                  }
-                  disabled={disableToggles}
+                  disabled={disabled || !draft.alert_before_bomb_ready}
                 />
-              </label>
+              </AlertRow>
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* Quiet hours: suppression only, never an opt-in. */}
-      <div className="mt-3 rounded-lg border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)]">
-        <label className="flex items-center justify-between gap-4 px-3 py-2.5 cursor-pointer">
-          <span className="flex items-center gap-2.5 min-w-0">
-            <Moon className="w-4 h-4 text-secondary-wh40k shrink-0" />
-            <span className="min-w-0">
-              <span className="text-sm font-medium text-primary-wh40k block">
-                Quiet hours
-              </span>
-              <span className="text-xs text-secondary-wh40k block">
-                Hold DMs overnight and deliver them in the morning
-              </span>
-            </span>
-          </span>
-          <Switch
-            checked={quietHoursOn}
-            onCheckedChange={setQuietHours}
-            disabled={disableToggles}
-          />
-        </label>
-
-        {quietHoursOn && (
-          <div className="border-t border-card-border/40 px-3 py-3 space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
-              <HourSelect
-                id="quiet-hours-start"
-                label="From"
-                value={draft.quiet_hours_start ?? DEFAULT_QUIET_START}
-                onChange={(hour) =>
-                  setDraft((d) => ({ ...d, quiet_hours_start: hour }))
-                }
-                disabled={disableToggles}
-              />
-              <HourSelect
-                id="quiet-hours-end"
-                label="Until"
-                value={draft.quiet_hours_end ?? DEFAULT_QUIET_END}
-                onChange={(hour) =>
-                  setDraft((d) => ({ ...d, quiet_hours_end: hour }))
-                }
-                disabled={disableToggles}
-              />
-            </div>
-
-            <p className="text-xs text-secondary-wh40k">
-              Times are in{' '}
-              <span className="text-primary-wh40k">
-                {draft.quiet_hours_timezone ?? 'your local timezone'}
-              </span>
-              . Token and bomb reminders wait until the window ends;
-              gained-a-token pings are skipped entirely.
-            </p>
-
-            {/* Lead is measured from the start hour; the API and a DB CHECK require a window. */}
-            <div className="flex items-start justify-between gap-4 border-t border-card-border/40 pt-2.5">
-              <div className="min-w-0 space-y-1.5">
-                <label
-                  htmlFor="pre-quiet-minutes"
-                  className="text-sm text-primary-wh40k block"
-                >
-                  Warn me{' '}
-                  {formatMinutesLabel(draft.alert_before_quiet_hours_minutes)}{' '}
-                  before quiet hours start
-                </label>
-                <p className="text-xs text-secondary-wh40k">
-                  Only if you&apos;re capped or will cap overnight — so you can
-                  spend a token before the DMs go quiet.
-                </p>
-                <select
-                  id="pre-quiet-minutes"
-                  value={draft.alert_before_quiet_hours_minutes}
-                  onChange={(e) =>
-                    setDraft((d) => ({
-                      ...d,
-                      alert_before_quiet_hours_minutes: Number(e.target.value)
-                    }))
-                  }
-                  disabled={disableToggles || !draft.alert_before_quiet_hours}
-                  className="block w-full max-w-[220px] rounded-md border border-card-border/60 bg-(--bg-secondary) px-2 py-1.5 text-sm text-primary-wh40k disabled:opacity-50"
-                >
-                  {PRE_QUIET_MINUTE_OPTIONS.map((minutes) => (
-                    <option key={minutes} value={minutes}>
-                      {formatMinutesLabel(minutes)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <label className="flex items-center gap-2 shrink-0 cursor-pointer">
-                {/* Distinct accessible name from the parent switch. */}
-                <span className="sr-only">
-                  Warn me before the quiet window starts
-                </span>
-                <Switch
-                  checked={draft.alert_before_quiet_hours}
-                  onCheckedChange={(next) =>
-                    setDraft((d) => ({ ...d, alert_before_quiet_hours: next }))
-                  }
-                  disabled={disableToggles}
-                />
-              </label>
-            </div>
-
-            <TimeZoneMismatchNotice
-              stored={draft.quiet_hours_timezone}
-              disabled={disableToggles}
-              onUse={(zone) =>
-                setDraft((d) => ({ ...d, quiet_hours_timezone: zone }))
-              }
-            />
-
-            {quietHoursInvalid && (
-              <p className="text-xs text-amber-300 flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                Pick two different times — a window that starts and ends at the
-                same hour is not a quiet period.
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button
-          size="sm"
-          variant="default"
-          onClick={handleSave}
-          disabled={!canSave || saving}
-          className="gap-1.5"
-        >
-          {saving ? (
-            <Loader2 className="w-3 h-3 animate-spin" />
-          ) : (
-            <SaveIcon className="w-3 h-3" />
           )}
-          Save
-        </Button>
-        {error && (
-          <span className="text-sm text-red-400 flex items-center gap-1">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            {error}
+        </div>
+        <div>
+          <AlertRow
+            label="Quiet hours"
+            hint="Pause reminders on a daily schedule."
+            checked={quietHoursOn}
+            onChange={setQuietHours}
+            disabled={disabled}
+          />
+          {quietHoursOn && (
+            <QuietHours draft={draft} update={update} disabled={disabled} />
+          )}
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-(--card-border) pt-3">
+        {error ? (
+          <div
+            role="alert"
+            className="flex min-w-0 flex-wrap items-center gap-2 text-sm wrap-anywhere"
+          >
+            <span>{error}</span>
+            {needsLink && <LinkDiscord />}
+          </div>
+        ) : (
+          <span role="status" className="text-sm text-secondary-wh40k">
+            {saving ? 'Saving…' : (success ?? (dirty ? 'Unsaved changes' : ''))}
           </span>
         )}
-        {success && !error && (
-          <span className="text-sm text-(--success)">{success}</span>
-        )}
-        {needsLink && (
-          <a
-            href="#connected-accounts"
-            className="inline-flex px-3 py-1.5 text-xs font-semibold rounded-md bg-accent-wh40k text-on-accent-wh40k hover:opacity-90 transition-colors"
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
+          {dirty && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 text-sm"
+              disabled={saving}
+              onClick={discard}
+            >
+              Discard changes
+            </Button>
+          )}
+          <Button
+            type="button"
+            className="min-h-11 gap-2 text-sm"
+            onClick={() => void handleSave()}
+            disabled={!canSave || saving}
           >
-            Link Discord
-          </a>
-        )}
+            {saving ? (
+              <LoaderCircle
+                className="size-4 motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+            ) : (
+              <Save className="size-4" aria-hidden="true" />
+            )}
+            Save alerts
+          </Button>
+        </div>
       </div>
-    </div>
-  )
-}
-
-interface HourSelectProps {
-  id: string
-  label: string
-  value: number
-  onChange: (hour: number) => void
-  disabled: boolean
-}
-
-function HourSelect({ id, label, value, onChange, disabled }: HourSelectProps) {
-  return (
-    <div className="min-w-0 flex-1 space-y-1.5">
-      <label
-        htmlFor={id}
-        className="text-xs font-medium text-secondary-wh40k block"
-      >
-        {label}
-      </label>
-      <select
-        id={id}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        disabled={disabled}
-        className="block w-full rounded-md border border-card-border/60 bg-(--bg-secondary) px-2 py-1.5 text-sm text-primary-wh40k disabled:opacity-50"
-      >
-        {HOUR_OPTIONS.map((hour) => (
-          <option key={hour} value={hour}>
-            {formatHourLabel(hour)}
-          </option>
-        ))}
-      </select>
-    </div>
-  )
-}
-
-/** One-click fix when the saved zone differs from the browser's; silent when they match. */
-function TimeZoneMismatchNotice({
-  stored,
-  disabled,
-  onUse
-}: {
-  stored: string | null
-  disabled: boolean
-  onUse: (zone: string) => void
-}) {
-  const detected = detectTimeZone()
-  if (!detected || detected === stored) return null
-  return (
-    <button
-      type="button"
-      onClick={() => onUse(detected)}
-      disabled={disabled}
-      className="text-xs font-medium text-(--accent) hover:underline disabled:opacity-50"
-    >
-      Use this device&apos;s timezone ({detected})
-    </button>
-  )
-}
-
-interface ToggleRowProps {
-  label: string
-  checked: boolean
-  onCheckedChange: (next: boolean) => void
-  disabled: boolean
-}
-
-function ToggleRow({
-  label,
-  checked,
-  onCheckedChange,
-  disabled
-}: ToggleRowProps) {
-  // Native <label>: the shared Switch drops aria-label.
-  return (
-    <label className="flex items-center justify-between gap-4 rounded-lg border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] px-3 py-2.5 cursor-pointer">
-      <span className="text-sm font-medium text-primary-wh40k">{label}</span>
-      <Switch
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-        disabled={disabled}
-      />
-    </label>
+    </Panel>
   )
 }

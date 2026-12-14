@@ -40,6 +40,9 @@ export interface UseBattleLogDataConfig {
 export interface UseBattleLogDataResult {
   entries: BattleLogEntry[]
   loading: boolean
+  failed: boolean
+  partial: boolean
+  retry: () => void
   totalCount: number
   heroMappings: Map<string, HeroMapping>
   metaTeams: MetaTeamNormalized[]
@@ -55,6 +58,151 @@ const DEFAULT_ORDER: Array<{ column: string; ascending: boolean }> = [
   { column: 'loopIndex', ascending: false }
 ]
 
+type BattlePage = Omit<UseBattleLogDataResult, 'retry'>
+function blank(): BattlePage {
+  return {
+    entries: [],
+    totalCount: 0,
+    loading: false,
+    failed: false,
+    partial: false,
+    heroMappings: new Map(),
+    metaTeams: [],
+    guildPerformancePctMap: new Map(),
+    clusterPerformancePctMap: new Map()
+  }
+}
+const pending = { ...blank(), loading: true }
+
+async function loadPage(config: UseBattleLogDataConfig, signal: AbortSignal) {
+  const {
+    page,
+    pageSize,
+    buildFilters,
+    orderBy = DEFAULT_ORDER,
+    selectColumns = DEFAULT_SELECT
+  } = config
+  await assertClientSession()
+  signal.throwIfAborted()
+  const client = dbClient()
+  // One snapshot. A second count query could see newly synced attacks.
+  // eot-gr-data-requires-order: order by the selected columns and break ties by id.
+  let query = client
+    .from('EOT_GR_data')
+    .select(selectColumns, { count: 'exact' })
+  if (buildFilters) query = buildFilters(query)
+  for (const { column, ascending } of orderBy)
+    query = query.order(column, { ascending })
+  if (!orderBy.some((o) => o.column === 'id'))
+    query = query.order('id', { ascending: false })
+  const start = page * pageSize
+  const range = query.range(start, start + pageSize - 1)
+  const result = await (typeof range.abortSignal === 'function'
+    ? range.abortSignal(signal)
+    : range)
+  const { error, data, count } = result as {
+    data: BattleLogEntry[] | null
+    error: unknown
+    count: number | null
+  }
+  if (error) throw error
+  if (
+    !data ||
+    count == null ||
+    !Number.isSafeInteger(count) ||
+    count < 0 ||
+    data.length !== Math.max(0, Math.min(pageSize, count - start)) ||
+    new Set(data.map((row) => row.id)).size !== data.length
+  ) {
+    throw new Error('Incomplete battle page')
+  }
+  return { ...blank(), entries: data, totalCount: count }
+}
+
+// These lookups enrich a valid page. If one is unavailable, keep the attacks
+// usable and leave its values blank instead of borrowing a previous snapshot.
+async function withDetails(
+  page: BattlePage,
+  { guild, season }: UseBattleLogDataConfig,
+  signal: AbortSignal
+): Promise<BattlePage> {
+  const client = dbClient()
+  const heroIds = new Set<string>()
+  for (const entry of page.entries) {
+    for (const id of parseHeroDetails(entry.heroDetails)) heroIds.add(id)
+    const machine = parseMachineOfWarDetails(entry.machineOfWarDetails)
+    if (machine) heroIds.add(machine)
+  }
+  const guildPerformancePctMap = new Map<string, number | null>(),
+    clusterPerformancePctMap = new Map<string, number | null>()
+  async function comparisons() {
+    if (!guild || !season) return
+    const request = client.rpc('get_player_boss_performance', {
+      guild_code_param: guild,
+      season_param: season
+    })
+    const { data, error } = await (typeof request.abortSignal === 'function'
+      ? request.abortSignal(signal)
+      : request)
+    if (error) throw error
+    for (const row of (data ?? []) as PlayerBossPerformanceRow[]) {
+      const key = buildPerformanceLookupKey({
+        displayName: row.display_name,
+        bossName: row.boss_name,
+        encounterId: row.encounter_id,
+        setNum: row.set_num,
+        rarity: row.rarity
+      })
+      guildPerformancePctMap.set(key, toNullableNumber(row.player_vs_guild_avg))
+      clusterPerformancePctMap.set(
+        key,
+        toNullableNumber(row.player_vs_cluster_avg)
+      )
+    }
+  }
+  async function units() {
+    if (!heroIds.size) return new Map<string, HeroMapping>()
+    return buildHeroMappingMap(await loadHeroCatalog(), heroIds)
+  }
+  async function teams() {
+    if (!heroIds.size) return []
+    const { data, error } = await client
+      .from('meta_teams')
+      .select('team_name, trigger_heroes, match_type')
+      .order('sort_order')
+    if (error) throw error
+    return normalizeMetaTeams(data ?? [])
+  }
+  const [averages, mappings, categories] = await Promise.allSettled([
+    comparisons(),
+    units(),
+    teams()
+  ])
+  signal.throwIfAborted()
+  const metaTeams = categories.status === 'fulfilled' ? categories.value : []
+  const heroMappings =
+    mappings.status === 'fulfilled'
+      ? mappings.value
+      : new Map<string, HeroMapping>()
+  const entries = page.entries.map((entry) => {
+    const names = parseHeroDetails(entry.heroDetails).map(
+      (id) => heroMappings.get(id)?.display_name || id
+    )
+    return { ...entry, categories: detectCategories(names, metaTeams) }
+  })
+  return {
+    ...page,
+    entries,
+    metaTeams,
+    heroMappings,
+    guildPerformancePctMap,
+    clusterPerformancePctMap,
+    partial: [averages, mappings, categories].some(
+      (result) => result.status === 'rejected'
+    )
+  }
+}
+
 export function useBattleLogData(
   config: UseBattleLogDataConfig
 ): UseBattleLogDataResult {
@@ -63,164 +211,89 @@ export function useBattleLogData(
     season,
     page,
     pageSize,
-    selectColumns = DEFAULT_SELECT,
-    orderBy = DEFAULT_ORDER,
-    buildFilters,
     enabled = true,
+    orderBy,
+    selectColumns,
     deps = []
   } = config
-
-  const [entries, setEntries] = useState<BattleLogEntry[]>([])
-  const [loading, setLoading] = useState(true)
-  const [totalCount, setTotalCount] = useState(0)
-  const [heroMappings, setHeroMappings] = useState<Map<string, HeroMapping>>(
-    new Map()
-  )
-  const [metaTeams, setMetaTeams] = useState<MetaTeamNormalized[]>([])
-  const [guildPerformancePctMap, setGuildPerformancePctMap] = useState<
-    Map<string, number | null>
-  >(new Map())
-  const [clusterPerformancePctMap, setClusterPerformancePctMap] = useState<
-    Map<string, number | null>
-  >(new Map())
+  const [attempt, setAttempt] = useState(0)
+  const scope = JSON.stringify([
+    guild,
+    season,
+    pageSize,
+    orderBy,
+    selectColumns,
+    deps,
+    enabled
+  ])
+  const key = JSON.stringify([scope, page])
+  const [snapshot, setSnapshot] = useState<{
+    key: string
+    scope: string
+    data: BattlePage
+  }>()
 
   useEffect(() => {
     if (!enabled) return
-
-    let cancelled = false
-
-    const fetchData = async () => {
-      setLoading(true)
-      const supabase = dbClient()
-
+    const controller = new AbortController()
+    const { signal } = controller
+    const commit = (data: BattlePage) => {
+      if (!signal.aborted) setSnapshot({ key, scope, data })
+    }
+    async function read() {
+      if (snapshot?.key === key && snapshot.data.partial) {
+        const data = snapshot.data
+        try {
+          commit(await withDetails(data, config, signal))
+        } catch {
+          commit(data)
+        }
+        return
+      }
+      if (snapshot?.key === key && snapshot.data.failed) commit(pending)
+      let data
       try {
-        // Inside the try so a throw still reaches the finally that clears `loading`.
-        await assertClientSession()
-
-        const perfPromise =
-          guild && season
-            ? Promise.resolve(
-                supabase.rpc('get_player_boss_performance', {
-                  guild_code_param: guild,
-                  season_param: season
-                })
-              ).then((r) => ({
-                data: r.data as PlayerBossPerformanceRow[] | null
-              }))
-            : Promise.resolve({
-                data: null as PlayerBossPerformanceRow[] | null
-              })
-
-        // SDK, not an RPC: callers compose dynamic filters, ordering and `.range()` pagination.
-        let countQuery = supabase
-          .from('EOT_GR_data')
-          .select('id', { count: 'exact', head: true })
-        if (buildFilters) countQuery = buildFilters(countQuery)
-
-        // eot-gr-data-requires-order: ordered dynamically below after filters are applied.
-        let dataQuery = supabase.from('EOT_GR_data').select(selectColumns)
-        if (buildFilters) dataQuery = buildFilters(dataQuery)
-        for (const o of orderBy) {
-          dataQuery = dataQuery.order(o.column, { ascending: o.ascending })
-        }
-        dataQuery = dataQuery.range(page * pageSize, (page + 1) * pageSize - 1)
-
-        const [perfResult, countResult, dataResult] = await Promise.all([
-          perfPromise,
-          Promise.resolve(countQuery),
-          Promise.resolve(dataQuery).then(
-            (r) => r as { data: BattleLogEntry[] | null; error: unknown }
-          )
-        ])
-
-        if (!cancelled && perfResult.data) {
-          const nextGuild = new Map<string, number | null>()
-          const nextCluster = new Map<string, number | null>()
-
-          perfResult.data.forEach((row) => {
-            const key = buildPerformanceLookupKey({
-              displayName: row.display_name,
-              bossName: row.boss_name,
-              encounterId: row.encounter_id,
-              setNum: row.set_num,
-              rarity: row.rarity
-            })
-            nextGuild.set(key, toNullableNumber(row.player_vs_guild_avg))
-            nextCluster.set(key, toNullableNumber(row.player_vs_cluster_avg))
-          })
-
-          setGuildPerformancePctMap(nextGuild)
-          setClusterPerformancePctMap(nextCluster)
-        }
-
-        if (!cancelled) setTotalCount(countResult.count || 0)
-
-        const { data, error } = dataResult
-
-        if (error) {
-          logger.error({ error }, 'Error fetching battle log data')
-          if (!cancelled) setEntries([])
-          return
-        }
-
-        const battleEntries: BattleLogEntry[] = data || []
-
-        const heroIds = new Set<string>()
-        battleEntries.forEach((entry) => {
-          const heroes = parseHeroDetails(entry.heroDetails)
-          heroes.forEach((id) => heroIds.add(id))
-          const machine = parseMachineOfWarDetails(entry.machineOfWarDetails)
-          if (machine) heroIds.add(machine)
-        })
-
-        let mappingsMap = new Map<string, HeroMapping>()
-        if (heroIds.size > 0) {
-          const catalog = await loadHeroCatalog()
-          mappingsMap = buildHeroMappingMap(catalog, heroIds)
-        }
-        if (!cancelled) setHeroMappings(mappingsMap)
-
-        const { data: teams } = await supabase
-          .from('meta_teams')
-          .select('team_name, trigger_heroes, match_type')
-          .order('sort_order')
-
-        const normalized = normalizeMetaTeams(teams || [])
-        if (!cancelled) setMetaTeams(normalized)
-
-        const processedEntries = battleEntries.map((entry) => {
-          const heroes = parseHeroDetails(entry.heroDetails)
-          const heroNames = heroes.map(
-            (heroId) => mappingsMap.get(heroId)?.display_name || heroId
-          )
-          const categories = detectCategories(heroNames, normalized)
-          return { ...entry, categories }
-        })
-
-        if (!cancelled) setEntries(processedEntries)
+        data = await loadPage(config, signal)
       } catch (error) {
-        logger.error({ error }, 'Error in battle log data fetch')
-        if (!cancelled) setEntries([])
-      } finally {
-        if (!cancelled) setLoading(false)
+        if (!signal.aborted) {
+          logger.error({ error }, 'Error fetching battle log data')
+          commit({ ...blank(), failed: true })
+        }
+        return
+      }
+      if (signal.aborted) return
+      commit(data)
+      if (data.entries.length) {
+        try {
+          commit(await withDetails(data, config, signal))
+        } catch {
+          commit({ ...data, partial: true })
+        }
       }
     }
-
-    fetchData()
-
-    return () => {
-      cancelled = true
-    }
+    void read()
+    return () => controller.abort()
+    // The key includes every filter parameter, independent of callback identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [guild, season, page, pageSize, enabled, ...deps])
-
+  }, [key, scope, enabled, attempt])
   return {
-    entries,
-    loading,
-    totalCount,
-    heroMappings,
-    metaTeams,
-    guildPerformancePctMap,
-    clusterPerformancePctMap
+    ...(snapshot?.key === key
+      ? snapshot.data
+      : snapshot?.scope === scope
+        ? { ...pending, totalCount: snapshot.data.totalCount }
+        : pending),
+    retry: () => setAttempt((value) => value + 1)
+  }
+}
+
+// Select the first page synchronously. A filter change must never ask for
+// the previous selection's last page before starting the new read.
+export function useBattlePage(filters: readonly unknown[]) {
+  const key = JSON.stringify(filters)
+  const [selection, select] = useState({ key, page: 0 })
+  if (key !== selection.key) select({ key, page: 0 })
+  return {
+    page: key === selection.key ? selection.page : 0,
+    setPage: (page: number) => select({ key, page })
   }
 }

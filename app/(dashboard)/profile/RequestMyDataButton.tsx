@@ -1,275 +1,147 @@
 'use client'
 
-import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
-import { Spinner } from '@tacticus/ui-kit'
-
-import { useState, useEffect } from 'react'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
+import { Download, FileCheck2, LoaderCircle } from 'lucide-react'
+import { Button, ClientDate } from '@tacticus/ui-kit'
 import {
   RadixDialog,
   RadixDialogContent,
   RadixDialogHeader,
   RadixDialogTitle,
   RadixDialogDescription,
-  RadixDialogFooter
+  RadixDialogFooter,
+  RadixDialogTrigger
 } from '@tacticus/ui-kit/radix-dialog'
-import { extractErrorMessage } from '@/app/lib/utils/error-message'
-import { createComponentLogger } from '@/app/lib/logging/client'
-const logger = createComponentLogger('profile.RequestMyDataButton')
+import { useDataExport } from './useDataExport'
 
-type ExportStatus = 'idle' | 'pending' | 'processing' | 'completed' | 'failed'
+const working = {
+  recovering: 'Checking the latest export…',
+  creating: 'Requesting your data…',
+  checking: 'Preparing your export…'
+}
 
-export default function RequestMyDataButton() {
-  const desktop = getRuntimeProfile() === 'desktop'
-  const [open, setOpen] = useState(false)
-  const [status, setStatus] = useState<ExportStatus>('idle')
-  const [requestId, setRequestId] = useState<string | null>(null)
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [recovering, setRecovering] = useState(false)
-  const hasMounted = useHasMounted()
-
-  useEffect(() => {
-    if (!desktop || !open) return
-    let cancelled = false
-    void fetch('/api/gdpr/my-data')
-      .then(async (response) => {
-        if (!response.ok)
-          throw new Error('Could not recover the local export request')
-        const data = await response.json()
-        if (cancelled || !data.requestId) return
-        setRequestId(data.requestId)
-        setDownloadUrl(data.downloadUrl)
-        setStatus(data.status === 'pending' ? 'processing' : data.status)
-        if (data.status === 'failed')
-          setError('Export generation failed. You can request a new export.')
-      })
-      .catch((err) => {
-        if (!cancelled)
-          setError(
-            extractErrorMessage(
-              err,
-              'Could not recover the local export request'
-            )
-          )
-      })
-      .finally(() => {
-        if (!cancelled) setRecovering(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [desktop, open])
-
-  const reset = () => {
-    setStatus('idle')
-    setRequestId(null)
-    setDownloadUrl(null)
-    setError(null)
-  }
-
-  const handleRequest = async () => {
-    setStatus('pending')
-    setError(null)
-    try {
-      const response = await fetch('/api/gdpr/my-data', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      })
-
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(
-          extractErrorMessage(data, 'Failed to create data export request')
-        )
-      }
-
-      const data = await response.json()
-      setRequestId(data.requestId)
-      setStatus(data.status === 'completed' ? 'completed' : 'processing')
-    } catch (err) {
-      logger.error({ err: err }, 'GDPR data request failed:')
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to create data export request'
-      )
-      setStatus('failed')
-    }
-  }
-
-  useEffect(() => {
-    if (status !== 'processing' || !requestId) return
-
-    let cancelled = false
-    const poll = async () => {
-      try {
-        const response = await fetch(`/api/gdpr/my-data/${requestId}`)
-        if (!response.ok) return
-        const data = await response.json()
-        if (cancelled) return
-        if (data.status === 'completed' && data.downloadUrl) {
-          setDownloadUrl(data.downloadUrl)
-          setStatus('completed')
-        } else if (data.status === 'failed') {
-          setStatus('failed')
-          setError('Export generation failed. Please try again later.')
-        }
-      } catch (err) {
-        logger.error({ err: err }, 'Polling GDPR export status failed:')
-      }
-    }
-
-    const interval = setInterval(poll, 3000)
-    void poll()
-    return () => {
-      cancelled = true
-      clearInterval(interval)
-    }
-  }, [status, requestId])
-
+export default function RequestMyDataButton({ local }: { local: boolean }) {
+  const { open, changeOpen, state, request, retry, reset } =
+    useDataExport(local)
+  const inProgress = state.kind === 'creating' || state.kind === 'checking'
   return (
-    <>
-      <button
-        onClick={() => {
-          setRecovering(desktop)
-          setOpen(true)
-        }}
-        className="btn-wh40k bg-blue-900/20 border-blue-500/30 hover:bg-blue-900/30 text-blue-300"
-      >
-        {desktop ? 'Export Local Profile Data' : 'Request My Data (GDPR)'}
-      </button>
-
-      <RadixDialog
-        open={open}
-        onOpenChange={(next) => {
-          if (!desktop && (status === 'pending' || status === 'processing'))
-            return
-          setOpen(next)
-          if (!next) reset()
-        }}
-      >
-        <RadixDialogContent className="max-w-md">
-          <RadixDialogHeader>
-            <RadixDialogTitle className="text-blue-300">
-              Request a Copy of Your Data
-            </RadixDialogTitle>
-            <RadixDialogDescription>
-              {desktop
-                ? 'Export your local profile, roster, achievements, preferences, and up to 1,000 linked battles as JSON (up to 8 MiB). Local identity claims remain unverified. Credentials are excluded.'
-                : "Under GDPR Article 15, you can request a copy of the personal data we hold about you. We'll generate a JSON export including your profile, guild memberships, and battle history."}
-            </RadixDialogDescription>
-          </RadixDialogHeader>
-
-          <div className="my-6 space-y-4">
-            {error && (
-              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-sm text-sm text-red-400">
-                {error}
-              </div>
-            )}
-
-            {status === 'idle' && (
-              <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-sm text-sm text-blue-200">
-                Export links are valid for 7 days and can be downloaded
-                privately once generated. Most exports complete within a minute.
-              </div>
-            )}
-
-            {(status === 'pending' || status === 'processing') && (
-              <div className="p-6 text-center space-y-4">
-                <Spinner size="lg" className="h-10 w-10 text-blue-400" />
-                <p className="text-secondary-wh40k">
-                  {status === 'pending'
-                    ? 'Creating export request…'
-                    : 'Generating your data export…'}
-                </p>
-                {requestId && (
-                  <p className="text-xs text-(--text-tertiary)">
-                    Request ID: <span className="font-mono">{requestId}</span>
-                  </p>
-                )}
-                {desktop && (
-                  <p className="text-sm text-secondary-wh40k">
-                    You can close this dialog or the application. Processing
-                    resumes when this workspace reopens.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {status === 'completed' && downloadUrl && !hasMounted && (
-              // Skeleton reserves the layout so the dialog does not jump when downloads mount.
-              <div className="space-y-3" aria-hidden="true">
-                <div className="h-10 bg-(--surface-raised) rounded-sm animate-pulse" />
-                <div className="h-10 bg-(--surface-raised) rounded-sm animate-pulse" />
-                <div className="h-3 w-2/3 bg-(--surface-raised) rounded-sm animate-pulse" />
-              </div>
-            )}
-
-            {status === 'completed' && downloadUrl && hasMounted && (
-              <div className="space-y-3">
-                <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-sm text-sm text-emerald-300">
-                  Your data export is ready.
-                </div>
-                <a
-                  href={downloadUrl}
-                  target={desktop ? undefined : '_blank'}
-                  download={desktop ? 'local-profile-data.json' : undefined}
-                  rel="noopener noreferrer"
-                  className="btn-wh40k bg-emerald-900/20 border-emerald-500/30 hover:bg-emerald-900/30 text-emerald-300 inline-block w-full text-center"
-                >
-                  Download JSON
-                </a>
-                <p className="text-xs text-(--text-tertiary)">
-                  {desktop
-                    ? 'Download requires this workspace session and expires in 7 days.'
-                    : 'This link is private and expires in 7 days.'}
-                </p>
-              </div>
+    <RadixDialog open={open} onOpenChange={changeOpen}>
+      <RadixDialogTrigger asChild>
+        <Button type="button" className="min-h-11 gap-2 text-sm">
+          <Download className="size-4 shrink-0" aria-hidden="true" />
+          {local ? 'Export Local Profile Data' : 'Request My Data (GDPR)'}
+        </Button>
+      </RadixDialogTrigger>
+      <RadixDialogContent className="max-w-md">
+        <RadixDialogHeader>
+          <RadixDialogTitle>
+            {local ? 'Export local profile data' : 'Get a copy of your data'}
+          </RadixDialogTitle>
+          <RadixDialogDescription>
+            {local
+              ? 'Download your profile, roster, achievements, preferences and up to 1,000 linked battles as JSON (up to 8 MiB). Local identity claims are unverified. Credentials are excluded.'
+              : 'Request your personal data under GDPR Article 15. The JSON file includes your profile, guild memberships and battle history.'}
+          </RadixDialogDescription>
+        </RadixDialogHeader>
+        {state.kind === 'idle' && (
+          <p className="text-sm">
+            Your download link expires seven days after the export is ready.
+            Keep it private.
+          </p>
+        )}
+        {'message' in state && (
+          <p
+            role="alert"
+            className="rounded-lg border border-(--card-border) bg-(--warning-bg) p-3 text-sm"
+          >
+            {state.message}
+          </p>
+        )}
+        {(state.kind === 'recovering' ||
+          state.kind === 'creating' ||
+          state.kind === 'checking') && (
+          <div role="status" className="space-y-1 text-sm">
+            <p className="flex items-center gap-2 font-semibold">
+              <LoaderCircle
+                aria-hidden="true"
+                className="size-4 motion-safe:animate-spin"
+              />
+              {working[state.kind]}
+            </p>
+            {inProgress && (
+              <p className="text-secondary-wh40k">
+                {local
+                  ? 'You can close this dialog and check the latest export here later.'
+                  : 'You can close this dialog. Reopen it on this page to check the same request before leaving or refreshing.'}
+              </p>
             )}
           </div>
-
-          <RadixDialogFooter>
-            {desktop && (status === 'pending' || status === 'processing') && (
-              <button onClick={() => setOpen(false)} className="btn-wh40k">
-                Close
-              </button>
-            )}
-            {status === 'idle' && (
-              <>
-                <button onClick={() => setOpen(false)} className="btn-wh40k">
-                  Cancel
-                </button>
-                <button
-                  onClick={handleRequest}
-                  disabled={recovering}
-                  className="btn-wh40k bg-blue-600 hover:bg-blue-700 text-white"
-                >
-                  {recovering ? 'Recovering export…' : 'Request My Data'}
-                </button>
-              </>
-            )}
-            {(status === 'completed' || status === 'failed') && (
-              <>
-                {desktop && (
-                  <button onClick={reset} className="btn-wh40k">
-                    New Export
-                  </button>
+        )}
+        {state.kind === 'ready' && (
+          <div className="space-y-3 text-sm">
+            <p role="status" className="flex items-center gap-2 font-semibold">
+              <FileCheck2 aria-hidden="true" className="size-5" /> Your data
+              export is ready.
+            </p>
+            <a
+              href={state.href}
+              target={local ? undefined : '_blank'}
+              download={local ? 'local-profile-data.json' : undefined}
+              rel="noopener noreferrer"
+              className="no-transition flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-accent-wh40k px-4 py-2 font-semibold text-on-accent-wh40k hover:inset-ring-2"
+            >
+              <Download aria-hidden="true" className="size-4" />
+              Download JSON
+            </a>
+            <p className="text-sm text-secondary-wh40k">
+              {local
+                ? 'Requires this workspace session.'
+                : 'Keep this link private.'}{' '}
+              {state.expiresAt &&
+                Number.isFinite(Date.parse(state.expiresAt)) && (
+                  <>
+                    Expires <ClientDate date={state.expiresAt} format="full" />.
+                  </>
                 )}
-                <button
-                  onClick={() => {
-                    setOpen(false)
-                    reset()
-                  }}
-                  className="btn-wh40k"
-                >
-                  Close
-                </button>
-              </>
-            )}
-          </RadixDialogFooter>
-        </RadixDialogContent>
-      </RadixDialog>
-    </>
+            </p>
+          </div>
+        )}
+        <RadixDialogFooter>
+          <Button
+            type="button"
+            className="min-h-11 text-sm"
+            variant="outline"
+            onClick={() => changeOpen(false)}
+          >
+            {state.kind === 'idle' ? 'Cancel' : 'Done'}
+          </Button>
+          {(state.kind === 'idle' || state.kind === 'createError') && (
+            <Button
+              type="button"
+              onClick={() => void request()}
+              className="min-h-11 text-sm"
+            >
+              {state.kind === 'idle' ? 'Request My Data' : 'Try again'}
+            </Button>
+          )}
+          {(state.kind === 'recoverError' || state.kind === 'checkError') && (
+            <Button type="button" className="min-h-11 text-sm" onClick={retry}>
+              Check again
+            </Button>
+          )}
+          {(state.kind === 'ready' ||
+            state.kind === 'expired' ||
+            state.kind === 'failed') && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 text-sm"
+              onClick={reset}
+            >
+              New export
+            </Button>
+          )}
+        </RadixDialogFooter>
+      </RadixDialogContent>
+    </RadixDialog>
   )
 }

@@ -28,6 +28,41 @@ describe('boss metrics model', () => {
     })
   })
 
+  it('preserves fractional boss HP near zero and prime threshold boundaries', () => {
+    expect(
+      buildBossOverview({
+        boss_name: 'Magnus',
+        rarity: 'Legendary',
+        set: 2,
+        max_hp: 10_000,
+        hp_remaining: 1,
+        encounter_id: 0
+      }).hpPercentage
+    ).toBeCloseTo(0.01)
+
+    expect(
+      buildBossOverview({
+        boss_name: 'First prime',
+        rarity: 'Legendary',
+        set: 2,
+        max_hp: 10_000,
+        hp_remaining: 2_501,
+        encounter_id: 1
+      }).hpPercentage
+    ).toBeCloseTo(25.01)
+
+    expect(
+      buildBossOverview({
+        boss_name: 'Second prime',
+        rarity: 'Legendary',
+        set: 2,
+        max_hp: 10_000,
+        hp_remaining: 700,
+        encounter_id: 2
+      }).hpPercentage
+    ).toBe(7)
+  })
+
   it('calculates current and previous loop combat metrics deterministically', () => {
     const metrics = calculateBossCombatMetrics(
       [

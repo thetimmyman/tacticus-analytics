@@ -233,15 +233,15 @@ describe('boss leaderboard presentation boundaries', () => {
 
     const headers = screen.getAllByRole('columnheader')
     expect(headers.map((header) => header.textContent)).toEqual([
-      '#',
       'Player',
-      'Guild',
+      '#',
       'Max Damage',
       'Avg Damage',
-      'Category',
       'Team',
+      'Guild',
+      'Category',
       'Level',
-      'Loop',
+      'Lap',
       'Date'
     ])
     expect(headers.every((header) => header.dataset.sortable === 'false')).toBe(

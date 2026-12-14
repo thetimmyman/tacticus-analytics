@@ -5,6 +5,8 @@
  * did not answer). None of the non-ready states reads as zero.
  */
 
+import { formatBossHp } from './format-boss-hp'
+
 export type ReadinessFigureId =
   'raid-tokens' | 'bombs' | 'boss' | 'guild-rank' | 'your-rank'
 
@@ -113,7 +115,7 @@ export function buildReadinessFigures(
         id: 'boss',
         label: 'Boss HP left',
         state: 'ready',
-        value: `${Math.round(boss.hpPercentage)}%`,
+        value: formatBossHp(boss.hpPercentage),
         detail:
           boss.loop !== null
             ? `${boss.displayName} · lap ${boss.loop}`

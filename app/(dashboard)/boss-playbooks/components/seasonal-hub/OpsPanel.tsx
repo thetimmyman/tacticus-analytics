@@ -3,13 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Link from 'next/link'
-import {
-  CORNER_STACK_MOBILE_CLEARANCE_CLASS,
-  CORNER_STACK_INLINE_CLEARANCE_CLASS,
-  CORNER_STACK_RIGHT_GUTTER_CLASS
-} from '@/app/components/ui/corner-stack'
+import { STICKY_ACTION_CLEARANCE_CLASS } from '@/app/components/ui/corner-stack'
 import { Activity, ArrowUpRight, Loader2, Save } from 'lucide-react'
-import clsx from 'clsx'
 import {
   clampThreshold,
   persistBossSettings,
@@ -32,6 +27,7 @@ import type {
 import type {
   SeasonalBossCardData,
   SeasonalBossHubData,
+  SeasonalEncounterData,
   SeasonalHubRoleEntry
 } from '../../seasonal-hub-utils'
 import type {
@@ -47,7 +43,7 @@ import {
   linkTargetsFor,
   roleEntriesFromEncounter,
   syncNarrativeInclude,
-  targetLabel,
+  hasInvalidLink,
   toggleMessageOption
 } from './message-state'
 import {
@@ -61,20 +57,27 @@ import { OpsSummaryRow, StatusPill } from './encounter-blocks'
 import {
   EncounterCommandRow,
   MessageIncludePicker,
-  PingModeToggle,
-  TargetTokenControl
+  PingModeToggle
 } from './controls'
+import { TargetTokenControl } from './TargetTokenControl'
+import { afterHeraldSave, afterTargetSave } from './saved-card'
 
 export function OpsPanel({
   card,
+  lap,
   data,
   reusableRoles,
   onRememberRoles,
+  onSaved,
+  onSaving,
   onDirtyChange
 }: {
   card: SeasonalBossCardData
+  lap: (index: number) => number
   data: SeasonalBossHubData
   reusableRoles: ReusableHeraldRole[]
+  onSaved: (value: SeasonalBossCardData) => void
+  onSaving: (saving: boolean) => void
   onRememberRoles: (roles: SeasonalHubRoleEntry[]) => void
   /** Lets the hub confirm a remounting switch that would drop edits; `false` on unmount. */
   onDirtyChange?: (dirty: boolean) => void
@@ -83,20 +86,33 @@ export function OpsPanel({
     buildInitialBossState(card, data.guildReplayLinkMode ?? 'off')
   )
 
+  const [targetDrafts, setTargetDrafts] = useState<
+    Record<string, string | undefined>
+  >({})
+  const [savingTarget, setSavingTarget] = useState(false)
+  const hasTargetEdits = Object.values(targetDrafts).some(
+    (draft) => draft !== undefined
+  )
+  const dirty = state.dirty || hasTargetEdits
+  const saving = savingTarget || state.saveStatus === 'saving'
+  useEffect(() => {
+    onSaving(saving)
+  }, [onSaving, saving])
+
   // Warn on tab close while edits are unsaved.
   useEffect(() => {
-    if (!state.dirty) return
+    if (!dirty) return
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', warnBeforeUnload)
     return () => window.removeEventListener('beforeunload', warnBeforeUnload)
-  }, [state.dirty])
+  }, [dirty])
 
   useEffect(() => {
-    onDirtyChange?.(state.dirty)
-  }, [state.dirty, onDirtyChange])
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
   useEffect(() => {
     return () => onDirtyChange?.(false)
   }, [onDirtyChange])
@@ -243,15 +259,6 @@ export function OpsPanel({
       } else {
         patch.side2Message = next
       }
-      if (option === 'narrative' && !next.include.includes('narrative')) {
-        if (key === 'mainMessage') {
-          patch.mainNotes = ''
-        } else if (key === 'side1Message' && prev.side1) {
-          patch.side1 = { ...prev.side1, notes: '' }
-        } else if (key === 'side2Message' && prev.side2) {
-          patch.side2 = { ...prev.side2, notes: '' }
-        }
-      }
       return {
         ...prev,
         ...patch,
@@ -307,10 +314,16 @@ export function OpsPanel({
     hasIncompleteRoleRows(state.side1Roles) ||
     hasIncompleteRoleRows(state.side2Roles)
 
+  const hasInvalidLinks = [
+    state.mainMessage,
+    state.side1Message,
+    state.side2Message
+  ].some(hasInvalidLink)
+  const invalid = hasInvalidRoleRows || hasInvalidLinks
   /** True once the authoritative writes landed; `saveStatus` says whether fully clean. */
   const persistState = async (source: HubBossState): Promise<boolean> => {
-    if (!data.guildCode || !canManageHerald || hasInvalidRoleRows) {
-      if (hasInvalidRoleRows) setSaveStatus('error')
+    if (!data.guildCode || !canManageHerald || invalid || saving) {
+      if (invalid) setSaveStatus('error')
       return false
     }
     const stateForSave: HubBossState = {
@@ -362,6 +375,7 @@ export function OpsPanel({
       sideBaselineRef.current
     )
     if (ok) {
+      onSaved(afterHeraldSave(card, stateForSave))
       // skip_all forces 'skip'; advancing to the un-forced state would drop the un-skip on leaving it.
       const forcedSkip = stateForSave.pingMode === 'skip_all'
       const side1Written: SideBehaviour | null = stateForSave.side1
@@ -443,219 +457,215 @@ export function OpsPanel({
     if (!wrote) throw new Error('Failed to save notes')
   }
 
-  const saveFooter = canManageHerald ? (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] px-4 py-3 backdrop-blur-md">
-      <div
-        className={
-          state.saveStatus === 'saved-stale'
-            ? 'text-xs text-(--warning)'
-            : 'text-xs text-(--text-tertiary)'
+  const renderTarget = (encounter: SeasonalEncounterData) =>
+    canManageTargets && (
+      <TargetTokenControl
+        key={encounter.key}
+        card={card}
+        encounter={encounter}
+        locked={saving}
+        draft={targetDrafts[encounter.key]}
+        onEdit={(next) =>
+          setTargetDrafts((current) => ({ ...current, [encounter.key]: next }))
         }
-      >
-        {hasInvalidRoleRows
-          ? 'Add a valid Discord role ID for every role row.'
-          : state.saveStatus === 'error'
-            ? 'Save failed'
-            : state.saveStatus === 'saved-stale'
-              ? // The mirror lagged; dirty stays set so the officer can retry.
-                'Saved, but target sync failed — save again to retry'
-              : state.saveStatus === 'saved' && !state.dirty
-                ? 'Saved'
-                : state.dirty
-                  ? 'Unsaved Herald changes'
-                  : 'Ready'}
+        onSaving={setSavingTarget}
+        onSaved={(amount) => {
+          if (encounter.encounterIndex === 1)
+            sideBaselineRef.current.side1TargetTokens = amount
+          if (encounter.encounterIndex === 2)
+            sideBaselineRef.current.side2TargetTokens = amount
+          onSaved(afterTargetSave(card, encounter.key, amount))
+        }}
+      />
+    )
+
+  const notice = hasInvalidRoleRows
+    ? 'Add a valid Discord role ID for each role.'
+    : hasInvalidLinks
+      ? 'Complete or remove the unfinished link.'
+      : state.saveStatus === 'error'
+        ? 'Could not save Herald changes. Try again.'
+        : state.saveStatus === 'saved-stale'
+          ? 'Herald saved. Save again to retry the target sync.'
+          : state.saveStatus === 'saving'
+            ? 'Saving Herald…'
+            : hasTargetEdits
+              ? 'Token targets save separately.'
+              : 'Unsaved Herald changes'
+
+  const saveFooter =
+    canManageHerald && (state.dirty || state.saveStatus === 'saving') ? (
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) p-2">
+        <p
+          role={state.saveStatus === 'error' ? 'alert' : 'status'}
+          className="min-w-0 flex-1 text-xs font-medium wrap-anywhere text-primary-wh40k"
+        >
+          {notice}
+        </p>
+        <button
+          type="button"
+          onClick={() => void saveHerald()}
+          disabled={saving || invalid || !state.dirty}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-3 text-sm font-semibold text-on-cta-wh40k hover:filter-none disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {state.saveStatus === 'saving' ? (
+            <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />
+          ) : (
+            <Save aria-hidden className="size-4" />
+          )}
+          Save Herald
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={() => void saveHerald()}
-        disabled={
-          state.saveStatus === 'saving' || !state.dirty || hasInvalidRoleRows
-        }
-        className="inline-flex h-9 items-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--accent)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3 text-sm font-semibold text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] disabled:cursor-not-allowed disabled:border-(--card-border) disabled:bg-black/10 disabled:text-[color-mix(in_srgb,var(--text-secondary)_40%,transparent)]"
-      >
-        {state.saveStatus === 'saving' ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Save className="h-4 w-4" />
-        )}
-        Save ops
-      </button>
-    </div>
-  ) : null
+    ) : null
 
   // Main is kill-only, so its indicator never varies.
   const mainOpsSummary = (
     <OpsSummaryRow
       targetTokens={card.mainEncounter.targetToken?.targetTokens ?? null}
-      roleSet={state.mainRoles.length > 0}
+      roleSet={canManageHerald ? state.mainRoles.length > 0 : undefined}
       behaviour="kill"
     />
   )
   const canExpandOps = canManageHerald || canManageTargets
 
-  const mainSubtitle = (
-    <div className="text-xs uppercase tracking-wide text-(--text-tertiary)">
-      {card.boardId}
-    </div>
-  )
-
+  const linkClass =
+    'inline-flex min-h-11 min-w-0 grow items-center justify-center gap-1.5 rounded-lg border border-(--card-border) bg-(--bg-secondary) px-2 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg) @xl/guide:grow-0 @xl/guide:px-3'
+  const external = dirty ? { target: '_blank', rel: 'noopener noreferrer' } : {}
   const mainActions = (
     <>
-      <Link
-        href={card.playbookHref}
-        className="inline-flex h-9 items-center gap-2 rounded-md border border-(--card-border) bg-(--bg-secondary) px-3 text-sm font-semibold text-secondary-wh40k hover:border-[color-mix(in_srgb,var(--accent)_60%,transparent)] hover:text-(--accent)"
-      >
+      <Link href={card.playbookHref} className={linkClass} {...external}>
+        <ArrowUpRight className="size-4" aria-hidden />
         Playbook
-        <ArrowUpRight className="h-3.5 w-3.5" />
       </Link>
       <Link
         href={`/boss?season=${card.seasonNumber}&level=${card.difficultyCode}`}
-        className="inline-flex h-9 items-center gap-2 rounded-md border border-(--card-border) bg-(--bg-secondary) px-3 text-sm font-semibold text-secondary-wh40k hover:border-[color-mix(in_srgb,var(--accent)_60%,transparent)] hover:text-(--accent)"
+        className={linkClass}
+        {...external}
       >
-        <Activity className="h-3.5 w-3.5" />
-        Boss Performance
+        <Activity className="size-4" aria-hidden />
+        Boss performance
       </Link>
     </>
   )
 
   const mainOps = (
     <OpsCard
-      title="Main Ops"
-      description="Main stays kill-only. Prime behavior is configured per side."
-      status={<StatusPill card={card} />}
+      title={card.bossName}
+      description={
+        canManageHerald
+          ? 'The main boss always goes to zero HP. Set each prime separately.'
+          : undefined
+      }
     >
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-            Main encounter
-          </div>
-          <div className="text-sm font-semibold text-primary-wh40k">
-            {card.mainEncounter.bossName}
-          </div>
-        </div>
-        {canManageTargets ? (
-          <TargetTokenControl
-            key={card.mainEncounter.key}
-            card={card}
-            encounter={card.mainEncounter}
-            canManage={canManageTargets}
-          />
-        ) : (
-          <span className="rounded-md border border-(--card-border) bg-black/20 px-2 py-1 text-xs font-semibold text-secondary-wh40k">
-            {targetLabel(card.mainEncounter)}
-          </span>
-        )}
-      </div>
-
-      <RoleListInput
-        label="Main roles"
-        roles={state.mainRoles}
-        reusableRoles={reusableRoles}
-        disabled={!canManageHerald}
-        onRememberRoles={onRememberRoles}
-        onChange={setMainRoles}
-      />
-      <NotesInput
-        label="Main notes"
-        value={state.mainNotes}
-        disabled={!canManageHerald}
-        placeholder="Optional narrative shown in the main-boss ping..."
-        onChange={setMainNotes}
-      />
-      <MessageIncludePicker
-        settings={state.mainMessage}
-        links={linkTargetsFor(card, card.mainEncounter)}
-        disabled={!canManageHerald}
-        onToggle={(option) => toggleMessageInclude('mainMessage', option)}
-        onCustomLinkChange={(patch) => patchMessage('mainMessage', patch)}
-      />
-      {card.sideEncounters.length > 0 && (
-        <div className="space-y-2 rounded-md border border-(--card-border) bg-black/15 p-3">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-(--accent)">
-              Prime ping mode
-            </div>
-            <div className="mt-1 text-xs text-(--text-tertiary)">
-              Combined sends one prime ping. Per-side keeps side pings separate.
-            </div>
-          </div>
-          <PingModeToggle
-            value={state.pingMode}
+      {renderTarget(card.mainEncounter)}
+      {canManageHerald && (
+        <fieldset className="min-w-0 space-y-3" disabled={saving}>
+          <RoleListInput
+            label="Main roles"
+            roles={state.mainRoles}
+            reusableRoles={reusableRoles}
             disabled={!canManageHerald}
-            onChange={setPingMode}
+            onRememberRoles={onRememberRoles}
+            onChange={setMainRoles}
           />
-          {state.pingMode === 'skip_all' && (
-            <div className="text-xs italic text-[color-mix(in_srgb,var(--text-secondary)_75%,transparent)]">
-              Side roles will not ping. Main still fires independently.
-            </div>
-          )}
-          {state.pingMode === 'combined' && (
-            <div className="space-y-1">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-                Combined prime ping — preview
+          <NotesInput
+            label="Main notes"
+            value={state.mainNotes}
+            disabled={!canManageHerald}
+            placeholder="Optional narrative shown in the main-boss ping..."
+            onChange={setMainNotes}
+          />
+          <MessageIncludePicker
+            settings={state.mainMessage}
+            links={linkTargetsFor(card, card.mainEncounter)}
+            disabled={!canManageHerald}
+            onToggle={(option) => toggleMessageInclude('mainMessage', option)}
+            onCustomLinkChange={(patch) => patchMessage('mainMessage', patch)}
+          />
+          {card.sideEncounters.length > 0 && (
+            <div className="space-y-2 rounded-md border border-(--card-border) bg-(--bg-secondary) p-3">
+              <div>
+                <div className="text-sm font-semibold text-primary-wh40k">
+                  Prime ping mode
+                </div>
+                <div className="mt-1 text-xs text-secondary-wh40k">
+                  Combined sends one prime ping. Per-side keeps side pings
+                  separate.
+                </div>
               </div>
-              {combinedPrimeNotesPreview.length > 0 ? (
-                <p className="whitespace-pre-wrap rounded-md border border-(--card-border) bg-black/20 px-3 py-2 text-xs text-secondary-wh40k">
-                  {combinedPrimeNotesPreview}
-                </p>
-              ) : (
-                <p className="rounded-md border border-(--card-border) bg-black/15 px-3 py-2 text-xs italic text-(--text-tertiary)">
-                  No prime notes yet. Whatever you write in the Prime 1 and
-                  Prime 2 notes below appears here.
-                </p>
+              <PingModeToggle
+                value={state.pingMode}
+                disabled={!canManageHerald}
+                onChange={setPingMode}
+              />
+              {state.pingMode === 'skip_all' && (
+                <div className="text-xs italic text-secondary-wh40k">
+                  Only the main boss sends a ping.
+                </div>
               )}
-              <p className="text-[11px] text-(--text-tertiary)">
-                Built from the Prime 1 and Prime 2 notes below — edit those.
-                Matching notes post once; different ones get side headings.
-              </p>
+              {state.pingMode === 'combined' && (
+                <div className="space-y-1">
+                  <div className="text-sm font-semibold text-primary-wh40k">
+                    Combined prime ping — preview
+                  </div>
+                  {combinedPrimeNotesPreview.length > 0 ? (
+                    <p className="whitespace-pre-wrap rounded-md border border-(--card-border) bg-(--bg-secondary) px-3 py-2 text-xs text-secondary-wh40k">
+                      {combinedPrimeNotesPreview}
+                    </p>
+                  ) : (
+                    <p className="rounded-md border border-(--card-border) bg-(--bg-secondary) px-3 py-2 text-xs italic text-secondary-wh40k">
+                      No prime notes yet. Whatever you write in the Prime 1 and
+                      Prime 2 notes below appears here.
+                    </p>
+                  )}
+                  <p className="text-xs text-secondary-wh40k">
+                    Built from the Prime 1 and Prime 2 notes below — edit those.
+                    Matching notes appear once. Different notes get separate
+                    headings.
+                  </p>
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
-      {opsLoadFailed ? (
-        <div
-          role="alert"
-          className="rounded-md border border-(--warning)/40 bg-[color-mix(in_srgb,var(--warning)_12%,transparent)] px-3 py-2 text-xs text-(--warning)"
-        >
-          Herald settings could not be loaded, so the fields below may be blank
-          even where you have things configured. Editing is disabled to stop a
-          save overwriting your real settings — reload the page to try again.
-        </div>
-      ) : (
-        !canManageHerald && (
-          <div className="rounded-md border border-(--card-border) bg-black/15 px-3 py-2 text-xs text-(--text-tertiary)">
-            Herald settings are read-only for members.
-          </div>
-        )
+        </fieldset>
       )}
     </OpsCard>
   )
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 [&_:is(a,button,input,textarea,select)]:scroll-mt-20 [&_:is(a,button,input,textarea,select)]:scroll-mb-64 sm:[&_:is(a,button,input,textarea,select)]:scroll-mb-32">
+      {state.saveStatus === 'saved' && !state.dirty && (
+        <p role="status" className="text-sm font-medium text-primary-wh40k">
+          Herald changes saved for {card.bossName}.
+        </p>
+      )}
+      {dirty && (
+        <p className="text-xs text-secondary-wh40k">
+          Guide and replay links open in a new tab until edits are saved.
+        </p>
+      )}
+      {opsLoadFailed && (
+        <div
+          role="alert"
+          className="rounded-lg border border-(--warning) bg-(--card-bg) p-3 text-sm text-primary-wh40k"
+        >
+          Herald settings could not be loaded. Editing is disabled to protect
+          saved settings. Reload the page to try again.
+        </div>
+      )}
       <EncounterCommandRow
         encounter={card.mainEncounter}
-        title={card.bossName}
-        subtitle={mainSubtitle}
-        href={card.playbookHref}
+        lap={lap}
+        separateWindow={dirty}
         actions={mainActions}
-        ops={mainOps}
-        mobileOpsFooter={saveFooter}
-        mobileSummary={mainOpsSummary}
-        canExpandOps={canExpandOps}
+        ops={canExpandOps ? mainOps : null}
+        summary={mainOpsSummary}
         sectionId={encounterSectionId(card.key)}
       >
-        <span
-          className={clsx(
-            'rounded-md border px-2 py-1 text-xs font-semibold',
-            card.rarity === 'Mythic'
-              ? 'border-amber-400/40 bg-amber-400/10 text-amber-200'
-              : 'border-sky-300/40 bg-sky-300/10 text-sky-200'
-          )}
-        >
+        <span className="rounded-md border border-(--card-border) bg-(--hover-bg) px-2 py-0.5 text-primary-wh40k">
           {card.difficultyCode}
         </span>
-        <StatusPill card={card} />
+        {canManageHerald && <StatusPill card={card} />}
       </EncounterCommandRow>
 
       {card.sideEncounters.map((encounter, index) => {
@@ -666,103 +676,87 @@ export function OpsPanel({
         const primeOps =
           side && sideMessage ? (
             <OpsCard
-              title={`Prime ${index + 1} Ops`}
+              title={encounter.bossName}
               description={
-                state.pingMode === 'skip_all'
-                  ? 'Prime ping is skipped for this encounter.'
-                  : 'Configure this prime encounter independently.'
+                canManageHerald && state.pingMode === 'skip_all'
+                  ? 'All prime pings are off. Change the ping mode on the main boss to edit.'
+                  : undefined
               }
             >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-                    Prime {index + 1}
-                  </div>
-                  <div className="text-sm font-semibold text-primary-wh40k">
-                    {encounter.bossName}
-                  </div>
-                </div>
-                {canManageTargets ? (
-                  <TargetTokenControl
-                    key={encounter.key}
-                    card={card}
-                    encounter={encounter}
-                    canManage={canManageTargets}
+              {renderTarget(encounter)}
+              {canManageHerald && (
+                <fieldset
+                  className="min-w-0 space-y-3"
+                  disabled={saving || state.pingMode === 'skip_all'}
+                >
+                  <RoleListInput
+                    label={`Prime ${index + 1} roles`}
+                    roles={
+                      sideKey === 'side1' ? state.side1Roles : state.side2Roles
+                    }
+                    reusableRoles={reusableRoles}
+                    disabled={!canManageHerald || state.pingMode === 'skip_all'}
+                    onRememberRoles={onRememberRoles}
+                    onChange={(roles) => setSideRoles(sideKey, roles)}
                   />
-                ) : (
-                  <span className="rounded-md border border-(--card-border) bg-black/20 px-2 py-1 text-xs font-semibold text-secondary-wh40k">
-                    {targetLabel(encounter)}
-                  </span>
-                )}
-              </div>
-
-              <RoleListInput
-                label={`Prime ${index + 1} roles`}
-                roles={
-                  sideKey === 'side1' ? state.side1Roles : state.side2Roles
-                }
-                reusableRoles={reusableRoles}
-                disabled={!canManageHerald || state.pingMode === 'skip_all'}
-                onRememberRoles={onRememberRoles}
-                onChange={(roles) => setSideRoles(sideKey, roles)}
-              />
-              {/* Visible in every ping mode so per-prime notes stay editable in combined mode. */}
-              <NotesInput
-                label={`Prime ${index + 1} notes`}
-                value={side.notes}
-                disabled={!canManageHerald || state.pingMode === 'skip_all'}
-                placeholder={
-                  state.pingMode === 'combined'
-                    ? `Optional narrative for prime ${index + 1} in the combined ping...`
-                    : `Optional narrative shown in the prime ${index + 1} ping...`
-                }
-                onChange={(value) => setSideNotes(sideKey, value)}
-              />
-              <MessageIncludePicker
-                settings={sideMessage}
-                links={linkTargetsFor(card, encounter)}
-                disabled={!canManageHerald || state.pingMode === 'skip_all'}
-                onToggle={(option) =>
-                  toggleMessageInclude(
-                    sideKey === 'side1' ? 'side1Message' : 'side2Message',
-                    option
-                  )
-                }
-                onCustomLinkChange={(patch) =>
-                  patchMessage(
-                    sideKey === 'side1' ? 'side1Message' : 'side2Message',
-                    patch
-                  )
-                }
-              />
-              <div className="space-y-1">
-                <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-                  Behavior
-                </div>
-                <BehaviourToggle
-                  value={side.behaviour}
-                  disabled={!canManageHerald || state.pingMode === 'skip_all'}
-                  onChange={(value) => patchSide(sideKey, { behaviour: value })}
-                />
-              </div>
-              {side.behaviour === 'threshold' && (
-                <div className="space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-                    Threshold HP remaining
-                  </div>
-                  <ThresholdPicker
-                    value={side.threshold}
-                    disabled={!canManageHerald}
-                    onChange={(value) =>
-                      patchSide(sideKey, { threshold: value })
+                  {/* Visible in every ping mode so per-prime notes stay editable in combined mode. */}
+                  <NotesInput
+                    label={`Prime ${index + 1} notes`}
+                    value={side.notes}
+                    disabled={!canManageHerald || state.pingMode === 'skip_all'}
+                    placeholder={
+                      state.pingMode === 'combined'
+                        ? `Optional narrative for prime ${index + 1} in the combined ping...`
+                        : `Optional narrative shown in the prime ${index + 1} ping...`
+                    }
+                    onChange={(value) => setSideNotes(sideKey, value)}
+                  />
+                  <MessageIncludePicker
+                    settings={sideMessage}
+                    links={linkTargetsFor(card, encounter)}
+                    disabled={!canManageHerald || state.pingMode === 'skip_all'}
+                    onToggle={(option) =>
+                      toggleMessageInclude(
+                        sideKey === 'side1' ? 'side1Message' : 'side2Message',
+                        option
+                      )
+                    }
+                    onCustomLinkChange={(patch) =>
+                      patchMessage(
+                        sideKey === 'side1' ? 'side1Message' : 'side2Message',
+                        patch
+                      )
                     }
                   />
-                </div>
-              )}
-              {!canManageHerald && (
-                <div className="rounded-md border border-(--card-border) bg-black/15 px-3 py-2 text-xs text-(--text-tertiary)">
-                  Prime ops are read-only for members.
-                </div>
+                  <div className="space-y-1">
+                    <div className="text-sm font-semibold text-primary-wh40k">
+                      Behavior
+                    </div>
+                    <BehaviourToggle
+                      value={side.behaviour}
+                      disabled={
+                        !canManageHerald || state.pingMode === 'skip_all'
+                      }
+                      onChange={(value) =>
+                        patchSide(sideKey, { behaviour: value })
+                      }
+                    />
+                  </div>
+                  {side.behaviour === 'threshold' && (
+                    <div className="space-y-1">
+                      <div className="text-sm font-semibold text-primary-wh40k">
+                        Threshold HP remaining
+                      </div>
+                      <ThresholdPicker
+                        value={side.threshold}
+                        disabled={!canManageHerald}
+                        onChange={(value) =>
+                          patchSide(sideKey, { threshold: value })
+                        }
+                      />
+                    </div>
+                  )}
+                </fieldset>
               )}
             </OpsCard>
           ) : null
@@ -771,42 +765,41 @@ export function OpsPanel({
           <EncounterCommandRow
             key={encounter.key}
             encounter={encounter}
-            title={encounter.bossName}
             sectionId={encounterSectionId(card.key, encounter.key)}
-            subtitle={
-              <div className="text-xs uppercase tracking-wide text-(--text-tertiary)">
-                {encounter.boardId}
-              </div>
-            }
-            ops={primeOps}
-            href={card.playbookHref}
-            mobileOpsFooter={saveFooter}
-            mobileSummary={
+            lap={lap}
+            separateWindow={dirty}
+            ops={canExpandOps ? primeOps : null}
+            summary={
               side ? (
                 <OpsSummaryRow
                   targetTokens={encounter.targetToken?.targetTokens ?? null}
                   roleSet={
-                    (sideKey === 'side1' ? state.side1Roles : state.side2Roles)
-                      .length > 0
+                    canManageHerald
+                      ? (sideKey === 'side1'
+                          ? state.side1Roles
+                          : state.side2Roles
+                        ).length > 0
+                      : undefined
                   }
-                  behaviour={side.behaviour}
+                  behaviour={
+                    state.pingMode === 'skip_all' ? 'skip' : side.behaviour
+                  }
                   threshold={side.threshold}
                 />
               ) : undefined
             }
-            canExpandOps={canExpandOps}
           >
-            <span className="rounded-md border border-(--card-border) px-2 py-1 text-[11px] font-semibold uppercase text-(--text-tertiary)">
-              {targetLabel(encounter)}
+            <span className="rounded-md border border-(--card-border) bg-(--hover-bg) px-2 py-0.5 text-primary-wh40k">
+              Prime {index + 1}
             </span>
           </EncounterCommandRow>
         )
       })}
 
-      {/* Sticky save bar, kept clear of the bottom-right widget stack (corner-stack.ts). */}
+      {/* Keep the save bar above the safe area and bottom navigation. */}
       {saveFooter && (
         <div
-          className={`sticky ${CORNER_STACK_MOBILE_CLEARANCE_CLASS} z-30 mt-2 flex ${CORNER_STACK_INLINE_CLEARANCE_CLASS} ${CORNER_STACK_RIGHT_GUTTER_CLASS}`}
+          className={'sticky z-30 mt-2 flex ' + STICKY_ACTION_CLEARANCE_CLASS}
         >
           <div className="w-full rounded-lg shadow-lg shadow-black/40">
             {saveFooter}

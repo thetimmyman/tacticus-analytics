@@ -3,13 +3,6 @@ import { useRef, useState } from 'react'
 import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
 import { ToastProvider } from '@/app/hooks/useToast'
 import { SyncStatusPanel } from './SyncStatusPanel'
-import {
-  CORNER_STACK_PILL_SLOT_CLASS,
-  CORNER_STACK_MOBILE_CLEARANCE_CLASS,
-  CORNER_STACK_INLINE_CLEARANCE_CLASS,
-  CORNER_STACK_ROOMY_INLINE_CLEARANCE_CLASS,
-  CORNER_STACK_RIGHT_GUTTER_CLASS
-} from './corner-stack'
 import PerformanceTable from '@/app/(dashboard)/wars/_components/PerformanceTable'
 import { MobileTabBar } from '../navigation/MobileTabBar'
 import { workspaces } from '../navigation/workspaces'
@@ -348,7 +341,11 @@ function ExampleCornerStack({
           <div
             role="region"
             aria-label="Example page actions"
-            className={`sticky ${CORNER_STACK_MOBILE_CLEARANCE_CLASS} ${roomy ? CORNER_STACK_ROOMY_INLINE_CLEARANCE_CLASS : CORNER_STACK_INLINE_CLEARANCE_CLASS} ${CORNER_STACK_RIGHT_GUTTER_CLASS}`}
+            className={
+              roomy
+                ? 'sticky bottom-[calc(var(--mobile-navigation-offset)_+_5rem)]'
+                : 'sticky bottom-[calc(var(--mobile-navigation-offset)_+_4.5rem)]'
+            }
           >
             <button
               type="button"
@@ -359,14 +356,6 @@ function ExampleCornerStack({
             </button>
           </div>
         </div>
-      </div>
-      <div
-        className={CORNER_STACK_PILL_SLOT_CLASS}
-        data-testid="example-operational-slot"
-      >
-        <span className="block rounded border bg-(--dropdown-bg-solid) p-2 text-xs">
-          Example source unknown
-        </span>
       </div>
       <SyncStatusPanel />
       {navigation && (

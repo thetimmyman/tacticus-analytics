@@ -109,4 +109,46 @@ describe('PageTabsSubnav', () => {
       screen.getByRole('tablist', { name: 'War Dashboard sections' })
     ).toBeInTheDocument()
   })
+
+  it('moves focus through enabled tabs without loading another page until activation', () => {
+    const choose = vi.fn()
+    render(
+      <PageTabsSubnav
+        tabs={[
+          ...baseTabs,
+          { value: 'disabled', label: 'Disabled', disabled: true }
+        ]}
+        value="a"
+        onValueChange={choose}
+      />
+    )
+    const first = screen.getByRole('tab', { name: 'Alpha' })
+    const last = screen.getByRole('tab', { name: 'Gamma' })
+    first.focus()
+    fireEvent.keyDown(first, { key: 'ArrowLeft' })
+    expect(last).toHaveFocus()
+    expect(choose).not.toHaveBeenCalled()
+    fireEvent.keyDown(last, { key: 'ArrowRight' })
+    expect(first).toHaveFocus()
+    fireEvent.keyDown(first, { key: 'End' })
+    expect(last).toHaveFocus()
+    fireEvent.keyDown(last, { key: 'Home' })
+    expect(first).toHaveFocus()
+  })
+  it('still offers a tab stop when no current value matches and ignores disabled links', () => {
+    render(
+      <PageTabsSubnav
+        tabs={[
+          { value: 'off', label: 'Off', href: '/inactive', disabled: true },
+          ...baseTabs
+        ]}
+        value="missing"
+      />
+    )
+    expect(screen.getByRole('tab', { name: 'Alpha' })).toHaveAttribute(
+      'tabindex',
+      '0'
+    )
+    expect(screen.getByRole('tab', { name: 'Off' })).not.toHaveAttribute('href')
+  })
 })

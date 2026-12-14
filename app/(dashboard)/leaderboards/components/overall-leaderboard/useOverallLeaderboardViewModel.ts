@@ -104,6 +104,15 @@ export function useOverallLeaderboardViewModel({
       selectedTokenRatios
     ]
   )
+  const scoreRange = useMemo(
+    () =>
+      enhancedPlayers.reduce(
+        (maximum, row) =>
+          Math.max(maximum, Math.abs(row.performanceValue ?? 0)),
+        1
+      ),
+    [enhancedPlayers]
+  )
   const filteredPlayers = useMemo(
     () =>
       filterAndSortLeaderboardPlayers({
@@ -150,23 +159,36 @@ export function useOverallLeaderboardViewModel({
 
   const handleScoringModeChange = (mode: ScoringMode) => {
     if (mode === 'battle') {
+      setCurrentPage(1)
       setPerformanceMode('battle-weighted')
       return
     }
 
     if (mode === 'token-max') {
       if (!tokenMaxAvailable) return
+      setCurrentPage(1)
       setPerformanceMode('token-weighted')
       setTokenWeightingMode('max')
       return
     }
 
     if (!tokenAverageAvailable) return
+    setCurrentPage(1)
     setPerformanceMode('token-weighted')
     setTokenWeightingMode('average')
   }
 
+  function resetFilters() {
+    setSelectedGuild('all')
+    setSearchTerm('')
+    setCurrentPage(1)
+  }
+
   return {
+    scoreRange,
+    enhancedPlayers,
+    resetFilters,
+    tokenProxy: tokenRatioMaps.usesParticipation,
     currentPlayers,
     totalPlayers,
     totalPages,

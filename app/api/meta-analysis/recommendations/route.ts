@@ -93,7 +93,7 @@ const handler = async (request: NextRequest) => {
             bossNameFallback: 'Boss'
           }
         )
-        const { bossName, encounterId: _encounterId, ...composition } = mapped
+        const { bossName, encounterId, ...composition } = mapped
 
         const levelPrefix = rarity.charAt(0).toUpperCase()
         return {
@@ -101,6 +101,7 @@ const handler = async (request: NextRequest) => {
           set,
           levelString: `${levelPrefix}${set + 1}`,
           bossName,
+          encounterId,
           composition,
           rank: 1
         }

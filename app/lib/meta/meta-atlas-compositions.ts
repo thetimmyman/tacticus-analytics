@@ -59,7 +59,7 @@ function callMetaAtlasRpc(
   return rpc('get_meta_atlas_authenticated', args)
 }
 
-/** Cached per (season, minAttacks): the UI fans out ~30 per-cell requests for the same aggregate. */
+/** Share a single season aggregate between recommendations and encounter queries. */
 export async function fetchMetaAtlasSeasonRows(
   supabase: TypedSupabaseClient,
   season: string,
@@ -200,6 +200,13 @@ export function buildCompositionFromMetaAtlasRow(
   const categories = row.meta_team?.trim() ? [row.meta_team.trim()] : []
 
   return {
+    observed: {
+      p90: numberOrNull(row.damage_p90),
+      minimum: numberOrNull(row.damage_min),
+      variation: numberOrNull(row.coef_variation),
+      players: numberOrNull(row.distinct_players),
+      guilds: numberOrNull(row.distinct_guilds)
+    },
     compositionKey: row.team_hash || heroNames.join('|'),
     compositionDisplay: heroNames.join(' + '),
     heroNames,

@@ -1,288 +1,158 @@
 'use client'
 
-import { useMemo } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
-import { Badge } from '@tacticus/ui-kit'
-import { Button } from '@tacticus/ui-kit'
-import {
-  ArrowRight,
-  Check,
-  AlertTriangle,
-  Plus,
-  Minus,
-  RefreshCw,
-  Target
-} from 'lucide-react'
+import { useState } from 'react'
+import { Button, Panel } from '@tacticus/ui-kit'
+import type { LiveZoneAssignment } from '../_hooks/useWarZoneData'
 import { zoneDisplayName } from '@/app/lib/war/war-naming'
-import {
-  LiveZoneAssignment,
-  PlannedZoneAssignment,
-  ZoneDifference,
-  computeZoneDifferences
-} from '../_hooks/useWarZoneData'
-
-interface LiveVsPlannedComparisonProps {
-  liveZones: LiveZoneAssignment[]
-  plannedZones: PlannedZoneAssignment[]
-  onApplyLiveToPlanned: (zoneId: string, players: string[]) => void
-  onApplyAllLiveToPlanned: () => void
-  canManage: boolean
-}
+import { planChanges, updateFromLive } from './zone-plan'
+import type { PlanningTeam } from './ZoneAssignment'
 
 export default function LiveVsPlannedComparison({
-  liveZones,
-  plannedZones,
-  onApplyLiveToPlanned,
-  onApplyAllLiveToPlanned,
-  canManage
-}: LiveVsPlannedComparisonProps) {
-  const differences = useMemo(
-    () => computeZoneDifferences(liveZones, plannedZones),
-    [liveZones, plannedZones]
+  team,
+  live
+}: {
+  team: PlanningTeam
+  live: LiveZoneAssignment[]
+}) {
+  const [differencesOnly, filter] = useState(false)
+  const { zones, people, draft } = team
+  const { plan, enabled, change } = draft
+  const shared = live.filter((row) =>
+    zones.some((zone) => zone.zoneId === row.zone_type)
   )
-
-  const stats = useMemo(() => {
-    const matching = differences.filter((d) => d.status === 'match').length
-    const different = differences.filter((d) => d.status === 'different').length
-    const onlyLive = differences.filter((d) => d.status === 'only_live').length
-    const onlyPlanned = differences.filter(
-      (d) => d.status === 'only_planned'
-    ).length
-    return {
-      matching,
-      different,
-      onlyLive,
-      onlyPlanned,
-      total: differences.length
-    }
-  }, [differences])
-
-  const hasDifferences =
-    stats.different > 0 || stats.onlyLive > 0 || stats.onlyPlanned > 0
-
-  const getStatusIcon = (status: ZoneDifference['status']) => {
-    switch (status) {
-      case 'match':
-        return <Check className="h-4 w-4 text-green-400" />
-      case 'different':
-        return <AlertTriangle className="h-4 w-4 text-yellow-400" />
-      case 'only_live':
-        return <Plus className="h-4 w-4 text-blue-400" />
-      case 'only_planned':
-        return <Minus className="h-4 w-4 text-orange-400" />
-    }
+  const rows = zones.map(({ zoneId: id }) => {
+    const planned = plan.get(id) ?? []
+    const reports = shared.filter((row) => row.zone_type === id)
+    const synced = reports[0]?.assigned_players
+    const status =
+      reports.length > 1
+        ? 'Multiple reports'
+        : !synced
+          ? 'Not reported'
+          : synced.length === planned.length &&
+              planned.every((n) => synced.includes(n))
+            ? 'Match'
+            : !synced.length
+              ? 'Only planned'
+              : !planned.length
+                ? 'Only in game'
+                : 'Different'
+    const next =
+      reports.length === 1 && status !== 'Match'
+        ? updateFromLive(plan, reports, zones)
+        : null
+    return { id, planned, synced, status, next }
+  })
+  const matches = rows.filter((r) => r.status === 'Match').length
+  const shown = differencesOnly
+    ? rows.filter((r) => r.status !== 'Match')
+    : rows
+  const all = updateFromLive(plan, shared, zones)
+  const count = all ? planChanges(plan, all).length : 0
+  function list(players?: string[]) {
+    return players
+      ? players.map(people.label).join(', ') || 'Unassigned'
+      : 'Unknown'
   }
-
-  const getStatusBadge = (status: ZoneDifference['status']) => {
-    switch (status) {
-      case 'match':
-        return (
-          <Badge className="bg-green-500/20 text-green-400 border-green-500/30">
-            Match
-          </Badge>
-        )
-      case 'different':
-        return (
-          <Badge className="bg-yellow-500/20 text-yellow-400 border-yellow-500/30">
-            Different
-          </Badge>
-        )
-      case 'only_live':
-        return (
-          <Badge className="bg-blue-500/20 text-blue-400 border-blue-500/30">
-            New in Game
-          </Badge>
-        )
-      case 'only_planned':
-        return (
-          <Badge className="bg-orange-500/20 text-orange-400 border-orange-500/30">
-            Only Planned
-          </Badge>
-        )
-    }
-  }
-
-  if (liveZones.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-4 sm:p-8 text-center">
-          <Target className="h-8 w-8 sm:h-12 sm:w-12 text-secondary-wh40k mx-auto mb-3 sm:mb-4" />
-          <h3 className="text-base sm:text-lg font-medium text-primary-wh40k mb-2">
-            No Live Zone Data
-          </h3>
-          <p className="text-secondary-wh40k text-xs sm:text-sm">
-            Sync from the game to see live zone assignments and compare with
-            your plan.
-          </p>
-        </CardContent>
-      </Card>
-    )
-  }
-
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-2">
-              <RefreshCw className="h-5 w-5" />
-              Live vs Planned Comparison
-            </CardTitle>
-            {canManage && hasDifferences && (
-              <Button size="sm" onClick={onApplyAllLiveToPlanned}>
-                <RefreshCw className="h-4 w-4 mr-2" />
-                Apply All Live to Plan
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mb-4">
-            <div className="p-2 sm:p-3 rounded-lg bg-green-500/10 border border-green-500/30 text-center">
-              <p className="text-lg sm:text-2xl font-bold text-green-400">
-                {stats.matching}
-              </p>
-              <p className="text-[11px] sm:text-xs text-green-400/80">
-                Matching
-              </p>
-            </div>
-            <div className="p-2 sm:p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-center">
-              <p className="text-lg sm:text-2xl font-bold text-yellow-400">
-                {stats.different}
-              </p>
-              <p className="text-[11px] sm:text-xs text-yellow-400/80">
-                Different
-              </p>
-            </div>
-            <div className="p-2 sm:p-3 rounded-lg bg-blue-500/10 border border-blue-500/30 text-center">
-              <p className="text-lg sm:text-2xl font-bold text-blue-400">
-                {stats.onlyLive}
-              </p>
-              <p className="text-[11px] sm:text-xs text-blue-400/80">
-                New in Game
-              </p>
-            </div>
-            <div className="p-2 sm:p-3 rounded-lg bg-orange-500/10 border border-orange-500/30 text-center">
-              <p className="text-lg sm:text-2xl font-bold text-orange-400">
-                {stats.onlyPlanned}
-              </p>
-              <p className="text-[11px] sm:text-xs text-orange-400/80">
-                Only Planned
-              </p>
-            </div>
-          </div>
-
-          {!hasDifferences ? (
-            <div className="p-4 rounded-lg bg-green-500/10 border border-green-500/30 text-center">
-              <Check className="h-8 w-8 text-green-400 mx-auto mb-2" />
-              <p className="text-green-400 font-medium">
-                All zones match your plan!
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-[400px] overflow-y-auto">
-              {differences
-                .filter((d) => d.status !== 'match')
-                .map((diff) => (
-                  <div
-                    key={diff.zoneId}
-                    className="p-3 rounded-lg bg-(--bg-tertiary) border border-(--border)"
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        {getStatusIcon(diff.status)}
-                        {/* Derived from the type; the stored `zoneName` follows the writing sync's convention. */}
-                        <span className="font-medium text-primary-wh40k">
-                          {zoneDisplayName(diff.zoneType)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {getStatusBadge(diff.status)}
-                        {canManage && diff.status !== 'only_planned' && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() =>
-                              onApplyLiveToPlanned(
-                                diff.zoneId,
-                                diff.livePlayers
-                              )
-                            }
-                            title="Apply live to plan"
-                          >
-                            <ArrowRight className="h-4 w-4" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4 text-sm">
-                      <div>
-                        <p className="text-xs text-secondary-wh40k mb-1 flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-blue-400"></span>
-                          Live (In Game)
-                        </p>
-                        <div className="space-y-1">
-                          {diff.livePlayers.length > 0 ? (
-                            diff.livePlayers.map((player) => (
-                              <div
-                                key={player}
-                                className={`px-2 py-1 rounded text-xs ${
-                                  diff.addedToLive.includes(player)
-                                    ? 'bg-green-500/20 text-green-400 border border-green-500/30'
-                                    : 'bg-(--bg-secondary) text-primary-wh40k'
-                                }`}
-                              >
-                                {diff.addedToLive.includes(player) && (
-                                  <Plus className="h-3 w-3 inline mr-1" />
-                                )}
-                                {player}
-                              </div>
-                            ))
-                          ) : (
-                            <span className="text-(--text-tertiary) italic">
-                              Empty
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        <p className="text-xs text-secondary-wh40k mb-1 flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-purple-400"></span>
-                          Planned
-                        </p>
-                        <div className="space-y-1">
-                          {diff.plannedPlayers.length > 0 ? (
-                            diff.plannedPlayers.map((player) => (
-                              <div
-                                key={player}
-                                className={`px-2 py-1 rounded text-xs ${
-                                  diff.removedFromLive.includes(player)
-                                    ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                                    : 'bg-(--bg-secondary) text-primary-wh40k'
-                                }`}
-                              >
-                                {diff.removedFromLive.includes(player) && (
-                                  <Minus className="h-3 w-3 inline mr-1" />
-                                )}
-                                {player}
-                              </div>
-                            ))
-                          ) : (
-                            <span className="text-(--text-tertiary) italic">
-                              Not planned
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-            </div>
+    <Panel
+      title="Game and plan"
+      headingLevel={2}
+      meta={
+        matches +
+        ' of ' +
+        zones.length +
+        ' positions match. Only reported positions can be copied.'
+      }
+      actions={
+        <>
+          <Button
+            type="button"
+            className="min-h-11"
+            variant="outline"
+            aria-pressed={differencesOnly}
+            onClick={() => filter(!differencesOnly)}
+          >
+            {differencesOnly ? 'Show all' : 'Differences only'}
+          </Button>
+          {enabled && (
+            <Button
+              type="button"
+              className="min-h-11"
+              variant="outline"
+              disabled={!all || !count}
+              onClick={() => {
+                if (all)
+                  change(all, 'Copied the reported positions into the draft.')
+              }}
+            >
+              Copy all reported
+            </Button>
           )}
-        </CardContent>
-      </Card>
-    </div>
+        </>
+      }
+    >
+      {(!all || live.length !== shared.length) && (
+        <p className="mb-2 text-sm text-secondary-wh40k" role="status">
+          {live.length !== shared.length &&
+            'Some live zones belong to another layout. '}
+          {!all &&
+            'The reported assignments overlap or exceed the available positions. Check each zone before copying.'}
+        </p>
+      )}
+      {enabled && (
+        <p className="mb-2 text-xs text-secondary-wh40k">
+          Copying replaces the draft for that zone, including empty slots. A
+          moved player leaves their previous zone.
+        </p>
+      )}
+      {shown.length ? (
+        <ul className="divide-y divide-(--card-border) border-y border-(--card-border)">
+          {shown.map((row) => (
+            <li
+              key={row.id}
+              className="grid min-w-0 items-center gap-2 py-2 text-sm sm:grid-cols-[1fr_2fr_auto]"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 sm:block">
+                <h3 className="font-semibold">{zoneDisplayName(row.id)}</h3>
+                <p className="text-xs text-secondary-wh40k">{row.status}</p>
+              </div>
+              <dl className="grid grid-cols-2 gap-2 wrap-anywhere">
+                <div>
+                  <dt className="text-xs text-secondary-wh40k">In game</dt>
+                  <dd>{list(row.synced)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-secondary-wh40k">Plan</dt>
+                  <dd>{list(row.planned)}</dd>
+                </div>
+              </dl>
+              {enabled && (
+                <Button
+                  type="button"
+                  className="min-h-11"
+                  variant="outline"
+                  aria-label={'Copy ' + zoneDisplayName(row.id) + ' to plan'}
+                  disabled={!row.next}
+                  onClick={() => {
+                    if (row.next)
+                      change(
+                        row.next,
+                        zoneDisplayName(row.id) + ' copied to the draft.'
+                      )
+                  }}
+                >
+                  Copy to plan
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p role="status" className="text-sm">
+          All positions match.
+        </p>
+      )}
+    </Panel>
   )
 }

@@ -20,101 +20,6 @@ export const EXPLORE_PRIVACY_MODES: ExplorePrivacyMode[] = [
 const isExplorePrivacyMode = (value: string): value is ExplorePrivacyMode =>
   EXPLORE_PRIVACY_MODES.includes(value as ExplorePrivacyMode)
 
-export function getGuildCardClasses(guild: GuildData): string {
-  const isPremium = guild.is_premium === true
-
-  if (isPremium) {
-    return 'rounded-lg border-2 border-amber-500/30 bg-linear-to-br from-amber-500/5 via-(--card-bg) to-yellow-500/5 overflow-hidden shadow-lg shadow-amber-500/10 transition-all duration-300 hover:border-amber-500/50 hover:shadow-xl hover:shadow-amber-500/20 relative guild-card-premium'
-  }
-  return 'rounded-lg border border-(--card-border) bg-(--card-bg) overflow-hidden shadow-xs transition-all duration-200 hover:border-[color-mix(in_srgb,var(--primary)_30%,transparent)] hover:shadow-lg'
-}
-
-export const generateParticles = (rarity: string, count: number = 30) => {
-  const particles = []
-  const particleConfigs = {
-    Mythic: {
-      className: 'mythic-particle',
-      colors: [
-        'rgba(255, 140, 0, 0.8)',
-        'rgba(255, 195, 0, 0.7)',
-        'rgba(255, 69, 0, 0.9)',
-        'rgba(255, 107, 53, 0.6)',
-        'rgba(255, 159, 67, 0.8)'
-      ]
-    },
-    Legendary: {
-      className: 'diamond-particle',
-      colors: [
-        'rgba(147, 197, 253, 0.6)',
-        'rgba(196, 181, 253, 0.5)',
-        'rgba(255, 255, 255, 0.4)',
-        'rgba(185, 242, 255, 0.5)',
-        'rgba(180, 220, 255, 0.6)'
-      ]
-    },
-    Epic: {
-      className: 'epic-particle',
-      colors: [
-        'rgba(255, 215, 0, 0.8)',
-        'rgba(255, 235, 59, 0.7)',
-        'rgba(255, 223, 105, 0.6)'
-      ]
-    },
-    Rare: {
-      className: 'rare-particle',
-      colors: [
-        'rgba(59, 130, 246, 0.6)',
-        'rgba(96, 165, 250, 0.5)',
-        'rgba(147, 197, 253, 0.4)'
-      ]
-    },
-    Uncommon: {
-      className: 'uncommon-particle',
-      colors: [
-        'rgba(34, 197, 94, 0.5)',
-        'rgba(74, 222, 128, 0.4)',
-        'rgba(22, 163, 74, 0.6)'
-      ]
-    },
-    Common: {
-      className: 'common-particle',
-      colors: ['rgba(148, 163, 184, 0.3)', 'rgba(100, 116, 139, 0.2)']
-    }
-  }
-
-  const config = particleConfigs[rarity as keyof typeof particleConfigs]
-  if (!config) return []
-
-  for (let i = 0; i < count; i++) {
-    const size = Math.random() * 4 + 1 // 1-5px
-    const left = Math.random() * 100 // 0-100%
-    const top = Math.random() * 100 // 0-100%
-    const delay = Math.random() * 8 // 0-8s delay
-    const color =
-      config.colors[Math.floor(Math.random() * config.colors.length)]
-
-    particles.push(
-      <div
-        key={`particle-${rarity}-${i}`}
-        className={config.className}
-        style={{
-          width: `${size}px`,
-          height: `${size}px`,
-          background: `radial-gradient(circle, ${color} 0%, transparent 70%)`,
-          left: `${left}%`,
-          top: `${top}%`,
-          animationDelay: `${delay}s`,
-          position: 'absolute',
-          pointerEvents: 'none',
-          zIndex: 1
-        }}
-      />
-    )
-  }
-
-  return particles
-}
-
 const normalizeSnapshotMetaTeam = (value: unknown): string => {
   if (typeof value !== 'string') return 'Other'
 
@@ -125,46 +30,12 @@ const normalizeSnapshotMetaTeam = (value: unknown): string => {
   return trimmedValue
 }
 
-// Old data format lacks set info.
-export const inferSetFromBossName = (bossName: string): number | null => {
-  if (!bossName) return null
-
-  const name = bossName.toLowerCase()
-
-  if (name.includes('belisarius')) return 0 // M1
-  if (name.includes('kharn') || name.includes('khan')) return 1 // M2
-  if (name.includes('fulgrim')) return 2 // M3
-  if (name.includes('sanguinius')) return 3 // M4
-  if (name.includes('kara')) return 4 // M5
-
-  if (name.includes('eldyron')) return 0 // L1
-  if (
-    name.includes('avatarofkhaine') ||
-    name.includes('avatar of khaine') ||
-    name.includes('avatarof')
-  )
-    return 1 // L2
-  if (name.includes('screamerkiller') || name.includes('screamer')) return 2 // L3
-  if (name.includes('hivetyrant') || name.includes('tyrant')) return 3 // L4
-  if (name.includes('swarmlord')) return 4 // L5
-
-  if (
-    (name.includes('captain') || name.includes('lieutenant')) &&
-    !name.includes('eldyron')
-  )
-    return 0 // L1
-  if (name.includes('major') || name.includes('colonel')) return 1 // L2
-  if (name.includes('general') || name.includes('commander')) return 2 // L3
-  if (name.includes('marshal') || name.includes('lord')) return 3 // L4
-  if (name.includes('primarch') || name.includes('emperor')) return 4 // L5
-
-  const hash = Array.from(name).reduce(
-    (acc, char) => acc + char.charCodeAt(0),
-    0
-  )
-  return hash % 5 // Distribute across sets 0-4
+function integer(value: unknown, max = Number.MAX_SAFE_INTEGER) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim()))
+    return null
+  const n = Number(value)
+  return Number.isInteger(n) && n >= 0 && n <= max ? n : null
 }
-
 export const normalizeTopBossHits = (rawHits: unknown): BossHit[] => {
   let hits: RawBossHit[] = []
 
@@ -185,40 +56,26 @@ export const normalizeTopBossHits = (rawHits: unknown): BossHit[] => {
     if (!hit) return acc
 
     const rawRarity = hit.rarity ?? hit?.rarity_name ?? null
-    const finalRarity = normalizeRarity(rawRarity) || 'Common'
+    const finalRarity = normalizeRarity(rawRarity) ?? 'Unknown'
 
     const rawDamage = Number(
       hit.damage ?? hit.damageDealt ?? hit.damage_dealt ?? 0
     )
     const damage = Number.isFinite(rawDamage) ? rawDamage : 0
 
-    const rawSetValue = hit.set ?? hit.boss_set ?? hit.set_level
-    let setNumber = Number(rawSetValue)
-
-    if (!Number.isFinite(setNumber)) {
-      const bossName = (hit.boss ?? hit.boss_name ?? hit.Name ?? '') as string
-      setNumber = inferSetFromBossName(bossName) ?? 0
-    }
-
-    const rawEncounterId = hit.encounterId ?? hit.encounter_id ?? null
-    let encounterId =
-      rawEncounterId !== null && rawEncounterId !== undefined
-        ? Number(rawEncounterId)
-        : null
-
-    if (encounterId === null || !Number.isFinite(encounterId)) {
-      encounterId = 0
-    }
+    const setNumber = integer(hit.set ?? hit.boss_set ?? hit.set_level, 4)
+    const encounterId = integer(hit.encounterId ?? hit.encounter_id, 2)
     const heroDetails = hit.heroDetails ?? hit.hero_details ?? null
-    const tier = hit.tier ?? hit.boss_tier ?? null
+    const tier = integer(hit.tier ?? hit.boss_tier)
 
     const normalizedHit: BossHit = {
+      key: 'hit-' + acc.length,
       boss: hit.boss ?? hit.boss_name ?? hit.Name ?? 'Unknown Boss',
       player:
         hit.player ?? hit.player_name ?? hit.displayName ?? 'Unknown Player',
       damage,
       rarity: finalRarity,
-      set: Number.isFinite(setNumber) ? setNumber : 0,
+      set: setNumber,
       encounterId,
       tier,
       heroDetails,
@@ -269,10 +126,13 @@ export const transformGuildSnapshot = (snapshot: GuildSnapshot): GuildData => {
 
   return {
     guild_code: snapshot.guild_code,
-    // useGuildData merges guild_tag from guild_config.
-    guild_tag: null,
+    guild_tag: snapshot.guild_tag?.trim() || null,
     guild_name: formatGuildDisplayLabel(
-      { display_name: snapshot.guild_name, guild_code: snapshot.guild_code },
+      {
+        display_name: snapshot.guild_name,
+        guild_tag: snapshot.guild_tag,
+        guild_code: snapshot.guild_code
+      },
       snapshot.guild_code
     ),
     cluster_code: snapshot.cluster_code,
@@ -290,7 +150,7 @@ export const transformGuildSnapshot = (snapshot: GuildSnapshot): GuildData => {
     available_rarities: rarities,
     veteran_count: snapshot.veteran_count || 0,
     votlw_champions: champions,
-    last_updated: snapshot.last_updated || new Date().toISOString(),
+    last_updated: snapshot.last_updated ?? '',
     explore_privacy_mode: resolvedPrivacyMode,
     explore_obfuscation_percent: snapshot.explore_obfuscation_percent ?? null,
     obfuscationPercent: snapshot.obfuscationPercent ?? undefined,

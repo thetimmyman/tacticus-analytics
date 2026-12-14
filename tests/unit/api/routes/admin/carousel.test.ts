@@ -56,88 +56,70 @@ describe('/api/admin/carousel', () => {
       expect(response.status).toBe(403)
     })
 
-    it('returns empty items array when no carousel items', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: true }
-      })
-
+    it('returns empty items when no announcements exist', async () => {
+      mockRequireAuth.mockResolvedValue({ profile: { is_app_admin: true } })
       mockSupabase.from.mockReturnValue({
         select: vi.fn().mockReturnThis(),
-        order: vi.fn().mockReturnValue({
-          order: vi.fn().mockResolvedValue({ data: [], error: null })
-        })
+        order: vi.fn().mockReturnThis(),
+        range: vi.fn().mockResolvedValue({ data: [], count: 0, error: null })
       })
-
       const response = await GET(makeGetRequest())
-      const body = await response.json()
-
       expect(response.status).toBe(200)
-      expect(body.items).toEqual([])
+      expect((await response.json()).items).toEqual([])
     })
-
-    it('returns carousel items ordered by priority', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: true }
-      })
-
-      const mockItems = [
-        { id: 1, title: 'Item 1', priority: 10 },
-        { id: 2, title: 'Item 2', priority: 5 }
+    it('loads all pages in briefing order including tied creation dates', async () => {
+      mockRequireAuth.mockResolvedValue({ profile: { is_app_admin: true } })
+      const rows = [
+        { id: 'one', title: 'First', priority: 10 },
+        { id: 'two', title: 'Second', priority: 5 }
       ]
-
-      mockSupabase.from.mockReturnValue({
+      const query = {
         select: vi.fn().mockReturnThis(),
-        order: vi.fn().mockReturnValue({
-          order: vi.fn().mockResolvedValue({ data: mockItems, error: null })
-        })
-      })
-
-      const response = await GET(makeGetRequest())
-      const body = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(body.items).toHaveLength(2)
-    })
-
-    it('returns 500 on database error', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: true }
-      })
-
-      mockSupabase.from.mockReturnValue({
-        select: vi.fn().mockReturnThis(),
-        order: vi.fn().mockReturnValue({
-          order: vi
-            .fn()
-            .mockResolvedValue({ data: null, error: { message: 'DB error' } })
-        })
-      })
-
-      const response = await GET(makeGetRequest())
-      expect(response.status).toBe(500)
-    })
-
-    it('returns a generic 500 without raw database text on failure', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: true }
-      })
-
-      mockSupabase.from.mockReturnValue({
-        select: vi.fn().mockReturnThis(),
-        order: vi.fn().mockReturnValue({
-          order: vi.fn().mockResolvedValue({
-            data: null,
-            error: { message: 'permission denied for table carousel_items' }
+        order: vi.fn().mockReturnThis(),
+        range: vi
+          .fn()
+          .mockResolvedValueOnce({
+            data: rows.slice(0, 1),
+            count: 2,
+            error: null
           })
-        })
-      })
-
+          .mockResolvedValueOnce({ data: rows.slice(1), count: 2, error: null })
+      }
+      mockSupabase.from.mockReturnValue(query)
       const response = await GET(makeGetRequest())
-      const body = await response.json()
-
-      expect(response.status).toBe(500)
-      expect(JSON.stringify(body)).not.toContain('permission denied')
+      expect(response.status).toBe(200)
+      expect((await response.json()).items).toEqual(rows)
+      expect(query.order.mock.calls).toEqual([
+        ['priority', { ascending: false }],
+        ['created_at', { ascending: false }],
+        ['id', { ascending: true }],
+        ['priority', { ascending: false }],
+        ['created_at', { ascending: false }],
+        ['id', { ascending: true }]
+      ])
+      expect(query.range).toHaveBeenNthCalledWith(2, 1, 1000)
     })
+    it.each([
+      {
+        data: null,
+        count: null,
+        error: { message: 'permission denied for table carousel_items' }
+      },
+      { data: [], count: 2, error: null }
+    ])(
+      'returns a generic 500 when the read fails or the list is incomplete',
+      async (result) => {
+        mockRequireAuth.mockResolvedValue({ profile: { is_app_admin: true } })
+        mockSupabase.from.mockReturnValue({
+          select: vi.fn().mockReturnThis(),
+          order: vi.fn().mockReturnThis(),
+          range: vi.fn().mockResolvedValue(result)
+        })
+        const response = await GET(makeGetRequest())
+        expect(response.status).toBe(500)
+        expect(await response.text()).not.toContain('permission denied')
+      }
+    )
   })
 
   describe('POST /api/admin/carousel', () => {

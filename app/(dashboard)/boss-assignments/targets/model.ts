@@ -2,6 +2,7 @@ import {
   isOfficerSkip,
   isTargetNoDataSentinel
 } from '@/app/lib/boss-assignments/target-token-season'
+import { isSkipUnion } from '@/app/lib/boss-ops/skip-union'
 import { difficultyCodeFromOneBasedSet } from '@/app/lib/boss-ops/identity'
 import { formatEncounterLabel } from '@/app/lib/format/encounter-label'
 
@@ -50,6 +51,8 @@ export interface TargetRowFilters {
   showPrimes: boolean
   sortKey: TargetSortKey
   sortAsc: boolean
+  planSkips?: ReadonlySet<string>
+  status?: TargetStatus | 'all'
 }
 
 export interface SeedState {
@@ -135,12 +138,51 @@ export function mergeTargetRows(
     })
 }
 
+export type TargetStatus = 'set' | 'missing' | 'skipped'
+export interface RecentTarget {
+  season: string
+  tokensToKill: number
+  sampleCount: number
+}
+
+/** A plan-only skip is just as excluded from a token budget as a target skip.
+ * Seed rows with no usable history have a placeholder value, never a real token.
+ */
+export function targetStatus(
+  row: MergedRow,
+  planSkips?: ReadonlySet<string>
+): TargetStatus {
+  const seed = deriveSeedState(row.target)
+  if (isSkipUnion(seed.isSkipped, planSkips?.has(targetRowKey(row)) === true))
+    return 'skipped'
+  return !row.target || seed.isNoneAvailable ? 'missing' : 'set'
+}
+
+export function targetCounts(
+  rows: MergedRow[],
+  planSkips?: ReadonlySet<string>
+) {
+  const counts = { set: 0, missing: 0, skipped: 0, total: 0 }
+  for (const row of rows) {
+    const status = targetStatus(row, planSkips)
+    counts[status]++
+    if (status === 'set') counts.total += row.target?.target_tokens ?? 0
+  }
+  return counts
+}
+
 export function filterAndSortTargetRows(
   rows: MergedRow[],
   filters: TargetRowFilters
 ) {
   const name = filters.name.trim().toLowerCase()
   const filtered = rows.filter((row) => {
+    if (
+      filters.status &&
+      filters.status !== 'all' &&
+      targetStatus(row, filters.planSkips) !== filters.status
+    )
+      return false
     if (!filters.showPrimes && row.encounter_id !== 0) return false
     if (
       name &&
@@ -163,7 +205,7 @@ export function filterAndSortTargetRows(
     let comparison = 0
     switch (filters.sortKey) {
       case 'boss':
-        comparison = a.display_name.localeCompare(b.display_name)
+        comparison = a.display_name.localeCompare(b.display_name, 'en-US')
         break
       case 'tier': {
         const aRarity = a.rarity === 'Legendary' ? 0 : 1
@@ -175,13 +217,22 @@ export function filterAndSortTargetRows(
       case 'encounter':
         comparison = a.encounter_id - b.encounter_id
         break
-      case 'target':
-        comparison =
-          (a.target?.target_tokens ?? -1) - (b.target?.target_tokens ?? -1)
+      case 'target': {
+        const aValue =
+          targetStatus(a, filters.planSkips) === 'set'
+            ? a.target?.target_tokens
+            : null
+        const bValue =
+          targetStatus(b, filters.planSkips) === 'set'
+            ? b.target?.target_tokens
+            : null
+        comparison = (aValue ?? -1) - (bValue ?? -1)
         break
+      }
       case 'source':
         comparison = (a.target?.source ?? 'zzz_unset').localeCompare(
-          b.target?.source ?? 'zzz_unset'
+          b.target?.source ?? 'zzz_unset',
+          'en-US'
         )
         break
       case 'updated':

@@ -1,51 +1,58 @@
 'use client'
-
-import { useEffect, useRef, useState } from 'react'
-import { createComponentLogger } from '@/app/lib/logging/client'
+import { useState } from 'react'
+import { Panel } from '@tacticus/ui-kit'
+import { Search } from 'lucide-react'
 import { parseLevelString } from '@/app/lib/catalogs/rarity-set'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
+import { useDebounce } from '@/app/hooks/useDebounce'
 import { PlayerLink } from '@/app/components/ui/PlayerLink'
 import { BossLink } from '@/app/components/ui/BossLink'
-import type { BattleLogEntry } from '@/app/lib/utils/battle-log-helpers'
+import { lapNumbering } from './dashboard-summary/lap-numbering'
+import {
+  battleSearchPattern,
+  type BattleLogEntry
+} from '@/app/lib/utils/battle-log-helpers'
 import {
   useBattleLogData,
+  useBattlePage,
   type QueryModifier
 } from '@/app/lib/hooks/useBattleLogData'
 import {
   BattleLogControls,
   BattleLogEntryRow,
   BattleLogTable
-} from '@/app/components/ui/BattleLogTable'
-
-const logger = createComponentLogger('components.BossBattleLog')
+} from './ui/BattleLogTable'
 
 type BossBattleType = 'all' | 'battles' | 'bosses' | 'primes' | 'bombs'
+
+const ACTIVE_FILTER_CLASS =
+  'border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] bg-(--card-bg) text-primary-wh40k shadow-[inset_0_-2px_0_var(--accent)]'
 
 const BOSS_BATTLE_FILTERS = [
   {
     value: 'all',
     label: 'All',
-    activeClassName: 'bg-accent-wh40k text-on-accent-wh40k'
+    activeClassName: ACTIVE_FILTER_CLASS
   },
   {
     value: 'battles',
-    label: '\u2694\uFE0F Battles',
-    activeClassName: 'bg-primary-wh40k text-on-primary-wh40k'
+    label: 'Battles',
+    activeClassName: ACTIVE_FILTER_CLASS
   },
   {
     value: 'bosses',
     label: 'Bosses',
-    activeClassName: 'bg-primary-wh40k text-on-primary-wh40k'
+    activeClassName: ACTIVE_FILTER_CLASS
   },
   {
     value: 'primes',
     label: 'Primes',
-    activeClassName: 'bg-accent-wh40k text-on-accent-wh40k'
+    activeClassName: ACTIVE_FILTER_CLASS
   },
   {
     value: 'bombs',
-    label: '\uD83D\uDCA3',
-    activeClassName: 'bg-red-600 text-primary-wh40k'
+    label: 'Bombs',
+    activeClassName: ACTIVE_FILTER_CLASS
   }
 ] as const satisfies readonly {
   value: BossBattleType
@@ -53,105 +60,80 @@ const BOSS_BATTLE_FILTERS = [
   activeClassName: string
 }[]
 
-function useGuildClusterContext(selectedGuild: string) {
-  const [clusterCode, setClusterCode] = useState<string | null>(null)
-
-  useEffect(() => {
-    let isCancelled = false
-    const update = async () => {
-      if (!selectedGuild) {
-        if (!isCancelled) setClusterCode(null)
-        return
-      }
-      try {
-        // Intentionally uncached; see BattleLog's bundle/TTL note.
-        const { dbClient } = await import('@/app/lib/db/client')
-        const { data: guildConfig } = await dbClient()
-          .from('guild_config')
-          .select('cluster_code')
-          .eq('guild_code', selectedGuild)
-          .single()
-        if (!isCancelled) setClusterCode(guildConfig?.cluster_code || null)
-      } catch (error) {
-        if (!isCancelled) {
-          logger.error({ error }, 'Error getting guild cluster context')
-          setClusterCode(null)
-        }
-      }
-    }
-    void update()
-    return () => {
-      isCancelled = true
-    }
-  }, [selectedGuild])
-
-  return clusterCode
-}
-
 interface BossBattleLogProps {
   selectedGuild: string
   selectedSeason: string
   level: string
   bossName: string
-}
-
-function renderBossLink(entry: BattleLogEntry, portrait: boolean) {
-  const isPrime = (entry.encounterId ?? 0) > 0
-  const label = entry.Name || (isPrime ? `Prime #${entry.encounterId}` : 'Boss')
-  if (!entry.Name && !isPrime) {
-    return <span className="text-secondary-wh40k">Boss</span>
-  }
-  return (
-    <BossLink
-      bossName={label}
-      className={isPrime ? 'text-(--accent)' : 'text-(--primary)'}
-      showPortrait={portrait}
-      portraitSize="small"
-      portraitVariant="icon"
-    >
-      {label}
-    </BossLink>
-  )
+  clusterCode?: string | null
+  stageLoops?: number[]
+  seasonLoops?: number[]
+  lap?: number | null
+  onLap?: (lap: number | null) => void
 }
 
 export default function BossBattleLog({
   selectedGuild,
   selectedSeason,
   level,
-  bossName
+  bossName,
+  clusterCode = null,
+  stageLoops = [],
+  seasonLoops = [],
+  lap = null,
+  onLap
 }: BossBattleLogProps) {
   const hasMounted = useHasMounted()
-  const clusterCode = useGuildClusterContext(selectedGuild)
   const [showType, setShowType] = useState<BossBattleType>('all')
-  const [page, setPage] = useState(0)
-  const filterValuesRef = useRef('')
+  const [player, setPlayer] = useState('')
   const [pageSize, setPageSize] = useState(25)
-
-  const filterKey = `${selectedGuild}|${selectedSeason}|${level}|${showType}`
-  useEffect(() => {
-    if (filterValuesRef.current && filterValuesRef.current !== filterKey) {
-      setPage(0)
-    }
-    filterValuesRef.current = filterKey
-  }, [filterKey])
-
+  const search = useDebounce(player.trim(), 240)
+  const typing = player.trim() !== search
   const levelInfo = parseLevelString(level)
-  const buildFilters: QueryModifier = (query) => {
-    query = query.eq('Guild', selectedGuild).eq('Season', selectedSeason)
-    if (levelInfo) {
-      query = query.eq('set', levelInfo.set).eq('rarity', levelInfo.rarity)
-    }
-    if (clusterCode) query = query.eq('cluster_code', clusterCode)
-    if (showType === 'battles') query = query.eq('damageType', 'Battle')
-    else if (showType === 'bosses') query = query.eq('encounterId', 0)
-    else if (showType === 'primes') query = query.gt('encounterId', 0)
-    else if (showType === 'bombs') query = query.eq('damageType', 'Bomb')
-    return query
+  const label = lapNumbering(seasonLoops)
+  const loop =
+    lap == null ? undefined : stageLoops.find((raw) => label(raw) === lap)
+  const unavailable = lap != null && loop == null
+  const filters = [
+    selectedGuild,
+    selectedSeason,
+    clusterCode,
+    level,
+    showType,
+    search,
+    lap,
+    pageSize
+  ]
+  const { page, setPage } = useBattlePage(filters)
+  const filtered = Boolean(player || lap || showType !== 'all')
+  const clear = () => {
+    setPlayer('')
+    setShowType('all')
+    setPage(0)
+    if (lap != null) onLap?.(null)
   }
 
+  const buildFilters: QueryModifier = (query) => {
+    query = query.eq('Guild', selectedGuild).eq('Season', selectedSeason)
+    if (levelInfo)
+      query = query.eq('set', levelInfo.set).eq('rarity', levelInfo.rarity)
+    if (clusterCode) query = query.eq('cluster_code', clusterCode)
+    if (loop === 0) query = query.or('loopIndex.eq.0,loopIndex.is.null')
+    else if (loop != null) query = query.eq('loopIndex', loop)
+    if (search) query = query.ilike('displayName', battleSearchPattern(search))
+    if (showType === 'battles') query = query.eq('damageType', 'Battle')
+    if (showType === 'bosses')
+      query = query.or('encounterId.eq.0,encounterId.is.null')
+    if (showType === 'primes') query = query.gt('encounterId', 0)
+    if (showType === 'bombs') query = query.eq('damageType', 'Bomb')
+    return query
+  }
   const {
     entries,
     loading,
+    failed,
+    partial,
+    retry,
     totalCount,
     heroMappings,
     guildPerformancePctMap,
@@ -161,31 +143,34 @@ export default function BossBattleLog({
     season: selectedSeason,
     page,
     pageSize,
-    selectColumns:
-      'id, displayName, Name, damageDealt, damageType, tier, set, loopIndex, completedOn, remainingHp, maxHp, heroDetails, machineOfWarDetails, encounterId, rarity',
     buildFilters,
-    enabled: !!(selectedGuild && selectedSeason && level && levelInfo),
-    deps: [showType, clusterCode, level]
+    orderBy: [
+      { column: 'loopIndex', ascending: false },
+      { column: 'completedOn', ascending: false }
+    ],
+    enabled:
+      !typing &&
+      !unavailable &&
+      !!(levelInfo && selectedGuild && selectedSeason),
+    deps: filters
   })
-
-  const entriesByLoop = entries.reduce<Record<number, BattleLogEntry[]>>(
-    (groups, entry) => {
-      const loop = entry.loopIndex || 0
-      ;(groups[loop] ??= []).push(entry)
-      return groups
-    },
-    {}
-  )
-  const loops = Object.keys(entriesByLoop)
-    .map(Number)
-    .sort((a, b) => b - a)
-
+  const groups = new Map<number, BattleLogEntry[]>()
+  for (const entry of entries) {
+    const raw = entry.loopIndex ?? 0
+    const list = groups.get(raw) ?? []
+    list.push(entry)
+    groups.set(raw, list)
+  }
   return (
-    <div className="card-wh40k p-3 sm:p-4 md:p-6">
-      <div className="mb-3 sm:mb-4">
-        <h3 className="heading-wh40k mb-2 sm:mb-3">
-          Battle History - {level} {bossName || ''}
-        </h3>
+    <Panel
+      title={'Battle History - ' + level + (bossName ? ' ' + bossName : '')}
+      meta={
+        showType === 'bosses' || showType === 'primes'
+          ? 'Includes attacks and bombs on this target.'
+          : 'Most recent laps first. Times are local.'
+      }
+    >
+      <div className="mb-2 space-y-2">
         <BattleLogControls
           options={BOSS_BATTLE_FILTERS}
           value={showType}
@@ -193,74 +178,164 @@ export default function BossBattleLog({
           pageSize={pageSize}
           onPageSizeChange={setPageSize}
           pageSizes={[25, 50, 100]}
+          filters={
+            <>
+              <label className="relative min-w-0 grow basis-48 max-sm:col-span-full">
+                <Search
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-secondary-wh40k"
+                />
+                <input
+                  value={player}
+                  onChange={(event) => setPlayer(event.target.value)}
+                  aria-label="Search battles by player"
+                  type="search"
+                  placeholder="Find a player"
+                  className="min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) pr-2 pl-9! text-base text-(--input-text) sm:text-sm"
+                />
+              </label>
+              {onLap && (stageLoops.length > 1 || lap != null) && (
+                <select
+                  aria-label="Filter battle history by lap"
+                  value={lap ?? ''}
+                  onChange={(event) =>
+                    onLap(
+                      event.target.value ? Number(event.target.value) : null
+                    )
+                  }
+                  className="min-h-11 min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) pl-3 text-base text-primary-wh40k sm:text-sm"
+                >
+                  <option value="">All laps</option>
+                  {unavailable && <option value={lap!}>Lap {lap}</option>}
+                  {stageLoops.map((raw) => (
+                    <option key={raw} value={label(raw)}>
+                      Lap {label(raw)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </>
+          }
         />
+        {filtered && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--hover-bg) px-2 text-xs text-secondary-wh40k">
+            <span className="min-w-0 grow basis-28 wrap-anywhere">
+              {[
+                lap != null ? 'Lap ' + lap : null,
+                showType !== 'all'
+                  ? BOSS_BATTLE_FILTERS.find(
+                      (option) => option.value === showType
+                    )?.label
+                  : null,
+                player.trim() ? '“' + player.trim() + '”' : null
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            <button
+              type="button"
+              className="min-h-11 px-2 font-semibold text-primary-wh40k underline underline-offset-2"
+              onClick={clear}
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
       </div>
-
       <BattleLogTable
-        loading={loading}
-        isEmpty={entries.length === 0}
+        loading={!unavailable && Boolean(levelInfo) && loading}
+        onRetry={failed ? retry : undefined}
+        onRetryDetails={partial ? retry : undefined}
+        isEmpty={!entries.length}
         loadingMessage="Loading battle history..."
-        emptyTitle="No battle records found"
-        emptyDescription=""
+        emptyTitle={
+          unavailable
+            ? 'No recorded battles on lap ' + lap
+            : filtered
+              ? 'No matching battles'
+              : 'No battle records found'
+        }
+        emptyDescription={
+          filtered
+            ? 'Clear the filters to see all attacks on this stage.'
+            : 'Select another stage or season.'
+        }
         page={page}
         setPage={setPage}
         pageSize={pageSize}
         totalCount={totalCount}
       >
-        <div className="space-y-6 pr-2">
-          {loops.map((loop) => {
-            const loopEntries = entriesByLoop[loop] ?? []
-            return (
-              <section key={loop} className="space-y-2">
-                <h4 className="sticky top-0 z-10 bg-(--bg-primary) py-2 text-sm font-bold text-accent-wh40k">
-                  {loopEntries.length} entries
+        <div className="space-y-3">
+          {[...groups]
+            .sort(([a], [b]) => b - a)
+            .map(([raw, items]) => (
+              <section key={raw} className="space-y-1.5">
+                <h4 className="sticky top-0 z-10 flex items-center justify-between rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-3 py-2 text-sm font-semibold text-primary-wh40k">
+                  Lap {label(raw)}
+                  <span className="text-xs font-medium text-secondary-wh40k">
+                    {items.length} {items.length === 1 ? 'entry' : 'entries'} on
+                    this page
+                  </span>
                 </h4>
-                {loopEntries.map((entry) => (
-                  <BattleLogEntryRow
-                    key={entry.id}
-                    entry={entry}
-                    heroMappings={heroMappings}
-                    guildPerformancePctMap={guildPerformancePctMap}
-                    clusterPerformancePctMap={clusterPerformancePctMap}
-                    clusterCode={clusterCode}
-                    hasMounted={hasMounted}
-                    desktopGridClassName="grid-cols-[32px_110px_140px_130px_1fr_90px_40px_40px_80px_auto]"
-                    desktopPrimary={
-                      <div className="truncate">
-                        <span className="font-medium text-primary-wh40k">
-                          <PlayerLink playerName={entry.displayName ?? ''}>
-                            {entry.displayName}
-                          </PlayerLink>
-                        </span>
-                      </div>
-                    }
-                    desktopSecondary={
-                      <div className="truncate text-xs">
-                        <span className="flex items-center gap-1">
-                          vs {renderBossLink(entry, true)}
-                        </span>
-                      </div>
-                    }
-                    mobileIdentity={
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="truncate font-medium text-primary-wh40k">
-                          <PlayerLink playerName={entry.displayName ?? ''}>
-                            {entry.displayName}
-                          </PlayerLink>
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <span className="text-secondary-wh40k">vs</span>
-                          {renderBossLink(entry, false)}
+                {items.map((entry) => {
+                  const isPrime = (entry.encounterId ?? 0) > 0
+                  const target = isPrime
+                    ? entry.Name || 'Prime ' + entry.encounterId
+                    : bossName || entry.Name || 'Main boss'
+                  const name = entry.displayName ? (
+                    <PlayerLink
+                      playerName={entry.displayName}
+                      season={selectedSeason}
+                      guild={selectedGuild}
+                      className="inline-flex min-w-0 items-center text-sm font-semibold wrap-anywhere text-primary-wh40k [&:is(a)]:min-h-11 [&:is(a)]:min-w-11 [&:is(a)]:underline [&:is(a)]:underline-offset-2"
+                    >
+                      {entry.displayName}
+                    </PlayerLink>
+                  ) : (
+                    <span className="text-sm text-secondary-wh40k">
+                      Unnamed player
+                    </span>
+                  )
+                  const encounter = (
+                    <BossLink
+                      bossName={target}
+                      season={selectedSeason}
+                      showPortrait
+                      portraitVariant="portrait"
+                      className="min-w-0 text-xs wrap-anywhere text-secondary-wh40k"
+                    >
+                      <span className="block">
+                        {isPrime ? 'Prime ' + entry.encounterId : 'Main boss'}
+                      </span>
+                      <span className="font-medium text-primary-wh40k">
+                        {target}
+                      </span>
+                    </BossLink>
+                  )
+                  return (
+                    <BattleLogEntryRow
+                      key={entry.id}
+                      entry={entry}
+                      heroMappings={heroMappings}
+                      guildPerformancePctMap={guildPerformancePctMap}
+                      clusterPerformancePctMap={clusterPerformancePctMap}
+                      clusterCode={clusterCode}
+                      hasMounted={hasMounted}
+                      desktopPrimary={name}
+                      desktopSecondary={encounter}
+                      mobileIdentity={
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                          {name}
+                          {encounter}
                         </div>
-                      </div>
-                    }
-                  />
-                ))}
+                      }
+                    />
+                  )
+                })}
               </section>
-            )
-          })}
+            ))}
         </div>
       </BattleLogTable>
-    </div>
+    </Panel>
   )
 }

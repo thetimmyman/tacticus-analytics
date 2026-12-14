@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SeasonStartBoard } from '@/app/lib/season-start/claims'
 
 const ENDPOINT = '/api/guild-raid/season-start'
-const key = (season: number | null) => ['season-start-board', season] as const
 
 async function failure(response: Response, fallback: string): Promise<Error> {
   try {
@@ -21,12 +20,21 @@ async function failure(response: Response, fallback: string): Promise<Error> {
   return new Error(fallback)
 }
 
-async function fetchBoard(season: number | null): Promise<SeasonStartBoard> {
+async function fetchBoard(
+  season: number | null,
+  signal: AbortSignal
+): Promise<SeasonStartBoard> {
   const query = season === null ? '' : `?season=${season}`
-  const response = await fetch(`${ENDPOINT}${query}`)
+  const response = await fetch(`${ENDPOINT}${query}`, { signal })
   if (!response.ok) throw await failure(response, 'Failed to load the board')
   const payload = (await response.json()) as { board?: SeasonStartBoard }
-  if (!payload.board || !Array.isArray(payload.board.slots)) {
+  if (
+    !payload.board ||
+    !Array.isArray(payload.board.slots) ||
+    !Array.isArray(payload.board.roster) ||
+    !Array.isArray(payload.board.claims) ||
+    !Number.isInteger(payload.board.season)
+  ) {
     throw new Error('The board came back in an unexpected form')
   }
   return payload.board
@@ -40,11 +48,14 @@ export interface ClaimInput {
 }
 
 /** The guild's season start board, with claim and release actions. */
-export function useSeasonStartBoard(season: number | null = null) {
+export function useSeasonStartBoard(
+  guildCode: string,
+  season: number | null = null
+) {
   const queryClient = useQueryClient()
   const query = useQuery({
-    queryKey: key(season),
-    queryFn: () => fetchBoard(season),
+    queryKey: ['season-start-board', guildCode, season],
+    queryFn: ({ signal }) => fetchBoard(season, signal),
     // Other members claim while this is open; a short poll keeps it honest.
     staleTime: 15_000,
     refetchInterval: 30_000,
@@ -52,7 +63,9 @@ export function useSeasonStartBoard(season: number | null = null) {
   })
   const boardSeason = query.data?.season ?? season
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: ['season-start-board'] })
+    queryClient.invalidateQueries({
+      queryKey: ['season-start-board', guildCode]
+    })
 
   const claim = useMutation({
     mutationFn: async (input: ClaimInput) => {
@@ -68,8 +81,12 @@ export function useSeasonStartBoard(season: number | null = null) {
   })
 
   const release = useMutation({
-    mutationFn: async (playerId?: string) => {
-      const params = new URLSearchParams({ season: String(boardSeason) })
+    mutationFn: async ({ tier, set, playerId }: ClaimInput) => {
+      const params = new URLSearchParams({
+        season: String(boardSeason),
+        tier: String(tier),
+        set: String(set)
+      })
       if (playerId) params.set('playerId', playerId)
       const response = await fetch(`${ENDPOINT}?${params}`, {
         method: 'DELETE'

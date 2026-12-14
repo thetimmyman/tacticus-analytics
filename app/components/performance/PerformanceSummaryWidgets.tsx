@@ -1,6 +1,11 @@
 'use client'
 
-import { formatPercentageDiff } from '@tacticus/app-core/formatters'
+import {
+  displayResult,
+  scoreLabel,
+  signed,
+  type TargetScores
+} from './performance-display'
 import type {
   CompareMode,
   PerformanceMode,
@@ -9,6 +14,7 @@ import type {
 } from '@/app/components/performance/types'
 
 interface PerformanceSummaryWidgetsProps {
+  targets?: TargetScores
   playerSummaries: PreparedPerformanceSummary[]
   topPlayer: PreparedPerformanceSummary | null
   compareMode: CompareMode
@@ -19,6 +25,7 @@ interface PerformanceSummaryWidgetsProps {
 }
 
 export function PerformanceSummaryWidgets({
+  targets,
   playerSummaries,
   topPlayer,
   compareMode,
@@ -31,86 +38,104 @@ export function PerformanceSummaryWidgets({
     return null
   }
 
-  const aboveAverageCount = playerSummaries.filter(
-    (player) => player.performanceValue > 0
+  const target = performanceMode === 'target-weighted'
+  const token = performanceMode === 'token-weighted'
+  const reference = target ? 1 : 0
+  const results = playerSummaries.map((row) =>
+    displayResult(row, target, targets)
+  )
+  const high = results.filter(
+    (value) => value != null && value > reference
   ).length
-  const belowAverageCount = playerSummaries.filter(
-    (player) => player.performanceValue < 0
+  const low = results.filter(
+    (value) => value != null && value < reference
   ).length
-  const contextLabel =
-    compareMode === 'cluster' || compareMode === 'cluster-boss'
-      ? 'Cluster'
-      : 'Guild'
+  const even = results.filter((value) => value === reference).length
+  const missing = results.length - high - low - even
+  const contextLabel = compareMode.startsWith('cluster') ? 'Cluster' : 'Guild'
   const baselineLabel =
-    tokenWeightingMode === 'average'
-      ? `${contextLabel} average tokens spent`
-      : `${contextLabel} max tokens possible`
-  const weightingLabel =
-    performanceMode === 'token-weighted'
-      ? `Token Weighting (${contextLabel} ${tokenWeightingMode === 'average' ? 'Average' : 'Max'})`
-      : 'Battle Weighting'
-  const showRawComparison =
-    performanceMode === 'token-weighted' && tokenModeActive
-
+    contextLabel +
+    (tokenWeightingMode === 'average'
+      ? ' average tokens spent'
+      : ' max tokens possible')
+  const top = topPlayer ? displayResult(topPlayer, target, targets) : null
+  const labels = [
+    {
+      label: target ? 'Above target' : 'Above Average',
+      count: high,
+      fill: 'bg-(--accent)'
+    },
+    {
+      label: target ? 'On target' : 'At average',
+      count: even,
+      fill: 'bg-(--text-secondary)'
+    },
+    {
+      label: target ? 'Below target' : 'Below Average',
+      count: low,
+      fill: target ? 'bg-orange-500' : 'bg-red-500'
+    },
+    ...(missing
+      ? [{ label: 'Unscored', count: missing, fill: 'bg-(--card-border)' }]
+      : [])
+  ]
   return (
-    <div className="card-wh40k p-4">
-      <h3 className="heading-wh40k">Performance Summary</h3>
-      <div className="grid grid-cols-2 gap-4 text-sm">
-        <div>
-          <div className="text-green-400 font-medium">Above Average</div>
-          <div className="text-lg font-bold text-accent-wh40k">
-            {aboveAverageCount}
-          </div>
-        </div>
-        <div>
-          <div className="text-red-400 font-medium">Below Average</div>
-          <div className="text-lg font-bold text-accent-wh40k">
-            {belowAverageCount}
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-4 pt-4 border-t border-primary-wh40k">
-        <div className="text-xs text-secondary-wh40k space-y-1">
-          {topPlayer && (
-            <div>
-              Top Performer ({weightingLabel}):{' '}
-              <span className="font-medium text-primary-wh40k">
-                {topPlayer.displayName}
-              </span>{' '}
-              ({formatPercentageDiff(topPlayer.performanceValue, 0)}
-              {showRawComparison
-                ? ` / raw ${formatPercentageDiff(topPlayer.basePerformanceValue, 0)}`
-                : ''}
-              )
+    <section
+      aria-label="Performance Summary"
+      className="min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) pb-2 pt-2"
+    >
+      <h2 className="sr-only">Performance Summary</h2>
+      <div className="flex items-center gap-3 sm:gap-6">
+        <div className="grid min-w-0 flex-1 grid-flow-col auto-cols-fr gap-1.5">
+          {labels.map(({ label, count }) => (
+            <div
+              key={label}
+              className="flex min-w-0 flex-col gap-x-1.5 min-[370px]:flex-row min-[370px]:items-center"
+            >
+              <strong className="text-lg leading-6 tabular-nums text-primary-wh40k">
+                {count}
+              </strong>
+              <span className="text-xs font-medium text-secondary-wh40k">
+                {label}
+              </span>
             </div>
-          )}
-          <div>Qualified Players: {playerSummaries.length}</div>
-          {performanceMode === 'token-weighted' && tokenModeActive && (
+          ))}
+        </div>
+        <span className="sr-only sm:not-sr-only text-xs text-secondary-wh40k">
+          {playerSummaries.length} qualified players
+        </span>
+      </div>
+      <div
+        aria-hidden
+        className="mt-1.5 flex h-1.5 overflow-hidden rounded-full"
+      >
+        {labels.map(({ label, count, fill }) =>
+          count ? (
+            <span key={label} className={fill} style={{ flex: count }} />
+          ) : null
+        )}
+      </div>
+      {token && (
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-secondary-wh40k">
+          {tokenModeActive ? (
             <>
-              <div className="text-(--text-tertiary)">
-                Baseline: {baselineLabel}.
-              </div>
-              {tokenModeUsesApproximation ? (
-                <div className="text-(--text-tertiary)">
-                  Token weighting currently uses participation share until
-                  season token stats land.
-                </div>
-              ) : (
-                <div className="text-(--text-tertiary)">
-                  Token weighting reflects reported token spend with live token
-                  stats.
-                </div>
+              <span>Baseline uses {baselineLabel}.</span>
+              {tokenModeUsesApproximation && (
+                <span>Estimated from battle participation.</span>
+              )}
+              {topPlayer && top != null && (
+                <span>
+                  Top Performer · {topPlayer.displayName} ·{' '}
+                  {scoreLabel(top, false)} (raw{' '}
+                  {signed(topPlayer.basePerformanceValue)})
+                </span>
               )}
             </>
-          )}
-          {performanceMode === 'token-weighted' && !tokenModeActive && (
-            <div className="text-(--warning-text)">
-              Token stats unavailable &mdash; showing battle-weighted results.
-            </div>
+          ) : (
+            <span>Token stats unavailable. Showing battle scores.</span>
           )}
         </div>
-      </div>
-    </div>
+      )}
+    </section>
   )
 }

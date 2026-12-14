@@ -713,9 +713,7 @@ for (const profile of ['desktop', 'hosted', undefined]) {
           async (host) => {
             assert.ok(
               host.textContent.includes(
-                canManage
-                  ? 'Hover a row to adjust the allocation.'
-                  : 'Set by your guild'
+                canManage ? 'Save each target separately.' : 'Set by your guild'
               )
             )
             for (const [href, label] of [

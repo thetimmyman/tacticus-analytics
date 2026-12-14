@@ -1,4 +1,5 @@
 import type { Database } from '@tacticus/app-core/types'
+import { lapNumbering } from '@/app/components/dashboard-summary/lap-numbering'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 
 export type LeaderBattleRow = Pick<
@@ -51,7 +52,7 @@ export interface GuildMetrics {
   veteranPlayers: number
   avgTokensPerPlayer: number
   avgDamagePerBoss: Record<string, number>
-  finalLoop: number
+  finalLoop: number | null
   tokenOffenderThreshold?: number
   tokenAbuserThreshold?: number
   totalRosterPlayers: number
@@ -87,7 +88,7 @@ function emptyGuildMetrics(guild: string): GuildMetrics {
     veteranPlayers: 0,
     avgTokensPerPlayer: 0,
     avgDamagePerBoss: {},
-    finalLoop: 0,
+    finalLoop: null,
     totalRosterPlayers: 0,
     apiKeyStatus: 'disconnected',
     dataFreshness: 'unknown'
@@ -121,6 +122,9 @@ export function buildLeaderAnalyticsModel({
   const bossHits = new Map<string, number>()
   const latestBattleByGuild = new Map<string, string>()
   const bosses = new Set<string>()
+  const lap = lapNumbering(
+    battles.flatMap((row) => (row.loopIndex == null ? [] : [row.loopIndex]))
+  )
 
   for (const row of battles) {
     const guild = row.Guild
@@ -132,12 +136,12 @@ export function buildLeaderAnalyticsModel({
     const displayName = isNonEmptyString(row.displayName)
       ? row.displayName
       : 'Unknown'
-    const players = playersByGuild.get(guild) ?? new Set<string>()
-    players.add(displayName)
-    playersByGuild.set(guild, players)
     const playerKey = isNonEmptyString(row.userId)
-      ? row.userId
-      : `${guild}_${displayName}`
+      ? 'id:' + row.userId
+      : 'name:' + displayName
+    const players = playersByGuild.get(guild) ?? new Set<string>()
+    players.add(playerKey)
+    playersByGuild.set(guild, players)
 
     if (row.damageType === 'Battle') {
       metrics.totalBattles++
@@ -157,12 +161,14 @@ export function buildLeaderAnalyticsModel({
           bossHits.set(hitKey, (bossHits.get(hitKey) ?? 0) + 1)
         }
       }
-      const loop = toNumber(row.loopIndex) || 1
-      metrics.tokensPerLoop[loop] = (metrics.tokensPerLoop[loop] ?? 0) + 1
+      const loop = row.loopIndex
+      if (loop != null && Number.isFinite(loop)) {
+        metrics.tokensPerLoop[loop] = (metrics.tokensPerLoop[loop] ?? 0) + 1
+      }
     }
     if (row.damageType === 'Bomb') metrics.bombCount++
     if (row.remainingHp === 0) metrics.killEfficiency++
-    if (row.completedOn) {
+    if (row.completedOn && Number.isFinite(Date.parse(row.completedOn))) {
       const prior = latestBattleByGuild.get(guild)
       if (!prior || Date.parse(row.completedOn) > Date.parse(prior)) {
         latestBattleByGuild.set(guild, row.completedOn)
@@ -206,7 +212,7 @@ export function buildLeaderAnalyticsModel({
       ? tokenCounts.reduce((sum, count) => sum + count, 0) / tokenCounts.length
       : 0
     const loops = Object.keys(guild.tokensPerLoop).map(Number)
-    guild.finalLoop = loops.length ? Math.max(...loops) : 0
+    guild.finalLoop = loops.length ? lap(Math.max(...loops)) : null
     for (const boss of Object.keys(guild.avgDamagePerBoss)) {
       const hits = bossHits.get(`${guild.guild}__${boss}`) ?? 0
       if (hits)
@@ -238,14 +244,12 @@ export function buildLeaderAnalyticsModel({
         coverage.guild_api_status === 'configured'
           ? 'configured'
           : 'not_configured'
-      const latest = latestBattleByGuild.get(guild.guild)
-      if (latest) {
-        guild.dataFreshness =
-          (now - Date.parse(latest)) / (1000 * 60 * 60) < 2
-            ? 'current'
-            : 'stale'
-        guild.lastDataUpdate = latest
-      }
+    }
+    const latest = latestBattleByGuild.get(guild.guild)
+    if (latest) {
+      guild.dataFreshness =
+        (now - Date.parse(latest)) / (1000 * 60 * 60) < 2 ? 'current' : 'stale'
+      guild.lastDataUpdate = latest
     }
     guild.claimedProfiles = claimedByGuild.get(guild.guild) ?? 0
     // Real counts from get_veteran_counts_by_guild; 0 when history is too short.

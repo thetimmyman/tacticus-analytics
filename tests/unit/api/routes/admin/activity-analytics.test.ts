@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 vi.mock('@/app/lib/player-mapping-relations', () => ({
   CURRENT_USER_PLAYER_MAPPING: 'player_mapping'
 }))
@@ -18,7 +18,7 @@ describe('/api/admin/activity-analytics', () => {
   let GET: (request: NextRequest) => Promise<Response>
   let mockSupabase: {
     auth: { getUser: ReturnType<typeof vi.fn> }
-    from: ReturnType<typeof vi.fn>
+    from: ReturnType<typeof vi.fn<(table: string) => unknown>>
   }
 
   beforeEach(async () => {
@@ -77,197 +77,173 @@ describe('/api/admin/activity-analytics', () => {
       expect(mockSupabase.from).toHaveBeenCalledWith('player_mapping')
     })
 
-    it('returns aggregated activity summary and filters', async () => {
-      const now = new Date()
-      const users = [
-        {
-          user_id: 'user-1',
-          display_name: 'User One',
-          guild_code: 'GUILD1',
-          role: 'leader',
-          last_active_at: now.toISOString()
-        },
-        {
-          user_id: 'user-2',
-          display_name: 'User Two',
-          guild_code: 'GUILD2',
-          role: 'member',
-          last_active_at: new Date(now.getTime() - 10 * dayMs).toISOString()
-        },
-        {
-          user_id: 'user-3',
-          display_name: 'User Three',
-          guild_code: null,
-          role: null,
-          last_active_at: new Date(now.getTime() - dayMs).toISOString()
-        },
-        {
-          user_id: 'user-4',
-          display_name: 'User Four',
-          guild_code: 'GUILD1',
-          role: 'officer',
-          last_active_at: null
-        }
-      ]
+    const now = Date.parse('2026-07-04T15:42:00Z')
+    const guilds = [
+      { guild_code: 'GUILD1', display_name: 'Guild One', cluster_code: 'CL1' },
+      { guild_code: 'GUILD2', display_name: 'Guild Two', cluster_code: 'CL1' },
+      { guild_code: 'GUILD3', display_name: 'Guild Three', cluster_code: 'CL2' }
+    ]
+    const member = (
+      id: number,
+      seen: number | null,
+      guild: string | null = 'GUILD1',
+      role: string | null = 'member'
+    ) => ({
+      id,
+      guild_code: guild,
+      role,
+      last_active_at: seen === null ? null : new Date(seen).toISOString()
+    })
 
-      const guildConfigs = [
-        {
-          guild_code: 'GUILD1',
-          display_name: 'Guild One',
-          cluster_code: 'CL1'
-        },
-        { guild_code: 'GUILD2', display_name: 'Guild Two', cluster_code: 'CL1' }
-      ]
-      const guilds = [
-        {
-          guild_code: 'GUILD1',
-          display_name: 'Guild One',
-          cluster_code: 'CL1'
-        },
-        { guild_code: 'GUILD2', display_name: 'Guild Two', cluster_code: 'CL1' }
-      ]
-      const clusters = [
-        { cluster_code: 'CL1' },
-        { cluster_code: null },
-        { cluster_code: 'CL2' },
-        { cluster_code: 'CL1' }
-      ]
-      const playerQuery = {
+    function table(rows: unknown[]) {
+      return {
         select: vi.fn().mockReturnThis(),
+        order: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
         not: vi.fn().mockReturnThis(),
         in: vi.fn().mockReturnThis(),
-        data: users,
-        error: null
+        range: vi.fn(async (from: number) => ({
+          data: rows.slice(from, from + 2),
+          error: null as null | { message: string },
+          count: rows.length
+        }))
       }
-
-      let playerMappingCalls = 0
-      let guildConfigCalls = 0
-
+    }
+    function setup(
+      users: ReturnType<typeof member>[] = [],
+      visibleGuilds = guilds
+    ) {
+      vi.spyOn(Date, 'now').mockReturnValue(now)
       mockSupabase.auth.getUser.mockResolvedValue({
         data: { user: { id: 'user-1' } }
       })
-      mockSupabase.from.mockImplementation((table: string) => {
-        if (table === 'player_mapping') {
-          playerMappingCalls += 1
-          return playerMappingCalls === 1
-            ? createAdminProfileQuery(true)
-            : playerQuery
-        }
-        if (table === 'guild_config') {
-          guildConfigCalls += 1
-          if (guildConfigCalls === 1) {
-            return { select: vi.fn().mockResolvedValue({ data: guildConfigs }) }
-          }
-          if (guildConfigCalls === 2) {
-            return {
-              select: vi.fn().mockReturnThis(),
-              order: vi.fn().mockResolvedValue({ data: guilds })
-            }
-          }
-          return {
-            select: vi.fn().mockReturnThis(),
-            not: vi.fn().mockResolvedValue({ data: clusters })
-          }
-        }
-        return { select: vi.fn().mockReturnThis() }
+      const players = table(users)
+      const configs = table(guilds)
+      const visible = table(visibleGuilds)
+      const names = table([
+        { cluster_code: 'CL1', display_name: 'First cluster' }
+      ])
+      mockSupabase.from
+        .mockReturnValueOnce(createAdminProfileQuery(true))
+        .mockImplementation((name: string) => {
+          if (name === 'player_mapping') return players
+          if (name === 'clusters') return names
+          return configs
+        })
+      mockCreateClient.mockResolvedValue({
+        auth: mockSupabase.auth,
+        from: (name: string) =>
+          name === 'guild_config' ? visible : mockSupabase.from(name)
       })
-
-      const request = new NextRequest(
-        'http://localhost/api/admin/activity-analytics?days_back=7'
+      return { players, configs, visible, names }
+    }
+    afterEach(() => vi.restoreAllMocks())
+    const report = (params = 'days_back=7') =>
+      GET(
+        new NextRequest(
+          'http://localhost/api/admin/activity-analytics?' + params
+        )
       )
-      const response = await GET(request)
-      const body = await response.json()
 
+    it('returns aggregated activity and filter labels with no player details', async () => {
+      const { players } = setup([
+        member(1, now, 'GUILD1', 'leader'),
+        member(2, now - 10 * dayMs, 'GUILD2'),
+        member(3, now - dayMs, null, null),
+        member(4, null, 'GUILD1', 'officer')
+      ])
+      const response = await report()
       expect(response.status).toBe(200)
-      expect(body.summary.totalClaimedUsers).toBe(4)
-      expect(body.summary.activeCount).toBe(2)
-      expect(body.summary.inactiveCount).toBe(2)
-      expect(body.summary.activityRate).toBe(50)
-      expect(body.summary.daysBack).toBe(7)
+      const body = await response.json()
+      expect(body.summary).toMatchObject({
+        totalClaimedUsers: 4,
+        activeCount: 2,
+        inactiveCount: 2,
+        activityRate: 50,
+        daysBack: 7,
+        unrecordedCount: 1
+      })
       expect(body.dailyActivity).toHaveLength(7)
       expect(body.filters.guilds).toEqual(guilds)
       expect(body.filters.clusters).toEqual(['CL1', 'CL2'])
-      const guildOne = body.guildActivity.find(
-        (entry: { guild_code: string }) => entry.guild_code === 'GUILD1'
+      expect(body.guildActivity).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            guild_code: 'GUILD1',
+            guild_name: 'Guild One',
+            active: 1,
+            total: 2
+          }),
+          expect.objectContaining({
+            guild_code: 'Unknown',
+            guild_name: 'Unknown',
+            active: 1,
+            total: 1
+          })
+        ])
       )
-      const unknownGuild = body.guildActivity.find(
-        (entry: { guild_code: string }) => entry.guild_code === 'Unknown'
+      expect(body.clusterActivity).toContainEqual(
+        expect.objectContaining({
+          cluster: 'CL1',
+          name: 'First cluster',
+          total: 3
+        })
       )
-
-      expect(guildOne).toMatchObject({
-        guild_name: 'Guild One',
-        active: 1,
-        total: 2
-      })
-      expect(unknownGuild).toMatchObject({
-        guild_name: 'Unknown',
-        active: 1,
-        total: 1
-      })
+      expect(body.roleActivity).toContainEqual(
+        expect.objectContaining({ role: 'Unknown', total: 1 })
+      )
+      expect(players.range).toHaveBeenNthCalledWith(2, 2, 1001)
+      expect(players.eq).toHaveBeenCalledWith('is_current', true)
+      expect(players.not).toHaveBeenCalledWith('user_id', 'is', null)
+      expect(players.select).toHaveBeenCalledWith(
+        'id,guild_code,role,last_active_at',
+        { count: 'exact' }
+      )
+      expect(JSON.stringify(body)).not.toContain('last_active_at')
     })
-
-    it('applies guild, cluster, and role filters to the query', async () => {
-      const eqMock = vi.fn().mockReturnThis()
-      const inMock = vi.fn().mockReturnThis()
-      const playerQuery = {
-        select: vi.fn().mockReturnThis(),
-        eq: eqMock,
-        not: vi.fn().mockReturnThis(),
-        in: inMock,
-        data: [],
-        error: null
-      }
-
-      const guildConfigs = [
-        {
-          guild_code: 'GUILD1',
-          display_name: 'Guild One',
-          cluster_code: 'CL1'
-        },
-        { guild_code: 'GUILD2', display_name: 'Guild Two', cluster_code: 'CL1' }
-      ]
-      let playerMappingCalls = 0
-      let guildConfigCalls = 0
-
-      mockSupabase.auth.getUser.mockResolvedValue({
-        data: { user: { id: 'user-1' } }
-      })
-      mockSupabase.from.mockImplementation((table: string) => {
-        if (table === 'player_mapping') {
-          playerMappingCalls += 1
-          return playerMappingCalls === 1
-            ? createAdminProfileQuery(true)
-            : playerQuery
-        }
-        if (table === 'guild_config') {
-          guildConfigCalls += 1
-          if (guildConfigCalls === 1) {
-            return { select: vi.fn().mockResolvedValue({ data: guildConfigs }) }
-          }
-          if (guildConfigCalls === 2) {
-            return {
-              select: vi.fn().mockReturnThis(),
-              order: vi.fn().mockResolvedValue({ data: [] })
-            }
-          }
-          return {
-            select: vi.fn().mockReturnThis(),
-            not: vi.fn().mockResolvedValue({ data: [] })
-          }
-        }
-        return { select: vi.fn().mockReturnThis() }
-      })
-
-      const request = new NextRequest(
-        'http://localhost/api/admin/activity-analytics?guild_code=GUILD1&cluster_code=CL1&role=leader'
-      )
-      const response = await GET(request)
-      await response.json()
-
-      expect(eqMock).toHaveBeenCalledWith('guild_code', 'GUILD1')
-      expect(eqMock).toHaveBeenCalledWith('role', 'leader')
-      expect(inMock).toHaveBeenCalledWith('guild_code', ['GUILD1', 'GUILD2'])
+    it('includes both boundary instants and counts each recently seen profile once', async () => {
+      const cutoff = now - 7 * dayMs
+      setup([
+        member(1, cutoff),
+        member(2, cutoff - 1),
+        member(3, cutoff + dayMs),
+        member(4, now),
+        member(5, now + 1000),
+        member(6, null)
+      ])
+      const body = await (await report()).json()
+      expect(body.summary.activeCount).toBe(3)
+      expect(body.summary.unrecordedCount).toBe(2)
+      expect(
+        body.dailyActivity.map((day: { count: number }) => day.count)
+      ).toEqual([1, 1, 0, 0, 0, 0, 1])
+      expect(body.dailyActivity[0].from).toBe(new Date(cutoff).toISOString())
+      expect(body.dailyActivity[6].until).toBe(new Date(now).toISOString())
+    })
+    it('applies guild, cluster and role selection to the actual query', async () => {
+      const { players } = setup()
+      expect(
+        (await report('guild_code=GUILD1&cluster_code=CL1&role=leader')).status
+      ).toBe(200)
+      expect(players.eq).toHaveBeenCalledWith('guild_code', 'GUILD1')
+      expect(players.eq).toHaveBeenCalledWith('role', 'leader')
+      expect(players.in).toHaveBeenCalledWith('guild_code', [
+        'GUILD1',
+        'GUILD2'
+      ])
+    })
+    it('never expands a missing cluster to all guilds', async () => {
+      const { players } = setup([member(1, now)])
+      const body = await (await report('cluster_code=unavailable')).json()
+      expect(body.summary.totalClaimedUsers).toBe(0)
+      expect(body.guildActivity).toEqual([])
+      expect(players.range).not.toHaveBeenCalled()
+    })
+    it('retains the member-visible scope of selectors', async () => {
+      setup([], guilds.slice(0, 1))
+      const body = await (await report()).json()
+      expect(body.filters.guilds).toEqual(guilds.slice(0, 1))
+      expect(body.filters.clusters).toEqual(['CL1'])
     })
 
     it.each([
@@ -277,98 +253,26 @@ describe('/api/admin/activity-analytics', () => {
       ['-25', 1],
       ['not-a-number', 30]
     ])('clamps days_back=%s to %d', async (rawDaysBack, expectedDaysBack) => {
-      const playerQuery = {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        not: vi.fn().mockReturnThis(),
-        in: vi.fn().mockReturnThis(),
-        data: [],
-        error: null
-      }
-
-      let playerMappingCalls = 0
-      let guildConfigCalls = 0
-
-      mockSupabase.auth.getUser.mockResolvedValue({
-        data: { user: { id: 'user-1' } }
-      })
-      mockSupabase.from.mockImplementation((table: string) => {
-        if (table === 'player_mapping') {
-          playerMappingCalls += 1
-          return playerMappingCalls === 1
-            ? createAdminProfileQuery(true)
-            : playerQuery
-        }
-        if (table === 'guild_config') {
-          guildConfigCalls += 1
-          if (guildConfigCalls === 1) {
-            return { select: vi.fn().mockResolvedValue({ data: [] }) }
-          }
-          if (guildConfigCalls === 2) {
-            return {
-              select: vi.fn().mockReturnThis(),
-              order: vi.fn().mockResolvedValue({ data: [] })
-            }
-          }
-          return {
-            select: vi.fn().mockReturnThis(),
-            not: vi.fn().mockResolvedValue({ data: [] })
-          }
-        }
-        return { select: vi.fn().mockReturnThis() }
-      })
-
-      const request = new NextRequest(
-        `http://localhost/api/admin/activity-analytics?days_back=${encodeURIComponent(rawDaysBack)}`
-      )
-      const response = await GET(request)
+      setup()
+      const response = await report('days_back=' + rawDaysBack)
       const body = await response.json()
-
       expect(response.status).toBe(200)
       expect(body.summary.daysBack).toBe(expectedDaysBack)
       expect(body.dailyActivity).toHaveLength(expectedDaysBack)
     })
-
-    it('returns 500 when activity query fails', async () => {
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-
-      const playerQuery = {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        not: vi.fn().mockReturnThis(),
-        in: vi.fn().mockReturnThis(),
-        data: null,
-        error: { message: 'DB error' }
+    it.each(['players', 'configs', 'visible'] as const)(
+      'returns no partial numbers if %s fails',
+      async (table) => {
+        const db = setup([member(1, now)])
+        db[table].range.mockResolvedValueOnce({
+          data: [],
+          count: 0,
+          error: { message: 'DB error' }
+        })
+        const response = await report()
+        expect(response.status).toBe(500)
+        expect(await response.text()).not.toContain('DB error')
       }
-
-      let playerMappingCalls = 0
-
-      mockSupabase.auth.getUser.mockResolvedValue({
-        data: { user: { id: 'user-1' } }
-      })
-      mockSupabase.from.mockImplementation((table: string) => {
-        if (table === 'player_mapping') {
-          playerMappingCalls += 1
-          return playerMappingCalls === 1
-            ? createAdminProfileQuery(true)
-            : playerQuery
-        }
-        if (table === 'guild_config') {
-          return { select: vi.fn().mockResolvedValue({ data: [] }) }
-        }
-        return { select: vi.fn().mockReturnThis() }
-      })
-
-      const request = new NextRequest(
-        'http://localhost/api/admin/activity-analytics'
-      )
-      const response = await GET(request)
-      const body = await response.json()
-
-      expect(response.status).toBe(500)
-      expect(body.error.message).toBe('DB error')
-
-      errorSpy.mockRestore()
-    })
+    )
   })
 })

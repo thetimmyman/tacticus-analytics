@@ -81,4 +81,4 @@ export interface WarRoomData {
   myUsage: HeroUsage[]
 }
 
-export type TeamStatus = 'ready' | 'used' | 'not-ready'
+export type TeamStatus = 'ready' | 'used' | 'not-ready' | 'unknown' | 'partial'

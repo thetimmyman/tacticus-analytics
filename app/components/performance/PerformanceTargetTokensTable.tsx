@@ -1,16 +1,14 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useId } from 'react'
 import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Loader2, Minus, Plus, Save } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { TargetEditor } from './TargetEditor'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import { formatEncounterLabel } from '@/app/lib/format/encounter-label'
 import { formatNumber } from '@/app/lib/utils/number-format'
-import {
-  saveTargetToken,
-  TARGET_TOKENS_ENDPOINT
-} from '@/app/lib/boss-ops/persist-target-token'
+import { TARGET_TOKENS_ENDPOINT } from '@/app/lib/boss-ops/persist-target-token'
 import { asEncounterId } from '@/app/lib/boss-ops/identity'
 
 /**
@@ -70,8 +68,6 @@ interface MergedRow {
   stats: RotationStatEntry | null
 }
 
-type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
-
 const ROTATION_STATS_ENDPOINT =
   '/api/boss-assignments/target-tokens/rotation-stats'
 
@@ -104,156 +100,6 @@ function isNoneAvailable(target: TargetRow | null): boolean {
 
 function isOfficerSkip(target: TargetRow | null): boolean {
   return !!target && target.skip === true && !isNoneAvailable(target)
-}
-
-/** Local draft state per row, so saving one boss never resets another's edit. */
-function TargetCell({
-  row,
-  canManage,
-  guildCode,
-  season,
-  onSaved
-}: {
-  row: MergedRow
-  canManage: boolean
-  guildCode: string
-  /** Stamped into the PUT; without it the target lands on the legacy '' row and does nothing. */
-  season: string
-  onSaved: () => void
-}) {
-  const stored = row.target
-  const noneAvailable = isNoneAvailable(stored)
-  const skipped = isOfficerSkip(stored)
-  const storedValue =
-    stored && !noneAvailable && !skipped ? stored.target_tokens : null
-
-  const [draft, setDraft] = useState<string>(
-    storedValue != null ? String(storedValue) : ''
-  )
-  const [status, setStatus] = useState<SaveStatus>('idle')
-
-  const parsed = Number.parseFloat(draft)
-  const valid = Number.isFinite(parsed) && parsed > 0
-  const dirty = valid && parsed !== storedValue
-
-  const mutation = useMutation({
-    mutationFn: async (value: number) => {
-      // No `skip`: it would un-skip primes on every edit. `guildCode` is required, or
-      // the route falls back to the caller's guild and a peer-guild edit overwrites it.
-      await saveTargetToken({
-        // The bossType slug (EOT_GR_data.Name / boss_mapping.boss_type), not the display label.
-        bossType: row.boss_type,
-        rarity: row.rarity,
-        set: row.set,
-        encounterId: asEncounterId(row.encounter_id),
-        targetTokens: value,
-        seasonNumber: season,
-        guildCode
-      })
-    },
-    onMutate: () => setStatus('saving'),
-    onSuccess: () => {
-      setStatus('saved')
-      onSaved()
-    },
-    onError: () => setStatus('error')
-  })
-
-  const setDraftNumber = (value: number) => {
-    const next = Math.max(1, Math.round(value * 100) / 100)
-    setDraft(
-      Number.isInteger(next)
-        ? String(next)
-        : next.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
-    )
-    setStatus('idle')
-  }
-
-  const save = () => {
-    if (!valid || !dirty || mutation.isPending) return
-    mutation.mutate(parsed)
-  }
-
-  const display = noneAvailable ? (
-    <span className="text-red-400/70" title="No historical data at any tier">
-      none
-    </span>
-  ) : skipped ? (
-    <span className="italic text-amber-100/40">skipped</span>
-  ) : storedValue != null ? (
-    <span className="font-semibold text-primary-wh40k">{storedValue}</span>
-  ) : (
-    <span className="text-amber-100/30">—</span>
-  )
-
-  if (!canManage) {
-    return <span className="font-mono text-xs">{display}</span>
-  }
-
-  return (
-    <div className="flex items-center justify-end gap-2">
-      <span className="font-mono text-xs group-hover:hidden">{display}</span>
-      <div className="hidden items-stretch gap-1 group-hover:flex focus-within:flex">
-        <button
-          type="button"
-          onClick={() =>
-            setDraftNumber((valid ? parsed : (storedValue ?? 1)) - 1)
-          }
-          disabled={mutation.isPending || (valid && parsed <= 1)}
-          aria-label={`Decrease target tokens for ${getBossDisplayName(row.display_name)} ${encounterLabel(row.encounter_id)}`}
-          className="inline-flex h-6 w-6 items-center justify-center rounded-sm border border-[color-mix(in_srgb,var(--primary)_30%,transparent)] bg-black/20 text-amber-100/70 hover:text-(--primary) disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Minus className="h-3 w-3" />
-        </button>
-        <input
-          value={draft}
-          onChange={(e) => {
-            setDraft(e.target.value)
-            setStatus('idle')
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') save()
-          }}
-          disabled={mutation.isPending}
-          inputMode="decimal"
-          placeholder="—"
-          aria-label={`${getBossDisplayName(row.display_name)} target tokens`}
-          className="h-6 w-14 rounded-sm border border-[color-mix(in_srgb,var(--primary)_40%,transparent)] bg-(--bg-primary) px-1 text-center font-mono text-xs font-semibold text-primary-wh40k focus:outline-hidden focus:border-[color-mix(in_srgb,var(--primary)_70%,transparent)]"
-        />
-        <button
-          type="button"
-          onClick={() =>
-            setDraftNumber((valid ? parsed : (storedValue ?? 0)) + 1)
-          }
-          disabled={mutation.isPending}
-          aria-label={`Increase target tokens for ${getBossDisplayName(row.display_name)} ${encounterLabel(row.encounter_id)}`}
-          className="inline-flex h-6 w-6 items-center justify-center rounded-sm border border-[color-mix(in_srgb,var(--primary)_30%,transparent)] bg-black/20 text-amber-100/70 hover:text-(--primary) disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Plus className="h-3 w-3" />
-        </button>
-        <button
-          type="button"
-          onClick={save}
-          disabled={!dirty || mutation.isPending}
-          aria-label={`Save target tokens for ${getBossDisplayName(row.display_name)} ${encounterLabel(row.encounter_id)}`}
-          className="inline-flex h-6 w-6 items-center justify-center rounded-sm border border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] disabled:cursor-not-allowed disabled:border-[color-mix(in_srgb,var(--primary)_20%,transparent)] disabled:bg-black/10 disabled:text-amber-100/30"
-        >
-          {status === 'saving' ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
-          ) : status === 'saved' && !dirty ? (
-            <Check className="h-3 w-3" />
-          ) : (
-            <Save className="h-3 w-3" />
-          )}
-        </button>
-      </div>
-      {status === 'error' && (
-        <span className="text-[11px] text-red-400" role="alert">
-          failed
-        </span>
-      )}
-    </div>
-  )
 }
 
 export function PerformanceTargetTokensTable({
@@ -358,14 +204,15 @@ export function PerformanceTargetTokensTable({
     [rows, showPrimes]
   )
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({
+  const invalidate = async () => {
+    const refreshed = queryClient.invalidateQueries({
       queryKey: ['boss-target-tokens', guildCode]
     })
     // The target-weighted chart and heatmap use these as their denominator; refresh them.
-    queryClient.invalidateQueries({
+    void queryClient.invalidateQueries({
       queryKey: ['target-weighted-token-performance']
     })
+    await refreshed
   }
 
   const loading = scheduleQuery.isLoading || targetsQuery.isLoading
@@ -376,26 +223,30 @@ export function PerformanceTargetTokensTable({
     seasonNumber != null &&
     Number(selectedSeason) !== seasonNumber
 
+  const headingId = useId()
   return (
-    <div className="bg-card/50 rounded-lg border border-[color-mix(in_srgb,var(--primary)_20%,transparent)] overflow-hidden">
-      <div className="p-4 border-b border-[color-mix(in_srgb,var(--primary)_20%,transparent)] flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-(--primary)">
-            Target Tokens by Boss
-          </h2>
-          <p className="text-xs text-amber-100/60 mt-1">
-            Officer-set normative target tokens for{' '}
-            {seasonNumber ? `Season ${seasonNumber}` : 'the current rotation'} —
-            the denominator behind the target-weighted score above.{' '}
-            {canManage ? (
-              <>Hover a row to adjust the allocation. </>
-            ) : (
-              <>Set by your guild&apos;s officers on </>
+    <section
+      aria-labelledby={headingId}
+      className="@container rounded-xl border border-(--card-border) bg-(--card-bg) text-primary-wh40k"
+    >
+      <header className="flex flex-wrap justify-between gap-x-4 gap-y-1 p-(--kit-pad)">
+        <div className="min-w-0 flex-1 basis-64">
+          <h2 className="text-lg font-semibold" id={headingId}>
+            {seasonNumber && (
+              <span className="block text-xs font-semibold text-accent-wh40k">
+                Season {seasonNumber}
+              </span>
             )}
+            Target tokens by boss
+          </h2>
+          <p className="mt-1 text-sm text-secondary-wh40k">
+            {canManage
+              ? 'Save each target separately. Changes also appear in '
+              : 'Set by your guild’s officers in '}
             <Link href="/boss-assignments/targets" className="underline">
               Targets
             </Link>{' '}
-            and the{' '}
+            and{' '}
             <Link href="/boss-playbooks" className="underline">
               Boss Playbooks
             </Link>
@@ -403,177 +254,188 @@ export function PerformanceTargetTokensTable({
           </p>
         </div>
         {onShowPrimesChange ? (
-          <label
-            className="flex items-center gap-1 text-xs text-amber-100/70"
-            title="Include prime encounters in scores, the heatmap, and this table. Mirrors the Compare buttons above — “Boss Only” = primes excluded."
-          >
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 self-center rounded-lg text-sm font-semibold">
             <input
               type="checkbox"
+              className="size-4 accent-(--accent)"
               checked={showPrimes}
               onChange={(e) => onShowPrimesChange(e.target.checked)}
-              className="h-3 w-3"
             />
             Primes
           </label>
         ) : (
           !showPrimes && (
-            <span className="text-xs text-amber-100/50">
-              Primes hidden — controlled by &ldquo;Include primes&rdquo; in the
-              scoring controls above.
+            <span className="text-sm text-secondary-wh40k">
+              Primes hidden by report filters
             </span>
           )
         )}
-      </div>
-
+      </header>
       {viewingNonCurrentSeason ? (
-        <div className="p-6 text-center text-xs text-amber-100/60">
-          Target tokens are the officer-set allocation for the current rotation
-          {seasonNumber ? ` (Season ${seasonNumber})` : ''}; they don&apos;t
-          apply to the Season {selectedSeason} view above.
+        <p className={feedback}>
+          These targets apply to the current rotation. The Season{' '}
+          {selectedSeason} report uses its own results.
+        </p>
+      ) : errored ? (
+        <div role="alert" className={feedback}>
+          Couldn’t load{' '}
+          {scheduleQuery.isError ? 'the current rotation' : 'guild targets'}.
+          <button
+            type="button"
+            className={retry}
+            onClick={() => {
+              if (scheduleQuery.isError) void scheduleQuery.refetch()
+              if (targetsQuery.isError) void targetsQuery.refetch()
+            }}
+          >
+            Retry
+          </button>
         </div>
       ) : loading ? (
-        <div className="p-6 text-center text-xs text-amber-100/60">
+        <p role="status" className={feedback}>
           Loading targets…
-        </div>
-      ) : errored ? (
-        <div className="p-6 text-center text-xs text-red-400" role="alert">
-          Couldn&apos;t load target tokens
-          {targetsQuery.isError ? ' for this guild' : ''}. Try refreshing —
-          showing no targets here would misreport every boss as unset.
-        </div>
-      ) : visibleRows.length === 0 ? (
-        <div className="p-6 text-center text-xs text-amber-100/60">
-          No bosses in the current rotation.
-        </div>
+        </p>
+      ) : !currentSeasonParam || visibleRows.length === 0 ? (
+        <p className={feedback}>No matching bosses in the current rotation.</p>
       ) : (
-        <div className="overflow-auto max-h-[50vh]">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-(--bg-primary) border-b border-[color-mix(in_srgb,var(--primary)_30%,transparent)]">
-              <tr>
-                <th className="px-3 py-2 text-left font-medium text-amber-100/80">
-                  Boss
-                </th>
-                <th className="px-3 py-2 text-center font-medium text-amber-100/80">
-                  Tier
-                </th>
-                <th className="px-3 py-2 text-center font-medium text-amber-100/80">
-                  Encounter
-                </th>
-                <th
-                  className="px-3 py-2 text-right font-medium text-amber-100/80"
-                  title="Max HP for this boss/encounter"
-                >
-                  Boss HP
-                </th>
-                <th
-                  className="px-3 py-2 text-right font-medium text-amber-100/80"
-                  title="Guild average damage per attack this rotation"
-                >
-                  Guild AVG Damage
-                </th>
-                <th
-                  className="px-3 py-2 text-right font-medium text-amber-100/80"
-                  title="Average tokens spent per completed loop this rotation"
-                >
-                  AVG Tokens/Loop
-                </th>
-                <th
-                  className="px-3 py-2 text-right font-medium text-amber-100/80"
-                  title="Tokens spent on the last completed loop"
-                >
-                  Tokens Last Loop
-                </th>
-                <th className="px-3 py-2 text-right font-medium text-amber-100/80">
-                  Target tokens
-                </th>
-                <th className="px-3 py-2 text-center font-medium text-amber-100/80">
-                  Source
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRows.map((row) => {
-                const noneAvailable = isNoneAvailable(row.target)
-                const skipped = isOfficerSkip(row.target)
-                const rowDim = skipped || noneAvailable ? 'opacity-50' : ''
-                return (
-                  <tr
-                    key={`${row.boss_type}__${row.rarity}__${row.set}__${row.encounter_id}`}
-                    className={`group border-t border-(--card-border) hover:bg-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)] ${rowDim}`}
-                  >
-                    <td className="px-3 py-2 text-primary-wh40k whitespace-nowrap">
-                      {getBossDisplayName(row.display_name)}
-                    </td>
-                    <td className="px-3 py-2 text-center font-mono text-xs text-amber-300">
-                      {levelLabel(row.rarity, row.set)}
-                    </td>
-                    <td
-                      className={`px-3 py-2 text-center text-xs ${row.encounter_id === 0 ? 'text-amber-100/70' : 'text-purple-300'}`}
-                    >
-                      {encounterLabel(row.encounter_id)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-xs text-amber-100/70">
-                      {formatStatCompact(row.stats?.bossHp)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-xs text-amber-100/70">
-                      {formatStatCompact(row.stats?.avgDamagePerHit)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-xs text-amber-100/70">
-                      {formatTokenStat(row.stats?.avgTokensPerLoop)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono text-xs text-amber-100/70">
-                      {formatTokenStat(row.stats?.tokensLastLoop)}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <TargetCell
-                        row={row}
-                        canManage={canManage}
-                        guildCode={guildCode}
-                        // Defined here: this branch renders only after the schedule loads.
-                        season={currentSeasonParam ?? ''}
-                        onSaved={invalidate}
-                      />
-                    </td>
-                    <td className="px-3 py-2 text-center">
-                      {noneAvailable ? (
-                        <span className="px-2 py-0.5 rounded-sm text-[11px] font-semibold bg-red-500/20 text-red-300 border border-red-500/40">
-                          None available
-                        </span>
-                      ) : skipped ? (
-                        <span className="px-2 py-0.5 rounded-sm text-[11px] bg-gray-500/20 text-gray-300 border border-gray-500/30">
-                          Skip
-                        </span>
-                      ) : row.target ? (
-                        <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                            row.target.source === 'officer_manual'
-                              ? 'bg-green-500/20 text-green-300 border border-green-500/30'
-                              : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                          }`}
-                          title={
-                            row.target.source === 'historical_seed' &&
-                            row.target.seeded_from_seasons
-                              ? `Seeded from ${row.target.seeded_from_seasons}`
-                              : undefined
-                          }
-                        >
-                          {row.target.source === 'officer_manual'
-                            ? 'Manual'
-                            : 'Seeded'}
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-sm text-[11px] text-amber-100/40 border border-amber-100/10">
-                          Unset
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          {rotationStatsQuery.isError && (
+            <div role="status" className={feedback}>
+              Rotation stats unavailable. You can still view targets.
+              <button
+                type="button"
+                className={retry}
+                onClick={() => void rotationStatsQuery.refetch()}
+              >
+                Retry stats
+              </button>
+            </div>
+          )}
+          <ul className="divide-y divide-(--card-border) border-t border-(--card-border)">
+            {visibleRows.map((row) => (
+              <Allocation
+                row={row}
+                canManage={canManage}
+                guildCode={guildCode}
+                season={currentSeasonParam}
+                onSaved={invalidate}
+                key={[
+                  guildCode,
+                  currentSeasonParam,
+                  row.boss_type,
+                  row.rarity,
+                  row.set,
+                  row.encounter_id
+                ].join(':')}
+              />
+            ))}
+          </ul>
+        </>
       )}
-    </div>
+    </section>
+  )
+}
+
+const feedback =
+  'border-t border-(--card-border) p-(--kit-pad) text-sm text-secondary-wh40k'
+const retry =
+  'min-h-11 rounded-lg px-3 font-semibold text-primary-wh40k underline'
+function Allocation({
+  row,
+  canManage,
+  guildCode,
+  season,
+  onSaved
+}: {
+  row: MergedRow
+  canManage: boolean
+  guildCode: string
+  season: string
+  onSaved: () => Promise<void>
+}) {
+  const { target, stats } = row
+  const none = isNoneAvailable(target)
+  const skipped = isOfficerSkip(target)
+  const value = none ? null : (target?.target_tokens ?? null)
+  const name = getBossDisplayName(row.display_name)
+  const tier = levelLabel(row.rarity, row.set)
+  const encounter = encounterLabel(row.encounter_id)
+  const source = none
+    ? 'No history'
+    : skipped
+      ? 'Skipped'
+      : !target
+        ? 'Unset'
+        : target.source === 'officer_manual'
+          ? 'Manual'
+          : target.seeded_from_seasons
+            ? 'Seeded from ' + target.seeded_from_seasons
+            : 'Seeded'
+  const metrics = [
+    ['Boss HP', formatStatCompact(stats?.bossHp)],
+    ['Avg. hit', formatStatCompact(stats?.avgDamagePerHit)],
+    ['Avg. cost', formatTokenStat(stats?.avgTokensPerLoop)],
+    ['Last loop', formatTokenStat(stats?.tokensLastLoop)]
+  ]
+  return (
+    <li className="grid min-w-0 items-center gap-2 p-(--kit-pad) hover:bg-(--hover-bg) @xl:grid-cols-[minmax(0,1fr)_14rem] @xl:gap-x-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_14rem]">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span aria-hidden className="shrink-0">
+          <BossPortrait
+            bossName={row.display_name}
+            lookupName={row.boss_type}
+            size="small"
+            variant="thumbnail"
+          />
+        </span>
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold wrap-anywhere">{name}</h3>
+          <p className="text-xs text-secondary-wh40k wrap-anywhere">
+            {tier} · {encounter} · {source}
+          </p>
+        </div>
+      </div>
+      <dl className="grid min-w-0 grid-cols-4 items-end gap-1 @xl:col-start-1 @4xl:col-start-auto">
+        {metrics.map(([label, metric]) => (
+          <div key={label}>
+            <dt className="text-xs leading-tight text-secondary-wh40k">
+              {label}
+            </dt>
+            <dd className="text-sm font-semibold tabular-nums wrap-anywhere">
+              {metric}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="min-w-0 @xl:col-start-2 @xl:row-span-2 @xl:row-start-1 @4xl:col-start-auto @4xl:row-span-1 @4xl:row-start-auto">
+        {canManage ? (
+          <TargetEditor
+            label={name + ' ' + tier + ' ' + encounter}
+            value={value}
+            target={{
+              guildCode,
+              seasonNumber: season,
+              bossType: row.boss_type,
+              rarity: row.rarity,
+              set: row.set,
+              encounterId: asEncounterId(row.encounter_id)
+            }}
+            onSaved={onSaved}
+          />
+        ) : (
+          <p className="flex items-baseline gap-2 text-sm text-secondary-wh40k @xl:justify-end">
+            Target tokens{' '}
+            <strong className="text-base text-primary-wh40k tabular-nums">
+              {skipped ? 'Skipped' : (value ?? '—')}
+            </strong>
+          </p>
+        )}
+        {canManage && target?.skip && (
+          <p className="mt-1 text-xs text-secondary-wh40k">
+            Saving a value keeps this prime skipped.
+          </p>
+        )}
+      </div>
+    </li>
   )
 }

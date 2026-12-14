@@ -1,18 +1,18 @@
 import { Suspense } from 'react'
 import { createPageMetadata } from '@/app/lib/metadata'
-import LineupsPage from '@/app/(dashboard)/wars/_components/LineupsPage'
+import WarCombinations from '@/app/(dashboard)/wars/_components/WarCombinations'
 
 export const metadata = createPageMetadata({
   title: 'Offense Lineups',
   description:
-    'Compare top guild war offense lineups by usage, win rate, and average power.',
+    'Compare top guild war offense lineups by usage, wins and win rate.',
   path: '/wars/lineups/offense'
 })
 
 export default function Page() {
   return (
-    <Suspense fallback={null}>
-      <LineupsPage side="offense" />
+    <Suspense fallback={<p role="status">Loading lineups…</p>}>
+      <WarCombinations size={5} side="offense" />
     </Suspense>
   )
 }

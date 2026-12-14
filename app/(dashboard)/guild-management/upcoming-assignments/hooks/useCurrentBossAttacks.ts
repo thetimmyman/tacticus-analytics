@@ -53,7 +53,7 @@ async function fetchCurrentBossAttacks(args: {
       { error: error.message },
       'Failed to fetch current boss attacks'
     )
-    return []
+    throw new Error('Attack history unavailable')
   }
 
   return data ?? []
@@ -82,6 +82,7 @@ export function useCurrentBossAttacks(args: {
         loopIndex: args.loopIndex
       }),
     enabled: args.enabled,
+    retryCount: 1,
     cacheDuration: 15 * 1000,
     refetchInterval: 30 * 1000
   })

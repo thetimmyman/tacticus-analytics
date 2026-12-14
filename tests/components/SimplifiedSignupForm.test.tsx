@@ -47,6 +47,9 @@ vi.mock('@tacticus/ui-kit', () => ({
 }))
 
 vi.mock('lucide-react', () => ({
+  Eye: () => null,
+  EyeOff: () => null,
+  CircleAlert: () => null,
   AlertCircle: () => <span data-testid="alert-icon" />,
   CheckCircle2: () => <span data-testid="check-icon" />
 }))

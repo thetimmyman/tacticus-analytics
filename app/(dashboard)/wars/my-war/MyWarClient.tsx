@@ -1,336 +1,340 @@
 'use client'
 
-import { useCallback, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import {
-  CheckCircle2,
-  CircleHelp,
-  Crosshair,
-  RefreshCw,
-  XCircle
-} from 'lucide-react'
+import { Crosshair, Search, RefreshCw } from 'lucide-react'
 import {
   Button,
-  ClientDate,
-  DataTable,
   EmptyState,
-  Skeleton,
-  type DataTableColumn
+  PageHeader,
+  Panel,
+  Skeleton
 } from '@tacticus/ui-kit'
-import { InlineAlert } from '@/app/components/ui'
-import { useHeroCatalog } from '@/app/lib/catalogs/heroes'
-import { resolveHeroPortrait } from '@/app/lib/catalogs/hero-portrait-resolver'
+import { FilterBar } from '@/app/components/ui/FilterBar'
+import type { MyAttack, MyAttackOutcome } from '@/app/lib/war/my-attacks'
 import { zoneDisplayName } from '@/app/lib/war/war-naming'
-import type {
-  MyAttack,
-  MyAttackOutcome,
-  MyAttackUnit
-} from '@/app/lib/war/my-attacks'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import { UnitRow } from '../_components/war-shared'
+import { useLineup } from '../_components/BattleLineups'
 import { useMyAttacks } from './useMyAttacks'
+import { AttackRecord } from './AttackRecord'
+import { AttackHistory, InspectAttack } from './AttackHistory'
 
-const OUTCOME_VIEW: Record<
-  MyAttackOutcome,
-  { label: string; Icon: typeof CheckCircle2; tone: string }
-> = {
-  win: { label: 'Win', Icon: CheckCircle2, tone: 'text-(--success)' },
-  loss: { label: 'Loss', Icon: XCircle, tone: 'text-(--danger)' },
-  unknown: {
-    label: 'Not recorded',
-    Icon: CircleHelp,
-    tone: 'text-secondary-wh40k'
-  }
-}
+type Scope = MyAttackOutcome | 'all'
 
-function OutcomeLabel({ outcome }: { outcome: MyAttackOutcome }) {
-  const { label, Icon, tone } = OUTCOME_VIEW[outcome]
-  return (
-    <span className={`inline-flex items-center gap-1 font-medium ${tone}`}>
-      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-      {label}
-    </span>
-  )
-}
-
-function Lineup({
-  units,
-  enrich,
-  emptyLabel,
-  allDefeated
-}: {
-  units: MyAttackUnit[]
-  enrich: (units: MyAttackUnit[]) => MyAttackUnit[]
-  emptyLabel: string
-  allDefeated?: boolean
-}) {
-  if (units.length === 0) {
-    return <span className="text-(--text-tertiary)">{emptyLabel}</span>
-  }
-  return (
-    <div className="pb-2 text-primary-wh40k">
-      <UnitRow units={enrich(units)} size="sm" allDefeated={allDefeated} />
-    </div>
-  )
-}
-
-function LoadingRows() {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-label="Loading your attacks"
-      className="space-y-2"
-    >
-      {[0, 1, 2, 3].map((index) => (
-        <Skeleton key={index} className="h-20 w-full rounded-lg" />
-      ))}
-      <span className="sr-only">Loading your attacks…</span>
-    </div>
-  )
+function includesWord(attack: MyAttack, q: string) {
+  return [
+    attack.opponentGuildName,
+    attack.defenderName,
+    attack.zoneType && zoneDisplayName(attack.zoneType),
+    ...attack.attackerUnits.map((unit) => unit.name),
+    ...attack.defenderUnits.map((unit) => unit.name)
+  ].some((label) => label?.toLowerCase().includes(q))
 }
 
 export default function MyWarClient() {
   const {
     data,
-    error,
     isPending,
+    error,
     isFetching,
+    isFetchNextPageError,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
     refetch
   } = useMyAttacks()
-  const { data: catalog } = useHeroCatalog()
-
-  const enrich = useCallback(
-    (units: MyAttackUnit[]): MyAttackUnit[] => {
-      if (!catalog) return units
-      return units.map((unit) => {
-        const resolved = resolveHeroPortrait(unit.id, catalog)
-        if (!resolved.hero) return unit
-        return {
-          ...unit,
-          name: resolved.displayName,
-          portraitUrl: resolved.portraitUrl || undefined
-        }
-      })
-    },
-    [catalog]
-  )
-
-  // A refetch can repeat a row that moved across a page boundary.
+  const [text, search] = useState('')
+  const [scope, filter] = useState<Scope>('all')
+  const field = useRef<HTMLInputElement>(null)
+  const [selected, inspect] = useState<MyAttack | null>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const pending = useRef<{
+    from: HTMLButtonElement
+    visible: number | null
+  } | null>(null)
+  const lineup = useLineup()
   const attacks = useMemo(() => {
     const seen = new Set<string>()
-    const rows: MyAttack[] = []
-    for (const page of data?.pages ?? []) {
+    const result: MyAttack[] = []
+    for (const page of data?.pages ?? [])
       for (const attack of page.attacks) {
         if (seen.has(attack.id)) continue
         seen.add(attack.id)
-        rows.push(attack)
+        result.push({
+          ...attack,
+          attackerUnits: lineup(attack.attackerUnits),
+          defenderUnits: lineup(attack.defenderUnits)
+        })
       }
-    }
-    return rows
-  }, [data])
-
-  const columns = useMemo<DataTableColumn<MyAttack>[]>(
-    () => [
-      {
-        key: 'war',
-        header: 'War',
-        sortable: false,
-        render: (attack) => (
-          <div>
-            <Link
-              href={`/wars/${encodeURIComponent(attack.warId)}`}
-              className="font-medium text-primary-wh40k underline decoration-(--text-tertiary) underline-offset-2 hover:decoration-current"
-            >
-              {attack.opponentGuildName
-                ? `vs ${attack.opponentGuildName}`
-                : 'Opponent not recorded'}
-            </Link>
-            <div className="text-xs font-normal text-(--text-tertiary)">
-              {attack.time ? (
-                <ClientDate date={attack.time} format="smart" />
-              ) : (
-                'Time not recorded'
-              )}
-            </div>
-          </div>
-        )
-      },
-      {
-        key: 'zone',
-        header: 'Zone',
-        sortable: false,
-        render: (attack) =>
-          attack.zoneType ? zoneDisplayName(attack.zoneType) : 'Not recorded'
-      },
-      {
-        key: 'yourTeam',
-        header: 'Your team',
-        sortable: false,
-        render: (attack) => (
-          <Lineup
-            units={attack.attackerUnits}
-            enrich={enrich}
-            emptyLabel="Not recorded"
-          />
-        )
-      },
-      {
-        key: 'defence',
-        header: 'Defence',
-        sortable: false,
-        render: (attack) => (
-          <div>
-            <Lineup
-              units={attack.defenderUnits}
-              enrich={enrich}
-              emptyLabel="Not recorded"
-              allDefeated={attack.outcome === 'win'}
-            />
-            {attack.defenderName && (
-              <div className="mt-0.5 text-xs text-(--text-tertiary)">
-                {attack.defenderName}
-              </div>
-            )}
-          </div>
-        )
-      },
-      {
-        key: 'outcome',
-        header: 'Outcome',
-        sortable: false,
-        render: (attack) => <OutcomeLabel outcome={attack.outcome} />
-      },
-      {
-        key: 'score',
-        header: 'Score',
-        sortable: false,
-        align: 'right',
-        render: (attack) =>
-          attack.score === null ? 'Not recorded' : formatNumber(attack.score)
-      }
-    ],
-    [enrich]
+    return result
+  }, [data, lineup])
+  const query = text.trim().toLowerCase()
+  const rows = attacks.filter(
+    (attack) =>
+      (scope === 'all' || attack.outcome === scope) &&
+      (!query || includesWord(attack, query))
   )
-
-  const heading = (
-    <header className="space-y-1">
-      <h1 className="text-2xl font-bold text-primary-wh40k sm:text-3xl">
-        My War
-      </h1>
-      <p className="text-sm text-secondary-wh40k">
-        Your own recent guild war attacks, newest first. A win means the
-        defenders were cleared; some older attacks have no lineup recorded.
-      </p>
-    </header>
-  )
-
-  if (isPending) {
-    return (
-      <div className="mx-auto max-w-7xl space-y-4 px-4 py-6">
-        {heading}
-        <LoadingRows />
-      </div>
-    )
+  const refresh = () => void refetch({ cancelRefetch: false })
+  const next = (from: HTMLButtonElement, older = false) => {
+    pending.current = { from, visible: older ? rows.length : null }
+    void fetchNextPage({ cancelRefetch: false })
   }
-
-  if (error && attacks.length === 0) {
+  const blocked = !!data?.pages.at(-1)?.hasMore && !hasNextPage
+  // On a long list the footer moves down when rows arrive. Keep the reader
+  // on the first new attack unless they have moved to another control.
+  useEffect(() => {
+    const request = pending.current
+    if (!request || isFetching) return
+    pending.current = null
+    const root = content.current
+    if (
+      !root ||
+      (document.activeElement !== document.body &&
+        document.activeElement !== request.from)
+    )
+      return
+    const fallback = root.querySelector<HTMLElement>(
+      error || blocked ? '[role=alert]' : '[role=status]'
+    )
+    let target: HTMLElement | undefined | null
+    if (!error && !blocked) {
+      if (request.visible != null) {
+        target = Array.from(
+          root.querySelectorAll<HTMLElement>('[data-attack-inspect]')
+        ).filter((button) => button.getClientRects().length > 0)[
+          request.visible
+        ]
+      } else if (request.from.isConnected) target = request.from
+    }
+    if (target && request.visible != null) {
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({
+        block: 'center',
+        inline: 'nearest',
+        behavior: 'instant'
+      })
+    } else {
+      const focus = target ?? fallback
+      focus?.focus()
+    }
+  }, [blocked, data, error, isFetching])
+  const heading = (
+    <PageHeader
+      title="My War"
+      description="Your attacks, newest first. A win clears the defending team."
+    />
+  )
+  if (isPending)
     return (
-      <div className="mx-auto max-w-7xl space-y-4 px-4 py-6">
+      <>
         {heading}
-        <InlineAlert
-          tone="danger"
-          role="alert"
-          title="Your attacks could not be loaded"
-          action={
+        <div
+          role="status"
+          aria-label="Loading your attacks"
+          className="space-y-2"
+        >
+          {[0, 1, 2].map((key) => (
+            <Skeleton key={key} className="h-28 rounded-lg" />
+          ))}
+        </div>
+      </>
+    )
+  if (error && !attacks.length)
+    return (
+      <>
+        {heading}
+        <Panel>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 text-sm text-primary-wh40k"
+          >
+            <p>
+              Your attacks could not be loaded. Check your connection and try
+              again.
+            </p>
             <Button
+              className="min-h-11"
+              type="button"
               variant="outline"
-              size="sm"
-              onClick={() => refetch()}
+              onClick={refresh}
               disabled={isFetching}
             >
-              <RefreshCw
-                className={`mr-2 h-3 w-3 ${isFetching ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
               Try again
             </Button>
-          }
-        >
-          This is a loading problem, not an empty history. Try again in a
-          moment.
-        </InlineAlert>
-      </div>
+          </div>
+        </Panel>
+      </>
     )
-  }
-
-  const linked = data?.pages[0]?.linked ?? false
-  if (!linked) {
+  if (!data?.pages.every((page) => page.linked))
     return (
-      <div className="mx-auto max-w-7xl space-y-4 px-4 py-6">
+      <>
         {heading}
-        <EmptyState
-          icon={Crosshair}
-          title="Link your player profile to see your attacks"
-          action={
-            <Link
-              href="/profile"
-              className="inline-flex min-h-11 items-center text-sm font-medium text-(--primary) underline-offset-2 hover:underline"
-            >
-              Open profile
-            </Link>
-          }
-        >
-          Your attacks are matched to your linked player and guild.
-        </EmptyState>
-      </div>
-    )
-  }
-
-  return (
-    <div className="mx-auto max-w-7xl space-y-4 px-4 py-6">
-      {heading}
-      {error && (
-        <InlineAlert
-          tone="warning"
-          role="alert"
-          title="Could not load more attacks"
-        >
-          The attacks below are still valid. Use Load more to try again.
-        </InlineAlert>
-      )}
-      <DataTable
-        rows={attacks}
-        columns={columns}
-        rowKey={(attack) => attack.id}
-        mobileCard="auto"
-        empty={
-          <EmptyState icon={Crosshair} title="No recorded attacks yet">
-            Attacks from guild wars your guild has imported will appear here.
+        <Panel>
+          <EmptyState
+            icon={Crosshair}
+            title="Link your player profile to see your attacks"
+            action={
+              <Link
+                href="/profile"
+                className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary-wh40k underline underline-offset-4"
+              >
+                Open profile
+              </Link>
+            }
+          >
+            Your attacks are matched to your linked player and guild.
           </EmptyState>
-        }
-      />
+        </Panel>
+      </>
+    )
+  if (!attacks.length && !blocked)
+    return (
+      <>
+        {heading}
+        <Panel>
+          <EmptyState
+            icon={Crosshair}
+            title="No recorded attacks yet"
+            action={
+              <Link
+                href="/wars"
+                className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary-wh40k underline underline-offset-4"
+              >
+                Open war reports
+              </Link>
+            }
+          >
+            Attacks will appear when your guild imports a war you played in.
+          </EmptyState>
+        </Panel>
+      </>
+    )
+  return (
+    <div className="space-y-(--kit-gap)">
+      {heading}
       {attacks.length > 0 && (
-        <div className="flex flex-col items-center gap-2 pb-2">
-          <p className="text-xs text-(--text-tertiary)" aria-live="polite">
-            Showing {attacks.length}{' '}
-            {attacks.length === 1 ? 'attack' : 'attacks'}
-            {hasNextPage ? ', older ones are available' : ''}
-          </p>
-          {hasNextPage && (
-            <Button
-              variant="outline"
-              onClick={() => fetchNextPage()}
-              disabled={isFetchingNextPage}
-              className="min-h-11"
+        <AttackRecord attacks={attacks} onInspect={inspect} />
+      )}
+      <Panel aria-label="Attack history">
+        <div ref={content} className="space-y-3 text-sm text-primary-wh40k">
+          <FilterBar
+            inlineSearch
+            search={
+              <label className="relative min-w-0 flex-1 basis-44">
+                <span className="sr-only">
+                  Search loaded attacks by opponent, defender, zone or hero
+                </span>
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-secondary-wh40k"
+                />
+                <input
+                  ref={field}
+                  type="search"
+                  value={text}
+                  onChange={(e) => search(e.target.value)}
+                  placeholder="Hero, zone, rival"
+                  className="min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) pr-2 pl-9 text-base text-primary-wh40k placeholder:text-secondary-wh40k sm:text-sm"
+                />
+              </label>
+            }
+            primaryFilters={
+              <select
+                aria-label="Outcome"
+                value={scope}
+                onChange={(e) => filter(e.target.value as Scope)}
+                className="min-h-11 min-w-0 flex-1 basis-32 rounded-lg border border-(--card-border) bg-(--input-bg) pl-2 text-sm text-primary-wh40k sm:max-w-52 [--select-arrow-space:1.5rem] [background-size:16px_16px] [background-position:right_4px_center]"
+              >
+                <option value="all">All outcomes</option>
+                <option value="win">Wins</option>
+                <option value="loss">Losses</option>
+                <option value="unknown">Not recorded</option>
+              </select>
+            }
+            activeCount={Number(!!text) + Number(scope !== 'all')}
+            onReset={() => {
+              search('')
+              filter('all')
+              field.current?.focus()
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p
+              role="status"
+              tabIndex={-1}
+              aria-atomic="true"
+              className="min-w-0 flex-1 basis-40 text-secondary-wh40k"
             >
-              {isFetchingNextPage ? 'Loading…' : 'Load more'}
-            </Button>
+              {scope !== 'all' || query ? rows.length + ' of ' : ''}
+              {attacks.length} {attacks.length === 1 ? 'attack' : 'attacks'}{' '}
+              loaded
+              {isFetchingNextPage
+                ? ' · Loading…'
+                : hasNextPage && !error
+                  ? ' · More available'
+                  : ''}
+            </p>
+            {hasNextPage && !error && (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 text-sm"
+                disabled={isFetching}
+                onClick={(event) => next(event.currentTarget)}
+              >
+                Load more
+              </Button>
+            )}
+          </div>
+          {(error || blocked) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--card-border) p-2">
+              <p role="alert" tabIndex={-1} className="flex-1 basis-48">
+                {isFetchNextPageError
+                  ? 'Could not load more attacks. Your previous results are still shown.'
+                  : blocked
+                    ? 'History is incomplete. No further attacks could be loaded.'
+                    : 'Refresh failed. Showing the last available attacks.'}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 text-sm"
+                disabled={isFetching}
+                onClick={
+                  isFetchNextPageError
+                    ? (event) => next(event.currentTarget)
+                    : refresh
+                }
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+                {isFetchNextPageError ? 'Retry page' : 'Refresh history'}
+              </Button>
+            </div>
+          )}
+          {rows.length ? (
+            <AttackHistory rows={rows} onInspect={inspect} />
+          ) : (
+            <p className="py-2 text-secondary-wh40k">
+              No matches in the loaded attacks. Try another search or reset the
+              filters.
+            </p>
+          )}
+          {hasNextPage && !error && rows.length > 4 && (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 text-sm"
+                disabled={isFetching}
+                onClick={(e) => next(e.currentTarget, true)}
+              >
+                Load older attacks
+              </Button>
+            </div>
           )}
         </div>
+      </Panel>
+      {selected && (
+        <InspectAttack attack={selected} onClose={() => inspect(null)} />
       )}
     </div>
   )

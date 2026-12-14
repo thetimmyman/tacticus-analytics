@@ -4,8 +4,8 @@ import { requireAuth } from '@/app/lib/auth'
 import { DeploymentManager } from './DeploymentManager'
 
 export const metadata: Metadata = {
-  title: 'Deployment Manager | Tacticus Analytics',
-  description: 'Manage container versions and rollbacks'
+  title: 'Release Information | Tacticus Analytics',
+  description: 'Review available version details and service status'
 }
 
 export default async function DeploymentsPage() {

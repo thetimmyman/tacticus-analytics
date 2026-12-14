@@ -36,15 +36,15 @@ export function ValidationError({
     <div
       id={id}
       role="alert"
-      className={`bg-red-500/10 border border-red-500/30 rounded-lg p-4 space-y-3 ${className}`}
+      className={`bg-(--bg-secondary) border border-(--danger)/60 rounded-lg p-3 space-y-3 ${className}`}
     >
       <div className="flex items-start gap-3">
-        <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-        <div className="flex-1 space-y-3">
-          <p className="text-red-400 font-medium text-sm">
+        <AlertCircle className="w-5 h-5 text-(--danger) shrink-0 mt-0.5" />
+        <div className="flex-1 min-w-0 wrap-anywhere space-y-3">
+          <p className="text-primary-wh40k font-medium text-sm">
             <LinkifiedText
               text={message}
-              linkClassName="text-red-300 hover:text-red-200 underline"
+              linkClassName="text-primary-wh40k underline underline-offset-2"
             />
           </p>
 
@@ -71,10 +71,11 @@ export function ValidationError({
                     return (
                       <button
                         key={idx}
+                        type="button"
                         onClick={action.action}
                         className={`
                           flex items-center justify-center gap-2 px-4 py-2.5 rounded-md text-sm font-medium 
-                          transition-all duration-200 group
+                          min-h-11 group
                           ${
                             action.type === 'primary'
                               ? 'bg-accent-wh40k text-on-accent-wh40k hover:bg-[color-mix(in_srgb,var(--accent)_90%,transparent)] shadow-md hover:shadow-lg'

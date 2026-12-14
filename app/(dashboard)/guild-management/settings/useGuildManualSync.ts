@@ -31,7 +31,10 @@ export function useGuildManualSync(
     []
   )
 
+  const [notice, setNotice] = useState<string | null>(null)
   const handleManualSync = useCallback(async () => {
+    if (syncing || syncCooldown) return
+    setNotice(null)
     onStart()
     setSyncing(true)
     try {
@@ -44,10 +47,22 @@ export function useGuildManualSync(
       const data = contentType.includes('application/json')
         ? await response.json()
         : null
-      if (!response.ok) {
+      if (!response.ok || data?.success !== true || data.partial === true) {
         throw new Error(extractErrorMessage(data, 'Manual sync failed'))
       }
 
+      setSyncCooldown(true)
+      if (cooldownRef.current) clearTimeout(cooldownRef.current)
+      cooldownRef.current = setTimeout(() => {
+        setSyncCooldown(false)
+        cooldownRef.current = null
+      }, 30000)
+      if (response.status === 202 || data.skipped) {
+        const message = 'A sync is already in progress. Check again shortly.'
+        setNotice(message)
+        toast.info('Sync in progress', message)
+        return
+      }
       const runTimestampIso =
         typeof data?.timestamp === 'string'
           ? data.timestamp
@@ -62,12 +77,11 @@ export function useGuildManualSync(
       )
 
       setLastSyncTime(runTimestamp)
-      setSyncCooldown(true)
-      if (cooldownRef.current) clearTimeout(cooldownRef.current)
-      cooldownRef.current = setTimeout(() => {
-        setSyncCooldown(false)
-        cooldownRef.current = null
-      }, 30000)
+      setNotice(
+        battlesSynced > 0
+          ? 'Synced ' + battlesSynced + ' battles.'
+          : 'Sync complete. No new battles.'
+      )
       setConfig((previous) => ({
         ...previous,
         updated_at: runTimestampIso,
@@ -77,12 +91,13 @@ export function useGuildManualSync(
       const message =
         error instanceof Error
           ? error.message
-          : 'Unable to reach the manual sync endpoint. Verify the API functions are deployed and try again.'
+          : 'Couldn’t reach the sync service. Try again.'
+      setNotice('Sync failed. Check the saved key and try again.')
       toast.error('Sync failed', message)
     } finally {
       setSyncing(false)
     }
-  }, [guildCode, onStart, setConfig, toast])
+  }, [guildCode, onStart, setConfig, toast, syncing, syncCooldown])
 
-  return { syncing, lastSyncTime, syncCooldown, handleManualSync }
+  return { notice, syncing, lastSyncTime, syncCooldown, handleManualSync }
 }

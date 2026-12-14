@@ -4,10 +4,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { Clock3 } from 'lucide-react'
+import { SegmentedToggle } from '@tacticus/ui-kit/SegmentedToggle'
+import { PageHeader } from '@tacticus/ui-kit/PageHeader'
 import type { UserRole } from '@tacticus/app-core/types'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { getHrefWithSeason } from '@/app/lib/utils/navigation'
-import { type NewsItem } from '@/app/components/landing/NewsBanner'
+import { type NewsItem } from '@/app/lib/briefing/announcement'
 import { deriveNextMove } from '@/app/lib/briefing/derive-next-move'
 import type { NextMoveAlternative, PrimeTarget } from '@/app/lib/briefing/types'
 import type {
@@ -80,14 +83,26 @@ function isOfficerRole(role: UserRole): boolean {
   return r === 'officer' || r === 'leader' || r === 'admin'
 }
 
+// The home summary may prefix the stage on the display label. The
+// recommendation and prime rows already show it as a separate field.
+function withoutStage<T extends { displayName: string; levelCode: string }>(
+  boss: T
+): T {
+  const prefix = boss.levelCode + ' '
+  const name = boss.displayName.startsWith(prefix)
+    ? boss.displayName.slice(prefix.length).trim()
+    : ''
+  return name ? { ...boss, displayName: name } : boss
+}
+
 function formatTimeRemaining(seconds: number): string {
-  if (seconds <= 0) return 'season ended'
+  if (seconds <= 0) return 'Season ended'
   const days = Math.floor(seconds / 86400)
   const hours = Math.floor((seconds % 86400) / 3600)
   if (days > 0) return `${days}d ${hours}h`
   const minutes = Math.floor((seconds % 3600) / 60)
   if (hours > 0) return `${hours}h ${minutes}m`
-  return `${minutes}m`
+  return minutes ? `${minutes}m` : '<1m'
 }
 
 export default function BriefingPage({
@@ -100,7 +115,7 @@ export default function BriefingPage({
   forecast,
   nextMoveSignals,
   nextMoveEconomy,
-  primeTargets,
+  primeTargets: receivedPrimes,
   sinceLastVisit,
   canSeeOfficerView = false,
   bossPerformance,
@@ -109,6 +124,10 @@ export default function BriefingPage({
   standing
 }: BriefingPageProps) {
   const hasMounted = useHasMounted()
+  const primeTargets = useMemo(
+    () => receivedPrimes?.map(withoutStage),
+    [receivedPrimes]
+  )
   const season = seasonNumber ?? null
   const isOfficer = isOfficerRole(profile.role)
   const playerName = profile.display_name?.trim() || 'Commander'
@@ -146,8 +165,9 @@ export default function BriefingPage({
   const searchParams = useSearchParams()
   const router = useRouter()
   const pathname = usePathname()
-  const officerView =
+  const officerView = Boolean(
     canSeeOfficerView && searchParams.get('view') === 'officer'
+  )
 
   const setView = useCallback(
     (view: 'member' | 'officer') => {
@@ -167,7 +187,7 @@ export default function BriefingPage({
         mainBoss: currentBoss
           ? {
               name: currentBoss.name,
-              displayName: currentBoss.displayName,
+              displayName: withoutStage(currentBoss).displayName,
               levelCode: currentBoss.levelCode,
               encounterId: currentBoss.encounterId,
               hpPercentage: currentBoss.hpPercentage,
@@ -277,150 +297,151 @@ export default function BriefingPage({
     ]
   )
 
+  // The live envelope takes precedence over the cached rotation forecast.
+  const secondsLeft =
+    forecast?.season.seconds_remaining ?? seasonOutlook?.secondsRemaining
   const seasonEnds =
-    hasMounted && forecast?.season
-      ? formatTimeRemaining(forecast.season.seconds_remaining)
-      : null
+    hasMounted && secondsLeft != null ? formatTimeRemaining(secondsLeft) : null
 
   return (
-    <div className="mx-auto max-w-[1760px] space-y-4 px-6 py-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        {officerView ? (
-          <div>
-            {/* Visually hidden h1 keeps the heading outline for screen readers. */}
-            <h1 className="sr-only">
-              {`Officer intelligence${guildName ? ` — ${guildName}` : ''}`}
-            </h1>
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-(--accent)">
-              Command / Officer briefing
-            </p>
-            <p className="mt-1 text-lg font-bold text-primary-wh40k">
-              Officer intelligence
-            </p>
-            <p className="mt-0.5 max-w-2xl text-sm text-secondary-wh40k">
-              Roster-aware coaching, team optimization, and recognition—ranked
-              by what will matter next.
-            </p>
-          </div>
-        ) : (
-          <div>
-            {/* Visually hidden h1 keeps the heading outline for screen readers. */}
-            <h1 className="sr-only">
-              {`Daily briefing${guildName ? ` — ${guildName}` : ''}`}
-            </h1>
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-(--accent)">
-              Command / Daily briefing
-            </p>
-            <p className="mt-1 text-sm text-secondary-wh40k">
-              {guildName && <span>{`${guildName} · `}</span>}
-              <span className="font-semibold text-primary-wh40k">
-                {playerName}
-              </span>
-              {rankLabel && <span>{` · ${rankLabel}`}</span>}
-            </p>
-          </div>
-        )}
-        <div className="flex items-center gap-3">
-          {canSeeOfficerView && (
-            <div
-              className="flex rounded-lg border border-(--card-border) bg-(--bg-primary) p-1"
-              role="tablist"
-              aria-label="Briefing view"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!officerView}
-                onClick={() => setView('member')}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
-                  !officerView
-                    ? 'bg-card/60 text-primary-wh40k'
-                    : 'text-secondary-wh40k'
-                }`}
-              >
-                My briefing
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={officerView}
-                onClick={() => setView('officer')}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
-                  officerView
-                    ? 'bg-card/60 text-primary-wh40k'
-                    : 'text-secondary-wh40k'
-                }`}
-              >
-                Officer view
-              </button>
-            </div>
-          )}
-          {seasonEnds && (
-            <div className="rounded-lg border border-(--card-border) bg-(--bg-primary) px-3 py-2 text-xs text-secondary-wh40k">
-              Season ends{' '}
-              <span className="font-semibold text-primary-wh40k">
-                {seasonEnds}
-              </span>
-            </div>
+    <div className="min-w-0 space-y-(--kit-gap)">
+      <PageHeader
+        title={
+          <>
+            <span>
+              {officerView ? 'Officer intelligence' : 'Daily briefing'}
+            </span>
+            {guildName && <span className="sr-only">{` — ${guildName}`}</span>}
+          </>
+        }
+        description={
+          <span className="block wrap-anywhere">
+            {guildName && (
+              <>
+                <span>{guildName}</span>
+                <span aria-hidden="true" className="opacity-60">
+                  {'\u00A0· '}
+                </span>
+              </>
+            )}
+            <span className="font-semibold text-primary-wh40k">
+              {playerName}
+            </span>
+            {rankLabel && (
+              <>
+                <span aria-hidden="true" className="opacity-60">
+                  {'\u00A0· '}
+                </span>
+                <span>{rankLabel}</span>
+              </>
+            )}
+          </span>
+        }
+        meta={
+          seasonEnds && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-secondary-wh40k">
+              <Clock3 aria-hidden="true" size={14} />
+              {secondsLeft != null && secondsLeft > 0
+                ? `${seasonEnds} left`
+                : seasonEnds}
+            </span>
+          )
+        }
+        actions={
+          canSeeOfficerView && (
+            <SegmentedToggle<'member' | 'officer'>
+              label="Briefing view"
+              semantics="tab"
+              idPrefix="briefing-tab"
+              className="w-full sm:w-auto sm:min-w-60 [&>button]:min-h-11 [&>button]:text-sm"
+              options={[
+                {
+                  value: 'member',
+                  label: 'My briefing',
+                  controls: 'member-briefing'
+                },
+                {
+                  value: 'officer',
+                  label: 'Officer view',
+                  controls: 'officer-briefing'
+                }
+              ]}
+              value={officerView ? 'officer' : 'member'}
+              onChange={setView}
+            />
+          )
+        }
+      />
+
+      {canSeeOfficerView && (
+        <div
+          id="officer-briefing"
+          role="tabpanel"
+          aria-labelledby="briefing-tab-officer"
+          hidden={!officerView}
+        >
+          {officerView && (
+            <OfficerBriefing season={season} guildCode={profile.guild_code} />
           )}
         </div>
-      </header>
+      )}
+      <div
+        id={canSeeOfficerView ? 'member-briefing' : undefined}
+        role={canSeeOfficerView ? 'tabpanel' : undefined}
+        aria-labelledby={canSeeOfficerView ? 'briefing-tab-member' : undefined}
+        hidden={officerView}
+        className="space-y-(--kit-gap)"
+      >
+        {!officerView && (
+          <>
+            <ReadinessStrip figures={readinessFigures} season={season} />
 
-      {officerView ? (
-        <OfficerBriefing season={season} guildCode={profile.guild_code} />
-      ) : (
-        <>
-          <ReadinessStrip figures={readinessFigures} season={season} />
+            {/* Keep both columns shrinkable when a boss name wraps. */}
+            <div className="grid grid-cols-1 gap-(--kit-gap) xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+              <YourNextMoveCard move={move} />
+              <SeasonOutlookCard
+                forecast={forecast}
+                outlook={seasonOutlook ?? null}
+                isOfficer={isOfficer}
+                guildCode={profile.guild_code}
+              />
+            </div>
 
-          {/* Token availability and announcements first; mobile drops the carousel. */}
-          <TokenAvailabilityWithBoundary
-            guildRaidTokens={tokenData?.guildRaid}
-            bombTokens={tokenData?.bombs}
-            hasPlayerApiKey={hasPlayerApiKey}
-            onLiveTokens={onLiveTokens}
-          />
+            <TokenAvailabilityWithBoundary
+              guildRaidTokens={tokenData?.guildRaid}
+              bombTokens={tokenData?.bombs}
+              hasPlayerApiKey={hasPlayerApiKey}
+              onLiveTokens={onLiveTokens}
+            />
 
-          {/* Gated on the merged list so the nudge alone renders the rail; hidden on mobile. */}
-          {announcements.length > 0 && (
-            <div className="hidden sm:block">
+            {announcements.length > 0 && (
               <AnnouncementSlot
                 items={announcements}
                 dismissibleIds={DISMISSIBLE_ANNOUNCEMENT_IDS}
                 onDismissItem={onDismissAnnouncement}
               />
-            </div>
-          )}
+            )}
 
-          {sinceLastVisit && sinceLastVisit.deltas.length > 0 && (
-            <SinceLastVisitStrip
-              deltas={sinceLastVisit.deltas}
-              snapshotAtIso={sinceLastVisit.snapshotAtIso}
-            />
-          )}
+            {sinceLastVisit && sinceLastVisit.deltas.length > 0 && (
+              <SinceLastVisitStrip
+                deltas={sinceLastVisit.deltas}
+                snapshotAtIso={sinceLastVisit.snapshotAtIso}
+              />
+            )}
 
-          {/* minmax(0,1fr): WebKit sizes an auto track to the LapChart's max-content and overflows. */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.9fr_1fr]">
-            <YourNextMoveCard move={move} />
-            <SeasonOutlookCard
-              forecast={forecast}
-              outlook={seasonOutlook ?? null}
-              isOfficer={isOfficer}
-              guildCode={profile.guild_code}
-            />
-          </div>
+            {primeTargets && primeTargets.length > 0 && (
+              <PrimeTargetsCard targets={primeTargets} />
+            )}
 
-          {primeTargets && primeTargets.length > 0 && (
-            <PrimeTargetsCard targets={primeTargets} />
-          )}
-
-          {bossPerformance && (
-            <BossPerformanceTable
-              data={bossPerformance}
-              seasonNumber={season}
-            />
-          )}
-        </>
-      )}
+            {bossPerformance && (
+              <BossPerformanceTable
+                data={bossPerformance}
+                seasonNumber={season}
+              />
+            )}
+          </>
+        )}
+      </div>
     </div>
   )
 }

@@ -1,67 +1,65 @@
 'use client'
 
 import { memo } from 'react'
-import { formatNumber } from '@tacticus/app-core/formatters'
+import { Panel } from '@tacticus/ui-kit'
+import { BreakdownRow } from './UsageRows'
 import type { PlayerTokens, TotalStats } from './types'
-
-interface TokenUsageStatsProps {
+function TokenUsageStats({
+  players,
+  totalStats
+}: {
   players: PlayerTokens[]
   totalStats: TotalStats
-}
-
-function TokenUsageStats({ players, totalStats }: TokenUsageStatsProps) {
+}) {
+  const counts = [
+    {
+      label: '28+ tokens',
+      count: players.filter((p) => p.totalTokens >= 28).length
+    },
+    {
+      label: '20–27 tokens',
+      count: players.filter((p) => p.totalTokens >= 20 && p.totalTokens < 28)
+        .length
+    },
+    {
+      label: 'Under 20 tokens',
+      count: players.filter((p) => p.totalTokens < 20).length
+    }
+  ]
+  const active = players.filter((p) => p.totalTokens > 0).length
   return (
-    <div className="card-wh40k p-3 sm:p-4">
-      <h3 className="heading-wh40k text-base sm:text-lg mb-3">
-        Token Usage Statistics
-      </h3>
-
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 text-xs sm:text-sm mb-3">
-        <div>
-          <div className="font-medium text-primary-wh40k text-xs">
-            Active Players
+    <Panel
+      headingLevel={2}
+      title="Participation"
+      meta={'Full season · ' + players.length + ' players'}
+    >
+      <dl className="mb-2 grid grid-cols-2 gap-2 text-xs text-secondary-wh40k">
+        {[
+          ['Spent tokens', active + ' of ' + players.length],
+          [
+            'Tokens per player',
+            players.length ? totalStats.averageUsage.toFixed(1) : '—'
+          ]
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className="text-xl font-bold text-primary-wh40k tabular-nums">
+              {value}
+            </dd>
           </div>
-          <div className="text-lg sm:text-2xl font-bold text-accent-wh40k">
-            {players.length}
-          </div>
-        </div>
-        <div>
-          <div className="font-medium text-primary-wh40k text-xs">
-            Avg Tokens/Player
-          </div>
-          <div className="text-lg sm:text-2xl font-bold text-accent-wh40k">
-            {formatNumber(totalStats.totalTokens / players.length, 1)}
-          </div>
-        </div>
-      </div>
-
-      <div className="pt-3 border-t border-primary-wh40k">
-        <div className="text-xs sm:text-sm space-y-1">
-          <div className="flex justify-between">
-            <span className="text-primary-wh40k">28+ tokens:</span>
-            <span className="font-mono text-accent-wh40k">
-              {players.filter((p) => p.totalTokens >= 28).length}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-primary-wh40k">20-27 tokens:</span>
-            <span className="font-mono text-accent-wh40k">
-              {
-                players.filter((p) => p.totalTokens >= 20 && p.totalTokens < 28)
-                  .length
-              }
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-primary-wh40k">&lt;20 tokens:</span>
-            <span className="font-mono text-accent-wh40k">
-              {players.filter((p) => p.totalTokens < 20).length}
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
+        ))}
+      </dl>
+      <ul className="space-y-1">
+        {counts.map(({ label, count }) => (
+          <BreakdownRow
+            key={label}
+            label={label}
+            value={count}
+            percent={players.length ? (count / players.length) * 100 : 0}
+          />
+        ))}
+      </ul>
+    </Panel>
   )
 }
-
 export default memo(TokenUsageStats)

@@ -5,28 +5,32 @@ import { useDataContext } from '@/app/lib/hooks/useDataContext'
 
 interface MetaScopeLinksProps {
   hasCluster: boolean
+  season?: string
 }
 
 // Labelled "Global Meta" because it is; `hasCluster` is an access gate, not a scope claim.
-export function MetaScopeLinks({ hasCluster }: MetaScopeLinksProps) {
+export function MetaScopeLinks({ hasCluster, season }: MetaScopeLinksProps) {
   if (!hasCluster) return null
 
   return (
-    <p className="mt-1.5 text-xs text-secondary-wh40k">
-      Related:{' '}
-      <Link
-        href="/leaderboards/meta-analysis"
-        className="text-(--accent) underline-offset-4 hover:underline"
-      >
-        Global Meta
-      </Link>{' '}
-      (what every guild actually runs)
-    </p>
+    <Link
+      href={
+        season
+          ? '/leaderboards/meta-analysis?season=' + encodeURIComponent(season)
+          : '/leaderboards/meta-analysis'
+      }
+      className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-(--accent) underline-offset-4 hover:underline"
+    >
+      Global Meta
+      <span aria-hidden="true">↗</span>
+    </Link>
   )
 }
 
-export function ContextualMetaScopeLinks() {
+export function ContextualMetaScopeLinks({ season }: { season?: string }) {
   const { context } = useDataContext()
 
-  return <MetaScopeLinks hasCluster={Boolean(context.clusterCode)} />
+  return (
+    <MetaScopeLinks season={season} hasCluster={Boolean(context.clusterCode)} />
+  )
 }

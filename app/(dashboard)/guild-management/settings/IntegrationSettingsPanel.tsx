@@ -1,407 +1,397 @@
 'use client'
-
-import { DesktopCredentialGuide } from '@/app/components/navigation/DesktopCredentialGuide'
-
-import type { ReactNode } from 'react'
-import { Button } from '@tacticus/ui-kit'
-import { Input } from '@tacticus/ui-kit'
-import { TooltipWrapper } from '@tacticus/ui-kit'
+import { useState } from 'react'
 import Link from 'next/link'
-import { DiscordIntegration } from '@/app/components/discord/DiscordIntegration'
-import { WebhookSettings } from './WebhookSettings'
-import { HeraldNotificationToggles } from './HeraldNotificationToggles'
-import { RoleReconcilerSettings } from './RoleReconcilerSettings'
+import { Button, Input } from '@tacticus/ui-kit'
 import {
+  CheckCircle2,
   Key,
   Eye,
   EyeOff,
-  Loader2,
   Shield,
   Lock,
   RefreshCw,
-  AlertCircle,
   MessageSquare,
   ArrowRight,
-  Swords
+  Bell,
+  Webhook,
+  ChevronRight
 } from 'lucide-react'
 import type { UserRole } from '@tacticus/app-core/types'
+import { TACTICUS_API } from '@tacticus/app-core/app-config'
+import { DesktopCredentialGuide } from '@/app/components/navigation/DesktopCredentialGuide'
+import { DiscordIntegration } from '@/app/components/discord/DiscordIntegration'
 import type { GuildSettingsRecord } from '@/app/lib/services/guild-settings-service'
 import { SettingsSection } from './SettingsSection'
-import { FormRow, SectionLabel } from '@/app/components/ui'
-import { cn } from '@/app/lib/utils/cn'
-import { TACTICUS_API } from '@tacticus/app-core/app-config'
+import { WebhookSettings } from './WebhookSettings'
+import { HeraldNotificationToggles } from './HeraldNotificationToggles'
+import { RoleReconcilerSettings } from './RoleReconcilerSettings'
+import type { useGuildApiKey } from './useGuildApiKey'
 
 export type IntegrationTone = 'success' | 'info' | 'warning' | 'muted'
-
 export interface SummaryDetail {
   status: string
   helper: string
   tone: IntegrationTone
 }
 
-export interface ManualSyncSummary {
-  lastManual: string
-  lastAutomatic: string
-  nextWindow: string
-}
-
 interface IntegrationSettingsPanelProps {
   userRole: UserRole
   guildConfig: GuildSettingsRecord
   proactiveTokenManagementEnabled: boolean
-  apiKey: string
-  onApiKeyChange: (value: string) => void
-  showApiKey: boolean
-  onToggleApiKeyVisibility: () => void
-  validatingApiKey: boolean
-  apiKeySummary: SummaryDetail
-  apiKeyLastUpdatedBy: string
-  apiKeyLastValidatedLabel: string
-  apiKeyStoredState: string
-  onValidateApiKey: () => void
-  manualSyncSummary: ManualSyncSummary
+  connection: ReturnType<typeof useGuildApiKey>
   saving: boolean
   syncing: boolean
   syncCooldown: boolean
   onManualSync: () => void
-  validationIndicator: ReactNode
+  syncNotice?: string | null
+  active: boolean
+  onWebhookStatus: (enabled: boolean | null) => void
+  onDraftChange: (tool: string, dirty: boolean) => void
+  draftTools: string[]
+  saveBarVisible: boolean
+  showToolStart: () => void
 }
+
+const tools = [
+  { id: 'game', label: 'Game connection', icon: Key },
+  { id: 'bot', label: 'Discord bot', icon: MessageSquare },
+  { id: 'hooks', label: 'Webhooks', icon: Webhook },
+  { id: 'herald', label: 'Herald alerts', icon: Bell },
+  { id: 'roles', label: 'Team roles', icon: Shield }
+] as const
+type Tool = (typeof tools)[number]['id']
 
 export function IntegrationSettingsPanel({
   userRole,
   guildConfig,
   proactiveTokenManagementEnabled,
-  apiKey,
-  onApiKeyChange,
-  showApiKey,
-  onToggleApiKeyVisibility,
-  validatingApiKey,
-  apiKeySummary,
-  apiKeyLastUpdatedBy,
-  apiKeyLastValidatedLabel,
-  apiKeyStoredState,
-  onValidateApiKey,
-  manualSyncSummary,
+  connection,
   saving,
   syncing,
   syncCooldown,
   onManualSync,
-  validationIndicator
+  syncNotice,
+  active,
+  onWebhookStatus,
+  onDraftChange,
+  draftTools,
+  saveBarVisible,
+  showToolStart
 }: IntegrationSettingsPanelProps) {
+  const [current, select] = useState<Tool>('game')
+  // Keep each editor alive after its first visit so switching tools never erases an input.
+  const [opened, visit] = useState<Tool[]>([])
+  function choose(id: Tool) {
+    showToolStart()
+    if (id !== 'game') connection.hideApiKey()
+    if (!opened.includes(id)) visit((prev) => [...prev, id])
+    select(id)
+  }
   if (process.env.NEXT_PUBLIC_RUNTIME_PROFILE === 'desktop')
     return <DesktopCredentialGuide />
-  if (userRole !== 'leader') {
+  if (userRole !== 'leader')
     return (
-      <SettingsSection
-        title="Integrations are leader-locked"
-        description="Invite a guild leader to this panel to configure automation, API keys, and Discord webhooks."
-        icon={Lock}
-        tone="warning"
-      >
-        <p className="text-sm text-secondary-wh40k">
-          Leaders can transfer authority to captains after setup if needed.
+      <SettingsSection icon={Lock} title="Leader access">
+        <p>
+          Your guild leader manages sync, the Discord bot and notifications
+          here. You can update the shared key from{' '}
+          <Link
+            href="/api-keys"
+            className="font-semibold underline underline-offset-2"
+          >
+            Guild API Key
+          </Link>
+          .
         </p>
       </SettingsSection>
     )
-  }
-
-  const canManageDiscordSystems =
-    userRole === 'leader' || userRole === 'officer'
-  const automationPanelShell =
-    'rounded-2xl border border-card-border/50 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-5 md:p-6 shadow-[0_12px_28px_rgba(4,8,20,0.35)]'
-
+  const {
+    apiKey,
+    showApiKey,
+    apiKeySummary,
+    validationMessage,
+    validationStatus,
+    validatingApiKey,
+    savingKey,
+    hasStoredApiKey
+  } = connection
+  const edited = (id: Tool) =>
+    id === 'game'
+      ? !!apiKey
+      : id === 'hooks'
+        ? draftTools.some((name) => name !== 'herald-settings')
+        : id === 'herald' && draftTools.includes('herald-settings')
+  const busy = saving || savingKey || syncing
+  const ready = hasStoredApiKey && guildConfig.api_key_is_valid !== false
+  const code = guildConfig.guild_code
   return (
-    <div className="space-y-10">
-      <SettingsSection
-        title="Tacticus API link"
-        description="Securely connect your leader API key to power raid ingestion, token tracking, and live dashboards."
-        icon={Key}
-        tone="accent"
+    <div className="grid items-start gap-(--kit-gap) lg:grid-cols-[13rem_minmax(0,1fr)]">
+      <div className="flex items-center gap-2 text-sm font-semibold text-primary-wh40k lg:hidden">
+        <label htmlFor="integration-tool">Integration</label>
+        <select
+          id="integration-tool"
+          value={current}
+          onChange={(event) => choose(event.target.value as Tool)}
+          className="input-wh40k min-h-11 min-w-0 flex-1 rounded-lg border border-(--card-border) bg-(--card-bg) px-2 text-sm [--select-arrow-space:1.5rem] [background-size:16px_16px] [background-position:right_4px_center]"
+        >
+          {tools.map((tool) => (
+            <option key={tool.id} value={tool.id}>
+              {tool.label}
+              {edited(tool.id) ? ' *' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div
+        role="group"
+        aria-label="Integration"
+        className={
+          'hidden rounded-xl border border-(--card-border) bg-(--surface-well) p-1.5 text-sm lg:grid lg:gap-0.5 ' +
+          (saveBarVisible
+            ? ''
+            : 'lg:sticky lg:top-[calc(7.5rem+env(safe-area-inset-top))] [@media(max-height:32rem)]:static')
+        }
       >
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <div className="space-y-5">
-            <FormRow
-              label="Leader API key"
-              htmlFor="apiKey"
-              helper={
-                <>
-                  Paste the exact value from{' '}
-                  <span className="text-(--accent) font-semibold">
-                    {TACTICUS_API.ORIGIN.replace(/^https?:\/\//, '')}
-                  </span>
-                  . Stored keys are encrypted at rest.
-                </>
-              }
-            >
-              {({ describedBy }) => (
+        {tools.map(({ id, label, icon: Icon }) => (
+          <button
+            type="button"
+            key={id}
+            aria-pressed={id === current}
+            aria-controls={'integration-' + id}
+            onClick={() => choose(id)}
+            className="no-transition flex min-h-11 items-center gap-2 rounded-lg px-2.5 font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:bg-(--card-bg) aria-pressed:font-bold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_2px_0_0_var(--accent),inset_0_0_0_1px_var(--card-border)]"
+          >
+            <Icon aria-hidden="true" className="size-4" />
+            {label}
+            {edited(id) && (
+              <span>
+                *<span className="sr-only">Unsaved</span>
+              </span>
+            )}
+            {id === current && (
+              <ChevronRight aria-hidden="true" className="ml-auto size-4" />
+            )}
+          </button>
+        ))}
+      </div>
+      <div className="min-w-0">
+        <div
+          id="integration-game"
+          hidden={current !== 'game'}
+          className="space-y-(--kit-gap)"
+        >
+          {ready && (
+            <div className="rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-sm text-primary-wh40k">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="font-semibold">Sync guild data</h2>
+                  <p className="mt-0.5 text-xs text-secondary-wh40k sm:text-sm">
+                    Update raid logs and token balances with the saved key.
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  type="button"
+                  onClick={onManualSync}
+                  disabled={busy || syncCooldown}
+                  className="min-h-11 shrink-0 gap-1.5 sm:text-sm"
+                >
+                  <RefreshCw aria-hidden="true" className="size-4" />
+                  {syncing
+                    ? 'Syncing…'
+                    : syncCooldown
+                      ? 'On cooldown'
+                      : 'Sync now'}
+                </Button>
+              </div>
+              <div role="status" className="text-xs empty:hidden">
+                {syncNotice}
+                {syncCooldown &&
+                  ' Sync will be available again within 30 seconds.'}
+              </div>
+            </div>
+          )}
+          <SettingsSection title="Tacticus API key" icon={Key}>
+            <div className="grid items-start gap-(--kit-pad) xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+              <div className="min-w-0 space-y-2">
+                <label htmlFor="apiKey" className="block font-semibold">
+                  {hasStoredApiKey ? 'Replace guild API key' : 'Guild API key'}
+                </label>
                 <div className="relative">
                   <Input
                     id="apiKey"
                     name="tacticus-api-key"
                     type={showApiKey ? 'text' : 'password'}
                     value={apiKey}
-                    onChange={(event) => onApiKeyChange(event.target.value)}
-                    className="pr-14 font-mono text-sm rounded-2xl"
-                    placeholder="sk_live_************************"
-                    disabled={validatingApiKey || saving}
-                    aria-describedby={describedBy}
+                    onChange={(e) => connection.setApiKey(e.target.value)}
+                    disabled={busy}
+                    placeholder="Paste a new key"
+                    className="min-h-11 pr-12 font-mono text-sm"
+                    aria-describedby="key-help key-feedback"
                     autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     data-1p-ignore
                     data-lpignore="true"
                     data-bwignore="true"
                   />
-                  <div className="absolute inset-y-0 right-0 flex items-center pr-2">
-                    <TooltipWrapper
-                      tooltip={showApiKey ? 'Hide API key' : 'Show API key'}
-                      position="left"
-                    >
-                      <button
-                        type="button"
-                        onClick={onToggleApiKeyVisibility}
-                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-secondary-wh40k hover:text-primary-wh40k focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--accent) disabled:opacity-60"
-                        aria-label={
-                          showApiKey ? 'Hide API key' : 'Show API key'
-                        }
-                        disabled={validatingApiKey || saving}
-                      >
-                        {showApiKey ? (
-                          <EyeOff className="w-5 h-5" />
-                        ) : (
-                          <Eye className="w-5 h-5" />
-                        )}
-                      </button>
-                    </TooltipWrapper>
-                  </div>
+                  <button
+                    type="button"
+                    className="absolute inset-y-0 right-0 grid size-11 place-items-center rounded-md text-secondary-wh40k hover:bg-(--hover-bg)"
+                    aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                    disabled={!apiKey || busy}
+                    onClick={connection.toggleApiKeyVisibility}
+                  >
+                    {showApiKey ? (
+                      <EyeOff aria-hidden="true" className="size-5" />
+                    ) : (
+                      <Eye aria-hidden="true" className="size-5" />
+                    )}
+                  </button>
                 </div>
-              )}
-            </FormRow>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                onClick={onValidateApiKey}
-                disabled={saving || validatingApiKey || !apiKey.trim()}
-                variant="outline"
-                className="flex items-center gap-2 rounded-xl border-[color-mix(in_srgb,var(--accent)_60%,transparent)] text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]"
-              >
-                {validatingApiKey ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Validating…
-                  </>
-                ) : (
-                  <>
-                    <Shield className="w-4 h-4" />
-                    Validate key
-                  </>
-                )}
-              </Button>
-              <span className="text-xs text-(--text-tertiary)">
-                Validation hits the same route the automations use—great for
-                quick smoke tests.
-              </span>
-            </div>
-
-            {validationIndicator && (
-              <div className="rounded-2xl border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] p-4 text-sm text-primary-wh40k">
-                {validationIndicator}
+                <p
+                  className="text-xs leading-5 text-secondary-wh40k"
+                  id="key-help"
+                >
+                  Use Guild and Guild Raid access from{' '}
+                  <a
+                    href={TACTICUS_API.ORIGIN}
+                    rel="noopener noreferrer"
+                    target="_blank"
+                    className="font-medium underline underline-offset-2"
+                  >
+                    {TACTICUS_API.ORIGIN.replace(/^https?:\/\//, '')}
+                  </a>
+                  . Check it before saving.{' '}
+                  {hasStoredApiKey &&
+                    'The saved key stays in use until you replace it.'}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !apiKey.trim() || validatingApiKey}
+                    onClick={connection.handleValidateApiKey}
+                    className="min-h-11 gap-1 sm:text-sm"
+                  >
+                    <CheckCircle2 aria-hidden="true" className="size-4" />
+                    {validatingApiKey ? 'Checking…' : 'Check key'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="min-h-11 sm:text-sm"
+                    disabled={busy || validationStatus !== 'valid'}
+                    onClick={connection.saveKey}
+                  >
+                    {savingKey ? 'Saving…' : 'Save key'}
+                  </Button>
+                </div>
+                <div role="status" id="key-feedback" className="empty:hidden">
+                  {validationMessage && (
+                    <p className="rounded-lg border border-(--card-border) p-2 text-sm">
+                      {validationMessage}
+                    </p>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-
-          <aside className="rounded-2xl border border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] p-5 text-sm text-secondary-wh40k space-y-4">
-            <SectionLabel withDivider={false}>
-              <span className="inline-flex items-center gap-2">
-                <Shield className="w-4 h-4 text-(--accent)" />
-                Connection status
-              </span>
-            </SectionLabel>
-            <dl className="grid grid-cols-1 gap-3 text-sm">
-              <StatusLine label="Status" value={apiKeySummary.status} bold />
-              <StatusLine label="Message" value={apiKeySummary.helper} />
-              <StatusLine label="Last updated by" value={apiKeyLastUpdatedBy} />
-              <StatusLine
-                label="Last validated"
-                value={apiKeyLastValidatedLabel}
-              />
-              <StatusLine label="Key storage" value={apiKeyStoredState} />
-            </dl>
-          </aside>
-        </div>
-      </SettingsSection>
-
-      <SettingsSection
-        title="Manual data sync"
-        description="Kick off an on-demand sync when you need fresh battle logs before the automated cadence catches up."
-        icon={RefreshCw}
-      >
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <div className="space-y-4">
-            <p className="text-sm text-secondary-wh40k">
-              Manual syncs fetch both raid logs and token states. Remember
-              there&apos;s a short cooldown to protect the edge function.
-            </p>
-
-            <ul className="list-disc list-inside space-y-1 rounded-2xl border border-dashed border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] p-4 text-xs text-(--text-tertiary)">
-              <li>Requires a validated API key.</li>
-              <li>Sync window typically completes within a minute.</li>
-              <li>Check the audit logs after large imports.</li>
-            </ul>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                onClick={onManualSync}
-                disabled={saving || syncing || syncCooldown}
-                className="flex items-center gap-2 rounded-xl"
+              <aside
+                aria-label="Saved key status"
+                className="rounded-lg border border-(--card-border) bg-(--surface-well) p-(--kit-pad)"
               >
-                {syncing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Syncing…
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-4 h-4" />
-                    Trigger sync
-                  </>
+                <h3 className="flex flex-wrap items-center justify-between gap-1 font-semibold">
+                  Saved key{' '}
+                  <span className="inline-flex items-center gap-1.5 text-sm">
+                    <span
+                      aria-hidden="true"
+                      className={
+                        'size-2 rounded-full ' +
+                        (apiKeySummary.tone === 'success'
+                          ? 'bg-(--success)'
+                          : apiKeySummary.tone === 'warning'
+                            ? 'bg-(--warning)'
+                            : 'bg-current')
+                      }
+                    />
+                    {apiKeySummary.status}
+                  </span>
+                </h3>
+                <p className="mt-1 text-sm text-secondary-wh40k">
+                  {apiKeySummary.helper}
+                </p>
+                {hasStoredApiKey && (
+                  <dl className="mt-3 space-y-2 border-t border-(--card-border) pt-2 text-xs">
+                    <div className="flex flex-wrap justify-between gap-1">
+                      <dt className="text-secondary-wh40k">Updated by</dt>
+                      <dd className="font-medium wrap-anywhere">
+                        {connection.apiKeyLastUpdatedBy}
+                      </dd>
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-1">
+                      <dt className="text-secondary-wh40k">Last check</dt>
+                      <dd className="font-medium tabular-nums">
+                        {connection.apiKeyLastValidatedLabel}
+                      </dd>
+                    </div>
+                  </dl>
                 )}
-              </Button>
-              {syncCooldown && (
-                <span className="text-xs text-(--accent)">
-                  Cooldown active—give it a few seconds.
-                </span>
-              )}
+              </aside>
             </div>
-          </div>
-
-          <aside className="rounded-2xl border border-card-border/60 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] p-5 text-sm text-secondary-wh40k space-y-3">
-            <SectionLabel withDivider={false}>
-              <span className="inline-flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-(--accent)" />
-                Recent runs
-              </span>
-            </SectionLabel>
-            <dl className="grid gap-2">
-              <StatusLine
-                label="Manual sync"
-                value={manualSyncSummary.lastManual}
-              />
-              <StatusLine
-                label="Automatic cadence"
-                value={manualSyncSummary.lastAutomatic}
-              />
-              <StatusLine
-                label="Next window"
-                value={manualSyncSummary.nextWindow}
-                bold
-              />
-            </dl>
-          </aside>
+          </SettingsSection>
         </div>
-      </SettingsSection>
-
-      <SettingsSection
-        id="discord-automations"
-        title="Discord automations"
-        description="Configure the briefing bot, keep webhooks healthy, and manage export pipelines for raid logs."
-        icon={MessageSquare}
-      >
-        <div className="space-y-6">
-          {canManageDiscordSystems && (
-            <div className={automationPanelShell}>
+        <div id="integration-bot" hidden={current !== 'bot'}>
+          {opened.includes('bot') && (
+            <SettingsSection title="Discord bot" icon={MessageSquare}>
               <DiscordIntegration
-                guildCode={guildConfig.guild_code}
+                guildCode={code}
                 userRole={userRole}
                 clusterCode={guildConfig.cluster_code || undefined}
-                className="space-y-6"
               />
-            </div>
+            </SettingsSection>
           )}
-
-          <div className={automationPanelShell}>
+        </div>
+        <div id="integration-hooks" hidden={current !== 'hooks'}>
+          {opened.includes('hooks') && (
             <WebhookSettings
-              guildCode={guildConfig.guild_code}
+              active={active && current === 'hooks'}
+              onDraftChange={onDraftChange}
+              onStatusChange={onWebhookStatus}
+              guildCode={code}
               guildName={guildConfig.display_name}
-              canManage={userRole === 'leader'}
+              canManage
               showProactiveTokenManagement={proactiveTokenManagementEnabled}
-              className="space-y-4"
+              className="space-y-(--kit-gap)"
             />
-          </div>
-
-          {/* Herald toggles: master switch, mention-as-text, combine primes. */}
-          <div className={automationPanelShell}>
-            <HeraldNotificationToggles
-              guildCode={guildConfig.guild_code}
-              canManage={userRole === 'leader' || userRole === 'officer'}
-            />
-          </div>
-
-          <div className={automationPanelShell}>
-            <HeraldLinkCard />
-          </div>
-
-          {/* Auto-assign Discord meta-team roles (default off); "Resync now" works even when off. */}
-          <div className={automationPanelShell}>
-            <RoleReconcilerSettings
-              guildCode={guildConfig.guild_code}
-              canManage={userRole === 'leader' || userRole === 'officer'}
-            />
-          </div>
+          )}
         </div>
-      </SettingsSection>
-    </div>
-  )
-}
-
-function HeraldLinkCard() {
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-start gap-3">
-        <div className="rounded-lg bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] p-2">
-          <Swords className="h-5 w-5 text-yellow-400" />
+        <div id="integration-herald" hidden={current !== 'herald'}>
+          {opened.includes('herald') && (
+            <SettingsSection title="Herald alerts" icon={Bell}>
+              <HeraldNotificationToggles
+                key={code}
+                guildCode={code}
+                onDraftChange={onDraftChange}
+                canManage
+              />
+              <Link
+                href="/boss-playbooks"
+                className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold underline underline-offset-4"
+              >
+                Manage role pings in Boss Playbooks{' '}
+                <ArrowRight aria-hidden="true" className="size-4" />
+              </Link>
+            </SettingsSection>
+          )}
         </div>
-        <div>
-          <h3 className="text-base font-semibold text-primary-wh40k">
-            Herald Role Pings
-          </h3>
-          <p className="text-sm text-secondary-wh40k">
-            Per-boss role pings, threshold notifications, and per-side behaviour
-            now live with the seasonal boss playbooks.
-          </p>
+        <div id="integration-roles" hidden={current !== 'roles'}>
+          {opened.includes('roles') && (
+            <SettingsSection title="Discord team roles" icon={Shield}>
+              <RoleReconcilerSettings guildCode={code} canManage />
+            </SettingsSection>
+          )}
         </div>
       </div>
-      <Link
-        href="/boss-playbooks"
-        className="inline-flex min-h-[44px] items-center gap-2 self-start rounded-md border border-teal-400/40 bg-teal-400/15 px-4 py-2 text-sm font-semibold text-teal-300 transition-colors hover:bg-teal-400/25 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-(--accent) sm:self-auto"
-      >
-        Open Boss Playbooks
-        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-      </Link>
-    </div>
-  )
-}
-
-interface StatusLineProps {
-  label: string
-  value: string
-  bold?: boolean
-}
-
-function StatusLine({ label, value, bold }: StatusLineProps) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-xs uppercase tracking-wide text-(--text-tertiary)">
-        {label}
-      </span>
-      <span
-        className={cn(
-          'text-right text-sm',
-          bold ? 'font-semibold text-primary-wh40k' : 'text-secondary-wh40k'
-        )}
-      >
-        {value || '—'}
-      </span>
     </div>
   )
 }

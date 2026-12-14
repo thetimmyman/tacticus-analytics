@@ -47,7 +47,8 @@ vi.mock('@/app/lib/utils/battle-log-helpers', () => ({
   parseHeroDetails: () => [],
   parseMachineOfWarDetails: () => null,
   detectCategories: () => [],
-  normalizeMetaTeams: () => [{ teamName: 'Test team' }],
+  normalizeMetaTeams: (teams: unknown[]) =>
+    teams.length ? [{ teamName: 'Test team' }] : [],
   buildHeroMappingMap: () => new Map()
 }))
 
@@ -243,12 +244,15 @@ class MockQuery implements PromiseLike<QueryResult> {
   }
 }
 
+let noMetadata = false
+let failedAverages: 'rejected' | 'error' | false = false
 let oldLeaderboard: Deferred<QueryResult>
 let leaderboardRequests: string[]
 let catalogQueries: QueryState[]
 
 function resolveQuery(state: QueryState): Promise<QueryResult> {
   if (state.table === 'meta_teams') {
+    if (noMetadata) return Promise.resolve({ data: [], error: null })
     return Promise.resolve({
       data: [{ team_name: 'Test team', trigger_heroes: [], match_type: 'any' }],
       error: null
@@ -278,6 +282,10 @@ function resolveQuery(state: QueryState): Promise<QueryResult> {
   }
 
   if (state.columns.includes('remainingHp')) {
+    if (failedAverages === 'rejected')
+      return Promise.reject(new Error('Offline'))
+    if (failedAverages)
+      return Promise.resolve({ data: null, error: new Error('Unavailable') })
     return Promise.resolve({ data: [], error: null })
   }
 
@@ -294,6 +302,8 @@ function resolveQuery(state: QueryState): Promise<QueryResult> {
 }
 
 beforeEach(() => {
+  noMetadata = false
+  failedAverages = false
   oldLeaderboard = deferred<QueryResult>()
   leaderboardRequests = []
   catalogQueries = []
@@ -367,5 +377,78 @@ describe('BossLeaderboards request lifecycle', () => {
     await user.click(screen.getByRole('button', { name: /SinglePassBoss/ }))
 
     await waitFor(() => expect(leaderboardRequests).toContain('SinglePassBoss'))
+  })
+
+  it('never shows the last boss under a new heading after failure and retries only the selection', async () => {
+    const user = userEvent.setup()
+    render(<BossLeaderboards initialSeason="106" userGuild="" />)
+    await screen.findAllByText('New Player')
+    await user.click(screen.getByRole('button', { name: /OldBoss/ }))
+    await waitFor(() => expect(leaderboardRequests).toContain('OldBoss'))
+    expect(screen.queryByText('New Player')).not.toBeInTheDocument()
+    await act(async () => {
+      oldLeaderboard.resolve({ data: null, error: new Error('Unavailable') })
+      await oldLeaderboard.promise
+    })
+    const retry = await screen.findByRole('button', {
+      name: 'Retry boss results'
+    })
+    expect(screen.queryByText('New Player')).not.toBeInTheDocument()
+    oldLeaderboard = deferred<QueryResult>()
+    await user.click(retry)
+    await waitFor(() =>
+      expect(
+        leaderboardRequests.filter((name) => name === 'OldBoss')
+      ).toHaveLength(2)
+    )
+    await act(async () => {
+      oldLeaderboard.resolve({
+        data: [leaderboardRow('Old Player', 'example-old')],
+        error: null
+      })
+      await oldLeaderboard.promise
+    })
+    expect((await screen.findAllByText('Old Player')).length).toBeGreaterThan(0)
+    expect(catalogQueries).toHaveLength(1)
+  })
+  it('keeps scores readable when team categories are missing', async () => {
+    noMetadata = true
+    render(<BossLeaderboards initialSeason="106" userGuild="" />)
+    expect((await screen.findAllByText('New Player')).length).toBeGreaterThan(0)
+  })
+  it.each(['rejected', 'error'] as const)(
+    'keeps max records when averages fail (%s)',
+    async (failure) => {
+      failedAverages = failure
+      const user = userEvent.setup()
+      render(<BossLeaderboards initialSeason="106" userGuild="" />)
+      await screen.findAllByText('New Player')
+      await user.click(screen.getByRole('radio', { name: 'Avg Damage' }))
+      expect(await screen.findByText(/Averages unavailable/)).toBeVisible()
+      expect(
+        screen.getByRole('button', { name: 'Retry boss results' })
+      ).toBeEnabled()
+      await user.click(screen.getByRole('radio', { name: 'Max Damage' }))
+      expect(screen.getAllByText('New Player').length).toBeGreaterThan(0)
+    }
+  )
+  it('moves the selection back to a visible encounter when single-pass stages are hidden', async () => {
+    const user = userEvent.setup()
+    render(<BossLeaderboards initialSeason="106" userGuild="" />)
+    await screen.findAllByText('New Player')
+    const stages = screen.getByRole('button', {
+      name: /Show single-pass stages L1/i
+    })
+    await user.click(stages)
+    await user.click(screen.getByRole('radio', { name: 'L1' }))
+    expect(
+      screen.getByRole('button', { name: /SinglePassBoss/ })
+    ).toHaveAttribute('aria-pressed', 'true')
+    await user.click(stages)
+    expect(screen.queryByRole('radio', { name: 'L1' })).toBeNull()
+    expect(screen.getByRole('button', { name: /NewBoss/ })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
   })
 })

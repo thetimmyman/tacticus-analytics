@@ -1,5 +1,6 @@
 'use client'
 
+import { EmptyState, Panel } from '@tacticus/ui-kit'
 import { useMemo, useState } from 'react'
 import { normalizeRarity, type Rarity } from '@tacticus/app-core/rarity-utils'
 
@@ -10,7 +11,6 @@ import { BossLeaderboardsCalculationsFAQ } from './boss-leaderboards/BossLeaderb
 import { BossSelectionControls } from './boss-leaderboards/BossSelectionControls'
 import { useBossLeaderboardData } from './boss-leaderboards/useBossLeaderboardData'
 import {
-  findSelectedBoss,
   getLevelDisplay,
   groupBossesByLevel,
   sortBossLevels,
@@ -48,26 +48,21 @@ export default function BossLeaderboards({
     avgLeaderboardData,
     heroMappings,
     guildLabels,
-    loading
-  } = useBossLeaderboardData(initialSeason)
+    selectedBoss,
+    filteredBosses,
+    loading,
+    failed,
+    missingAverages,
+    retry,
+    noAccess,
+    displayLap
+  } = useBossLeaderboardData(initialSeason, includeSinglePass)
 
-  const activeRarities =
-    selectedRarities.length > 0 ? selectedRarities : defaultRarities
-  const loopVisibleBosses =
-    includeSinglePass && singlePassBosses.length > 0
-      ? [...availableBosses, ...singlePassBosses]
-      : availableBosses
   const singlePassStages = sortBossLevels(groupBossesByLevel(singlePassBosses))
     .slice()
     .reverse()
-  const filteredBosses = loopVisibleBosses.filter((boss) => {
-    if (activeRarities.length === 0) return true
-    const rarity = normalizeRarity(boss.rarity)
-    return Boolean(rarity && activeRarities.includes(rarity))
-  })
   const bossesByLevel = groupBossesByLevel(filteredBosses)
   const levels = sortBossLevels(bossesByLevel)
-  const selectedBoss = findSelectedBoss(loopVisibleBosses, selectedBossId)
   const activeLevel = selectedBoss
     ? getLevelDisplay(selectedBoss.set, selectedBoss.rarity)
     : (levels[0] ?? '')
@@ -83,8 +78,16 @@ export default function BossLeaderboards({
   const renderGuild = (guild: string) =>
     guildLabels[guild] ?? formatGuildDisplayLabel(null, guild)
 
+  if (noAccess)
+    return (
+      <Panel>
+        <EmptyState title="Guild membership required" size="sm">
+          Join a guild to view boss standings.
+        </EmptyState>
+      </Panel>
+    )
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-(--kit-gap)">
       <BossSelectionControls
         contextLabel={
           context.clusterCode
@@ -92,7 +95,7 @@ export default function BossLeaderboards({
             : `Guild: ${context.guildCode ? renderGuild(context.guildCode) : 'All'}`
         }
         season={initialSeason}
-        bossCount={availableBosses.length}
+        bossCount={filteredBosses.length}
         availableRarities={availableRarities}
         selectedRarities={selectedRarities}
         defaultRarities={defaultRarities}
@@ -112,19 +115,22 @@ export default function BossLeaderboards({
       />
 
       <BossLeaderboardResults
+        season={initialSeason}
         activeLevel={activeLevel}
         selectedBoss={selectedBoss}
         rankBy={rankBy}
         loading={loading}
+        failed={failed}
+        retry={retry}
+        missingAverages={missingAverages}
+        displayLap={displayLap}
         entries={displayedData}
         heroMappings={heroMappings}
         guildLabels={guildLabels}
         userGuild={userGuild}
       />
 
-      <div className="mt-6 sm:mt-8 bg-(--card-bg) border border-(--card-border) rounded-lg p-4 sm:p-6">
-        <BossLeaderboardsCalculationsFAQ />
-      </div>
+      <BossLeaderboardsCalculationsFAQ />
     </div>
   )
 }

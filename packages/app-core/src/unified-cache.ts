@@ -609,7 +609,7 @@ export class UnifiedCache<T> {
       return 8
     }
 
-    if (value instanceof Buffer) {
+    if (typeof Buffer !== 'undefined' && value instanceof Buffer) {
       return value.length
     }
 

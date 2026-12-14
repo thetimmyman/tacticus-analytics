@@ -1,15 +1,14 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { Card, CardContent } from '@tacticus/ui-kit'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
+import { AtlasResults } from './AtlasResults'
 import { DataErrorBoundary } from '@/app/components/error/DataErrorBoundary'
-import { normalizeBossKey } from '@/app/lib/utils/bossNames'
-import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
-import { MetaFilterBar, type MetaFilterControls } from './MetaFilterBar'
+import type { MetaFilterControls } from './MetaFilterBar'
 import { RaritySetRow } from './RaritySetRow'
-import { RosterROIWidget } from './RosterROIWidget'
+import type { SeasonTeam } from '../utils/team-ideas'
+import { RosterROIWidget, type RetryAction } from './RosterROIWidget'
 import type { RosterInputEntry } from '@/app/lib/meta/roster-input'
 import type { BossData, MetaFilters, RosterRoiEntry } from '../types'
 import type { HeroMapping } from '../utils/hero-mapping'
@@ -27,7 +26,7 @@ type GroupedBossEntry = {
   prime2: BossData | null
 }
 
-type CurrentTeamsLookup = Record<string, { current_team?: string | null }>
+type CurrentTeamsLookup = Record<string, SeasonTeam>
 
 type MetaAtlasTeamsTabProps = {
   filters: MetaFilters | null
@@ -38,10 +37,14 @@ type MetaAtlasTeamsTabProps = {
   rosterRoiEntries: RosterRoiEntry[]
   rosterRoiLoading: boolean
   rosterRoiMessage?: string
-  rosterError?: Error | null
+  rosterLoading?: boolean
+  rosterError?: RetryAction
+  historyError?: RetryAction
+  ideasError?: RetryAction
+  retryPlan?: () => unknown
+  refreshingPlan?: boolean
   hasRoster: boolean
   abilityNotice?: string | null
-  canPersonalize: boolean
   currentTeamsLoading: boolean
   currentTeamsLookup: CurrentTeamsLookup
   groupedByRaritySet: GroupedBossEntry[]
@@ -51,7 +54,6 @@ type MetaAtlasTeamsTabProps = {
   filterControls: MetaFilterControls
   currentSeason: string
   defaultViewMode?: 'global' | 'personal'
-  showViewToggle?: boolean
   showRosterRoi?: boolean
 }
 
@@ -64,10 +66,14 @@ export function MetaAtlasTeamsTab({
   rosterRoiEntries,
   rosterRoiLoading,
   rosterRoiMessage,
+  rosterLoading,
   rosterError,
+  historyError,
+  ideasError,
+  retryPlan,
+  refreshingPlan,
   hasRoster,
   abilityNotice,
-  canPersonalize,
   currentTeamsLoading,
   currentTeamsLookup,
   groupedByRaritySet,
@@ -77,80 +83,109 @@ export function MetaAtlasTeamsTab({
   filterControls,
   currentSeason,
   defaultViewMode = 'global',
-  showViewToggle = true,
   showRosterRoi = true
 }: MetaAtlasTeamsTabProps) {
-  const [bossViewModes, setBossViewModes] = useState<
-    Record<string, 'global' | 'personal'>
-  >({})
-
-  const getBossViewKey = useCallback(
-    (bossType: string, raritySet: string) => `${bossType}|${raritySet}`,
-    []
+  const [loadPlans, setLoadPlans] = useState(false)
+  const [requested, setRequested] = useState<{
+    boss: string
+    stage?: string | null
+  } | null>(null)
+  const visibleFights = useMemo(
+    () =>
+      new Set(
+        groupedByRaritySet.flatMap((group) => [group.bossType, group.key])
+      ),
+    [groupedByRaritySet]
   )
-
-  // One batch override fetch avoids an N+1 from each PersonalPotentialView.
-  const strengthOverrideRequests = useMemo(() => {
-    if (!hasRoster) return []
-
-    const requests: Array<{
-      bossType: string
-      bossName?: string
-      metaTeam: string
-    }> = []
-
-    groupedByRaritySet.forEach((group) => {
-      // Same logic as PersonalPotentialView.
-      const bossData = group.main || group.prime1 || group.prime2
-      if (!bossData) return
-
-      // Same fallback chain as PersonalPotentialView.
-      const targetTeamInfo = bossData.target_team_info
-      const fallbackRec = bossData.recommendations?.[0]
-      const metaTeam = targetTeamInfo?.meta_team ?? fallbackRec?.meta_team
-
-      if (metaTeam && group.bossType) {
-        requests.push({
-          bossType: group.bossType,
-          bossName: bossData.boss_name ?? undefined,
-          metaTeam
-        })
-      }
-    })
-
-    return requests
-  }, [groupedByRaritySet, hasRoster])
-
-  const strengthOverridesBatch = usePlaybookStrengthOverridesBatch(
-    strengthOverrideRequests,
-    { enabled: hasRoster && strengthOverrideRequests.length > 0 }
-  )
-
-  const handleBossViewChange = useCallback(
-    (bossType: string, raritySet: string, mode: 'global' | 'personal') => {
-      setBossViewModes((prev) => ({
-        ...prev,
-        [getBossViewKey(bossType, raritySet)]: mode
-      }))
-    },
-    [getBossViewKey]
-  )
-
-  const handleSelectBoss = useCallback((bossType: string) => {
-    if (typeof document === 'undefined') return
-    const target = document.querySelector(`[data-boss-type="${bossType}"]`)
-    if (target instanceof HTMLElement) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
+  const reveal = useCallback((boss: string, stage?: string | null) => {
+    const target = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-boss-type]')
+    ).find(
+      (el) =>
+        el.dataset.bossType === boss &&
+        (!stage || el.dataset.bossStage === stage)
+    )
+    if (!target) return false
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'start' })
+    return true
   }, [])
+  const handleSelectBoss = (boss: string, stage?: string | null) => {
+    if (reveal(boss, stage)) {
+      setRequested(null)
+      return
+    }
+    filterControls.onBossFilterChange('')
+    filterControls.onClearMetaTeams()
+    filterControls.onSelectAllRaritySets()
+    setRequested({ boss, stage })
+  }
+  useEffect(() => {
+    if (
+      !requested ||
+      !visibleFights.has(
+        requested.stage
+          ? requested.stage + '|' + requested.boss
+          : requested.boss
+      )
+    )
+      return
+    const id = requestAnimationFrame(() => {
+      if (reveal(requested.boss, requested.stage)) setRequested(null)
+    })
+    return () => cancelAnimationFrame(id)
+  }, [requested, reveal, visibleFights])
+
+  // Defer playbook reads until a plan opens. The endpoint accepts up to 50 unique pairs.
+  const strengthOverrideRequests = useMemo(() => {
+    const pairs = new Map<
+      string,
+      { bossType: string; bossName: string; metaTeam: string }
+    >()
+    if (hasRoster && loadPlans)
+      for (const group of groupedByRaritySet) {
+        for (const fight of [group.main, group.prime1, group.prime2]) {
+          if (!fight) continue
+          const metaTeam =
+            fight.target_team_info?.meta_team ??
+            fight.recommendations[0]?.meta_team
+          if (!metaTeam || !group.bossType) continue
+          const key = group.bossType + ':' + metaTeam
+          if (!pairs.has(key) && pairs.size < 50)
+            pairs.set(key, {
+              bossType: group.bossType,
+              bossName: fight.boss_name,
+              metaTeam
+            })
+        }
+      }
+    return Array.from(pairs.values())
+  }, [groupedByRaritySet, hasRoster, loadPlans])
+  const strengthOverridesBatch = usePlaybookStrengthOverridesBatch(
+    strengthOverrideRequests
+  )
+  const overrides = useMemo(() => {
+    if (strengthOverridesBatch.data) return strengthOverridesBatch.data
+    if (!strengthOverridesBatch.isFetching) return undefined
+    return new Map(
+      strengthOverrideRequests.map((request) => [
+        request.bossType + ':' + request.metaTeam,
+        null
+      ])
+    )
+  }, [
+    strengthOverridesBatch.data,
+    strengthOverridesBatch.isFetching,
+    strengthOverrideRequests
+  ])
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-(--kit-gap)">
       {abilityNotice && (
         <Card className="bg-amber-500/10 border-amber-500/30">
           <CardContent className="py-3">
-            <div className="flex items-start gap-2 text-xs text-amber-100">
-              <AlertTriangle className="w-4 h-4 text-amber-300 mt-0.5 shrink-0" />
+            <div className="flex items-start gap-2 text-sm text-primary-wh40k">
+              <AlertTriangle className="w-4 h-4 text-primary-wh40k mt-0.5 shrink-0" />
               <span>{abilityNotice}</span>
             </div>
           </CardContent>
@@ -164,69 +199,69 @@ export function MetaAtlasTeamsTab({
           heroMappings={heroMappings}
           onSelectBoss={handleSelectBoss}
           hasRoster={hasRoster}
+          rosterLoading={rosterLoading}
           rosterError={rosterError}
+          historyError={historyError}
+          ideasError={ideasError}
+          currentTeamsLookup={currentTeamsLookup}
+          visibleFights={visibleFights}
           message={rosterRoiMessage}
         />
       )}
 
-      <MetaFilterBar
-        {...filterControls}
+      {requested &&
+        !recsLoading &&
+        !visibleFights.has(
+          requested.stage
+            ? requested.stage + '|' + requested.boss
+            : requested.boss
+        ) && (
+          <p role="status" className="p-2 text-sm text-secondary-wh40k">
+            No matching fight in the current results.{' '}
+            <button
+              type="button"
+              className="min-h-11 px-2 font-semibold text-(--accent)"
+              onClick={() => setRequested(null)}
+            >
+              Dismiss
+            </button>
+          </p>
+        )}
+      <AtlasResults
+        controls={filterControls}
+        filters={filters}
         raritySets={availableRaritySets}
-        metaTeams={availableMetaTeams}
-        currentSeason={currentSeason}
-        currentSeasonBosses={filters?.current_season_bosses || []}
-        allBosses={filters?.bosses || []}
-      />
-
-      {filtersLoading || recsLoading ? (
-        <div className="flex flex-col items-center justify-center py-12 gap-3">
-          <LoadingSpinner />
-          <span className="text-sm text-secondary-wh40k">
-            Loading meta data...
-          </span>
-        </div>
-      ) : displayBossCount === 0 ? (
-        <Card className="bg-(--card-bg) border-(--card-border)">
-          <CardContent className="py-8 text-center text-secondary-wh40k">
-            No bosses match your filter. Try a different search term.
-          </CardContent>
-        </Card>
-      ) : (
+        teams={availableMetaTeams}
+        season={currentSeason}
+        count={displayBossCount}
+        loading={filtersLoading || recsLoading}
+      >
         <DataErrorBoundary fallbackMessage="Failed to load team recommendations">
           <div className="space-y-3">
             {groupedByRaritySet.map((group) => (
               <RaritySetRow
                 key={group.key}
                 raritySet={group.raritySet}
-                bossName={getBossDisplayName(group.bossName)}
+                bossName={group.bossName}
                 bossType={group.bossType}
                 main={group.main}
                 prime1={group.prime1}
                 prime2={group.prime2}
                 heroMappings={heroMappings}
                 rosterEntries={rosterEntries}
-                viewMode={
-                  bossViewModes[
-                    getBossViewKey(group.bossType, group.raritySet)
-                  ] || defaultViewMode
-                }
-                onViewModeChange={(mode) =>
-                  handleBossViewChange(group.bossType, group.raritySet, mode)
-                }
-                canPersonalize={canPersonalize}
-                showViewToggle={showViewToggle}
+                viewMode={hasRoster ? defaultViewMode : 'global'}
                 personalizationLoading={currentTeamsLoading}
-                anchorId={`boss-${normalizeBossKey(group.bossType) || group.bossType.toLowerCase()}-${group.raritySet.toLowerCase()}`}
-                hasBattleHistory={Boolean(
-                  currentTeamsLookup[group.bossType]?.current_team
-                )}
+                historyTeam={currentTeamsLookup[group.bossType]}
+                onPlanOpen={() => setLoadPlans(true)}
+                onRetry={retryPlan}
+                refreshing={refreshingPlan}
                 hasRoster={hasRoster}
-                strengthOverridesLookup={strengthOverridesBatch.data}
+                strengthOverridesLookup={overrides}
               />
             ))}
           </div>
         </DataErrorBoundary>
-      )}
+      </AtlasResults>
     </div>
   )
 }

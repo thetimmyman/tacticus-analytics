@@ -162,10 +162,12 @@ it('loads, edits and deletes a saved plan through ordinary controls; refused del
   )
   refuseDelete = true
   fireEvent.click(within(saved).getByText('Delete'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete plan' }))
   expect(await within(saved).findByText('Write refused')).toBeTruthy()
   expect(within(saved).getByText('Load')).toBeTruthy()
   refuseDelete = false
   fireEvent.click(within(saved).getByText('Delete'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete plan' }))
   await waitFor(() => expect(within(saved).queryByText('Load')).toBeNull())
 })
 it('current member loads saved output without generation or mutation controls', async () => {

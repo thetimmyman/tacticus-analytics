@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const oauth = {
@@ -143,7 +143,7 @@ describe('OAuthConsentClient', () => {
     render(<OAuthConsentClient authorizationId={AUTH_ID} />)
     await userEvent.click(await screen.findByRole('button', { name: 'Allow' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /could not be saved/u
+      /could not confirm/u
     )
     expect(assign).not.toHaveBeenCalled()
   })
@@ -177,5 +177,118 @@ describe('OAuthConsentClient', () => {
       )
     )
     expect(screen.getByRole('status')).toHaveTextContent(/Already authorized/u)
+  })
+  it('separates reports from requested account information and explains the account boundary', async () => {
+    oauth.getAuthorizationDetails.mockResolvedValue({
+      data: { ...DETAILS, scope: 'profile openid profile custom-report' },
+      error: null
+    })
+    render(<OAuthConsentClient authorizationId={AUTH_ID} />)
+    await screen.findByRole('button', { name: 'Allow' })
+    expect(
+      screen.getByRole('list', { name: 'Connector reports' })
+    ).toHaveTextContent('Read guild war results')
+    const account = screen.getByRole('list', { name: 'Account information' })
+    expect(account).toHaveTextContent('custom-report')
+    expect(account).not.toHaveTextContent('guild war')
+    expect(screen.getAllByText('See your basic profile')).toHaveLength(1)
+    expect(screen.getByText(/act with your account/u)).toBeInTheDocument()
+    expect(screen.getByText(/administrator/iu)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Deny' })).not.toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Allow' })).not.toHaveFocus()
+  })
+
+  it('does not infer missing account information or display a blank app name', async () => {
+    oauth.getAuthorizationDetails.mockResolvedValue({
+      data: {
+        ...DETAILS,
+        scope: '',
+        client: { ...DETAILS.client, name: '   ' }
+      },
+      error: null
+    })
+    render(<OAuthConsentClient authorizationId={AUTH_ID} />)
+    await screen.findByRole('heading', { name: /An unnamed app/u })
+    expect(
+      screen.queryByRole('list', { name: 'Account information' })
+    ).toBeNull()
+    expect(
+      screen.getByRole('list', { name: 'Connector reports' })
+    ).toBeInTheDocument()
+  })
+
+  it('shows the pending choice and offers a way to verify an unconfirmed response', async () => {
+    oauth.getAuthorizationDetails.mockResolvedValue({
+      data: DETAILS,
+      error: null
+    })
+    let finish: () => void = () => {}
+    oauth.approveAuthorization.mockReturnValue(
+      new Promise((_, reject) => {
+        finish = () => reject(new Error('simulated interruption'))
+      })
+    )
+    render(<OAuthConsentClient authorizationId={AUTH_ID} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Allow' }))
+    expect(screen.getByRole('button', { name: 'Allowing…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent(/Allow/u)
+    finish()
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/could not confirm/u)
+    expect(alert).not.toHaveTextContent('Nothing was authorized')
+    expect(
+      screen.getByRole('link', { name: 'Review connected apps' })
+    ).toHaveAttribute('href', '/profile#connected-apps')
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull()
+    expect(assign).not.toHaveBeenCalled()
+    expect(oauth.denyAuthorization).not.toHaveBeenCalled()
+  })
+
+  it('clears the previous app while a different connection loads', async () => {
+    oauth.getAuthorizationDetails
+      .mockResolvedValueOnce({ data: DETAILS, error: null })
+      .mockReturnValueOnce(new Promise(() => {}))
+    const view = render(<OAuthConsentClient authorizationId={AUTH_ID} />)
+    await screen.findByRole('button', { name: 'Allow' })
+    view.rerender(
+      <OAuthConsentClient authorizationId="synthetic-authorization-2" />
+    )
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull()
+    expect(screen.queryByText('player@example.test')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent(/Loading/u)
+    expect(oauth.approveAuthorization).not.toHaveBeenCalled()
+  })
+  it('stays on the new review if an earlier decision finishes later', async () => {
+    oauth.getAuthorizationDetails
+      .mockResolvedValueOnce({ data: DETAILS, error: null })
+      .mockResolvedValueOnce({
+        data: {
+          ...DETAILS,
+          authorization_id: 'example-next',
+          client: { ...DETAILS.client, name: 'Different app' }
+        },
+        error: null
+      })
+    let finish: () => void = () => {}
+    oauth.denyAuthorization.mockReturnValue(
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({
+            data: { redirect_url: 'https://assistant.example.test/finished' },
+            error: null
+          })
+      })
+    )
+    const view = render(<OAuthConsentClient authorizationId={AUTH_ID} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Deny' }))
+    view.rerender(<OAuthConsentClient authorizationId="example-next" />)
+    await screen.findByRole('heading', { name: /Different app/ })
+    await act(async () => {
+      finish()
+    })
+    expect(assign).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled()
+    expect(oauth.denyAuthorization).toHaveBeenCalledTimes(1)
   })
 })

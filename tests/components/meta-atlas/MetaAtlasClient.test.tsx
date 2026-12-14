@@ -14,6 +14,9 @@ vi.mock('@tacticus/ui-kit', async () => {
   const React = await import('react')
   type TestTab = { id: string; label: string; content: ReactNode }
   return {
+    ...(await vi.importActual<typeof import('@tacticus/ui-kit')>(
+      '@tacticus/ui-kit'
+    )),
     Card: ({ children }: { children: ReactNode }) =>
       React.createElement('div', null, children),
     CardContent: ({ children }: { children: ReactNode }) =>
@@ -212,7 +215,7 @@ describe('MetaAtlasClient personalization query gates', () => {
       rosterEnabled: false
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Team Ideas For You' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Team Ideas' }))
     rerender(<MetaAtlasClient guildCode="" />)
     expect(mocks.useRosterContext).toHaveBeenLastCalledWith({
       rosterEnabled: true

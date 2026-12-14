@@ -1,112 +1,34 @@
-'use client'
-
-interface AssignmentFAQProps {
-  show: boolean
-  setShow: (show: boolean) => void
-  seasonDescriptor: string
-}
-
-// Role-neutral copy: the queue is automatic and behaviour is set on Targets.
-export function AssignmentFAQ({
-  show,
-  setShow,
-  seasonDescriptor
-}: AssignmentFAQProps) {
+export function AssignmentFAQ() {
   return (
-    <div className="bg-card/50 rounded-lg p-6 border border-[color-mix(in_srgb,var(--primary)_20%,transparent)]">
-      <button
-        onClick={() => setShow(!show)}
-        className="w-full flex items-center justify-between text-left group"
-      >
-        <h2 className="text-lg font-semibold text-(--primary) group-hover:text-[color-mix(in_srgb,var(--primary)_80%,transparent)] transition-colors">
-          How Boss Assignment Works
-        </h2>
-        <svg
-          className={`h-5 w-5 text-(--primary) transform transition-transform ${show ? 'rotate-180' : ''}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M19 9l-7 7-7-7"
-          />
-        </svg>
-      </button>
-
-      {show && (
-        <div className="mt-6 space-y-6 text-sm text-amber-100/80">
-          <div>
-            <h3 className="text-base font-semibold text-(--primary) mb-2">
-              The queue is computed for you
-            </h3>
-            <p>
-              There is no manual assignment step. The solver reads each
-              player&apos;s recent damage history against this season&apos;s
-              bosses and lays out who should spend tokens where. It refreshes
-              automatically — you do not build or save the queue by hand.
-            </p>
+    <details className="rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) text-sm text-primary-wh40k">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+        How assignments work
+      </summary>
+      <dl className="grid gap-(--kit-pad) border-t border-(--card-border) py-(--kit-pad) sm:grid-cols-2">
+        {[
+          [
+            'Who chooses each turn?',
+            'The plan uses recent damage and token budgets. Officers can change targets or skip bosses on the Targets tab. The queue updates automatically.'
+          ],
+          [
+            'Who is ready?',
+            'A ready player has a planned turn left, a target still in play and at least one token available. Turn counts can include multiple targets for one player.'
+          ],
+          [
+            'Why did a target change?',
+            'If an earlier turn is expected to finish a target, the plan can redirect a later turn. Open the player row to see the original target.'
+          ],
+          [
+            'What counts as an estimate?',
+            'The live season includes recorded turns. Future stages forecast HP after the whole stage. Other seasons use planning projections when available.'
+          ]
+        ].map(([title, copy]) => (
+          <div key={title}>
+            <dt className="font-semibold">{title}</dt>
+            <dd className="mt-1 text-secondary-wh40k">{copy}</dd>
           </div>
-
-          <div>
-            <h3 className="text-base font-semibold text-(--primary) mb-2">
-              Change per-boss behaviour on the Targets tab
-            </h3>
-            <p>
-              How a boss is handled — the token count to target, or skipping a
-              boss entirely — is configured on the{' '}
-              <span className="font-medium text-(--primary)">Targets</span> tab.
-              The queue recomputes from those targets, so adjust a target there
-              and the plan below follows.
-            </p>
-          </div>
-
-          <div>
-            <h3 className="text-base font-semibold text-(--primary) mb-2">
-              The season selector focuses one season
-            </h3>
-            <p>
-              Pick a season to focus the queue on it. The{' '}
-              <span className="font-medium text-green-400">live season</span>{' '}
-              shows the interactive queue with real attack data as tokens land;
-              other seasons show a{' '}
-              <span className="font-medium">planning projection</span> built
-              from historical performance.
-            </p>
-          </div>
-
-          <div>
-            <h3 className="text-base font-semibold text-(--primary) mb-2">
-              Reading the queue
-            </h3>
-            <ul className="space-y-2 text-xs">
-              <li className="flex items-start">
-                <span className="text-(--primary) mr-2">•</span>
-                <div>
-                  Each stage card lists the assigned attackers with their
-                  planned vs. used tokens, expected damage, and status.
-                </div>
-              </li>
-              <li className="flex items-start">
-                <span className="text-(--primary) mr-2">•</span>
-                <div>
-                  The headline panel at the top tracks the current live boss and
-                  updates as attacks land.
-                </div>
-              </li>
-              <li className="flex items-start">
-                <span className="text-(--primary) mr-2">•</span>
-                <div>
-                  Plans for the {seasonDescriptor} persist automatically — there
-                  is nothing to save.
-                </div>
-              </li>
-            </ul>
-          </div>
-        </div>
-      )}
-    </div>
+        ))}
+      </dl>
+    </details>
   )
 }

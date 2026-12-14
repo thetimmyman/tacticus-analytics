@@ -1,17 +1,16 @@
 'use client'
-
-import { useState, useMemo, useRef, useEffect } from 'react'
-import Image from 'next/image'
-import { Plus, X, Search } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Plus, Search, X } from 'lucide-react'
+import {
+  RadixDialog,
+  RadixDialogContent,
+  RadixDialogTrigger,
+  RadixDialogTitle,
+  RadixDialogDescription
+} from '@tacticus/ui-kit/radix-dialog'
 import type { RaidTeamHero } from '@/app/lib/constants/guild-raid-teams'
-
-interface HeroMappingInfo {
-  id: number
-  unit_id: string
-  display_name: string | null
-  web_icon_url: string | null
-  category: string | null
-}
+import { TIER_LABELS, type HeroMappingInfo } from '../guild-teams-shared'
+import { TeamPortrait } from './TeamPortrait'
 
 interface CustomTeamBuilderProps {
   customHeroes: RaidTeamHero[]
@@ -19,16 +18,128 @@ interface CustomTeamBuilderProps {
   heroMappings: Record<string, HeroMappingInfo>
 }
 
-const TIERS = ['core', 'secondary', 'tertiary'] as const
-const TIER_LABELS: Record<string, string> = {
-  core: 'Core',
-  secondary: 'Secondary',
-  tertiary: 'Tertiary'
-}
-const TIER_BORDER: Record<string, string> = {
-  core: 'border-yellow-500/40',
-  secondary: 'border-blue-500/30',
-  tertiary: 'border-card-border/30'
+const tiers = ['core', 'secondary', 'tertiary'] as const
+const weights = ['Full weight', 'Half weight', 'One-third weight']
+
+function AddHero({
+  tier,
+  available,
+  select,
+  register
+}: {
+  tier: RaidTeamHero['tier']
+  available: HeroMappingInfo[]
+  select: (hero: RaidTeamHero) => void
+  register: (node: HTMLButtonElement | null) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  function choose(hero: HeroMappingInfo) {
+    select({
+      tier,
+      displayName: hero.display_name ?? hero.unit_id,
+      unitId: hero.unit_id
+    })
+    setOpen(false)
+    setQuery('')
+  }
+  const needle = query.trim().toLowerCase()
+  const matches = available.filter(
+    (h) =>
+      h.display_name?.toLowerCase().includes(needle) ||
+      h.unit_id.toLowerCase().includes(needle)
+  )
+  return (
+    <RadixDialog
+      open={open}
+      onOpenChange={(value) => {
+        setOpen(value)
+        setQuery('')
+      }}
+    >
+      <RadixDialogTrigger
+        ref={register}
+        type="button"
+        aria-label={'Add Hero to ' + TIER_LABELS[tier]}
+        className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-(--card-border) px-2.5 text-sm font-semibold hover:bg-(--hover-bg)"
+      >
+        <Plus className="size-4 shrink-0" aria-hidden />
+        Add Hero
+      </RadixDialogTrigger>
+      <RadixDialogContent
+        className="flex max-h-[min(42rem,calc(100dvh-2rem))] flex-col gap-3 overflow-hidden"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          search.current?.focus()
+        }}
+      >
+        <div className="mr-9 shrink-0">
+          <RadixDialogTitle>Add Hero to {TIER_LABELS[tier]}</RadixDialogTitle>
+          <RadixDialogDescription>
+            Characters already on this team are hidden.
+          </RadixDialogDescription>
+        </div>
+        <div className="relative min-w-0 shrink-0">
+          <Search
+            className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-secondary-wh40k"
+            aria-hidden
+          />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Search available heroes"
+            placeholder="Search characters"
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Enter' &&
+                !event.nativeEvent.isComposing &&
+                matches.length === 1 &&
+                matches[0]
+              )
+                choose(matches[0])
+            }}
+            className="min-h-11 w-full rounded-lg border border-(--card-border) bg-(--input-bg) pr-3 pl-9 text-base placeholder:text-secondary-wh40k"
+          />
+        </div>
+        <p role="status" className="text-xs text-secondary-wh40k">
+          {matches.length
+            ? matches.length + ' available'
+            : available.length
+              ? 'No matches. Try a shorter name.'
+              : 'All available characters are already on this team.'}
+        </p>
+        <ul className="grid min-h-0 grid-cols-1 gap-1 overflow-y-auto overscroll-contain p-1 sm:grid-cols-2">
+          {matches.map((hero) => {
+            const name = hero.display_name ?? hero.unit_id
+            return (
+              <li key={hero.unit_id} className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => choose(hero)}
+                  className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg p-1.5 text-left text-sm font-semibold hover:bg-(--hover-bg)"
+                >
+                  <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
+                  <TeamPortrait
+                    unitId={hero.unit_id}
+                    name={name}
+                    icon={hero.web_icon_url}
+                    className="order-first size-10"
+                  />
+                  <Plus
+                    className="size-4 shrink-0 text-secondary-wh40k"
+                    aria-hidden
+                  />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </RadixDialogContent>
+    </RadixDialog>
+  )
 }
 
 export function CustomTeamBuilder({
@@ -36,183 +147,120 @@ export function CustomTeamBuilder({
   onHeroesChange,
   heroMappings
 }: CustomTeamBuilderProps) {
-  const [openTier, setOpenTier] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const dropdownRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!openTier) return
-    const handleClick = (e: MouseEvent) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(e.target as Node)
-      ) {
-        setOpenTier(null)
-        setSearchQuery('')
-      }
-    }
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
-  }, [openTier])
-
-  const usedUnitIds = useMemo(
-    () => new Set(customHeroes.map((h) => h.unitId)),
-    [customHeroes]
-  )
-
-  const availableHeroes = useMemo(() => {
-    const entries = Object.values(heroMappings)
-      .filter((m) => !usedUnitIds.has(m.unit_id))
-      .sort((a, b) =>
-        (a.display_name ?? a.unit_id).localeCompare(b.display_name ?? b.unit_id)
-      )
-
-    if (!searchQuery.trim()) return entries
-    const q = searchQuery.trim().toLowerCase()
-    return entries.filter(
-      (m) =>
-        (m.display_name ?? '').toLowerCase().includes(q) ||
-        m.unit_id.toLowerCase().includes(q)
+  const addButtons = useRef(new Map<string, HTMLButtonElement>())
+  const used = new Set(customHeroes.map((h) => h.unitId))
+  const available = Object.values(heroMappings)
+    .filter((h) => !used.has(h.unit_id))
+    .sort((a, b) =>
+      (a.display_name ?? a.unit_id).localeCompare(b.display_name ?? b.unit_id)
     )
-  }, [heroMappings, usedUnitIds, searchQuery])
-
-  const addHero = (unitId: string, tier: 'core' | 'secondary' | 'tertiary') => {
-    const mapping = heroMappings[unitId]
-    if (!mapping) return
-    const hero: RaidTeamHero = {
-      unitId,
-      displayName: mapping.display_name ?? unitId,
-      tier
-    }
+  const [notice, setNotice] = useState('')
+  function focusTier(tier: string) {
+    addButtons.current.get(tier)?.focus()
+  }
+  function add(hero: RaidTeamHero) {
     onHeroesChange([...customHeroes, hero])
-    setSearchQuery('')
+    setNotice(
+      'Added ' + hero.displayName + ' to ' + TIER_LABELS[hero.tier] + '.'
+    )
   }
-
-  const removeHero = (unitId: string) => {
-    onHeroesChange(customHeroes.filter((h) => h.unitId !== unitId))
+  function remove(hero: RaidTeamHero) {
+    onHeroesChange(customHeroes.filter((h) => h.unitId !== hero.unitId))
+    setNotice('Removed ' + hero.displayName + '.')
+    focusTier(hero.tier)
   }
-
+  function move(hero: RaidTeamHero, tier: string) {
+    const next = tiers.find((value) => value === tier)
+    if (!next) return
+    onHeroesChange(
+      customHeroes.map((h) =>
+        h.unitId === hero.unitId ? { ...hero, tier: next } : h
+      )
+    )
+    setNotice('Moved ' + hero.displayName + ' to ' + TIER_LABELS[next] + '.')
+    focusTier(next)
+  }
   return (
-    <div className="bg-card/40 rounded-lg p-3">
-      <div className="text-xs text-secondary-wh40k uppercase tracking-wider mb-2">
-        Build Your Team
+    <section className="min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3">
+        <h2 className="text-base font-semibold">Build Your Team</h2>
+        <span role="status" className="text-xs text-secondary-wh40k">
+          {customHeroes.length} selected
+          <span className="sr-only">. {notice}</span>
+        </span>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {TIERS.map((tier) => {
-          const tierHeroes = customHeroes.filter((h) => h.tier === tier)
+      <div className="grid min-w-0 gap-2 lg:grid-cols-3">
+        {tiers.map((tier, index) => {
+          const group = customHeroes.filter((hero) => hero.tier === tier)
           return (
             <div
               key={tier}
-              className={`rounded-lg border ${TIER_BORDER[tier]} bg-card/30 p-2`}
+              className="min-w-0 rounded-lg border border-(--card-border) p-2"
             >
-              <div className="text-xs font-semibold text-secondary-wh40k uppercase tracking-wider mb-2">
-                {TIER_LABELS[tier]}
-              </div>
-
-              {/* Selected heroes */}
-              <div className="flex flex-wrap gap-1.5 mb-2 min-h-[28px]">
-                {tierHeroes.map((hero) => {
-                  const mapping = heroMappings[hero.unitId]
-                  return (
-                    <div
-                      key={hero.unitId}
-                      className="flex items-center gap-1 bg-card/60 rounded-sm px-1.5 py-0.5 text-xs text-primary-wh40k"
-                    >
-                      {mapping?.web_icon_url && (
-                        <Image
-                          src={mapping.web_icon_url}
-                          alt=""
-                          width={16}
-                          height={16}
-                          className="rounded-xs"
-                          unoptimized
-                        />
-                      )}
-                      <span className="truncate max-w-[80px]">
-                        {mapping?.display_name ?? hero.displayName}
-                      </span>
-                      <button
-                        onClick={() => removeHero(hero.unitId)}
-                        className="text-secondary-wh40k hover:text-red-400 transition-colors"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-
-              {/* Add button + dropdown */}
-              <div
-                className="relative"
-                ref={openTier === tier ? dropdownRef : undefined}
-              >
-                <button
-                  onClick={() => {
-                    setOpenTier(openTier === tier ? null : tier)
-                    setSearchQuery('')
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <div>
+                  <h3 className="text-sm font-semibold">{TIER_LABELS[tier]}</h3>
+                  <p className="text-xs text-secondary-wh40k">
+                    {weights[index]}
+                  </p>
+                </div>
+                <AddHero
+                  tier={tier}
+                  available={available}
+                  select={add}
+                  register={(node) => {
+                    if (node) addButtons.current.set(tier, node)
+                    else addButtons.current.delete(tier)
                   }}
-                  className="flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300 transition-colors"
-                >
-                  <Plus className="w-3 h-3" />
-                  Add Hero
-                </button>
-
-                {openTier === tier && (
-                  <div className="absolute top-full left-0 mt-1 z-50 bg-(--card-bg) border border-(--card-border) rounded-lg shadow-xl w-56 max-h-[280px] flex flex-col">
-                    <div className="p-1.5 border-b border-(--card-border)">
-                      <div className="flex items-center gap-1.5 bg-(--card-bg) rounded-sm px-2 py-1">
-                        <Search className="w-3 h-3 text-secondary-wh40k" />
-                        <input
-                          type="text"
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder="Search heroes..."
-                          className="bg-transparent text-xs text-primary-wh40k placeholder-gray-500 focus:outline-hidden w-full"
-                          autoFocus
-                        />
-                      </div>
-                    </div>
-                    <div className="overflow-y-auto flex-1">
-                      {availableHeroes.length === 0 && (
-                        <div className="px-2 py-3 text-xs text-secondary-wh40k text-center">
-                          No heroes available
-                        </div>
-                      )}
-                      {availableHeroes.map((mapping) => (
-                        <button
-                          key={mapping.unit_id}
-                          onClick={() => addHero(mapping.unit_id, tier)}
-                          className="flex items-center gap-2 w-full px-2 py-1.5 text-left hover:bg-card/50 transition-colors"
-                        >
-                          {mapping.web_icon_url && (
-                            <Image
-                              src={mapping.web_icon_url}
-                              alt=""
-                              width={18}
-                              height={18}
-                              className="rounded-xs"
-                              unoptimized
-                            />
-                          )}
-                          <span className="text-xs text-primary-wh40k truncate">
-                            {mapping.display_name ?? mapping.unit_id}
-                          </span>
-                          {mapping.category && (
-                            <span className="text-[11px] text-secondary-wh40k ml-auto">
-                              {mapping.category}
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                />
               </div>
+              {group.length > 0 && (
+                <ul className="mt-2 grid gap-2">
+                  {group.map((hero) => (
+                    <li
+                      key={hero.unitId}
+                      className="grid min-w-0 grid-cols-[auto_1fr_auto] items-center gap-x-2 border-t border-(--card-border) pt-2"
+                    >
+                      <TeamPortrait
+                        unitId={hero.unitId}
+                        name={hero.displayName}
+                        icon={heroMappings[hero.unitId]?.web_icon_url}
+                      />
+                      <div className="min-w-0">
+                        <div className="mb-1 text-sm font-semibold wrap-anywhere">
+                          {hero.displayName}
+                        </div>
+                        <select
+                          className="min-h-11 w-full rounded-md border border-(--card-border) bg-(--dropdown-bg-solid) pl-1.5 text-sm"
+                          aria-label={'Tier for ' + hero.displayName}
+                          value={tier}
+                          onChange={(event) =>
+                            move(hero, event.currentTarget.value)
+                          }
+                        >
+                          {tiers.map((t) => (
+                            <option key={t} value={t}>
+                              {TIER_LABELS[t]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        className="grid size-11 place-items-center rounded-lg hover:bg-(--hover-bg)"
+                        aria-label={'Remove ' + hero.displayName}
+                        onClick={() => remove(hero)}
+                      >
+                        <X className="size-4" aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )
         })}
       </div>
-    </div>
+    </section>
   )
 }

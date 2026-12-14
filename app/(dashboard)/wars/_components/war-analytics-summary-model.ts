@@ -2,125 +2,89 @@ import type {
   PlayerActivity,
   PlayerAgg,
   RangeOption,
-  WarRow,
-  ZoneAgg
+  WarRow
 } from './war-analytics-types'
+import type { BattleMetrics } from './war-metrics'
 
 export const MIN_ATTEMPTS_FOR_WIN_RATE = 5
 
-export type SummaryTone = 'positive' | 'negative' | 'neutral' | 'info'
+function leaders(
+  players: PlayerAgg[],
+  value: (player: PlayerAgg) => number | null
+) {
+  const eligible = players.filter((p) => value(p) != null)
+  const best = Math.max(...eligible.map((p) => value(p)!))
+  return eligible.filter((p) => value(p) === best)
+}
+const ratio = (count: number, total: number) =>
+  total ? (100 * count) / total : null
 
 export function buildWarAnalyticsSummary({
   wars,
   players,
-  offenseZones,
-  defenseZones,
-  playerActivity
-}: {
-  wars: WarRow[]
-  players: PlayerAgg[]
-  offenseZones: ZoneAgg[]
-  defenseZones: ZoneAgg[]
-  playerActivity: PlayerActivity[]
-}) {
-  const totalWars = wars.length
-  const wins = wars.filter((war) => war.war_result === 'win').length
-  const losses = wars.filter((war) => war.war_result === 'loss').length
-  const draws = wars.filter((war) => war.war_result === 'draw').length
-  const winRate = totalWars > 0 ? (wins / totalWars) * 100 : 0
-
-  const totalGuildScore = wars.reduce(
-    (sum, war) => sum + (war.guild_score ?? 0),
-    0
+  playerActivity,
+  offenseAttempts,
+  offenseWins,
+  defenseAttempts,
+  defenseHolds
+}: BattleMetrics & { wars: WarRow[] }) {
+  const wins = wars.filter((w) => w.war_result === 'win').length
+  const losses = wars.filter((w) => w.war_result === 'loss').length
+  const draws = wars.filter((w) => w.war_result === 'draw').length
+  const decided = wins + losses + draws
+  const paired = wars.flatMap((w) =>
+    w.guild_score != null &&
+    w.opponent_score != null &&
+    (w.war_result === 'win' ||
+      w.war_result === 'loss' ||
+      w.war_result === 'draw')
+      ? [{ us: w.guild_score, them: w.opponent_score }]
+      : []
   )
-  const totalOpponentScore = wars.reduce(
-    (sum, war) => sum + (war.opponent_score ?? 0),
-    0
+  const scored = paired.length
+  const us = paired.reduce((sum, w) => sum + w.us, 0)
+  const them = paired.reduce((sum, w) => sum + w.them, 0)
+  const rates = playerActivity.flatMap((p) =>
+    p.participationRate == null ? [] : [p.participationRate]
   )
-  const avgGuildScore = totalWars > 0 ? totalGuildScore / totalWars : null
-  const avgOpponentScore = totalWars > 0 ? totalOpponentScore / totalWars : null
-  const avgScoreDiff =
-    avgGuildScore !== null && avgOpponentScore !== null
-      ? avgGuildScore - avgOpponentScore
-      : null
-
-  const offenseAttempts = offenseZones.reduce(
-    (sum, zone) => sum + zone.attempts,
-    0
-  )
-  const offenseWins = offenseZones.reduce((sum, zone) => sum + zone.wins, 0)
-  const offenseWinRate =
-    offenseAttempts > 0 ? (offenseWins / offenseAttempts) * 100 : null
-
-  const defenseAttempts = defenseZones.reduce(
-    (sum, zone) => sum + zone.attempts,
-    0
-  )
-  const defenseWins = defenseZones.reduce((sum, zone) => sum + zone.wins, 0)
-  const defenseHoldRate =
-    defenseAttempts > 0 ? 100 - (defenseWins / defenseAttempts) * 100 : null
-
-  const mostActive = [...players].sort((a, b) => b.attempts - a.attempts)[0]
-  const bestWinRate =
-    [...players]
-      .filter((player) => player.attempts >= MIN_ATTEMPTS_FOR_WIN_RATE)
-      .sort((a, b) => b.winRate - a.winRate)[0] ?? null
-  const avgParticipation =
-    playerActivity.length > 0
-      ? playerActivity.reduce(
-          (sum, player) => sum + player.participationRate,
-          0
-        ) / playerActivity.length
-      : null
-
   return {
-    totalWars,
+    totalWars: wars.length,
+    decided,
     wins,
     losses,
     draws,
-    winRate,
-    avgGuildScore,
-    avgOpponentScore,
-    avgScoreDiff,
+    winRate: ratio(wins, decided),
+    scored,
+    avgGuildScore: scored ? us / scored : null,
+    avgOpponentScore: scored ? them / scored : null,
+    avgScoreDiff: scored ? (us - them) / scored : null,
     offenseAttempts,
-    offenseWinRate,
+    offenseWinRate: ratio(offenseWins, offenseAttempts),
     defenseAttempts,
-    defenseHoldRate,
-    topScorer: players[0],
-    mostActive,
-    bestWinRate,
-    avgParticipation,
-    recentWars: wars,
-    inactivePlayers: playerActivity.filter((p) => p.participationRate < 50),
-    highlyInactive: playerActivity.filter((p) => p.warsInactive >= 3),
-    recordTone: (totalWars === 0
-      ? 'neutral'
-      : wins >= losses
-        ? 'positive'
-        : 'negative') as SummaryTone,
-    winRateTone: (totalWars === 0
-      ? 'neutral'
-      : winRate >= 50
-        ? 'positive'
-        : 'negative') as SummaryTone,
-    diffTone: (avgScoreDiff === null
-      ? 'neutral'
-      : avgScoreDiff >= 0
-        ? 'positive'
-        : 'negative') as SummaryTone,
-    offenseTone: (offenseWinRate === null
-      ? 'neutral'
-      : offenseWinRate >= 50
-        ? 'positive'
-        : 'negative') as SummaryTone,
-    defenseTone: (defenseHoldRate === null
-      ? 'neutral'
-      : defenseHoldRate >= 50
-        ? 'positive'
-        : 'negative') as SummaryTone
+    defenseHoldRate: ratio(defenseHolds, defenseAttempts),
+    topScorers: leaders(players, (p) => p.score),
+    mostActive: leaders(players, (p) => p.attempts),
+    bestWinRates: leaders(players, (p) =>
+      p.attempts >= MIN_ATTEMPTS_FOR_WIN_RATE ? p.winRate : null
+    ),
+    avgParticipation: rates.length
+      ? rates.reduce((a, b) => a + b, 0) / rates.length
+      : null,
+    tracked: rates.length,
+    inactivePlayers: playerActivity.filter(
+      (p) => p.participationRate != null && p.participationRate < 50
+    ),
+    highlyInactive: playerActivity.filter((p) => p.warsInactive >= 3)
   }
 }
-
+export type WarSummary = ReturnType<typeof buildWarAnalyticsSummary>
+export function rangeLabel(range: RangeOption) {
+  return range.startsWith('season:')
+    ? 'Season ' + range.slice(7)
+    : range === 'all'
+      ? 'All wars'
+      : 'Last ' + range + ' wars'
+}
 export function generateParticipationSummary(
   playerActivity: PlayerActivity[],
   range: RangeOption,
@@ -128,41 +92,60 @@ export function generateParticipationSummary(
   avgParticipation: number | null,
   labelFor: (name: string | null | undefined) => string
 ): string {
-  const rangeLabel = range.startsWith('season:')
-    ? 'Season ' + range.slice(7)
-    : range === 'all'
-      ? 'All Wars'
-      : `Last ${range} Wars`
-  const avgLabel =
-    avgParticipation !== null ? `${Math.round(avgParticipation)}%` : 'N/A'
-  const highlyInactive = playerActivity.filter((p) => p.warsInactive >= 3)
-  const fullParticipation = playerActivity.filter(
-    (p) => p.participationRate === 100
-  ).length
-  const totalAttempts = playerActivity.reduce((sum, p) => sum + p.attempts, 0)
-  const totalScore = playerActivity.reduce((sum, p) => sum + p.score, 0)
-
-  let summary = `**Guild War Participation Report**\n`
-  summary += `Range: ${rangeLabel} (${totalWars} wars) | Avg Participation: ${avgLabel}\n`
-  summary += `Total Attacks: ${totalAttempts} | Total Score: ${totalScore}\n\n`
-
-  if (highlyInactive.length > 0) {
-    summary += `**Inactive Players (3+ wars missed):**\n`
-    highlyInactive.forEach((p) => {
-      summary += `• ${labelFor(p.player)} - ${p.warsInactive} wars missed (${Math.round(p.participationRate)}% participation)\n`
-    })
-    summary += '\n'
-  } else {
-    summary += `No players missing 3+ wars\n\n`
+  const absent = playerActivity.filter((p) => p.warsInactive >= 3)
+  const full = playerActivity.filter((p) => p.participationRate === 100).length
+  const total = playerActivity.reduce((sum, p) => sum + p.attempts, 0)
+  const points = playerActivity.flatMap((p) =>
+    p.score == null ? [] : [p.score]
+  )
+  const number = (value: number | null) =>
+    value == null ? '—' : String(Math.round(value))
+  const rate = (value: number | null) =>
+    value == null ? '—' : number(value) + '%'
+  const lines = [
+    '**Guild War participation**',
+    rangeLabel(range) +
+      ' · ' +
+      totalWars +
+      (totalWars === 1 ? ' completed war' : ' completed wars'),
+    'Current roster · ' +
+      total +
+      ' attacks · ' +
+      number(points.length ? points.reduce((a, b) => a + b, 0) : null) +
+      ' recorded points',
+    'Average participation ' +
+      rate(avgParticipation) +
+      ' · ' +
+      full +
+      ' with full participation',
+    'Participation starts at each player’s first recorded attack in this range.'
+  ]
+  if (absent.length) {
+    lines.push('', '**Missed 3 or more wars**')
+    for (const p of absent)
+      lines.push('• ' + labelFor(p.player) + ' · ' + p.warsInactive + ' missed')
   }
-
-  summary += `**All Players:**\n`
-  playerActivity.forEach((p) => {
-    const winLabel = p.attempts > 0 ? ` | Win: ${Math.round(p.winRate)}%` : ''
-    const avgLabel = p.attempts > 0 ? ` | Avg: ${Math.round(p.avgScore)}` : ''
-    summary += `• ${labelFor(p.player)} - ${Math.round(p.participationRate)}% participation | ${p.attempts} attacks${winLabel}${avgLabel}\n`
-  })
-  summary += `\nFull participation: ${fullParticipation} players`
-
-  return summary
+  lines.push('', '**All current members**')
+  for (const p of playerActivity) {
+    const name = '• ' + labelFor(p.player)
+    if (p.participationRate == null) {
+      lines.push(name + ' · no recorded attacks')
+      continue
+    }
+    lines.push(
+      [
+        name,
+        p.warsParticipated +
+          '/' +
+          p.totalWars +
+          ' wars (' +
+          rate(p.participationRate) +
+          ')',
+        p.attempts + (p.attempts === 1 ? ' attack' : ' attacks'),
+        rate(p.winRate) + ' won',
+        number(p.avgScore) + ' avg points'
+      ].join(' · ')
+    )
+  }
+  return lines.join('\n')
 }

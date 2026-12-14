@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation'
 import { requireAuth } from '@/app/lib/auth'
 import { checkFeatureAccess } from '@/app/lib/services/feature-release-service'
 import WarAnalytics from '@/app/(dashboard)/wars/_components/WarAnalytics'
-import ZoneTypeStats from './ZoneTypeStats'
+import { PageHeader, Panel } from '@tacticus/ui-kit'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,20 +23,18 @@ export default async function GuildMetricsPage() {
 
   if (!profile.guild_code) {
     return (
-      <div className="max-w-7xl mx-auto px-4 py-6">
-        <h1 className="text-3xl font-bold text-primary-wh40k">Guild Metrics</h1>
-        <p className="mt-4 text-secondary-wh40k">
-          Join a guild to see war participation and performance metrics.
-        </p>
-      </div>
+      <>
+        <PageHeader title="Guild Metrics" />
+        <Panel>
+          <p className="text-sm text-secondary-wh40k">
+            Join a guild to see war participation and performance metrics.
+          </p>
+        </Panel>
+      </>
     )
   }
 
   return (
-    <div className="px-4 py-6 space-y-8">
-      <WarAnalytics guildCode={profile.guild_code} />
-      {/* The single zone-performance surface. */}
-      <ZoneTypeStats />
-    </div>
+    <WarAnalytics key={profile.guild_code} guildCode={profile.guild_code} />
   )
 }

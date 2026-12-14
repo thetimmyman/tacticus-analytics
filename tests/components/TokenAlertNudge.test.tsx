@@ -23,6 +23,10 @@ function emitEmbla(event: string) {
 
 const mockEmblaRef = vi.fn()
 const mockEmblaApi = {
+  reInit: vi.fn(({ startIndex }: { startIndex: number }) => {
+    embla.selectedSnap = startIndex
+    emitEmbla('reInit')
+  }),
   scrollPrev: vi.fn(),
   scrollNext: vi.fn(),
   scrollTo: vi.fn(),
@@ -40,7 +44,6 @@ const mockEmblaApi = {
   })
 }
 
-// AnnouncementSlot puts role/aria on the slide's <Link>.
 vi.mock('next/link', () => ({
   default: ({
     href,
@@ -214,7 +217,7 @@ function CarouselHarness({ items }: { items?: NewsItem[] }) {
 }
 
 const BRIEFING_PROPS = {
-  profile: { role: 'member' as const, guild_code: 'EOT_GR' },
+  profile: { role: 'member' as const, guild_code: 'SAMPLE' },
   forecast: null
 }
 
@@ -444,9 +447,9 @@ describe('useTokenAlertNudge', () => {
 })
 
 describe('token-alert-nudge-content', () => {
-  it('sends a linked member to the profile settings page', () => {
-    expect(tokenAlertNudgeHref(true)).toBe('/profile')
-    expect(buildTokenAlertNewsItem(true).href).toBe('/profile')
+  it('sends a linked member to Game and alerts', () => {
+    expect(tokenAlertNudgeHref(true)).toBe('/profile#game')
+    expect(buildTokenAlertNewsItem(true).href).toBe('/profile#game')
   })
 
   it('sends an unlinked member to the Connected Accounts card, not /profile/edit', () => {
@@ -523,8 +526,7 @@ describe('homepage carousel wiring', () => {
     expect(
       screen.getByText('Link Discord to enable token alerts')
     ).toBeInTheDocument()
-    // role="group" overrides the anchor's link role.
-    expect(screen.getByRole('group')).toHaveAttribute(
+    expect(screen.getByRole('link')).toHaveAttribute(
       'href',
       '/profile#connected-accounts'
     )
@@ -539,7 +541,7 @@ describe('homepage carousel wiring', () => {
     expect(
       screen.getByText('Turn on token alerts in your profile')
     ).toBeInTheDocument()
-    expect(screen.getByRole('group')).toHaveAttribute('href', '/profile')
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/profile#game')
   })
 
   it('does not render the nudge slide for an opted-in member', async () => {
@@ -663,9 +665,11 @@ describe('AnnouncementSlot index bookkeeping on a dynamic slide list', () => {
       emitEmbla('reInit')
     })
 
-    const slides = screen.getAllByRole('group')
-    expect(slides[0]).toHaveAttribute('tabindex', '-1')
-    expect(slides[1]).toHaveAttribute('tabindex', '0')
+    const slides = screen.getAllByRole('group', { hidden: true })
+    expect(slides[0]).toHaveAttribute('aria-hidden', 'true')
+    expect(slides[0]?.querySelector('a')).toHaveAttribute('tabindex', '-1')
+    expect(slides[1]).toHaveAttribute('aria-hidden', 'false')
+    expect(slides[1]?.querySelector('a')).toHaveAttribute('tabindex', '0')
 
     unmount()
     expect(mockEmblaApi.off).toHaveBeenCalledWith(
@@ -674,19 +678,84 @@ describe('AnnouncementSlot index bookkeeping on a dynamic slide list', () => {
     )
   })
 
+  it('keeps the nearest remaining announcement when the last of three is removed', () => {
+    const third = { ...SLIDE_A, id: 'last', title: 'Third' }
+    embla.selectedSnap = 2
+    const { rerender } = render(
+      <AnnouncementSlot items={[SLIDE_A, SLIDE_B, third]} />
+    )
+    rerender(<AnnouncementSlot items={[SLIDE_A, SLIDE_B]} />)
+    expect(mockEmblaApi.reInit).toHaveBeenCalledWith({ startIndex: 1 })
+    expect(screen.getByRole('link', { name: /Second/ })).toHaveAttribute(
+      'tabindex',
+      '0'
+    )
+    rerender(<AnnouncementSlot items={[SLIDE_B]} />)
+    expect(mockEmblaApi.reInit).toHaveBeenLastCalledWith({ startIndex: 0 })
+  })
+
   it('keeps the survivor reachable when the active last slide is removed', () => {
     embla.selectedSnap = 1
     const { rerender } = render(<AnnouncementSlot items={[SLIDE_A, SLIDE_B]} />)
-    expect(screen.getAllByRole('group')[1]).toHaveAttribute('tabindex', '0')
+    expect(screen.getByRole('link', { name: /Second/ })).toHaveAttribute(
+      'tabindex',
+      '0'
+    )
 
     // Without the clamp the survivor stays at tabIndex={-1} with no nav to heal it.
     rerender(<AnnouncementSlot items={[SLIDE_A]} />)
 
-    expect(screen.getByRole('group')).toHaveAttribute('tabindex', '0')
+    expect(screen.getByRole('link', { name: /First/ })).toHaveAttribute(
+      'tabindex',
+      '0'
+    )
   })
 })
 
 describe('BriefingPage carousel wiring (real call site)', () => {
+  it('switches to the officer briefing by keyboard without losing the season', async () => {
+    nav.params = new URLSearchParams('season=112&scope=all')
+    stubGet({ available: false })
+    render(
+      <BriefingPage
+        profile={{ role: 'officer', guild_code: 'EXAMPLE' }}
+        forecast={null}
+        guildName="Example guild"
+        canSeeOfficerView
+      />
+    )
+    expect(
+      screen.getByRole('heading', {
+        level: 1,
+        name: /Daily briefing.*Example guild/i
+      })
+    ).toBeVisible()
+    const member = screen.getByRole('tab', { name: 'My briefing' })
+    const officer = screen.getByRole('tab', { name: 'Officer view' })
+    expect(screen.getByRole('tabpanel', { name: 'My briefing' }).id).toBe(
+      member.getAttribute('aria-controls')
+    )
+    expect(officer).toHaveAttribute('tabindex', '-1')
+    member.focus()
+    fireEvent.keyDown(member, { key: 'ArrowRight' })
+    expect(officer).toHaveFocus()
+    expect(nav.push).toHaveBeenCalledWith(
+      '/home?season=112&scope=all&view=officer'
+    )
+  })
+
+  it('keeps member content visible and the officer switch absent without access', () => {
+    nav.params = new URLSearchParams('view=officer')
+    stubGet({ available: false })
+    render(<BriefingPage {...BRIEFING_PROPS} />)
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'Where you stand now' })
+    ).toBeVisible()
+    expect(screen.queryByText('Officer briefing body')).not.toBeInTheDocument()
+  })
+
   it('appends the nudge after the admin announcement', async () => {
     stubGet(ELIGIBLE_LINKED)
 
@@ -694,7 +763,7 @@ describe('BriefingPage carousel wiring (real call site)', () => {
 
     expect(await screen.findByText(TOKEN_ALERT_NUDGE_TITLE)).toBeInTheDocument()
 
-    const slides = screen.getAllByRole('group')
+    const slides = screen.getAllByRole('group', { hidden: true })
     expect(slides).toHaveLength(2)
     expect(slides[0]).toHaveTextContent('Season 106 starts Friday')
     expect(slides[1]).toHaveTextContent(TOKEN_ALERT_NUDGE_TITLE)
@@ -712,6 +781,7 @@ describe('BriefingPage carousel wiring (real call site)', () => {
   })
 
   it('dismisses the nudge slide in place and persists it, leaving admin items', async () => {
+    embla.selectedSnap = 1
     stubGet(ELIGIBLE_LINKED)
 
     render(<BriefingPage {...BRIEFING_PROPS} newsItems={[ADMIN_ITEM]} />)
@@ -744,7 +814,7 @@ describe('BriefingPage carousel wiring (real call site)', () => {
 
     const survivor = screen.getByRole('group')
     expect(survivor).toHaveTextContent('Season 106 starts Friday')
-    expect(survivor).toHaveAttribute('tabindex', '0')
+    expect(survivor.querySelector('a')).toHaveAttribute('tabindex', '0')
   })
 
   it('offers no dismiss control on admin slides', async () => {
@@ -775,7 +845,7 @@ describe('BriefingPage carousel wiring (real call site)', () => {
     render(
       <BriefingPage
         {...BRIEFING_PROPS}
-        profile={{ role: 'officer', guild_code: 'EOT_GR' }}
+        profile={{ role: 'officer', guild_code: 'SAMPLE' }}
         canSeeOfficerView
         newsItems={[ADMIN_ITEM]}
       />
@@ -808,7 +878,7 @@ describe('TokenAlertNudgeCard', () => {
     })
   })
 
-  it('renders the linked variant pointing at /profile', async () => {
+  it('renders the linked variant pointing at Game and alerts', async () => {
     stubGet(ELIGIBLE_LINKED)
 
     render(<TokenAlertNudgeCard />)
@@ -816,7 +886,12 @@ describe('TokenAlertNudgeCard', () => {
     expect(await screen.findByText(TOKEN_ALERT_NUDGE_TITLE)).toBeInTheDocument()
 
     const link = screen.getByRole('link', { name: /Turn on token alerts/ })
-    expect(link).toHaveAttribute('href', '/profile')
+    expect(link).toHaveAttribute('href', '/profile#game')
+    expect(link.className).toContain('min-h-11')
+
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' })
+    expect(dismiss.className).toContain('min-h-11')
+    expect(document.querySelector('.text-2xs')).toBeNull()
 
     expect(
       screen.queryByText(/need a linked Discord account/i)

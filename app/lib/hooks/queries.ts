@@ -41,13 +41,6 @@ export const queryKeys = {
     season: string,
     displayName: string
   ) => ['player-damage-by-boss-loop', guild, season, displayName] as const,
-  playerDamageByLoopForBoss: (
-    guild: string,
-    season: string,
-    bossName: string,
-    level: string
-  ) =>
-    ['player-damage-by-loop-for-boss', guild, season, bossName, level] as const,
   bossDifficultyAnalysis: (guild: string, season: string, rarities: string[]) =>
     ['boss-difficulty-analysis', guild, season, rarities] as const
 } as const
@@ -90,9 +83,7 @@ import {
   type DamageByBossLoopResult,
   type BossDifficultyResult,
   getPlayerDamageByBossLoop,
-  type PlayerDamageByBossLoopResult,
-  getPlayerDamageByLoopForBoss,
-  type PlayerLoopDamage
+  type PlayerDamageByBossLoopResult
 } from '@/app/lib/data/dashboard-calculations'
 
 export function useTokenUsageByLoop(
@@ -171,34 +162,12 @@ export function useBossDifficultyAnalysis(
   })
 }
 
-export function usePlayerDamageByLoopForBoss(
-  guild: string,
-  season: string,
-  bossName: string,
-  level: string,
-  options?: { enabled?: boolean }
-) {
-  return useQuery({
-    queryKey: queryKeys.playerDamageByLoopForBoss(
-      guild,
-      season,
-      bossName,
-      level
-    ),
-    queryFn: () => getPlayerDamageByLoopForBoss(guild, season, bossName, level),
-    enabled: options?.enabled ?? (!!guild && !!season && !!bossName && !!level),
-    staleTime: 5 * 60 * 1000,
-    gcTime: 15 * 60 * 1000
-  })
-}
-
 export type {
   TokenUsageByLoopResult,
   TokenUsageByLoopAndSetResult,
   DamageByBossLoopResult,
   PlayerDamageByBossLoopResult,
-  BossDifficultyResult,
-  PlayerLoopDamage
+  BossDifficultyResult
 }
 
 import {

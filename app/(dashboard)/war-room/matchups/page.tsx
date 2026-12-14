@@ -5,15 +5,24 @@ import MatchupGridClient from './MatchupGridClient'
 export const metadata = createPageMetadata({
   title: 'Matchup Grid',
   description:
-    'How often each guild war attack team type clears each defence team type, with the number of battles behind every rate.',
+    'How often each guild war attack team type clears each defense team type, with the number of battles behind every rate.',
   path: '/war-room/matchups'
 })
 
-export default async function MatchupGridPage() {
+export default async function MatchupGridPage({
+  searchParams
+}: {
+  searchParams: Promise<{
+    season?: string | string[]
+    defense?: string | string[]
+  }>
+}) {
   await requireRole('member')
+  const { season, defense } = await searchParams
   return (
-    <div className="px-4 py-6">
-      <MatchupGridClient />
-    </div>
+    <MatchupGridClient
+      raidSeason={typeof season === 'string' ? season : null}
+      initialDefense={typeof defense === 'string' ? defense : undefined}
+    />
   )
 }

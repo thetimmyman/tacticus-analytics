@@ -1,19 +1,10 @@
-import type { HTMLAttributes, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   BossData,
   BossRecommendation
 } from '@/app/(dashboard)/meta-atlas/types'
-
-vi.mock('@tacticus/ui-kit', () => ({
-  Card: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => (
-    <div {...props}>{children}</div>
-  ),
-  CardContent: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => (
-    <div {...props}>{children}</div>
-  )
-}))
 
 vi.mock('@tacticus/ui-kit/loading', () => ({
   LoadingSpinner: () => null

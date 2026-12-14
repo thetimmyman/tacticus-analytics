@@ -9,3 +9,6 @@
   Recoloured.
 - `data/tacticustable-boss-hp.json`: boss HP data from tacticustable.com, and
   guild war meta imported from tacticus.xyz, both used with permission.
+- Inter Variable from `@fontsource-variable/inter` is distributed under the
+  [SIL Open Font License 1.1](public/brand/inter-notice.txt). The accompanying
+  notice applies to the font files only.

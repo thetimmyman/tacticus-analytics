@@ -1,8 +1,8 @@
 'use client'
 
-import { Chip, PageHeader, Panel, SegmentedToggle } from '@tacticus/ui-kit'
+import { Chip, Panel, SegmentedToggle } from '@tacticus/ui-kit'
 import type { Rarity } from '@tacticus/app-core/rarity-utils'
-import { BossLevelBadge } from '@/app/components/ui/BossLevelWrapper'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { FilterBar } from '@/app/components/ui/FilterBar'
 import { RarityFilterControls } from '@/app/components/filters/RarityFilterControls'
 import { SinglePassStageFilter } from '@/app/components/filters/SinglePassStageFilter'
@@ -46,7 +46,7 @@ function sameSet(a: readonly Rarity[], b: readonly Rarity[]) {
 
 function ControlLabel({ children }: { children: string }) {
   return (
-    <span className="hidden text-micro font-semibold uppercase tracking-wide text-(--text-tertiary) sm:inline">
+    <span className="hidden text-xs font-medium text-secondary-wh40k sm:inline">
       {children}
     </span>
   )
@@ -145,19 +145,14 @@ export function BossSelectionControls({
 
   return (
     <div>
-      <PageHeader
-        headingLevel={2}
-        title="Boss Leaderboards"
-        meta={
-          <>
-            <Chip>{contextLabel}</Chip>
-            <Chip>Season {season}</Chip>
-            <Chip>
-              {bossCount} {bossCount === 1 ? 'boss' : 'bosses'} found
-            </Chip>
-          </>
-        }
-      />
+      <h2 className="sr-only">Boss Leaderboards</h2>
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        <Chip>{contextLabel}</Chip>
+        <Chip>Season {season}</Chip>
+        <Chip>
+          {bossCount} {bossCount === 1 ? 'boss' : 'bosses'} found
+        </Chip>
+      </div>
 
       <Panel aria-label="Boss leaderboard filters">
         <FilterBar
@@ -166,6 +161,10 @@ export function BossSelectionControls({
           secondaryLabel="Filters"
           secondaryInlineOnWide
           activeSecondaryCount={activeSecondaryCount}
+          onReset={() => {
+            onRaritiesReset()
+            onIncludeSinglePassChange(false)
+          }}
         />
         {activeLevel && activeBosses.length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-(--card-border) pt-2">
@@ -178,15 +177,24 @@ export function BossSelectionControls({
                   type="button"
                   aria-pressed={selectedBossId === bossId}
                   onClick={() => onBossSelect(bossId)}
-                  className={`min-h-11 rounded-md border px-2.5 text-xs transition-colors sm:min-h-8 sm:pointer-coarse:min-h-11 ${
+                  className={`min-h-11 min-w-0 flex-1 rounded-lg border py-1 pl-1.5 pr-2 text-left text-xs transition-colors sm:flex-initial sm:text-sm ${
                     selectedBossId === bossId
-                      ? 'border-primary-wh40k bg-primary-wh40k font-semibold text-on-primary-wh40k'
-                      : 'border-(--card-border) bg-(--card-bg) text-primary-wh40k hover:bg-card/80'
+                      ? 'border-(--accent) bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] font-semibold text-primary-wh40k inset-ring-1 inset-ring-(--accent)'
+                      : 'border-(--card-border) bg-(--card-bg) text-primary-wh40k hover:bg-(--hover-bg)'
                   }`}
                 >
                   <span className="flex items-center gap-1.5">
-                    <BossLevelBadge level={activeLevel} />
-                    {getEncounterDisplayName(boss.Name, boss.encounterId)}
+                    <span className="shrink-0" aria-hidden>
+                      <BossPortrait
+                        bossName={boss.Name}
+                        size="small"
+                        variant="icon"
+                        lazy={false}
+                      />
+                    </span>
+                    <span className="wrap-anywhere">
+                      {getEncounterDisplayName(boss.Name, boss.encounterId)}
+                    </span>
                   </span>
                 </button>
               )

@@ -1,6 +1,6 @@
-import { Suspense } from 'react'
+import { getCurrentUser } from '@/app/lib/auth'
 import { createPageMetadata } from '@/app/lib/metadata'
-import ClientPage from './ClientPage'
+import { SetupEntry } from '../SetupEntry'
 
 export const metadata = createPageMetadata({
   title: 'Cluster Onboarding',
@@ -9,10 +9,7 @@ export const metadata = createPageMetadata({
   path: '/onboarding/cluster'
 })
 
-export default function Page() {
-  return (
-    <Suspense fallback={null}>
-      <ClientPage />
-    </Suspense>
-  )
+export default async function Page() {
+  const account = await getCurrentUser()
+  return <SetupEntry kind="cluster" signedIn={!!account} />
 }

@@ -125,6 +125,18 @@ describe('SeasonSelector', () => {
     expect(document.querySelector('.animate-pulse')).toBeInTheDocument()
   })
 
+  it('associates each season label with its own picker when both navigation bars mount', async () => {
+    renderWithQueryClient(
+      <>
+        <SeasonSelector currentSeason="81" compact />
+        <SeasonSelector currentSeason="81" compact />
+      </>
+    )
+    const pickers = await screen.findAllByRole('combobox', { name: 'Season:' })
+    expect(pickers).toHaveLength(2)
+    expect(pickers[0]?.id).not.toBe(pickers[1]?.id)
+  })
+
   it('allows selecting a different season', async () => {
     renderWithQueryClient(<SeasonSelector currentSeason="81" />)
 
@@ -138,6 +150,25 @@ describe('SeasonSelector', () => {
     expect(mockPush).toHaveBeenCalled()
   })
 
+  it('keeps the active section and search filters when switching seasons', async () => {
+    const previous = location.href
+    try {
+      window.history.replaceState(
+        {},
+        '',
+        '/dashboard?season=81&view=all#activity'
+      )
+      mockSearchParams.value = 'season=81&view=all'
+      renderWithQueryClient(<SeasonSelector currentSeason="81" />)
+      const select = await screen.findByRole('combobox')
+      fireEvent.change(select, { target: { value: '80' } })
+      expect(mockPush).toHaveBeenCalledWith(
+        '/dashboard?season=80&view=all#activity'
+      )
+    } finally {
+      window.history.replaceState(null, '', previous)
+    }
+  })
   it('calls onSeasonChange callback when provided', async () => {
     const onSeasonChange = vi.fn()
 
@@ -183,6 +214,78 @@ describe('SeasonSelector', () => {
     expect(onSeasonChange).toHaveBeenCalledWith(null)
   })
 
+  it('keeps the active season during a failed read and shares one explicit retry across both headers', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      mockSeasonAbortSignal.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'PGRST000', message: 'Unavailable' },
+        status: 503
+      })
+      renderWithQueryClient(
+        <>
+          <SeasonSelector currentSeason="81" compact />
+          <SeasonSelector currentSeason="81" compact />
+        </>
+      )
+      const actions = await screen.findAllByRole('button', {
+        name: 'S81 Retry loading seasons'
+      })
+      expect(actions).toHaveLength(2)
+      expect(actions[0]).toHaveTextContent('81')
+      expect(mockSeasonAbortSignal).toHaveBeenCalledTimes(1)
+      actions[0]!.focus()
+      fireEvent.click(actions[0]!)
+      const loaded = await screen.findAllByRole('combobox', { name: 'Season:' })
+      expect(loaded).toHaveLength(2)
+      expect(loaded[0]).toHaveValue('81')
+      expect(loaded[0]).toHaveFocus()
+      expect(loaded[1]).not.toHaveFocus()
+      expect(mockSeasonAbortSignal).toHaveBeenCalledTimes(2)
+      expect(mockPush).not.toHaveBeenCalled()
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('does not move focus back from a different control while reloading the list', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      mockSeasonAbortSignal.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'PGRST000', message: 'Unavailable' },
+        status: 503
+      })
+      renderWithQueryClient(
+        <>
+          <SeasonSelector currentSeason="81" compact />
+          <button type="button">Another action</button>
+        </>
+      )
+      const retry = await screen.findByRole('button', {
+        name: /Retry loading seasons/
+      })
+      retry.focus()
+      fireEvent.click(retry)
+      const other = screen.getByRole('button', { name: 'Another action' })
+      other.focus()
+      await screen.findByRole('combobox', { name: 'Season:' })
+      expect(other).toHaveFocus()
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('distinguishes a missing history from a failed request', async () => {
+    mockSearchParams.value = ''
+    mockSeasonAbortSignal.mockResolvedValueOnce({ data: [], error: null })
+    renderWithQueryClient(<SeasonSelector compact />)
+    const select = await screen.findByRole('combobox', { name: 'Season:' })
+    expect(select).toBeDisabled()
+    expect(select).toHaveAccessibleDescription('No seasons available')
+    expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull()
+  })
+
   it('compact selector has stable width and no text-clip', async () => {
     renderWithQueryClient(<SeasonSelector currentSeason="81" compact />)
 
@@ -190,7 +293,9 @@ describe('SeasonSelector', () => {
       const select = screen.getByRole('combobox')
       expect((select as HTMLSelectElement).style.width).toBe('')
       expect((select as HTMLSelectElement).style.minWidth).toBe('')
-      expect(select).toHaveClass('h-7')
+      expect(select).toHaveClass('h-11')
+      expect(select).toHaveClass('appearance-none')
+      expect(select).not.toHaveClass('bg-card-bg')
       expect(select).toHaveClass('text-sm')
       expect(select).toHaveClass('font-semibold')
       expect(select).toHaveClass('shrink-0')
@@ -509,9 +614,11 @@ describe('SeasonSelector request diagnostics at the SDK boundary', () => {
       })
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     renderWithTransport(transport)
-    await waitFor(() =>
-      expect(screen.getByRole('combobox')).toBeInTheDocument()
-    )
+    expect(
+      await screen.findByRole('button', {
+        name: 'S81 Retry loading seasons'
+      })
+    ).toHaveTextContent('81')
     expect(consoleError).toHaveBeenCalledTimes(1)
 
     window.dispatchEvent(new Event('beforeunload'))

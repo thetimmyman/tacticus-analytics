@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { PerformanceChart } from '@/app/components/performance/PerformanceChart'
 
 function renderTargetScore(score: number) {
@@ -30,7 +30,6 @@ function renderTargetScore(score: number) {
       ]}
       chartMax={100}
       getBarColor={() => 'bg-red-600'}
-      getTextColor={() => 'text-red-400'}
     />
   )
 
@@ -119,11 +118,23 @@ describe('PerformanceChart', () => {
         ]}
         chartMax={40}
         getBarColor={() => 'bg-red-600'}
-        getTextColor={() => 'text-red-400'}
       />
     )
 
     expect(screen.getByRole('list')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    const query = screen.getByRole('searchbox', { name: 'Find a player' })
+    fireEvent.change(query, { target: { value: 'bravo' } })
+    const result = screen.getByRole('listitem')
+    expect(within(result).getByText('2')).toBeVisible()
+    expect(within(result).getByText('Bravo')).toBeVisible()
+    expect(screen.queryByText('Alpha')).toBeNull()
+    fireEvent.click(within(result).getByRole('button'))
+    expect(screen.getByText('Boss hits')).toBeVisible()
+    fireEvent.change(query, { target: { value: 'Nobody' } })
+    expect(screen.getByText('No matching players')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(query).toHaveFocus()
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
   })
 })

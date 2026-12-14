@@ -8,15 +8,37 @@ let mockDb: ReturnType<typeof vi.fn>
 describe('GET /api/guild-war/export', () => {
   let GET: (request: NextRequest) => Promise<Response>
 
-  function makeChain(result: { data: unknown; error: unknown }) {
+  interface PageFixture {
+    data: unknown
+    error: unknown
+    pageSize?: number
+    failFrom?: number
+  }
+  function makeChain(result: PageFixture) {
+    const rows = Array.isArray(result.data) ? result.data : []
+    function page(start: number, end: number) {
+      if (result.failFrom !== undefined && start >= result.failFrom) {
+        return { data: null, count: null, error: new Error('Read interrupted') }
+      }
+      return {
+        ...result,
+        count: rows.length,
+        data: result.error
+          ? null
+          : rows.slice(start, Math.min(end + 1, start + (result.pageSize ?? 2)))
+      }
+    }
     const chain: Record<string, unknown> = {
       select: vi.fn(() => chain),
       eq: vi.fn(() => chain),
       in: vi.fn(() => chain),
       order: vi.fn(() => chain),
       limit: vi.fn(() => chain),
+      range: vi.fn((start: number, end: number) =>
+        Promise.resolve(page(start, end))
+      ),
       then: (resolve: (value: { data: unknown; error: unknown }) => unknown) =>
-        Promise.resolve(result).then(resolve)
+        Promise.resolve(page(0, 1)).then(resolve)
     }
     return chain
   }
@@ -46,6 +68,7 @@ describe('GET /api/guild-war/export', () => {
   }
 
   const attemptRow = {
+    id: 'attempt-one',
     zone_id: 'zone-1',
     event_id: 'e1e1e1e1-0000-4000-8000-000000000001',
     player_id: 'p1',
@@ -60,7 +83,7 @@ describe('GET /api/guild-war/export', () => {
     attempt_end_time: null
   }
 
-  let tableResults: Record<string, { data: unknown; error: unknown }>
+  let tableResults: Record<string, PageFixture>
 
   beforeEach(async () => {
     vi.resetModules()
@@ -77,7 +100,11 @@ describe('GET /api/guild-war/export', () => {
     }
 
     const mockSupabase = {
-      from: vi.fn((table: string) => makeChain(tableResults[table]))
+      from: vi.fn((table: string) => {
+        const result = tableResults[table]
+        if (!result) throw new Error('Unexpected table')
+        return makeChain(result)
+      })
     }
     mockDb = vi.fn().mockResolvedValue(mockSupabase)
 
@@ -129,6 +156,90 @@ describe('GET /api/guild-war/export', () => {
     )
     const res = await GET(makeRequest())
     expect(res.status).toBe(401)
+  })
+
+  it('exports every attempt and participant across shorter server pages', async () => {
+    const zones = Array.from({ length: 5 }, (_, index) => ({
+      ...zoneRow,
+      id: 'zone-' + index,
+      zone_number: index + 1
+    }))
+    const attempts = zones.flatMap((zone) =>
+      Array.from({ length: 3 }, (_, i) => ({
+        ...attemptRow,
+        id: zone.id + '-example-' + i,
+        zone_id: zone.id,
+        attempt_number: i + 1
+      }))
+    )
+    const members = Array.from({ length: 4 }, (_, i) => ({
+      id: 'example-' + i,
+      user_id: 'example-' + i,
+      war_id: matchRow.war_id
+    }))
+    tableResults.guild_war_zones = { data: zones, error: null }
+    tableResults.guild_war_player_attempts = { data: attempts, error: null }
+    tableResults.guild_war_participation = { data: members, error: null }
+    const res = await GET(makeRequest())
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.wars[0].zones).toHaveLength(5)
+    for (const zone of body.wars[0].zones) expect(zone.attempts).toHaveLength(3)
+    expect(body.wars[0].participation).toHaveLength(4)
+  })
+  it.each([
+    'guild_war_zones',
+    'guild_war_participation',
+    'guild_war_player_attempts'
+  ])(
+    'does not download a partial file when %s is unavailable',
+    async (table) => {
+      tableResults[table] = {
+        data: null,
+        error: new Error('Example interrupted')
+      }
+      const res = await GET(makeRequest())
+      expect(res.status).toBe(500)
+      expect(await res.json()).not.toHaveProperty('wars')
+    }
+  )
+  it('does not duplicate a row if data changes during export', async () => {
+    tableResults.guild_war_player_attempts = {
+      data: [attemptRow, { ...attemptRow, id: 'second' }, attemptRow],
+      error: null
+    }
+    const res = await GET(makeRequest())
+    expect(res.status).toBe(500)
+  })
+
+  it('includes attempts beyond ten thousand rows', async () => {
+    tableResults.guild_war_player_attempts = {
+      data: Array.from({ length: 10001 }, (_, index) => ({
+        ...attemptRow,
+        id: 'example-' + index,
+        attempt_number: index + 1
+      })),
+      pageSize: 10000,
+      error: null
+    }
+    const res = await GET(makeRequest())
+    expect(res.status).toBe(200)
+    const attempts = (await res.json()).wars[0].zones[0].attempts
+    expect(attempts).toHaveLength(10001)
+    expect(attempts[10000].attempt_number).toBe(10001)
+  })
+  it('does not offer a file when a later page fails', async () => {
+    tableResults.guild_war_player_attempts = {
+      data: [attemptRow, { ...attemptRow, id: 'second' }],
+      pageSize: 1,
+      failFrom: 1,
+      error: null
+    }
+    expect((await GET(makeRequest())).status).toBe(500)
+  })
+  it('fails if an attempt arrived after the zone list was read', async () => {
+    tableResults.guild_war_zones = { data: [], error: null }
+    expect((await GET(makeRequest())).status).toBe(500)
   })
 
   it('emits event_id for every exported attempt', async () => {

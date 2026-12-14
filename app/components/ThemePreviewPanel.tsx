@@ -1,480 +1,299 @@
 'use client'
 
-import { useState } from 'react'
 import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
+import {
+  Check,
   ChevronDown,
-  ChevronUp,
+  Eye,
   Palette,
-  Shield,
-  Skull,
-  Bug,
-  Crown,
-  Save,
-  Check
+  Search,
+  SlidersHorizontal
 } from 'lucide-react'
+import { Button, Panel } from '@tacticus/ui-kit'
+import { FilterBar } from './ui/FilterBar'
+import { useMediaQuery } from '@/app/lib/hooks/useMediaQuery'
+import { useTheme } from './ThemeProvider'
 import {
-  allThemes,
-  specialThemes,
-  guildThemes,
-  type GuildTheme
-} from '@/app/lib/theme-system'
-import { applyThemeToCSS } from '@/app/lib/theme-system'
-import { useTheme } from '@/app/components/ThemeProvider'
-import { createComponentLogger } from '@/app/lib/logging/client'
-const logger = createComponentLogger('components.ThemePreviewPanel')
+  collections,
+  filterThemes,
+  themeLibrary
+} from './theme-library/catalogue'
+import { ThemeGrid } from './theme-library/ThemeGrid'
 
-interface ThemePreviewPanelProps {
-  currentTheme?: string
-  onThemeSelect?: (themeCode: string) => void
-  allowSelection?: boolean
-}
-
-interface ThemeCategory {
-  id: string
-  label: string
-  icon: React.ReactNode
-  description: string
-  themes: Record<string, GuildTheme>
-  defaultExpanded?: boolean
-}
-
-function ThemePreviewPanel({
-  currentTheme = 'dark',
-  onThemeSelect,
-  allowSelection = false
-}: ThemePreviewPanelProps) {
-  const { setTheme: saveTheme } = useTheme()
-  const [previewTheme, setPreviewTheme] = useState<string | null>(null)
-  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
-    new Set()
+export default function ThemePreviewPanel({
+  effects
+}: {
+  effects?: ReactNode
+}) {
+  const {
+    availableThemes,
+    activeThemeChoice,
+    theme,
+    previewThemeCode,
+    previewTheme,
+    defaultThemeCode,
+    setTheme,
+    themeSaveState,
+    themeReady
+  } = useTheme()
+  const [group, setGroup] = useState('all')
+  const [search, setSearch] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const effectId = useId()
+  const searchRef = useRef<HTMLInputElement>(null)
+  const summary = useRef<HTMLDivElement>(null)
+  const entries = useMemo(
+    () => themeLibrary(availableThemes, defaultThemeCode),
+    [availableThemes, defaultThemeCode]
   )
-  const [saving, setSaving] = useState(false)
-  const [saveSuccess, setSaveSuccess] = useState(false)
-
-  const categories: ThemeCategory[] = [
-    {
-      id: 'chaos',
-      label: 'Chaos Forces',
-      icon: <Skull className="w-4 h-4" />,
-      description: 'Traitor legions and daemonic entities',
-      themes: Object.fromEntries(
-        Object.entries(guildThemes)
-          .filter(([code]) =>
-            [
-              'CHAOS_DAEMONS',
-              'DG',
-              'EC',
-              'KHORNE',
-              'LEGION_DAMNED',
-              'NL',
-              'NURGLE',
-              'RENEGADES',
-              'SLAANESH',
-              'TZEENTCH',
-              'WB',
-              'WE'
-            ].includes(code)
-          )
-          .sort(([a], [b]) => a.localeCompare(b))
-      )
-    },
-    {
-      id: 'imperial',
-      label: 'Imperial Forces',
-      icon: <Crown className="w-4 h-4" />,
-      description: "The Imperium's military might",
-      themes: Object.fromEntries(
-        Object.entries(guildThemes)
-          .filter(([code]) =>
-            [
-              'CADIA',
-              'CATACHAN',
-              'CUSTODES',
-              'DAEMON_HUNTERS',
-              'INQUISITION',
-              'KNIGHTS',
-              'MECHANICUS',
-              'NAVY',
-              'SISTERS',
-              'STEEL_LEGION',
-              'TITANS',
-              'VALHALLAN'
-            ].includes(code)
-          )
-          .sort(([a], [b]) => a.localeCompare(b))
-      )
-    },
-    {
-      id: 'loyalist',
-      label: 'Loyalist Astartes',
-      icon: <Shield className="w-4 h-4" />,
-      description: "The Emperor's finest Space Marine chapters",
-      themes: Object.fromEntries(
-        Object.entries(guildThemes)
-          .filter(([code]) =>
-            [
-              'BA',
-              'BT',
-              'CF',
-              'DA_LOYALIST',
-              'DEATHWATCH',
-              'GREY_KNIGHTS',
-              'IF',
-              'IH_LOYALIST',
-              'LAMENTERS',
-              'RG_LOYALIST',
-              'SA',
-              'SW',
-              'UM',
-              'WS'
-            ].includes(code)
-          )
-          .sort(([a], [b]) => a.localeCompare(b))
-      )
-    },
-    {
-      id: 'special',
-      label: 'Special Themes',
-      icon: <Palette className="w-4 h-4" />,
-      description: 'Unique and experimental themes',
-      themes: Object.fromEntries(
-        Object.entries(specialThemes).sort(([a], [b]) => a.localeCompare(b))
-      )
-    },
-    {
-      id: 'xenos',
-      label: 'Xenos Threats',
-      icon: <Bug className="w-4 h-4" />,
-      description: 'Alien races and their craftworlds',
-      themes: Object.fromEntries(
-        Object.entries(guildThemes)
-          .filter(([code]) =>
-            [
-              'CRAFTWORLD_BIEL_TAN',
-              'CRAFTWORLD_SAIM_HANN',
-              'CRAFTWORLD_ULTHWE',
-              'DELDAR',
-              'ELDAR',
-              'GENESTEALER',
-              'HARLEQUINS',
-              'NECRONS',
-              'ORKS',
-              'TAU',
-              'TYRANIDS',
-              'VOTANN'
-            ].includes(code)
-          )
-          .sort(([a], [b]) => a.localeCompare(b))
-      )
-    }
-  ]
-
-  const toggleCategory = (categoryId: string) => {
-    const newExpanded = new Set(expandedCategories)
-    if (newExpanded.has(categoryId)) {
-      newExpanded.delete(categoryId)
-    } else {
-      newExpanded.add(categoryId)
-    }
-    setExpandedCategories(newExpanded)
+  const filtered = filterThemes(entries, group, search)
+  const active = entries.find((item) => item.code === activeThemeChoice)
+  const preview = entries.find((item) => item.code === previewThemeCode)
+  const busy = themeSaveState === 'saving'
+  const failed = themeSaveState === 'failed'
+  const current =
+    active?.name ??
+    (activeThemeChoice === 'guild' ? 'Guild default' : 'Current theme')
+  const shown = preview ?? active
+  const name = shown?.name ?? current
+  const palette = themeReady && 'name' in theme ? theme : undefined
+  const motto = palette?.motto
+  const filteredCount = Number(group !== 'all') + Number(search !== '')
+  const reset = () => {
+    setGroup('all')
+    setSearch('')
+    searchRef.current?.focus()
   }
+  const focusSummary = () => summary.current?.focus({ preventScroll: true })
 
-  const handleThemePreview = (themeCode: string) => {
-    const theme = allThemes[themeCode]
-    if (theme) {
-      applyThemeToCSS(theme)
-      setPreviewTheme(themeCode)
-      document.documentElement.setAttribute('data-theme', themeCode)
+  useEffect(() => () => previewTheme(null), [previewTheme])
+  useEffect(() => {
+    if (!previewThemeCode) return
+    const onEscape = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        document.querySelector('[role="dialog"][aria-modal="true"]')
+      )
+        return
+      if (event.target === searchRef.current && searchRef.current?.value) return
+      if (
+        event.target instanceof Node &&
+        summary.current?.contains(event.target)
+      )
+        focusSummary()
+      previewTheme(null)
     }
-  }
-
-  const handleThemeSelect = (themeCode: string) => {
-    if (allowSelection && onThemeSelect) {
-      onThemeSelect(themeCode)
-    } else {
-      handleThemePreview(themeCode)
-    }
-  }
-
-  const resetPreview = () => {
-    if (previewTheme) {
-      const originalTheme = allThemes[currentTheme]
-      if (originalTheme) {
-        applyThemeToCSS(originalTheme)
-        document.documentElement.setAttribute('data-theme', currentTheme)
-      }
-      setPreviewTheme(null)
-    }
-  }
-
-  const [saveError, setSaveError] = useState<string | null>(null)
-
-  const handleSaveTheme = async () => {
-    if (!previewTheme) return
-
-    setSaving(true)
-    setSaveSuccess(false)
-    setSaveError(null)
-
-    try {
-      const result = await saveTheme(previewTheme)
-
-      if (result.success) {
-        setSaveSuccess(true)
-        setPreviewTheme(null)
-        setTimeout(() => setSaveSuccess(false), 3000)
-      } else {
-        setSaveError(result.error || 'Failed to save theme')
-        setTimeout(() => setSaveError(null), 5000)
-      }
-    } catch (error) {
-      logger.error({ err: error }, 'Failed to save theme:')
-      setSaveError('An unexpected error occurred')
-      setTimeout(() => setSaveError(null), 5000)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const totalThemes = Object.keys(allThemes).length
-  const expandedThemesCount = categories
-    .filter((cat) => expandedCategories.has(cat.id))
-    .reduce((sum, cat) => sum + Object.keys(cat.themes).length, 0)
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
+  }, [previewThemeCode, previewTheme])
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-primary-wh40k">
-            Warhammer 40K Theme Collection
-          </h2>
-          <p className="text-secondary-wh40k mt-1">
-            {totalThemes} themes available • {expandedThemesCount} visible •
-            {previewTheme
-              ? ` Previewing: ${allThemes[previewTheme]?.name}`
-              : ' Click a category to explore'}
-          </p>
-        </div>
-
-        {previewTheme && (
-          <div className="flex flex-col gap-2 items-end">
-            <div className="flex gap-2">
-              <button
-                onClick={handleSaveTheme}
-                disabled={saving}
-                className="btn-accent-wh40k text-sm flex items-center gap-2"
-              >
-                {saving ? (
-                  <>Saving...</>
-                ) : saveSuccess ? (
-                  <>
-                    <Check className="w-4 h-4" /> Saved!
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-4 h-4" /> Save Theme
-                  </>
-                )}
-              </button>
-              <button onClick={resetPreview} className="btn-wh40k text-sm">
-                Reset Preview
-              </button>
-            </div>
-            {saveError && (
-              <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded-sm px-3 py-1">
-                {saveError}
+    <Panel
+      headingLevel={2}
+      title="Theme library"
+      className="overflow-visible [&>div:first-child]:items-center [&>div:first-child>div:first-child]:basis-auto [&>div:first-child>div:last-child]:basis-auto max-sm:[&>div:first-child]:justify-between"
+      meta={
+        <span className="hidden sm:inline">
+          Try a theme across your dashboard before applying it.
+        </span>
+      }
+      actions={
+        effects && (
+          <Button
+            className="min-h-11 gap-2 text-sm max-sm:gap-1 max-sm:px-2"
+            type="button"
+            variant="outline"
+            onClick={() => setExpanded((value) => !value)}
+            aria-expanded={expanded}
+            aria-controls={effectId}
+          >
+            <SlidersHorizontal aria-hidden className="size-4" />
+            <span className="max-sm:sr-only">Visual</span> Effects
+            <ChevronDown
+              aria-hidden
+              className={'size-4 ' + (expanded ? 'rotate-180' : '')}
+            />
+          </Button>
+        )
+      }
+    >
+      <div className="space-y-(--kit-gap)">
+        {effects && (
+          <div id={effectId} hidden={!expanded}>
+            {reducedMotion && (
+              <p className="mb-2 text-sm text-secondary-wh40k">
+                Effects are paused while your device requests reduced motion.
+                Your choices are saved on this device.
+              </p>
+            )}
+            {expanded && (
+              <div className="grid items-start gap-(--kit-gap) lg:grid-cols-2">
+                {effects}
               </div>
             )}
           </div>
         )}
-      </div>
-
-      {/* Quick Actions */}
-      <div className="flex gap-2">
-        <button
-          onClick={() =>
-            setExpandedCategories(new Set(categories.map((c) => c.id)))
+        <FilterBar
+          inlineSearch
+          search={
+            <label className="relative min-w-0 grow basis-48">
+              <span className="sr-only">Search themes</span>
+              <Search
+                aria-hidden
+                className="pointer-events-none absolute top-3.5 left-3 size-4 text-secondary-wh40k"
+              />
+              <input
+                type="search"
+                ref={searchRef}
+                value={search}
+                placeholder="Find a theme"
+                title="Search theme names or mottos"
+                onChange={(e) => setSearch(e.target.value)}
+                className="input-wh40k min-h-11 w-full min-w-0 px-3 pl-9 text-base sm:text-sm"
+              />
+            </label>
           }
-          className="text-xs px-2 py-1 rounded-sm bg-(--card-bg) text-secondary-wh40k hover:text-primary-wh40k border border-(--card-border)"
-        >
-          Expand All
-        </button>
-        <button
-          onClick={() => setExpandedCategories(new Set())}
-          className="text-xs px-2 py-1 rounded-sm bg-(--card-bg) text-secondary-wh40k hover:text-primary-wh40k border border-(--card-border)"
-        >
-          Collapse All
-        </button>
-      </div>
-
-      {/* Categories */}
-      <div className="space-y-3">
-        {categories.map((category) => {
-          const isExpanded = expandedCategories.has(category.id)
-          const themeCount = Object.keys(category.themes).length
-
-          if (themeCount === 0) return null
-
-          return (
-            <div
-              key={category.id}
-              className="border border-(--card-border) rounded-lg overflow-hidden bg-(--card-bg) hover:bg-card/80 transition-colors duration-200"
+          primaryFilters={
+            <select
+              aria-label="Theme collection"
+              value={group}
+              onChange={(e) => setGroup(e.target.value)}
+              className="input-wh40k min-h-11 min-w-0 grow basis-36 px-3 text-sm sm:grow-0 sm:basis-52"
             >
-              {/* Category Header */}
-              <button
-                onClick={() => toggleCategory(category.id)}
-                className="w-full px-4 py-3 flex items-center justify-between hover:bg-(--card-hover) transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="text-(--accent)">{category.icon}</span>
-                  <div className="text-left">
-                    <h3 className="font-semibold text-primary-wh40k">
-                      {category.label}
-                    </h3>
-                    <p className="text-xs text-secondary-wh40k">
-                      {category.description} • {themeCount} themes
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {isExpanded ? (
-                    <ChevronUp className="w-5 h-5 text-secondary-wh40k" />
-                  ) : (
-                    <ChevronDown className="w-5 h-5 text-secondary-wh40k" />
-                  )}
-                </div>
-              </button>
-
-              {/* Theme Grid (Collapsible) */}
-              {isExpanded && (
-                <div className="p-4 border-t border-(--card-border)">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                    {Object.entries(category.themes).map(([code, theme]) => {
-                      const isActive = code === currentTheme
-                      const isPreviewing = code === previewTheme
-
-                      return (
-                        <div
-                          key={code}
-                          className={`relative group cursor-pointer transition-all duration-300 ${
-                            isActive ? 'ring-2 ring-(--accent)' : ''
-                          } ${isPreviewing ? 'ring-2 ring-blue-400' : ''}`}
-                          onClick={() => handleThemeSelect(code)}
-                        >
-                          {/* Compact Theme Card */}
-                          <div
-                            className="p-3 rounded-lg border-2 transition-all duration-300 group-hover:border-opacity-60"
-                            style={{
-                              background: `linear-gradient(135deg, ${theme.background.from}, ${theme.background.to})`,
-                              borderColor: theme.primary
-                            }}
-                          >
-                            {/* Theme Header */}
-                            <div className="flex items-start justify-between mb-2">
-                              <div className="flex-1">
-                                <h4
-                                  className="font-bold text-sm leading-tight"
-                                  style={{ color: theme.text.primary }}
-                                >
-                                  {theme.name}
-                                </h4>
-                                <div
-                                  className="text-xs opacity-75 mt-0.5"
-                                  style={{ color: theme.text.accent }}
-                                >
-                                  {code}
-                                </div>
-                              </div>
-
-                              {theme.heraldry && (
-                                <span className="text-lg ml-2" title="Heraldry">
-                                  {theme.heraldry}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Color Swatches */}
-                            <div className="flex gap-1 mb-2">
-                              <div
-                                className="w-6 h-3 rounded-sm border border-white/20"
-                                style={{ backgroundColor: theme.primary }}
-                                title="Primary"
-                              />
-                              <div
-                                className="w-6 h-3 rounded-sm border border-white/20"
-                                style={{ backgroundColor: theme.secondary }}
-                                title="Secondary"
-                              />
-                              <div
-                                className="w-6 h-3 rounded-sm border border-white/20"
-                                style={{ backgroundColor: theme.accent }}
-                                title="Accent"
-                              />
-                            </div>
-
-                            {/* Motto (if exists) */}
-                            {theme.motto && (
-                              <p
-                                className="text-xs italic opacity-80 line-clamp-2"
-                                style={{ color: theme.text.secondary }}
-                              >
-                                &quot;{theme.motto}&quot;
-                              </p>
-                            )}
-
-                            {/* Status Indicators */}
-                            {(isActive || isPreviewing) && (
-                              <div className="absolute top-2 right-2 flex gap-1">
-                                {isActive && (
-                                  <div
-                                    className="w-2 h-2 bg-green-400 rounded-full"
-                                    title="Current Theme"
-                                  />
-                                )}
-                                {isPreviewing && (
-                                  <div
-                                    className="w-2 h-2 bg-blue-400 rounded-full"
-                                    title="Previewing"
-                                  />
-                                )}
-                              </div>
-                            )}
-
-                            {/* Hover overlay */}
-                            <div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex items-center justify-center">
-                              <span className="text-white font-medium text-xs bg-black/50 px-2 py-0.5 rounded-sm">
-                                {allowSelection ? 'Select' : 'Preview'}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
+              <option value="all">All collections</option>
+              {collections.map((item) => {
+                const count = entries.filter(
+                  (entry) => entry.group === item
+                ).length
+                return count ? (
+                  <option key={item} value={item}>
+                    {item} ({count})
+                  </option>
+                ) : null
+              })}
+            </select>
+          }
+          activeCount={filteredCount}
+          onReset={reset}
+        />
+        <div
+          tabIndex={-1}
+          ref={summary}
+          className="sticky top-14 z-10 flex scroll-mt-16 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-(--card-border) bg-(--dropdown-bg-solid) p-2 shadow-md focus-visible:outline-2 focus-visible:outline-(--text-primary) sm:p-3"
+        >
+          <div
+            className="flex min-w-0 grow basis-36 items-center gap-2.5"
+            role="status"
+            aria-atomic="true"
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-(--accent)/15 text-primary-wh40k">
+              {preview ? (
+                <Eye className="size-5" aria-hidden />
+              ) : (
+                <Palette aria-hidden className="size-5" />
               )}
+            </span>
+            <div className="min-w-0 text-xs text-secondary-wh40k">
+              <p className="font-medium">
+                {preview
+                  ? 'Preview'
+                  : busy
+                    ? 'Saving…'
+                    : failed
+                      ? 'Applied here only'
+                      : themeSaveState === 'saved'
+                        ? 'Saved'
+                        : 'Current theme'}
+              </p>
+              <p className="text-sm font-bold wrap-anywhere text-primary-wh40k sm:text-base">
+                {name}
+                {shown?.code === 'guild' && palette ? ' · ' + palette.name : ''}
+              </p>
+              {preview ? (
+                <p>Current · {current}</p>
+              ) : failed ? (
+                <p role="alert">Could not save to your profile.</p>
+              ) : motto ? (
+                <p className="hidden sm:block">{motto}</p>
+              ) : null}
             </div>
-          )
-        })}
-      </div>
-
-      {/* Instructions */}
-      <div className="text-center text-sm text-secondary-wh40k space-y-1 pt-4">
-        <p>
-          Click any theme to{' '}
-          {allowSelection ? 'select it' : 'preview it instantly'}
-        </p>
-        {!allowSelection && (
-          <p>
-            Use the &quot;Reset Preview&quot; button to return to your current
-            theme
+          </div>
+          {preview ? (
+            <div className="flex w-full gap-2 sm:w-auto">
+              <Button
+                className="min-h-11 flex-1 text-sm sm:flex-auto"
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  previewTheme(null)
+                  focusSummary()
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                className="min-h-11 grow gap-1.5 text-sm"
+                type="button"
+                disabled={!themeReady || busy}
+                onClick={() => {
+                  void setTheme(preview.code)
+                  focusSummary()
+                }}
+              >
+                <Check aria-hidden className="size-4" />
+                {themeReady ? 'Apply theme' : 'Loading…'}
+              </Button>
+            </div>
+          ) : failed ? (
+            <Button
+              className="min-h-11 text-sm"
+              type="button"
+              onClick={() => {
+                void setTheme(activeThemeChoice)
+                focusSummary()
+              }}
+            >
+              Retry save
+            </Button>
+          ) : (
+            <span
+              className="text-xs font-medium text-secondary-wh40k tabular-nums"
+              aria-live="polite"
+            >
+              {filteredCount ? filtered.length + ' of ' : ''}
+              {entries.length} themes
+            </span>
+          )}
+        </div>
+        {filtered.length ? (
+          <ThemeGrid
+            items={filtered}
+            active={activeThemeChoice}
+            preview={previewThemeCode}
+            palette={palette}
+            disabled={busy}
+            onChoose={(code) =>
+              previewTheme(code === activeThemeChoice ? null : code)
+            }
+          />
+        ) : (
+          <p
+            className="py-6 text-center text-sm text-secondary-wh40k"
+            role="status"
+          >
+            No matching themes. Try a different name or collection.
           </p>
         )}
       </div>
-    </div>
+    </Panel>
   )
 }
-
-export default ThemePreviewPanel

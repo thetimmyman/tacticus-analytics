@@ -1,6 +1,6 @@
 import { Suspense } from 'react'
 import { createPageMetadata } from '@/app/lib/metadata'
-import CoresPage from '@/app/(dashboard)/wars/_components/CoresPage'
+import WarCombinations from '@/app/(dashboard)/wars/_components/WarCombinations'
 
 export const metadata = createPageMetadata({
   title: 'Defense Cores',
@@ -11,8 +11,8 @@ export const metadata = createPageMetadata({
 
 export default function Page() {
   return (
-    <Suspense fallback={null}>
-      <CoresPage side="defense" />
+    <Suspense fallback={<p role="status">Loading cores…</p>}>
+      <WarCombinations size={3} side="defense" />
     </Suspense>
   )
 }

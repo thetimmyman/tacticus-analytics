@@ -1,9 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Ban, Loader2 } from 'lucide-react'
-import clsx from 'clsx'
-import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { CalendarDays, Loader2, RotateCcw } from 'lucide-react'
+import { lapNumbering } from '@/app/components/dashboard-summary/lap-numbering'
+import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
+import { EncounterPicker } from './seasonal-hub/EncounterPicker'
 import { mergeReusableRoles } from '@/app/lib/boss-ops/roles'
 import type {
   SeasonalBossCardData,
@@ -11,102 +12,68 @@ import type {
   SeasonalEncounterData,
   SeasonalHubRoleEntry
 } from '../seasonal-hub-utils'
-import type { ReusableHeraldRole } from './seasonal-hub/types'
 import {
   encounterSectionId,
-  isEncounterSkipped,
   loadSeasonalHubSeason,
   reusableRolesFromHubData
 } from './seasonal-hub/message-state'
-import { StatusPill } from './seasonal-hub/encounter-blocks'
 import { OpsPanel } from './seasonal-hub/OpsPanel'
 
-type SeasonalBossHubProps = {
-  data: SeasonalBossHubData | null
+type SwitchRequest = {
+  season: string
+  cardKey: string | null
+  scrollId?: string
+  destination: string
 }
 
-function ActiveEncounterDetail({
-  card,
+export function SeasonalBossHub({
   data,
-  reusableRoles,
-  onRememberRoles,
+  id,
+  tabs,
+  active,
   onDirtyChange
 }: {
-  card: SeasonalBossCardData
   data: SeasonalBossHubData
-  reusableRoles: ReusableHeraldRole[]
-  onRememberRoles: (roles: SeasonalHubRoleEntry[]) => void
-  onDirtyChange?: (dirty: boolean) => void
+  id: string
+  tabs: React.ReactNode
+  active: boolean
+  onDirtyChange: (dirty: boolean) => void
 }) {
-  return (
-    <OpsPanel
-      card={card}
-      data={data}
-      reusableRoles={reusableRoles}
-      onRememberRoles={onRememberRoles}
-      onDirtyChange={onDirtyChange}
-    />
-  )
-}
-
-export function SeasonalBossHub({ data }: SeasonalBossHubProps) {
   const [selectedSeason, setSelectedSeason] = useState(
-    String(data?.seasonNumber ?? '')
+    String(data.seasonNumber)
   )
-  const [seasonDataByNumber, setSeasonDataByNumber] = useState<
-    Record<string, SeasonalBossHubData>
-  >(() =>
-    data
-      ? {
-          ...(data.seasonsByNumber ?? {}),
-          [String(data.seasonNumber)]: data
-        }
-      : {}
+  const [cache, setCache] = useState<Record<string, SeasonalBossHubData>>({})
+  const seasons = useMemo(
+    () => ({
+      ...cache,
+      ...data.seasonsByNumber,
+      [String(data.seasonNumber)]: data
+    }),
+    [cache, data]
   )
-  useEffect(() => {
-    if (!data) return
-    const primarySeason = String(data.seasonNumber)
-    const incomingSeasons = data.seasonsByNumber ?? {}
-    setSeasonDataByNumber((current) => {
-      const alreadyCurrent =
-        current[primarySeason] === data &&
-        Object.entries(incomingSeasons).every(
-          ([season, hub]) => current[season] === hub
-        )
-      return alreadyCurrent
-        ? current
-        : { ...current, ...incomingSeasons, [primarySeason]: data }
-    })
-  }, [data])
-  const [loadingSeason, setLoadingSeason] = useState<string | null>(null)
-  const [seasonLoadError, setSeasonLoadError] = useState<string | null>(null)
-  const [selectedCardKey, setSelectedCardKey] = useState<string | null>(null)
+  const [loading, setLoading] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null)
+  const [pending, setPending] = useState<SwitchRequest | null>(null)
+  const request = useRef(0)
   const [rememberedRolesByGuild, setRememberedRolesByGuild] = useState<
     Record<string, SeasonalHubRoleEntry[]>
   >({})
 
-  // A ref, not state: it only gates imperative switches.
-  const opsPanelDirtyRef = useRef(false)
-  const handleOpsPanelDirtyChange = useCallback((dirty: boolean) => {
-    opsPanelDirtyRef.current = dirty
-  }, [])
-  const confirmDiscardOpsEdits = () =>
-    !opsPanelDirtyRef.current ||
-    window.confirm(
-      'You have unsaved ops edits on this encounter. Discard them?'
-    )
+  const dirty = useRef(false)
+  const handleDirty = useCallback(
+    (value: boolean) => {
+      dirty.current = value
+      onDirtyChange(value)
+    },
+    [onDirtyChange]
+  )
 
-  const reusableRoleScope = data?.guildCode ?? '__default__'
+  const reusableRoleScope = data.guildCode ?? '__default__'
   const loadedHubData = useMemo(
-    () =>
-      data
-        ? {
-            ...data,
-            seasonsByNumber: seasonDataByNumber
-          }
-        : null,
-    [data, seasonDataByNumber]
+    () => ({ ...data, seasonsByNumber: seasons }),
+    [data, seasons]
   )
   const reusableRolesFromData = useMemo(
     () => reusableRolesFromHubData(loadedHubData),
@@ -131,282 +98,292 @@ export function SeasonalBossHub({ data }: SeasonalBossHubProps) {
     }))
   }
 
-  const selectSeason = async (season: string) => {
-    // Switching seasons remounts the ops panel; confirm before dropping edits.
-    if (season !== selectedSeason && !confirmDiscardOpsEdits()) return
-    if (seasonDataByNumber[season]) {
-      setSelectedSeason(season)
-      setSelectedCardKey(null)
-      setSeasonLoadError(null)
-      return
-    }
-
-    setLoadingSeason(season)
-    setSeasonLoadError(null)
-    try {
-      const hub = await loadSeasonalHubSeason(season)
-      setSeasonDataByNumber((current) => ({
-        ...current,
-        [season]: hub
-      }))
-      setSelectedSeason(season)
-      setSelectedCardKey(null)
-    } catch {
-      setSeasonLoadError(`Could not load season ${season}. Please try again.`)
-    } finally {
-      setLoadingSeason(null)
-    }
-  }
-
-  const activeData = useMemo(() => {
-    if (!data) return null
-    return seasonDataByNumber[selectedSeason] ?? null
-  }, [data, seasonDataByNumber, selectedSeason])
-
-  const cards = useMemo(() => {
-    if (!activeData) return []
-    return activeData.groups.flatMap((group) => group.cards)
-  }, [activeData])
-
-  const filteredGroups = useMemo(() => {
-    if (!activeData) return []
-    return activeData.groups.filter((group) => group.cards.length > 0)
-  }, [activeData])
-
-  const visibleCards = useMemo(
-    () => filteredGroups.flatMap((group) => group.cards),
-    [filteredGroups]
+  // Apply acknowledged writes to the season in memory. A fresh server
+  // snapshot supersedes patches belonging to the previous snapshot.
+  const [changes, setChanges] = useState<
+    Record<
+      string,
+      { source: SeasonalBossCardData; value: SeasonalBossCardData }
+    >
+  >({})
+  const [saving, setSaving] = useState(false)
+  const activeData: SeasonalBossHubData = seasons[selectedSeason] ?? data
+  const sourceCards = useMemo(
+    () => activeData.groups.flatMap((group) => group.cards),
+    [activeData]
   )
+  const cards = useMemo(
+    () =>
+      sourceCards.map((card) => {
+        const entry = changes[card.key]
+        return entry?.source === card ? entry.value : card
+      }),
+    [sourceCards, changes]
+  )
+  const recordSave = (value: SeasonalBossCardData) => {
+    const source = sourceCards.find((card) => card.key === value.key)
+    if (source)
+      setChanges((prev) => ({ ...prev, [source.key]: { source, value } }))
+  }
+  const handleSaving = useCallback((value: boolean) => {
+    if (value) {
+      request.current += 1
+      setLoading(null)
+    }
+    setSaving(value)
+  }, [])
+  const lap = useMemo(
+    () =>
+      lapNumbering(
+        cards.flatMap((card) =>
+          [card.mainEncounter, ...card.sideEncounters].flatMap(
+            (encounter) =>
+              encounter.battleMetrics?.tokensByLoop.map(
+                (loop) => loop.loopIndex
+              ) ?? []
+          )
+        )
+      ),
+    [cards]
+  )
+  const selected = cards.find((card) => card.key === selectedKey) ?? cards[0]
+  const options = data.seasonOptions ?? []
+
+  // Changing views leaves the editor in place. A hidden panel must not open
+  // a discard dialog over the library when a slow response arrives.
+  useEffect(() => {
+    if (!active) setLoading(null)
+    return () => {
+      request.current += 1
+    }
+  }, [active])
 
   useEffect(() => {
     if (!pendingScrollId) return
     const frame = window.requestAnimationFrame(() => {
-      document
-        .getElementById(pendingScrollId)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      const section = document.getElementById(pendingScrollId)
+      section?.focus({ preventScroll: true })
+      section?.scrollIntoView({
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'instant'
+          : 'smooth',
+        block: 'start'
+      })
       setPendingScrollId(null)
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [pendingScrollId, selectedCardKey])
+  }, [pendingScrollId])
 
-  if (!data || !activeData || activeData.groups.length === 0) return null
-
-  const totalBosses = cards.length
-  const selectedSeasonIsCurrent =
-    activeData.seasonNumber === data.currentSeasonNumber
-  const selectedCard =
-    visibleCards.find((card) => card.key === selectedCardKey) ??
-    visibleCards[0] ??
-    null
+  const apply = (choice: SwitchRequest) => {
+    setPending(null)
+    handleDirty(false)
+    setSelectedSeason(choice.season)
+    setSelectedKey(choice.cardKey)
+    setPendingScrollId(choice.scrollId ?? null)
+  }
+  const choose = (choice: SwitchRequest) => {
+    // Recheck on arrival, since the user can edit while the new lineup loads.
+    if (dirty.current) setPending(choice)
+    else apply(choice)
+  }
+  const selectSeason = async (season: string) => {
+    if (saving) return
+    const id = ++request.current
+    setFailed(null)
+    setLoading(null)
+    if (season === selectedSeason) return
+    const choice = { season, cardKey: null, destination: 'season ' + season }
+    if (seasons[season]) {
+      choose(choice)
+      return
+    }
+    setLoading(season)
+    try {
+      const hub = await loadSeasonalHubSeason(season)
+      if (request.current !== id) return
+      if (hub.guildCode !== data.guildCode) throw new Error('Guild changed')
+      setCache((prev) => ({ ...prev, [hub.seasonNumber]: hub }))
+      choose(choice)
+    } catch {
+      if (request.current === id) setFailed(season)
+    } finally {
+      if (request.current === id) setLoading(null)
+    }
+  }
   const selectEncounter = (
     card: SeasonalBossCardData,
-    encounter?: SeasonalEncounterData
+    side?: SeasonalEncounterData
   ) => {
-    // Switching cards remounts the ops panel; confirm first. Same-card jumps never prompt.
-    if (card.key !== selectedCard?.key && !confirmDiscardOpsEdits()) return
-    setSelectedCardKey(card.key)
-    setPendingScrollId(encounterSectionId(card.key, encounter?.key))
+    if (saving) return
+    request.current += 1
+    setLoading(null)
+    setFailed(null)
+    const scrollId = encounterSectionId(card.key, side?.key)
+    if (card.key === selected?.key) {
+      setPendingScrollId(scrollId)
+      return
+    }
+    choose({
+      season: selectedSeason,
+      cardKey: card.key,
+      scrollId,
+      destination: side?.bossName ?? card.bossName
+    })
   }
 
   return (
-    <>
-      <section className="space-y-4 border-b border-(--card-border) pb-6">
-        <div className="rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_55%,transparent)] p-4">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h2 className="text-2xl font-bold text-primary-wh40k">
-                Season {activeData.seasonNumber}
-              </h2>
-              <div className="mt-1 flex flex-wrap gap-2 text-xs text-(--text-tertiary)">
-                <span>
-                  {totalBosses} {selectedSeasonIsCurrent ? 'current' : 'season'}{' '}
-                  bosses
-                </span>
-              </div>
-            </div>
-
-            {data.seasonOptions && data.seasonOptions.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                {data.seasonOptions.map((option) => {
-                  const displayLabel = (option.label.split('·')[0] ?? '').trim()
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => {
-                        if (option.available) void selectSeason(option.value)
-                      }}
-                      disabled={!option.available || loadingSeason !== null}
-                      aria-busy={loadingSeason === option.value}
-                      aria-pressed={selectedSeason === option.value}
-                      className={clsx(
-                        'rounded-md border px-2 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] transition-colors sm:px-3 sm:text-sm sm:tracking-[0.12em]',
-                        selectedSeason === option.value
-                          ? 'border-accent-wh40k bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-(--accent)'
-                          : 'border-transparent bg-transparent text-secondary-wh40k hover:border-(--card-border) hover:text-primary-wh40k',
-                        !option.available && 'cursor-not-allowed opacity-35'
-                      )}
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        {loadingSeason === option.value && (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        )}
-                        {displayLabel}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-          {seasonLoadError && (
-            <p className="mt-3 text-xs text-red-300" role="alert">
-              {seasonLoadError}
-            </p>
-          )}
-        </div>
-
-        {filteredGroups.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
-            <aside className="rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_65%,transparent)] p-2 xl:sticky xl:top-32 xl:max-h-[calc(100vh-9rem)] xl:overflow-auto">
-              <div className="px-2 py-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-(--text-tertiary)">
-                Encounters
-              </div>
-              {/* Scrollable strip on mobile; block list with side-encounter detail on desktop. */}
-              <div className="flex gap-2 overflow-x-auto pb-1 xl:hidden">
-                {visibleCards.map((card) => (
-                  <button
-                    key={card.key}
-                    type="button"
-                    onClick={() => selectEncounter(card)}
-                    aria-pressed={selectedCard?.key === card.key}
-                    className={clsx(
-                      'flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1.5',
-                      selectedCard?.key === card.key
-                        ? 'border-[color-mix(in_srgb,var(--accent)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]'
-                        : 'border-transparent bg-[color-mix(in_srgb,var(--bg-tertiary)_50%,transparent)] hover:border-(--card-border)'
-                    )}
-                  >
-                    <span className="text-[11px] font-semibold uppercase tracking-wide text-(--text-tertiary)">
-                      {card.difficultyCode}
-                    </span>
-                    <BossPortrait
-                      bossName={card.bossName}
-                      lookupName={card.portraitLookupName}
-                      size="small"
-                      variant="thumbnail"
-                    />
-                    <StatusPill card={card} />
-                  </button>
-                ))}
-              </div>
-
-              <div className="hidden xl:block xl:space-y-1">
-                {visibleCards.map((card) => (
-                  <div
-                    key={card.key}
-                    className={clsx(
-                      'group/nav min-w-0 rounded-md border transition-colors',
-                      selectedCard?.key === card.key
-                        ? 'border-[color-mix(in_srgb,var(--accent)_50%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]'
-                        : 'border-transparent hover:border-(--card-border) hover:bg-[color-mix(in_srgb,var(--bg-tertiary)_50%,transparent)]'
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => selectEncounter(card)}
-                      className="grid w-full grid-cols-[42px_minmax(0,1fr)_auto] items-center gap-2 px-2 py-2 text-left"
-                    >
-                      <BossPortrait
-                        bossName={card.bossName}
-                        lookupName={card.portraitLookupName}
-                        size="small"
-                        variant="thumbnail"
-                      />
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-primary-wh40k">
-                          {card.bossName}
-                        </span>
-                        <span className="block truncate text-[11px] uppercase tracking-wide text-(--text-tertiary)">
-                          {card.difficultyCode} · {card.boardId}
-                        </span>
-                      </span>
-                      {data.canManageHerald ? (
-                        <StatusPill card={card} />
-                      ) : (
-                        <span className="rounded-md border border-(--card-border) px-2 py-1 text-[11px] font-semibold uppercase text-(--text-tertiary)">
-                          {card.difficultyCode}
-                        </span>
-                      )}
-                    </button>
-                    {card.sideEncounters.length > 0 && (
-                      <div className="hidden px-2 pb-2 xl:block">
-                        <div className="space-y-1">
-                          {card.sideEncounters.map((encounter) => {
-                            const skipped = isEncounterSkipped(encounter)
-                            return (
-                              <button
-                                key={encounter.key}
-                                type="button"
-                                onClick={() => selectEncounter(card, encounter)}
-                                title={`${encounter.bossName} · ${encounter.boardId}${skipped ? ' · Skipped' : ''}`}
-                                className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-secondary-wh40k hover:bg-black/20 hover:text-primary-wh40k"
-                              >
-                                <span className="min-w-0">
-                                  <span
-                                    className={clsx(
-                                      'block wrap-break-word font-medium leading-snug',
-                                      skipped
-                                        ? 'text-(--text-tertiary) line-through'
-                                        : 'text-secondary-wh40k'
-                                    )}
-                                  >
-                                    {encounter.bossName}
-                                  </span>
-                                  <span className="mt-0.5 block break-all text-[11px] uppercase tracking-wide text-(--text-tertiary)">
-                                    {encounter.boardId}
-                                  </span>
-                                </span>
-                                {skipped && (
-                                  <Ban
-                                    className="h-3.5 w-3.5 shrink-0 text-(--text-tertiary)"
-                                    aria-label="Skipped"
-                                  />
-                                )}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </aside>
-
-            <div className="min-w-0 space-y-3">
-              {selectedCard ? (
-                <ActiveEncounterDetail
-                  key={`${selectedSeason}-${selectedCard.key}`}
-                  card={selectedCard}
-                  data={activeData}
-                  reusableRoles={reusableRoles}
-                  onRememberRoles={rememberReusableRoles}
-                  onDirtyChange={handleOpsPanelDirtyChange}
+    <div className="min-w-0 space-y-(--kit-gap)">
+      <div className="grid min-w-0 items-center gap-2 sm:flex sm:flex-wrap sm:justify-between">
+        {tabs}
+        <div hidden={!active}>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            {options.length > 0 ? (
+              <label className="relative min-w-0 max-w-full flex-1 sm:flex-initial">
+                <CalendarDays
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-secondary-wh40k"
                 />
+                <select
+                  aria-label="Raid season"
+                  disabled={saving}
+                  value={loading ?? selectedSeason}
+                  onChange={(event) => {
+                    const selected = options.find(
+                      (option) => option.value === event.currentTarget.value
+                    )
+                    if (selected?.available) {
+                      void selectSeason(String(selected.seasonNumber))
+                    }
+                  }}
+                  className="min-h-11 w-full min-w-0 max-w-full rounded-lg [--select-arrow-space:1.6rem] [background-size:16px_16px] [background-position:right_4px_center] sm:[--select-arrow-space:2.5rem] border border-(--card-border) bg-(--card-bg) pl-10 text-sm font-semibold text-primary-wh40k"
+                >
+                  {options.map((option) => (
+                    <option
+                      key={option.value}
+                      value={option.value}
+                      disabled={!option.available}
+                    >
+                      Season {option.seasonNumber}
+                      {option.isCurrent
+                        ? ' · Current'
+                        : option.offset === -1
+                          ? ' · Prior'
+                          : option.offset === 1
+                            ? ' · Next'
+                            : ''}
+                      {!option.available ? ' · Unavailable' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <h2 className="text-lg font-semibold text-primary-wh40k">
+                Season {selectedSeason}
+              </h2>
+            )}
+            <span
+              role="status"
+              className="flex items-center gap-1.5 text-sm text-secondary-wh40k"
+            >
+              {loading ? (
+                <>
+                  <Loader2
+                    className="size-4 motion-safe:animate-spin"
+                    aria-hidden
+                  />
+                  Loading season {loading} · Viewing {selectedSeason}
+                </>
               ) : (
-                <div className="rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_65%,transparent)] p-8 text-center text-sm text-(--text-tertiary)">
-                  No seasonal encounters available.
-                </div>
+                <>
+                  {cards.length} {cards.length === 1 ? 'boss' : 'bosses'}
+                </>
               )}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div
+        role="tabpanel"
+        id={id + '-season-view'}
+        aria-labelledby={id + '-season'}
+        hidden={!active}
+        className="min-w-0 space-y-(--kit-gap)"
+      >
+        {saving && (
+          <p className="text-sm text-secondary-wh40k" role="status">
+            Saving changes. You can switch encounters when the save finishes.
+          </p>
+        )}
+        {failed && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-(--danger) px-3 py-1 text-sm text-primary-wh40k"
+          >
+            <span className="min-w-0 flex-1">
+              Could not load season {failed}. Still viewing season{' '}
+              {selectedSeason}.
+            </span>
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 font-semibold hover:bg-(--hover-bg)"
+              onClick={() => void selectSeason(failed)}
+            >
+              <RotateCcw aria-hidden className="size-4" />
+              Retry
+            </button>
+          </div>
+        )}
+        {selected ? (
+          <div className="grid min-w-0 grid-cols-1 gap-(--kit-gap) xl:grid-cols-[minmax(15rem,23%)_minmax(0,1fr)]">
+            <EncounterPicker
+              cards={cards}
+              selected={selected}
+              showSetup={Boolean(
+                activeData.canManageHerald && !activeData.opsLoadFailed
+              )}
+              onSelect={selectEncounter}
+            />
+            <div className="min-w-0">
+              <OpsPanel
+                key={selectedSeason + '-' + selected.key}
+                card={selected}
+                lap={lap}
+                data={activeData}
+                reusableRoles={reusableRoles}
+                onRememberRoles={rememberReusableRoles}
+                onDirtyChange={handleDirty}
+                onSaved={recordSave}
+                onSaving={handleSaving}
+              />
             </div>
           </div>
         ) : (
-          <div className="rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_65%,transparent)] p-8 text-center text-sm text-(--text-tertiary)">
-            No seasonal encounters available.
+          <div className="rounded-xl border border-dashed border-(--card-border) p-6 text-center">
+            <h2 className="font-semibold text-primary-wh40k">
+              No encounters for season {selectedSeason}
+            </h2>
+            <p className="mt-1 text-sm text-secondary-wh40k">
+              {options.some(
+                (option) => option.available && option.value !== selectedSeason
+              )
+                ? 'Choose another season or browse all playbooks.'
+                : 'Browse all playbooks to find a boss guide.'}
+            </p>
           </div>
         )}
-      </section>
-    </>
+      </div>
+      <ConfirmDialog
+        open={!!pending}
+        title="Discard unsaved changes?"
+        description={`Switching to ${pending?.destination} will discard your edits for ${selected?.bossName} in season ${selectedSeason}.`}
+        tone="danger"
+        cancelLabel="Keep editing"
+        confirmLabel="Discard changes"
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          if (pending) apply(pending)
+        }}
+      />
+    </div>
   )
 }

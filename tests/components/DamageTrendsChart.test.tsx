@@ -32,6 +32,9 @@ vi.mock('@/app/components/RechartsWrapper', () => ({
   ResponsiveContainer: ({ children }: { children: ReactNode }) => (
     <div data-testid="responsive-container">{children}</div>
   ),
+  ComposedChart: ({ children }: { children: ReactNode }) => (
+    <div>{children}</div>
+  ),
   LineChart: ({ children }: { children: ReactNode }) => (
     <div data-testid="line-chart">{children}</div>
   ),
@@ -94,6 +97,95 @@ describe('DamageTrendsChart', () => {
     expect(await screen.findByText('No Historical Data')).toBeInTheDocument()
   })
 
+  it('can retry a failed report without showing details returned by the service', async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        createJsonResponse({ message: 'raw error' }, false, 500)
+      )
+      .mockResolvedValueOnce(createJsonResponse({ seasons: [] }))
+    render(
+      <DamageTrendsChart playerName="Example Reader" guildCode="EXAMPLE" />
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Retry damage history' })
+    )
+    expect(screen.queryByText('raw error')).not.toBeInTheDocument()
+    expect(await screen.findByText('No Historical Data')).toBeInTheDocument()
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('treats a restricted report separately from missing data', async () => {
+    global.fetch = vi.fn().mockResolvedValue(createJsonResponse({}, false, 403))
+    render(
+      <DamageTrendsChart playerName="Example Reader" guildCode="EXAMPLE" />
+    )
+    expect(await screen.findByText(/Meta Atlas access/)).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Retry/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it('clears the previous report and cancels its pending request on a player change', async () => {
+    const fetchHistory = vi
+      .fn()
+      .mockResolvedValueOnce(createJsonResponse({ seasons: [] }))
+      .mockImplementation(() => new Promise(() => {}))
+    global.fetch = fetchHistory
+    const { rerender } = render(
+      <DamageTrendsChart playerName="Example Reader" guildCode="EXAMPLE" />
+    )
+    expect(await screen.findByText('No Historical Data')).toBeInTheDocument()
+    rerender(<DamageTrendsChart playerName="Example New" guildCode="EXAMPLE" />)
+    expect(screen.queryByText('No Historical Data')).not.toBeInTheDocument()
+    expect(fetchHistory.mock.calls[0]?.[1]?.signal.aborted).toBe(true)
+    expect(fetchHistory.mock.calls[1]?.[0]).toContain('player_name=Example+New')
+  })
+
+  it('keeps targets after the sixth available and restores a readable default', async () => {
+    const rows = Array.from({ length: 8 }, (_, i) => ({
+      season: '112',
+      boss_type: 'Target ' + (i + 1),
+      total_attacks: 1,
+      total_damage: i + 10,
+      avg_damage: i + 10,
+      best_damage: i + 10
+    }))
+    global.fetch = vi.fn().mockResolvedValue(
+      createJsonResponse({
+        seasons: [
+          {
+            season: '112',
+            total_damage: 108,
+            total_attacks: 8,
+            avg_damage_per_attack: 14,
+            bosses_fought: 8,
+            best_boss: 'Target 8',
+            best_boss_damage: 17
+          }
+        ],
+        boss_breakdown: rows,
+        trends: { has_enough_data: false, trendline_points: [] }
+      })
+    )
+    render(
+      <DamageTrendsChart playerName="Example Reader" guildCode="EXAMPLE" />
+    )
+    fireEvent.click(await screen.findByText('By Boss'))
+    const targets = rows.map((row) =>
+      screen.getByRole('button', { name: row.boss_type })
+    )
+    expect(targets.length).toBe(8)
+    const last = targets.find(
+      (btn) => btn.getAttribute('aria-pressed') === 'false'
+    )!
+    expect(last).toBeVisible()
+    fireEvent.click(last)
+    expect(last).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset bosses' }))
+    expect(last).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByText(/CAGR/)).not.toBeInTheDocument()
+  })
   it('renders data and toggles to boss view', async () => {
     global.fetch = vi.fn(async () =>
       createJsonResponse({
@@ -171,6 +263,11 @@ describe('DamageTrendsChart', () => {
       expect(screen.getByText('Avg Damage per Attack')).toBeInTheDocument()
     })
 
+    const jump = screen.getByRole('button', { name: /S81.*Beta/ })
+    fireEvent.click(jump)
+    const summary = document.activeElement
+    expect(summary?.tagName).toBe('SUMMARY')
+    expect(summary?.closest('details')).toHaveAttribute('open')
     fireEvent.click(screen.getByText('By Boss'))
 
     expect(screen.getByText('Avg Damage by Boss')).toBeInTheDocument()

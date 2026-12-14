@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/app/lib/db'
+import { completeRows } from '@/app/lib/analytics/complete-rows'
 import { requireRoleForApi } from '@/app/lib/auth'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('api.guild-war.export')
@@ -22,9 +23,12 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
 
     let matchQuery = supabase
       .from('guild_war_matches')
-      .select('*')
+      .select(
+        'war_id, opponent_guild_name, opponent_guild_code, war_status, war_result, guild_score, opponent_score, war_start_date, war_end_date, war_season, battlefield_level'
+      )
       .eq('guild_code', guildCode)
-      .order('war_start_date', { ascending: false })
+      .order('war_start_date', { ascending: false, nullsFirst: false })
+      .order('war_id', { ascending: false })
 
     if (warIds && warIds.length > 0) {
       matchQuery = matchQuery.in('war_id', warIds)
@@ -44,49 +48,57 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
 
     const matchWarIds = matches.map((m) => m.war_id)
 
-    const [zonesResult, participationResult, attemptsResult] =
-      await Promise.all([
-        supabase
-          .from('guild_war_zones')
-          .select('*')
-          .eq('guild_code', guildCode)
-          .in('war_id', matchWarIds)
-          .order('zone_number'),
-        supabase
-          .from('guild_war_participation')
-          .select('*')
-          .eq('guild_code', guildCode)
-          .in('war_id', matchWarIds),
-        supabase
-          .from('guild_war_player_attempts')
-          .select('*')
-          .eq('guild_code', guildCode)
-          .in('war_id', matchWarIds)
-          .order('attempt_number')
-      ])
-
-    if (zonesResult.error) {
-      logger.error(
-        { error: zonesResult.error },
-        'Error fetching zones for export'
+    // A single export can exceed the database page limit. Read only fields
+    // needed by the file and do not return a partial download on failure.
+    const [zones, participation, attempts] = await Promise.all([
+      completeRows(
+        (from, to) =>
+          supabase
+            .from('guild_war_zones')
+            .select(
+              'id, war_id, zone_number, zone_type, zone_status, zone_name, assigned_players',
+              { count: 'exact' }
+            )
+            .eq('guild_code', guildCode)
+            .in('war_id', matchWarIds)
+            .order('zone_number')
+            .order('id')
+            .range(from, to),
+        (row) => row.id
+      ),
+      completeRows(
+        (from, to) =>
+          supabase
+            .from('guild_war_participation')
+            .select(
+              'id, war_id, user_id, display_name, role, opted_in, attempts_used, attempts_remaining, score, exhausted_units',
+              { count: 'exact' }
+            )
+            .eq('guild_code', guildCode)
+            .in('war_id', matchWarIds)
+            .order('id')
+            .range(from, to),
+        (row) => row.id
+      ),
+      completeRows(
+        (from, to) =>
+          supabase
+            .from('guild_war_player_attempts')
+            .select(
+              'id, zone_id, event_id, player_id, player_name, attempt_number, attempt_status, attempt_result, damage_dealt, score_earned, attacker_units_json, attempt_start_time, attempt_end_time',
+              { count: 'exact' }
+            )
+            .eq('guild_code', guildCode)
+            .in('war_id', matchWarIds)
+            .order('attempt_number')
+            .order('id')
+            .range(from, to),
+        (row) => row.id
       )
-    }
-    if (participationResult.error) {
-      logger.error(
-        { error: participationResult.error },
-        'Error fetching participation for export'
-      )
-    }
-    if (attemptsResult.error) {
-      logger.error(
-        { error: attemptsResult.error },
-        'Error fetching attempts for export'
-      )
-    }
-
-    const zones = zonesResult.data ?? []
-    const participation = participationResult.data ?? []
-    const attempts = attemptsResult.data ?? []
+    ])
+    const zoneIds = new Set(zones.map((zone) => zone.id))
+    if (attempts.some((row) => !zoneIds.has(row.zone_id)))
+      throw new Error('War zone missing from export')
 
     const zonesByWar = new Map<string, typeof zones>()
     for (const zone of zones) {

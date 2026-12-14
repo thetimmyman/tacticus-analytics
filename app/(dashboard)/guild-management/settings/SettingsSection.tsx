@@ -2,22 +2,9 @@
 
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { cn } from '@/app/lib/utils/cn'
+import { Panel } from '@tacticus/ui-kit'
 
 type SectionTone = 'default' | 'accent' | 'warning' | 'success' | 'danger'
-
-const toneDecorations: Record<SectionTone, string> = {
-  default:
-    'border-card-border/80 from-[color-mix(in_srgb,var(--card-bg)_90%,transparent)] via-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] to-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)]',
-  accent:
-    'border-[color-mix(in_srgb,var(--accent)_40%,transparent)] from-[color-mix(in_srgb,var(--accent)_15%,transparent)] via-[color-mix(in_srgb,var(--accent)_5%,transparent)] to-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)]',
-  warning:
-    'border-amber-400/40 from-amber-500/10 via-amber-500/5 to-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)]',
-  success:
-    'border-emerald-400/40 from-emerald-500/10 via-emerald-500/5 to-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)]',
-  danger:
-    'border-red-500/40 from-red-600/15 via-red-600/10 to-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)]'
-}
 
 interface SettingsSectionProps {
   id?: string
@@ -41,50 +28,38 @@ export function SettingsSection({
   className
 }: SettingsSectionProps) {
   return (
-    <section
+    <Panel
       id={id}
-      className={cn(
-        'rounded-3xl border backdrop-blur-md bg-linear-to-br shadow-[0_18px_40px_rgba(4,8,20,0.45)] overflow-hidden',
-        toneDecorations[tone],
-        className
-      )}
+      title={
+        <span className="flex items-center gap-2 text-base sm:text-lg">
+          <Icon
+            aria-hidden="true"
+            className={
+              'size-5 shrink-0 ' +
+              (tone === 'danger'
+                ? 'text-(--danger)'
+                : tone === 'warning'
+                  ? 'text-(--warning)'
+                  : 'text-(--primary)')
+            }
+          />
+          {title}
+        </span>
+      }
+      headingLevel={2}
+      meta={
+        description && (
+          <span className="block max-w-prose text-sm font-normal text-secondary-wh40k">
+            {description}
+          </span>
+        )
+      }
+      actions={headerActions}
+      className={className}
     >
-      <div className="flex flex-col gap-6 p-6 md:p-8">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div
-              className={cn(
-                'flex h-12 w-12 items-center justify-center rounded-2xl border bg-[color-mix(in_srgb,var(--bg-primary)_60%,transparent)] shadow-inner',
-                tone === 'accent' &&
-                  'border-[color-mix(in_srgb,var(--accent)_60%,transparent)] text-(--accent)',
-                tone === 'warning' && 'border-amber-400/60 text-amber-300',
-                tone === 'success' && 'border-emerald-400/60 text-emerald-300',
-                tone === 'danger' && 'border-red-500/60 text-red-300',
-                tone === 'default' &&
-                  'border-card-border/70 text-secondary-wh40k'
-              )}
-            >
-              <Icon className="h-6 w-6" />
-            </div>
-            <div>
-              <h2 className="text-xl md:text-2xl font-semibold tracking-tight text-primary-wh40k">
-                {title}
-              </h2>
-              {description && (
-                <p className="mt-2 text-sm md:text-base text-secondary-wh40k leading-relaxed">
-                  {description}
-                </p>
-              )}
-            </div>
-          </div>
-          {headerActions && (
-            <div className="flex items-center gap-3 text-sm text-secondary-wh40k">
-              {headerActions}
-            </div>
-          )}
-        </div>
-        <div className="space-y-6 md:space-y-8">{children}</div>
+      <div className="min-w-0 space-y-(--kit-gap) text-sm text-primary-wh40k">
+        {children}
       </div>
-    </section>
+    </Panel>
   )
 }

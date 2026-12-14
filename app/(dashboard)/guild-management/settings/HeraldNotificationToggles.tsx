@@ -1,542 +1,579 @@
 'use client'
 
-import { Switch, Input, Button, Label } from '@tacticus/ui-kit'
+import { useEffect } from 'react'
+import { Switch, Input, Button } from '@tacticus/ui-kit'
 import {
   Bell,
   MessageSquare,
   Combine,
   Loader2,
-  Save as SaveIcon,
   Bomb,
   Swords,
-  RotateCcw,
   Users,
-  AlignLeft
+  AlignLeft,
+  type LucideIcon
 } from 'lucide-react'
 import { cn } from '@/app/lib/utils/cn'
+import { formatNumber as format } from '@/app/lib/utils/number-format'
 import {
   type BombCalculationMode,
   BOMB_CALCULATION_MODES,
+  bombDamagePerBomb,
   bombDamageRangeForGuildLevel,
   MAX_KNOWN_GUILD_LEVEL,
   MIN_KNOWN_GUILD_LEVEL
 } from '@/app/lib/tacticus/bomb-damage'
-import { HERALD_TOGGLE_LABEL } from './herald-notification-model'
+import {
+  HERALD_TOGGLE_LABEL,
+  validateBombAlert,
+  validateDefaultHeraldRole,
+  type HeraldToggleKey,
+  type BombAlertState
+} from './herald-notification-model'
 import { useHeraldNotificationSettings } from './useHeraldNotificationSettings'
-
-// Saved via the browser client; RLS allows the guild's officers and leaders. Optimistic with revert.
 
 interface HeraldNotificationTogglesProps {
   guildCode: string
   canManage: boolean
   className?: string
+  onDraftChange?: (tool: string, dirty: boolean) => void
 }
+type Settings = ReturnType<typeof useHeraldNotificationSettings>
 
-const MODE_LABEL: Record<BombCalculationMode, string> = {
-  worst_case: 'Worst case',
-  average: 'Average',
-  best_case: 'Best case'
-}
-
-const MODE_HINT: Record<BombCalculationMode, string> = {
-  worst_case:
-    'Assume every bomb rolls minimum damage. Alert only when even unlucky rolls finish the boss.',
-  average:
-    'Assume every bomb rolls midpoint damage. Earlier alerts but RNG slop can spoil a finish.',
-  best_case:
-    'Assume every bomb rolls maximum damage. Most aggressive — fires when only a lucky set finishes.'
-}
+const switches: {
+  id: HeraldToggleKey
+  icon: LucideIcon
+  description: string
+}[] = [
+  {
+    id: 'notificationsEnabled',
+    icon: Bell,
+    description: 'Turn off to pause all Discord posts from Herald.'
+  },
+  {
+    id: 'defeatAlertsEnabled',
+    icon: Swords,
+    description: 'Announce defeats as well as new bosses.'
+  },
+  {
+    id: 'combinePrimeDeaths',
+    icon: Combine,
+    description: 'Group two prime defeats within 60 seconds.'
+  },
+  {
+    id: 'mentionRolesAsText',
+    icon: MessageSquare,
+    description: 'Show role names without sending a ping.'
+  },
+  {
+    id: 'compactAvailabilityPosts',
+    icon: AlignLeft,
+    description: 'Post links and notes as text instead of a rich card.'
+  },
+  {
+    id: 'bombAlertEnabled',
+    icon: Bomb,
+    description:
+      'Alert a separate channel when a boss is in range. Set the webhook below.'
+  },
+  {
+    id: 'bombAlertPingHolders',
+    icon: Users,
+    description:
+      'Mention linked players with bombs. If none are linked, use the role below or @everyone.'
+  }
+]
 
 export function HeraldNotificationToggles({
   guildCode,
   canManage,
-  className
+  className,
+  onDraftChange
 }: HeraldNotificationTogglesProps) {
+  const settings = useHeraldNotificationSettings(guildCode, canManage)
   const {
-    state,
-    bombAlert,
-    setBombAlert,
-    defaultRole,
-    setDefaultRole,
-    savingDefaultRole,
     loading,
-    savingKey,
-    savingBombAlert,
-    clearWebhook,
-    setClearWebhook,
     loadError,
+    retry,
+    state,
     controlsEnabled,
-    bombAlertDirty,
-    defaultRoleDirty,
-    handleToggle,
-    handleSaveBombAlert,
-    handleSaveDefaultRole
-  } = useHeraldNotificationSettings(guildCode, canManage)
+    savingKey,
+    handleToggle
+  } = settings
+  const pending = settings.defaultRoleDirty || settings.bombAlertDirty
+  useEffect(() => {
+    onDraftChange?.('herald-settings', pending)
+  }, [pending, onDraftChange])
+  if (loading)
+    return (
+      <p
+        role="status"
+        className="flex items-center gap-2 py-3 text-sm text-secondary-wh40k"
+      >
+        <Loader2 aria-hidden className="size-4 animate-spin" />
+        Loading current settings…
+      </p>
+    )
   return (
-    <div className={cn('space-y-3', className)}>
-      <header className="space-y-1">
-        <h3 className="text-sm font-semibold text-primary-wh40k flex items-center gap-2">
-          <Bell className="w-4 h-4 text-(--accent)" />
-          Notification controls
-        </h3>
-        <p className="text-xs text-secondary-wh40k">
-          Guild-wide Herald behavior. Changes apply on the next sync — no
-          redeploy required.
-        </p>
-      </header>
-
-      {loadError !== null && !loading && (
+    <div className={cn('space-y-(--kit-pad)', className)}>
+      {loadError !== null ? (
         <div
           role="alert"
-          className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-xs text-primary-wh40k"
+          className="space-y-1.5 border-l-2 border-(--danger) pl-3 text-sm wrap-anywhere"
         >
-          <span className="font-semibold">
+          <p className="font-semibold">
             Could not load the current Herald settings
-          </span>{' '}
-          — the values below are defaults, not your guild&apos;s saved
-          configuration, so saving has been disabled to avoid overwriting the
-          real settings. Reload the page to retry. ({loadError})
-        </div>
-      )}
-
-      {loading ? (
-        <div className="flex items-center gap-2 text-xs text-secondary-wh40k py-3">
-          <Loader2 className="w-3 h-3 animate-spin" /> Loading current settings…
+          </p>
+          <p>
+            Saving is disabled. These defaults may differ from your saved
+            settings.
+          </p>
+          <p className="text-xs text-secondary-wh40k">{loadError}</p>
+          <Button
+            type="button"
+            size="sm"
+            className="min-h-11"
+            variant="outline"
+            onClick={retry}
+          >
+            Retry Herald settings
+          </Button>
         </div>
       ) : (
-        <div className="space-y-2">
-          <ToggleRow
-            icon={Bell}
-            label={HERALD_TOGGLE_LABEL.notificationsEnabled}
-            description="Off: Herald logs would-be posts but does not send to Discord. Use as a quick mute during incidents."
-            checked={state.notificationsEnabled}
-            onCheckedChange={(v) => handleToggle('notificationsEnabled', v)}
-            disabled={!controlsEnabled || savingKey !== null}
-            saving={savingKey === 'notificationsEnabled'}
-          />
-          <ToggleRow
-            icon={Swords}
-            label={HERALD_TOGGLE_LABEL.defeatAlertsEnabled}
-            description="Off: Herald skips boss-defeat posts but still announces when new bosses become available. Use to quiet the channel without losing availability pings."
-            checked={state.defeatAlertsEnabled}
-            onCheckedChange={(v) => handleToggle('defeatAlertsEnabled', v)}
-            disabled={!controlsEnabled || savingKey !== null}
-            saving={savingKey === 'defeatAlertsEnabled'}
-          />
-          <ToggleRow
-            icon={MessageSquare}
-            label={HERALD_TOGGLE_LABEL.mentionRolesAsText}
-            description="On: role mentions render as plain @RoleName (no actual ping). Useful for staging or quiet hours."
-            checked={state.mentionRolesAsText}
-            onCheckedChange={(v) => handleToggle('mentionRolesAsText', v)}
-            disabled={!controlsEnabled || savingKey !== null}
-            saving={savingKey === 'mentionRolesAsText'}
-          />
-          <ToggleRow
-            icon={Combine}
-            label={HERALD_TOGGLE_LABEL.combinePrimeDeaths}
-            description="On: when both primes die within 60 seconds, send one combined notification instead of two."
-            checked={state.combinePrimeDeaths}
-            onCheckedChange={(v) => handleToggle('combinePrimeDeaths', v)}
-            disabled={!controlsEnabled || savingKey !== null}
-            saving={savingKey === 'combinePrimeDeaths'}
-          />
-          <ToggleRow
-            icon={AlignLeft}
-            label={HERALD_TOGGLE_LABEL.compactAvailabilityPosts}
-            description="On: availability posts render as a single plain-markdown message instead of a rich embed card. Notes, tactics, videos, and links still appear — just inline in the message body. Affects availability posts only; defeat and bomb-range posts keep their embeds."
-            checked={state.compactAvailabilityPosts}
-            onCheckedChange={(v) => handleToggle('compactAvailabilityPosts', v)}
-            disabled={!controlsEnabled || savingKey !== null}
-            saving={savingKey === 'compactAvailabilityPosts'}
-          />
-
-          {/* Herald guild-wide fallback role. */}
-          <div className="rounded-lg border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] px-3 py-2.5 space-y-3">
-            <div className="flex items-start gap-3">
-              <Users className="w-4 h-4 mt-0.5 text-secondary-wh40k shrink-0" />
-              <div className="min-w-0 space-y-0.5">
-                <div className="text-sm font-medium text-primary-wh40k">
-                  Default Herald role
-                </div>
-                <p className="text-xs text-secondary-wh40k">
-                  Pinged on Herald availability posts when no per-boss role is
-                  configured AND no role-mapping rule matches. Leave blank to
-                  preserve the current silent behavior. Useful for a catch-all
-                  like @Announcements while the rolodex is filled in.
-                </p>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="herald-default-role"
-                  className="text-xs uppercase tracking-wide text-(--text-tertiary)"
-                >
-                  Role ID (blank = no fallback)
-                </Label>
-                <Input
-                  id="herald-default-role"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="123456789012345678"
-                  value={defaultRole.roleId}
-                  onChange={(e) =>
-                    setDefaultRole({
-                      roleId: e.target.value.replace(/[^0-9]/g, '')
-                    })
-                  }
-                  disabled={!controlsEnabled || savingDefaultRole}
-                  className="font-mono"
-                />
-              </div>
-              {controlsEnabled && (
-                <div className="flex items-end">
-                  <Button
-                    size="sm"
-                    variant="default"
-                    onClick={handleSaveDefaultRole}
-                    disabled={!defaultRoleDirty || savingDefaultRole}
-                    className="gap-1.5"
-                  >
-                    {savingDefaultRole ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <SaveIcon className="w-3 h-3" />
-                    )}
-                    Save default role
-                  </Button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <ToggleRow
-            icon={Bomb}
-            label={HERALD_TOGGLE_LABEL.bombAlertEnabled}
-            description="On: post an alert (to a dedicated webhook below) when a boss is in range to be finished with bombs in hand. Pings @everyone or a specific role."
-            checked={state.bombAlertEnabled}
-            onCheckedChange={(v) => handleToggle('bombAlertEnabled', v)}
-            disabled={!controlsEnabled || savingKey !== null}
-            saving={savingKey === 'bombAlertEnabled'}
-          />
-
-          <ToggleRow
-            icon={Users}
-            label={HERALD_TOGGLE_LABEL.bombAlertPingHolders}
-            description="On: ping the linked Discord accounts of players who actually have a bomb available, instead of the role / @everyone configured below. Players must link Discord from their app profile. Falls back to the role/everyone ping when no holders are linked."
-            checked={state.bombAlertPingHolders}
-            onCheckedChange={(v) => handleToggle('bombAlertPingHolders', v)}
-            disabled={
-              !controlsEnabled || savingKey !== null || !state.bombAlertEnabled
-            }
-            saving={savingKey === 'bombAlertPingHolders'}
-          />
-
-          {/* Per-prime kill thresholds live in each boss page's Season Configuration card. */}
-
-          {/* Bomb-range alert configuration. */}
-          <div className="rounded-lg border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] px-3 py-2.5 space-y-3">
-            <div className="flex items-start gap-3">
-              <Bomb className="w-4 h-4 mt-0.5 text-secondary-wh40k shrink-0" />
-              <div className="min-w-0 space-y-0.5">
-                <div className="text-sm font-medium text-primary-wh40k">
-                  Bomb-range alert
-                </div>
-                <p className="text-xs text-secondary-wh40k">
-                  Fires when a boss has low enough HP that the team can finish
-                  it with bombs in hand. Bomb damage scales with your guild
-                  level — current range shown below. The overkill threshold sets
-                  how much margin is required — at 80%, alert only when 80% of
-                  the bombs in hand can finish the boss (i.e. you have at least
-                  a 25% bomb buffer). The calculation mode picks which roll the
-                  alert assumes.
-                </p>
-                <BombDamagePreview
-                  guildLevelInput={bombAlert.guildLevel}
-                  mode={bombAlert.calculationMode}
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="bomb-alert-overkill"
-                  className="text-xs uppercase tracking-wide text-(--text-tertiary)"
-                >
-                  Overkill threshold (%)
-                </Label>
-                <Input
-                  id="bomb-alert-overkill"
-                  type="number"
-                  inputMode="numeric"
-                  min={50}
-                  max={100}
-                  step={5}
-                  placeholder="80"
-                  value={bombAlert.overkillPercent}
-                  onChange={(e) =>
-                    setBombAlert((b) => ({
-                      ...b,
-                      overkillPercent: e.target.value
-                    }))
-                  }
-                  disabled={!controlsEnabled || savingBombAlert}
-                  className="font-mono"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label
-                  htmlFor="bomb-alert-role"
-                  className="text-xs uppercase tracking-wide text-(--text-tertiary)"
-                >
-                  Role to ping (blank = @everyone)
-                </Label>
-                <Input
-                  id="bomb-alert-role"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="123456789012345678"
-                  value={bombAlert.roleId}
-                  onChange={(e) =>
-                    setBombAlert((b) => ({
-                      ...b,
-                      roleId: e.target.value.replace(/[^0-9]/g, '')
-                    }))
-                  }
-                  disabled={!controlsEnabled || savingBombAlert}
-                  className="font-mono"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label
-                    htmlFor="bomb-alert-webhook"
-                    className="text-xs uppercase tracking-wide text-(--text-tertiary)"
-                  >
-                    Webhook URL (separate channel)
-                  </Label>
-                  {controlsEnabled && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        // Arming the clear is undoable until save; typing a URL also disarms it.
-                        setClearWebhook((prev) => !prev)
-                        setBombAlert((b) => ({ ...b, webhookUrl: '' }))
-                      }}
-                      className="text-[11px] uppercase tracking-wide text-(--text-tertiary) hover:text-(--accent) flex items-center gap-1"
-                      disabled={savingBombAlert}
-                    >
-                      <RotateCcw className="w-3 h-3" />{' '}
-                      {clearWebhook ? 'Undo clear' : 'Clear saved webhook'}
-                    </button>
-                  )}
-                </div>
-                <Input
-                  id="bomb-alert-webhook"
-                  type="text"
-                  placeholder={
-                    clearWebhook
-                      ? 'Will be cleared on save'
-                      : 'Hidden — enter a URL to replace it'
-                  }
-                  value={bombAlert.webhookUrl}
-                  onChange={(e) => {
-                    if (clearWebhook) setClearWebhook(false)
-                    setBombAlert((b) => ({ ...b, webhookUrl: e.target.value }))
-                  }}
-                  disabled={!controlsEnabled || savingBombAlert}
-                  className="font-mono text-xs"
-                />
-                <p className="text-[11px] text-(--text-tertiary)">
-                  Write-only: the saved URL is never shown here. Leave blank to
-                  keep it, type a new URL to replace it, or use “Clear saved
-                  webhook” to remove it.
-                </p>
-              </div>
-            </div>
-
-            {/* Guild level + calculation mode. */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_2fr]">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label
-                    htmlFor="bomb-alert-guild-level"
-                    className="text-xs uppercase tracking-wide text-(--text-tertiary)"
-                  >
-                    Guild level
-                  </Label>
-                  {bombAlert.guildLevel.length > 0 && controlsEnabled && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setBombAlert((b) => ({ ...b, guildLevel: '' }))
-                      }
-                      className="text-[11px] uppercase tracking-wide text-(--text-tertiary) hover:text-(--accent) flex items-center gap-1"
-                      disabled={savingBombAlert}
-                    >
-                      <RotateCcw className="w-3 h-3" /> Clear override
-                    </button>
-                  )}
-                </div>
-                <Input
-                  id="bomb-alert-guild-level"
-                  type="number"
-                  inputMode="numeric"
-                  min={MIN_KNOWN_GUILD_LEVEL}
-                  max={100}
-                  step={1}
-                  placeholder={`Auto (${MIN_KNOWN_GUILD_LEVEL}-${MAX_KNOWN_GUILD_LEVEL})`}
-                  value={bombAlert.guildLevel}
-                  onChange={(e) =>
-                    setBombAlert((b) => ({
-                      ...b,
-                      guildLevel: e.target.value.replace(/[^0-9]/g, '')
-                    }))
-                  }
-                  disabled={!controlsEnabled || savingBombAlert}
-                  className="font-mono"
-                />
-                <p className="text-[11px] text-(--text-tertiary)">
-                  Auto-syncs from the server-side data feed. A value here
-                  overrides until the next sync overwrites it.
-                </p>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs uppercase tracking-wide text-(--text-tertiary)">
-                  Calculation mode
-                </Label>
-                <div className="grid grid-cols-3 gap-1 rounded-md border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_60%,transparent)] p-1">
-                  {BOMB_CALCULATION_MODES.map((mode) => {
-                    const active = bombAlert.calculationMode === mode
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() =>
-                          setBombAlert((b) => ({ ...b, calculationMode: mode }))
-                        }
-                        disabled={!controlsEnabled || savingBombAlert}
-                        className={cn(
-                          'rounded-sm px-2 py-1.5 text-xs font-medium transition-colors',
-                          active
-                            ? 'bg-accent-wh40k text-on-accent-wh40k'
-                            : 'text-secondary-wh40k hover:bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)]'
-                        )}
-                        aria-pressed={active}
-                      >
-                        {MODE_LABEL[mode]}
-                      </button>
-                    )
-                  })}
-                </div>
-                <p className="text-[11px] text-(--text-tertiary)">
-                  {MODE_HINT[bombAlert.calculationMode]}
-                </p>
-              </div>
-            </div>
-
-            {controlsEnabled && (
-              <div className="flex justify-end">
-                <Button
-                  size="sm"
-                  variant="default"
-                  onClick={handleSaveBombAlert}
-                  disabled={!bombAlertDirty || savingBombAlert}
-                  className="gap-1.5"
-                >
-                  {savingBombAlert ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <SaveIcon className="w-3 h-3" />
-                  )}
-                  Save bomb-alert settings
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
+        <p className="text-sm text-secondary-wh40k">
+          {canManage
+            ? 'Switches save immediately. Changes apply at the next sync.'
+            : 'Only guild officers and leaders can change these settings.'}
+        </p>
       )}
+      {!state.notificationsEnabled && (
+        <p
+          role="status"
+          className="border-l-2 border-(--warning) pl-2 text-sm font-semibold"
+        >
+          Herald is paused. Turn on “Send Herald messages” to resume posts.
+        </p>
+      )}
+      <div className="divide-y divide-(--card-border)">
+        {switches.map(({ id, icon: Icon, description }) => {
+          const label = HERALD_TOGGLE_LABEL[id]
+          const disabled =
+            !controlsEnabled ||
+            savingKey !== null ||
+            (id === 'bombAlertPingHolders' && !state.bombAlertEnabled)
+          return (
+            <div className="flex items-center gap-2 py-1" key={id}>
+              <label
+                htmlFor={'herald-' + id}
+                className={cn(
+                  'flex min-h-11 min-w-0 flex-1 items-start gap-2 py-1',
+                  !disabled && 'cursor-pointer'
+                )}
+              >
+                {savingKey === id ? (
+                  <Loader2
+                    aria-hidden
+                    className="mt-0.5 size-4 shrink-0 animate-spin"
+                  />
+                ) : (
+                  <Icon
+                    aria-hidden
+                    className="mt-0.5 size-4 shrink-0 text-secondary-wh40k"
+                  />
+                )}
+                <span>
+                  <span className="block font-semibold">{label}</span>
+                  <span className="mt-0.5 block text-xs leading-snug text-secondary-wh40k sm:text-sm">
+                    {description}
+                  </span>
+                </span>
+              </label>
+              <Switch
+                id={'herald-' + id}
+                aria-label={label}
+                disabled={disabled}
+                checked={state[id]}
+                onCheckedChange={(next) => void handleToggle(id, next)}
+                className="no-transition shrink-0 after:absolute after:-inset-y-2.5 after:inset-x-0"
+              />
+            </div>
+          )
+        })}
+      </div>
+      <DefaultRoleEditor settings={settings} />
+      <BombAlertEditor settings={settings} />
     </div>
   )
 }
 
-interface ToggleRowProps {
-  icon: typeof Bell
-  label: string
-  description: string
-  checked: boolean
-  onCheckedChange: (next: boolean) => void
-  disabled: boolean
-  saving: boolean
-}
-
-// Preview reads the lookup directly, so level edits show before save.
-function BombDamagePreview({
-  guildLevelInput,
-  mode
-}: {
-  guildLevelInput: string
-  mode: BombCalculationMode
-}) {
-  const trimmed = guildLevelInput.trim()
-  const parsed = trimmed.length > 0 ? Number.parseInt(trimmed, 10) : null
-  const level =
-    parsed !== null &&
-    Number.isFinite(parsed) &&
-    parsed >= MIN_KNOWN_GUILD_LEVEL
-      ? parsed
-      : null
-  const range = bombDamageRangeForGuildLevel(level)
-  const perBomb =
-    mode === 'worst_case'
-      ? range.floor
-      : mode === 'best_case'
-        ? range.ceil
-        : Math.floor((range.floor + range.ceil) / 2)
-  const levelLabel = level !== null ? `Level ${level}` : 'Unknown (default L42)'
+function DefaultRoleEditor({ settings }: { settings: Settings }) {
+  const {
+    defaultRole,
+    setDefaultRole,
+    discardDefaultRole,
+    defaultRoleDirty,
+    controlsEnabled,
+    handleSaveDefaultRole,
+    savingDefaultRole
+  } = settings
+  const validation = validateDefaultHeraldRole(defaultRole.roleId)
+  const invalid = defaultRoleDirty && !validation.ok
   return (
-    <p className="text-[11px] text-secondary-wh40k mt-1 font-mono">
-      {levelLabel} → {formatThousands(range.floor)}–
-      {formatThousands(range.ceil)} per bomb. Active mode ({MODE_LABEL[mode]})
-      assumes {formatThousands(perBomb)}.
-    </p>
+    <section className="space-y-2 border-t border-(--card-border) pt-3">
+      <h3 className="font-semibold">Default Herald role</h3>
+      <p className="text-sm text-secondary-wh40k">
+        For availability posts when no boss role or mapping matches. Leave blank
+        to skip the ping.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-0 flex-1 basis-52">
+          <label
+            className="mb-1 block font-medium"
+            htmlFor="herald-default-role"
+          >
+            Role ID (blank = no fallback)
+          </label>
+          <Input
+            id="herald-default-role"
+            value={defaultRole.roleId}
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="17–20 digits"
+            onChange={(e) => setDefaultRole({ roleId: e.target.value })}
+            disabled={!controlsEnabled || savingDefaultRole}
+            className="min-h-11 font-mono text-sm"
+            aria-invalid={invalid}
+            aria-describedby={invalid ? 'role-hint' : undefined}
+          />
+        </div>
+        {controlsEnabled && (
+          <div className="flex flex-wrap items-end gap-1">
+            {defaultRoleDirty && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="min-h-11"
+                aria-label="Discard role changes"
+                onClick={discardDefaultRole}
+                disabled={savingDefaultRole}
+              >
+                Discard
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-11"
+              onClick={handleSaveDefaultRole}
+              disabled={!defaultRoleDirty || invalid || savingDefaultRole}
+            >
+              {savingDefaultRole ? 'Saving…' : 'Save default role'}
+            </Button>
+          </div>
+        )}
+      </div>
+      {invalid && (
+        <p
+          id="role-hint"
+          role="status"
+          className="border-l-2 border-(--danger) pl-2 text-sm"
+        >
+          {validation.message}
+        </p>
+      )}
+    </section>
   )
 }
 
-// Locale-agnostic formatter avoids the SSR/CSR toLocaleString mismatch.
-const formatThousands = (n: number): string =>
-  n.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+const modeNames: Record<BombCalculationMode, string> = {
+  worst_case: 'Worst case',
+  average: 'Average',
+  best_case: 'Best case'
+}
+const modeHelp: Record<BombCalculationMode, string> = {
+  worst_case: 'Use the lowest possible damage for a conservative alert.',
+  average: 'Use the midpoint. Lower rolls may fall short.',
+  best_case: 'Use maximum damage. Only the highest rolls may finish the boss.'
+}
 
-function ToggleRow({
-  icon: Icon,
-  label,
-  description,
-  checked,
-  onCheckedChange,
-  disabled,
-  saving
-}: ToggleRowProps) {
+function BombAlertEditor({ settings }: { settings: Settings }) {
+  const {
+    bombAlert,
+    setBombAlert,
+    controlsEnabled,
+    clearWebhook,
+    setClearWebhook,
+    bombAlertDirty,
+    discardBombAlert,
+    handleSaveBombAlert,
+    savingBombAlert
+  } = settings
+  const disabled = !controlsEnabled || savingBombAlert
+  const validation = validateBombAlert(bombAlert, clearWebhook, '')
+  const invalid = bombAlertDirty && !validation.ok
+  const check = (field: keyof BombAlertState) => {
+    const error = invalid && validation.field === field
+    return {
+      'aria-invalid': error,
+      'aria-describedby': error ? 'bomb-alert-error' : undefined
+    }
+  }
+  const update = (patch: Partial<BombAlertState>) =>
+    setBombAlert((b) => ({ ...b, ...patch }))
   return (
-    <div className="flex items-start justify-between gap-4 rounded-lg border border-card-border/40 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] px-3 py-2.5">
-      <div className="flex items-start gap-3 min-w-0">
-        <Icon className="w-4 h-4 mt-0.5 text-secondary-wh40k shrink-0" />
-        <div className="min-w-0 space-y-0.5">
-          <div className="text-sm font-medium text-primary-wh40k">{label}</div>
-          <p className="text-xs text-secondary-wh40k">{description}</p>
+    <section className="space-y-3 border-t border-(--card-border) pt-3">
+      <div>
+        <h3 className="font-semibold">Bomb-range alert</h3>
+        <p className="mt-1 text-sm text-secondary-wh40k">
+          Choose how much of the guild’s supply must cover the boss’s remaining
+          HP. A lower threshold leaves more bombs in reserve.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 items-end gap-2">
+        <div>
+          <label
+            htmlFor="bomb-alert-overkill"
+            className="mb-1 block font-medium"
+          >
+            Overkill threshold (%)
+          </label>
+          <Input
+            id="bomb-alert-overkill"
+            type="number"
+            inputMode="numeric"
+            min={50}
+            max={100}
+            step={1}
+            value={bombAlert.overkillPercent}
+            onChange={(e) => update({ overkillPercent: e.target.value })}
+            className="min-h-11 tabular-nums"
+            disabled={disabled}
+            {...check('overkillPercent')}
+          />
+        </div>
+        <div>
+          <label
+            htmlFor="bomb-alert-guild-level"
+            className="mb-1 block font-medium"
+          >
+            Guild level
+          </label>
+          <Input
+            id="bomb-alert-guild-level"
+            type="number"
+            min={MIN_KNOWN_GUILD_LEVEL}
+            max={100}
+            inputMode="numeric"
+            step={1}
+            value={bombAlert.guildLevel}
+            onChange={(e) => update({ guildLevel: e.target.value })}
+            className="min-h-11 tabular-nums"
+            disabled={disabled}
+            placeholder="Auto"
+            {...check('guildLevel')}
+          />
         </div>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
-        {saving && (
-          <Loader2 className="w-3 h-3 animate-spin text-(--text-tertiary)" />
+      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-secondary-wh40k">
+        <span className="flex-1 basis-44">
+          Use 50–100%. Guild level updates on the next sync.
+        </span>
+        {controlsEnabled && bombAlert.guildLevel && (
+          <button
+            type="button"
+            className="min-h-11 font-semibold text-primary-wh40k underline underline-offset-4"
+            onClick={() => update({ guildLevel: '' })}
+            disabled={savingBombAlert}
+          >
+            Clear override
+          </button>
         )}
-        <Switch
-          checked={checked}
-          onCheckedChange={onCheckedChange}
-          disabled={disabled}
-          aria-label={label}
-        />
       </div>
+      <fieldset className="min-w-0 space-y-1.5">
+        <legend className="font-medium">Calculation mode</legend>
+        <div className="grid grid-cols-3 gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5">
+          {BOMB_CALCULATION_MODES.map((mode) => (
+            <button
+              type="button"
+              key={mode}
+              className="no-transition min-h-11 rounded-md border border-transparent px-0.5 text-xs font-semibold text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)] sm:text-sm"
+              aria-pressed={bombAlert.calculationMode === mode}
+              disabled={disabled}
+              onClick={() => update({ calculationMode: mode })}
+            >
+              {modeNames[mode]}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-secondary-wh40k">
+          {modeHelp[bombAlert.calculationMode]}
+        </p>
+      </fieldset>
+      <BombDamagePreview draft={bombAlert} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor="bomb-alert-role" className="mb-1 block font-medium">
+            Role to ping
+          </label>
+          <Input
+            id="bomb-alert-role"
+            inputMode="numeric"
+            autoComplete="off"
+            value={bombAlert.roleId}
+            onChange={(e) => update({ roleId: e.target.value })}
+            disabled={disabled}
+            className="min-h-11 font-mono text-sm"
+            placeholder="17–20 digits"
+            {...check('roleId')}
+          />
+          <p className="mt-1 text-xs text-secondary-wh40k">
+            Blank uses @everyone when role pings are active.
+          </p>
+        </div>
+        <div>
+          <label
+            htmlFor="bomb-alert-webhook"
+            className="mb-1 block font-medium"
+          >
+            Webhook URL
+          </label>
+          <Input
+            id="bomb-alert-webhook"
+            type="password"
+            autoComplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore="true"
+            spellCheck={false}
+            disabled={disabled}
+            className="min-h-11 font-mono text-sm"
+            value={bombAlert.webhookUrl}
+            onChange={(e) => {
+              setClearWebhook(false)
+              update({ webhookUrl: e.target.value })
+            }}
+            placeholder="Paste a replacement"
+            {...check('webhookUrl')}
+          />
+          <p
+            role="status"
+            className={cn(
+              'mt-1 text-xs',
+              clearWebhook
+                ? 'font-semibold text-primary-wh40k'
+                : 'text-secondary-wh40k'
+            )}
+          >
+            {clearWebhook
+              ? 'Saving removes the webhook and stops these alerts.'
+              : bombAlert.webhookUrl.trim()
+                ? 'Saving replaces the webhook.'
+                : 'Saved URLs stay hidden. Leave blank to keep the current setting.'}
+          </p>
+          {controlsEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setClearWebhook(!clearWebhook)
+                update({ webhookUrl: '' })
+              }}
+              className="min-h-11 text-xs font-semibold underline underline-offset-4"
+              disabled={savingBombAlert}
+            >
+              {clearWebhook ? 'Undo clear' : 'Clear saved webhook'}
+            </button>
+          )}
+        </div>
+      </div>
+      {invalid && (
+        <p
+          id="bomb-alert-error"
+          role="status"
+          className="border-l-2 border-(--danger) pl-2 text-sm"
+        >
+          {validation.message}
+        </p>
+      )}
+      {controlsEnabled && (
+        <div className="flex flex-wrap justify-end gap-1">
+          {bombAlertDirty && (
+            <Button
+              size="sm"
+              type="button"
+              variant="ghost"
+              className="min-h-11"
+              aria-label="Discard bomb-alert changes"
+              disabled={savingBombAlert}
+              onClick={discardBombAlert}
+            >
+              Discard
+            </Button>
+          )}
+          <Button
+            size="sm"
+            type="button"
+            className="min-h-11"
+            onClick={handleSaveBombAlert}
+            disabled={!bombAlertDirty || invalid || savingBombAlert}
+          >
+            {savingBombAlert ? 'Saving…' : 'Save bomb-alert settings'}
+          </Button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function BombDamagePreview({ draft }: { draft: BombAlertState }) {
+  const level = draft.guildLevel ? Number(draft.guildLevel) : null
+  const percent = Number(draft.overkillPercent)
+  if (
+    (level !== null &&
+      (!Number.isInteger(level) ||
+        level < MIN_KNOWN_GUILD_LEVEL ||
+        level > 100)) ||
+    !Number.isInteger(percent) ||
+    percent < 50 ||
+    percent > 100
+  )
+    return null
+  const usable = Math.floor(10 * (percent / 100))
+  const range = bombDamageRangeForGuildLevel(level)
+  const damage = bombDamagePerBomb(level, draft.calculationMode)
+  return (
+    <div
+      role="status"
+      className="space-y-1.5 rounded-lg border border-(--card-border) bg-(--hover-bg) p-3 tabular-nums"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span className="font-semibold">Example with 10 bombs</span>
+        <strong className="text-lg">{format(usable * damage)} HP</strong>
+      </div>
+      <div aria-hidden="true" className="flex gap-1">
+        {Array.from({ length: 10 }, (_, i) => (
+          <span
+            key={i}
+            className={cn(
+              'h-2 flex-1 rounded-sm',
+              i < usable
+                ? 'bg-accent-wh40k'
+                : 'border border-(--text-secondary)'
+            )}
+          />
+        ))}
+      </div>
+      <p className="text-sm">
+        {usable} bombs × {format(damage)} damage · {10 - usable} in reserve
+      </p>
+      <p className="text-xs text-secondary-wh40k">
+        {level === null
+          ? 'Default range'
+          : level > MAX_KNOWN_GUILD_LEVEL
+            ? 'Capped at level ' + MAX_KNOWN_GUILD_LEVEL
+            : 'Level ' + level}{' '}
+        · {format(range.floor)}–{format(range.ceil)} per bomb
+      </p>
     </div>
   )
 }

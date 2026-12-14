@@ -1,401 +1,330 @@
 'use client'
 
-import { DEFAULT_AXIS_STYLES } from '@tacticus/charting/styles'
-import { useMemo, useState } from 'react'
+import { useState, useId } from 'react'
 import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis
-} from '@/app/components/RechartsWrapper'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
+  ChartLine,
+  ListOrdered,
+  ChevronLeft,
+  ChevronRight,
+  Table2,
+  Users
+} from 'lucide-react'
 import {
-  MechanicusEmptyState as EmptyState,
-  TableSkeleton
-} from '@tacticus/ui-kit/loading'
-import { formatDamage, formatNumber } from '@tacticus/app-core/formatters'
-import {
-  getTooltipStyles,
-  asNumericTooltipFormatter
-} from '@tacticus/charting/tooltip'
-import { BarChart3, Table2, ChevronDown, ChevronRight } from 'lucide-react'
-import { useBossLapTrends } from '@/app/components/boss-performance/hooks/useBossPerformanceData'
-import { TrendBadge } from '@/app/components/ui/TrendBadge'
-import { usePlayerDamageByLoopForBoss } from '@/app/lib/hooks/queries'
+  Button,
+  DataTable,
+  EmptyState,
+  Panel,
+  SegmentedToggle,
+  type DataTableColumn
+} from '@tacticus/ui-kit'
+import { LapChart } from './LapChart'
+import { ReportRankings } from './BossRankingsPanel'
+import { byPlayer, type LapMetric, type ScoredLap } from './report-laps'
 
-const tooltipStyles = getTooltipStyles().contentStyle
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+const signed = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+  signDisplay: 'exceptZero'
+})
+const pct = new Intl.NumberFormat('en-US', {
+  style: 'percent',
+  maximumFractionDigits: 1,
+  signDisplay: 'exceptZero'
+})
 
-interface LoopAggregate {
-  lap: number
-  avgDamage: number
-  tokenCount: number
-  trend: 'improving' | 'declining' | 'stable'
-}
-
-function LoopPlayerDetails({
-  loopIndex,
-  guildCode,
-  season,
-  bossName,
-  level
+function LapTable({
+  laps,
+  active,
+  select
 }: {
-  loopIndex: number
-  guildCode: string
-  season: string
-  bossName: string
-  level: string
+  laps: ScoredLap[]
+  active: ScoredLap
+  select: (lap: ScoredLap) => void
 }) {
-  const {
-    data: playerData,
-    isLoading,
-    error: _error
-  } = usePlayerDamageByLoopForBoss(guildCode, season, bossName, level, {
-    enabled: true
-  })
-
-  const loopPlayers = useMemo(() => {
-    if (!playerData) return []
-    return playerData.filter((p) => p.loopIndex === loopIndex)
-  }, [playerData, loopIndex])
-
-  if (isLoading) {
-    return (
-      <tr>
-        <td colSpan={5} className="px-4 py-2">
-          <div className="text-xs text-secondary-wh40k animate-pulse">
-            Loading player data...
-          </div>
-        </td>
-      </tr>
-    )
-  }
-
-  if (loopPlayers.length === 0) {
-    return (
-      <tr>
-        <td colSpan={5} className="px-4 py-2">
-          <div className="text-xs text-secondary-wh40k">
-            No player data available
-          </div>
-        </td>
-      </tr>
-    )
-  }
-
+  const pick = (row: ScoredLap) => (
+    <button
+      type="button"
+      aria-pressed={active.loop === row.loop}
+      onClick={() => select(row)}
+      className="min-h-11 rounded-lg border border-transparent px-2.5 font-semibold text-primary-wh40k hover:bg-(--hover-bg) aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--workspace-current-bg) aria-pressed:font-bold aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
+    >
+      Lap {row.label}
+    </button>
+  )
+  const columns: DataTableColumn<ScoredLap>[] = [
+    {
+      key: 'lap',
+      header: 'Lap',
+      rowHeader: true,
+      render: pick,
+      sortValue: (row) => row.label
+    },
+    {
+      key: 'average',
+      header: 'Avg. hit',
+      render: (row) => number.format(row.avgDamage),
+      sortValue: (row) => row.avgDamage,
+      align: 'right'
+    },
+    {
+      key: 'change',
+      header: 'Avg. change',
+      render: (row) =>
+        row.change == null
+          ? '—'
+          : signed.format(row.change) + ' vs lap ' + row.previous,
+      sortable: false,
+      align: 'right'
+    },
+    {
+      key: 'total',
+      header: 'Total damage',
+      render: (row) => number.format(row.totalDamage),
+      sortValue: (row) => row.totalDamage,
+      align: 'right'
+    },
+    {
+      key: 'hits',
+      header: 'Scored hits',
+      render: (row) => row.hitCount,
+      sortValue: (row) => row.hitCount,
+      align: 'right'
+    },
+    {
+      key: 'tokens',
+      header: 'Tokens',
+      render: (row) => row.tokenCount,
+      sortValue: (row) => row.tokenCount,
+      align: 'right'
+    }
+  ]
   return (
-    <tr>
-      <td colSpan={5} className="p-0">
-        <div className="bg-card/30 px-4 py-3 animate-in fade-in slide-in-from-top-2 duration-200">
-          <table className="w-full text-xs border-collapse">
-            <thead className="text-secondary-wh40k uppercase bg-card/50">
-              <tr>
-                <th className="px-3 py-2 text-left">Player</th>
-                <th className="px-3 py-2 text-right">Avg Damage</th>
-                <th className="px-3 py-2 text-right">Max Hit</th>
-                <th className="px-3 py-2 text-right">Total Damage</th>
-                <th className="px-3 py-2 text-right">Hits</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loopPlayers.map((player) => (
-                <tr
-                  key={player.displayName}
-                  className="border-b border-card-border/30 hover:bg-[color-mix(in_srgb,var(--card-hover)_50%,transparent)] transition-colors"
-                >
-                  <td className="px-3 py-2 font-medium text-primary-wh40k">
-                    {player.displayName}
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono text-blue-400">
-                    {formatNumber(player.avgDamage)}
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono">
-                    {formatNumber(player.maxDamage)}
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono text-yellow-400">
-                    {formatNumber(player.totalDamage)}
-                  </td>
-                  <td className="px-3 py-2 text-right">{player.hitCount}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </td>
-    </tr>
+    <DataTable
+      aria-label="Main boss results by lap"
+      rows={laps}
+      columns={columns}
+      rowKey={(row) => String(row.loop)}
+      density="compact"
+      mobileCard={(row) => (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            {pick(row)}
+            <div className="text-right tabular-nums">
+              <strong>{number.format(row.avgDamage)}</strong> avg. hit
+              {row.change != null && (
+                <span className="block text-xs text-secondary-wh40k">
+                  {signed.format(row.change)} vs lap {row.previous}
+                </span>
+              )}
+            </div>
+          </div>
+          <p className="mt-1 text-xs tabular-nums text-secondary-wh40k">
+            {number.format(row.totalDamage)} damage · {row.hitCount} scored ·{' '}
+            {row.tokenCount} tokens
+          </p>
+        </>
+      )}
+    />
   )
 }
 
-export function BossLapTrendCard() {
-  const {
-    lapTrends,
-    loading,
-    error,
-    selectedGuild,
-    selectedSeason,
-    bossName,
-    level
-  } = useBossLapTrends()
-  const [viewMode, setViewMode] = useState<'chart' | 'table'>('chart')
-  const [expandedLoops, setExpandedLoops] = useState<Set<number>>(new Set())
-
-  const toggleLoop = (lap: number) => {
-    setExpandedLoops((prev) => {
-      const newSet = new Set(prev)
-      if (newSet.has(lap)) {
-        newSet.delete(lap)
-      } else {
-        newSet.add(lap)
-      }
-      return newSet
-    })
-  }
-
-  const loopAggregates = useMemo<LoopAggregate[]>(() => {
-    if (!lapTrends || lapTrends.length === 0) return []
-
-    // Copy before sort: the React Query result is frozen in production.
-    return [...lapTrends]
-      .sort((a, b) => a.lap - b.lap)
-      .map((lap, index, arr) => {
-        const prev = arr[index - 1]
-        const trend: 'improving' | 'declining' | 'stable' = !prev
-          ? 'stable'
-          : lap.avgDamage > prev.avgDamage * 1.05
-            ? 'improving'
-            : lap.avgDamage < prev.avgDamage * 0.95
-              ? 'declining'
-              : 'stable'
-        return { ...lap, trend }
-      })
-  }, [lapTrends])
-
-  const renderChart = () => (
-    <ResponsiveContainer width="100%" height={220} minHeight={200}>
-      <ComposedChart data={lapTrends}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#475569" />
-        <XAxis
-          dataKey="lap"
-          tick={DEFAULT_AXIS_STYLES.tick}
-          axisLine={{ stroke: '#64748b' }}
-        />
-        <YAxis
-          yAxisId="left"
-          tick={DEFAULT_AXIS_STYLES.tick}
-          axisLine={{ stroke: '#64748b' }}
-          tickFormatter={(value: number) => `${formatDamage(value)}`}
-        />
-        <YAxis
-          yAxisId="right"
-          orientation="right"
-          tick={DEFAULT_AXIS_STYLES.tick}
-          axisLine={{ stroke: '#64748b' }}
-        />
-        <Tooltip
-          contentStyle={tooltipStyles}
-          formatter={asNumericTooltipFormatter((value, name) => [
-            value == null
-              ? '—'
-              : name === 'Avg Damage'
-                ? `${formatDamage(value)}`
-                : formatNumber(value),
-            name === 'Avg Damage' ? 'Avg Damage' : 'Token Count'
-          ])}
-        />
-        <Legend />
-        <Bar
-          yAxisId="right"
-          dataKey="tokenCount"
-          fill="#F59E0B"
-          name="Token Count"
-          opacity={0.7}
-        />
-        <Line
-          yAxisId="left"
-          type="monotone"
-          dataKey="avgDamage"
-          stroke="#10B981"
-          strokeWidth={3}
-          name="Avg Damage"
-        />
-      </ComposedChart>
-    </ResponsiveContainer>
+export function BossLapTrendCard({
+  laps,
+  battles
+}: {
+  laps: ScoredLap[]
+  battles: (lap: number) => void
+}) {
+  const playersId = useId()
+  const [loop, setLoop] = useState<number>()
+  const [metric, setMetric] = useState<LapMetric>('avgDamage')
+  const [table, setTable] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const active = laps.find((lap) => lap.loop === loop) ?? laps.at(-1)
+  if (!active)
+    return (
+      <Panel flush as="div">
+        <EmptyState title="No scored main laps" size="sm">
+          The main chart needs a positive hit after partial finishes are
+          excluded.
+        </EmptyState>
+      </Panel>
+    )
+  const index = laps.indexOf(active)
+  const earlier = laps[index - 1],
+    later = laps[index + 1]
+  const difference = earlier ? active[metric] - earlier[metric] : null
+  const total = byPlayer(active.rows)
+  const gaps = laps.some(
+    (item) => item.previous != null && item.label > item.previous + 1
   )
-
-  const renderTable = () => (
+  const select = (row: ScoredLap) => setLoop(row.loop)
+  const quantity = metric === 'avgDamage' ? 'Average damage' : 'Main tokens'
+  const canChart = (laps.at(-1)?.label ?? 0) - (laps[0]?.label ?? 0) <= 250
+  return (
     <>
-      {/* Desktop Table */}
-      <div className="hidden lg:block">
-        <div className="overflow-x-auto border border-(--card-border) rounded-lg">
-          <table className="min-w-full text-sm">
-            <thead className="bg-(--card-bg)">
-              <tr className="text-left text-xs uppercase tracking-wide text-secondary-wh40k">
-                <th className="px-2 py-2 w-8"></th>
-                <th className="px-4 py-2">Loop</th>
-                <th className="px-4 py-2 text-right">Avg Damage</th>
-                <th className="px-4 py-2 text-right">Tokens Used</th>
-                <th className="px-4 py-2 text-center">Trend</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loopAggregates.map((loop) => {
-                const isExpanded = expandedLoops.has(loop.lap)
-                return (
-                  <>
-                    <tr
-                      key={`loop-${loop.lap}`}
-                      className="border-t border-card-border/60 cursor-pointer hover:bg-card/50 transition-colors"
-                      onClick={() => toggleLoop(loop.lap)}
-                    >
-                      <td className="px-2 py-2 text-secondary-wh40k">
-                        {isExpanded ? (
-                          <ChevronDown className="h-4 w-4" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4" />
-                        )}
-                      </td>
-                      <td className="px-4 py-2 font-medium text-primary-wh40k">
-                        Loop {loop.lap}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono text-blue-400">
-                        {formatDamage(loop.avgDamage)}
-                      </td>
-                      <td className="px-4 py-2 text-right font-mono text-yellow-400">
-                        {formatNumber(loop.tokenCount)}
-                      </td>
-                      <td className="px-4 py-2 text-center">
-                        <TrendBadge trend={loop.trend} />
-                      </td>
-                    </tr>
-                    {isExpanded &&
-                      selectedGuild &&
-                      selectedSeason &&
-                      bossName &&
-                      level && (
-                        <LoopPlayerDetails
-                          key={`loop-${loop.lap}-players`}
-                          loopIndex={loop.lap}
-                          guildCode={selectedGuild}
-                          season={selectedSeason}
-                          bossName={bossName}
-                          level={level}
-                        />
-                      )}
-                  </>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-2 text-xs text-secondary-wh40k">
-          Click on a loop to see player breakdowns
-        </p>
-      </div>
-      {/* Mobile Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:hidden">
-        {loopAggregates.map((loop) => (
-          <div
-            key={`loop-card-${loop.lap}`}
-            className="bg-(--card-bg) border border-(--card-border) rounded-lg p-3 space-y-2"
-          >
-            <div className="flex items-center justify-between">
-              <div className="text-sm font-semibold text-primary-wh40k">
-                Loop {loop.lap}
+      <Panel
+        title="Main boss laps"
+        className="max-sm:[&>div:first-child]:justify-between max-sm:[&>div:first-child>.basis-full]:basis-auto"
+        headingLevel={3}
+        meta={
+          laps.length === 1 ? 'One scored lap' : laps.length + ' scored laps'
+        }
+        actions={
+          laps.length > 1 &&
+          canChart && (
+            <Button
+              type="button"
+              className="min-h-11 gap-2 text-sm max-sm:capitalize"
+              variant="outline"
+              onClick={() => setTable(!table)}
+            >
+              {table ? (
+                <ChartLine className="size-4" aria-hidden />
+              ) : (
+                <Table2 className="size-4" aria-hidden />
+              )}
+              <span>
+                <span className="max-sm:sr-only">Show lap </span>
+                {table ? 'chart' : 'table'}
+              </span>
+            </Button>
+          )
+        }
+      >
+        {table || !canChart ? (
+          <LapTable laps={laps} active={active} select={select} />
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div role="status" className="min-w-0">
+                <p className="text-xs font-medium text-secondary-wh40k">
+                  Lap {active.label} · {quantity}
+                </p>
+                <div className="flex flex-wrap items-baseline gap-x-2 text-sm tabular-nums">
+                  <strong className="text-2xl leading-tight tracking-tight text-primary-wh40k">
+                    {number.format(active[metric])}
+                  </strong>
+                  {earlier && difference != null ? (
+                    <span className="text-secondary-wh40k">
+                      <span className="font-semibold text-primary-wh40k">
+                        {signed.format(difference)} (
+                        {pct.format(difference / earlier[metric])})
+                      </span>{' '}
+                      vs lap {earlier.label}
+                    </span>
+                  ) : (
+                    <span className="text-secondary-wh40k">
+                      First scored lap
+                    </span>
+                  )}
+                </div>
               </div>
-              <TrendBadge
-                trend={loop.trend}
-                showLabel={false}
-                className="flex items-center gap-1"
+              <SegmentedToggle
+                label="Lap measure"
+                value={metric}
+                onChange={setMetric}
+                className="max-sm:w-full [&_button]:min-h-11"
+                options={[
+                  { value: 'avgDamage', label: 'Avg. hit' },
+                  { value: 'tokenCount', label: 'Tokens' }
+                ]}
               />
             </div>
-            <div className="grid grid-cols-2 gap-2 text-sm">
-              <div>
-                <div className="text-xs text-secondary-wh40k">Avg Damage</div>
-                <div className="text-blue-400 font-mono">
-                  {formatDamage(loop.avgDamage)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-secondary-wh40k">Tokens</div>
-                <div className="text-yellow-400 font-mono">
-                  {formatNumber(loop.tokenCount)}
-                </div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </>
-  )
-
-  const renderBody = () => {
-    if (loading) {
-      return <TableSkeleton rows={4} columns={4} />
-    }
-
-    if (error) {
-      return (
-        <EmptyState
-          title="Lap trends unavailable"
-          description="We couldn't render lap damage trends right now. Please retry in a moment."
-        />
-      )
-    }
-
-    if (lapTrends.length === 0) {
-      return (
-        <EmptyState
-          title="No lap trend data"
-          description="Once enough loops are logged for this boss, we'll plot the average damage per lap here."
-        />
-      )
-    }
-
-    return viewMode === 'chart' ? renderChart() : renderTable()
-  }
-
-  return (
-    <Card className="card-wh40k chart-card">
-      <CardHeader className="p-4 pb-2">
-        <div className="flex items-center justify-between">
-          <CardTitle className="subheading-wh40k text-green-400 text-base sm:text-lg">
-            AVG Damage per Loop
-          </CardTitle>
-          {lapTrends.length > 0 && (
-            <div className="flex items-center gap-1 bg-(--card-bg) border border-(--card-border) rounded-lg p-1">
-              <button
+            {laps.length > 1 && (
+              <LapChart
+                laps={laps}
+                active={active}
+                metric={metric}
+                select={select}
+              />
+            )}
+            {gaps && (
+              <p className="mb-2 text-xs text-secondary-wh40k">
+                A dashed line skips laps without a scored main hit.
+              </p>
+            )}
+          </>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-(--card-border) pt-2">
+          {laps.length > 1 && (
+            <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full">
+              <Button
                 type="button"
-                onClick={() => setViewMode('chart')}
-                className={`p-1.5 rounded transition-colors ${
-                  viewMode === 'chart'
-                    ? 'bg-primary-wh40k text-on-primary-wh40k'
-                    : 'text-secondary-wh40k hover:text-primary-wh40k'
-                }`}
-                title="Chart view"
+                variant="outline"
+                aria-label="Previous scored lap"
+                className="size-11 min-h-11 shrink-0 p-0!"
+                disabled={!earlier}
+                onClick={() => earlier && select(earlier)}
               >
-                <BarChart3 className="h-4 w-4" />
-              </button>
-              <button
+                <ChevronLeft aria-hidden className="size-4" />
+              </Button>
+              <select
+                aria-label="Selected lap"
+                value={active.loop}
+                onChange={(e) => setLoop(Number(e.target.value))}
+                className="min-h-11 min-w-0 grow rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) pl-3 text-base font-semibold text-primary-wh40k sm:text-sm"
+              >
+                {laps.map((row) => (
+                  <option key={row.loop} value={row.loop}>
+                    Lap {row.label}
+                  </option>
+                ))}
+              </select>
+              <Button
                 type="button"
-                onClick={() => setViewMode('table')}
-                className={`p-1.5 rounded transition-colors ${
-                  viewMode === 'table'
-                    ? 'bg-primary-wh40k text-on-primary-wh40k'
-                    : 'text-secondary-wh40k hover:text-primary-wh40k'
-                }`}
-                title="Table view"
+                variant="outline"
+                aria-label="Next scored lap"
+                className="size-11 min-h-11 shrink-0 p-0!"
+                disabled={!later}
+                onClick={() => later && select(later)}
               >
-                <Table2 className="h-4 w-4" />
-              </button>
+                <ChevronRight aria-hidden className="size-4" />
+              </Button>
             </div>
           )}
+          <span className="grow text-xs tabular-nums text-secondary-wh40k sm:text-sm">
+            Lap {active.label} · {active.hitCount} scored{' '}
+            {active.hitCount === 1 ? 'hit' : 'hits'} · {active.tokenCount}{' '}
+            {active.tokenCount === 1 ? 'token' : 'tokens'}
+          </span>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => battles(active.label)}
+              className="min-h-11 grow gap-2 px-2 text-sm"
+            >
+              <ListOrdered aria-hidden className="size-4 max-[365px]:hidden" />
+              Lap {active.label} battles
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              aria-controls={playersId}
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+              className="min-h-11 grow gap-2 px-2 text-sm"
+            >
+              <Users aria-hidden className="size-4 max-[365px]:hidden" />
+              {expanded
+                ? 'Hide players'
+                : 'View ' +
+                  total.length +
+                  (total.length === 1 ? ' player' : ' players')}
+            </Button>
+          </div>
         </div>
-      </CardHeader>
-      <CardContent className="p-4 pt-0">{renderBody()}</CardContent>
-    </Card>
+      </Panel>
+      <div hidden={!expanded} id={playersId}>
+        {expanded && (
+          <ReportRankings
+            kind="lap"
+            title={'Players on lap ' + active.label}
+            players={total}
+          />
+        )}
+      </div>
+    </>
   )
 }

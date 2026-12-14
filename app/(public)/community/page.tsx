@@ -1,6 +1,5 @@
-import { Suspense } from 'react'
+import { redirect } from 'next/navigation'
 import { createPageMetadata } from '@/app/lib/metadata'
-import ClientPage from './ClientPage'
 
 export const metadata = createPageMetadata({
   title: 'Community',
@@ -10,9 +9,5 @@ export const metadata = createPageMetadata({
 })
 
 export default function Page() {
-  return (
-    <Suspense fallback={null}>
-      <ClientPage />
-    </Suspense>
-  )
+  redirect('/creators')
 }

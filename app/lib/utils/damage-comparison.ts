@@ -13,9 +13,9 @@ export function formatDamagePercentage(percentage: number | null): string {
 }
 
 export function getDamagePercentageColor(percentage: number | null): string {
-  if (percentage === null) return 'text-(--text-tertiary)'
-  if (percentage >= 20) return 'text-green-400'
-  if (percentage >= 0) return 'text-green-300/80'
-  if (percentage >= -20) return 'text-yellow-400'
-  return 'text-red-400'
+  if (percentage === null) return 'text-secondary-wh40k'
+  if (percentage >= 20) return 'font-bold text-(--success)'
+  if (percentage >= 0) return 'text-(--success)'
+  if (percentage >= -20) return 'text-(--warning-text)'
+  return 'text-(--danger)'
 }

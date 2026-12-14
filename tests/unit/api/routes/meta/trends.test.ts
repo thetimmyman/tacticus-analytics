@@ -248,6 +248,101 @@ describe('GET /api/meta/trends', () => {
       expect(response.status).toBe(200)
     })
 
+    it('identifies the encounter and counts the observations in each category', async () => {
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        gte: vi.fn().mockReturnThis(),
+        not: vi.fn().mockResolvedValue({ data: mockMetaData, error: null }),
+        lt: vi.fn().mockReturnThis(),
+        order: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockResolvedValue({
+          data: [
+            {
+              team_hash: 'example',
+              team_composition: 'One, Two',
+              meta_team: 'Custom',
+              boss_type: 'Magnus',
+              rarity: 'Mythic',
+              rarity_set: 'M3',
+              encounter_index: 2,
+              sub_boss_name: 'Prime example',
+              damage_p90: 307000,
+              attack_count: 28
+            }
+          ],
+          error: null
+        })
+      }
+      mockSupabase.from.mockReturnValue(query)
+      const response = await GET(
+        new Request(
+          'http://localhost/api/meta/trends?current_season=45&previous_season=44'
+        )
+      )
+      const data = await response.json()
+      expect(data.trends).toContainEqual(
+        expect.objectContaining({
+          meta_team: 'Ultramarines',
+          current_avg_p90: 490000,
+          current_usage: 180,
+          current_lineups: 2,
+          previous_lineups: 2
+        })
+      )
+      expect(data.off_meta_gems[0]).toMatchObject({
+        rarity_set: 'M3',
+        encounter_index: 2,
+        sub_boss_name: 'Prime example'
+      })
+      expect(data.off_meta_unavailable).toBe(false)
+    })
+
+    it('keeps the trend comparison when the smaller samples are unavailable', async () => {
+      mockSupabase.from.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        gte: vi.fn().mockReturnThis(),
+        not: vi.fn().mockResolvedValue({ data: mockMetaData, error: null }),
+        lt: vi.fn().mockReturnThis(),
+        order: vi.fn().mockReturnThis(),
+        limit: vi
+          .fn()
+          .mockResolvedValue({ data: null, error: { message: 'read failed' } })
+      })
+      const response = await GET(
+        new Request(
+          'http://localhost/api/meta/trends?current_season=45&previous_season=44'
+        )
+      )
+      expect(response.status).toBe(200)
+      const data = await response.json()
+      expect(data.off_meta_unavailable).toBe(true)
+      expect(data.trends).toHaveLength(2)
+    })
+
+    it('distinguishes a failed fallback from an empty comparison', async () => {
+      mockSupabase.from.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        gte: vi.fn().mockReturnThis(),
+        not: vi.fn().mockResolvedValue({ data: [], error: null }),
+        lt: vi.fn().mockReturnThis(),
+        order: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockResolvedValue({ data: [], error: null })
+      })
+      mockSupabase.rpc.mockResolvedValue({
+        data: null,
+        error: { message: 'fallback unavailable' }
+      })
+      const response = await GET(
+        new Request(
+          'http://localhost/api/meta/trends?current_season=45&previous_season=44'
+        )
+      )
+      expect(response.status).toBe(500)
+    })
+
     it('falls back to RPC when materialized view returns empty', async () => {
       mockSupabase.from.mockReturnValue({
         select: vi.fn().mockReturnThis(),

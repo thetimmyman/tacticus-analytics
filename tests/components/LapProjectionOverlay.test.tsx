@@ -26,12 +26,32 @@ describe('LapProjectionOverlay', () => {
       estimated_cap_waste: 0
     }
 
-    render(
+    const { rerender } = render(
       <LapProjectionOverlay lapProjection={lapProjection} tokens={tokens} />
     )
 
     expect(screen.getByText('Tokens left to spend')).toBeInTheDocument()
     expect(screen.getByText('172')).toBeInTheDocument()
     expect(screen.queryByText('148')).toBeNull()
+    expect(
+      screen.getByText(/47% of lap cost available for Lap 8/)
+    ).toBeVisible()
+    expect(screen.getByText(/24 tokens used/)).toBeVisible()
+    const sim = {
+      ...lapProjection,
+      finish_source: 'rotation_sim' as const,
+      projected_finish_pct: 0.999
+    }
+    rerender(<LapProjectionOverlay lapProjection={sim} tokens={tokens} />)
+    expect(screen.getByText(/>99% of stage boss HP dealt/)).toBeVisible()
+    expect(screen.queryByText(/lap cost available|complete$/)).toBeNull()
+    rerender(
+      <LapProjectionOverlay
+        lapProjection={{ ...sim, current_lap: 7 }}
+        tokens={tokens}
+      />
+    )
+    expect(screen.getByText(/updating/i)).toBeVisible()
+    expect(screen.queryByText(/medium|>99%/)).toBeNull()
   })
 })

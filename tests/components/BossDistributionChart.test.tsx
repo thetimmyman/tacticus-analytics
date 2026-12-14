@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import BossDistributionChart from '@/app/components/token-usage/BossDistributionChart'
 
 vi.mock('@/app/components/ui/BossLink', () => ({
@@ -44,7 +44,9 @@ describe('BossDistributionChart', () => {
 
     const tyrantLabel = screen.getByText('Tyrant')
     expect(tyrantLabel).toBeInTheDocument()
-    expect(tyrantLabel.parentElement).toHaveTextContent(/Tyrant\s*:\s*50%/)
-    expect(screen.queryByText('Boss Seven')).not.toBeInTheDocument()
+    const row = within(tyrantLabel.closest('li')!)
+    expect(row.getByText('10')).toBeInTheDocument()
+    expect(row.getByText('50%')).toBeInTheDocument()
+    expect(screen.getByText('Boss Seven')).toBeInTheDocument()
   })
 })

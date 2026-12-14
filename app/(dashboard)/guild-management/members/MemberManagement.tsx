@@ -1,11 +1,15 @@
 'use client'
 
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useId, useState, useCallback, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import type { PlayerRole, PlayerMapping } from '@tacticus/app-core/types'
+import type { PlayerRole } from '@tacticus/app-core/types'
 import { useMetaTeams } from '@/app/hooks/useMetaTeams'
-import { useDebounce } from '@/app/hooks/useDebounce'
-import { useToast } from '@/app/hooks/useToast'
+import { PageHeader, SegmentedToggle } from '@tacticus/ui-kit'
+import {
+  directoryRows,
+  profileScope,
+  type ProfileScope
+} from './components/directory'
 import { useCanEditMember } from '@/app/hooks/useCanEditMember'
 import dynamic from 'next/dynamic'
 import {
@@ -29,7 +33,7 @@ const PlayerActivityChart = dynamic(
     import('./components/PlayerActivityChart').then((mod) => ({
       default: mod.PlayerActivityChart
     })),
-  { ssr: false }
+  { ssr: false, loading: () => <p role="status">Loading activity…</p> }
 )
 
 interface MemberManagementProps {
@@ -57,7 +61,6 @@ export default function MemberManagement({
   userTimezone,
   isAppAdmin = false
 }: MemberManagementProps) {
-  const { toast } = useToast()
   const [members, setMembers] = useState<ExtendedMember[]>(initialMembers)
   const [searchTerm, setSearchTerm] = useState('')
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all')
@@ -69,11 +72,20 @@ export default function MemberManagement({
     column: SortColumn
     direction: 'asc' | 'desc'
   }>({
-    column: 'player',
+    column: 'role',
     direction: 'asc'
   })
 
-  const debouncedSearchTerm = useDebounce(searchTerm, 300)
+  const [scope, setScope] = useState<ProfileScope>('all')
+  const [view, setView] = useState<'members' | 'activity'>('members')
+  const [showActivity, setShowActivity] = useState(false)
+  const id = useId()
+  const tab = (name: 'members' | 'activity') => ({
+    id: id + '-' + name + '-panel',
+    'aria-labelledby': id + '-' + name,
+    role: 'tabpanel',
+    hidden: view !== name
+  })
 
   // The nav writes ?season= only on change, so fall back to the server season ('' hides columns).
   const searchParams = useSearchParams()
@@ -88,6 +100,9 @@ export default function MemberManagement({
     tokenDataLoading,
     refetchTokenData,
     bossPerformanceData,
+    performanceError,
+    performanceLoading,
+    retryPerformance,
     availableBosses
   } = useMemberData({
     userGuildCode,
@@ -111,6 +126,30 @@ export default function MemberManagement({
   const [metaRolesByUser, setMetaRolesByUser] = useState<
     Record<string, PlayerMetaRoleRow[]>
   >({})
+  const [roleRead, setRoleRead] = useState<'loading' | 'failed' | 'ready'>(
+    'loading'
+  )
+  const [reloadRoles, setReloadRoles] = useState(0)
+  const roleNotice =
+    roleRead === 'failed' ? (
+      <p role="alert" className="text-sm text-secondary-wh40k">
+        Herald roles unavailable.{' '}
+        <button
+          type="button"
+          className="min-h-11 font-semibold underline"
+          onClick={() => {
+            setRoleRead('loading')
+            setReloadRoles((x) => x + 1)
+          }}
+        >
+          Retry roles
+        </button>
+      </p>
+    ) : roleRead === 'loading' ? (
+      <p role="status" className="text-sm text-secondary-wh40k">
+        Loading roles…
+      </p>
+    ) : null
   const metaTeamOptions = useMemo(
     () =>
       metaTeamRecords.map((t) => ({
@@ -131,10 +170,9 @@ export default function MemberManagement({
         )
         const body = await res.json().catch(() => null)
         if (cancelled) return
-        if (!res.ok) return
-        const rows: PlayerMetaRoleRow[] = Array.isArray(body?.rows)
-          ? body.rows
-          : []
+        if (!res.ok || !Array.isArray(body?.rows))
+          throw new Error('Herald roles unavailable')
+        const rows: PlayerMetaRoleRow[] = body.rows
         const grouped: Record<string, PlayerMetaRoleRow[]> = {}
         rows.forEach((r) => {
           if (!r.user_id) return
@@ -143,15 +181,16 @@ export default function MemberManagement({
           grouped[r.user_id] = roles
         })
         setMetaRolesByUser(grouped)
+        setRoleRead('ready')
       } catch {
-        // Soft-fail: cells show 'None' and single edits still work.
+        if (!cancelled) setRoleRead('failed')
       }
     }
     void run()
     return () => {
       cancelled = true
     }
-  }, [userGuildCode])
+  }, [userGuildCode, reloadRoles])
 
   const handleMetaRolesChange = useCallback(
     (userId: string, newRows: PlayerMetaRoleRow[]) => {
@@ -180,138 +219,34 @@ export default function MemberManagement({
     return map
   }, [members])
 
-  const roleSortOrder: Record<PlayerRole, number> = useMemo(
+  const sortedMembers = useMemo(
     () =>
-      ({
-        leader: 0,
-        officer: 1,
-        veteran: 2,
-        member: 3
-      }) as Record<string, number>,
-    []
+      directoryRows(
+        members,
+        { search: searchTerm, role: roleFilter, scope, sort: sortConfig },
+        tokenData,
+        bossPerformanceData
+      ),
+    [
+      members,
+      searchTerm,
+      roleFilter,
+      scope,
+      sortConfig,
+      tokenData,
+      bossPerformanceData
+    ]
   )
-
-  const getTokenScore = useCallback(
-    (member: PlayerMapping) => {
-      const data = tokenData[member.display_name || '']
-      if (!data) return Number.NEGATIVE_INFINITY
-      if (!data.max_possible) return 0
-      return data.tokens_used / data.max_possible
-    },
-    [tokenData]
-  )
-
-  const getPerformanceScore = useCallback(
-    (member: PlayerMapping) => {
-      const perf = bossPerformanceData[member.display_name || '']?.[0]
-      return perf ? perf.player_vs_guild_avg : Number.NEGATIVE_INFINITY
-    },
-    [bossPerformanceData]
-  )
-
-  const getAssignmentScore = useCallback((member: PlayerMapping) => {
-    if (member.primary_boss) {
-      return `1-${member.primary_boss}-${member.secondary_boss || ''}`
-    }
-    if (member.secondary_boss) {
-      return `2-${member.secondary_boss}`
-    }
-    return ''
-  }, [])
-
-  const compareMembers = useCallback(
-    (a: PlayerMapping, b: PlayerMapping, column: SortColumn) => {
-      switch (column) {
-        case 'player':
-          // Fixed en-US collation keeps server-rendered and hydrated member order identical across browser locales.
-          return (a.display_name || '').localeCompare(
-            b.display_name || '',
-            'en-US',
-            { sensitivity: 'base' }
-          )
-        case 'role':
-          return (
-            (roleSortOrder[a.role ?? 'member'] ?? 99) -
-            (roleSortOrder[b.role ?? 'member'] ?? 99)
-          )
-        case 'status':
-          return (a.user_id ? 1 : 0) - (b.user_id ? 1 : 0)
-        case 'token':
-          return getTokenScore(a) - getTokenScore(b)
-        case 'performance':
-          return getPerformanceScore(a) - getPerformanceScore(b)
-        case 'assignment':
-          return getAssignmentScore(a).localeCompare(
-            getAssignmentScore(b),
-            'en-US'
-          )
-        case 'notes':
-          return (a.officer_notes || '').localeCompare(
-            b.officer_notes || '',
-            'en-US',
-            { sensitivity: 'base' }
-          )
-        default:
-          return 0
-      }
-    },
-    [getAssignmentScore, getPerformanceScore, getTokenScore, roleSortOrder]
-  )
-
-  const filteredMembers = useMemo(() => {
-    const normalizedTerm = debouncedSearchTerm.trim().toLowerCase()
-
-    return members.filter((member) => {
-      const matchesRole = roleFilter === 'all' || member.role === roleFilter
-      if (!matchesRole) return false
-      if (!normalizedTerm) return true
-
-      const haystack = [
-        member.display_name,
-        member.discord_username ?? '',
-        member.user_id ?? '',
-        member.guild_code ?? '',
-        member.role
-      ]
-
-      return haystack.some((value) =>
-        value?.toLowerCase().includes(normalizedTerm)
-      )
-    })
-  }, [members, roleFilter, debouncedSearchTerm])
-
-  const sortedMembers = useMemo(() => {
-    const sorted = [...filteredMembers]
-    sorted.sort((a, b) => {
-      const result = compareMembers(a, b, sortConfig.column)
-      return sortConfig.direction === 'asc' ? result : -result
-    })
-
-    if (sortConfig.column === 'player') {
-      sorted.sort((a, b) => {
-        const roleDiff =
-          (roleSortOrder[a.role ?? 'member'] ?? 99) -
-          (roleSortOrder[b.role ?? 'member'] ?? 99)
-        if (roleDiff !== 0)
-          return sortConfig.direction === 'asc' ? roleDiff : -roleDiff
-        const nameCompare = (a.display_name || '').localeCompare(
-          b.display_name || '',
-          'en-US',
-          { sensitivity: 'base' }
-        )
-        return sortConfig.direction === 'asc' ? nameCompare : -nameCompare
-      })
-    }
-
-    return sorted
-  }, [filteredMembers, sortConfig, compareMembers, roleSortOrder])
-
   const handleSort = useCallback((column: SortColumn) => {
     setSortConfig((prev) => {
       if (prev.column === column) {
         return { column, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
       }
-      return { column, direction: 'asc' }
+      return {
+        column,
+        direction:
+          column === 'token' || column === 'performance' ? 'desc' : 'asc'
+      }
     })
   }, [])
 
@@ -337,43 +272,96 @@ export default function MemberManagement({
             : m
         )
       )
-      toast.success('Member updated', 'Changes saved successfully')
+      if (selectedSeason && 'hasApiKey' in updatedMember) refetchTokenData()
     },
-    [toast]
+    [refetchTokenData, selectedSeason]
   )
 
   const canEditMember = useCanEditMember(userRole)
 
   return (
-    <div className="space-y-6">
-      <MemberFilters
-        searchTerm={searchTerm}
-        onSearchChange={setSearchTerm}
-        roleFilter={roleFilter}
-        onRoleFilterChange={setRoleFilter}
-        roleOptions={roleOptions}
-        roleBreakdown={roleBreakdown}
-        rosterCount={members.length}
-        claimedProfiles={claimedProfiles}
-        veteranCount={initialVeteranCount}
+    <div className="min-w-0 space-y-(--kit-gap) text-primary-wh40k">
+      <PageHeader
+        title="Guild members"
+        description={
+          <>
+            {selectedSeason && <>Season {selectedSeason} · </>}
+            {members === initialMembers
+              ? claimedProfiles
+              : members.filter((m) => m.user_id).length}{' '}
+            of {members.length} claimed · {initialVeteranCount} five-season{' '}
+            {initialVeteranCount === 1 ? 'veteran' : 'veterans'}
+          </>
+        }
+        actions={
+          <SegmentedToggle<'members' | 'activity'>
+            semantics="tab"
+            label="Guild members"
+            idPrefix={id}
+            className="no-transition w-full [&_button]:min-h-11 [&_button]:text-sm sm:w-auto sm:[&_button]:px-4"
+            value={view}
+            onChange={(value) => {
+              setView(value)
+              if (value === 'activity') setShowActivity(true)
+            }}
+            options={[
+              {
+                value: 'members',
+                label: 'Members',
+                controls: tab('members').id
+              },
+              {
+                value: 'activity',
+                label: 'Activity by hour',
+                controls: tab('activity').id
+              }
+            ]}
+          />
+        }
       />
-
-      <PlayerActivityChart
-        guildCode={userGuildCode}
-        season={selectedSeason}
-        members={members}
-        metaTeams={metaTeams}
-        availableBosses={availableBosses}
-        userTimezone={userTimezone}
-      />
-
-      <div className="card-wh40k overflow-hidden">
+      <div {...tab('members')} className="space-y-(--kit-gap)">
         <MemberAvailabilitySummary
           members={members}
           tokenData={tokenData}
+          tokenDataLoading={tokenDataLoading}
           tokenDataError={tokenDataError}
           onRetryTokenData={refetchTokenData}
           selectedSeason={selectedSeason}
+        />
+
+        {performanceError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-x-2 rounded-lg border border-(--card-border) bg-(--card-bg) px-(--kit-pad) text-sm"
+          >
+            <span>
+              {Object.keys(bossPerformanceData).length
+                ? 'Showing the last boss results.'
+                : 'Boss results unavailable.'}
+            </span>
+            <button
+              type="button"
+              className="min-h-11 font-semibold underline"
+              onClick={retryPerformance}
+            >
+              Retry results
+            </button>
+          </div>
+        )}
+        <MemberFilters
+          searchTerm={searchTerm}
+          onSearchChange={setSearchTerm}
+          roleFilter={roleFilter}
+          onRoleFilterChange={setRoleFilter}
+          roleOptions={roleOptions}
+          roleBreakdown={roleBreakdown}
+          scope={scope}
+          onScopeChange={setScope}
+          unclaimed={members.filter((m) => profileScope(m, 'unclaimed')).length}
+          unassigned={
+            members.filter((m) => profileScope(m, 'unassigned')).length
+          }
+          rosterCount={members.length}
         />
 
         <MemberListTable
@@ -382,6 +370,9 @@ export default function MemberManagement({
           tokenDataError={tokenDataError}
           tokenDataLoading={tokenDataLoading}
           bossPerformanceData={bossPerformanceData}
+          performanceError={performanceError}
+          performanceLoading={performanceLoading}
+          rosterCount={members.length}
           metaTeams={metaTeams}
           selectedSeason={selectedSeason}
           sortConfig={sortConfig}
@@ -394,12 +385,30 @@ export default function MemberManagement({
           guildCode={userGuildCode}
           metaTeamOptions={metaTeamOptions}
           metaRolesByUser={metaRolesByUser}
+          roleNotice={roleNotice}
           canEditMetaRoles={canEditMetaRoles}
           onMetaRolesChange={handleMetaRolesChange}
           isAppAdmin={isAppAdmin}
         />
+        <p className="text-sm text-secondary-wh40k">
+          Roles sync from the game.{' '}
+          {userRole === 'leader'
+            ? 'Leaders can edit every member.'
+            : 'Officers can edit members and invite unclaimed players.'}
+        </p>
       </div>
-
+      <div {...tab('activity')}>
+        {showActivity && (
+          <PlayerActivityChart
+            guildCode={userGuildCode}
+            season={selectedSeason}
+            members={members}
+            metaTeams={metaTeams}
+            availableBosses={availableBosses}
+            userTimezone={userTimezone}
+          />
+        )}
+      </div>
       <MemberActionModals
         actionMember={actionMember}
         activeAction={activeAction}
@@ -411,17 +420,10 @@ export default function MemberManagement({
         bossDisplayNames={BOSS_DISPLAY_NAMES}
         metaTeamOptions={metaTeamOptions}
         metaRolesByUser={metaRolesByUser}
+        roleNotice={roleNotice}
         canEditMetaRoles={canEditMetaRoles}
         onMetaRolesChange={handleMetaRolesChange}
       />
-
-      <div className="card-wh40k p-4">
-        <p className="text-sm text-secondary-wh40k">
-          {userRole === 'leader'
-            ? 'Roles are synced automatically from the official API. Leaders can manage token assignments and officer notes here.'
-            : 'Roles are synced automatically from the official API. Officers can manage token assignments and officer notes, but any role mismatches must be resolved via the guild API integration.'}
-        </p>
-      </div>
     </div>
   )
 }

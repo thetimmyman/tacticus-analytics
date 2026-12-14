@@ -1,330 +1,245 @@
 'use client'
 
 import { useState } from 'react'
-import { dbClient } from '@/app/lib/db/client'
-import { formatDamage } from '@tacticus/app-core/formatters'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
-import { createComponentLogger } from '@/app/lib/logging/client'
-const logger = createComponentLogger('components.homepage.GlobalLeaderboard')
 import { useQuery } from '@tanstack/react-query'
+import { formatDamage } from '@tacticus/app-core/formatters'
+import type { Database } from '@tacticus/app-core/types'
+import { DataTable, type DataTableColumn } from '@tacticus/ui-kit/DataTable'
+import { EmptyState } from '@tacticus/ui-kit/EmptyState'
+import { Panel } from '@tacticus/ui-kit/Panel'
+import { SegmentedToggle } from '@tacticus/ui-kit/SegmentedToggle'
+import { LoadingSpinner } from '@tacticus/ui-kit/loading'
 import { CACHE_CONFIG } from '@/app/lib/config/constants'
+import { dbClient } from '@/app/lib/db/client'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
+import { createComponentLogger } from '@/app/lib/logging/client'
 
-/**
- * Guilds with `obfuscate_values` get damage rounded to 25,000 server-side; mark
- * those so approximations never look exact.
- */
-function formatLeaderboardDamage(
-  damage: number,
-  isObfuscated?: boolean
-): string {
-  return isObfuscated ? `~${formatDamage(damage)}` : formatDamage(damage)
+const logger = createComponentLogger('components.homepage.GlobalLeaderboard')
+type Player =
+  Database['public']['Functions']['get_public_global_leaderboard']['Returns'][number]
+const metrics = [
+  { value: 'total_damage', label: 'Total' },
+  { value: 'avg_damage', label: 'Average' },
+  { value: 'performance_score', label: 'Score' }
+] as const
+type Metric = (typeof metrics)[number]['value']
+
+/** Only compare the returned players. No metric switch widens the public list. */
+function rankedPlayers(players: Player[], metric: Metric) {
+  const maxTotal = Math.max(...players.map((p) => p.total_damage))
+  const maxAverage = Math.max(...players.map((p) => p.avg_damage))
+  const maxBattles = Math.max(...players.map((p) => p.battle_count))
+  const share = (value: number, maximum: number) =>
+    maximum > 0 ? value / maximum : 0
+
+  return players
+    .map((player) => ({
+      ...player,
+      performance_score:
+        share(player.total_damage, maxTotal) * 60 +
+        share(player.avg_damage, maxAverage) * 30 +
+        share(player.battle_count, maxBattles) * 10
+    }))
+    .sort((a, b) => b[metric] - a[metric])
+    .map((player, index) => ({ ...player, rank: index + 1 }))
+}
+
+function guild(player: Player) {
+  return formatGuildDisplayLabel({ display_name: player.guild_display_name })
+}
+
+function damage(player: Player, key: 'total_damage' | 'avg_damage') {
+  return `${player.is_obfuscated ? '~' : ''}${formatDamage(player[key])}`
+}
+
+function Rank({ rank }: { rank: number }) {
+  return (
+    <span className="inline-flex min-w-9 justify-center rounded-md border border-(--card-border) bg-(--hover-bg) px-1.5 py-1 font-semibold tabular-nums">
+      #{rank}
+    </span>
+  )
 }
 
 export function GlobalLeaderboard() {
-  const supabase = dbClient()
-  const [selectedMetric, setSelectedMetric] = useState<
-    'total' | 'average' | 'weighted'
-  >('total')
-
-  const { data: entries = [], isLoading: loading } = useQuery({
-    queryKey: ['global_leaderboard', selectedMetric],
+  const [metric, setMetric] = useState<Metric>('total_damage')
+  const {
+    data: players = [],
+    isLoading,
+    isError,
+    isFetching,
+    refetch
+  } = useQuery({
+    queryKey: ['global_leaderboard'],
     queryFn: async () => {
-      // Use the privacy-aware RPC, never public.global_leaderboard: the raw view ignores
-      // explore_privacy_mode and would expose `hide_all` guilds.
-      const { data, error } = await supabase.rpc(
+      const { data, error } = await dbClient().rpc(
         'get_public_global_leaderboard',
         { p_limit: 10 }
       )
-
       if (error) {
         logger.error({ err: error }, 'Error fetching leaderboard:')
         throw error
       }
-
-      if (!data || data.length === 0) {
-        return []
-      }
-
-      const typedData = data
-
-      const maxTotalDamage = Math.max(...typedData.map((p) => p.total_damage))
-      const maxAvgDamage = Math.max(...typedData.map((p) => p.avg_damage))
-      const maxBattles = Math.max(...typedData.map((p) => p.battle_count))
-
-      const dataWithScores = typedData.map((player) => {
-        const normalizedTotal = (player.total_damage / maxTotalDamage) * 100
-        const normalizedAvg = (player.avg_damage / maxAvgDamage) * 100
-        const normalizedBattles = (player.battle_count / maxBattles) * 100
-
-        // 60% total damage, 30% average damage, 10% participation.
-        const performanceScore =
-          normalizedTotal * 0.6 + normalizedAvg * 0.3 + normalizedBattles * 0.1
-
-        return {
-          ...player,
-          performance_score: performanceScore
-        }
-      })
-
-      return [...dataWithScores]
-        .sort((a, b) => {
-          if (selectedMetric === 'total') {
-            return b.total_damage - a.total_damage
-          } else if (selectedMetric === 'average') {
-            return b.avg_damage - a.avg_damage
-          } else {
-            return (b.performance_score || 0) - (a.performance_score || 0)
-          }
-        })
-        .map((player, index) => ({
-          ...player,
-          rank: index + 1
-        }))
+      return data ?? []
     },
-    staleTime: CACHE_CONFIG.STALE_TIME.SHORT, // 2 minutes for leaderboard
-    gcTime: 10 * 60 * 1000 // 10 minutes garbage collection
+    staleTime: CACHE_CONFIG.STALE_TIME.SHORT,
+    gcTime: 10 * 60 * 1000
   })
 
-  if (loading) {
+  if (isLoading)
+    return <LoadingSpinner message="Loading rankings…" variant="sacred" />
+  if (isError && !players.length) {
     return (
-      <div className="bg-[color-mix(in_srgb,var(--bg-primary)_50%,transparent)] rounded-lg border border-red-900/30 p-4 sm:p-6 md:p-8">
-        <LoadingSpinner message="Calculating rankings..." variant="sacred" />
-      </div>
+      <Panel role="alert">
+        <EmptyState
+          title="Rankings unavailable"
+          action={
+            <button
+              type="button"
+              disabled={isFetching}
+              className="btn-wh40k min-h-11"
+              onClick={() => void refetch()}
+            >
+              Try again
+            </button>
+          }
+        >
+          The public player list couldn’t be loaded.
+        </EmptyState>
+      </Panel>
     )
   }
+  if (!players.length) {
+    return (
+      <Panel role="status">
+        <EmptyState title="No published results yet" />
+      </Panel>
+    )
+  }
+  const entries = rankedPlayers(players, metric)
+  const columns: DataTableColumn<Player>[] = [
+    { key: 'rank', header: 'Rank', render: (row) => <Rank rank={row.rank} /> },
+    {
+      key: 'player',
+      header: 'Player',
+      render: (row) => (
+        <strong className="wrap-anywhere">{row.display_name}</strong>
+      )
+    },
+    { key: 'guild', header: 'Guild', render: guild },
+    {
+      key: 'cluster',
+      header: 'Cluster',
+      render: (row) => row.cluster_display_name
+    },
+    {
+      key: 'total_damage',
+      header: 'Total damage',
+      align: 'right',
+      render: (row) => damage(row, 'total_damage')
+    },
+    {
+      key: 'avg_damage',
+      header: 'Average',
+      align: 'right',
+      render: (row) => damage(row, 'avg_damage')
+    },
+    {
+      key: 'battles',
+      header: 'Battles',
+      align: 'right',
+      render: (row) => row.battle_count
+    }
+  ]
+  if (metric === 'performance_score')
+    columns.push({
+      key: 'performance_score',
+      header: 'Score',
+      align: 'right',
+      render: (row) => row.performance_score.toFixed(1)
+    })
+  const summary =
+    metric === 'performance_score'
+      ? 'Score uses 60% total damage, 30% average damage and 10% battle count, relative to the leaders shown.'
+      : metric === 'avg_damage'
+        ? 'Ordered by damage per battle.'
+        : 'Ordered by total damage.'
 
   return (
-    <div className="bg-[color-mix(in_srgb,var(--bg-primary)_50%,transparent)] rounded-lg border border-(--card-border) overflow-hidden">
-      {/* Metric Selector */}
-      <div className="p-4 border-b border-(--card-border) flex flex-wrap gap-2">
-        <button
-          onClick={() => setSelectedMetric('total')}
-          className={`px-3 sm:px-4 py-2 rounded-lg font-semibold transition-all text-sm sm:text-base ${
-            selectedMetric === 'total'
-              ? 'bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-(--accent) border border-[color-mix(in_srgb,var(--accent)_50%,transparent)]'
-              : 'bg-card/50 text-secondary-wh40k border border-(--card-border) hover:border-(--card-border)'
-          }`}
-        >
-          Total
-        </button>
-        <button
-          onClick={() => setSelectedMetric('average')}
-          className={`px-3 sm:px-4 py-2 rounded-lg font-semibold transition-all text-sm sm:text-base ${
-            selectedMetric === 'average'
-              ? 'bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-(--accent) border border-[color-mix(in_srgb,var(--accent)_50%,transparent)]'
-              : 'bg-card/50 text-secondary-wh40k border border-(--card-border) hover:border-(--card-border)'
-          }`}
-        >
-          Average
-        </button>
-        <button
-          onClick={() => setSelectedMetric('weighted')}
-          className={`px-3 sm:px-4 py-2 rounded-lg font-semibold transition-all text-sm sm:text-base ${
-            selectedMetric === 'weighted'
-              ? 'bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-(--accent) border border-[color-mix(in_srgb,var(--accent)_50%,transparent)]'
-              : 'bg-card/50 text-secondary-wh40k border border-(--card-border) hover:border-(--card-border)'
-          }`}
-        >
-          Score
-        </button>
-      </div>
-
-      {/* Mobile Datacards */}
-      <div className="md:hidden">
-        {entries.map((entry) => (
-          <div
-            key={`${entry.display_name}-${entry.rank}`}
-            className="p-4 border-b border-gray-800/50 hover:bg-card/30 transition-colors"
-          >
-            <div className="flex items-start justify-between mb-2">
-              <div className="flex items-center gap-3">
-                <div
-                  className={`text-xl sm:text-2xl font-bold ${
-                    entry.rank === 1
-                      ? 'text-(--primary)'
-                      : entry.rank === 2
-                        ? 'text-secondary-wh40k'
-                        : entry.rank === 3
-                          ? 'text-(--accent)'
-                          : 'text-secondary-wh40k'
-                  }`}
-                >
-                  #{entry.rank}
-                </div>
-                <div>
-                  <div className="font-semibold text-primary-wh40k">
-                    {entry.display_name}
-                  </div>
-                  <div className="text-xs text-secondary-wh40k">
-                    {formatGuildDisplayLabel({
-                      display_name: entry.guild_display_name
-                    })}{' '}
-                    • {entry.cluster_display_name}
-                  </div>
-                </div>
+    <Panel
+      title="Player rankings"
+      headingLevel={2}
+      meta={isError ? `Showing the previous results. ${summary}` : summary}
+      actions={
+        <SegmentedToggle
+          label="Rank players by"
+          options={[...metrics]}
+          value={metric}
+          onChange={setMetric}
+          className="w-full sm:w-auto [&>button]:min-h-11 [&>button]:text-sm"
+        />
+      }
+      className="text-primary-wh40k"
+      footer={
+        entries.some((row) => row.is_obfuscated)
+          ? 'A ~ marks a rounded damage value.'
+          : undefined
+      }
+      flush
+    >
+      <DataTable
+        rows={entries}
+        rowKey={(row) => String(row.rank)}
+        columns={columns.map((column) => ({
+          ...column,
+          sortable: false,
+          className:
+            column.key === metric
+              ? 'bg-(--hover-bg) font-bold tabular-nums'
+              : 'tabular-nums'
+        }))}
+        mobileCard={(row) => (
+          <>
+            <div className="flex items-center gap-3 text-sm">
+              <Rank rank={row.rank} />
+              <div className="min-w-0 wrap-anywhere">
+                <p className="font-semibold">{row.display_name}</p>
+                <p className="text-xs text-secondary-wh40k">
+                  {[guild(row), row.cluster_display_name]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
               </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 mt-3 text-center">
-              <div>
-                <div
-                  className={`font-semibold text-sm ${selectedMetric === 'total' ? 'text-(--accent)' : 'text-secondary-wh40k'}`}
-                >
-                  {formatLeaderboardDamage(
-                    entry.total_damage,
-                    entry.is_obfuscated
-                  )}
-                </div>
-                <div className="text-xs text-secondary-wh40k">Total</div>
-              </div>
-              <div>
-                <div
-                  className={`font-semibold text-sm ${selectedMetric === 'average' ? 'text-(--accent)' : 'text-secondary-wh40k'}`}
-                >
-                  {formatLeaderboardDamage(
-                    entry.avg_damage,
-                    entry.is_obfuscated
-                  )}
-                </div>
-                <div className="text-xs text-secondary-wh40k">Average</div>
-              </div>
-              <div>
-                <div className="font-semibold text-sm text-secondary-wh40k">
-                  {entry.battle_count}
-                </div>
-                <div className="text-xs text-secondary-wh40k">Battles</div>
-              </div>
-            </div>
-
-            {selectedMetric === 'weighted' && (
-              <div className="mt-2 text-center">
-                <div className="font-semibold text-(--accent)">
-                  Score: {entry.performance_score?.toFixed(1)}
-                </div>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {/* Desktop Table */}
-      <div className="hidden md:block overflow-x-auto">
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-(--card-border) hover:bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] transition-colors duration-150">
-              <th className="text-left p-4 text-secondary-wh40k font-semibold">
-                Rank
-              </th>
-              <th className="text-left p-4 text-secondary-wh40k font-semibold">
-                Player
-              </th>
-              <th className="text-left p-4 text-secondary-wh40k font-semibold">
-                Guild
-              </th>
-              <th className="text-left p-4 text-secondary-wh40k font-semibold">
-                Cluster
-              </th>
-              <th className="text-right p-4 text-secondary-wh40k font-semibold">
-                Total Damage
-              </th>
-              <th className="text-right p-4 text-secondary-wh40k font-semibold">
-                Avg Damage
-              </th>
-              <th className="text-right p-4 text-secondary-wh40k font-semibold">
-                Battles
-              </th>
-              {selectedMetric === 'weighted' && (
-                <th className="text-right p-4 text-secondary-wh40k font-semibold">
-                  Score
-                </th>
+              {metric === 'performance_score' && (
+                <span className="ml-auto shrink-0 rounded-lg bg-(--hover-bg) px-2 py-1 font-semibold tabular-nums">
+                  Score {row.performance_score.toFixed(1)}
+                </span>
               )}
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((entry) => (
-              // Display text comes only from configured labels (the view may hold guild UUIDs).
-              <tr
-                key={`${entry.display_name}-${entry.rank}`}
-                className="border-b border-gray-800/50 hover:bg-card/30 transition-colors hover:bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] transition-colors duration-150"
-              >
-                <td className="p-4">
+            </div>
+            <dl className="mt-2 grid grid-cols-3 gap-1 text-center text-xs">
+              {columns
+                .filter((column) =>
+                  ['total_damage', 'avg_damage', 'battles'].includes(column.key)
+                )
+                .map((column) => (
                   <div
-                    className={`font-bold ${
-                      entry.rank === 1
-                        ? 'text-(--primary)'
-                        : entry.rank === 2
-                          ? 'text-secondary-wh40k'
-                          : entry.rank === 3
-                            ? 'text-(--accent)'
-                            : 'text-secondary-wh40k'
-                    }`}
+                    key={column.key}
+                    className={
+                      column.key === metric
+                        ? 'rounded-md bg-(--hover-bg) py-1 font-bold'
+                        : 'py-1'
+                    }
                   >
-                    #{entry.rank}
+                    <dt className="text-secondary-wh40k">{column.header}</dt>
+                    <dd className="mt-1 text-sm tabular-nums">
+                      {column.render(row)}
+                    </dd>
                   </div>
-                </td>
-                <td className="p-4">
-                  <div className="font-semibold text-primary-wh40k">
-                    {entry.display_name}
-                  </div>
-                </td>
-                <td className="p-4">
-                  <div className="text-sm">
-                    <div className="text-secondary-wh40k">
-                      {formatGuildDisplayLabel({
-                        display_name: entry.guild_display_name
-                      })}
-                    </div>
-                  </div>
-                </td>
-                <td className="p-4">
-                  <div className="text-sm text-secondary-wh40k">
-                    {entry.cluster_display_name}
-                  </div>
-                </td>
-                <td className="p-4 text-right">
-                  <div
-                    className={`font-semibold ${selectedMetric === 'total' ? 'text-(--accent)' : 'text-secondary-wh40k'}`}
-                  >
-                    {formatLeaderboardDamage(
-                      entry.total_damage,
-                      entry.is_obfuscated
-                    )}
-                  </div>
-                </td>
-                <td className="p-4 text-right">
-                  <div
-                    className={`font-semibold ${selectedMetric === 'average' ? 'text-(--accent)' : 'text-secondary-wh40k'}`}
-                  >
-                    {formatLeaderboardDamage(
-                      entry.avg_damage,
-                      entry.is_obfuscated
-                    )}
-                  </div>
-                </td>
-                <td className="p-4 text-right">
-                  <div className="text-secondary-wh40k">
-                    {entry.battle_count}
-                  </div>
-                </td>
-                {selectedMetric === 'weighted' && (
-                  <td className="p-4 text-right">
-                    <div className="font-semibold text-(--accent)">
-                      {entry.performance_score?.toFixed(1)}
-                    </div>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {entries.length === 0 && (
-        <div className="p-4 sm:p-6 md:p-8 text-center text-secondary-wh40k">
-          No leaderboard data available yet
-        </div>
-      )}
-    </div>
+                ))}
+            </dl>
+          </>
+        )}
+        className="p-2 lg:p-0"
+      />
+    </Panel>
   )
 }

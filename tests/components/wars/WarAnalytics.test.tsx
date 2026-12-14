@@ -1,6 +1,5 @@
-import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 
 vi.mock('@/app/(dashboard)/wars/_components/PlayerRankingPanel', () => ({
   PlayerRankingPanel: () => null
@@ -14,25 +13,8 @@ vi.mock('@/app/hooks/useMemberLabels', () => ({
   })
 }))
 
-vi.mock('@tacticus/ui-kit', async () => {
-  const actual =
-    await vi.importActual<typeof import('@tacticus/ui-kit')>('@tacticus/ui-kit')
-  return {
-    ...actual,
-    ClientDate: ({ date }: { date: string }) => <span>{date}</span>
-  }
-})
-
-vi.mock('@tacticus/ui-kit/select', () => ({
-  Select: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  SelectContent: ({ children }: { children: ReactNode }) => (
-    <div>{children}</div>
-  ),
-  SelectItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  SelectTrigger: ({ children }: { children: ReactNode }) => (
-    <div>{children}</div>
-  ),
-  SelectValue: () => null
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams('season=112')
 }))
 
 const mockWarAnalyticsData = {
@@ -52,21 +34,25 @@ const mockWarAnalyticsData = {
   players: [
     {
       playerId: 'p1',
-      player: 'Commander Shepard',
+      player: 'Sample Ranger',
       wars: 3,
       attempts: 10,
       wins: 8,
       score: 12000,
+      scored: 10,
       avgScore: 1200,
       winRate: 80
     }
   ],
-  offenseZones: [],
-  defenseZones: [],
+  seasons: [1],
+  offenseAttempts: 10,
+  offenseWins: 8,
+  defenseAttempts: 0,
+  defenseHolds: 0,
   playerActivity: [
     {
       playerId: 'p1',
-      player: 'Commander Shepard',
+      player: 'Sample Ranger',
       warsParticipated: 3,
       totalWars: 3,
       participationRate: 100,
@@ -75,6 +61,7 @@ const mockWarAnalyticsData = {
       attempts: 10,
       wins: 8,
       score: 12000,
+      scored: 10,
       avgScore: 1200,
       winRate: 80
     }
@@ -89,6 +76,7 @@ vi.mock(
   () => ({
     useWarAnalyticsData: () => ({
       data: mockWarAnalyticsData,
+      refetch: vi.fn(),
       isLoading: false,
       error: null
     }),
@@ -100,68 +88,63 @@ vi.mock(
 import WarAnalytics from '@/app/(dashboard)/wars/_components/WarAnalytics'
 
 describe('WarAnalytics', () => {
-  it('renders the Top Players, Wars In Range, and Player Activity Summary tables', () => {
+  function open(name: string) {
+    fireEvent.click(screen.getByRole('tab', { name }))
+    expect(screen.getByRole('tab', { name })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+  }
+  it('keeps match reports, all players and activity visible in their named views', () => {
     render(<WarAnalytics guildCode="TEST" />)
-
-    const tables = screen.getAllByRole('table')
-    expect(tables).toHaveLength(3)
-
-    const topPlayersHeaders = within(tables[0]!).getAllByRole('columnheader')
-    expect(topPlayersHeaders.map((h) => h.textContent)).toEqual([
-      'Player',
-      'Wars',
-      'Attempts',
-      'Win%',
-      'Score',
-      'Avg'
-    ])
-    const topPlayersFirstRow = within(tables[0]!).getAllByRole('row')[1]!
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Guild Metrics'
+    )
+    expect(screen.getByRole('combobox', { name: 'War range' })).toHaveValue('6')
+    const row = () => within(screen.getByRole('table')).getAllByRole('row')[1]!
     expect(
-      within(topPlayersFirstRow)
-        .getAllByRole('cell')
-        .map((c) => c.textContent)
-    ).toEqual(['Commander Shepard', '3', '10', '80%', '12,000', '1,200'])
-
-    const warsHeaders = within(tables[1]!).getAllByRole('columnheader')
-    expect(warsHeaders.map((h) => h.textContent)).toEqual([
-      'Opponent',
-      'Result',
-      'Score',
-      'Ended'
-    ])
-    const warsFirstRow = within(tables[1]!).getAllByRole('row')[1]!
-    const warsCells = within(warsFirstRow)
-      .getAllByRole('cell')
-      .map((c) => c.textContent)
-    expect(warsCells[0]).toBe('Blood Ravens')
-    expect(warsCells[1]).toBe('WIN')
-    expect(warsCells[2]).toBe('5,000 - 3,200')
-
-    const activityHeaders = within(tables[2]!).getAllByRole('columnheader')
-    expect(activityHeaders.map((h) => h.textContent)).toEqual([
-      'Player',
-      'Participated',
-      'Rate',
-      'Attacks',
-      'Win Rate',
-      'Score',
-      'Avg Score',
-      'Last Active'
-    ])
-    const activityFirstRow = within(tables[2]!).getAllByRole('row')[1]!
-    expect(
-      within(activityFirstRow)
-        .getAllByRole('cell')
-        .map((c) => c.textContent)
-    ).toEqual([
-      'Commander Shepard',
+      within(row()).getByRole('link', { name: 'Blood Ravens' })
+    ).toHaveAttribute('href', '/wars/war-1?season=112')
+    for (const label of ['Win', '5,000', '3,200', '+1,800', '2026-07-03'])
+      expect(row()).toHaveTextContent(label)
+    open('Players')
+    for (const label of ['Sample Ranger', '3', '10', '80%', '12,000', '1,200'])
+      expect(row()).toHaveTextContent(label)
+    open('Activity')
+    for (const label of [
+      'Sample Ranger',
       '3/3',
       '100%',
       '10',
       '80%',
       '12,000',
       '1,200',
-      '2026-07-03T00:00:00Z'
+      '2026-07-03'
     ])
+      expect(row()).toHaveTextContent(label)
+    expect(
+      screen.getByRole('button', { name: 'Copy roster summary' })
+    ).toBeEnabled()
+  })
+  it('scopes individual exclusions to War Points and resets them on a range change', () => {
+    render(<WarAnalytics guildCode="TEST" />)
+    open('War Points')
+    fireEvent.click(screen.getByText(/Choose wars/))
+    const selected = () => screen.getByRole('button', { name: /Blood Ravens/ })
+    expect(selected()).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(selected())
+    expect(selected()).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Share recap' })).toBeDisabled()
+    expect(screen.getByText(/Select at least one war/)).toBeVisible()
+    open('Overview')
+    expect(screen.getByRole('table')).toHaveTextContent('Blood Ravens')
+    open('War Points')
+    fireEvent.change(screen.getByRole('combobox', { name: 'War range' }), {
+      target: { value: 'season:1' }
+    })
+    expect(screen.getByRole('combobox', { name: 'War range' })).toHaveValue(
+      'season:1'
+    )
+    expect(screen.getByText(/1 of 1 included/)).toBeVisible()
   })
 })

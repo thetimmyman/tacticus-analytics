@@ -203,4 +203,48 @@ describe('GET /api/wars/[warId]', () => {
     expect(body.opponent.guildTag).toBe('OPP')
     expect(body.warSlug).toBe('abc-vs-opp')
   })
+
+  it('preserves an unavailable score and date separately from a recorded zero', async () => {
+    mockSupabase.auth.getUser.mockResolvedValue({
+      data: { user: { id: 'example-viewer' } }
+    })
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === 'guild_war_matches')
+        return buildMaybeSingleQuery({
+          data: {
+            war_id: 'example-war',
+            guild_code: 'EXAMPLE',
+            war_status: 'completed',
+            battlefield_level: 5,
+            war_season: 12,
+            opponent_guild_name: 'Example opponent',
+            guild_score: 0,
+            opponent_score: null,
+            war_start_date: null
+          },
+          error: null
+        })
+      if (table === 'player_mapping')
+        return buildSingleQuery({
+          data: { guild_code: 'EXAMPLE' },
+          error: null
+        })
+      return buildMaybeSingleQuery({
+        data: { display_name: 'Example guild' },
+        error: null
+      })
+    })
+    const response = await GET(
+      new NextRequest('https://example.org/api/wars/example-war'),
+      { params: Promise.resolve({ warId: 'example-war' }) }
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      guild: { score: 0 },
+      opponent: { score: null },
+      startTime: null,
+      warSeason: 12,
+      battlefieldLevel: 5
+    })
+  })
 })

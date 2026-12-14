@@ -1,334 +1,283 @@
 'use client'
-
-import { Dispatch, DragEvent, SetStateAction } from 'react'
-import { Badge } from '@tacticus/ui-kit'
-import { X, GripVertical, UserCheck } from 'lucide-react'
-import { getUserAvatar } from '@/app/lib/utils/avatar'
-import { zoneDisplayName } from '@/app/lib/war/war-naming'
+import { useEffect, useId, useRef, useState, type DragEvent } from 'react'
+import { Plus } from 'lucide-react'
+import { Panel } from '@tacticus/ui-kit'
+import { zoneDisplayName, zoneShortName } from '@/app/lib/war/war-naming'
 import {
-  GuildMember,
-  RARITY_LABELS,
-  WarZoneConfig,
-  formatPower,
-  getRarityColor,
-  getZoneGradient,
-  getZoneIcon
-} from './zoneManagementShared'
+  type PlanningTeam,
+  type Selection,
+  ZoneAssignment
+} from './ZoneAssignment'
+import { WarZoneIcon } from './WarZoneIcon'
+import { capacity, movePlayer, placements } from './zone-plan'
+import { PlayerName } from './zoneManagementShared'
 
-interface ZonePlanningBoardProps {
-  guildCode: string
-  canManage: boolean
-  groupedByRow: Record<number, WarZoneConfig[]>
-  unassignedPlayers: GuildMember[]
-  signedUpPlayerNames: Set<string>
-  showOnlySignedUp: boolean
-  setShowOnlySignedUp: Dispatch<SetStateAction<boolean>>
-  draggedPlayer: string | null
-  dragOverZone: string | null
-  getAssignedPlayers: (zoneId: string) => string[]
-  getPlayerLevel: (name: string) => number
-  getPlayerAvatarUrl: (name: string) => string | undefined
-  getAvatarUrlFromId: (avatarUnitId: string | undefined) => string | undefined
-  handleDragStart: (e: DragEvent<HTMLDivElement>, playerName: string) => void
-  handleDragEnd: () => void
-  handleDragOver: (e: DragEvent<HTMLDivElement>, zoneId: string) => void
-  handleDragLeave: () => void
-  handleDrop: (e: DragEvent<HTMLDivElement>, zoneId: string) => void
-  removePlayerFromZone: (zoneId: string, playerName: string) => void
+const rarityTint = {
+  common: 'bg-(--card-border)',
+  uncommon: 'bg-(--success)',
+  rare: 'bg-(--info)',
+  epic: 'bg-violet-500',
+  legendary: 'bg-amber-500'
 }
-
-export default function ZonePlanningBoard({
-  guildCode,
-  canManage,
-  groupedByRow,
-  unassignedPlayers,
-  signedUpPlayerNames,
-  showOnlySignedUp,
-  setShowOnlySignedUp,
-  draggedPlayer,
-  dragOverZone,
-  getAssignedPlayers,
-  getPlayerLevel,
-  getPlayerAvatarUrl,
-  getAvatarUrlFromId,
-  handleDragStart,
-  handleDragEnd,
-  handleDragOver,
-  handleDragLeave,
-  handleDrop,
-  removePlayerFromZone
-}: ZonePlanningBoardProps) {
+export default function ZonePlanningBoard({ team }: { team: PlanningTeam }) {
+  const { zones, draft, people, eligible } = team
+  const { plan, enabled } = draft
+  const roster = useId(),
+    grid = useId()
+  const [choice, select] = useState<Selection>()
+  const [query, search] = useState('')
+  const cells = useRef(new Map<string, HTMLButtonElement>())
+  const destination = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (choice || !destination.current) return
+    cells.current.get(destination.current)?.focus()
+    destination.current = undefined
+  }, [choice])
+  const unassigned = eligible.filter(
+    (m) => !placements(plan, m.display_name).length
+  )
+  const visible = unassigned.filter((m) =>
+    people
+      .label(m.display_name)
+      .toLowerCase()
+      .includes(query.trim().toLowerCase())
+  )
+  const dragging = useRef<string | null>(null)
+  const [over, highlight] = useState<string>()
+  function begin(e: DragEvent, name: string) {
+    if (!enabled || !people.byName.has(name)) {
+      e.preventDefault()
+      return
+    }
+    dragging.current = name
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', name)
+  }
+  function end() {
+    dragging.current = null
+    highlight(undefined)
+  }
+  function drop(e: DragEvent, id: string) {
+    const name = dragging.current
+    end()
+    if (!enabled || !name || !people.byName.has(name)) return
+    e.preventDefault()
+    const current = plan.get(id) ?? []
+    if (current.includes(name)) return
+    if (current.length >= capacity) {
+      draft.report(zoneDisplayName(id) + ' is full. No changes made.')
+      return
+    }
+    draft.change(
+      movePlayer(plan, name, id),
+      people.label(name) + ' assigned to ' + zoneDisplayName(id) + '.'
+    )
+  }
   return (
-    <div className="flex flex-col-reverse md:flex-row gap-4">
-      <div className="flex-1 space-y-3">
-        <div className="flex items-center justify-center flex-wrap gap-2 md:gap-4 text-[11px] md:text-xs text-secondary-wh40k">
-          <span className="flex items-center">
-            <span className="w-2 h-2 rounded-sm bg-gray-500/50 mr-1" /> Common
-          </span>
-          <span className="flex items-center">
-            <span className="w-2 h-2 rounded-sm bg-green-500/50 mr-1" />{' '}
-            Uncommon
-          </span>
-          <span className="flex items-center">
-            <span className="w-2 h-2 rounded-sm bg-blue-500/50 mr-1" /> Rare
-          </span>
-          <span className="flex items-center">
-            <span className="w-2 h-2 rounded-sm bg-purple-500/50 mr-1" /> Epic
-          </span>
-          <span className="flex items-center">
-            <span className="w-2 h-2 rounded-sm bg-orange-500/50 mr-1" />{' '}
-            Legendary
-          </span>
-        </div>
-
-        {Object.entries(groupedByRow)
-          .sort(([a], [b]) => Number(a) - Number(b))
-          .map(([rowIndex, rowZones]) => (
-            <div
-              key={rowIndex}
-              className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2"
-            >
-              {rowZones
-                .sort((a, b) => a.column - b.column)
-                .map((zone) => {
-                  const assignedPlayers = getAssignedPlayers(zone.zoneId)
-                  const combinedLevel = assignedPlayers.reduce(
-                    (sum, p) => sum + getPlayerLevel(p),
-                    0
-                  )
-                  const isFull = assignedPlayers.length === 2
-                  const isDragOver = dragOverZone === zone.zoneId
-
-                  return (
-                    <div
-                      key={zone.zoneId}
-                      onDragOver={(e) => handleDragOver(e, zone.zoneId)}
-                      onDragLeave={handleDragLeave}
-                      onDrop={(e) => handleDrop(e, zone.zoneId)}
-                      className={`
-                          relative rounded-lg border-2 transition-all
-                          bg-linear-to-br ${getZoneGradient(zone.baseRarity)}
-                          ${
-                            isDragOver
-                              ? 'border-accent-wh40k ring-2 ring-[color-mix(in_srgb,var(--accent)_50%,transparent)] scale-[1.02]'
-                              : isFull
-                                ? 'border-green-500/50'
-                                : 'border-card-border/10'
-                          }
-                        `}
-                    >
-                      <div className="p-3 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-2">
-                            <div
-                              className={`p-1.5 rounded-sm ${getRarityColor(zone.baseRarity)}`}
-                            >
-                              {getZoneIcon(zone.visualId)}
-                            </div>
-                            <div>
-                              {/* `zoneId` is the zone type here; never the stored per-sync `zoneName`. */}
-                              <h3 className="font-semibold text-primary-wh40k text-xs leading-tight">
-                                {zoneDisplayName(zone.zoneId)}
-                              </h3>
-                              <p className="text-[11px] text-secondary-wh40k">
-                                {formatPower(zone.recommendedPower)} rec
-                              </p>
-                            </div>
-                          </div>
-                          <Badge
-                            className={`text-[11px] px-1.5 py-0.5 ${getRarityColor(zone.baseRarity)}`}
-                          >
-                            {RARITY_LABELS[zone.baseRarity]}
-                          </Badge>
-                        </div>
-
-                        <div className="space-y-1">
-                          {[0, 1].map((slot) => {
-                            const player = assignedPlayers[slot]
-                            const level = player ? getPlayerLevel(player) : 0
-                            const avatarUrl = player
-                              ? getPlayerAvatarUrl(player)
-                              : undefined
-
-                            return (
-                              <div
-                                key={slot}
-                                className={`flex items-center justify-between p-1.5 rounded text-xs ${
-                                  player
-                                    ? 'bg-card/40'
-                                    : 'bg-card/20 border border-dashed border-card-border/20'
-                                }`}
-                              >
-                                {player ? (
-                                  <>
-                                    <div className="flex items-center space-x-1.5 min-w-0">
-                                      <img
-                                        src={
-                                          avatarUrl ||
-                                          getUserAvatar(player, guildCode, 20)
-                                        }
-                                        alt=""
-                                        className="w-5 h-5 rounded-full object-cover shrink-0"
-                                        onError={(e) => {
-                                          e.currentTarget.src = getUserAvatar(
-                                            player,
-                                            guildCode,
-                                            20
-                                          )
-                                        }}
-                                      />
-                                      <span className="text-primary-wh40k truncate font-medium text-[11px]">
-                                        {player}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center space-x-1 shrink-0">
-                                      {level > 0 && (
-                                        <span className="text-secondary-wh40k text-[11px]">
-                                          Lv.{level}
-                                        </span>
-                                      )}
-                                      {canManage && (
-                                        <button
-                                          onClick={() =>
-                                            removePlayerFromZone(
-                                              zone.zoneId,
-                                              player
-                                            )
-                                          }
-                                          className="p-0.5 hover:bg-red-500/20 rounded-sm"
-                                        >
-                                          <X className="h-3 w-3 text-red-400" />
-                                        </button>
-                                      )}
-                                    </div>
-                                  </>
-                                ) : (
-                                  <span className="text-secondary-wh40k italic text-[11px]">
-                                    Drop player here
-                                  </span>
-                                )}
-                              </div>
-                            )
-                          })}
-                        </div>
-
-                        {assignedPlayers.length > 0 && combinedLevel > 0 && (
-                          <div className="flex items-center justify-between text-[11px] pt-1 border-t border-card-border/10">
-                            <span className="text-secondary-wh40k">
-                              Avg Level:
-                            </span>
-                            <span className="font-bold text-primary-wh40k">
-                              {Math.round(
-                                combinedLevel / assignedPlayers.length
-                              )}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-            </div>
-          ))}
-      </div>
-
-      <div className="w-full md:w-64 shrink-0">
-        <div className="md:sticky md:top-4 bg-(--bg-secondary) rounded-lg border border-(--border) overflow-hidden">
-          <div className="p-2 md:p-3 border-b border-(--border) bg-(--bg-tertiary)">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-primary-wh40k text-xs md:text-sm">
-                Available Players ({unassignedPlayers.length})
-              </h3>
-              {signedUpPlayerNames.size > 0 && (
+    <div className="grid min-w-0 items-start gap-(--kit-gap) xl:grid-cols-[minmax(0,1fr)_16rem]">
+      <Panel
+        title="Zone positions"
+        headingLevel={2}
+        id={grid}
+        tabIndex={-1}
+        className="scroll-mt-16 [&>div:first-child]:items-center [&>div:first-child>div:first-child]:basis-32 [&>div:first-child>div:first-child]:grow [&>div:first-child>div:last-child]:basis-auto"
+        meta={
+          enabled ? (
+            <span>
+              Choose a zone to edit.
+              <span className="hidden sm:inline">
+                {' '}
+                You can also drag names.
+              </span>
+            </span>
+          ) : (
+            'Select a zone for details.'
+          )
+        }
+        actions={
+          <a
+            href={'#' + roster}
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-wh40k underline underline-offset-4 xl:hidden"
+          >
+            Unassigned ({unassigned.length})
+          </a>
+        }
+      >
+        <ol className="grid grid-cols-3 gap-1.5 sm:gap-2">
+          {zones.map((z) => {
+            const id = z.zoneId
+            const names = plan.get(id) ?? []
+            const full = names.length >= capacity
+            const hovered = over === id
+            const short = zoneShortName(id)
+            const name = zoneDisplayName(id)
+            return (
+              <li key={id}>
                 <button
-                  onClick={() => setShowOnlySignedUp((prev) => !prev)}
-                  title={
-                    showOnlySignedUp
-                      ? 'Showing signed-up only — click to show all'
-                      : 'Showing all — click to filter to signed-up'
+                  type="button"
+                  aria-haspopup="dialog"
+                  ref={(cell) => {
+                    if (cell) cells.current.set(id, cell)
+                    else cells.current.delete(id)
+                  }}
+                  onClick={() => select({ zoneId: id })}
+                  onDragOver={(e) => {
+                    if (!enabled || !dragging.current) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    highlight(id)
+                  }}
+                  onDragLeave={(e) => {
+                    if (!(
+                      e.relatedTarget instanceof Node &&
+                      e.currentTarget.contains(e.relatedTarget)
+                    ))
+                      highlight(undefined)
+                  }}
+                  onDrop={(e) => drop(e, id)}
+                  className={
+                    'flex h-full min-h-11 w-full scroll-mt-20 flex-col justify-between gap-1 rounded-lg border bg-(--bg-secondary) px-1 pt-1 pb-1.5 text-xs hover:border-(--accent) sm:p-2 sm:text-sm ' +
+                    (hovered
+                      ? full
+                        ? 'border-(--danger) ring-2 ring-(--danger)'
+                        : 'border-(--accent) ring-2 ring-(--accent)'
+                      : 'border-(--card-border)')
                   }
-                  className={`p-1 rounded transition-colors ${
-                    showOnlySignedUp
-                      ? 'text-green-400 bg-green-500/20'
-                      : 'text-secondary-wh40k hover:text-primary-wh40k hover:bg-(--bg-primary)'
-                  }`}
                 >
-                  <UserCheck className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="max-h-[200px] md:max-h-[600px] overflow-y-auto">
-            {unassignedPlayers.length === 0 ? (
-              <div className="p-4 text-center text-secondary-wh40k text-sm">
-                All players assigned!
-              </div>
-            ) : (
-              <div className="p-2 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-1 gap-1">
-                {unassignedPlayers.map((member) => {
-                  const isDragging = draggedPlayer === member.display_name
-
-                  return (
-                    <div
-                      key={member.display_name}
-                      draggable={canManage}
-                      onDragStart={(e) =>
-                        handleDragStart(e, member.display_name)
-                      }
-                      onDragEnd={handleDragEnd}
-                      className={`
-                          flex flex-col md:flex-row items-center md:space-x-2 p-1.5 md:p-2 rounded-lg transition-all
-                          ${canManage ? 'cursor-grab active:cursor-grabbing hover:bg-(--bg-tertiary)' : ''}
-                          ${isDragging ? 'opacity-50 ring-2 ring-(--accent)' : ''}
-                          bg-(--bg-primary) border border-(--border)
-                        `}
-                    >
-                      {canManage && (
-                        <GripVertical className="h-4 w-4 text-secondary-wh40k shrink-0 hidden md:block" />
-                      )}
-
-                      <div className="relative">
-                        <img
-                          src={
-                            getAvatarUrlFromId(member.avatar_unit_id) ||
-                            getUserAvatar(member.display_name, guildCode, 40)
+                  <span className="flex w-full flex-col items-center gap-0.5 sm:flex-row sm:gap-2 sm:text-left">
+                    <WarZoneIcon zoneType={id} />
+                    <span className="min-w-0">
+                      <span className="block font-semibold wrap-anywhere">
+                        <span className="sm:hidden">
+                          {short}
+                          {short !== name && (
+                            <span className="sr-only"> · {name}</span>
+                          )}
+                        </span>
+                        <span className="hidden sm:inline">{name}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs text-secondary-wh40k capitalize">
+                        <span
+                          aria-hidden
+                          className={
+                            'size-1.5 rounded-full ' + rarityTint[z.baseRarity]
                           }
-                          alt=""
-                          className="w-10 h-10 rounded-full object-cover shrink-0 border-2 border-(--border)"
-                          onError={(e) => {
-                            e.currentTarget.src = getUserAvatar(
-                              member.display_name,
-                              guildCode,
-                              40
-                            )
-                          }}
                         />
-                        {member.player_level && member.player_level > 0 && (
-                          <div className="absolute -bottom-1 -right-1 bg-card/80 text-primary-wh40k text-[11px] font-bold px-1 rounded-full min-w-[16px] text-center border border-(--border)">
-                            {member.player_level}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex-1 min-w-0 text-center md:text-left mt-1 md:mt-0">
-                        <p className="text-[11px] md:text-sm font-medium text-primary-wh40k truncate">
-                          {member.display_name}
-                        </p>
-                        {member.player_level && member.player_level > 0 && (
-                          <div className="text-[11px] text-secondary-wh40k">
-                            Level {member.player_level}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+                        {z.baseRarity}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="mt-auto grid w-full gap-1 border-t border-(--card-border) pt-1">
+                    {Array.from(new Set(names)).map((person) => (
+                      <span
+                        key={person}
+                        className="flex min-h-6 items-center justify-center sm:min-h-8 sm:justify-start [&>span]:flex-1 [&>span]:max-sm:text-center"
+                        draggable={enabled && people.byName.has(person)}
+                        onDragStart={(e) => begin(e, person)}
+                        onDragEnd={end}
+                      >
+                        <PlayerName name={person} people={people} />
+                      </span>
+                    ))}
+                    {!full && (
+                      <span className="flex min-h-6 items-center justify-center gap-0.5 rounded border border-dashed border-(--card-border) text-xs font-medium text-secondary-wh40k sm:min-h-8">
+                        {enabled && <Plus className="size-3" aria-hidden />}
+                        {capacity - names.length} open
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+      </Panel>
+      <Panel
+        title="Unassigned players"
+        headingLevel={2}
+        id={roster}
+        tabIndex={-1}
+        className="scroll-mt-16 xl:sticky xl:top-16"
+        meta={
+          enabled
+            ? 'Choose a player to find an open position.'
+            : 'Players without a saved assignment.'
+        }
+      >
+        <label className="block">
+          <span className="sr-only">Find unassigned players</span>
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            className="min-h-11 w-full rounded-lg border border-(--card-border) bg-(--input-bg) px-2 text-base sm:text-sm"
+            placeholder="Find a player"
+          />
+        </label>
+        <p role="status" className="my-1.5 text-xs text-secondary-wh40k">
+          {visible.length} of {unassigned.length} unassigned
+        </p>
+        {visible.length ? (
+          <ul
+            tabIndex={0}
+            aria-label="Unassigned roster"
+            className="grid max-h-[max(15rem,calc(100dvh_-_19rem))] gap-x-3 divide-y divide-(--card-border) overflow-y-auto p-0.5 sm:grid-cols-2 xl:grid-cols-1"
+          >
+            {visible.map((member) => {
+              const name = member.display_name
+              const content = (
+                <>
+                  <PlayerName name={name} people={people} large />
+                  {people.signedUp.has(name) && (
+                    <span className="block pl-9 text-xs text-secondary-wh40k">
+                      Signed up
+                    </span>
+                  )}
+                </>
+              )
+              return (
+                <li key={name} className="text-sm">
+                  {enabled ? (
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      className="min-h-11 w-full rounded-lg px-1 py-1 text-left hover:bg-(--hover-bg)"
+                      onClick={() => select({ player: name })}
+                      draggable
+                      onDragStart={(e) => begin(e, name)}
+                      onDragEnd={end}
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    <div className="py-2">{content}</div>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm">
+            {query ? 'No matching players.' : 'No unassigned players.'}
+          </p>
+        )}
+        <a
+          href={'#' + grid}
+          className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4 xl:hidden"
+        >
+          Back to positions
+        </a>
+      </Panel>
+      {choice && (
+        <ZoneAssignment
+          team={team}
+          choice={choice}
+          close={(id) => {
+            destination.current = id
+            select(undefined)
+          }}
+        />
+      )}
     </div>
   )
 }

@@ -1,40 +1,10 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import WarHeader from './WarHeader'
-import { useWarInfo } from '../_hooks'
 import { Skeleton } from '@tacticus/ui-kit'
-
-function WarHeaderSkeleton() {
-  return (
-    <div className="border border-(--border) rounded-lg bg-(--bg-primary) p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-6 w-24" />
-      </div>
-      <div className="grid grid-cols-3 items-center gap-4">
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-12 w-12 rounded-full" />
-          <div className="space-y-2">
-            <Skeleton className="h-4 w-16" />
-            <Skeleton className="h-5 w-24" />
-          </div>
-        </div>
-        <div className="flex flex-col items-center gap-2">
-          <Skeleton className="h-8 w-32" />
-          <Skeleton className="h-4 w-24" />
-        </div>
-        <div className="flex items-center gap-3 justify-end">
-          <div className="space-y-2 text-right">
-            <Skeleton className="h-4 w-16 ml-auto" />
-            <Skeleton className="h-5 w-24" />
-          </div>
-          <Skeleton className="h-12 w-12 rounded-full" />
-        </div>
-      </div>
-    </div>
-  )
-}
+import { useWarInfo } from '../_hooks'
+import WarHeader from './WarHeader'
+import { WarReadNotice } from './WarReadNotice'
 
 export default function WarLayoutClient({
   warId,
@@ -43,33 +13,24 @@ export default function WarLayoutClient({
   warId: string
   children: ReactNode
 }) {
-  const { data: warData, isLoading, error } = useWarInfo(warId)
-
-  if (isLoading) {
-    return (
-      <div className="px-4 space-y-6">
-        <WarHeaderSkeleton />
-        {children}
-      </div>
-    )
-  }
-
-  if (error || !warData) {
-    return (
-      <div className="px-4 space-y-6">
-        <div className="border border-(--border) rounded-lg bg-(--bg-primary) p-6 text-center">
-          <p className="text-secondary-wh40k">
-            Failed to load war data. Please try again.
-          </p>
-        </div>
-        {children}
-      </div>
-    )
-  }
-
+  const { data, isLoading, isFetching, isError, refetch } = useWarInfo(warId)
   return (
-    <div className="px-4 space-y-6">
-      <WarHeader war={warData} />
+    <div className="min-w-0 space-y-(--kit-gap)">
+      {isLoading && (
+        <div role="status">
+          <span className="sr-only">Loading match…</span>
+          <Skeleton className="h-36 rounded-xl" />
+        </div>
+      )}
+      {(isError || (!isLoading && !data)) && (
+        <WarReadNotice
+          area="match"
+          stale={!!data}
+          busy={isFetching}
+          retry={() => void refetch()}
+        />
+      )}
+      {data && <WarHeader war={data} />}
       {children}
     </div>
   )

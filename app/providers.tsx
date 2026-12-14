@@ -24,7 +24,9 @@ function AuthenticatedSyncStatusPanel() {
   const { userId } = useClusterContext()
 
   // The freshness endpoint needs a membership, so anonymous pages never mount the poller.
-  return userId && getRuntimeProfile() === 'hosted' ? <SyncStatusPanel /> : null
+  return userId && getRuntimeProfile() === 'hosted' ? (
+    <SyncStatusPanel key={userId} />
+  ) : null
 }
 
 /** React Query configuration tuned to reduce database egress. */
@@ -95,7 +97,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <ServiceHealthBanner />
             <WinterThemeProvider>
               <BossEasterEggProvider>
-                {/* Lets the dashboard Tech Priest dock suppress the global SYS chip. */}
+                {/* Hosts one sync control across responsive navigation layouts. */}
                 <CornerDockProvider>
                   {children}
                   <AuthenticatedSyncStatusPanel />

@@ -1,804 +1,381 @@
 'use client'
 
+import { useRef } from 'react'
 import Link from 'next/link'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Badge,
-  Button,
-  Input,
-  EmptyState
-} from '@tacticus/ui-kit'
-import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
-import { PageTabsSubnav } from '@/app/components/navigation/PageTabsSubnav'
-import {
-  Swords,
-  Users,
-  MapPin,
-  Search,
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
-  AlertCircle,
-  RefreshCw,
-  Database
+  ChevronsLeft,
+  ChevronsRight,
+  Search
 } from 'lucide-react'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
-import { zoneDisplayName } from '@/app/lib/war/war-naming'
+import { Button, EmptyState, Input, PageHeader, Tabs } from '@tacticus/ui-kit'
+import { FilterBar } from '@/app/components/ui/FilterBar'
 import {
+  ReleaseStageBadge,
+  type ReleaseStage
+} from '@/app/components/release/ReleaseStageBadge'
+import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
+import { formatGuildCodeFallback } from '@/app/lib/format/guild'
+import { getHrefWithSeason } from '@/app/lib/utils/navigation'
+import { ExplorerResults, matchLabel } from './ExplorerResults'
+import {
+  explorerTabs,
   isValidWarExplorerTab,
-  useGuildWarExplorerData,
-  WAR_EXPLORER_PAGE_SIZE
-} from './useGuildWarExplorerData'
+  pageSize,
+  type WarExplorerTab
+} from './explorer-model'
+import { useGuildWarExplorerData } from './useGuildWarExplorerData'
 
-interface WarMatch {
-  war_id: string
-  guild_code: string
-  opponent_guild_code: string | null
-  opponent_guild_name: string
-  war_status: string
-  war_result: string | null
-  guild_score: number | null
-  opponent_score: number | null
-  war_start_date: string | null
-  war_end_date: string | null
-  war_season: number | null
-}
+const num = new Intl.NumberFormat('en-US')
+const control =
+  'min-h-11 min-w-0 max-w-full rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-sm font-medium text-primary-wh40k'
 
-const formatWarGuildLabel = (
-  guildCode: string | null | undefined,
-  guildName?: string | null
-) =>
-  formatGuildDisplayLabel(
-    { display_name: guildName, guild_code: guildCode },
-    guildCode
-  )
-
-interface PlayerAttempt {
-  id: string
-  war_id: string
-  guild_code: string
-  is_guild_member?: boolean | null
-  attacker_team_index?: number | null
-  attacker_guild_name?: string | null
-  player_id: string
-  player_name: string
-  attempt_number: number
-  attempt_status: string
-  attempt_result: string | null
-  damage_dealt: number | null
-  score_earned: number | null
-  attempt_start_time: string | null
-  zone_id: string
-}
-
-// Names derive from `zone_type`; `zone_name` is a legacy per-sync convention.
-interface ZoneAssignment {
-  id: string
-  war_id: string
-  guild_code: string
-  zone_number: number
-  zone_type: string
-  zone_status: string
-  assigned_players: string[] | null
-  raw_loki_data: unknown | null
-}
-
-interface GuildWarExplorerClientProps {
-  releaseStage?: string | null
-}
-
-function ErrorState({
-  message,
-  onRetry
+function Pager({
+  page,
+  total,
+  go,
+  label
 }: {
-  message: string
-  onRetry: () => void
+  page: number
+  total: number
+  go: (page: number) => void
+  label: string
 }) {
+  const last = Math.ceil(total / pageSize) - 1
+  if (last <= 0 || page > last) return null
+  const button =
+    'inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-primary-wh40k enabled:hover:bg-(--hover-bg) disabled:opacity-40'
   return (
-    <div className="flex flex-col items-center justify-center py-12 text-center">
-      <AlertCircle className="h-12 w-12 text-red-400/80 mb-4" />
-      <h3 className="text-lg font-medium text-primary-wh40k mb-2">
-        Failed to load data
-      </h3>
-      <p className="text-sm text-secondary-wh40k max-w-md mb-4">{message}</p>
-      <Button onClick={onRetry} variant="outline" className="gap-2">
-        <RefreshCw className="h-4 w-4" />
+    <nav
+      className="flex flex-wrap items-center justify-center gap-0.5 text-sm tabular-nums"
+      aria-label={label}
+    >
+      <button
+        type="button"
+        aria-label="First page"
+        disabled={!page}
+        onClick={() => go(0)}
+        className={button}
+      >
+        <ChevronsLeft className="size-5" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Previous page"
+        disabled={!page}
+        onClick={() => go(page - 1)}
+        className={button}
+      >
+        <ChevronLeft className="size-5" aria-hidden="true" />
+      </button>
+      <span className="px-1 font-semibold text-primary-wh40k">
+        <span className="sr-only">Page </span>
+        {num.format(page + 1)} / {num.format(last + 1)}
+      </span>
+      <button
+        type="button"
+        aria-label="Next page"
+        disabled={page >= last}
+        onClick={() => go(page + 1)}
+        className={button}
+      >
+        <ChevronRight className="size-5" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Last page"
+        disabled={page >= last}
+        onClick={() => go(last)}
+        className={button}
+      >
+        <ChevronsRight className="size-5" aria-hidden="true" />
+      </button>
+    </nav>
+  )
+}
+
+function Retry({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-sm text-primary-wh40k">
+      <span role="alert">{message}</span>
+      <Button variant="outline" className="min-h-11" onClick={retry}>
         Retry
       </Button>
     </div>
   )
 }
 
-function LoadingState() {
-  return (
-    <div className="flex flex-col items-center justify-center py-12">
-      <RefreshCw className="h-8 w-8 text-secondary-wh40k animate-spin mb-4" />
-      <p className="text-sm text-secondary-wh40k">Loading data...</p>
-    </div>
-  )
+const notes = {
+  matches: 'Scores show your guild first. Start times are local.',
+  activity: 'Results and points belong to the attacker. Times are local.',
+  zones:
+    'Points come from scored attacks on each side. A dash means no score was recorded.'
 }
-
+const subjects = { matches: 'matches', activity: 'attacks', zones: 'zones' }
 export default function GuildWarExplorerClient({
+  guildCode,
   releaseStage
-}: GuildWarExplorerClientProps) {
-  const hasMounted = useHasMounted()
-  // Hydration-safe via hasMounted.
-  const fmtNumber = (n: number) => (hasMounted ? n.toLocaleString() : String(n))
+}: {
+  guildCode: string | null | undefined
+  releaseStage?: ReleaseStage | null
+}) {
+  const mounted = useHasMounted()
   const {
-    activeTab,
-    setActiveTab,
-    searchTerm,
-    setSearchTerm,
-    debouncedSearch,
-    matchesState,
-    attemptsState,
-    zonesState,
-    setMatchesPage,
-    setAttemptsPage,
-    setZonesPage,
-    fetchMatches,
-    fetchAttempts,
-    fetchZones
-  } = useGuildWarExplorerData<WarMatch, PlayerAttempt, ZoneAssignment>()
-
-  const handleTabChange = (value: string) => {
-    if (isValidWarExplorerTab(value)) {
-      setActiveTab(value)
-    }
+    selection,
+    text,
+    type,
+    editing,
+    change,
+    switchTab,
+    result,
+    query,
+    matches,
+    season
+  } = useGuildWarExplorerData(guildCode)
+  const { tab, page, sort, filter, war } = selection
+  const active = explorerTabs.find((t) => t.id === tab) ?? explorerTabs[0]
+  const count = [text.trim(), filter, sort, war].filter(Boolean).length
+  const reset = () => change({ q: '', filter: '', sort: '', war: '' })
+  const results = useRef<HTMLDivElement>(null)
+  const tools = useRef<HTMLDivElement>(null)
+  const go = (target: number) => {
+    change({ page: target })
+    results.current?.focus({ preventScroll: true })
+    results.current?.scrollIntoView({ block: 'start' })
   }
-
-  const formatDate = (dateStr: string | null) => {
-    if (!dateStr) return '-'
-    if (!hasMounted) return '-'
-    // eslint-disable-next-line no-restricted-syntax -- guarded by hasMounted above
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
+  const open = (target: WarExplorerTab, id: string) => {
+    switchTab(target, id)
+    tools.current?.focus({ preventScroll: true })
+    tools.current?.scrollIntoView({ block: 'start' })
   }
-
-  const getResultBadge = (result: string | null) => {
-    if (!result) {
-      return (
-        <Badge className="bg-(--bg-secondary) text-secondary-wh40k border-(--border)">
-          In Progress
-        </Badge>
-      )
-    }
-    switch (result.toLowerCase()) {
-      case 'win':
-        return (
-          <Badge className="bg-green-500/20 text-green-400 border-green-500/30">
-            Win
-          </Badge>
-        )
-      case 'loss':
-        return (
-          <Badge className="bg-red-500/20 text-red-400 border-red-500/30">
-            Loss
-          </Badge>
-        )
-      case 'draw':
-        return (
-          <Badge className="bg-yellow-500/20 text-yellow-400 border-yellow-500/30">
-            Draw
-          </Badge>
-        )
-      default:
-        return (
-          <Badge className="bg-(--bg-secondary) text-secondary-wh40k border-(--border)">
-            {result}
-          </Badge>
-        )
-    }
-  }
-
-  const getStatusBadge = (status: string) => {
-    switch (status.toLowerCase()) {
-      case 'active':
-        return (
-          <Badge className="bg-green-500/20 text-green-400 border-green-500/30">
-            Active
-          </Badge>
-        )
-      case 'completed':
-        return (
-          <Badge className="bg-blue-500/20 text-blue-400 border-blue-500/30">
-            Completed
-          </Badge>
-        )
-      case 'failed':
-        return (
-          <Badge className="bg-red-500/20 text-red-400 border-red-500/30">
-            Failed
-          </Badge>
-        )
-      default:
-        return (
-          <Badge className="bg-(--bg-secondary) text-secondary-wh40k border-(--border)">
-            {status}
-          </Badge>
-        )
-    }
-  }
-
-  const computeZoneTotalScore = (zone: ZoneAssignment): number => {
-    const raw = zone.raw_loki_data
-    if (!raw || typeof raw !== 'object') return 0
-    const attempts = (raw as { attempts?: unknown }).attempts
-    if (!Array.isArray(attempts)) return 0
-    return attempts.reduce((sum, attempt) => {
-      const score = (attempt as { scoreEarned?: unknown })?.scoreEarned
-      return sum + (typeof score === 'number' ? score : 0)
-    }, 0)
-  }
-
-  // Rows arrive sorted/paginated; DataTable's <td> forces text-secondary, so primary cells use a span.
-  const matchesColumns: DataTableColumn<WarMatch>[] = [
-    {
-      key: 'guild',
-      header: 'Guild',
-      sortable: false,
-      render: (match) => (
-        <span className="text-primary-wh40k">
-          {formatWarGuildLabel(match.guild_code)}
-        </span>
-      )
-    },
-    {
-      key: 'opponent',
-      header: 'Opponent',
-      sortable: false,
-      render: (match) => (
-        <span className="text-primary-wh40k">
-          {match.opponent_guild_code || match.opponent_guild_name?.trim()
-            ? formatWarGuildLabel(
-                match.opponent_guild_code,
-                match.opponent_guild_name
-              )
-            : '-'}
-        </span>
-      )
-    },
-    {
-      key: 'score',
-      header: 'Score',
-      sortable: false,
-      align: 'center',
-      render: (match) => (
-        <>
-          <span className="font-medium text-primary-wh40k">
-            {match.guild_score ?? '-'}
-          </span>
-          <span className="text-(--text-tertiary) mx-1">-</span>
-          <span className="font-medium text-primary-wh40k">
-            {match.opponent_score ?? '-'}
-          </span>
-        </>
-      )
-    },
-    {
-      key: 'result',
-      header: 'Result',
-      sortable: false,
-      align: 'center',
-      render: (match) => getResultBadge(match.war_result)
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      sortable: false,
-      align: 'center',
-      className: 'hidden md:table-cell',
-      render: (match) => getStatusBadge(match.war_status)
-    },
-    {
-      key: 'date',
-      header: 'Date',
-      sortable: false,
-      className: 'hidden sm:table-cell',
-      render: (match) => formatDate(match.war_start_date)
-    },
-    {
-      key: 'details',
-      header: 'Details',
-      sortable: false,
-      align: 'center',
-      render: () => (
-        <Link
-          href="/wars"
-          className="inline-flex items-center gap-1 text-(--accent) hover:text-primary-wh40k text-xs"
-          title="View in War Tracking"
-        >
-          <ExternalLink className="h-3 w-3" />
-          View
-        </Link>
-      )
-    }
-  ]
-
-  const attemptsColumns: DataTableColumn<PlayerAttempt>[] = [
-    {
-      key: 'guild',
-      header: 'Guild',
-      sortable: false,
-      className: 'hidden md:table-cell',
-      render: (attempt) => (
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-primary-wh40k">
-            {formatWarGuildLabel(
-              attempt.guild_code,
-              attempt.attacker_guild_name
-            )}
-          </span>
-          {attempt.is_guild_member === false && (
-            <Badge className="bg-(--bg-secondary) text-secondary-wh40k border-(--border) text-xs">
-              Opponent
-            </Badge>
-          )}
-        </div>
-      )
-    },
-    {
-      key: 'player',
-      header: 'Player',
-      sortable: false,
-      render: (attempt) => (
-        <>
-          <div className="text-primary-wh40k">{attempt.player_name}</div>
-          <div className="md:hidden text-[11px] text-secondary-wh40k">
-            {formatWarGuildLabel(
-              attempt.guild_code,
-              attempt.attacker_guild_name
-            )}
-            {attempt.is_guild_member === false && (
-              <Badge className="ml-1 bg-(--bg-secondary) text-secondary-wh40k border-(--border) text-[11px]">
-                Opponent
-              </Badge>
+  const total = result?.count ?? 0
+  const out = page > 0 && result?.rows.length === 0
+  const first = page * pageSize + 1
+  const last = page * pageSize + (result?.rows.length ?? 0)
+  const range =
+    first === last
+      ? num.format(first)
+      : num.format(first) + '–' + num.format(last)
+  const summary = editing
+    ? 'Updating search…'
+    : query.isPending
+      ? 'Loading ' + subjects[tab] + '…'
+      : !result
+        ? 'Results unavailable'
+        : out
+          ? 'Page unavailable'
+          : total === 1
+            ? { matches: '1 match', activity: '1 attack', zones: '1 zone' }[tab]
+            : (total > 0 ? range + ' of ' : '') +
+              num.format(total) +
+              ' ' +
+              subjects[tab]
+  const pager = (label: string) => (
+    <Pager page={page} total={total} go={go} label={label} />
+  )
+  const body = (
+    <div className="min-w-0 space-y-2">
+      <FilterBar
+        inlineSearch
+        search={
+          <div className="flex min-w-0 flex-[2_1_17rem] items-center gap-1">
+            <label className="relative min-w-0 flex-1">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-secondary-wh40k"
+              />
+              <Input
+                type="search"
+                aria-label={active.search}
+                value={text}
+                onChange={(event) => type(event.target.value)}
+                placeholder={active.search}
+                className="min-h-11 w-full pl-10 text-base sm:text-sm"
+              />
+            </label>
+            {count > 0 && (
+              <Button
+                variant="ghost"
+                className="min-h-11"
+                size="sm"
+                onClick={reset}
+              >
+                Reset
+              </Button>
             )}
           </div>
-        </>
-      )
-    },
-    {
-      key: 'attemptNumber',
-      header: 'Attempt #',
-      sortable: false,
-      align: 'center',
-      render: (attempt) => attempt.attempt_number
-    },
-    {
-      key: 'result',
-      header: 'Result',
-      sortable: false,
-      align: 'center',
-      render: (attempt) =>
-        attempt.attempt_result === 'win' ? (
-          <Badge className="bg-green-500/20 text-green-400 border-green-500/30">
-            Win
-          </Badge>
-        ) : attempt.attempt_result === 'loss' ? (
-          <Badge className="bg-red-500/20 text-red-400 border-red-500/30">
-            Loss
-          </Badge>
-        ) : (
-          <Badge className="bg-(--bg-secondary) text-secondary-wh40k border-(--border)">
-            {attempt.attempt_status}
-          </Badge>
-        )
-    },
-    {
-      key: 'score',
-      header: 'Score',
-      sortable: false,
-      align: 'right',
-      render: (attempt) => (
-        <span className="font-medium text-primary-wh40k">
-          {formatNumber(attempt.score_earned ?? 0)}
-        </span>
-      )
-    },
-    {
-      key: 'time',
-      header: 'Time',
-      sortable: false,
-      className: 'hidden sm:table-cell',
-      render: (attempt) => formatDate(attempt.attempt_start_time)
-    }
-  ]
-
-  const zonesColumns: DataTableColumn<ZoneAssignment>[] = [
-    {
-      key: 'guild',
-      header: 'Guild',
-      sortable: false,
-      className: 'hidden md:table-cell',
-      render: (zone) => (
-        <span className="font-mono text-primary-wh40k">
-          {formatWarGuildLabel(zone.guild_code)}
-        </span>
-      )
-    },
-    {
-      key: 'zoneNumber',
-      header: 'Zone #',
-      sortable: false,
-      align: 'center',
-      render: (zone) => (
-        <span className="text-primary-wh40k">{zone.zone_number}</span>
-      )
-    },
-    {
-      key: 'type',
-      header: 'Zone',
-      sortable: false,
-      render: (zone) => {
-        const assignedPlayers = zone.assigned_players ?? []
-        return (
+        }
+        primaryFilters={
           <>
-            <Badge className="bg-(--bg-secondary) text-secondary-wh40k border-(--border)">
-              {zoneDisplayName(zone.zone_type)}
-            </Badge>
-            <div className="mt-1 text-[11px] text-secondary-wh40k lg:hidden">
-              {assignedPlayers.length > 0
-                ? `${assignedPlayers.length} assigned`
-                : 'No assignments'}
-            </div>
+            {tab !== 'matches' && (
+              <select
+                className={control + ' flex-[2_1_14rem]'}
+                value={war}
+                aria-label="Match"
+                onChange={(event) => change({ war: event.target.value })}
+              >
+                <option value="">All matches</option>
+                {war && !matches.data?.some((row) => row.war_id === war) && (
+                  <option value={war}>
+                    {matches.isPending
+                      ? 'Loading selected match…'
+                      : 'Selected match unavailable'}
+                  </option>
+                )}
+                {matches.data?.map((row) => (
+                  <option key={row.id} value={row.war_id}>
+                    {matchLabel(row, mounted)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              className={control + ' flex-[1_1_8.5rem]'}
+              aria-label={active.filter}
+              value={filter}
+              onChange={(event) => change({ filter: event.target.value })}
+            >
+              {active.choices.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              className={control + ' flex-[1_1_9rem]'}
+              aria-label="Order"
+              value={sort}
+              onChange={(event) => change({ sort: event.target.value })}
+            >
+              {active.orders.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </>
-        )
-      }
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      sortable: false,
-      align: 'center',
-      render: (zone) => (
-        <Badge
-          className={
-            zone.zone_status === 'completed'
-              ? 'bg-green-500/20 text-green-400 border-green-500/30'
-              : 'bg-(--bg-secondary) text-secondary-wh40k border-(--border)'
+        }
+      />
+      {tab !== 'matches' && matches.isError && (
+        <Retry
+          message="Match names could not be loaded."
+          retry={() => void matches.refetch()}
+        />
+      )}
+      <div
+        ref={results}
+        tabIndex={-1}
+        className="flex scroll-mt-28 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg"
+      >
+        <div>
+          <div
+            role="status"
+            className="text-sm font-semibold text-primary-wh40k tabular-nums"
+          >
+            {summary}
+          </div>
+          <div className="text-xs text-secondary-wh40k">{notes[tab]}</div>
+        </div>
+        {pager('Result pages')}
+      </div>
+      {query.isError && (
+        <Retry
+          message={
+            'Could not ' +
+            (result ? 'refresh ' : 'load ') +
+            subjects[tab] +
+            '.' +
+            (result ? ' Showing the last available results.' : '')
+          }
+          retry={() => void query.refetch()}
+        />
+      )}
+      {out ? (
+        <EmptyState title="That page is no longer available">
+          <Button variant="outline" className="min-h-11" onClick={() => go(0)}>
+            Go to first page
+          </Button>
+        </EmptyState>
+      ) : result && !result.rows.length ? (
+        <EmptyState
+          icon={Search}
+          title={
+            count
+              ? 'No matching ' + subjects[tab]
+              : 'No ' + subjects[tab] + ' yet'
           }
         >
-          {zone.zone_status}
-        </Badge>
-      )
-    },
-    {
-      key: 'assignedPlayers',
-      header: 'Assigned Players',
-      sortable: false,
-      className: 'hidden lg:table-cell',
-      render: (zone) => {
-        const assignedPlayers = zone.assigned_players ?? []
-        if (assignedPlayers.length === 0) {
-          return <span className="text-secondary-wh40k">-</span>
-        }
-        return (
-          <div className="flex flex-wrap gap-1">
-            {assignedPlayers.slice(0, 3).map((player) => (
-              <Badge
-                key={player}
-                className="bg-(--bg-secondary) text-secondary-wh40k border-(--border) text-xs"
-              >
-                {player}
-              </Badge>
-            ))}
-            {assignedPlayers.length > 3 && (
-              <Badge className="bg-(--bg-secondary) text-secondary-wh40k border-(--border) text-xs">
-                +{assignedPlayers.length - 3}
-              </Badge>
-            )}
-          </div>
+          {count ? (
+            <Button variant="outline" className="min-h-11" onClick={reset}>
+              Clear filters
+            </Button>
+          ) : (
+            'Reports appear when your guild syncs war data.'
+          )}
+        </EmptyState>
+      ) : (
+        result && (
+          <>
+            <ExplorerResults
+              data={result}
+              season={season}
+              mounted={mounted}
+              matches={matches.data ?? []}
+              open={open}
+            />
+            {pager('More results')}
+          </>
         )
-      }
-    },
-    {
-      key: 'totalScore',
-      header: 'Total Score',
-      sortable: false,
-      align: 'right',
-      render: (zone) => (
-        <span className="font-medium text-primary-wh40k">
-          {formatNumber(computeZoneTotalScore(zone))}
-        </span>
-      )
-    }
-  ]
-
-  const Pagination = ({
-    page,
-    setPage,
-    total,
-    loading
-  }: {
-    page: number
-    setPage: (p: number) => void
-    total: number
-    loading: boolean
-  }) => {
-    const totalPages = Math.ceil(total / WAR_EXPLORER_PAGE_SIZE)
-    if (total === 0) return null
-
-    return (
-      <div className="flex items-center justify-between mt-4 px-2">
-        <span className="text-sm text-secondary-wh40k">
-          {fmtNumber(total)} {total === 1 ? 'result' : 'results'}
-        </span>
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={() => setPage(Math.max(0, page - 1))}
-            disabled={page === 0 || loading}
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0"
-            aria-label="Previous page"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </Button>
-          <span className="text-sm text-secondary-wh40k">
-            Page {page + 1} of {totalPages || 1}
-          </span>
-          <Button
-            onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
-            disabled={page >= totalPages - 1 || loading}
-            variant="ghost"
-            size="sm"
-            className="h-8 w-8 p-0"
-            aria-label="Next page"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </Button>
-        </div>
-      </div>
-    )
-  }
-
-  const renderMatchesContent = () => {
-    if (matchesState.loading) return <LoadingState />
-    if (matchesState.error)
-      return <ErrorState message={matchesState.error} onRetry={fetchMatches} />
-    if (matchesState.data.length === 0) {
-      return debouncedSearch ? (
-        <EmptyState icon={Search} title="No matches found">
-          No war matches found for &quot;{debouncedSearch}&quot;. Try a
-          different search term or clear the filter.
-        </EmptyState>
-      ) : (
-        <EmptyState icon={Database} title="No war data yet">
-          War data will appear here once guilds start syncing their Guild War
-          information. Check the War Tracking page to configure sync.
-        </EmptyState>
-      )
-    }
-
-    return (
-      <>
-        <DataTable
-          mobileCard="auto"
-          tableClassName="text-xs sm:text-sm"
-          rows={matchesState.data}
-          columns={matchesColumns}
-          rowKey={(match) => `${match.war_id}-${match.guild_code}`}
-          empty={<></>}
-        />
-        <Pagination
-          page={matchesState.page}
-          setPage={setMatchesPage}
-          total={matchesState.total}
-          loading={matchesState.loading}
-        />
-      </>
-    )
-  }
-
-  const renderAttemptsContent = () => {
-    if (attemptsState.loading) return <LoadingState />
-    if (attemptsState.error)
-      return (
-        <ErrorState message={attemptsState.error} onRetry={fetchAttempts} />
-      )
-    if (attemptsState.data.length === 0) {
-      return debouncedSearch ? (
-        <EmptyState icon={Search} title="No player activity found">
-          No player attempts found for &quot;{debouncedSearch}&quot;. Try
-          searching by player name or guild code.
-        </EmptyState>
-      ) : (
-        <EmptyState icon={Users} title="No player activity yet">
-          Player war attempts will appear here once guilds sync their Guild War
-          data. Enable sync in War Tracking to start collecting data.
-        </EmptyState>
-      )
-    }
-
-    return (
-      <>
-        <DataTable
-          tableClassName="text-xs sm:text-sm"
-          rows={attemptsState.data}
-          columns={attemptsColumns}
-          rowKey={(attempt) => attempt.id}
-          empty={<></>}
-        />
-        <Pagination
-          page={attemptsState.page}
-          setPage={setAttemptsPage}
-          total={attemptsState.total}
-          loading={attemptsState.loading}
-        />
-      </>
-    )
-  }
-
-  const renderZonesContent = () => {
-    if (zonesState.loading) return <LoadingState />
-    if (zonesState.error)
-      return <ErrorState message={zonesState.error} onRetry={fetchZones} />
-    if (zonesState.data.length === 0) {
-      return debouncedSearch ? (
-        <EmptyState icon={Search} title="No zones found">
-          No zone assignments found for &quot;{debouncedSearch}&quot;. Try
-          searching by guild code or zone name.
-        </EmptyState>
-      ) : (
-        <EmptyState icon={MapPin} title="No zone data yet">
-          Zone assignment data will appear here once guilds sync their Guild War
-          information. Configure sync in the War Tracking page.
-        </EmptyState>
-      )
-    }
-
-    return (
-      <>
-        <DataTable
-          tableClassName="text-xs sm:text-sm"
-          rows={zonesState.data}
-          columns={zonesColumns}
-          rowKey={(zone) => zone.id}
-          empty={<></>}
-        />
-        <Pagination
-          page={zonesState.page}
-          setPage={setZonesPage}
-          total={zonesState.total}
-          loading={zonesState.loading}
-        />
-      </>
-    )
-  }
-
+      )}
+    </div>
+  )
+  const guild = formatGuildCodeFallback(guildCode)
   return (
-    <div className="max-w-7xl mx-auto space-y-6 px-3 md:px-0">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-bold text-primary-wh40k">
-              Guild War Explorer
-            </h1>
-            {releaseStage && releaseStage !== 'public' && (
-              <Badge className="border-(--border) bg-(--bg-secondary) text-secondary-wh40k text-[11px] uppercase tracking-wide">
-                {releaseStage}
-              </Badge>
-            )}
-          </div>
-          <p className="text-secondary-wh40k mt-2">
-            Browse war data across all synced guilds
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Link
-            href="/wars"
-            className="text-sm text-secondary-wh40k hover:text-primary-wh40k flex items-center gap-1"
-          >
-            <ExternalLink className="h-4 w-4" />
-            War Tracking
-          </Link>
-        </div>
-      </div>
-
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-(--text-tertiary)" />
-        <Input
-          placeholder="Search by guild code, player name, or opponent..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="pl-10"
+    <div className="min-w-0">
+      <div className="flex items-start gap-2">
+        <Link
+          className="inline-flex min-h-11 min-w-11 shrink-0 sm:order-last items-center justify-center gap-1 rounded-lg border border-(--card-border) px-1 sm:px-3 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg)"
+          href={getHrefWithSeason('/wars', season)}
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          <span className="max-sm:sr-only">War Reports</span>
+        </Link>{' '}
+        <PageHeader
+          className="min-w-0 flex-1"
+          title="Guild War Explorer"
+          kicker={
+            guild === 'Guild'
+              ? 'Your guild · All war seasons'
+              : guild + ' · All war seasons'
+          }
+          meta={releaseStage && <ReleaseStageBadge stage={releaseStage} />}
         />
-        {searchTerm && (
-          <Button
-            type="button"
-            onClick={() => setSearchTerm('')}
-            variant="ghost"
-            size="sm"
-            className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 p-0 text-secondary-wh40k hover:text-primary-wh40k"
-            aria-label="Clear search"
-          >
-            <span className="text-lg leading-none">×</span>
-          </Button>
-        )}
       </div>
-
-      <div className="space-y-4">
-        <PageTabsSubnav
-          ariaLabel="War Explorer sections"
-          value={activeTab}
-          onValueChange={handleTabChange}
-          tabs={[
-            {
-              value: 'matches',
-              label: 'War Results',
-              icon: <Swords className="h-3.5 w-3.5" />
-            },
-            {
-              value: 'activity',
-              label: 'Player Activity',
-              icon: <Users className="h-3.5 w-3.5" />
-            },
-            {
-              value: 'zones',
-              label: 'Zone Assignments',
-              icon: <MapPin className="h-3.5 w-3.5" />
-            }
-          ]}
-        />
-
-        {activeTab === 'matches' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between text-lg text-primary-wh40k">
-                <span>War Results</span>
-                {matchesState.total > 0 && (
-                  <span className="text-xs font-normal text-secondary-wh40k">
-                    {fmtNumber(matchesState.total)} total
-                  </span>
-                )}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">{renderMatchesContent()}</CardContent>
-          </Card>
-        )}
-
-        {activeTab === 'activity' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between text-lg text-primary-wh40k">
-                <span>Player Activity</span>
-                {attemptsState.total > 0 && (
-                  <span className="text-xs font-normal text-secondary-wh40k">
-                    {fmtNumber(attemptsState.total)} total
-                  </span>
-                )}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">
-              {renderAttemptsContent()}
-            </CardContent>
-          </Card>
-        )}
-
-        {activeTab === 'zones' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between text-lg text-primary-wh40k">
-                <span>Zone Assignments</span>
-                {zonesState.total > 0 && (
-                  <span className="text-xs font-normal text-secondary-wh40k">
-                    {fmtNumber(zonesState.total)} total
-                  </span>
-                )}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0">{renderZonesContent()}</CardContent>
-          </Card>
+      <div
+        ref={tools}
+        tabIndex={-1}
+        className="min-w-0 scroll-mt-28 rounded-lg"
+      >
+        {guildCode ? (
+          <Tabs
+            value={tab}
+            compact
+            mobileColumns={3}
+            onChange={(id) => {
+              if (isValidWarExplorerTab(id)) switchTab(id)
+            }}
+            tabs={explorerTabs.map(({ id, label }) => ({
+              id,
+              label,
+              content: body
+            }))}
+          />
+        ) : (
+          <EmptyState title="No guild selected">
+            Join a guild to explore its reports.
+          </EmptyState>
         )}
       </div>
     </div>

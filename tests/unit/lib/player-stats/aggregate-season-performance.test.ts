@@ -622,6 +622,7 @@ describe('aggregateSeasonPerformance', () => {
       )
 
       expect(result.performanceData['25'].vsCluster).toBeCloseTo(20, 1)
+      expect(result.performanceData['25'].hasClusterComparison).toBe(true)
     })
   })
 })

@@ -50,128 +50,6 @@ export const resolveStarTierFromProgressionIndex = (
 
 export const META_TEAM_CUSTOM_KEY = '__custom__'
 
-export type MetaTeamBadgeState = MetaTeamProgression['worst_state'] | 'Unknown'
-
-export const META_TEAM_BADGES: Record<
-  Exclude<MetaTeamBadgeState, null>,
-  { label: string; className: string }
-> = {
-  Optimal: {
-    label: 'Optimal',
-    className: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-  },
-  Strong: {
-    label: 'Strong',
-    className: 'border-sky-500/40 bg-sky-500/10 text-sky-200'
-  },
-  Suitable: {
-    label: 'Suitable',
-    className: 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-  },
-  Weak: {
-    label: 'Weak',
-    className: 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-  },
-  Locked: {
-    label: 'Locked',
-    className: 'border-slate-500/40 bg-slate-500/10 text-primary-wh40k'
-  },
-  Owned: {
-    label: 'Owned',
-    className: 'border-blue-500/40 bg-blue-500/10 text-blue-200'
-  },
-  Invalid: {
-    label: 'Owned',
-    className: 'border-blue-500/40 bg-blue-500/10 text-blue-200'
-  },
-  Unknown: {
-    label: 'Unknown',
-    className: 'border-(--card-border) bg-card/50 text-secondary-wh40k'
-  }
-}
-
-export const resolveMetaTeamBadge = (
-  state: MetaTeamBadgeState | null | undefined
-) => {
-  if (!state) return META_TEAM_BADGES.Unknown
-  return META_TEAM_BADGES[state] ?? META_TEAM_BADGES.Unknown
-}
-
-export type MetaTeamAvailabilityState = 'available' | 'invest' | 'unknown'
-
-export const META_TEAM_AVAILABILITY_BADGES: Record<
-  MetaTeamAvailabilityState,
-  { label: string; className: string }
-> = {
-  available: {
-    label: 'Available Now',
-    className: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-  },
-  invest: {
-    label: 'Needs Investment',
-    className: 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-  },
-  unknown: {
-    label: 'Unknown',
-    className: 'border-(--card-border) bg-card/50 text-secondary-wh40k'
-  }
-}
-
-export const resolveMetaTeamAvailabilityBadge = (
-  isBuildable: boolean | null | undefined
-) => {
-  if (isBuildable === true) return META_TEAM_AVAILABILITY_BADGES.available
-  if (isBuildable === false) return META_TEAM_AVAILABILITY_BADGES.invest
-  return META_TEAM_AVAILABILITY_BADGES.unknown
-}
-
-export const META_TEAM_LABEL_STYLES: Record<
-  string,
-  { base: string; selected: string }
-> = {
-  Orkz: {
-    base: 'bg-green-500/20 text-green-400 border-green-500/30',
-    selected: 'bg-green-500/40 text-green-300 border-green-400'
-  },
-  Helbrecht: {
-    base: 'bg-card/30 text-white border-white/30',
-    selected: 'bg-card/50 text-white border-white'
-  },
-  Neuro: {
-    base: 'bg-purple-600/20 text-purple-400 border-purple-600/30',
-    selected: 'bg-purple-600/40 text-purple-300 border-purple-400'
-  },
-  AdMech: {
-    base: 'bg-red-600/20 text-red-400 border-red-600/30',
-    selected: 'bg-red-600/40 text-red-300 border-red-400'
-  },
-  Forcasmo: {
-    base: 'bg-emerald-800/20 text-emerald-400 border-emerald-800/30',
-    selected: 'bg-emerald-800/40 text-emerald-300 border-emerald-600'
-  },
-  Custodes: {
-    base: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
-    selected: 'bg-amber-500/40 text-amber-200 border-amber-400'
-  },
-  'Double Howl': {
-    base: 'bg-slate-500/20 text-primary-wh40k border-slate-500/30',
-    selected: 'bg-slate-500/40 text-primary-wh40k border-slate-300'
-  }
-}
-
-export const resolveMetaTeamLabelClass = (
-  team: string | null,
-  isSelected: boolean
-) => {
-  const fallback = isSelected
-    ? 'bg-gray-400/40 text-primary-wh40k border-gray-300'
-    : 'bg-gray-400/20 text-primary-wh40k border-gray-500/30'
-  if (!team) return fallback
-  const palette = META_TEAM_LABEL_STYLES[team]
-  if (!palette) return fallback
-  return isSelected ? palette.selected : palette.base
-}
-
 export const resolveMetaTeamKey = (value: string | null) =>
   value ?? META_TEAM_CUSTOM_KEY
 
@@ -309,4 +187,107 @@ export const resolveRosterStars = (entry: RosterInputEntry | null) => {
     return resolveStarTierFromProgressionIndex(entry.progressionIndex)
   }
   return null
+}
+
+/** Resolve the lineup and the observed value together. A different category cannot fill a missing sample. */
+export function planComparison(
+  data: BossData,
+  mode: SourceMode,
+  selected: MetaTeamProgression | null | undefined
+) {
+  const roster = mode === 'roster'
+  const rosterProgression = roster ? selected : null
+  const rosterBestTeamInfo = rosterProgression
+    ? rosterProgression.best_buildable_team
+    : (data.best_buildable_info ?? null)
+  const rosterLowestTeamInfo =
+    rosterProgression?.lowest_buildable_team ?? rosterBestTeamInfo
+  const currentTeamInfo = roster ? rosterBestTeamInfo : data.current_team_info
+  const currentTeam =
+    currentTeamInfo?.composition ??
+    (roster
+      ? rosterProgression
+        ? null
+        : data.best_buildable_team
+      : data.current_team) ??
+    null
+  const target = rosterProgression
+    ? rosterProgression.target_team
+    : data.target_team_info
+  const targetName =
+    target?.composition ?? (rosterProgression ? null : data.target_team)
+  const upgradePath = roster
+    ? (rosterProgression?.upgrade_path ?? data.upgrade_path_from_roster ?? [])
+    : (data.upgrade_path_from_history ?? data.upgrade_path ?? [])
+  const find = (team?: string | null) =>
+    team
+      ? data.recommendations.find(
+          (rec) =>
+            rec.team_composition.trim().toLowerCase() ===
+            team.trim().toLowerCase()
+        )
+      : undefined
+  const currentRec = find(currentTeam)
+  const resolvedCurrentDamage =
+    currentTeamInfo?.damage_p90 ?? currentRec?.damage_p90 ?? null
+  const showBetterBuildableHint =
+    !roster &&
+    data.history_equals_roster === false &&
+    data.best_buildable_info &&
+    data.current_team_info &&
+    data.best_buildable_info.damage_p90 > data.current_team_info.damage_p90
+  const optimal = roster
+    ? data.is_optimal_from_roster
+    : data.is_optimal_from_history && !showBetterBuildableHint
+  const targetRec = targetName
+    ? find(targetName)
+    : rosterProgression
+      ? undefined
+      : optimal
+        ? currentRec
+        : data.recommendations[0]
+  const resolvedTargetTeam =
+    targetName ||
+    targetRec?.team_composition ||
+    (!rosterProgression && optimal ? currentTeam : null)
+  const resolvedTargetDamage =
+    target?.damage_p90 ??
+    targetRec?.damage_p90 ??
+    (optimal && currentTeam === resolvedTargetTeam
+      ? resolvedCurrentDamage
+      : null)
+  const targetTeamHash =
+    target?.id ??
+    targetRec?.team_hash ??
+    (optimal && currentTeam === resolvedTargetTeam
+      ? currentTeamInfo?.id
+      : undefined) ??
+    null
+  const overrideMetaTeam = rosterProgression
+    ? rosterProgression.meta_team
+    : (target?.meta_team ?? targetRec?.meta_team ?? null)
+  const increase = roster
+    ? (rosterProgression?.total_damage_increase ??
+      data.total_damage_increase_from_roster)
+    : (data.total_damage_increase_from_history ?? data.total_damage_increase)
+  const resolvedDelta = resolvePotentialDelta(
+    resolvedCurrentDamage,
+    resolvedTargetDamage,
+    increase ?? 0
+  )
+  return {
+    rosterProgression,
+    rosterBestTeamInfo,
+    rosterLowestTeamInfo,
+    currentTeamInfo,
+    currentTeam,
+    upgradePath,
+    resolvedCurrentDamage,
+    showBetterBuildableHint,
+    resolvedTargetTeam,
+    resolvedTargetDamage,
+    targetTeamHash,
+    overrideMetaTeam,
+    resolvedDelta
+  }
 }

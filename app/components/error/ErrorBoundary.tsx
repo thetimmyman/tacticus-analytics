@@ -5,8 +5,7 @@ import { createComponentLogger } from '@/app/lib/logging/client'
 const logger = createComponentLogger('components.error.ErrorBoundary')
 import { parseError, type ParsedError } from '@tacticus/app-core/errors'
 import { getVersionInfo } from '@tacticus/app-core/error-handler'
-import { AlertTriangle, RefreshCcw, Home, Bug } from 'lucide-react'
-import { Button } from '@tacticus/ui-kit'
+import { SectionFallback } from './SectionFallback'
 import { authConfig } from '@/app/lib/auth/config'
 import { captureSentryException } from '@/app/lib/monitoring/sentry'
 import { browserRenderErrorTags } from '@/app/lib/monitoring/browser-render-error'
@@ -29,6 +28,7 @@ interface Props {
   fallback?: ReactNode
   fallbackRender?: ComponentType<ErrorFallbackRenderProps>
   section?: string
+  onRetry?: () => void
   onError?: (error: ParsedError, errorInfo: ErrorInfo) => void
   showDetails?: boolean
   resetKeys?: Array<string | number>
@@ -182,25 +182,9 @@ export class ErrorBoundary extends Component<Props, State> {
     })
   }
 
-  private getErrorDescription = (error: ParsedError): string => {
-    if (error.code) {
-      switch (error.code) {
-        case 'UNAUTHORIZED':
-          return '++ Clearance denied ++ You do not have permission to access this resource.'
-        case 'FORBIDDEN':
-          return '++ Sanctum sealed ++ Access to this resource is forbidden.'
-        case 'SESSION_EXPIRED':
-          return '++ Communion lapsed ++ Your session has expired. Please log in again.'
-        default:
-          return (
-            error.message ||
-            '++ Cogitator fault ++ An unexpected error occurred.'
-          )
-      }
-    }
-    return (
-      error.message || '++ Cogitator fault ++ An unexpected error occurred.'
-    )
+  private retry = () => {
+    this.props.onRetry?.()
+    this.resetError()
   }
 
   private reload = () => {
@@ -225,7 +209,7 @@ export class ErrorBoundary extends Component<Props, State> {
         return (
           <Fallback
             error={this.state.error}
-            resetErrorBoundary={this.resetError}
+            resetErrorBoundary={this.retry}
             section={this.props.section}
           />
         )
@@ -240,103 +224,16 @@ export class ErrorBoundary extends Component<Props, State> {
       const showDetails = this.props.showDetails ?? isDev
 
       return (
-        <div className="min-h-[400px] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-lg border border-red-500/20 p-6 text-center">
-            {/* Error Icon */}
-            <div className="flex justify-center mb-4">
-              <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center">
-                <AlertTriangle className="w-8 h-8 text-red-400" />
-              </div>
-            </div>
-
-            {/* Error Title */}
-            <h2 className="text-xl font-semibold text-primary-wh40k mb-2">
-              ++ Cogitator fault ++ The Machine Spirit faltered.
-            </h2>
-
-            {/* Error Description */}
-            <p className="text-secondary-wh40k mb-4">
-              {error
-                ? this.getErrorDescription(error)
-                : 'An unexpected error occurred.'}
-            </p>
-
-            {/* Error ID for support */}
-            {errorId && (
-              <p className="text-xs text-secondary-wh40k mb-4 font-mono">
-                Error ID: {errorId}
-              </p>
-            )}
-
-            {/* Action Buttons */}
-            <div className="flex gap-2 justify-center mb-4">
-              <Button
-                onClick={this.resetError}
-                variant="outline"
-                size="sm"
-                className="flex items-center gap-2"
-              >
-                <RefreshCcw className="w-4 h-4" />
-                Try Again
-              </Button>
-
-              <Button
-                onClick={this.goHome}
-                variant="outline"
-                size="sm"
-                className="flex items-center gap-2"
-              >
-                <Home className="w-4 h-4" />
-                Go Home
-              </Button>
-
-              <Button
-                onClick={this.reload}
-                variant="outline"
-                size="sm"
-                className="flex items-center gap-2"
-              >
-                <RefreshCcw className="w-4 h-4" />
-                Reload
-              </Button>
-            </div>
-
-            {/* Development Details */}
-            {showDetails && error && (
-              <details className="mt-4 text-left">
-                <summary className="cursor-pointer text-sm text-secondary-wh40k hover:text-secondary-wh40k flex items-center gap-2">
-                  <Bug className="w-4 h-4" />
-                  Technical Details
-                </summary>
-                <div className="mt-2 p-3 bg-(--bg-primary) rounded-sm border text-xs">
-                  <div className="mb-2">
-                    <strong className="text-red-400">Error:</strong>
-                    <pre className="text-secondary-wh40k whitespace-pre-wrap mt-1">
-                      {error.message}
-                    </pre>
-                  </div>
-                  {error.stack && (
-                    <div>
-                      <strong className="text-red-400">Stack:</strong>
-                      <pre className="text-secondary-wh40k whitespace-pre-wrap mt-1 text-xs">
-                        {error.stack}
-                      </pre>
-                    </div>
-                  )}
-                </div>
-              </details>
-            )}
-
-            {/* Support Message */}
-            <p className="text-xs text-secondary-wh40k mt-4">
-              If the fault persists, transmit the Error ID above to the
-              Tech-Priests.
-            </p>
-          </div>
-        </div>
+        <SectionFallback
+          retry={this.retry}
+          home={this.goHome}
+          reload={this.reload}
+          error={error}
+          reference={errorId}
+          showDetails={showDetails}
+        />
       )
     }
-
     return this.props.children
   }
 }

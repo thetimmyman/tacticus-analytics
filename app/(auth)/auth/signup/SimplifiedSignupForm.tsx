@@ -170,11 +170,11 @@ export default function SimplifiedSignupForm() {
   }
 
   return (
-    <form method="post" className="space-y-4" onSubmit={handleSubmit}>
+    <form method="post" className="space-y-3" onSubmit={handleSubmit}>
       {error && <ValidationError message={error} />}
 
       {requiresEmailConfirm && (
-        <div className="space-y-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+        <div className="space-y-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-primary-wh40k">
           <div
             role="status"
             aria-live="polite"
@@ -188,7 +188,7 @@ export default function SimplifiedSignupForm() {
           </div>
 
           {showSignInPrompt && (
-            <div className="flex flex-col gap-2 rounded-md border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-emerald-100 md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-col gap-2 rounded-md border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-primary-wh40k md:flex-row md:items-center md:justify-between">
               <p className="text-xs md:text-sm">
                 Ready to continue? Jump to the sign-in form once you&apos;ve
                 confirmed your email.
@@ -198,7 +198,7 @@ export default function SimplifiedSignupForm() {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="border-emerald-400/40 text-emerald-100 hover:bg-emerald-500/20"
+                className="min-h-11"
                 onClick={handleGoToLogin}
               >
                 Go to Sign In
@@ -250,11 +250,13 @@ export default function SimplifiedSignupForm() {
         }}
         placeholder={`Minimum ${PASSWORD_MIN_LENGTH} characters`}
         autoComplete="new-password"
+        showPasswordToggle
         required
       />
 
       <FormField
         id="confirmPassword"
+        passwordToggleTarget="password confirmation"
         type="password"
         label="Confirm Password"
         value={confirmPassword}
@@ -265,6 +267,7 @@ export default function SimplifiedSignupForm() {
         }}
         placeholder="Re-enter your password"
         autoComplete="new-password"
+        showPasswordToggle
         required
       />
 
@@ -280,7 +283,10 @@ export default function SimplifiedSignupForm() {
 
       <p className="text-center text-sm text-secondary-wh40k">
         Already have an account?{' '}
-        <a href="/auth/login" className="text-(--accent) hover:underline">
+        <a
+          href="/auth/login"
+          className="inline-flex min-h-11 items-center font-semibold text-primary-wh40k underline underline-offset-4"
+        >
           Sign in
         </a>
       </p>

@@ -1,8 +1,10 @@
 'use client'
 
-import { X, Search } from 'lucide-react'
+import { useRef } from 'react'
+import { FilterBar } from '@/app/components/ui/FilterBar'
+import { Search } from 'lucide-react'
 import type { RecentAttempt } from '../_types'
-import { zoneDisplayName } from '@/app/lib/war/war-naming'
+import { KNOWN_ZONE_TYPES, zoneDisplayName } from '@/app/lib/war/war-naming'
 
 export interface ActivityFilters {
   playerSearch: string
@@ -20,8 +22,8 @@ export function applyActivityFilters(
 ): RecentAttempt[] {
   let result = attempts
 
-  if (filters.playerSearch) {
-    const q = filters.playerSearch.toLowerCase()
+  const q = filters.playerSearch.trim().toLowerCase()
+  if (q) {
     result = result.filter(
       (a) =>
         a.attacker.name.toLowerCase().includes(q) ||
@@ -43,70 +45,69 @@ interface ActivityFilterBarProps {
   filters: ActivityFilters
   onChange: (filters: ActivityFilters) => void
   attempts: RecentAttempt[]
+  partial?: boolean
 }
-
 export default function ActivityFilterBar({
   filters,
   onChange,
-  attempts
+  attempts,
+  partial
 }: ActivityFilterBarProps) {
-  const zoneOptions = [
-    ...new Set(attempts.map((a) => a.zoneType).filter(Boolean))
-  ]
-    .map((zoneType) => ({ zoneType, label: zoneDisplayName(zoneType) }))
-    .sort((a, b) => a.label.localeCompare(b.label))
-
-  const activeCount = [
-    filters.playerSearch !== '',
-    filters.selectedZone !== 'all'
-  ].filter(Boolean).length
-
-  const clear = () => onChange(DEFAULT_FILTERS)
-
+  const field = useRef<HTMLInputElement>(null)
+  const options = new Set(attempts.map((a) => a.zoneType).filter(Boolean))
+  if (partial) for (const zone of KNOWN_ZONE_TYPES) options.add(zone)
+  if (filters.selectedZone !== 'all') options.add(filters.selectedZone)
+  const zones = [...options]
+    .map((value) => ({ value, name: zoneDisplayName(value) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en-US'))
   return (
-    <div className="flex flex-wrap items-center gap-2 mb-3">
-      {/* Player / guild search */}
-      <div className="relative flex items-center">
-        <Search className="absolute left-2 w-3.5 h-3.5 text-(--text-tertiary) pointer-events-none" />
-        <input
-          type="text"
-          value={filters.playerSearch}
-          onChange={(e) =>
-            onChange({ ...filters, playerSearch: e.target.value })
-          }
-          placeholder="Search player or guild…"
-          className="pl-7 pr-3 py-1 text-xs rounded-md bg-(--bg-secondary) border border-(--border) text-primary-wh40k placeholder-(--text-tertiary) focus:outline-hidden focus:border-primary-wh40k w-48"
-        />
-      </div>
-
-      {/* Zone dropdown */}
-      {zoneOptions.length > 0 && (
-        <select
-          value={filters.selectedZone}
-          onChange={(e) =>
-            onChange({ ...filters, selectedZone: e.target.value })
-          }
-          className="px-2 py-1 text-xs rounded-md bg-(--bg-secondary) border border-(--border) text-primary-wh40k focus:outline-hidden focus:border-primary-wh40k"
-        >
-          <option value="all">All zones</option>
-          {zoneOptions.map(({ zoneType, label }) => (
-            <option key={zoneType} value={zoneType}>
-              {label}
-            </option>
-          ))}
-        </select>
-      )}
-
-      {/* Clear filters */}
-      {activeCount > 0 && (
-        <button
-          onClick={clear}
-          className="flex items-center gap-1 px-2 py-1 text-xs rounded-md bg-(--bg-secondary) border border-(--border) text-secondary-wh40k hover:text-primary-wh40k transition-colors"
-        >
-          <X className="w-3 h-3" />
-          Clear ({activeCount})
-        </button>
-      )}
-    </div>
+    <FilterBar
+      inlineSearch
+      activeCount={
+        Number(!!filters.playerSearch) + Number(filters.selectedZone !== 'all')
+      }
+      onReset={() => {
+        onChange(DEFAULT_FILTERS)
+        field.current?.focus()
+      }}
+      search={
+        <label className="relative min-w-0 flex-1 basis-40">
+          <span className="sr-only">Find a player or guild</span>
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-secondary-wh40k"
+          />
+          <input
+            ref={field}
+            type="search"
+            value={filters.playerSearch}
+            onChange={(e) =>
+              onChange({ ...filters, playerSearch: e.target.value })
+            }
+            placeholder="Player or guild"
+            className="min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--input-bg) pl-9 pr-2 text-base text-primary-wh40k placeholder:text-secondary-wh40k sm:text-sm"
+          />
+        </label>
+      }
+      primaryFilters={
+        zones.length > 0 && (
+          <select
+            aria-label="Zone"
+            className="min-h-11 min-w-0 max-w-full flex-1 basis-36 rounded-lg border border-(--card-border) bg-(--input-bg) pl-2 text-sm text-primary-wh40k sm:max-w-64 [--select-arrow-space:1.5rem] [background-size:16px_16px] [background-position:right_4px_center]"
+            value={filters.selectedZone}
+            onChange={(e) =>
+              onChange({ ...filters, selectedZone: e.target.value })
+            }
+          >
+            <option value="all">All zones</option>
+            {zones.map(({ value, name }) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )
+      }
+    />
   )
 }

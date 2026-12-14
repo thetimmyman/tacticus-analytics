@@ -344,6 +344,31 @@ describe('GET /api/meta/player-history', () => {
       expect(response.status).toBe(200)
     })
 
+    it('uses elapsed seasons for growth and the regression when the player skipped a season', async () => {
+      const data = [
+        { Season: '103', Name: 'Example', damageDealt: 130000 },
+        { Season: '101', Name: 'Example', damageDealt: 110000 },
+        { Season: '100', Name: 'Example', damageDealt: 100000 }
+      ]
+      mockSupabase.from.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        in: vi.fn().mockReturnThis(),
+        not: vi.fn().mockReturnThis(),
+        order: vi.fn().mockResolvedValue({ data, error: null })
+      })
+      const response = await GET(
+        new Request(
+          'http://localhost/api/meta/player-history?player_name=TestPlayer&guild_code=TEST'
+        )
+      )
+      const body = await response.json()
+      expect(body.trends.cagr_periods).toBe(3)
+      expect(body.trends.cagr).toBe(9.1)
+      expect(body.trends.trendline_points).toEqual([100000, 110000, 130000])
+      expect(body.trends.regression_r2).toBe(1)
+    })
+
     it('detects improving trend', async () => {
       const improvingData = [
         { Season: '45', Name: 'Boss', damageDealt: 600000 },
@@ -369,6 +394,7 @@ describe('GET /api/meta/player-history', () => {
 
       expect(response.status).toBe(200)
       expect(body.trends.direction).toBe('improving')
+      expect(body.trends.cagr).toBe(47.4)
     })
 
     it('detects declining trend', async () => {
@@ -396,6 +422,7 @@ describe('GET /api/meta/player-history', () => {
 
       expect(response.status).toBe(200)
       expect(body.trends.direction).toBe('declining')
+      expect(body.trends.cagr).toBe(-40.8)
     })
   })
 

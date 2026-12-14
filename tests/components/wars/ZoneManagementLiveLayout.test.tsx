@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ZoneManagement from '@/app/(dashboard)/wars/_components/ZoneManagement'
 
 vi.mock('@/app/lib/db/client', () => ({
@@ -75,12 +76,21 @@ describe('ZoneManagement live layout toggle', () => {
       vi.fn(() =>
         Promise.resolve({
           ok: true,
-          json: () => Promise.resolve({ zones: [ZONE] })
+          json: () =>
+            Promise.resolve({ seasonId: 'guildWarSeasonA', zones: [ZONE] })
         })
       )
     )
 
-    render(<ZoneManagement guildCode="TEST1" userRole="leader" />)
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <ZoneManagement guildCode="TEST1" userRole="leader" />
+      </QueryClientProvider>
+    )
 
     const toggle = await screen.findByRole('button', {
       name: /live layout/i

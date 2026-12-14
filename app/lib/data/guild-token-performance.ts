@@ -65,6 +65,8 @@ export interface GuildTokenPerformanceOptions {
   includePerLoop?: boolean
   includeHistoricalPlayers?: boolean
   includePrimes?: boolean
+  /** Use when an empty result and an unavailable read have different UI states. */
+  throwOnReadFailure?: boolean
   /**
    * `undefined` → self-fetch; `null`/`[]` → empty. Not checked against `guildCode`;
    * the API route never passes it, so that path stays RLS-bound.
@@ -90,6 +92,7 @@ export async function getGuildTokenPerformance(
     prefetched,
     includePerLoop = false,
     includeHistoricalPlayers = false,
+    throwOnReadFailure = false,
     includePrimes = false
   } = options
   if (!guildCode) return {}
@@ -115,11 +118,13 @@ export async function getGuildTokenPerformance(
       activeCurrentPlayers === undefined &&
       supabase
     ) {
-      const { data: roster } = await guildRosterQuery(
+      const { data: roster, error } = await guildRosterQuery(
         supabase,
         guildCode,
         'display_name'
       )
+      if (throwOnReadFailure && (error || !roster))
+        throw new Error('Unable to load the roster')
       const names = new Set<string>()
       ;(roster as { display_name?: string | null }[] | null)?.forEach((row) => {
         const normalized = normalizeDisplayName(row?.display_name)
@@ -146,7 +151,9 @@ export async function getGuildTokenPerformance(
       targetsQuery = includePrimes
         ? targetsQuery.in('encounter_id', [0, 1, 2])
         : targetsQuery.eq('encounter_id', 0)
-      const { data: targets } = await targetsQuery
+      const { data: targets, error } = await targetsQuery
+      if (throwOnReadFailure && (error || !targets))
+        throw new Error('Unable to load targets')
       const scopedTargets = selectSeasonScoped(
         (targets as Array<{
           boss_name: string
@@ -167,7 +174,7 @@ export async function getGuildTokenPerformance(
     }
 
     let mostRecentSeasonPerBoss = prefetched?.mostRecentSeasonPerBoss
-    if (!mostRecentSeasonPerBoss && supabase) {
+    if (!seasonOverride && !mostRecentSeasonPerBoss && supabase) {
       // Season is TEXT, so '99' would sort before '100'.
       let bossSeasonsQuery = supabase
         // .order('startedOn') is applied below; marker must sit above .from.
@@ -181,10 +188,15 @@ export async function getGuildTokenPerformance(
       bossSeasonsQuery = includePrimes
         ? bossSeasonsQuery.in('encounterId', [0, 1, 2])
         : bossSeasonsQuery.eq('encounterId', 0)
-      const { data: bossSeasons } = await bossSeasonsQuery.order('startedOn', {
-        ascending: false
-      })
+      const { data: bossSeasons, error } = await bossSeasonsQuery.order(
+        'startedOn',
+        {
+          ascending: false
+        }
+      )
 
+      if (throwOnReadFailure && (error || !bossSeasons))
+        throw new Error('Unable to load seasons')
       const computed: Record<string, string> = {}
       ;(bossSeasons as SeasonRow[] | null)?.forEach((row) => {
         if (row?.Name && row?.Season && !computed[row.Name]) {
@@ -197,7 +209,7 @@ export async function getGuildTokenPerformance(
 
     let damageData = prefetched?.damageData
     if (damageData === undefined && supabase) {
-      const { data } = await buildBattleRowsQuery<DamageRow>(supabase, {
+      const { data, error } = await buildBattleRowsQuery<DamageRow>(supabase, {
         select:
           'displayName, userId, Name, set, damageDealt, remainingHp, maxHp, Season, rarity, loopIndex, encounterId',
         scope: { guild: guildCode },
@@ -205,12 +217,15 @@ export async function getGuildTokenPerformance(
         encounters: includePrimes ? 'main-and-primes' : 'main',
         ...(seasonOverride ? { season: seasonOverride } : {})
       })
+      if (throwOnReadFailure && error) throw new Error('Unable to load battles')
       damageData = data as DamageRow[] | null
     }
 
+    if (throwOnReadFailure && damageData == null)
+      throw new Error('Unable to load battles')
     let clusterDamageData: DamageRow[] | null = null
     if (useCluster && supabase) {
-      const { data } = await buildBattleRowsQuery<DamageRow>(supabase, {
+      const { data, error } = await buildBattleRowsQuery<DamageRow>(supabase, {
         select:
           'displayName, userId, Name, set, damageDealt, remainingHp, maxHp, Season, rarity, loopIndex, encounterId',
         scope: { cluster: clusterCode! },
@@ -218,6 +233,8 @@ export async function getGuildTokenPerformance(
         encounters: includePrimes ? 'main-and-primes' : 'main',
         ...(seasonOverride ? { season: seasonOverride } : {})
       })
+      if (throwOnReadFailure && (error || !data))
+        throw new Error('Unable to load comparison battles')
       clusterDamageData = data as DamageRow[] | null
     }
 
@@ -565,6 +582,7 @@ export async function getGuildTokenPerformance(
     return Object.fromEntries(resultEntries)
   } catch (err) {
     logger.error({ guildCode, error: err }, 'getGuildTokenPerformance failed')
+    if (throwOnReadFailure) throw err
     return {}
   }
 }

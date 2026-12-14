@@ -33,8 +33,13 @@ function transformZoneRow(row: ZoneStatsRow): MapStats {
   }
 }
 
-async function fetchMapStats(daysBack: number): Promise<MapStats[]> {
-  const res = await fetch(`/api/wars/analytics/maps?days=${daysBack}`)
+async function fetchMapStats(
+  daysBack: number,
+  signal: AbortSignal
+): Promise<MapStats[]> {
+  const res = await fetch(`/api/wars/analytics/maps?days=${daysBack}`, {
+    signal
+  })
   if (!res.ok) {
     throw new Error('Failed to fetch map stats')
   }
@@ -43,10 +48,11 @@ async function fetchMapStats(daysBack: number): Promise<MapStats[]> {
   return rows.map(transformZoneRow)
 }
 
-export function useMapStats(daysBack: number = 30) {
+export function useMapStats(guildCode: string, daysBack: number = 30) {
   return useQuery({
-    queryKey: ['mapStats', daysBack],
-    queryFn: () => fetchMapStats(daysBack),
+    queryKey: ['mapStats', guildCode, daysBack],
+    queryFn: ({ signal }) => fetchMapStats(daysBack, signal),
+    enabled: !!guildCode,
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000
   })

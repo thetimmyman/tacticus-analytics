@@ -13,12 +13,20 @@ interface CredentialForm {
 const EXPECTED_CREDENTIAL_FORM_FILES = [
   'app/(auth)/auth/reset-password/ClientPage.tsx',
   'app/(auth)/auth/signup/SimplifiedSignupForm.tsx',
+  // Raid tokens are game resources. Keep the broad form check for token fields.
+  'app/(dashboard)/boss-assignments/targets/_components/TargetDialogs.tsx',
   'app/(dashboard)/guild-management/settings/GuildSettingsClient.tsx',
-  'app/(dashboard)/profile/edit/EditProfileClient.tsx',
+  'app/(dashboard)/leaderboards/components/cluster-management/components/AddGuildForm.tsx',
+  'app/(dashboard)/leaderboards/components/cluster-management/components/GuildEditor.tsx',
+  'app/(dashboard)/profile/edit/EditProfilePlayerIdSection.tsx',
   'app/(dashboard)/profile/change-password/ChangePasswordClient.tsx',
-  'app/(public)/onboarding/dashboard/OnboardingDashboardClient.tsx',
+  'app/(public)/onboarding/dashboard/ClusterOnboardingCard.tsx',
+  'app/(public)/onboarding/dashboard/GuildSetupForm.tsx',
+  'app/(public)/onboarding/dashboard/LeaderSeatClaim.tsx',
+  'app/(public)/onboarding/dashboard/OnboardingStatusCards.tsx',
   'app/components/auth/LoginForm.tsx',
-  'app/components/auth/MfaChallenge.tsx'
+  'app/components/auth/MfaChallenge.tsx',
+  'app/components/gr-availability/ApiKeyModal.tsx'
 ] as const
 
 const sourceCache = new Map<string, ts.SourceFile>()

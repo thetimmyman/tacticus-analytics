@@ -1,7 +1,20 @@
 'use client'
 
 import Link from 'next/link'
-import { Button } from '@tacticus/ui-kit'
+import { useRef } from 'react'
+import {
+  ChevronDown,
+  ScrollText,
+  BookUser,
+  KeyRound,
+  Target,
+  Heart,
+  Shield,
+  Users,
+  AtSign,
+  UserPlus,
+  Unlink
+} from 'lucide-react'
 import {
   RadixDropdownMenu,
   RadixDropdownMenuTrigger,
@@ -11,149 +24,98 @@ import {
   RadixDropdownMenuLabel
 } from '@tacticus/ui-kit/radix-dropdown'
 import type { ExtendedMember, MemberActionType } from './types'
+import { MemberName } from '@/app/components/ui/MemberName'
 
 interface MemberActionsDropdownProps {
   member: ExtendedMember
   onAction: (action: MemberActionType) => void
-  size?: 'sm' | 'default'
   isAppAdmin?: boolean
 }
+const actions = [
+  ['assignBosses', 'Assign bosses', Target],
+  ['notes', 'Edit notes', ScrollText],
+  ['bossPreferences', 'Boss preferences', Heart],
+  ['metaTeams', 'Meta team preferences', Users],
+  ['heraldRoles', 'Herald roles', Shield],
+  ['discordHandle', 'Discord handle', AtSign],
+  ['apiKey', 'Player API key', KeyRound]
+] as const
 
 export function MemberActionsDropdown({
   member,
   onAction,
-  size = 'default',
   isAppAdmin = false
 }: MemberActionsDropdownProps) {
-  const isUnclaimed = !member.user_id
-
+  const next = useRef<MemberActionType | null>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const choose = (action: MemberActionType) => () => {
+    next.current = action
+  }
   return (
-    <RadixDropdownMenu>
+    <RadixDropdownMenu modal={false}>
       <RadixDropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className={size === 'sm' ? 'px-3 py-1 text-xs' : 'rounded-full px-4'}
+        <button
+          type="button"
+          ref={trigger}
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) px-2.5 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg) aria-expanded:bg-(--hover-bg)"
         >
           Manage
-        </Button>
+          <span className="sr-only">
+            {' '}
+            <MemberName value={member.display_name} fallback="member" />
+          </span>
+          <ChevronDown className="size-4" aria-hidden="true" />
+        </button>
       </RadixDropdownMenuTrigger>
       <RadixDropdownMenuContent
         align="end"
-        className={size === 'sm' ? 'w-56' : 'w-64'}
+        collisionPadding={10}
+        className="w-64 max-w-[calc(100vw-1.25rem)] max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto! overscroll-contain [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:gap-2 [&_svg]:size-4"
+        onCloseAutoFocus={(event) => {
+          // Give the editor a persistent return target after the menu unmounts.
+          const action = next.current
+          if (!action) return
+          event.preventDefault()
+          next.current = null
+          trigger.current?.focus({ preventScroll: true })
+          onAction(action)
+        }}
       >
-        <RadixDropdownMenuLabel className={size === 'sm' ? 'text-xs' : ''}>
-          Member Actions
+        <RadixDropdownMenuLabel className="wrap-anywhere">
+          <MemberName value={member.display_name} fallback="Member" />
         </RadixDropdownMenuLabel>
         <RadixDropdownMenuSeparator />
-        {isUnclaimed && (
-          <>
-            <RadixDropdownMenuItem
-              onSelect={(e) => {
-                e.preventDefault()
-                onAction('generateInviteCode')
-              }}
-              className={`${size === 'sm' ? 'text-xs' : ''} text-emerald-400`}
-            >
-              Generate Invite Code
-            </RadixDropdownMenuItem>
-            <RadixDropdownMenuSeparator />
-          </>
+        {!member.user_id && (
+          <RadixDropdownMenuItem onSelect={choose('generateInviteCode')}>
+            <UserPlus aria-hidden="true" />
+            Generate invite code
+          </RadixDropdownMenuItem>
         )}
-        <RadixDropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault()
-            onAction('apiKey')
-          }}
-          className={size === 'sm' ? 'text-xs' : ''}
-        >
-          Insert Player API Key
-        </RadixDropdownMenuItem>
-        <RadixDropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault()
-            onAction('assignBosses')
-          }}
-          className={size === 'sm' ? 'text-xs' : ''}
-        >
-          Assign Bosses
-        </RadixDropdownMenuItem>
-        <RadixDropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault()
-            onAction('notes')
-          }}
-          className={size === 'sm' ? 'text-xs' : ''}
-        >
-          Edit Notes
-        </RadixDropdownMenuItem>
-        <RadixDropdownMenuSeparator />
-        <RadixDropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault()
-            onAction('bossPreferences')
-          }}
-          className={size === 'sm' ? 'text-xs' : ''}
-        >
-          Edit Boss Preferences
-        </RadixDropdownMenuItem>
-        <RadixDropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault()
-            onAction('metaTeams')
-          }}
-          className={size === 'sm' ? 'text-xs' : ''}
-        >
-          Edit Meta Team Preferences
-        </RadixDropdownMenuItem>
-        <RadixDropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault()
-            onAction('heraldRoles')
-          }}
-          className={size === 'sm' ? 'text-xs' : ''}
-        >
-          Edit Herald Roles
-        </RadixDropdownMenuItem>
-        <RadixDropdownMenuSeparator />
-        <RadixDropdownMenuItem
-          asChild
-          className={size === 'sm' ? 'text-xs' : ''}
-        >
-          <Link href={`/roster/${encodeURIComponent(member.player_id)}`}>
-            View Roster
+        <RadixDropdownMenuItem asChild>
+          <Link
+            className="text-primary-wh40k! focus:bg-(--hover-bg)! focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--primary)"
+            href={'/roster/' + encodeURIComponent(member.player_id)}
+          >
+            <BookUser aria-hidden="true" />
+            View roster
           </Link>
         </RadixDropdownMenuItem>
-        <RadixDropdownMenuItem
-          onSelect={(e) => {
-            e.preventDefault()
-            onAction('discordHandle')
-          }}
-          className={size === 'sm' ? 'text-xs' : ''}
-        >
-          Set Discord Handle
-        </RadixDropdownMenuItem>
+        {actions.map(([action, label, Icon]) => (
+          <RadixDropdownMenuItem key={action} onSelect={choose(action)}>
+            <Icon aria-hidden="true" />
+            {label}
+          </RadixDropdownMenuItem>
+        ))}
         {isAppAdmin && (
           <>
             <RadixDropdownMenuSeparator />
-            <RadixDropdownMenuLabel className={size === 'sm' ? 'text-xs' : ''}>
-              Admin
-            </RadixDropdownMenuLabel>
+            <RadixDropdownMenuLabel>Admin</RadixDropdownMenuLabel>
             <RadixDropdownMenuItem
-              onSelect={(e) => {
-                e.preventDefault()
-                if (isUnclaimed) return
-                onAction('adminUnlink')
-              }}
-              disabled={isUnclaimed}
-              className={`${size === 'sm' ? 'text-xs' : ''} ${isUnclaimed ? 'text-(--text-tertiary)' : 'text-amber-400'}`}
-              title={
-                isUnclaimed
-                  ? 'Already unclaimed — nothing to unlink'
-                  : 'Clear the user_id on this player slot (admin-only, audited)'
-              }
+              onSelect={choose('adminUnlink')}
+              disabled={!member.user_id}
             >
-              Unlink from User
+              <Unlink aria-hidden="true" />
+              {member.user_id ? 'Unlink from user' : 'Already unclaimed'}
             </RadixDropdownMenuItem>
           </>
         )}

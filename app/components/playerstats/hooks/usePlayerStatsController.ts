@@ -17,7 +17,9 @@ import { useFetchPlayerStats } from './useFetchPlayerStats'
 
 type SupabaseClient = ReturnType<typeof dbClient>
 
-export interface PlayerStatsController {
+export interface PlayerStatsController extends ReturnType<
+  typeof useFetchPlayerStats
+> {
   state: PlayerStatsState
   seasonPlayerName?: string
   supabase: SupabaseClient
@@ -195,7 +197,7 @@ export function usePlayerStatsController(
     playerStatsKey
   })
 
-  useFetchPlayerStats({
+  const history = useFetchPlayerStats({
     state,
     stateRef,
     dispatch,
@@ -230,6 +232,7 @@ export function usePlayerStatsController(
   }, [retry])
 
   return {
+    ...history,
     seasonPlayerName,
     state: awaitingDirectory ? { ...state, status: 'loading' } : state,
     supabase: supabaseRef.current!,

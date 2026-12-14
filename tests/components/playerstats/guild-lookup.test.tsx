@@ -98,6 +98,10 @@ it('keeps a choice of guild separate from the player name sent to the report', a
   await act(async () => view.result.current.selectPlayer('SampleGuest · West'))
   expect(api.stats).toHaveBeenLastCalledWith('SampleGuest', 'blue', '42')
   expect(view.result.current.state.selection.player).toBe('SampleGuest')
+  const before = view.result.current.state.stats
+  expect(before).toBeTruthy()
+  await act(async () => view.result.current.selectPlayer('SampleGuest · West'))
+  expect(view.result.current.state.stats).toBe(before)
   await act(async () => view.result.current.selectPlayer('SampleGuest · South'))
   expect(api.stats).toHaveBeenLastCalledWith('SampleGuest', 'red', '42')
   await act(async () => view.result.current.selectPlayer('Solo'))

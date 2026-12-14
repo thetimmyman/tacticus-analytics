@@ -81,6 +81,8 @@ function reconcilePendingSelection<T>(
 
 type MetaAtlasFilterState = {
   selectedSeason: string | null
+  trendStage: string
+  setTrendStage: (stage: string) => void
   availableSeasons: string[]
   availableRaritySets: string[]
   selectedRaritySets: Set<string>
@@ -111,6 +113,7 @@ export function useMetaAtlasFiltersState(
   const urlMetaTeams = searchParams.get('teams')
   const urlBossFilter = searchParams.get('boss')
   const urlShowAll = searchParams.get('all') === 'true'
+  const urlTrendStage = searchParams.get('trendStage') ?? ''
   const urlTab = searchParams.get('tab')
 
   const availableSeasons = useMemo(() => filters?.seasons || [], [filters])
@@ -134,6 +137,22 @@ export function useMetaAtlasFiltersState(
     useState<PendingUrlSelection<string> | null>(null)
   reconcilePendingSelection(pendingSeason, urlIntentSeason, setPendingSeason)
   const selectedSeason = pendingSeason?.value ?? urlSelectedSeason
+
+  const [pendingTrendStage, setPendingTrendStage] =
+    useState<PendingUrlSelection<string> | null>(null)
+  reconcilePendingSelection(
+    pendingTrendStage,
+    urlTrendStage,
+    setPendingTrendStage
+  )
+  const trendStage = pendingTrendStage?.value ?? urlTrendStage
+  const setTrendStage = useCallback(
+    (stage: string) => {
+      if (stage === trendStage) return
+      setPendingTrendStage(pendingSelection(stage, stage))
+    },
+    [trendStage]
+  )
 
   // Read the URL every render so back/forward works; a state initializer would break it.
   const rawTab = urlTab ?? ''
@@ -235,6 +254,7 @@ export function useMetaAtlasFiltersState(
     showAllBosses,
     allRaritySets: availableRaritySets,
     season: seasonForUrlSync,
+    trendStage: pendingTrendStage?.value,
     implicitSeason,
     activeTab,
     defaultTabId: tabOptions?.defaultTab
@@ -367,6 +387,8 @@ export function useMetaAtlasFiltersState(
 
   return {
     selectedSeason,
+    trendStage,
+    setTrendStage,
     availableSeasons,
     availableRaritySets,
     selectedRaritySets,

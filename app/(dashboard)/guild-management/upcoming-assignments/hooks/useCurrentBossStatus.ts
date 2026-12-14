@@ -46,6 +46,7 @@ async function fetchCurrentBossStatus(args: {
 
   if (error) {
     logger.warn({ error: error.message }, 'Failed to fetch current boss status')
+    throw new Error('Current boss unavailable')
   }
 
   const rows: BossStatusRow[] = Array.isArray(data)
@@ -179,6 +180,7 @@ export function useCurrentBossStatus(args: {
         progressionConfig: args.progressionConfig
       }),
     enabled: args.enabled,
+    retryCount: 1,
     cacheDuration: 15 * 1000
   })
 }

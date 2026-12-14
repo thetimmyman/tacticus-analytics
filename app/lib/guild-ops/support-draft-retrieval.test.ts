@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import FAQDirectory from '@/app/(public)/faq/FAQDirectory'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { draftSupportAnswer } from '@/app/lib/guild-ops/support-draft-retrieval'
@@ -131,6 +134,8 @@ describe('draftSupportAnswer', () => {
   })
 
   it('every KB sourceRef resolves to a committed file and anchor when provided', () => {
+    // The FAQ now renders its section ids from the question catalog.
+    const faq = renderToStaticMarkup(createElement(FAQDirectory))
     for (const entry of SUPPORT_KNOWLEDGE_BASE) {
       const rawRef = entry.sourceRef
       const [rawPath, anchor] = rawRef.split('#')
@@ -144,7 +149,8 @@ describe('draftSupportAnswer', () => {
 
       if (!anchor) continue
 
-      const source = readFileSync(absolutePath, 'utf-8')
+      const source =
+        rawPath === '/faq' ? faq : readFileSync(absolutePath, 'utf-8')
       if (sourceFile?.endsWith('.md')) {
         expect(markdownHeadingSlugs(source).has(anchor), entry.sourceRef).toBe(
           true

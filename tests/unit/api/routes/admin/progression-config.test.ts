@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const mocks = vi.hoisted(() => ({
+  labels: vi.fn(),
   rpc: vi.fn(),
   update: vi.fn(),
   neq: vi.fn(),
@@ -24,6 +25,8 @@ vi.mock('@/app/lib/db', () => ({
     from: vi.fn(() => ({
       update: mocks.update,
       select: vi.fn((columns: string) => {
+        if (columns === 'guild_code,display_name,guild_tag')
+          return { in: mocks.labels }
         if (columns === '*') {
           return {
             neq: mocks.neq.mockImplementation(
@@ -73,6 +76,34 @@ beforeEach(() => {
 })
 
 describe('GET /api/admin/progression-config', () => {
+  it('returns only a display label when an override uses an internal guild code', async () => {
+    mocks.state.list = [{ id: 'row', scope: ID }]
+    mocks.labels.mockResolvedValueOnce({
+      data: [{ guild_code: ID, display_name: 'Example Wing', guild_tag: 'EX' }],
+      error: null
+    })
+    const response = await GET(
+      new NextRequest('http://localhost/api/admin/progression-config')
+    )
+    expect(mocks.labels).toHaveBeenCalledWith('guild_code', [ID])
+    expect((await response.json()).configs).toEqual([
+      { id: 'row', scope: ID, guild_label: 'Example Wing' }
+    ])
+  })
+  it('does not present an unidentified guild as a known name when the label lookup fails', async () => {
+    mocks.state.list = [{ id: 'row', scope: ID }]
+    mocks.labels.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'private example' }
+    })
+    const response = await GET(
+      new NextRequest('http://localhost/api/admin/progression-config')
+    )
+    expect((await response.json()).configs).toEqual([
+      { id: 'row', scope: ID, guild_label: null }
+    ])
+  })
+
   it('excludes retired global rows while returning guild overrides', async () => {
     mocks.state.list = [
       { id: 'global-id', scope: 'global', is_active: true },
@@ -88,6 +119,7 @@ describe('GET /api/admin/progression-config', () => {
       configs: [{ id: 'guild-id', scope: 'TEST', is_active: true }]
     })
     expect(mocks.neq).toHaveBeenCalledWith('scope', 'global')
+    expect(mocks.labels).not.toHaveBeenCalled()
   })
 })
 

@@ -1,214 +1,168 @@
 'use client'
 
-import { Sword } from 'lucide-react'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import { formatDamageWithPrivacy } from '@tacticus/app-core/explore-privacy'
-import {
-  getTopRaritiesWithData,
-  getRarityConfig,
-  getRarityDisplayName,
-  Rarity
-} from '@tacticus/app-core/rarity-utils'
+import { useId, useState } from 'react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
+import { Button, Chip } from '@tacticus/ui-kit'
+import type { Rarity } from '@tacticus/app-core/rarity-utils'
 import { BossPortrait } from '@/app/components/ui/BossPortrait'
-import { generateParticles } from '../utils'
+import { isGuildUuid } from '@/app/lib/format/guild'
+import {
+  encounters,
+  encounterName,
+  displayDamage,
+  present
+} from '../explore-model'
 import type { BossHit } from '../types'
+
+type Group = ReturnType<typeof encounters>[number]
+
+function damage(hit: BossHit) {
+  return hit.isObfuscated
+    ? displayDamage(hit.damage, true)
+    : present(hit.damage)
+}
+
+function Tier({ hit }: { hit: BossHit }) {
+  return (
+    <span className="text-xs text-secondary-wh40k">
+      {hit.tier != null ? 'Tier ' + hit.tier : 'Tier unknown'}
+      {hit.metaTeam && hit.metaTeam !== 'Other' ? ' · ' + hit.metaTeam : ''}
+    </span>
+  )
+}
+function name(hit: BossHit) {
+  return !hit.player || isGuildUuid(hit.player) ? 'Unknown player' : hit.player
+}
+function Fight({ group }: { group: Group }) {
+  const [open, toggle] = useState(false)
+  const id = useId()
+  const best = group.hits[0]!
+  const role = encounterName(group.slot)
+  const repeats = group.hits.length > 1
+  const label = group.stage + ' ' + role + ' ' + group.boss
+  return (
+    <li className="flex min-w-0 flex-col justify-between rounded-lg border border-(--card-border) bg-(--card-bg) p-2.5 text-primary-wh40k">
+      <div className="flex min-w-0 items-center gap-2">
+        <BossPortrait
+          bossName={best.boss}
+          size="medium"
+          variant="portrait"
+          className="shrink-0"
+        />
+        <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold">
+            <Chip tone={group.slot === 0 ? 'accent' : 'neutral'}>
+              {group.stage}
+            </Chip>
+            {role}
+          </div>
+          <p className="text-sm font-semibold">{group.boss}</p>
+          <div className="flex flex-wrap justify-between gap-x-1 text-sm">
+            <span className="text-secondary-wh40k">{name(best)}</span>
+            <strong className="tabular-nums">{damage(best)}</strong>
+          </div>
+        </div>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 wrap-anywhere">
+        <Tier hit={best} />
+        {repeats && (
+          <button
+            type="button"
+            className="inline-flex min-h-11 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold hover:bg-(--hover-bg)"
+            aria-expanded={open}
+            aria-controls={open ? id : undefined}
+            aria-label={
+              (open
+                ? 'Hide hits for '
+                : 'Show all ' + group.hits.length + ' hits for ') + label
+            }
+            onClick={() => toggle(!open)}
+          >
+            {open ? 'Hide hits' : 'All ' + group.hits.length + ' hits'}
+            {open ? (
+              <ChevronUp aria-hidden="true" className="size-4" />
+            ) : (
+              <ChevronDown aria-hidden="true" className="size-4" />
+            )}
+          </button>
+        )}
+      </div>
+      {open && (
+        <ol
+          id={id}
+          aria-label={'Hits for ' + label}
+          className="mt-1 divide-y divide-(--card-border) border-t border-(--card-border)"
+        >
+          {group.hits.map((hit) => (
+            <li
+              key={hit.key}
+              className="flex flex-wrap items-center justify-between gap-x-2 py-1.5 text-sm"
+            >
+              <span className="flex min-w-0 flex-col wrap-anywhere">
+                <span>{name(hit)}</span>
+                <Tier hit={hit} />
+              </span>
+              <strong className="tabular-nums">{damage(hit)}</strong>
+            </li>
+          ))}
+        </ol>
+      )}
+    </li>
+  )
+}
 
 export function DetailedBossHits({
   bossHits,
   selectedRarities,
   defaultRarities,
-  availableRarities
+  availableRarities,
+  custom = false,
+  reset
 }: {
   bossHits: BossHit[]
   selectedRarities: Rarity[]
   defaultRarities: Rarity[]
   availableRarities: Rarity[]
+  custom?: boolean
+  reset?: () => void
 }) {
-  const desiredRarities = (
-    selectedRarities.length > 0 ? selectedRarities : defaultRarities
-  ).filter((rarity) => availableRarities.includes(rarity))
-  const displayRarities =
-    desiredRarities.length > 0
-      ? desiredRarities
-      : getTopRaritiesWithData(bossHits, 2)
-
-  if (displayRarities.length === 0) return null
-
-  const bossesByRarity = displayRarities.reduce(
-    (acc, rarity) => {
-      acc[rarity] = bossHits.filter(
-        (hit) => hit.damage > 0 && hit.rarity === rarity
-      )
-      return acc
-    },
-    {} as Record<Rarity, BossHit[]>
-  )
-
+  const requested = selectedRarities.length ? selectedRarities : defaultRarities
+  const available = requested.filter((r) => availableRarities.includes(r))
+  const visible =
+    custom || available.length ? available : availableRarities.slice(0, 2)
+  const groups = encounters(bossHits, visible, !custom)
+  if (!groups.length)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-secondary-wh40k">
+        {custom
+          ? 'No public hits at the selected rarities.'
+          : 'No boss hits shared for this snapshot.'}
+        {custom && reset && (
+          <Button variant="outline" className="min-h-11" onClick={reset}>
+            Show available hits
+          </Button>
+        )}
+      </div>
+    )
+  const total = groups.reduce((n, g) => n + g.hits.length, 0)
   return (
-    <>
-      <h4 className="text-sm font-semibold text-secondary-wh40k mb-2 flex items-center gap-2">
-        <Sword className="w-4 h-4 text-orange-400" />
-        {displayRarities
-          .map((rarity) => getRarityDisplayName(rarity))
-          .join(' / ')}
-      </h4>
-
-      {displayRarities.map((rarity) => {
-        const bosses = bossesByRarity[rarity]
-        if (!bosses || bosses.length === 0) return null
-
-        const bossesBySet = bosses.reduce(
-          (acc: Record<string, BossHit[]>, hit) => {
-            const key = Number.isFinite(hit.set) ? hit.set.toString() : '0'
-            if (!acc[key]) acc[key] = []
-            acc[key].push(hit)
-            return acc
-          },
-          {} as Record<string, BossHit[]>
-        )
-
-        const rarityConfig = getRarityConfig(rarity)
-
-        return (
-          <div key={rarity} className="mb-4">
-            <div className="text-xs font-semibold text-secondary-wh40k mb-2">
-              {rarity} Boss Hits
-            </div>
-            {Object.entries(bossesBySet)
-              .sort(([setA], [setB]) => Number(setB) - Number(setA))
-              .map(([set, hits]) => {
-                const hitsByBoss = (hits as BossHit[]).reduce(
-                  (acc: Record<string, BossHit>, hit: BossHit) => {
-                    const bossKey = hit.boss
-                    if (!acc[bossKey] || hit.damage > acc[bossKey].damage) {
-                      acc[bossKey] = hit
-                    }
-                    return acc
-                  },
-                  {} as Record<string, BossHit>
-                )
-
-                const uniqueBossHits = Object.values(hitsByBoss)
-                const hitsByEncounter: Record<number, BossHit> = {}
-
-                uniqueBossHits.forEach((hit: BossHit) => {
-                  const encounterId = hit.encounterId ?? 0
-                  if (encounterId >= 0 && encounterId <= 2) {
-                    hitsByEncounter[encounterId] = hit
-                  }
-                })
-
-                const encounterHits = [
-                  hitsByEncounter[0] || null,
-                  hitsByEncounter[1] || null,
-                  hitsByEncounter[2] || null
-                ]
-
-                const getSectionClass = (rarity: Rarity) => {
-                  switch (rarity) {
-                    case 'Mythic':
-                      return 'mythic-section'
-                    case 'Legendary':
-                      return 'legendary-section'
-                    case 'Epic':
-                      return 'epic-section'
-                    case 'Rare':
-                      return 'rare-section'
-                    case 'Uncommon':
-                      return 'uncommon-section'
-                    case 'Common':
-                      return 'common-section'
-                    default:
-                      return 'common-section'
-                  }
-                }
-
-                return (
-                  <div
-                    key={`${rarity}-set-${set}`}
-                    className={`${getSectionClass(rarity)} rounded-lg p-3 relative mb-2`}
-                  >
-                    {/* Enhanced Particles (30 per rarity) */}
-                    {generateParticles(rarity)}
-
-                    <div className="relative z-10">
-                      <div className="flex items-center gap-3 mb-2">
-                        <div className="boss-hit-card__label font-bold text-lg text-primary-wh40k">
-                          {rarityConfig.prefix}
-                          {Number(set) + 1}
-                        </div>
-                      </div>
-                      <div className="boss-hit-card__grid grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                        {(['main', 'side-1', 'side-2'] as const).map(
-                          (slotId, slotIndex) => {
-                            const hit = encounterHits[slotIndex]
-                            return (
-                              <div
-                                key={`${rarity}-${set}-encounter-${slotId}`}
-                                className="boss-hit-card"
-                                data-rarity={rarity.toLowerCase()}
-                              >
-                                {hit ? (
-                                  <div className="boss-hit-card__body flex items-center gap-3 p-3">
-                                    <BossPortrait
-                                      bossName={hit.boss}
-                                      size="medium"
-                                      variant="icon"
-                                      className="boss-hit-card__portrait shrink-0"
-                                    />
-                                    <div className="boss-hit-card__meta flex-1 min-w-0">
-                                      <div className="boss-hit-card__boss text-sm font-semibold text-primary-wh40k truncate">
-                                        {hit.boss}
-                                      </div>
-                                      <div className="boss-hit-card__player text-xs text-secondary-wh40k truncate">
-                                        {hit.player}
-                                      </div>
-                                      <div className="boss-hit-card__damage text-sm font-bold text-(--accent)">
-                                        {hit.isObfuscated
-                                          ? formatDamageWithPrivacy(
-                                              hit.damage,
-                                              'obfuscate_values',
-                                              hit.originalDamage,
-                                              hit.obfuscationPercent
-                                            )
-                                          : formatNumber(hit.damage)}
-                                      </div>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="boss-hit-card__body flex items-center gap-3 p-3 opacity-50">
-                                    <div className="boss-hit-card__portrait w-12 h-12 rounded-full bg-gray-500/20 flex items-center justify-center shrink-0">
-                                      <span className="text-xs text-secondary-wh40k">
-                                        ?
-                                      </span>
-                                    </div>
-                                    <div className="boss-hit-card__meta flex-1 min-w-0">
-                                      <div className="boss-hit-card__boss text-sm font-semibold text-secondary-wh40k truncate">
-                                        {slotIndex === 0
-                                          ? 'Main Boss'
-                                          : `Side Boss ${slotIndex}`}
-                                      </div>
-                                      <div className="boss-hit-card__player text-xs text-secondary-wh40k truncate">
-                                        --
-                                      </div>
-                                      <div className="boss-hit-card__damage text-sm font-bold text-secondary-wh40k">
-                                        --
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            )
-                          }
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-          </div>
-        )
-      })}
-    </>
+    <section aria-label="Boss highlights" className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <h4 className="text-base font-bold text-primary-wh40k">
+          Best hits by encounter
+        </h4>
+        <p className="text-xs text-secondary-wh40k">
+          {[
+            ...visible,
+            total + (total === 1 ? ' public hit' : ' public hits')
+          ].join(' · ')}
+        </p>
+      </div>
+      <ul className="grid min-w-0 gap-2 has-[[aria-expanded=true]]:items-start md:grid-cols-2 xl:grid-cols-3">
+        {groups.map((group) => (
+          <Fight key={group.key} group={group} />
+        ))}
+      </ul>
+    </section>
   )
 }

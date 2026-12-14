@@ -1,3 +1,4 @@
+import { AccountFrame } from '@/app/components/auth/AccountFrame'
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { getAuthUser } from '@/app/lib/auth'
@@ -19,19 +20,16 @@ export default async function SignupPage() {
   }
 
   return (
-    <div className="scheme-dark min-h-screen bg-linear-to-b from-black via-[#111] to-[#050505] flex items-center justify-center px-6 py-12">
-      <div className="w-full max-w-md space-y-6 rounded-2xl border border-white/10 bg-white/5 p-8 shadow-xl backdrop-blur-sm">
-        <div className="space-y-2 text-center">
-          <h1 className="text-2xl font-semibold text-white">
-            Create your account
-          </h1>
-          <p className="text-sm text-white/70">
-            Sign up to continue onboarding your guild and unlock analytics.
-          </p>
-        </div>
-
-        <SimplifiedSignupForm />
+    <AccountFrame>
+      <div className="text-center space-y-1">
+        <h1 className="text-2xl font-bold tracking-tight text-primary-wh40k">
+          Create your account
+        </h1>
+        <p className="text-sm text-secondary-wh40k">
+          Join your guild or set one up after you sign in.
+        </p>
       </div>
-    </div>
+      <SimplifiedSignupForm />
+    </AccountFrame>
   )
 }

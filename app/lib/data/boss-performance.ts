@@ -3,6 +3,7 @@ import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('lib.data.boss-performance')
 
 interface PlayerBossPerformanceRPCResult {
+  battle_count?: number | null
   display_name: string
   boss_name: string
   player_vs_guild_avg: number
@@ -33,7 +34,8 @@ export interface PlayerBossPerformance {
 
 export async function getBossPerformance(
   guildCode: string,
-  season: string
+  season: string,
+  options: { measuredOnly?: boolean } = {}
 ): Promise<PlayerBossPerformance> {
   if (!guildCode || !season) {
     throw new Error('Guild code and season are required')
@@ -58,6 +60,11 @@ export async function getBossPerformance(
   const rows = data ?? []
 
   rows.forEach((row) => {
+    if (
+      options.measuredOnly &&
+      (!Number.isFinite(row.player_vs_guild_avg) || (row.battle_count ?? 0) < 1)
+    )
+      return
     const displayName = row.display_name ?? null
     if (!displayName) return
 

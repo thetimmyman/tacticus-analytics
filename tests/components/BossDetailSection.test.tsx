@@ -7,48 +7,6 @@ import type { BossStatDetail } from '@/app/components/playerstats/types'
 
 // Boss vs prime entries at the two BossPerformanceTable call sites: a swap type-checks.
 
-vi.mock('@tacticus/app-core/formatters', () => ({
-  formatDamage: vi.fn((v) => `${(v / 1000000).toFixed(1)}M`),
-  formatNumber: vi.fn((v) => String(v)),
-  formatPercentage: vi.fn((v) => `${(v * 100).toFixed(0)}%`),
-  formatPercentageDiff: vi.fn((v) =>
-    v >= 0 ? `+${(v * 100).toFixed(0)}%` : `${(v * 100).toFixed(0)}%`
-  )
-}))
-
-vi.mock('@/app/components/RechartsWrapper', () => ({
-  RadarChart: ({
-    children,
-    data
-  }: {
-    children: React.ReactNode
-    data: unknown
-  }) => (
-    <div data-testid="radar-chart" data-series={JSON.stringify(data)}>
-      {children}
-    </div>
-  ),
-  Radar: () => null,
-  PolarGrid: () => null,
-  PolarAngleAxis: () => null,
-  PolarRadiusAxis: ({ domain }: { domain: number[] }) => (
-    <div data-testid="radar-scale">{domain.join(',')}</div>
-  ),
-  ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-  Legend: () => null,
-  Tooltip: () => null,
-  ComposedChart: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="composed-chart">{children}</div>
-  ),
-  Line: () => null,
-  Bar: () => null,
-  CartesianGrid: () => null,
-  XAxis: () => null,
-  YAxis: () => null
-}))
-
 vi.mock('@/app/lib/catalogs/rarity-set', () => ({
   getBossLevelFromSetAndRarity: vi.fn(() => 'L4')
 }))
@@ -86,7 +44,7 @@ describe('BossDetailSection', () => {
       <QueryClientProvider client={queryClient}>
         <BossDetailSection
           bossStats={{ AlphaBoss_L: boss }}
-          primeStats={{ PrimusPrime_L: prime }}
+          primeStats={{ ExampleSupport_L: prime }}
           hasValidCluster={true}
           playerName="TestPlayer"
         />
@@ -106,12 +64,23 @@ describe('BossDetailSection', () => {
       statDetail({ vsGuildAvg: 80, vsClusterAvg: -15 }),
       statDetail({ vsGuildAvg: VS_GUILD_NA, vsClusterAvg: 125 })
     )
-    const { series } = screen.getByTestId('radar-chart').dataset
-    expect(JSON.parse(series ?? '[]')).toMatchObject([
-      { playerVsGuild: 80, playerVsCluster: -15, guildBaseline: 0 },
-      { playerVsGuild: null, playerVsCluster: 125, guildBaseline: 0 }
+    const comparison = screen.getByRole('region', {
+      name: 'Performance by target'
+    })
+    const [boss, prime] = within(comparison).getAllByRole('listitem')
+    expect(boss).toHaveTextContent('+80%')
+    expect(boss).toHaveTextContent('-15%')
+    expect(prime).toHaveTextContent('No comparison')
+    expect(prime).toHaveTextContent('+125%')
+    // Both series share the full signed scale. Missing values have no bar.
+    const bars = comparison.querySelectorAll<HTMLElement>('[style*="width"]')
+    expect(
+      Array.from(bars, (bar) => [bar.style.left, bar.style.width])
+    ).toEqual([
+      ['50%', '32%'],
+      ['44%', '6%'],
+      ['50%', '50%']
     ])
-    expect(screen.getByTestId('radar-scale')).toHaveTextContent('-150,150')
   })
 
   it('renders boss entries under Boss Performance and prime entries under Prime Performance', () => {
@@ -119,15 +88,17 @@ describe('BossDetailSection', () => {
 
     const bossSection = sectionFor('Boss Performance')
     expect(
-      within(bossSection).getAllByText('AlphaBoss').length
+      within(bossSection).getAllByText('Alpha Boss').length
     ).toBeGreaterThan(0)
-    expect(within(bossSection).queryAllByText('PrimusPrime')).toHaveLength(0)
+    expect(within(bossSection).queryAllByText('Example Support')).toHaveLength(
+      0
+    )
 
     const primeSection = sectionFor('Prime Performance')
     expect(
-      within(primeSection).getAllByText('PrimusPrime').length
+      within(primeSection).getAllByText('Example Support').length
     ).toBeGreaterThan(0)
-    expect(within(primeSection).queryAllByText('AlphaBoss')).toHaveLength(0)
+    expect(within(primeSection).queryAllByText('Alpha Boss')).toHaveLength(0)
   })
 
   it('expands a boss row on click', () => {
@@ -139,7 +110,7 @@ describe('BossDetailSection', () => {
     ).not.toBeInTheDocument()
 
     const row = within(bossSection)
-      .getAllByText('AlphaBoss')
+      .getAllByText('Alpha Boss')
       .map((el) => el.closest('tr'))
       .find((tr) => tr !== null)
     expect(row).toBeTruthy()

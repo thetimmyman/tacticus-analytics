@@ -1,232 +1,351 @@
 'use client'
 
-import { DEFAULT_AXIS_STYLES } from '@tacticus/charting/styles'
-import { useMemo } from 'react'
-import type { GuildTrendsRow } from '@/app/lib/hooks/queries'
-import {
-  getTooltipStyles,
-  asNumericTooltipFormatter
-} from '@tacticus/charting/tooltip'
+import { useRef, useState } from 'react'
+import { ArrowLeftRight, TrendingUp } from 'lucide-react'
+import { Panel } from '@tacticus/ui-kit'
+import type { GuildTrendsRow } from '@/app/lib/calculations/experimental/guild-trends'
 import {
   generateTrendlineData,
   formatCAGR,
   formatTrendPerSeason,
-  interpolateTrendValue,
   seasonNumberX
 } from '@/app/lib/utils/trend-analysis'
 import {
-  ComposedChart,
-  LineChart,
-  Bar,
-  Line,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Legend,
-  ReferenceLine,
-  ResponsiveContainer
-} from '@/app/components/RechartsWrapper'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
+  measureKeys,
+  measures,
+  measureChange,
+  measureValue,
+  percentMeasure,
+  seasonWindow,
+  trendGeometry,
+  type Measure,
+  type Period
+} from './guild-measures'
+import { SeasonPlot } from './SeasonPlot'
 
-const tooltipStyles = getTooltipStyles().contentStyle
-
-type ChartRow = Record<string, string | number | null | undefined>
-
-export interface TrendBadgeSpec {
-  variant: 'cagr' | 'slope'
-  unit?: string
-  hoverTitle?: string
+const explanations: Record<Measure, string> = {
+  total_damage:
+    'Legendary and Mythic main bosses. Partial-health finishes are excluded.',
+  total_battles: 'One token per battle, across all rarities and encounters.',
+  avg_damage_per_token:
+    'Mean damage per qualifying Legendary or Mythic main boss hit.',
+  participation_rate:
+    'Unique attackers divided by today’s roster size, capped at 100%.',
+  reliability_score:
+    'Consistency across boss averages, up to 100. Requires at least two bosses.',
+  vs_cluster_percent:
+    'Battle-weighted difference from cluster averages on matching bosses.'
 }
 
-export interface AxisSpec {
-  tickFormatter?: (v: number) => string
-  domain?: [number, number]
-}
-
-export interface BarSpec {
-  dataKey: string
-  fill: string
-  name: string
-  opacity: number
-  yAxisId?: 'left' | 'right'
-}
-
-export interface LineSpec {
-  dataKey: string
-  stroke: string
-  strokeWidth: number
-  name?: string
-  yAxisId?: 'left' | 'right'
-  dot?: { r: number } | false
-  dashed?: boolean
-  /** Hidden trendlines. */
-  hideLegend?: boolean
-  connectNulls?: boolean
-}
-
-export interface TrendChartCardProps {
-  title: string
+export function TrendDirection({
+  data,
+  measure
+}: {
   data: GuildTrendsRow[]
-  trendAccessor: (d: GuildTrendsRow) => number | null | undefined
-  badge: TrendBadgeSpec
-  /** Default 'composed'; Reliability passes 'line'. */
-  chartType?: 'composed' | 'line'
-  /** Maps rows with the interpolated trend value per index; absent = plot `data` as-is. */
-  mapRow?: (
-    row: GuildTrendsRow,
-    trendValue: number | undefined,
-    index: number,
-    total: number
-  ) => ChartRow
-  leftAxis?: AxisSpec
-  /** Present = dual-axis (series carry yAxisId); absent = single axis. */
-  rightAxis?: AxisSpec
-  /** Performance only: dashed zero line on the left axis. */
-  zeroReferenceLine?: boolean
-  bar?: BarSpec
-  lines?: LineSpec[]
-  trendLine?: LineSpec & { onlyWhenTrend?: boolean }
-  tooltipFormatter: (
-    value: number | undefined,
-    name?: string
-  ) => [string | number, string]
-}
-
-function renderLine(spec: LineSpec) {
+  measure: Measure
+}) {
+  const trend = generateTrendlineData(
+    data,
+    (row) => row[measure],
+    seasonNumberX
+  )
+  if (!trend) return null
+  const slope = percentMeasure(measure) || measure === 'reliability_score'
+  if (!slope && trend.cagr == null) return null
   return (
-    <Line
-      key={spec.dataKey}
-      {...(spec.yAxisId !== undefined ? { yAxisId: spec.yAxisId } : {})}
-      type="monotone"
-      dataKey={spec.dataKey}
-      stroke={spec.stroke}
-      strokeWidth={spec.strokeWidth}
-      {...(spec.name !== undefined ? { name: spec.name } : {})}
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      {...(spec.dashed ? ({ strokeDasharray: '6 3' } as any) : {})}
-      {...(spec.dot !== undefined ? { dot: spec.dot } : {})}
-      {...(spec.hideLegend ? { legendType: 'none' as const } : {})}
-      {...(spec.connectNulls ? { connectNulls: true } : {})}
-    />
+    <span className="inline-flex flex-wrap items-baseline gap-x-1">
+      <span>{slope ? 'Trend per season' : 'Compound growth per season'}</span>
+      <strong className="text-primary-wh40k">
+        {slope
+          ? formatTrendPerSeason(
+              trend.slope,
+              percentMeasure(measure) ? ' pp' : ''
+            )
+          : formatCAGR(trend.cagr)}
+      </strong>
+    </span>
   )
 }
 
-export function TrendChartCard({
-  title,
-  data,
-  trendAccessor,
-  badge,
-  chartType = 'composed',
-  mapRow,
-  leftAxis,
-  rightAxis,
-  zeroReferenceLine,
-  bar,
-  lines,
-  trendLine,
-  tooltipFormatter
-}: TrendChartCardProps) {
-  const trend = generateTrendlineData(data, trendAccessor, seasonNumberX)
-
-  const chartData = useMemo(() => {
-    if (!mapRow) return data
-    const n = data.length
-    return data.map((row, i) =>
-      mapRow(row, interpolateTrendValue(trend, i, n), i, n)
-    )
-  }, [data, trend, mapRow])
-
-  const badgeValue =
-    badge.variant === 'cagr'
-      ? formatCAGR(trend?.cagr ?? null)
-      : formatTrendPerSeason(trend?.slope, badge.unit)
-  const badgePositive =
-    badge.variant === 'cagr'
-      ? trend?.cagr != null && trend.cagr >= 0
-      : (trend?.slope ?? 0) >= 0
-
-  const ChartComponent = chartType === 'line' ? LineChart : ComposedChart
-
+function MeasurePicker({
+  periods,
+  hasCluster,
+  measure,
+  current,
+  reference,
+  select
+}: {
+  periods: Period[]
+  hasCluster: boolean
+  measure: Measure
+  current: Period
+  reference: Period | undefined
+  select: (key: Measure, trigger: HTMLButtonElement) => void
+}) {
   return (
-    <Card className="card-wh40k chart-card">
-      <CardHeader className="p-4 pb-2">
-        <div className="flex items-start justify-between">
-          <CardTitle className="subheading-wh40k text-green-400 text-base sm:text-lg">
-            {title}
-          </CardTitle>
-          {trend && (
-            <div className="text-right text-[11px]" title={badge.hoverTitle}>
-              <span className="text-secondary-wh40k">
-                {badge.variant === 'cagr' ? 'CAGR: ' : 'Trend: '}
+    <div
+      role="group"
+      aria-label="Chart measure"
+      className="grid min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-2 lg:gap-2"
+    >
+      {measureKeys
+        .filter((key) => hasCluster || key !== 'vs_cluster_percent')
+        .map((key) => {
+          const n = current.data?.[key]
+          const chart = trendGeometry(periods, key)
+          const change = measureChange(key, n, reference?.data?.[key])
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={measure === key}
+              onClick={(event) => select(key, event.currentTarget)}
+              className="no-transition relative flex min-h-14 min-w-0 flex-col justify-center overflow-hidden rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 py-1.5 text-left leading-tight hover:border-(--text-secondary) focus-visible:-outline-offset-3 aria-pressed:border-(--text-accent) aria-pressed:bg-[color-mix(in_srgb,var(--accent)_9%,var(--dropdown-bg-solid))] aria-pressed:inset-ring-1 aria-pressed:inset-ring-(--text-accent) sm:px-3"
+            >
+              <span className="flex w-full flex-wrap items-center justify-between gap-x-1 text-xs font-medium text-secondary-wh40k">
+                {measures[key]}
+                {chart.lines.length > 0 && periods.length > 1 && (
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    className="hidden h-4 w-12 overflow-visible text-accent-wh40k xl:block"
+                    aria-hidden
+                  >
+                    {chart.lines.map((line) => (
+                      <polyline
+                        key={line[0]?.x}
+                        points={line.map((p) => p.x + ',' + p.y).join(' ')}
+                        vectorEffect="non-scaling-stroke"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    ))}
+                  </svg>
+                )}
               </span>
-              <span
-                className={badgePositive ? 'text-green-400' : 'text-red-400'}
+              <span className="mt-0.5 flex w-full flex-wrap items-baseline justify-between gap-x-1">
+                <strong className="text-base tracking-tight lg:text-lg">
+                  {measureValue(key, n, true)}
+                </strong>
+                {reference && (
+                  <span className="text-xs text-secondary-wh40k">
+                    <span className="sr-only">Change </span>
+                    {change}
+                  </span>
+                )}
+              </span>
+            </button>
+          )
+        })}
+    </div>
+  )
+}
+
+const picker =
+  'h-11 min-w-0 w-full rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) pl-2 text-base font-semibold sm:text-sm [--select-arrow-space:1.5rem] [background-size:16px_16px] [background-position:right_4px_center]'
+function SeasonChoice({
+  periods,
+  value,
+  label,
+  choose
+}: {
+  periods: Period[]
+  value: string
+  label: string
+  choose: (season: string) => void
+}) {
+  return (
+    <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-secondary-wh40k">
+      {label}
+      <select
+        className={picker}
+        aria-label={label === 'Season' ? label : 'Compare with season'}
+        value={value}
+        onChange={(e) => choose(e.currentTarget.value)}
+      >
+        {[...periods].reverse().map((p) => (
+          <option key={p.season} value={p.season}>
+            S{p.season}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+interface Props {
+  data: GuildTrendsRow[]
+  latestSeason: string
+  hasCluster: boolean
+}
+export function TrendChartCard({ data, latestSeason, hasCluster }: Props) {
+  const periods = seasonWindow(data, latestSeason)
+  const [choice, setChoice] = useState<Measure>('total_damage')
+  const heading = useRef<HTMLHeadingElement>(null)
+  function selectMeasure(key: Measure, trigger: HTMLButtonElement) {
+    setChoice(key)
+    // On a short phone the choices can be a screen below the plot. Reveal
+    // the comparison without moving focus or scrolling past the selected button.
+    if (!heading.current?.offsetHeight) return
+    requestAnimationFrame(() => {
+      if (!heading.current || !trigger.isConnected) return
+      const viewport = getComputedStyle(document.documentElement)
+      const top = parseFloat(viewport.scrollPaddingTop) || 56
+      const bottom =
+        window.innerHeight - (parseFloat(viewport.scrollPaddingBottom) || 0)
+      const delta = heading.current.getBoundingClientRect().top - top - 4
+      if (delta < 0) {
+        const reveal = Math.max(
+          delta,
+          trigger.getBoundingClientRect().bottom + 4 - bottom
+        )
+        if (reveal < 0) window.scrollBy({ top: reveal, behavior: 'instant' })
+      }
+    })
+  }
+  const [which, setWhich] = useState<string>()
+  const [versus, setVersus] = useState<string>()
+  const measure =
+    !hasCluster && choice === 'vs_cluster_percent' ? 'total_damage' : choice
+  const current = periods.find((p) => p.season === which) ?? periods.at(-1)
+  if (!current) return null
+  const selected = periods.indexOf(current)
+  const reference =
+    periods.find((p) => p.season === versus && p !== current) ??
+    periods[selected - 1] ??
+    periods[selected + 1]
+  const n = current.data?.[measure],
+    prev = reference?.data?.[measure]
+  const change = measureChange(measure, n, prev)
+  function choose(season: string) {
+    if (season === reference?.season) setVersus(current?.season)
+    setWhich(season)
+  }
+  function compare(season: string) {
+    if (season === current?.season) setWhich(reference?.season)
+    setVersus(season)
+  }
+  const complete = periods.every((p) => p.data?.[measure] != null)
+  return (
+    <Panel aria-label="Season comparison" className="tabular-nums">
+      <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)] lg:gap-5">
+        <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <div className="min-w-0 grow">
+              <h2
+                ref={heading}
+                className="flex items-center gap-1.5 text-sm font-semibold"
               >
-                {badgeValue}
-              </span>
+                <TrendingUp className="size-4 text-accent-wh40k" aria-hidden />
+                {measures[measure]} · S{current.season}
+              </h2>
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+                <strong className="text-3xl leading-tight tracking-tight">
+                  {measureValue(measure, n)}
+                </strong>
+                {reference && change !== '—' && (
+                  <span className="text-base font-bold text-accent-wh40k">
+                    {change}
+                  </span>
+                )}
+              </p>
+              {reference && (
+                <p className="min-h-5 text-sm text-secondary-wh40k">
+                  {n == null
+                    ? 'No data for S' + current.season
+                    : prev == null
+                      ? 'No data for S' + reference.season
+                      : measureValue(measure, prev) +
+                        ' in S' +
+                        reference.season}
+                </p>
+              )}
             </div>
+            {reference && (
+              <div className="flex w-full min-w-0 items-end gap-1 sm:w-60 lg:w-56">
+                <SeasonChoice
+                  label="Season"
+                  periods={periods}
+                  value={current.season}
+                  choose={choose}
+                />
+                <button
+                  type="button"
+                  aria-label="Swap seasons"
+                  onClick={() => choose(reference.season)}
+                  className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-(--hover-bg)"
+                >
+                  <ArrowLeftRight aria-hidden className="size-4" />
+                </button>
+                <SeasonChoice
+                  label="Compare with"
+                  periods={periods}
+                  value={reference.season}
+                  choose={compare}
+                />
+              </div>
+            )}
+          </div>
+          {reference ? (
+            <SeasonPlot
+              periods={periods}
+              measure={measure}
+              selected={selected}
+              reference={periods.indexOf(reference)}
+              change={choose}
+            />
+          ) : (
+            <p className="my-3 text-sm text-secondary-wh40k">
+              A second season will unlock comparisons.
+            </p>
           )}
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-secondary-wh40k">
+            <TrendDirection
+              data={periods.flatMap((p) => (p.data ? [p.data] : []))}
+              measure={measure}
+            />
+            {reference &&
+              (complete ? (
+                <span className="inline-flex items-center gap-1">
+                  <span aria-hidden className="w-5 border-t border-dashed" />
+                  Linear trend
+                </span>
+              ) : (
+                <span>Gaps mark missing values</span>
+              ))}
+          </div>
         </div>
-      </CardHeader>
-      <CardContent className="p-4 pt-0">
-        <ResponsiveContainer width="100%" height={280}>
-          <ChartComponent data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#475569" />
-            <XAxis
-              dataKey="season"
-              tick={DEFAULT_AXIS_STYLES.tick}
-              tickFormatter={(s: string) => `S${s}`}
-            />
-            <YAxis
-              {...(rightAxis ? { yAxisId: 'left' } : {})}
-              tick={DEFAULT_AXIS_STYLES.tick}
-              {...(leftAxis?.tickFormatter
-                ? { tickFormatter: leftAxis.tickFormatter }
-                : {})}
-              {...(leftAxis?.domain ? { domain: leftAxis.domain } : {})}
-            />
-            {rightAxis && (
-              <YAxis
-                yAxisId="right"
-                orientation="right"
-                tick={DEFAULT_AXIS_STYLES.tick}
-                {...(rightAxis.tickFormatter
-                  ? { tickFormatter: rightAxis.tickFormatter }
-                  : {})}
-                {...(rightAxis.domain ? { domain: rightAxis.domain } : {})}
-              />
+        <div className="flex min-w-0 flex-col justify-center gap-2 border-t border-(--card-border) pt-2 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
+          <p className="text-sm font-semibold">
+            {reference
+              ? 'S' + current.season + ' vs S' + reference.season
+              : 'Season ' + current.season}
+            {current.data && (
+              <span className="font-normal text-secondary-wh40k">
+                {' '}
+                · {current.data.active_players} attackers
+              </span>
             )}
-            <Tooltip
-              contentStyle={tooltipStyles}
-              formatter={asNumericTooltipFormatter(tooltipFormatter)}
-              labelFormatter={(s) => `Season ${String(s)}`}
-            />
-            <Legend />
-            {zeroReferenceLine && (
-              <ReferenceLine
-                yAxisId="left"
-                y={0}
-                stroke="#94a3b8"
-                strokeDasharray="3 3"
-              />
-            )}
-            {bar && (
-              <Bar
-                {...(bar.yAxisId !== undefined ? { yAxisId: bar.yAxisId } : {})}
-                dataKey={bar.dataKey}
-                fill={bar.fill}
-                name={bar.name}
-                opacity={bar.opacity}
-              />
-            )}
-            {lines?.map(renderLine)}
-            {trendLine &&
-              (!trendLine.onlyWhenTrend || trend) &&
-              renderLine(trendLine)}
-          </ChartComponent>
-        </ResponsiveContainer>
-      </CardContent>
-    </Card>
+          </p>
+          <MeasurePicker
+            periods={periods}
+            current={current}
+            reference={reference}
+            measure={measure}
+            select={selectMeasure}
+            hasCluster={hasCluster}
+          />
+          <p className="text-xs leading-relaxed text-secondary-wh40k">
+            {explanations[measure]}
+            {reference && percentMeasure(measure)
+              ? ' Changes are in percentage points (pp).'
+              : ''}
+          </p>
+        </div>
+      </div>
+    </Panel>
   )
 }

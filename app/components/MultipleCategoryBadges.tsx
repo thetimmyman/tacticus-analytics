@@ -13,42 +13,18 @@ const MultipleCategoryBadges = memo(function MultipleCategoryBadges({
   categories,
   className = ''
 }: MultipleCategoryBadgesProps) {
-  const firstCategory = categories[0]
-  if (
-    !categories ||
-    categories.length === 0 ||
-    (categories.length === 1 && firstCategory === 'Other')
-  ) {
-    return (
-      <span
-        className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium ${getCategoryColor('Other')} ${className}`}
-      >
-        Other
-      </span>
-    )
-  }
-
-  if (categories.length === 1) {
-    const category = firstCategory ?? 'Other'
-    return (
-      <span
-        className={`inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium ${getCategoryColor(category)} ${className}`}
-      >
-        {category}
-      </span>
-    )
-  }
-
+  const badge = (category: string, extra = '') => (
+    <span
+      key={category}
+      className={`inline-flex min-w-0 max-w-full items-center rounded-md border px-1.5 py-0.5 text-xs font-medium wrap-anywhere ${getCategoryColor(category)} ${extra}`}
+    >
+      {category}
+    </span>
+  )
+  if (categories.length < 2) return badge(categories[0] ?? 'Other', className)
   return (
-    <div className={`flex flex-wrap gap-1 items-center ${className}`}>
-      {categories.map((category) => (
-        <span
-          key={category}
-          className={`inline-flex items-center px-1.5 py-0.5 rounded-sm text-xs font-medium ${getCategoryColor(category)} shrink-0`}
-        >
-          {category}
-        </span>
-      ))}
+    <div className={`flex min-w-0 flex-wrap items-center gap-1 ${className}`}>
+      {categories.map((category) => badge(category))}
     </div>
   )
 })

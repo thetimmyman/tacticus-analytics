@@ -3,7 +3,7 @@ import { render, screen, within, fireEvent } from '@testing-library/react'
 import { MemberListTable } from './MemberListTable'
 import type { ExtendedMember, SortColumn } from './types'
 
-// The parent defaults a new column to 'asc' (DataTable: 'desc'), so onSortChange forwards the key.
+// The parent chooses the initial direction for each column.
 
 function makeMember(overrides: Partial<ExtendedMember>): ExtendedMember {
   const base: ExtendedMember = {
@@ -117,11 +117,12 @@ describe('MemberListTable — DataTable migration smoke tests', () => {
       .map((h) => h.textContent?.trim())
     expect(headers).toEqual([
       'Player',
-      'Token / Bomb Availability',
-      'Boss Preferences',
-      'Meta Team Preferences',
-      'Boss Performance (Guild / Cluster)',
-      'Officer Notes',
+      'Role',
+      'Profile',
+      'Tokens',
+      'Assignment',
+      'Best vs guild',
+      'Officer notes',
       'Actions'
     ])
 
@@ -155,6 +156,7 @@ describe('MemberListTable — DataTable migration smoke tests', () => {
   it('renders the empty-state message via the `empty` prop when there are no members', () => {
     render(
       <MemberListTable
+        rosterCount={2}
         members={[]}
         tokenData={{}}
         bossPerformanceData={{}}
@@ -176,6 +178,22 @@ describe('MemberListTable — DataTable migration smoke tests', () => {
 })
 
 describe('MemberListTable — phone collapsed rows', () => {
+  it('includes player and officer notes once each and preserves the selected season', () => {
+    renderPhone({
+      members: [
+        { ...bob, officer_notes: 'First group', player_notes: 'Thursday' }
+      ]
+    })
+    const phone = within(phoneList())
+    fireEvent.click(phone.getAllByRole('button')[0]!)
+    expect(phone.getAllByText('First group')).toHaveLength(1)
+    expect(phone.getAllByText('Thursday')).toHaveLength(1)
+    expect(
+      phone
+        .getByRole('link', { name: 'View player stats' })
+        .getAttribute('href')
+    ).toContain('season=140')
+  })
   function renderPhone(
     props: Partial<React.ComponentProps<typeof MemberListTable>> = {}
   ) {
@@ -260,7 +278,7 @@ describe('MemberListTable — phone collapsed rows', () => {
   })
 
   it('shows the empty message when there are no members', () => {
-    renderPhone({ members: [] })
+    renderPhone({ members: [], rosterCount: 2 })
     expect(screen.queryByTestId('mobile-card-list')).toBeNull()
     expect(
       screen.getAllByText('No members match your current filters.').length

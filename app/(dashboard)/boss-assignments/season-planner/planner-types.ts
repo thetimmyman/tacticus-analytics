@@ -169,6 +169,8 @@ export type FetchErrorPayload = { error?: string; details?: string }
 export type RosterEntry = { player_id: string; display_name: string | null }
 
 export type StageTimelineRow = {
+  segmentKey: string
+  encounterId: number
   stageCode: string
   loopIndex: number
   bossName: string

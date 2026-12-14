@@ -118,17 +118,19 @@ export const GET = withErrorHandler(
       const clusterRequirements = normalizedRequirements.filter(
         (r: { guild_code?: string | null }) => !r.guild_code
       )
-      const guildRequirements = includeGuildSpecific
-        ? normalizedRequirements.filter(
-            (r: { guild_code?: string | null }) =>
-              r.guild_code === userGuildCode
-          )
-        : []
+      const guildRequirements =
+        includeGuildSpecific && userGuildCode
+          ? normalizedRequirements.filter(
+              (r: { guild_code?: string | null }) =>
+                r.guild_code === userGuildCode
+            )
+          : []
 
       return NextResponse.json({
         requirements: clusterRequirements,
         guild_requirements: guildRequirements,
-        user_guild_code: userGuildCode
+        user_guild_code: userGuildCode,
+        shared_scope: accessLevels.cluster_code ? 'cluster' : 'global'
       })
     } catch (error) {
       rethrowIfAppError(error)
@@ -168,6 +170,24 @@ export const POST = withErrorHandler(
 
       const accessLevels = await getUserAccessLevels(user.id)
       const isGuildSpecific = Boolean(body.guild_specific)
+      const destination =
+        isGuildSpecific && accessLevels.guild_code
+          ? 'guild'
+          : accessLevels.cluster_code
+            ? 'cluster'
+            : 'global'
+      // Reconcile the destination the editor displayed with the current
+      // account before writing. The server still resolves both codes.
+      if (
+        (body.expected_scope !== undefined &&
+          body.expected_scope !== destination) ||
+        (body.expected_guild_code !== undefined &&
+          body.expected_guild_code !== (accessLevels.guild_code ?? null))
+      ) {
+        throw Errors.fromResponse(409, {
+          error: 'Your playbook destination changed. Reload before saving.'
+        })
+      }
 
       const payload = {
         boss_id: bossId,

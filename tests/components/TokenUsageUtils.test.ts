@@ -184,19 +184,14 @@ describe('Token usage utils', () => {
       { totalTokens: 2, tokensAvailable: 1, bombsAvailable: 0 }
     ]
 
-    const rpcTotals = new Map([
-      ['a', { tokens: 4 }],
-      ['b', { tokens: 3 }]
-    ])
-
-    const totalsWithRpc = calculateTotalStats(players, rpcTotals as any, 10)
-    expect(totalsWithRpc.totalTokens).toBe(7)
-    expect(totalsWithRpc.maxTokens).toBe(5)
-    expect(totalsWithRpc.averageUsage).toBe(3.5)
-    expect(totalsWithRpc.tokensAvailableAvg).toBe(2)
-    expect(totalsWithRpc.bombsAvailableCount).toBe(1)
-
-    const totalsWithoutRpc = calculateTotalStats(players, new Map(), 10)
-    expect(totalsWithoutRpc.totalTokens).toBe(10)
+    const totals = calculateTotalStats(players)
+    expect(totals.totalTokens).toBe(7)
+    expect(totals.maxTokens).toBe(5)
+    expect(totals.averageUsage).toBe(3.5)
+    expect(totals.tokensAvailableAvg).toBe(2)
+    expect(totals.bombsAvailableCount).toBe(1)
+    const partial = calculateTotalStats([...players, { totalTokens: 3 }])
+    expect(partial.totalTokens).toBe(10)
+    expect(partial.tokensAvailableAvg).toBe(2)
   })
 })

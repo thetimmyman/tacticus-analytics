@@ -1,287 +1,230 @@
 'use client'
 
-/**
- * Mobile-first embla carousel; the slide is the tap target and autoplay honours
- * reduced motion. Tints use inline color-mix because Tailwind drops /N on var().
- */
-
-import { useCallback, useEffect, useState } from 'react'
-import useEmblaCarousel from 'embla-carousel-react'
-import Autoplay from 'embla-carousel-autoplay'
-import Link from 'next/link'
 import {
-  Megaphone,
-  Gift,
-  Sparkles,
-  Copy,
-  Check,
-  ExternalLink,
-  ChevronLeft,
-  ChevronRight,
-  X
-} from 'lucide-react'
-import type { NewsItem } from '@/app/components/landing/NewsBanner'
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react'
+import useEmblaCarousel from 'embla-carousel-react'
+import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
+import type { NewsItem } from '@/app/lib/briefing/announcement'
+import { useMediaQuery } from '@/app/lib/hooks/useMediaQuery'
+import { AnnouncementSlide, noticeSurface } from './AnnouncementSlide'
 
 interface AnnouncementSlotProps {
   items: NewsItem[]
-  /** Separate prop because `NewsItem` is plain serialized DB data. */
   dismissibleIds?: readonly string[]
-  /** Only renders when supplied AND the id opts in. */
   onDismissItem?: (id: string) => void
 }
 
-function iconFor(type: NewsItem['type']) {
-  switch (type) {
-    case 'promo':
-      return <Gift className="h-5 w-5" aria-hidden />
-    case 'feature':
-      return <Sparkles className="h-5 w-5" aria-hidden />
-    default:
-      return <Megaphone className="h-5 w-5" aria-hidden />
-  }
+const control =
+  'inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-(--hover-bg)'
+const ROTATE_MS = 8000
+
+// Keep the server snapshot on hydration and retire time-limited codes
+// even while the briefing stays open in a background tab.
+function useCurrentAnnouncements(items: NewsItem[]) {
+  const [now, setNow] = useState<number | null>(null)
+  useEffect(() => {
+    const sync = () => setNow(Date.now())
+    if (now === null) {
+      sync()
+      return
+    }
+    const deadlines = items.flatMap((item) =>
+      item.expiresAt ? [item.expiresAt.getTime()] : []
+    )
+    if (!deadlines.length) return
+    const next = Math.min(...deadlines.filter((time) => time > now))
+    const timer = Number.isFinite(next)
+      ? window.setTimeout(
+          sync,
+          Math.min(2147483647, Math.max(1, next - Date.now() + 1))
+        )
+      : undefined
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [items, now])
+  return items.filter(
+    (item) => !item.expiresAt || now === null || item.expiresAt.getTime() > now
+  )
 }
-
-const LABEL: Record<NewsItem['type'], string> = {
-  feature: 'New feature',
-  promo: 'Promo code',
-  announcement: 'Announcement',
-  seasonal: 'Seasonal'
-}
-
-const ROTATE_MS = 6000
-
-const accentMix = (percent: number) =>
-  `color-mix(in srgb, var(--accent) ${percent}%, transparent)`
 
 export default function AnnouncementSlot({
   items,
   dismissibleIds,
   onDismissItem
 }: AnnouncementSlotProps) {
-  const [selectedIndex, setSelectedIndex] = useState(0)
-  const [copiedCode, setCopiedCode] = useState<string | null>(null)
-
-  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: true }, [
-    Autoplay({
-      delay: ROTATE_MS,
-      stopOnInteraction: false,
-      stopOnMouseEnter: true
+  const current = useCurrentAnnouncements(items)
+  const count = current.length
+  const [selected, setSelected] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [hovering, setHovering] = useState(false)
+  const rotation = useRef<HTMLButtonElement>(null)
+  const section = useRef<HTMLElement>(null)
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const [viewport, api] = useEmblaCarousel({
+    loop: true,
+    align: 'start',
+    watchFocus: false,
+    watchSlides: false
+  })
+  const active = Math.min(selected, Math.max(count - 1, 0))
+  // Embla's loop wraps a missing final slide to zero. Choose the same
+  // announcement by ID where possible, otherwise the nearest survivor.
+  const slideIds = useRef<string[]>([])
+  useLayoutEffect(() => {
+    const previous = slideIds.current
+    const next = current.map((item) => item.id)
+    slideIds.current = next
+    if (
+      !api ||
+      !previous.length ||
+      !next.length ||
+      (previous.length === next.length &&
+        next.every((id, i) => id === previous[i]))
+    )
+      return
+    const index = api.selectedScrollSnap()
+    const preserved = next.findIndex((id) => id === previous[index])
+    api.reInit({
+      startIndex: preserved >= 0 ? preserved : Math.min(index, next.length - 1)
     })
-  ])
-
-  const scrollPrev = useCallback(() => emblaApi?.scrollPrev(), [emblaApi])
-  const scrollNext = useCallback(() => emblaApi?.scrollNext(), [emblaApi])
-  const scrollTo = useCallback(
-    (index: number) => emblaApi?.scrollTo(index),
-    [emblaApi]
-  )
-
-  const onSelect = useCallback(() => {
-    if (!emblaApi) return
-    setSelectedIndex(emblaApi.selectedScrollSnap())
-  }, [emblaApi])
-
-  // Also 'reInit': removing a slide reInits without 'select'.
+  })
+  const pause = useCallback(() => setPaused(true), [])
   useEffect(() => {
-    if (!emblaApi) return
-    onSelect()
-    emblaApi.on('select', onSelect)
-    emblaApi.on('reInit', onSelect)
+    if (!api) return
+    const sync = () => setSelected(api.selectedScrollSnap())
+    sync()
+    api.on('select', sync)
+    api.on('reInit', sync)
+    api.on('pointerDown', pause)
+    document.addEventListener('visibilitychange', pause)
     return () => {
-      emblaApi.off('select', onSelect)
-      emblaApi.off('reInit', onSelect)
+      api.off('select', sync)
+      api.off('reInit', sync)
+      api.off('pointerDown', pause)
+      document.removeEventListener('visibilitychange', pause)
     }
-  }, [emblaApi, onSelect])
-
+  }, [api, pause])
+  const playing = count > 1 && !reduced && !paused
   useEffect(() => {
-    if (!emblaApi) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      emblaApi.plugins().autoplay?.stop()
-    }
-  }, [emblaApi])
+    if (!api || !playing || hovering) return
+    const timer = window.setInterval(() => api.scrollNext(), ROTATE_MS)
+    return () => window.clearInterval(timer)
+  }, [api, playing, hovering])
 
-  const copyCode = useCallback((code: string, e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    navigator.clipboard?.writeText(code).catch(() => {})
-    setCopiedCode(code)
-    window.setTimeout(() => setCopiedCode(null), 2000)
-  }, [])
-
-  // Inside the slide's <Link>; both calls stop navigation.
-  const dismissItem = useCallback(
-    (id: string, e: React.MouseEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-      onDismissItem?.(id)
-    },
-    [onDismissItem]
-  )
-
-  const count = items.length
-  if (count === 0) return null
-
-  // Clamp for a shrinking list so survivors stay keyboard-reachable; derived, not an effect.
-  const activeIndex = Math.min(selectedIndex, count - 1)
+  if (!count) return null
+  function dismiss(id: string) {
+    pause()
+    onDismissItem?.(id)
+    requestAnimationFrame(() => section.current?.focus({ preventScroll: true }))
+  }
 
   return (
     <section
+      ref={section}
+      tabIndex={-1}
       aria-roledescription="carousel"
       aria-label="Announcements"
-      className="group overflow-hidden rounded-xl border"
-      style={{
-        borderColor: accentMix(25),
-        backgroundColor: accentMix(6)
+      onMouseEnter={() => setHovering(true)}
+      onMouseLeave={() => setHovering(false)}
+      onFocusCapture={(event) => {
+        if (event.target !== rotation.current) pause()
       }}
+      className={noticeSurface + ' md:flex md:items-stretch'}
     >
-      <div className="overflow-hidden" ref={emblaRef}>
-        <div className="flex touch-pan-y">
-          {items.map((item, i) => {
-            const isActive = i === activeIndex
-            const isDismissible = Boolean(
-              onDismissItem && dismissibleIds?.includes(item.id)
-            )
-            const inner = (
-              <div className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
-                <span
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-(--accent)"
-                  style={{ backgroundColor: accentMix(14) }}
-                >
-                  {iconFor(item.type)}
-                </span>
-
-                <div className="min-w-0 flex-1">
-                  <p className="text-2xs font-bold uppercase tracking-wider text-(--accent)">
-                    {LABEL[item.type]}
-                  </p>
-                  <p className="truncate text-sm font-semibold text-primary-wh40k">
-                    {item.title}
-                  </p>
-                  {item.description && !item.promoCode && (
-                    <p className="truncate text-xs text-secondary-wh40k">
-                      {item.description}
-                    </p>
-                  )}
-                  {item.promoCode && (
-                    <button
-                      type="button"
-                      onClick={(e) => copyCode(item.promoCode!, e)}
-                      tabIndex={isActive ? 0 : -1}
-                      className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-md border border-dashed px-2 py-0.5 font-mono text-xs text-primary-wh40k transition-colors duration-fast hover:bg-(--bg-primary)"
-                      style={{ borderColor: accentMix(50) }}
-                    >
-                      <span className="truncate">{item.promoCode}</span>
-                      {copiedCode === item.promoCode ? (
-                        <Check
-                          className="h-3.5 w-3.5 shrink-0 text-(--success)"
-                          aria-hidden
-                        />
-                      ) : (
-                        <Copy
-                          className="h-3.5 w-3.5 shrink-0 text-(--text-tertiary)"
-                          aria-hidden
-                        />
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                {item.href && (
-                  <span
-                    className="shrink-0 text-(--text-tertiary) transition-colors duration-fast group-hover:text-(--accent)"
-                    aria-hidden
-                  >
-                    {item.external ? (
-                      <ExternalLink className="h-4 w-4" />
-                    ) : (
-                      <ChevronRight className="h-4 w-4" />
-                    )}
-                  </span>
-                )}
-
-                {isDismissible && (
-                  <button
-                    type="button"
-                    onClick={(e) => dismissItem(item.id, e)}
-                    tabIndex={isActive ? 0 : -1}
-                    aria-label={`Dismiss: ${item.title}`}
-                    className="shrink-0 rounded-md p-1 text-(--text-tertiary) transition-colors duration-fast hover:bg-(--bg-primary) hover:text-primary-wh40k"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden />
-                  </button>
-                )}
-              </div>
-            )
-
-            const slideProps = {
-              role: 'group',
-              'aria-roledescription': 'slide',
-              'aria-label': `${i + 1} of ${count}`
-            } as const
-
-            return item.href ? (
-              <Link
-                key={item.id}
-                href={item.href}
-                target={item.external ? '_blank' : undefined}
-                rel={item.external ? 'noopener noreferrer' : undefined}
-                tabIndex={isActive ? 0 : -1}
-                className="min-w-0 flex-[0_0_100%] transition-opacity duration-fast hover:opacity-90"
-                {...slideProps}
-              >
-                {inner}
-              </Link>
-            ) : (
+      <div
+        className="min-w-0 flex-1 overflow-hidden"
+        ref={viewport}
+        aria-live={playing ? 'off' : 'polite'}
+      >
+        <div className="flex touch-pan-y items-start">
+          {current.map((item, i) => {
+            const shown = active === i
+            const canDismiss =
+              !!onDismissItem && dismissibleIds?.includes(item.id)
+            return (
               <div
                 key={item.id}
-                className="min-w-0 flex-[0_0_100%]"
-                {...slideProps}
+                role="group"
+                aria-roledescription="slide"
+                aria-label={i + 1 + ' of ' + count}
+                aria-hidden={!shown}
+                inert={!shown}
+                className={
+                  '@container/bulletin min-w-0 flex-[0_0_100%] ' +
+                  (shown ? '' : 'h-0')
+                }
               >
-                {inner}
+                <AnnouncementSlide
+                  item={item}
+                  active={shown}
+                  onDismiss={canDismiss ? () => dismiss(item.id) : undefined}
+                />
               </div>
             )
           })}
         </div>
       </div>
-
       {count > 1 && (
-        <div className="flex items-center justify-center gap-1 pb-1.5">
-          <button
-            type="button"
-            onClick={scrollPrev}
-            aria-label="Previous announcement"
-            className="hidden h-6 w-6 items-center justify-center rounded-full text-(--text-tertiary) transition-colors duration-fast hover:text-primary-wh40k sm:flex"
-          >
-            <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
-          </button>
-
-          {items.map((it, i) => (
+        <div className="flex flex-wrap items-center justify-center gap-1 border-t border-(--card-border) px-1 py-0.5 md:shrink-0 md:border-t-0 md:border-l md:px-2">
+          {!reduced && (
             <button
-              key={it.id}
+              ref={rotation}
               type="button"
-              onClick={() => scrollTo(i)}
-              aria-label={`Announcement ${i + 1} of ${count}`}
-              aria-current={i === activeIndex}
-              className="flex h-6 w-6 items-center justify-center"
+              className={control}
+              aria-label={paused ? 'Play announcements' : 'Pause announcements'}
+              onClick={() => setPaused(!paused)}
             >
-              <span
-                className="block h-1.5 rounded-full transition-all duration-base ease-default"
-                style={{
-                  width: i === activeIndex ? '16px' : '6px',
-                  backgroundColor:
-                    i === activeIndex ? 'var(--accent)' : 'var(--card-border)'
-                }}
-              />
+              {paused ? (
+                <Play aria-hidden="true" className="size-4" />
+              ) : (
+                <Pause aria-hidden="true" className="size-4" />
+              )}
             </button>
-          ))}
-
+          )}
           <button
             type="button"
-            onClick={scrollNext}
-            aria-label="Next announcement"
-            className="hidden h-6 w-6 items-center justify-center rounded-full text-(--text-tertiary) transition-colors duration-fast hover:text-primary-wh40k sm:flex"
+            className={control}
+            aria-label="Previous announcement"
+            onClick={() => {
+              pause()
+              api?.scrollPrev(reduced)
+            }}
           >
-            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            <ChevronLeft aria-hidden="true" className="size-5" />
+          </button>
+          <select
+            className="min-h-11 min-w-24 rounded-lg border border-(--card-border) bg-(--input-bg) pl-3 text-base font-semibold text-primary-wh40k tabular-nums sm:text-sm"
+            aria-label="Choose announcement"
+            value={active}
+            onChange={(event) => {
+              pause()
+              api?.scrollTo(Number(event.target.value), reduced)
+            }}
+          >
+            {current.map((item, i) => (
+              <option value={i} key={item.id}>
+                {i + 1} / {count}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className={control}
+            aria-label="Next announcement"
+            onClick={() => {
+              pause()
+              api?.scrollNext(reduced)
+            }}
+          >
+            <ChevronRight aria-hidden="true" className="size-5" />
           </button>
         </div>
       )}

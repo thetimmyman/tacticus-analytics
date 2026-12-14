@@ -1,175 +1,294 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { RefreshCw, Route } from 'lucide-react'
+import { Button, Chip, Panel } from '@tacticus/ui-kit'
+import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
+import { InlineAlert } from '@/app/components/ui/InlineAlert'
+import type { ProgressionConfig } from '@/app/lib/boss-assignments/progression-config-shared'
+import { AdminHeader } from '../AdminHeader'
+import { StageSequence } from './StageSequence'
+import { useRaidOverrides, type Override } from './useRaidOverrides'
 
-interface ProgressionConfigRow {
-  id: string
-  scope: string
-  game_version: string | null
-  first_pass_sequence: string[]
-  loop_sequence: string[]
-  loop_start_stage: string
-  is_active: boolean
-  created_at: string
-  updated_at: string
+interface Props {
+  season?: number
+  baseline?: ProgressionConfig | null
+  assumed?: boolean
+  invalidSeasonRule?: boolean
 }
 
-export function RaidConfigPanel() {
-  const [configs, setConfigs] = useState<ProgressionConfigRow[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [toggling, setToggling] = useState<string | null>(null)
-
-  const loadConfigs = useCallback(async () => {
-    try {
-      setLoading(true)
-      setError(null)
-      const res = await fetch('/api/admin/progression-config')
-      if (!res.ok) throw new Error(`Failed to load: ${res.status}`)
-      const data = await res.json()
-      setConfigs(data.configs ?? [])
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load configs')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    loadConfigs()
-  }, [loadConfigs])
-
-  const toggleActive = async (id: string, activate: boolean) => {
-    try {
-      setToggling(id)
-      const res = await fetch('/api/admin/progression-config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, is_active: activate })
-      })
-      if (!res.ok) throw new Error(`Failed to update: ${res.status}`)
-      await loadConfigs()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update')
-    } finally {
-      setToggling(null)
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="p-6">
-        <h1 className="mb-4 text-xl font-bold text-primary-wh40k">
-          Guild Raid Progression Overrides
-        </h1>
-        <div className="text-sm text-secondary-wh40k">Fetching config...</div>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="p-6">
-        <h1 className="mb-4 text-xl font-bold text-primary-wh40k">
-          Guild Raid Progression Overrides
-        </h1>
-        <div className="rounded-sm bg-red-500/10 p-3 text-sm text-red-400">
-          {error}
-        </div>
-        <button
-          onClick={loadConfigs}
-          className="mt-2 text-sm text-blue-400 underline"
-        >
-          Retry
-        </button>
-      </div>
-    )
-  }
-
-  // The API already excludes retired rows; the client filter guards cached or bad responses.
-  const guildConfigs = configs.filter((c) => c.scope !== 'global')
-
+function SeasonPath({ baseline, season, assumed, invalidSeasonRule }: Props) {
   return (
-    <div className="p-6">
-      <h1 className="mb-2 text-xl font-bold text-primary-wh40k">
-        Guild Raid Progression Overrides
-      </h1>
-      <p className="mb-6 text-sm text-secondary-wh40k">
-        Manage deliberate guild-specific escape hatches. Seasons without an
-        override use the progression policy captured from the game config.
-      </p>
-
-      <section>
-        <h2 className="mb-3 text-lg font-semibold text-primary-wh40k">
-          Guild Overrides
-        </h2>
+    <Panel
+      headingLevel={2}
+      title={season ? 'Season ' + season : 'Season progression'}
+      variant="raised"
+      meta={
+        baseline
+          ? 'Season default' +
+            (baseline.gameVersion
+              ? ' · Game version ' + baseline.gameVersion
+              : '')
+          : undefined
+      }
+      actions={
+        baseline ? (
+          <Chip className="text-xs" tone="accent">
+            Repeats from {baseline.loopStartStage}
+          </Chip>
+        ) : undefined
+      }
+    >
+      {baseline ? (
         <div className="space-y-3">
-          {guildConfigs.length === 0 && (
-            <div className="text-sm text-secondary-wh40k">
-              No guild-specific overrides configured.
-            </div>
+          <StageSequence rule={baseline} />
+          {assumed && (
+            <p className="text-sm text-secondary-wh40k">
+              The recorded lineup is missing part of its loop rule. The planner
+              uses the historical default for the missing value.
+            </p>
           )}
-          {guildConfigs.map((config) => (
-            <ConfigCard
-              key={config.id}
-              config={config}
-              toggling={toggling === config.id}
-              onToggle={(activate) => toggleActive(config.id, activate)}
-            />
-          ))}
         </div>
-      </section>
-    </div>
+      ) : (
+        <p className="text-sm text-secondary-wh40k">
+          {!season
+            ? 'We could not determine the season. Choose one in the season selector.'
+            : invalidSeasonRule
+              ? 'We could not read the stage sequence for this season.'
+              : 'No recorded stage sequence for this season.'}
+        </p>
+      )}
+    </Panel>
   )
 }
 
-function ConfigCard(props: {
-  config: ProgressionConfigRow
-  toggling: boolean
-  onToggle: (activate: boolean) => void
+function GuildOverride({
+  row,
+  busy,
+  onSelect
+}: {
+  row: Override
+  busy: boolean
+  onSelect: () => void
 }) {
-  const { config, toggling, onToggle } = props
-
+  const action = row.active ? 'Deactivate' : 'Activate'
+  const title = row.guild
+    ? row.version + ' · ' + row.guild
+    : 'Guild name unavailable'
   return (
-    <div
-      className={`rounded-lg border p-4 ${
-        config.is_active
-          ? 'border-green-500/30 bg-green-500/5'
-          : 'border-(--border-primary) bg-(--bg-secondary)'
-      }`}
-    >
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-primary-wh40k">
-              {config.game_version ?? 'Unknown'} — {config.scope}
-            </span>
-            {config.is_active && (
-              <span className="rounded-sm bg-green-500/20 px-2 py-0.5 text-xs font-medium text-green-400">
-                ACTIVE
-              </span>
-            )}
-          </div>
-          <div className="mt-1 text-xs text-secondary-wh40k">
-            First pass: {config.first_pass_sequence.join(' \u2192 ')}
-          </div>
-          <div className="text-xs text-secondary-wh40k">
-            Loop: {config.loop_sequence.join(' \u2192 ')} (starts at{' '}
-            {config.loop_start_stage})
-          </div>
+    <Panel
+      as="article"
+      headingLevel={3}
+      title={<span className="wrap-anywhere">{title}</span>}
+      meta={row.rule ? 'Repeats from ' + row.rule.loopStartStage : undefined}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <Chip className="text-xs" tone={row.active ? 'good' : 'neutral'}>
+            {row.active ? 'Active' : 'Inactive'}
+          </Chip>
+          {row.guild && (row.rule || row.active) && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 text-sm"
+              disabled={busy}
+              aria-label={action + ' ' + row.version + ' for ' + row.guild}
+              onClick={onSelect}
+            >
+              {action}
+            </Button>
+          )}
         </div>
-        <button
-          onClick={() => onToggle(!config.is_active)}
-          disabled={toggling}
-          className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
-            config.is_active
-              ? 'bg-red-500/10 text-red-400 hover:bg-red-500/20'
-              : 'bg-green-500/10 text-green-400 hover:bg-green-500/20'
-          } disabled:opacity-50`}
+      }
+    >
+      {!row.guild && (
+        <p className="mb-3 text-sm text-secondary-wh40k">
+          Refresh to identify this guild before making a change.
+        </p>
+      )}
+      {row.rule ? (
+        <StageSequence rule={row.rule} />
+      ) : (
+        <InlineAlert
+          tone="warning"
+          role="alert"
+          className="text-sm!"
+          title="Invalid stage sequence"
         >
-          {toggling ? '...' : config.is_active ? 'Deactivate' : 'Activate'}
-        </button>
+          Check the first pass and the loop before using this version.
+        </InlineAlert>
+      )}
+    </Panel>
+  )
+}
+
+function impact(selected: Override, current: Override | undefined) {
+  if (selected.active)
+    return (
+      'This removes the override for ' +
+      selected.guild +
+      ' across all seasons. The planner will use the recorded stages for each season where available.'
+    )
+  const previous = current ? ' It will replace ' + current.version + '.' : ''
+  return (
+    'This sets ' +
+    selected.version +
+    ' for ' +
+    selected.guild +
+    ' across all seasons.' +
+    previous +
+    (selected.rule ? ' Repeats from ' + selected.rule.loopStartStage + '.' : '')
+  )
+}
+
+export function RaidConfigPanel(props: Props) {
+  const {
+    rows,
+    pending,
+    selection,
+    setSelection,
+    notice,
+    failure,
+    confirm,
+    refresh
+  } = useRaidOverrides()
+  const outcome = useRef<HTMLDivElement>(null)
+  const submitted = useRef(false)
+  useEffect(() => {
+    if (selection || !submitted.current || !outcome.current) return
+    submitted.current = false
+    outcome.current.focus({ preventScroll: true })
+    outcome.current.scrollIntoView?.({ block: 'nearest' })
+  }, [selection, notice, failure])
+  const previous = selection
+    ? rows.find((row) => row.scope === selection.scope && row.active)
+    : undefined
+  const refreshing = pending === 'refresh'
+  return (
+    <div className="mx-auto max-w-5xl space-y-(--kit-gap) text-primary-wh40k">
+      <AdminHeader
+        title="Guild Raid Progression Overrides"
+        description="Compare a season with custom stage sequences. An active guild override applies to all seasons."
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 gap-2 text-sm"
+            aria-busy={refreshing}
+            aria-disabled={pending !== null}
+            onClick={() => {
+              if (!pending) void refresh()
+            }}
+          >
+            <RefreshCw
+              className={
+                'size-4 ' + (refreshing ? 'motion-safe:animate-spin' : '')
+              }
+              aria-hidden="true"
+            />
+            Refresh
+          </Button>
+        }
+      />
+      <SeasonPath {...props} />
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <h2 className="text-lg font-bold">Guild overrides</h2>
+        {!refreshing && !failure && rows.length > 0 && (
+          <span className="text-sm text-secondary-wh40k tabular-nums">
+            {rows.filter((row) => row.active).length} active · {rows.length}{' '}
+            total
+          </span>
+        )}
       </div>
+      {refreshing && (
+        <p role="status" className="text-sm text-secondary-wh40k">
+          Checking guild overrides…
+        </p>
+      )}
+      {(failure || notice) && (
+        <div
+          ref={outcome}
+          tabIndex={-1}
+          className="scroll-mt-20 scroll-mb-24 rounded-md"
+        >
+          {failure && (
+            <InlineAlert className="text-sm!" tone="warning" role="alert">
+              {failure}
+            </InlineAlert>
+          )}
+          {notice && (
+            <InlineAlert
+              className="text-sm!"
+              tone={notice.kind}
+              role={notice.kind === 'warning' ? 'alert' : 'status'}
+            >
+              {notice.message}
+            </InlineAlert>
+          )}
+        </div>
+      )}
+      {!failure && !refreshing && rows.length === 0 && (
+        <Panel as="div">
+          <div className="flex items-start gap-3">
+            <Route
+              aria-hidden="true"
+              className="mt-0.5 size-5 shrink-0 text-(--accent)"
+            />
+            <div>
+              <p className="text-sm font-semibold">
+                No guild-specific overrides configured.
+              </p>
+              <p className="mt-1 text-sm text-secondary-wh40k">
+                Guilds follow each season’s recorded stages when available.
+              </p>
+            </div>
+          </div>
+        </Panel>
+      )}
+      {rows.map((row) => (
+        <GuildOverride
+          key={row.id}
+          row={row}
+          busy={pending !== null}
+          onSelect={() => setSelection(row)}
+        />
+      ))}
+      {selection && (
+        <ConfirmDialog
+          open
+          title={
+            selection.active
+              ? 'Deactivate ' + selection.version + '?'
+              : 'Activate ' + selection.version + '?'
+          }
+          description={impact(selection, previous)}
+          tone="warning"
+          confirmLabel={
+            selection.active ? 'Deactivate override' : 'Activate override'
+          }
+          busy={pending === 'save'}
+          busyLabel="Checking…"
+          onCancel={() => setSelection(null)}
+          onConfirm={() => {
+            submitted.current = true
+            void confirm()
+          }}
+        >
+          {!selection.active && selection.rule && (
+            <div className="[@media(max-height:560px)]:hidden">
+              <StageSequence rule={selection.rule} />
+            </div>
+          )}
+          {selection.active && props.baseline && (
+            <div className="space-y-2 [@media(max-height:560px)]:hidden">
+              <p className="text-sm font-medium">
+                Season {props.season} after deactivation
+              </p>
+              <StageSequence rule={props.baseline} />
+            </div>
+          )}
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

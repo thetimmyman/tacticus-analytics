@@ -1,12 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useId, useRef, useEffect, useTransition } from 'react'
+import { Button, Chip } from '@tacticus/ui-kit'
 import { useRouter } from 'next/navigation'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { formatRelativeTime } from '@/app/lib/utils/date-format'
 import { DesktopCredentialGuide } from '@/app/components/navigation/DesktopCredentialGuide'
 
 interface ReweaveLinkProps {
+  onEditingChange?: (editing: boolean) => void
+  unavailable?: boolean
   hasKey: boolean
   /** False once Tacticus has rejected the stored key repeatedly. */
   keyValid: boolean
@@ -14,10 +17,26 @@ interface ReweaveLinkProps {
 }
 
 export function ReweaveLink({
-  hasKey,
-  keyValid,
+  onEditingChange,
+  hasKey: present,
+  unavailable = false,
+  keyValid: valid,
   lastVerified
 }: ReweaveLinkProps) {
+  // The mutation can finish before the refreshed server props arrive.
+  const baseline = [present, valid, lastVerified].join('/')
+  const [confirmed, confirm] = useState<{ baseline: string; linked: boolean }>()
+  const justSaved =
+    confirmed?.baseline === baseline ? confirmed.linked : undefined
+  const hasKey = justSaved ?? present
+  const keyValid = justSaved ?? valid
+  const fieldId = useId()
+  const field = useRef<HTMLInputElement>(null)
+  const openButton = useRef<HTMLButtonElement>(null)
+  const cancelRemoval = useRef<HTMLButtonElement>(null)
+  const unlinkButton = useRef<HTMLButtonElement>(null)
+  const restore = useRef<'open' | 'unlink' | null>(null)
+  const [refreshing, transition] = useTransition()
   const hasMounted = useHasMounted()
   const router = useRouter()
   const [showForm, setShowForm] = useState(false)
@@ -28,15 +47,38 @@ export function ReweaveLink({
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
-  const verifiedDisplay = !lastVerified
-    ? null
-    : !hasMounted
-      ? '—'
-      : `Last verified ${formatRelativeTime(lastVerified, Date.now())}`
+  useEffect(() => {
+    onEditingChange?.(!unavailable && (showForm || confirmUnlink))
+  }, [showForm, confirmUnlink, unavailable, onEditingChange])
+
+  useEffect(() => {
+    if (showForm) field.current?.focus()
+    else if (confirmUnlink) cancelRemoval.current?.focus()
+    else if (restore.current) {
+      const node =
+        restore.current === 'open' ? openButton.current : unlinkButton.current
+      node?.focus()
+      restore.current = null
+    }
+  }, [showForm, confirmUnlink])
+
+  function close() {
+    if (saving || unlinking) return
+    setApiKey('')
+    setError(null)
+    setConfirmUnlink(false)
+    setShowForm(false)
+  }
+  const verifiedDisplay =
+    justSaved != null || !lastVerified || !hasKey
+      ? null
+      : !hasMounted
+        ? '—'
+        : `Last verified ${formatRelativeTime(lastVerified, Date.now())}`
 
   async function handleSave() {
     if (process.env.NEXT_PUBLIC_RUNTIME_PROFILE === 'desktop') return
-    if (!apiKey.trim()) return
+    if (saving || !apiKey.trim()) return
     setSaving(true)
     setError(null)
     setSuccess(null)
@@ -56,7 +98,12 @@ export function ReweaveLink({
         return
       }
 
-      setSuccess(`Key verified and saved for ${data.playerName}`)
+      confirm({ baseline, linked: true })
+      setSuccess(
+        data.playerName
+          ? 'Key verified and saved for ' + data.playerName + '.'
+          : 'Key verified and saved.'
+      )
       setApiKey('')
       setShowForm(false)
       router.refresh()
@@ -69,6 +116,7 @@ export function ReweaveLink({
 
   async function handleUnlink() {
     if (process.env.NEXT_PUBLIC_RUNTIME_PROFILE === 'desktop') return
+    if (unlinking) return
     setUnlinking(true)
     setError(null)
     setSuccess(null)
@@ -84,7 +132,9 @@ export function ReweaveLink({
         return
       }
 
-      setSuccess('API key removed')
+      restore.current = 'open'
+      confirm({ baseline, linked: false })
+      setSuccess('API key removed.')
       setConfirmUnlink(false)
       router.refresh()
     } catch {
@@ -97,127 +147,182 @@ export function ReweaveLink({
   if (process.env.NEXT_PUBLIC_RUNTIME_PROFILE === 'desktop')
     return <DesktopCredentialGuide />
 
-  return (
-    <div className="space-y-3">
-      {/* Status line */}
-      <div className="flex items-center gap-3 flex-wrap">
-        {hasKey && keyValid ? (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium bg-(--success-bg) text-(--success) border border-(--success-border)">
-            Configured
-          </span>
-        ) : hasKey ? (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium bg-(--error-bg) text-(--error) border border-(--error-border)">
-            Rejected by Tacticus — reweave a new key
-          </span>
-        ) : (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium bg-(--warning-bg) text-(--warning) border border-(--warning-border)">
-            Not Configured
-          </span>
-        )}
-        {verifiedDisplay && (
-          <span className="text-xs text-secondary-wh40k">
-            {verifiedDisplay}
-          </span>
-        )}
+  if (unavailable)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p role="alert" className="text-sm">
+          Could not check your API key status.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11 text-sm"
+          loading={refreshing}
+          loadingText="Checking…"
+          onClick={() => transition(() => router.refresh())}
+        >
+          Try again
+        </Button>
       </div>
-
-      {/* Actions */}
-      {!showForm && !confirmUnlink && (
-        <div className="flex gap-2">
-          <button
-            onClick={() => {
-              setShowForm(true)
-              setError(null)
-              setSuccess(null)
-            }}
-            className="btn-wh40k text-sm"
+    )
+  return (
+    <div className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0 space-y-1">
+          <Chip
+            className="text-xs"
+            tone={!hasKey ? 'neutral' : keyValid ? 'good' : 'warn'}
           >
-            {hasKey ? 'Reweave API Key' : 'Link API Key'}
-          </button>
-          {hasKey && (
-            <button
-              onClick={() => {
-                setConfirmUnlink(true)
-                setError(null)
-                setSuccess(null)
-              }}
-              className="px-3 py-1.5 text-sm rounded-sm border border-red-500/30 text-red-400 hover:bg-red-500/10 transition-colors"
-            >
-              Unlink
-            </button>
+            {!hasKey
+              ? 'Not Configured'
+              : keyValid
+                ? 'Configured'
+                : 'Rejected by Tacticus'}
+          </Chip>
+          {verifiedDisplay && (
+            <p className="text-xs text-secondary-wh40k">{verifiedDisplay}</p>
           )}
         </div>
-      )}
-
-      {/* Key input form */}
+        {!showForm && !confirmUnlink && (
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              ref={openButton}
+              type="button"
+              variant={hasKey && keyValid ? 'outline' : 'default'}
+              className="min-h-11 px-3 text-sm"
+              onClick={() => {
+                restore.current = 'open'
+                setSuccess(null)
+                setError(null)
+                setShowForm(true)
+              }}
+            >
+              {hasKey ? 'Replace API key' : 'Link API key'}
+            </Button>
+            {hasKey && (
+              <Button
+                ref={unlinkButton}
+                type="button"
+                className="min-h-11 px-3 text-sm"
+                variant="ghost"
+                onClick={() => {
+                  restore.current = 'unlink'
+                  setError(null)
+                  setSuccess(null)
+                  setConfirmUnlink(true)
+                }}
+              >
+                Unlink
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
       {showForm && (
         <div className="space-y-2">
-          <p className="text-xs text-secondary-wh40k">
-            Paste your Tacticus API key below. It will be validated against the
-            live API before saving.
+          <p id={fieldId + '-hint'} className="text-sm text-secondary-wh40k">
+            {hasKey
+              ? 'Your current key stays in place until Tacticus accepts the replacement.'
+              : 'Tacticus checks the key before it is saved.'}
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
-              type="text"
+              ref={field}
+              id={fieldId}
+              aria-label="Tacticus API key"
+              type="password"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby={fieldId + '-hint'}
               value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="Paste API key..."
-              className="flex-1 px-3 py-1.5 text-sm bg-(--input-bg) border border-(--card-border) rounded-sm text-primary-wh40k placeholder:text-secondary-wh40k focus:outline-hidden focus:border-accent-wh40k"
-              disabled={saving}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSave()
-              }}
-            />
-            <button
-              onClick={handleSave}
-              disabled={saving || !apiKey.trim()}
-              className="btn-wh40k text-sm disabled:opacity-50"
-            >
-              {saving ? 'Validating...' : 'Save'}
-            </button>
-            <button
-              onClick={() => {
-                setShowForm(false)
-                setApiKey('')
+              onChange={(event) => {
+                setApiKey(event.target.value)
                 setError(null)
               }}
-              className="px-3 py-1.5 text-sm rounded-sm border border-(--card-border) text-secondary-wh40k hover:text-primary-wh40k transition-colors"
+              placeholder="Paste your API key"
               disabled={saving}
-            >
-              Cancel
-            </button>
+              className="min-h-11 min-w-0 flex-1 basis-56 rounded-lg border border-(--card-border) bg-(--input-bg) px-3 text-base sm:text-sm"
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  void handleSave()
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  close()
+                }
+              }}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                className="min-h-11 text-sm"
+                disabled={!apiKey.trim() || saving}
+                loading={saving}
+                loadingText="Checking…"
+                onClick={handleSave}
+              >
+                Verify and save
+              </Button>
+              <Button
+                type="button"
+                className="min-h-11 text-sm"
+                variant="outline"
+                disabled={saving}
+                onClick={close}
+              >
+                Cancel
+              </Button>
+            </div>
           </div>
         </div>
       )}
-
-      {/* Unlink confirmation */}
       {confirmUnlink && (
-        <div className="p-3 rounded-sm border border-red-500/30 bg-red-500/5 space-y-2">
-          <p className="text-sm text-red-300">
-            Remove your Tacticus API key? You can re-link it later.
+        <div className="space-y-2">
+          <p className="text-sm" id={fieldId + '-remove'}>
+            Remove this key? Personal sync will need a new key.
           </p>
-          <div className="flex gap-2">
-            <button
-              onClick={handleUnlink}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              ref={cancelRemoval}
+              type="button"
+              variant="outline"
+              className="min-h-11 text-sm"
+              aria-describedby={fieldId + '-remove'}
               disabled={unlinking}
-              className="px-3 py-1.5 text-sm rounded-sm bg-red-500 text-white hover:bg-red-400 disabled:opacity-50 transition-colors"
-            >
-              {unlinking ? 'Removing...' : 'Yes, unlink'}
-            </button>
-            <button
-              onClick={() => setConfirmUnlink(false)}
-              className="px-3 py-1.5 text-sm rounded-sm border border-(--card-border) text-secondary-wh40k hover:text-primary-wh40k transition-colors"
-              disabled={unlinking}
+              onClick={close}
             >
               Cancel
-            </button>
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              className="min-h-11 text-sm"
+              disabled={unlinking}
+              loading={unlinking}
+              loadingText="Removing…"
+              onClick={handleUnlink}
+            >
+              Unlink key
+            </Button>
           </div>
         </div>
       )}
-
-      {/* Feedback */}
-      {error && <p className="text-sm text-red-400">{error}</p>}
-      {success && <p className="text-sm text-(--success)">{success}</p>}
+      {error && (
+        <p
+          role="alert"
+          className="text-sm rounded-lg border border-(--card-border) bg-(--error-bg) p-2 text-primary-wh40k wrap-anywhere"
+        >
+          {error}
+        </p>
+      )}
+      {success && (
+        <p role="status" className="text-sm text-primary-wh40k wrap-anywhere">
+          {success}
+        </p>
+      )}
     </div>
   )
 }

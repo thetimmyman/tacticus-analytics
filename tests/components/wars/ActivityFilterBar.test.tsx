@@ -142,7 +142,7 @@ describe('ActivityFilterBar', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Clear \(1\)/ }))
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({ selectedZone: 'all' })

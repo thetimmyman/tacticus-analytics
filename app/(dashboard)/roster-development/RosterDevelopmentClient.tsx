@@ -1,788 +1,341 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ComponentType } from 'react'
 import Link from 'next/link'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
-import { Button } from '@tacticus/ui-kit'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
-import { PageTabsSubnav } from '@/app/components/navigation/PageTabsSubnav'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
+import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Button, EmptyState, PageHeader, Panel, Tabs } from '@tacticus/ui-kit'
 import {
-  Users,
-  Target,
-  TrendingUp,
-  Shield,
-  AlertTriangle,
-  BarChart3,
-  Star,
-  CheckCircle2
-} from 'lucide-react'
+  ReleaseStageBadge,
+  type ReleaseStage
+} from '@/app/components/release/ReleaseStageBadge'
+import { ArrowLeft, ChevronDown, RefreshCw } from 'lucide-react'
+import type { RuleDraft } from './components/member-gap-analysis-shared'
 import { MemberGapAnalysisTab } from './components/MemberGapAnalysisTab'
+import { RosterCoverage, RosterSample } from './components/RosterCoverage'
+import { LineupReadiness } from './components/LineupReadiness'
+import { UnitPriorities } from './components/UnitPriorities'
+import {
+  fetchReport,
+  RosterAccessError,
+  sections,
+  smallLink,
+  type RosterReport,
+  type Selection
+} from './components/roster-development-model'
 
-interface RosterDevelopmentClientProps {
-  guildCode: string
-}
-
-interface RosterDevelopmentSummary {
-  members_total: number
-  members_with_roster: number
-  members_with_api_key: number
-  roster_coverage_pct: number
-  hero_count: number
-  missing_heroes: number
-  meta_teams_analyzed: number
-  roster_complete: boolean
-  partial_roster: boolean
-}
-
-interface RosterGap {
-  hero_name: string
-  appears_in_meta_teams: number
-  damage_boost_potential: number
-  boss_types: string[]
-  priority_score: number
-}
-
-interface RosterPriority {
-  hero_name: string
-  appears_in_meta_teams: number
-  damage_potential: number
-  boss_types: string[]
-  priority_score: number
-}
-
-interface BossCoverage {
-  boss_type: string
-  teams_analyzed: number
-  teams_available: number
-  coverage_pct: number
-}
-
-interface TeamRecommendation {
-  composition: string
-  damage_p90: number
-  damage_avg: number
-  attack_count: number
-  rarity?: string | null
-  rarity_set?: string | null
-  missing_units: string[]
-}
-
-interface BossRecommendation {
-  boss_type: string
-  available_teams: TeamRecommendation[]
-  close_teams: TeamRecommendation[]
-  coverage_pct: number
-}
-
-interface RosterDevelopmentAnalysis {
-  guild_code: string
-  season: string
-  summary: RosterDevelopmentSummary
-  gaps: RosterGap[]
-  development_priorities: RosterPriority[]
-  coverage_by_boss: BossCoverage[]
-  recommendations_by_boss: BossRecommendation[]
-  hero_icons: Record<string, string>
-  warnings: string[]
-}
-
-type HeroPriorityItem = {
-  hero_name: string
-  appears_in_meta_teams: number
-  impact: number
-  boss_types: string[]
-}
-
-function StatCard({
-  label,
-  value,
-  subLabel,
-  icon: Icon,
-  iconClass,
-  bgClass
-}: {
-  label: string
-  value: string
-  subLabel?: string
-  icon: ComponentType<{ className?: string }>
-  iconClass: string
-  bgClass: string
-}) {
+function Method({ report }: { report: RosterReport }) {
   return (
-    <Card className="bg-(--card-bg) border-(--card-border)">
-      <CardContent className="p-4 flex items-center gap-3">
-        <div className={`p-2 rounded-lg ${bgClass}`}>
-          <Icon className={`w-5 h-5 ${iconClass}`} />
-        </div>
-        <div>
-          <div className="text-sm text-secondary-wh40k">{label}</div>
-          <div className="text-lg font-semibold text-primary-wh40k">
-            {value}
-          </div>
-          {subLabel && (
-            <div className="text-xs text-secondary-wh40k">{subLabel}</div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-function HeroPriorityGrid({
-  items,
-  heroIcons,
-  emptyLabel
-}: {
-  items: HeroPriorityItem[]
-  heroIcons: Record<string, string>
-  emptyLabel: string
-}) {
-  if (items.length === 0) {
-    return (
-      <Card className="bg-(--card-bg) border-(--card-border)">
-        <CardContent className="py-6 text-center text-sm text-secondary-wh40k">
-          {emptyLabel}
-        </CardContent>
-      </Card>
-    )
-  }
-
-  return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {items.map((item) => {
-        const icon = heroIcons[item.hero_name.toLowerCase()] || ''
-        return (
-          <div
-            key={item.hero_name}
-            className="flex items-start gap-3 p-3 rounded-lg bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] border border-(--card-border)"
-          >
-            <div className="relative shrink-0">
-              {icon ? (
-                <img
-                  src={icon}
-                  alt={item.hero_name}
-                  className="w-10 h-10 rounded-sm"
-                  loading="lazy"
-                />
-              ) : (
-                <div className="w-10 h-10 rounded-sm bg-(--card-bg) flex items-center justify-center text-secondary-wh40k text-xs font-semibold">
-                  {item.hero_name.slice(0, 2)}
-                </div>
-              )}
-              {items.indexOf(item) < 3 && (
-                <div className="scheme-dark absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 flex items-center justify-center">
-                  <Star
-                    className="w-2.5 h-2.5 text-amber-900"
-                    fill="currentColor"
-                  />
-                </div>
-              )}
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-primary-wh40k truncate">
-                {item.hero_name}
-              </div>
-              <div className="text-xs text-secondary-wh40k">
-                Appears in {item.appears_in_meta_teams} top teams
-              </div>
-              <div className="text-xs text-secondary-wh40k">
-                Impact: {formatNumber(item.impact)}
-              </div>
-              <div className="flex flex-wrap gap-1 mt-1">
-                {item.boss_types.slice(0, 3).map((boss) => (
-                  <span
-                    key={boss}
-                    className="text-[11px] px-1.5 py-0.5 rounded-sm bg-(--card-bg) text-secondary-wh40k"
-                  >
-                    {getBossDisplayName(boss).slice(0, 10)}
-                  </span>
-                ))}
-                {item.boss_types.length > 3 && (
-                  <span className="text-[11px] px-1.5 py-0.5 rounded-sm bg-(--card-bg) text-secondary-wh40k">
-                    +{item.boss_types.length - 3}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function CoverageList({ coverage }: { coverage: BossCoverage[] }) {
-  if (coverage.length === 0) {
-    return (
-      <div className="text-sm text-secondary-wh40k">
-        No boss coverage data available yet.
+    <details className="rounded-lg border border-(--card-border) bg-(--card-bg) text-xs text-secondary-wh40k">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-(--kit-pad) font-medium text-primary-wh40k">
+        <span>Season {report.season} benchmarks · How the ranks work</span>
+        <ChevronDown aria-hidden className="size-4 shrink-0" />
+      </summary>
+      <div className="grid gap-2 px-(--kit-pad) pb-(--kit-pad) text-sm md:grid-cols-2 md:gap-5">
+        <p>
+          Current rosters are compared with up to 10 lineups per boss from
+          Season {report.season}, including prime fights. Each lineup has at
+          least 30 attacks. We take the highest P90 values first. P90 is the
+          damage at the 90th percentile.
+        </p>
+        <p>
+          Rank adds up the benchmarks for each unit’s lineups, using average
+          damage where P90 is unavailable. The value shown is the mean of those
+          benchmarks. These are team results. They don’t predict how much damage
+          an upgrade would add.
+        </p>
       </div>
-    )
-  }
-
-  return (
-    <div className="space-y-3">
-      {coverage.map((boss) => (
-        <div key={boss.boss_type} className="space-y-1">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-primary-wh40k">
-              {getBossDisplayName(boss.boss_type)}
-            </span>
-            <span className="text-secondary-wh40k">
-              {boss.coverage_pct}% ({boss.teams_available}/{boss.teams_analyzed}
-              )
-            </span>
-          </div>
-          <div className="h-2 rounded-full bg-(--bg-secondary)">
-            <div
-              className="h-2 rounded-full bg-emerald-400"
-              style={{ width: `${boss.coverage_pct}%` }}
-            />
-          </div>
-        </div>
-      ))}
-    </div>
+    </details>
   )
 }
 
-function DataCoverageCard({
-  summary,
-  lastUpdated
-}: {
-  summary: RosterDevelopmentSummary | null
-  lastUpdated: Date | null
-}) {
-  const hasMounted = useHasMounted()
-  if (!summary || summary.members_with_roster === 0) {
-    return null
-  }
-
-  const statusLabel = summary.roster_complete
-    ? 'Full coverage'
-    : summary.partial_roster
-      ? 'Partial coverage'
-      : 'Limited coverage'
-
-  const statusClass = summary.roster_complete
-    ? 'text-emerald-400 bg-emerald-400/10'
-    : summary.partial_roster
-      ? 'text-amber-300 bg-amber-400/10'
-      : 'text-secondary-wh40k bg-(--bg-secondary)'
-
+function NoResults({ report }: { report: RosterReport }) {
+  const { members_total, members_with_api_key } = report.summary
   return (
-    <Card className="bg-(--card-bg) border-(--card-border)">
-      <CardContent className="py-4">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-primary-wh40k">
-                Data Coverage
-              </span>
-              <span
-                className={`text-[11px] px-2 py-0.5 rounded-full ${statusClass}`}
-              >
-                {statusLabel}
-              </span>
-            </div>
-            <p className="text-xs text-secondary-wh40k mt-1">
-              {summary.members_with_roster} of {summary.members_total} members
-              have roster data.
-            </p>
-            <div className="flex flex-wrap gap-2 mt-2 text-xs">
-              <span className="px-2 py-1 rounded-sm bg-(--bg-secondary) text-secondary-wh40k">
-                API keys: {summary.members_with_api_key}
-              </span>
-              <span className="px-2 py-1 rounded-sm bg-(--bg-secondary) text-secondary-wh40k">
-                Coverage: {summary.roster_coverage_pct}%
-              </span>
-            </div>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-            {lastUpdated && (
-              <span className="text-xs text-secondary-wh40k">
-                Updated {hasMounted ? lastUpdated.toLocaleString() : '—'}
-              </span>
-            )}
-            {summary.partial_roster && (
-              <Link href="/guild-management/members">
-                <Button
-                  variant="outline"
-                  className="border-(--card-border) text-primary-wh40k"
-                >
-                  Request API Keys
-                </Button>
-              </Link>
-            )}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-function GapAnalysisTab({
-  analysis
-}: {
-  analysis: RosterDevelopmentAnalysis | null
-}) {
-  if (!analysis) {
-    return null
-  }
-
-  const hasMetaData = analysis.summary.meta_teams_analyzed > 0
-  const gapItems: HeroPriorityItem[] = analysis.gaps.slice(0, 9).map((gap) => ({
-    hero_name: gap.hero_name,
-    appears_in_meta_teams: gap.appears_in_meta_teams,
-    impact: gap.damage_boost_potential,
-    boss_types: gap.boss_types
-  }))
-
-  const coverage = analysis.coverage_by_boss.slice(0, 6)
-
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
-        <StatCard
-          label="Roster Coverage"
-          value={`${analysis.summary.roster_coverage_pct}%`}
-          subLabel={`${analysis.summary.members_with_roster}/${analysis.summary.members_total} members`}
-          icon={Shield}
-          iconClass="text-emerald-400"
-          bgClass="bg-emerald-400/20"
-        />
-        <StatCard
-          label="Unique Heroes"
-          value={analysis.summary.hero_count.toString()}
-          subLabel="Guild-wide roster size"
-          icon={Users}
-          iconClass="text-blue-400"
-          bgClass="bg-blue-400/20"
-        />
-        <StatCard
-          label="Missing Heroes"
-          value={analysis.summary.missing_heroes.toString()}
-          subLabel="Meta coverage gaps"
-          icon={Target}
-          iconClass="text-amber-400"
-          bgClass="bg-amber-400/20"
-        />
-        <StatCard
-          label="Teams Analyzed"
-          value={analysis.summary.meta_teams_analyzed.toString()}
-          subLabel={`Season ${analysis.season}`}
-          icon={BarChart3}
-          iconClass="text-purple-400"
-          bgClass="bg-purple-400/20"
-        />
-      </div>
-
-      {!hasMetaData && (
-        <Card className="bg-(--card-bg) border-(--card-border)">
-          <CardContent className="py-5 text-sm text-secondary-wh40k">
-            Meta Atlas benchmarks are unavailable for this season. Gap analysis
-            will refresh once new meta data is available.
-          </CardContent>
-        </Card>
-      )}
-
-      <Card className="bg-(--card-bg) border-(--card-border)">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Target className="w-5 h-5 text-amber-400" />
-            Highest Impact Gaps
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <HeroPriorityGrid
-            items={gapItems}
-            heroIcons={analysis.hero_icons}
-            emptyLabel="No roster gaps detected in the top meta teams."
-          />
-        </CardContent>
-      </Card>
-
-      <Card className="bg-(--card-bg) border-(--card-border)">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Shield className="w-5 h-5 text-emerald-400" />
-            Boss Coverage
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <CoverageList coverage={coverage} />
-        </CardContent>
-      </Card>
-    </div>
-  )
-}
-
-function DevelopmentTab({
-  analysis
-}: {
-  analysis: RosterDevelopmentAnalysis | null
-}) {
-  if (!analysis) {
-    return null
-  }
-
-  const hasMetaData = analysis.summary.meta_teams_analyzed > 0
-  const items: HeroPriorityItem[] = analysis.development_priorities
-    .slice(0, 9)
-    .map((hero) => ({
-      hero_name: hero.hero_name,
-      appears_in_meta_teams: hero.appears_in_meta_teams,
-      impact: hero.damage_potential,
-      boss_types: hero.boss_types
-    }))
-
-  return (
-    <div className="space-y-6">
-      <Card className="bg-linear-to-br from-amber-500/10 to-orange-500/10 border-amber-500/30">
-        <CardContent className="py-8 text-center">
-          <TrendingUp className="w-12 h-12 text-amber-400 mx-auto mb-4" />
-          <h3 className="text-xl font-semibold text-white mb-2">
-            Development Paths
-          </h3>
-          <p className="text-secondary-wh40k max-w-lg mx-auto mb-6">
-            Focus upgrades on the heroes you already own that appear most
-            frequently in top-performing meta teams.
-          </p>
-          <div className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500/20 rounded-full text-amber-300 text-sm">
-            <CheckCircle2 className="w-4 h-4" />
-            Live Analysis
-          </div>
-        </CardContent>
-      </Card>
-
-      {!hasMetaData && (
-        <Card className="bg-(--card-bg) border-(--card-border)">
-          <CardContent className="py-5 text-sm text-secondary-wh40k">
-            Development priorities will appear once Meta Atlas benchmarks are
-            available.
-          </CardContent>
-        </Card>
-      )}
-
-      <Card className="bg-(--card-bg) border-(--card-border)">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Star className="w-5 h-5 text-amber-400" />
-            High-Impact Upgrade Targets
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <HeroPriorityGrid
-            items={items}
-            heroIcons={analysis.hero_icons}
-            emptyLabel="No upgrade priorities identified yet."
-          />
-        </CardContent>
-      </Card>
-    </div>
-  )
-}
-
-function CompositionsTab({
-  analysis
-}: {
-  analysis: RosterDevelopmentAnalysis | null
-}) {
-  if (!analysis) {
-    return null
-  }
-
-  const hasMetaData = analysis.summary.meta_teams_analyzed > 0
-  const bossCards = analysis.recommendations_by_boss.slice(0, 4)
-  const hasRecommendations = bossCards.some(
-    (boss) => boss.available_teams.length > 0 || boss.close_teams.length > 0
-  )
-
-  return (
-    <div className="space-y-6">
-      <Card className="bg-linear-to-br from-cyan-500/10 to-blue-500/10 border-cyan-500/30">
-        <CardContent className="py-8 text-center">
-          <Shield className="w-12 h-12 text-cyan-400 mx-auto mb-4" />
-          <h3 className="text-xl font-semibold text-white mb-2">
-            Optimal Raid Compositions
-          </h3>
-          <p className="text-secondary-wh40k max-w-lg mx-auto mb-6">
-            See which meta teams your guild can field today, and which lineups
-            are close with one or two roster additions.
-          </p>
-          <div className="inline-flex items-center gap-2 px-4 py-2 bg-cyan-500/20 rounded-full text-cyan-300 text-sm">
-            <CheckCircle2 className="w-4 h-4" />
-            Live Analysis
-          </div>
-        </CardContent>
-      </Card>
-
-      {!hasMetaData && (
-        <Card className="bg-(--card-bg) border-(--card-border)">
-          <CardContent className="py-5 text-sm text-secondary-wh40k">
-            Composition recommendations require Meta Atlas benchmark data.
-          </CardContent>
-        </Card>
-      )}
-
-      {hasMetaData && !hasRecommendations && (
-        <Card className="bg-(--card-bg) border-(--card-border)">
-          <CardContent className="py-5 text-sm text-secondary-wh40k">
-            No viable compositions detected yet. Focus on closing the top roster
-            gaps.
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {bossCards.map((boss) => {
-          const teamsToShow =
-            boss.available_teams.length > 0
-              ? boss.available_teams
-              : boss.close_teams
-          const title =
-            boss.available_teams.length > 0
-              ? 'Available Teams'
-              : 'Closest Teams'
-          return (
-            <Card
-              key={boss.boss_type}
-              className="bg-(--card-bg) border-(--card-border)"
-            >
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg flex items-center justify-between">
-                  <span className="text-primary-wh40k">
-                    {getBossDisplayName(boss.boss_type)}
-                  </span>
-                  <span className="text-xs px-2 py-1 rounded-sm bg-(--bg-secondary) text-secondary-wh40k">
-                    {boss.coverage_pct}% coverage
-                  </span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="text-xs uppercase tracking-wide text-secondary-wh40k">
-                  {title}
-                </div>
-                {teamsToShow.length === 0 && (
-                  <div className="text-sm text-secondary-wh40k">
-                    No viable compositions yet. Focus on the missing heroes list
-                    for this boss.
-                  </div>
-                )}
-                {teamsToShow.map((team) => (
-                  <div
-                    key={`${boss.boss_type}-${team.composition}`}
-                    className="p-3 rounded-lg bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] border border-(--card-border)"
-                  >
-                    <div className="text-sm font-semibold text-primary-wh40k">
-                      {team.composition}
-                    </div>
-                    <div className="text-xs text-secondary-wh40k mt-1">
-                      P90 {formatNumber(team.damage_p90)} · Avg{' '}
-                      {formatNumber(team.damage_avg)} · {team.attack_count}{' '}
-                      attacks
-                    </div>
-                    {team.rarity_set && (
-                      <div className="mt-1 text-[11px] uppercase tracking-wide text-secondary-wh40k">
-                        {team.rarity_set}
-                      </div>
-                    )}
-                    {team.missing_units.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {team.missing_units.map((unit) => (
-                          <span
-                            key={unit}
-                            className="text-[11px] px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-300"
-                          >
-                            Missing {unit}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-          )
-        })}
-      </div>
-    </div>
+    <Panel>
+      <EmptyState
+        title={
+          !members_total
+            ? 'No guild members yet'
+            : !members_with_api_key
+              ? 'No linked rosters'
+              : 'No rosters could be read'
+        }
+        action={
+          <Link className={smallLink} href="/guild-management/members">
+            Review members
+          </Link>
+        }
+      >
+        {!members_total
+          ? 'Roster coverage will appear once your guild has members.'
+          : !members_with_api_key
+            ? 'Members can link their game accounts in Profile. At least one linked roster is needed for this report.'
+            : 'Check the game connections or refresh to try again. A failed read tells us nothing about ownership.'}
+      </EmptyState>
+    </Panel>
   )
 }
 
 export function RosterDevelopmentClient({
-  guildCode
-}: RosterDevelopmentClientProps) {
-  const [analysis, setAnalysis] = useState<RosterDevelopmentAnalysis | null>(
-    null
-  )
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
-
+  guildCode,
+  stage
+}: {
+  guildCode: string
+  stage?: ReleaseStage | null
+}) {
+  const draftState = useState<RuleDraft | null>(null)
+  const params = useSearchParams()
+  const router = useRouter()
+  const active = sections.find((s) => s.id === params.get('tab'))?.id ?? 'gaps'
+  const season = params.get('season')?.trim() || ''
+  const members = active === 'members'
+  const [queries, setQueries] = useState({ gaps: '', development: '' })
+  const destination = useRef<HTMLDivElement>(null)
+  const moveFocus = useRef(false)
+  const source = useRef<Selection>({})
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: ['roster-development', 'report', guildCode, season],
+    queryFn: ({ signal }) => fetchReport(guildCode, season, signal),
+    enabled: !!guildCode && !members,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false
+  })
+  const selection = {
+    unit: params.get('unit') || undefined,
+    boss: params.get('boss') || undefined
+  }
+  const origin = params.get('from') === 'development' ? 'development' : 'gaps'
+  function change(
+    tab: string,
+    filters: Selection = {},
+    mode: 'switch' | 'inspect' | 'filter' = 'switch'
+  ) {
+    const next = new URLSearchParams(params.toString())
+    for (const key of ['tab', 'unit', 'boss', 'from']) next.delete(key)
+    if (tab !== 'gaps') next.set('tab', tab)
+    if (tab === 'compositions') {
+      if (filters.boss) next.set('boss', filters.boss)
+      if (filters.unit) next.set('unit', filters.unit)
+      if (mode === 'inspect') next.set('from', active)
+      if (mode === 'filter' && params.has('from')) next.set('from', origin)
+    }
+    const target = '/roster-development' + (next.size ? '?' + next : '')
+    if (mode === 'filter') router.replace(target, { scroll: false })
+    else router.push(target, { scroll: false })
+  }
+  function inspect(filters: Selection) {
+    moveFocus.current = true
+    source.current = filters
+    change('compositions', filters, 'inspect')
+  }
   useEffect(() => {
-    let cancelled = false
-
-    const fetchAnalysis = async () => {
-      if (!guildCode) {
-        setLoading(false)
-        setError('Guild code unavailable')
-        return
-      }
-      setLoading(true)
-      setError(null)
-
-      try {
-        const response = await fetch('/api/roster-development/analysis')
-        const data = await response.json()
-
-        if (!response.ok) {
-          throw new Error(data?.error || 'Failed to load roster analysis')
-        }
-
-        if (!cancelled) {
-          setAnalysis(data)
-          setLastUpdated(new Date())
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to load roster analysis'
+    if (!moveFocus.current || !destination.current) return
+    moveFocus.current = false
+    const previous = source.current
+    const row =
+      active === 'compositions'
+        ? null
+        : Array.from(
+            destination.current.querySelectorAll<HTMLElement>(
+              '[data-roster-unit],[data-roster-boss]'
+            )
+          ).find((button) =>
+            previous.unit
+              ? button.dataset.rosterUnit === previous.unit
+              : previous.boss && button.dataset.rosterBoss === previous.boss
           )
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
-      }
-    }
-
-    fetchAnalysis()
-    return () => {
-      cancelled = true
-    }
-  }, [guildCode])
-
-  const [activeTab, setActiveTab] = useState('gaps')
-  const tabs = useMemo(
-    () => [
-      { value: 'gaps', label: 'Gap Analysis' },
-      { value: 'members', label: 'Member Analysis' },
-      { value: 'development', label: 'Development' },
-      { value: 'compositions', label: 'Compositions' }
-    ],
-    []
+    const target = row ?? destination.current
+    target.focus({ preventScroll: true })
+    target.scrollIntoView?.({ block: row ? 'center' : 'start' })
+  }, [active])
+  const failedAccess = error instanceof RosterAccessError
+  const report = failedAccess ? undefined : data
+  const retry = (
+    <Button
+      type="button"
+      variant="outline"
+      className="min-h-11 gap-2 text-sm"
+      disabled={isFetching}
+      onClick={() => void refetch()}
+    >
+      Try again
+    </Button>
   )
-
-  const warnings = analysis?.warnings ?? []
-  const hasRosterData = (analysis?.summary.members_with_roster ?? 0) > 0
-
-  return (
-    <div className="space-y-6">
-      {warnings.length > 0 && (
-        <Card className="bg-amber-500/10 border-amber-500/30">
-          <CardContent className="py-4">
-            <div className="flex items-start gap-3 text-amber-200 text-sm">
-              <AlertTriangle className="w-5 h-5 mt-0.5" />
-              <div className="space-y-1">
-                {warnings.map((warning) => (
-                  <div key={warning}>{warning}</div>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <DataCoverageCard
-        summary={analysis?.summary ?? null}
-        lastUpdated={lastUpdated}
-      />
-
-      {loading && (
-        <Card className="bg-(--card-bg) border-(--card-border)">
-          <CardContent className="py-10">
-            <div className="flex justify-center">
-              <LoadingSpinner message="Analyzing guild roster..." />
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {!loading && error && (
-        <Card className="bg-red-500/10 border-red-500/30">
-          <CardContent className="py-6 text-red-400 text-sm">
-            {error}
-          </CardContent>
-        </Card>
-      )}
-
-      {!loading && !error && analysis && !hasRosterData && (
-        <Card className="bg-(--card-bg) border-(--card-border)">
-          <CardContent className="py-8 text-center">
-            <AlertTriangle className="w-10 h-10 text-amber-400 mx-auto mb-3" />
-            <h3 className="text-lg font-semibold text-primary-wh40k mb-2">
-              No Roster Data Yet
-            </h3>
-            <p className="text-secondary-wh40k max-w-md mx-auto mb-4">
-              Ask members to link their Player API key to unlock roster
-              development insights.
-            </p>
-            <Link href="/guild-management/members">
-              <Button
-                variant="outline"
-                className="border-(--card-border) text-primary-wh40k"
-              >
-                Request API Keys
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
-      )}
-
-      {!loading && !error && analysis && hasRosterData && (
-        <div className="space-y-4">
-          <PageTabsSubnav
-            ariaLabel="Roster Development sections"
-            value={activeTab}
-            onValueChange={setActiveTab}
-            tabs={tabs}
-          />
-          {activeTab === 'gaps' && <GapAnalysisTab analysis={analysis} />}
-          {activeTab === 'members' && <MemberGapAnalysisTab />}
-          {activeTab === 'development' && (
-            <DevelopmentTab analysis={analysis} />
-          )}
-          {activeTab === 'compositions' && (
-            <CompositionsTab analysis={analysis} />
-          )}
-        </div>
-      )}
-
-      <Card className="bg-card/50 border-(--card-border)">
-        <CardContent className="py-4">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-400 mt-0.5 shrink-0" />
-            <div className="text-sm text-secondary-wh40k space-y-2">
-              <p>
-                <strong className="text-primary-wh40k">Prerequisites:</strong>{' '}
-                Full roster development features require members to link their
-                player API keys to provide hero roster data.
-              </p>
-              <p>
-                <strong className="text-primary-wh40k">Integration:</strong>{' '}
-                This feature integrates with Meta Atlas benchmarks to provide
-                guild-specific recommendations based on aggregated performance
-                data.
-              </p>
-            </div>
+  const unitTab = active === 'development' ? 'development' : 'gaps'
+  function content() {
+    if (!guildCode)
+      return <EmptyState title="Choose a guild to see its roster" />
+    if (members)
+      return (
+        <MemberGapAnalysisTab
+          guildCode={guildCode}
+          season={season}
+          draftState={draftState}
+        />
+      )
+    if (!report) {
+      if (failedAccess)
+        return (
+          <EmptyState
+            title="Officer access required"
+            action={
+              <Link href="/home" className={smallLink}>
+                Back to Home
+              </Link>
+            }
+          >
+            Check that you’re signed in with an officer or leader account for
+            this guild.
+          </EmptyState>
+        )
+      if (error)
+        return (
+          <Panel>
+            <EmptyState title="Couldn’t load roster coverage" action={retry}>
+              Try again or open Member Analysis for a separate report.
+            </EmptyState>
+          </Panel>
+        )
+      return (
+        <Panel>
+          <div
+            role="status"
+            className="flex items-center gap-3 text-sm text-secondary-wh40k"
+          >
+            <RefreshCw
+              className="size-4 shrink-0 motion-safe:animate-spin"
+              aria-hidden
+            />
+            Reading linked rosters and matching lineups…
           </div>
-        </CardContent>
-      </Card>
+        </Panel>
+      )
+    }
+    if (!report.summary.members_with_roster)
+      return <NoResults report={report} />
+    const unavailable = report.warnings.length > 0
+    return (
+      <div className="grid min-w-0 gap-(--kit-gap)">
+        {error && (
+          <div role="alert" className="text-sm text-primary-wh40k">
+            Refresh failed. The previous sample is still visible.
+          </div>
+        )}
+        <RosterSample report={report} showJump={active !== 'compositions'} />
+        {!report.meta_teams_analyzed ? (
+          <Panel>
+            <EmptyState
+              title={
+                unavailable
+                  ? 'Benchmarks unavailable'
+                  : 'No qualifying lineups for Season ' + report.season
+              }
+            >
+              {unavailable
+                ? 'The full Meta Atlas sample could not be loaded. Refresh to try again.'
+                : 'Try another season. A lineup needs at least 30 attacks to qualify.'}
+            </EmptyState>
+          </Panel>
+        ) : (
+          <>
+            {active === 'compositions' ? (
+              <>
+                {params.has('from') && (
+                  <button
+                    type="button"
+                    className={smallLink + ' justify-self-start'}
+                    onClick={() => {
+                      moveFocus.current = true
+                      change(origin)
+                    }}
+                  >
+                    <ArrowLeft aria-hidden className="size-4" />
+                    Back to{' '}
+                    {origin === 'development' ? 'Development' : 'Gap Analysis'}
+                  </button>
+                )}
+                <LineupReadiness
+                  key={report.season}
+                  report={report}
+                  selection={selection}
+                  onSelection={(next) => change('compositions', next, 'filter')}
+                />
+              </>
+            ) : (
+              <div className="grid min-w-0 items-start gap-(--kit-gap) lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
+                <UnitPriorities
+                  report={report}
+                  owned={active === 'development'}
+                  search={queries[unitTab]}
+                  onSearch={(value) =>
+                    setQueries((old) => ({ ...old, [unitTab]: value }))
+                  }
+                  onOpen={inspect}
+                />
+                <RosterCoverage report={report} onOpen={inspect} />
+              </div>
+            )}
+            <Method report={report} />
+          </>
+        )}
+      </div>
+    )
+  }
+
+  const label = season || (!members && report?.season)
+  return (
+    <div className="min-w-0">
+      <PageHeader
+        title="Roster Development"
+        kicker={'Guild Ops' + (label ? ' · Season ' + label : '')}
+        meta={
+          <>
+            {stage && <ReleaseStageBadge stage={stage} size="md" />}
+            {!members && guildCode && report ? (
+              <Button
+                className="ml-auto min-h-11 min-w-11 gap-2 text-sm max-sm:px-0"
+                variant="outline"
+                disabled={isFetching}
+                onClick={() => void refetch()}
+              >
+                <RefreshCw
+                  aria-hidden
+                  className={
+                    'size-4 ' + (isFetching ? 'motion-safe:animate-spin' : '')
+                  }
+                />
+                <span className="max-sm:sr-only">
+                  {isFetching ? 'Refreshing…' : 'Refresh rosters'}
+                </span>
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+      <Tabs
+        compact
+        mobileColumns={2}
+        value={active}
+        onChange={(tab) => {
+          if (tab !== active) change(tab)
+        }}
+        tabs={sections.map((section) => ({
+          ...section,
+          content:
+            section.id === active ? (
+              <div
+                ref={destination}
+                tabIndex={-1}
+                className="min-w-0 scroll-mt-28"
+              >
+                {content()}
+              </div>
+            ) : null
+        }))}
+      />
     </div>
   )
 }

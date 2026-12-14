@@ -9,14 +9,26 @@ export const metadata = createPageMetadata({
   path: '/war-room'
 })
 
-export default async function WarRoomPage() {
+export default async function WarRoomPage({
+  searchParams
+}: {
+  searchParams: Promise<{
+    season?: string | string[]
+    view?: string | string[]
+    defense?: string | string[]
+  }>
+}) {
+  const { season, view, defense } = await searchParams
   const { profile } = await requireRole('member')
   const role = profile.role?.toLowerCase() ?? ''
   const canEdit = role === 'officer' || role === 'leader'
 
   return (
-    <div className="px-4 py-6">
-      <WarRoomClient canEdit={canEdit} />
-    </div>
+    <WarRoomClient
+      canEdit={canEdit}
+      showMatchups={view === 'matchups'}
+      initialDefense={typeof defense === 'string' ? defense : undefined}
+      raidSeason={typeof season === 'string' ? season : null}
+    />
   )
 }

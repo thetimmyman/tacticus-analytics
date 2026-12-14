@@ -30,19 +30,19 @@ export const CLASSIFICATION_META: Record<
   doing_great: { label: 'Doing great', color: 'var(--success)', muted: false },
   roster_limited: {
     label: 'Roster-limited',
-    color: 'var(--text-tertiary)',
+    color: 'var(--text-secondary)',
     muted: true
   },
   insufficient_data: {
     label: 'Insufficient data',
-    color: 'var(--text-tertiary)',
+    color: 'var(--text-secondary)',
     muted: true
   }
 }
 
 export function ConfidenceBadge({ confidence }: { confidence: Confidence }) {
   return (
-    <span className="text-[11px] uppercase tracking-wide text-(--text-tertiary)">
+    <span className="text-xs font-medium text-secondary-wh40k">
       {CONFIDENCE_LABEL[confidence]}
     </span>
   )
@@ -51,17 +51,18 @@ export function ConfidenceBadge({ confidence }: { confidence: Confidence }) {
 export function SwapChips({ swaps }: { swaps: SwapStep[] }) {
   if (swaps.length === 0) return null
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <span className="flex flex-wrap gap-1.5">
       {swaps.map((s) => (
         <span
           key={`${s.out}->${s.in}`}
-          className="inline-flex items-center gap-1 rounded-full border border-(--card-border) px-2 py-0.5 text-[11px] text-secondary-wh40k"
+          className="inline-flex items-center gap-1 rounded-full border border-(--card-border) px-2 py-0.5 text-xs text-secondary-wh40k"
         >
-          <span className="text-(--text-tertiary)">{s.out}</span>
+          <span className="text-secondary-wh40k">{s.out}</span>
+          <span className="sr-only">to</span>
           <ArrowRight className="h-3 w-3 text-(--accent)" aria-hidden />
-          <span style={{ color: 'var(--success)' }}>{s.in}</span>
+          <span className="font-semibold text-primary-wh40k">{s.in}</span>
         </span>
       ))}
-    </div>
+    </span>
   )
 }

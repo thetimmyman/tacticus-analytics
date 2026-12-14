@@ -1,3 +1,4 @@
+import { completeRows } from '@/app/lib/analytics/complete-rows'
 import { withAdminGuards } from '@/app/api/admin/_lib/with-admin-guards'
 import { NextResponse, type NextRequest } from 'next/server'
 import { db } from '@/app/lib/db'
@@ -9,18 +10,23 @@ const logger = createComponentLogger('api.admin.carousel')
 export const GET = withAdminGuards({ guard: 'app-admin' }, async () => {
   const supabase = await db()
 
-  const { data: items, error } = await supabase
-    .from('carousel_items')
-    .select('*')
-    .order('priority', { ascending: false })
-    .order('created_at', { ascending: false })
-
-  if (error) {
+  try {
+    const items = await completeRows(
+      (from, to) =>
+        supabase
+          .from('carousel_items')
+          .select('*', { count: 'exact' })
+          .order('priority', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, to),
+      (row) => row.id
+    )
+    return NextResponse.json({ items })
+  } catch (error) {
     logger.error({ err: error }, 'Carousel items query failed')
     throw Errors.database('Failed to load carousel items')
   }
-
-  return NextResponse.json({ items: items || [] })
 })
 
 export const POST = withAdminGuards(

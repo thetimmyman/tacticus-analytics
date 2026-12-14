@@ -93,6 +93,28 @@ describe('Leave cluster in guild settings', () => {
     expect(screen.queryByRole('button', { name: /leave cluster/i })).toBeNull()
   })
 
+  it('sends leaders to the current cluster routes', () => {
+    renderPanel('leader', controls())
+    expect(
+      screen.getByRole('link', { name: 'Cluster analytics' })
+    ).toHaveAttribute('href', '/guild-ops/cluster-analytics')
+    expect(
+      screen.getByRole('link', { name: 'Cluster management' })
+    ).toHaveAttribute('href', '/guild-ops/cluster-management')
+  })
+  it('keeps creation and joining out of an officer’s editor', () => {
+    renderPanel('officer', controls(), {
+      ...clusteredGuild,
+      cluster_id: null,
+      cluster_code: null
+    })
+    expect(
+      screen.queryByRole('button', {
+        name: /create new cluster|join with invite code/i
+      })
+    ).toBeNull()
+    expect(screen.getByText(/guild leader/i)).toBeInTheDocument()
+  })
   it('does not offer Leave cluster to a guild with no cluster', () => {
     renderPanel('leader', controls(), {
       ...clusteredGuild,

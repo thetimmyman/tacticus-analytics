@@ -7,11 +7,12 @@ export interface HeroDetails {
 }
 
 export interface BossHit {
+  key?: string
   boss: string
   player: string
   damage: number
-  rarity: Rarity
-  set: number
+  rarity: Rarity | 'Unknown'
+  set: number | null
   encounterId: number | null
   heroDetails?: string | HeroDetails[] | null
   tier?: number | null
@@ -32,6 +33,8 @@ export interface VOTLWChampion {
 export type GuildData = GuildDataWithPrivacy & {
   guild_code: string
   guild_tag: string | null
+  hasHighlights?: boolean
+  detailsDeferred?: boolean
   guild_name: string
   cluster_code: string | null
   cluster_name: string | null

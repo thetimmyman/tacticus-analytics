@@ -35,7 +35,8 @@ export function getFirstPaintVariables(
     '--card-border': theme.cardBorder,
     '--text-primary': overrides?.textPrimary ?? theme.text.primary,
     '--text-secondary': overrides?.textSecondary ?? theme.text.secondary,
-    '--text-accent': overrides?.accent ?? theme.text.accent,
+    '--text-accent':
+      overrides?.textAccent ?? overrides?.accent ?? theme.text.accent,
     '--bg-primary': theme.background.from,
     '--primary-wh40k': theme.primary,
     '--secondary-wh40k': theme.secondary,

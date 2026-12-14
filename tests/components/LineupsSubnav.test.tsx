@@ -52,19 +52,18 @@ describe('LineupsSubnav', () => {
     ])
   })
 
-  it('marks the active section with the accent pill treatment', () => {
+  it('marks the active section and keeps the visible link text', () => {
     setNavigationContext('/wars/lineups/attackers', null)
     render(<LineupsSubnav />)
 
     const nav = screen.getByLabelText('Lineups sections')
     const active = within(nav).getByRole('link', { name: 'Offense Heroes' })
     expect(active).toHaveAttribute('aria-current', 'page')
-    expect(active.className).toContain('text-(--accent)')
-    expect(active.className).toContain('rounded-full')
+    expect(active).toHaveAttribute('href', '/wars/lineups/attackers')
 
     const inactive = within(nav).getByRole('link', { name: 'Compositions' })
     expect(inactive).not.toHaveAttribute('aria-current')
-    expect(inactive.className).not.toContain('text-(--accent)')
+    expect(inactive).toHaveAttribute('href', '/wars/lineups/offense')
   })
 
   it('renders the side toggle inline while Compositions is active', () => {
@@ -85,6 +84,10 @@ describe('LineupsSubnav', () => {
     setNavigationContext('/wars/lineups/defenders', null)
     render(<LineupsSubnav />)
 
+    expect(screen.getByRole('link', { name: 'Compositions' })).toHaveAttribute(
+      'href',
+      '/wars/lineups/defense'
+    )
     expect(
       screen.queryByRole('group', { name: 'Composition side' })
     ).not.toBeInTheDocument()
@@ -105,11 +108,11 @@ describe('LineupsSubnav', () => {
     ).toBe('/wars/lineups/defense?season=5')
   })
 
-  it('keeps one horizontally scrollable rail with touch-safe controls', () => {
+  it('shows all sections without a horizontal scroll and keeps touch-safe controls', () => {
     setNavigationContext('/wars/lineups/offense', null)
     render(<LineupsSubnav />)
 
-    expect(screen.getByTestId('lineups-subnav-row').className).toContain(
+    expect(screen.getByTestId('lineups-subnav-row').className).not.toContain(
       'overflow-x-auto'
     )
 

@@ -1,11 +1,11 @@
 'use client'
 
-import { useEffect, useState, type JSX } from 'react'
+import { useEffect, useId, useRef, useState, type JSX } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { dbClient } from '@/app/lib/db/client'
 import { createComponentLogger } from '@/app/lib/logging/client'
 const logger = createComponentLogger('components.auth.OAuthAccountLink')
-import { brandColors } from '@/app/lib/utils/brand-buttons'
+import { Button, Chip } from '@tacticus/ui-kit'
 import { extractDiscordIdentityClaims } from '@/app/lib/discord/identity-claims'
 
 type OAuthProvider = 'discord' | 'google'
@@ -56,12 +56,12 @@ const providerCopy: Record<
 > = {
   discord: {
     label: 'Discord',
-    description: 'Use Discord for faster login and synced profile details.',
+    description: 'Sign in with Discord and sync profile details.',
     icon: <DiscordIcon />
   },
   google: {
     label: 'Google',
-    description: 'Connect Google for one-tap login with your Google account.',
+    description: 'Sign in with your Google account.',
     icon: <GoogleIcon />
   }
 }
@@ -100,7 +100,18 @@ export default function OAuthAccountLink({
   const [connectedName, setConnectedName] = useState<string | null>(
     displayName || null
   )
-  const [showConfirmation, setShowConfirmation] = useState(false)
+  const [confirmation, setConfirmation] = useState<'link' | 'unlink' | null>(
+    null
+  )
+  const trigger = useRef<HTMLButtonElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const reviewId = useId()
+  const action = linked ? 'unlink' : 'link'
+  const reviewing = confirmation === action
+  useEffect(() => {
+    if (reviewing) cancel.current?.focus()
+    else if (confirmation) setConfirmation(null)
+  }, [confirmation, reviewing])
   const supabase = dbClient()
 
   useEffect(() => {
@@ -144,7 +155,6 @@ export default function OAuthAccountLink({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider])
 
-  const colors = brandColors[provider]
   const meta = providerCopy[provider]
 
   const refreshIdentityName = async (): Promise<string | null> => {
@@ -159,13 +169,12 @@ export default function OAuthAccountLink({
     return formatGoogleIdentity(identity.identity_data, user.email ?? null)
   }
 
-  const handleLinkClick = () => {
-    setError(null)
-    setShowConfirmation(true)
+  const closeReview = () => {
+    setConfirmation(null)
+    trigger.current?.focus()
   }
 
   const handleConfirmLink = async () => {
-    setShowConfirmation(false)
     if (loading) return
     setLoading(true)
     setError(null)
@@ -272,7 +281,7 @@ export default function OAuthAccountLink({
         )
         setError(
           provider === 'discord'
-            ? 'Discord access was disabled in the app, but the provider unlink failed. Retry unlinking; the old link will not be restored.'
+            ? 'Discord access was disabled in the app, but the provider unlink failed. Retry unlinking. The old link will not be restored.'
             : `Could not unlink ${meta.label}. Please try again.`
         )
         return
@@ -310,148 +319,117 @@ export default function OAuthAccountLink({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between p-4 bg-(--card-bg) border border-(--card-border) rounded-lg">
-        <div className="flex items-center space-x-3">
-          <div className="shrink-0 text-primary-wh40k">{meta.icon}</div>
-          <div>
-            <h3 className="text-sm font-medium text-primary-wh40k">
-              {meta.label} Account
-            </h3>
-            <div role="status" aria-live="polite">
-              {linked ? (
-                <div key="linked" className="space-y-1">
-                  <p className="text-xs text-secondary-wh40k">
-                    {connectedName ? (
-                      <span key="named">
-                        Connected as{' '}
-                        <span className="font-medium">{connectedName}</span>
-                      </span>
-                    ) : (
-                      <span key="unnamed">Connected</span>
-                    )}
-                  </p>
-                  <div className="flex items-center space-x-1">
-                    <div
-                      className="w-2 h-2 rounded-full"
-                      style={{ backgroundColor: colors.primary }}
-                    ></div>
-                    <span className="text-xs" style={{ color: colors.primary }}>
-                      Linked
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div key="unlinked" className="space-y-1">
-                  <p className="text-xs text-secondary-wh40k">
-                    {meta.description}
-                  </p>
-                  <div className="flex items-center space-x-1">
-                    <div className="w-2 h-2 bg-gray-500 rounded-full"></div>
-                    <span className="text-xs text-secondary-wh40k">
-                      Not linked
-                    </span>
-                  </div>
-                </div>
-              )}
+    <div className="min-w-0 self-start space-y-3 rounded-lg border border-(--card-border) p-3 text-sm wrap-anywhere">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 grow basis-52 items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="grid size-10 shrink-0 place-items-center rounded-lg bg-(--hover-bg)"
+          >
+            {meta.icon}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-semibold">{meta.label}</h3>
+              <span role="status" aria-live="polite" aria-atomic="true">
+                <Chip key={action} tone={linked ? 'good' : 'neutral'}>
+                  <span className="sr-only">{meta.label} </span>
+                  <span>{linked ? 'Linked' : 'Not linked'}</span>
+                  {linked && connectedName && (
+                    <span className="sr-only"> as {connectedName}</span>
+                  )}
+                </Chip>
+              </span>
             </div>
+            <p key={action} className="mt-1 text-secondary-wh40k">
+              {linked
+                ? connectedName || 'Available for sign-in'
+                : meta.description}
+            </p>
           </div>
         </div>
-
-        <div className="shrink-0">
-          {linked ? (
-            <button
-              type="button"
-              onClick={handleUnlink}
-              disabled={loading}
-              className="px-3 py-1.5 text-xs font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed border"
-              style={{
-                color: colors.primary,
-                borderColor: colors.primary,
-                backgroundColor: 'transparent'
-              }}
-            >
-              {loading ? 'Unlinking...' : 'Unlink'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleLinkClick}
-              disabled={loading}
-              className="px-3 py-1.5 text-xs font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed border"
-              style={{
-                backgroundColor: colors.primary,
-                color: colors.text,
-                borderColor: colors.primary
-              }}
-            >
-              {loading ? 'Linking...' : `Link ${meta.label}`}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {showConfirmation && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="p-4 bg-amber-900/20 border border-amber-500/50 rounded-lg"
+        <Button
+          ref={trigger}
+          type="button"
+          variant={linked ? 'outline' : 'default'}
+          className="min-h-11 grow text-sm sm:grow-0"
+          aria-expanded={reviewing}
+          aria-controls={reviewing ? reviewId : undefined}
+          aria-disabled={loading}
+          aria-busy={loading}
+          onClick={() => {
+            if (loading) return
+            if (reviewing) closeReview()
+            else {
+              setError(null)
+              setConfirmation(action)
+            }
+          }}
         >
-          <p className="text-amber-200 text-sm font-medium mb-2">
-            Confirm {meta.label} Account
-          </p>
-          <p className="text-primary-wh40k text-xs mb-3">
-            You&apos;ll be redirected to {meta.label} to authorize. Make sure
-            you&apos;re logged into the correct {meta.label} account before
-            continuing.
-          </p>
-          <p className="text-amber-400/80 text-xs mb-4">
-            If you have multiple {meta.label} accounts, verify you&apos;re
-            signed into the right one in your browser.
-          </p>
-          <div className="flex gap-2">
-            <button
+          <span key={loading ? 'working' : action}>
+            {loading
+              ? linked
+                ? 'Unlinking…'
+                : 'Connecting…'
+              : `${linked ? 'Unlink' : 'Link'} ${meta.label}`}
+          </span>
+        </Button>
+      </div>
+      {reviewing && (
+        <div
+          id={reviewId}
+          className="space-y-2 border-t border-(--card-border) pt-3"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation()
+              closeReview()
+            }
+          }}
+        >
+          <div role="status" aria-live="polite" aria-atomic="true">
+            <p className="font-semibold">
+              {linked
+                ? `Unlink ${meta.label}?`
+                : `Confirm ${meta.label} account`}
+            </p>
+            <p className="mt-1 text-secondary-wh40k">
+              {linked
+                ? `Make sure you have another way to sign in. ${provider === 'discord' ? 'This turns off Discord access in the app before removing the link.' : 'This removes Google as a sign-in option.'}`
+                : `Continue to ${meta.label} to approve the link. Check that you’re signed in to the right ${meta.label} account first.`}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              ref={cancel}
               type="button"
-              onClick={handleConfirmLink}
-              disabled={loading}
-              className="px-3 py-1.5 text-xs font-medium rounded-md transition-colors disabled:opacity-50"
-              style={{
-                backgroundColor: colors.primary,
-                color: colors.text
-              }}
-            >
-              {loading ? 'Linking...' : `Continue to ${meta.label}`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowConfirmation(false)}
-              disabled={loading}
-              className="px-3 py-1.5 text-xs font-medium rounded-md transition-colors disabled:opacity-50 bg-gray-700 text-primary-wh40k hover:bg-gray-600"
+              variant="outline"
+              className="min-h-11 grow text-sm sm:grow-0"
+              onClick={closeReview}
             >
               Cancel
-            </button>
+            </Button>
+            <Button
+              type="button"
+              variant={linked ? 'danger' : 'default'}
+              className="min-h-11 grow text-sm sm:grow-0"
+              onClick={() => {
+                closeReview()
+                if (linked) void handleUnlink()
+                else void handleConfirmLink()
+              }}
+            >
+              {linked ? 'Confirm unlink' : `Continue to ${meta.label}`}
+            </Button>
           </div>
         </div>
       )}
-
       {error && (
-        <div
+        <p
           role="alert"
-          className="p-3 bg-red-900/20 border border-red-500/50 text-red-400 rounded-lg text-sm"
+          className="rounded-md border border-(--danger) bg-(--error-bg) p-3"
         >
           {error}
-        </div>
-      )}
-
-      {linked && (
-        <div className="p-3 bg-blue-900/20 border border-blue-500/50 text-blue-200 rounded-lg text-sm">
-          <p className="font-medium mb-1">Connected with {meta.label}</p>
-          <ul className="text-xs space-y-1 list-disc list-inside">
-            <li>Use {meta.label} login for faster authentication</li>
-            <li>Keep your profile details in sync</li>
-            <li>Reduce password reset friction on future sign-ins</li>
-          </ul>
-        </div>
+        </p>
       )}
     </div>
   )

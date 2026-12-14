@@ -577,3 +577,92 @@ describe('OverallLeaderboard model', () => {
     )
   })
 })
+
+describe('Rank history and missing readings', () => {
+  it('retains calendar slots even when a player missed two seasons and never invents ranks', () => {
+    const rows = [
+      ['101', 7],
+      ['103', 4],
+      ['105', 2]
+    ].map(([season, n]) => ({
+      season: String(season),
+      stable_key: 'alpha-key',
+      season_rank: Number(n),
+      guild: 'AAA',
+      display_name: 'Alpha',
+      percent_vs_cluster: null
+    }))
+    const result = attachHistoricalRankings(
+      [makePlayer({ currentRank: 1 }), makePlayer({ currentRank: null })],
+      rows,
+      106
+    )
+    expect(result[0]?.rankHistory).toEqual([7, null, 4, null, 2, 1])
+    expect(result[0]?.rankChange).toBe(1)
+    expect(result[1]?.rankHistory).toBeUndefined()
+  })
+  it('keeps absent performance and movement distinct from zero and sorts missing values last in both directions', () => {
+    const entries = enhanceLeaderboardPlayers({
+      players: [
+        makePlayer({ percentVsCluster: undefined, currentRank: null }),
+        makePlayer({
+          displayName: 'Delta',
+          percentVsCluster: 0,
+          rankChange: 0,
+          fiveSeasonAvgRank: 3
+        })
+      ],
+      isTokenModeActive: true,
+      selectedTokenModeAvailable: true,
+      selectedTokenRatios: new Map()
+    })
+    expect(entries[0]?.performanceValue).toBeNull()
+    expect(entries[0]?.tokenWeightedPercent).toBeNull()
+    expect(entries[1]?.performanceValue).toBe(0)
+    for (const sortField of [
+      'percentVsCluster',
+      'rankChange',
+      'fiveSeasonAvg'
+    ] as const) {
+      for (const sortDirection of ['asc', 'desc'] as const) {
+        const rows = filterAndSortLeaderboardPlayers({
+          players: entries,
+          sortField,
+          sortDirection,
+          selectedGuild: 'all',
+          searchTerm: '  '
+        })
+        expect(rows.map((row) => row.displayName)).toEqual(['Delta', 'Alpha'])
+      }
+    }
+  })
+})
+
+it('orders battle and kill columns by the exact totals shown', () => {
+  const rows = [
+    makeEnhancedPlayer({
+      displayName: 'A',
+      battleCount: 5,
+      allBattleCount: 20,
+      bossesKilled: 1,
+      allBossesKilled: 3
+    }),
+    makeEnhancedPlayer({
+      displayName: 'B',
+      battleCount: 10,
+      allBattleCount: 12,
+      bossesKilled: 2,
+      allBossesKilled: 2
+    })
+  ]
+  for (const sortField of ['battles', 'kills'] as const)
+    expect(
+      filterAndSortLeaderboardPlayers({
+        players: rows,
+        selectedGuild: 'all',
+        searchTerm: '',
+        sortField,
+        sortDirection: 'desc'
+      })[0]?.displayName
+    ).toBe('A')
+})

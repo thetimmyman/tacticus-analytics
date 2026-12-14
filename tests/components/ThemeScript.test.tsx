@@ -56,7 +56,7 @@ describe('ThemeScript', () => {
       runThemeScript()
       const root = document.documentElement
       expect(root.getAttribute('data-theme')).toBe('dark')
-      expect(root.style.getPropertyValue('--bg-from')).toBe('#0f172a')
+      expect(root.style.getPropertyValue('--bg-from')).toBe('#07090e')
     })
 
     it('paints Light Mode when the app has stored it (JSON-quoted)', () => {
@@ -66,7 +66,7 @@ describe('ThemeScript', () => {
 
       const root = document.documentElement
       expect(root.getAttribute('data-theme')).toBe('light')
-      expect(root.style.getPropertyValue('--bg-from')).toBe('#ffffff')
+      expect(root.style.getPropertyValue('--bg-from')).toBe('#f4f6f9')
       expect(root.style.getPropertyValue('--text-primary')).toBe('#0f172a')
     })
 
@@ -136,7 +136,7 @@ describe('ThemeScript', () => {
       runThemeScript()
       const root = document.documentElement
       expect(root.getAttribute('data-theme')).toBe('NO_SUCH')
-      expect(root.style.getPropertyValue('--bg-from')).toBe('#0f172a')
+      expect(root.style.getPropertyValue('--bg-from')).toBe('#07090e')
     })
 
     it('does not resolve inherited object keys as themes', () => {
@@ -146,7 +146,7 @@ describe('ThemeScript', () => {
       )
       runThemeScript()
       expect(document.documentElement.style.getPropertyValue('--bg-from')).toBe(
-        '#0f172a'
+        '#07090e'
       )
     })
 

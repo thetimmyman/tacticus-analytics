@@ -33,10 +33,10 @@ describe('analyzeRoster', () => {
 
     const result = analyzeRoster({ teams, roster })
     expect(result.gaps.length).toBe(2)
-    expect(result.gaps[0].hero_name).toBe('Maugan Ra')
-    expect(result.gaps[1].hero_name).toBe('Aleph-Null')
-    expect(result.gaps[0].damage_boost_potential).toBeGreaterThan(
-      result.gaps[1].damage_boost_potential
+    expect(result.gaps[0]!.hero_name).toBe('Maugan Ra')
+    expect(result.gaps[1]!.hero_name).toBe('Aleph-Null')
+    expect(result.gaps[0]!.damage_boost_potential).toBeGreaterThan(
+      result.gaps[1]!.damage_boost_potential!
     )
   })
 
@@ -75,6 +75,155 @@ describe('analyzeRoster', () => {
       (boss) => boss.boss_type === 'Szarekh'
     )
     expect(recommendations?.available_teams.length).toBe(1)
-    expect(recommendations?.available_teams[0].composition).toContain('Eldryon')
+    expect(recommendations?.available_teams[0]?.composition).toContain(
+      'Eldryon'
+    )
+  })
+})
+
+describe('lineup availability', () => {
+  const sample: MetaAtlasTeam = {
+    boss_type: 'Magnus',
+    rarity: 'Mythic',
+    rarity_set: 'M3',
+    team_composition: 'Hero A, Hero B + Example Engine',
+    damage_p90: 21000,
+    damage_avg: 15000,
+    attack_count: 49,
+    encounter_index: 1,
+    sub_boss_name: 'Abraxas'
+  }
+  const complete = ['Hero A', 'Hero B', 'Example Engine']
+  function withMembers(members: string[][], teams = [sample]) {
+    return analyzeRoster({
+      teams,
+      roster: buildRoster(members.flat()),
+      memberRosters: members.map(buildRoster)
+    })
+  }
+  it('keeps collective ownership separate from lineups held by a single roster', () => {
+    const report = withMembers([['Hero A', 'Hero B'], ['Example Engine']])
+    expect(report.coverage_by_boss[0]).toMatchObject({
+      teams_available: 0,
+      teams_covered: 1,
+      coverage_pct: 0
+    })
+    expect(report.recommendations_by_boss[0]).toMatchObject({
+      available_teams: [],
+      close_teams: [
+        { fewest_missing: 1, complete_rosters: 0, missing_units: [] }
+      ],
+      lineups: [
+        {
+          encounter_index: 1,
+          sub_boss_name: 'Abraxas',
+          fewest_missing: 1,
+          complete_rosters: 0
+        }
+      ]
+    })
+    expect(report.gaps).toEqual([])
+  })
+  it('counts completed lineups without exposing the owners', () => {
+    const report = withMembers([complete, complete, ['Hero B']])
+    expect(report.coverage_by_boss[0]).toMatchObject({
+      teams_available: 1,
+      teams_covered: 1,
+      coverage_pct: 100
+    })
+    expect(report.recommendations_by_boss[0]?.available_teams[0]).toMatchObject(
+      { complete_rosters: 2, fewest_missing: 0 }
+    )
+    expect(report.recommendations_by_boss[0]?.close_teams).toHaveLength(0)
+  })
+  it('retains every sampled lineup even if a shortlist is full or more than two units are missing', () => {
+    const report = withMembers(
+      [['Example']],
+      Array.from({ length: 8 }, (_, i) => ({
+        ...sample,
+        damage_p90: 30000 + i
+      }))
+    )
+    const result = report.recommendations_by_boss[0]
+    expect(result?.lineups).toHaveLength(8)
+    expect(result?.available_teams).toHaveLength(0)
+    expect(result?.close_teams).toHaveLength(0)
+    expect(result?.lineups[0]).toMatchObject({
+      fewest_missing: 3,
+      missing_units: complete
+    })
+  })
+  it('keeps machines and missing values separate and counts a unit only once per lineup', () => {
+    const report = withMembers(
+      [['Hero A', 'Hero B']],
+      [
+        {
+          ...sample,
+          damage_p90: null,
+          team_composition: 'Hero A, Hero A, Hero B + Example Engine'
+        }
+      ]
+    )
+    expect(report.gaps).toHaveLength(1)
+    expect(report.gaps[0]).toMatchObject({
+      hero_name: 'Example Engine',
+      damage_boost_potential: 15000
+    })
+    expect(report.development_priorities).toHaveLength(2)
+    expect(report.development_priorities[0]?.appears_in_meta_teams).toBe(1)
+    expect(report.recommendations_by_boss[0]?.lineups[0]).toMatchObject({
+      damage_p90: null,
+      damage_avg: 15000,
+      missing_units: ['Example Engine']
+    })
+  })
+  it('keeps a measured zero distinct from no damage benchmark', () => {
+    const result = withMembers(
+      [['Hero B']],
+      [
+        {
+          ...sample,
+          team_composition: 'Hero A, Hero B + Hero B',
+          damage_p90: null,
+          damage_avg: null
+        },
+        { ...sample, team_composition: 'Hero B', damage_p90: 0 }
+      ]
+    )
+    expect(result.gaps[0]?.damage_boost_potential).toBeNull()
+    expect(result.development_priorities[0]).toMatchObject({
+      appears_in_meta_teams: 2,
+      measured_teams: 1,
+      damage_potential: 0,
+      priority_score: 0
+    })
+    expect(result.recommendations_by_boss[0]?.lineups[1]?.composition).toBe(
+      'Hero A, Hero B'
+    )
+  })
+
+  it('matches known aliases before counting a gap', () => {
+    const report = analyzeRoster({
+      teams: [
+        { ...sample, team_composition: 'Alias, Hero B + Example Engine' }
+      ],
+      roster: buildRoster(complete),
+      memberRosters: [buildRoster(complete)],
+      canonicalNameByNormalized: new Map([['alias', 'Hero A']])
+    })
+    expect(report.gaps).toHaveLength(0)
+    expect(report.development_priorities.map((x) => x.hero_name)).toContain(
+      'Hero A'
+    )
+    expect(report.recommendations_by_boss[0]?.lineups[0]?.composition).toBe(
+      sample.team_composition
+    )
+  })
+  it('does not claim a whole guild is missing units without a readable roster', () => {
+    const report = withMembers([])
+    expect(report.gaps).toHaveLength(0)
+    expect(
+      report.recommendations_by_boss[0]?.lineups[0]?.fewest_missing
+    ).toBeNull()
   })
 })

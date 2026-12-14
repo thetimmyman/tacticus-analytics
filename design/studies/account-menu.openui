@@ -1,0 +1,7 @@
+root = Stack([heading,alternative,choice])
+heading = StudyHeading("Account menu","Land on the requested section","From an account menu or page search, a player can jump directly to a setting. The current season belongs to the page query and the destination belongs to the fragment. Someone editing another tab may want to return without losing their work.")
+alternative = StudyPanel("Navigation by pointer","Leave the settings grid outside the menu keyboard controls, with a second Profile action in its header.","Alternative",[issue])
+issue = StudyNote("This doubles up destinations, leaves some links out of arrow navigation and can move focus back to a previous tab after selecting a result.")
+choice = StudyPanel("One menu and one destination","Keep an identity header and one link per destination. Make every action reachable with arrow keys. Use a two-column menu where labels fit, allowing wrapping at narrow widths.", "Chosen",[flow,verify])
+flow = StudyTable(["Action","Result"],[["Open","Show the current player and guild followed by role-appropriate destinations and the existing sign-out control."],["Navigate","Close the menu and preserve season, filters and any in-page destination. Transfer focus to the target after dismissal."],["Dismiss","Escape restores the trigger or previous focus. A modified click keeps the current page intact."]])
+verify = StudyNote("Exercise the real menu primitives in a browser. Check desktop and phone menus, page search, pointer and keyboard selection, inactive sessions and a jump from Privacy to the API key panel.")

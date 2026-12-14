@@ -1,198 +1,161 @@
 'use client'
 
-import { memo } from 'react'
-import { CheckCircle2, BuildingComplex, Globe, Pencil } from 'lucide-react'
+import { BadgeCheck, Building2, Globe, Pencil, Star, Users } from 'lucide-react'
+import type { HeroRequirement } from '@/app/lib/meta/roster-strength'
 import { useHeroCatalog } from '@/app/lib/catalogs'
 import { resolveHeroPortrait } from '@/app/lib/catalogs/hero-portrait-resolver'
-import { StarDisplayFromCount } from '@/app/components/StarDisplay'
-import MultipleCategoryBadges from '@/app/components/MultipleCategoryBadges'
-import type { HeroRequirement } from './HeroRequirementRow'
-import { abbreviateRank, formatAbilities } from './requirement-formatters'
+import {
+  levelFields,
+  scopeFor,
+  scopeLabel,
+  type HeroDraft,
+  type RequirementEntry
+} from './min-requirements/requirements-shared'
 
-type RequirementEntry = {
-  id: string
-  boss_id: string
-  difficulty: string | null
-  meta_team_id: string | null
-  team_name: string | null
-  hero_requirements: HeroRequirement[]
-  overall_notes: string | null
-  is_verified: boolean
-  updated_at?: string | null
-  guild_code?: string | null
-  cluster_code?: string | null
-}
-
-type RequirementCardProps = {
-  requirement: RequirementEntry
-  scopeLabel: string
-  scopeColor: 'amber' | 'blue' | 'gray'
-  onEdit?: () => void
-  isActive?: boolean
-}
-
-function HeroCardCell({ hero }: { hero: HeroRequirement }) {
-  const { data: heroCatalog } = useHeroCatalog()
-  const resolved = resolveHeroPortrait(hero.hero_name, heroCatalog)
-  const displayName = resolved.displayName || '?'
-  const portraitUrl = resolved.portraitUrl
-  const fallbackBadge = resolved.fallbackBadge || '?'
-
-  const hasStats =
-    hero.min_rank ||
-    hero.min_stars ||
-    hero.min_ability_active != null ||
-    hero.min_ability_passive != null
-
+export function HeroSummary({ hero }: { hero: HeroRequirement | HeroDraft }) {
+  const { data } = useHeroCatalog()
+  const { portraitUrl, displayName, fallbackBadge } = resolveHeroPortrait(
+    hero.hero_name,
+    data
+  )
+  const levels = levelFields.filter(
+    ({ key }) => hero[key] != null && hero[key] !== ''
+  )
+  const hasMinimum = Boolean(hero.min_rank || hero.min_rarity || levels.length)
   return (
-    <div className="flex items-center gap-2 p-1.5 rounded-md bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] border border-card-border/50">
+    <span className="flex min-w-0 items-start gap-2 text-left text-sm font-normal">
       {portraitUrl ? (
         <img
           src={portraitUrl}
-          alt={displayName}
-          className="h-8 w-8 rounded-full object-cover border border-(--card-border) shrink-0"
+          alt=""
+          className="size-10 shrink-0 rounded-lg border border-(--card-border) object-cover"
+          width={40}
+          height={40}
+          loading="lazy"
         />
       ) : (
-        <div className="h-8 w-8 rounded-full bg-(--card-bg) border border-(--card-border) flex items-center justify-center text-[11px] font-bold text-(--text-tertiary) shrink-0">
-          {fallbackBadge}
-        </div>
-      )}
-      <div className="flex-1 min-w-0">
-        <div
-          className="text-[11px] font-medium text-primary-wh40k truncate"
-          title={displayName}
+        <span
+          aria-hidden
+          className="grid size-10 shrink-0 place-items-center rounded-lg border border-(--card-border) bg-(--card-bg) text-xs font-semibold text-secondary-wh40k"
         >
-          {displayName}
-        </div>
-        {hasStats && (
-          <div className="flex items-center gap-1.5 text-[11px] text-(--text-tertiary) flex-wrap">
-            {hero.min_rank && (
-              <span className="font-mono">{abbreviateRank(hero.min_rank)}</span>
-            )}
-            {hero.min_stars != null && hero.min_stars > 0 && (
-              <StarDisplayFromCount stars={hero.min_stars} size="xs" />
-            )}
-            {(hero.min_ability_active != null ||
-              hero.min_ability_passive != null) && (
-              <span className="font-mono">
-                {formatAbilities(
-                  hero.min_ability_active,
-                  hero.min_ability_passive,
-                  hero.min_ability_mythic
-                )}
+          {fallbackBadge || '?'}
+        </span>
+      )}
+      <span className="min-w-0 flex-1 space-y-0.5">
+        <span className="block font-semibold wrap-anywhere text-primary-wh40k">
+          {displayName || 'New hero'}
+        </span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs wrap-anywhere text-secondary-wh40k">
+          {hero.min_rank && (
+            <span className="font-medium text-primary-wh40k">
+              {hero.min_rank}
+            </span>
+          )}
+          {hero.min_rarity && <span>{hero.min_rarity}</span>}
+          {levels.map(({ key, label }) => (
+            <span
+              key={key}
+              className="inline-flex min-w-0 items-center gap-1 tabular-nums"
+            >
+              {key === 'min_stars' ? (
+                <>
+                  <Star aria-hidden className="size-3.5" />
+                  <span className="sr-only">{label}</span>
+                </>
+              ) : (
+                label
+              )}
+              <span className="font-semibold text-primary-wh40k">
+                {hero[key]}
               </span>
-            )}
-          </div>
+            </span>
+          ))}
+          {!hasMinimum && <span>No minimum set</span>}
+        </span>
+        {hero.notes && (
+          <span className="block text-xs leading-relaxed wrap-anywhere whitespace-pre-line text-secondary-wh40k">
+            {hero.notes}
+          </span>
         )}
-      </div>
-    </div>
+      </span>
+    </span>
   )
 }
 
-function RequirementCard({
+const scopeIcons = { guild: Building2, cluster: Users, global: Globe }
+
+export default function RequirementCard({
   requirement,
-  scopeLabel,
-  scopeColor,
-  onEdit,
-  isActive
-}: RequirementCardProps) {
-  const heroes = requirement.hero_requirements || []
-  const regularHeroes = heroes.slice(0, 5)
-  const mow = heroes.length > 5 ? heroes[5] : null
-
-  const colorClasses = {
-    amber: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-    blue: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
-    gray: 'bg-gray-500/10 text-gray-400 border-gray-500/20'
-  }
-
-  const scopeIcon =
-    scopeColor === 'amber' ? (
-      <BuildingComplex className="h-3 w-3" />
-    ) : (
-      <Globe className="h-3 w-3" />
-    )
-
+  onEdit
+}: {
+  requirement: RequirementEntry
+  onEdit?: () => void
+}) {
+  const scope = scopeFor(requirement)
+  const name = requirement.team_name || 'Unclassified team'
+  const Icon = scopeIcons[scope]
+  // Saved lists may predate the editor’s duplicate-name check.
+  const counts = new Map<string, number>()
+  const units = requirement.hero_requirements.map((hero) => {
+    const name = hero.hero_name?.trim() || ''
+    const number = (counts.get(name) ?? 0) + 1
+    counts.set(name, number)
+    return { hero, key: name + '-' + number }
+  })
   return (
-    <div
-      className={`rounded-lg border p-3 space-y-3 transition-colors ${
-        isActive
-          ? 'border-accent-wh40k bg-[color-mix(in_srgb,var(--accent)_5%,transparent)]'
-          : 'border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_30%,transparent)] hover:border-(--card-border-hover)'
-      }`}
-    >
-      {/* Header: Scope + Team Name + Verified + Edit */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] rounded-sm border ${colorClasses[scopeColor]}`}
-            >
-              {scopeIcon}
-              {scopeLabel}
+    <li className="min-w-0 space-y-2 border-b border-(--card-border) py-3 first:pt-0 last:border-b-0 last:pb-0">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-[1_1_10rem]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-secondary-wh40k">
+            <span className="inline-flex items-center gap-1">
+              <Icon aria-hidden className="size-3.5" />
+              {scopeLabel[scope]}
             </span>
-            <div className="flex items-center gap-1.5">
-              <MultipleCategoryBadges
-                categories={
-                  requirement.team_name ? [requirement.team_name] : ['Unknown']
-                }
-              />
-              {requirement.is_verified && (
-                <CheckCircle2 className="h-3.5 w-3.5 text-green-500 shrink-0" />
-              )}
-            </div>
+            {requirement.difficulty && (
+              <span className="wrap-anywhere">{requirement.difficulty}</span>
+            )}
+            {requirement.is_verified && (
+              <span className="inline-flex items-center gap-1">
+                <BadgeCheck className="size-4 text-(--success)" aria-hidden />
+                Verified
+              </span>
+            )}
           </div>
-          {requirement.overall_notes && (
-            <div
-              className="text-[11px] text-(--text-tertiary) italic mt-1.5 line-clamp-2"
-              title={requirement.overall_notes}
-            >
-              {requirement.overall_notes}
-            </div>
-          )}
+          <h4 className="mt-0.5 text-base font-bold wrap-anywhere text-primary-wh40k">
+            {name}
+          </h4>
         </div>
         {onEdit && (
           <button
             type="button"
             onClick={onEdit}
-            className="p-1.5 text-(--text-tertiary) hover:text-(--accent) transition-colors rounded-md hover:bg-(--bg-secondary)"
-            title="Edit requirements"
+            aria-label={'Edit ' + name + ' ' + scope + ' requirements'}
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-(--card-border) px-3 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg)"
           >
-            <Pencil className="h-3.5 w-3.5" />
+            <Pencil className="size-4" aria-hidden />
+            Edit
           </button>
         )}
       </div>
-
-      {/* Heroes Grid */}
-      <div className="space-y-2">
-        {/* Regular Heroes */}
-        {regularHeroes.length > 0 && (
-          <div className="grid grid-cols-2 gap-1.5">
-            {regularHeroes.map((hero, idx) => (
-              <HeroCardCell key={hero._id || `hero-${idx}`} hero={hero} />
-            ))}
-          </div>
-        )}
-
-        {/* MOW (if present) */}
-        {mow && (
-          <div className="pt-1.5 border-t border-card-border/50">
-            <div className="text-[11px] uppercase tracking-wide text-(--text-tertiary) mb-1">
-              Machine of War
-            </div>
-            <HeroCardCell hero={mow} />
-          </div>
-        )}
-
-        {/* Empty state */}
-        {regularHeroes.length === 0 && !mow && (
-          <div className="text-[11px] text-(--text-tertiary) italic text-center py-2">
-            No hero requirements defined
-          </div>
-        )}
-      </div>
-    </div>
+      {requirement.overall_notes && (
+        <p className="border-l-2 border-(--accent) pl-2 text-sm wrap-anywhere whitespace-pre-line text-secondary-wh40k">
+          {requirement.overall_notes}
+        </p>
+      )}
+      {requirement.hero_requirements.length > 0 ? (
+        <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-1.5">
+          {units.map(({ hero, key }) => (
+            <li
+              key={key}
+              className="min-w-0 rounded-lg border border-(--card-border) bg-(--bg-secondary) p-2"
+            >
+              <HeroSummary hero={hero} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-secondary-wh40k">No hero minimums set.</p>
+      )}
+    </li>
   )
 }
-
-export default memo(RequirementCard)

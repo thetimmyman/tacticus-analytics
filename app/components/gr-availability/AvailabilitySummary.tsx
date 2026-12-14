@@ -27,93 +27,42 @@ export const AvailabilitySummary = ({
   cappedPlayers,
   playersWithApiKeys
 }: AvailabilitySummaryProps) => {
+  const facts = [
+    ['Players', players.length],
+    ['Ready', totalTokensAvailable],
+    ['At cap', cappedPlayers],
+    ['Bombs', totalBombsAvailable],
+    ['Linked', playersWithApiKeys.size]
+  ] as const
   return (
     <>
-      {/* Export Status Message */}
-      {exportStatus.type && (
-        <div
-          className={`
-              mb-3 px-3 py-2 rounded-md text-xs font-medium
-              transition-all duration-300 animate-in fade-in slide-in-from-top-1
-              ${
-                exportStatus.type === 'success'
-                  ? 'bg-green-500/15 text-green-400 border border-green-500/25'
-                  : 'bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-(--accent) border border-[color-mix(in_srgb,var(--accent)_25%,transparent)]'
-              }
-	            `}
-        >
-          <div className="flex items-center gap-2">
-            <StatusMessageIcon type={exportStatus.type} />
-            <span>{exportStatus.message}</span>
-          </div>
-        </div>
+      {!!players.length && (
+        <dl className="grid grid-cols-5 divide-x divide-(--card-border) rounded-lg border border-(--card-border) py-2 text-center tabular-nums">
+          {facts.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-xs text-secondary-wh40k">{label}</dt>
+              <dd className="text-base font-semibold">{value}</dd>
+            </div>
+          ))}
+        </dl>
       )}
-
-      {/* Sync Status Message - Shows near the sync button */}
-      {syncStatus.type && (
-        <div
-          className={`
-              mb-3 px-3 py-2 rounded-md text-xs font-medium
-              transition-all duration-300 animate-in fade-in slide-in-from-top-1
-              ${
-                syncStatus.type === 'success'
-                  ? 'bg-green-500/15 text-green-400 border border-green-500/25'
-                  : syncStatus.type === 'error'
-                    ? 'bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-(--accent) border border-[color-mix(in_srgb,var(--accent)_25%,transparent)]'
-                    : syncStatus.type === 'warning'
-                      ? 'bg-amber-500/15 text-amber-200 border border-amber-500/25'
-                      : 'bg-[color-mix(in_srgb,var(--primary)_15%,transparent)] text-(--accent) border border-[color-mix(in_srgb,var(--primary)_25%,transparent)]'
-              }
-	            `}
-        >
-          <div className="flex items-center gap-2">
-            <StatusMessageIcon type={syncStatus.type} />
-            <span>{syncStatus.message}</span>
-          </div>
-        </div>
+      {Object.entries({ syncStatus, exportStatus }).map(
+        ([key, { type, message }]) =>
+          type &&
+          message && (
+            <div
+              role={type === 'error' ? 'alert' : 'status'}
+              key={key}
+              className="flex items-start gap-2 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) p-2 text-sm wrap-anywhere"
+            >
+              <StatusMessageIcon
+                type={type}
+                className="mt-0.5 size-4 shrink-0"
+              />
+              {message}
+            </div>
+          )
       )}
-      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 sm:gap-2 mb-3">
-        <div>
-          <p className="text-[11px] text-(--text-tertiary) uppercase tracking-wider font-medium">
-            Players
-          </p>
-          <p className="text-base sm:text-lg font-bold text-primary-wh40k">
-            {players.length}
-          </p>
-        </div>
-        <div>
-          <p className="text-[11px] text-(--text-tertiary) uppercase tracking-wider font-medium">
-            Tokens
-          </p>
-          <p className="text-base sm:text-lg font-bold text-(--success)">
-            {totalTokensAvailable}
-          </p>
-        </div>
-        <div>
-          <p className="text-[11px] text-(--text-tertiary) uppercase tracking-wider">
-            Bombs
-          </p>
-          <p className="text-base sm:text-lg font-bold text-(--accent)">
-            {totalBombsAvailable}
-          </p>
-        </div>
-        <div className="hidden sm:block">
-          <p className="text-[11px] text-(--text-tertiary) uppercase tracking-wider">
-            Capped
-          </p>
-          <p className="text-base sm:text-lg font-bold text-(--accent)">
-            {cappedPlayers}
-          </p>
-        </div>
-        <div className="hidden sm:block">
-          <p className="text-[11px] text-(--text-tertiary) uppercase tracking-wider">
-            API Keys
-          </p>
-          <p className="text-base sm:text-lg font-bold text-emerald-400">
-            {playersWithApiKeys.size}
-          </p>
-        </div>
-      </div>
     </>
   )
 }

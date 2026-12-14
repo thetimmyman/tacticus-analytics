@@ -6,7 +6,7 @@
  */
 
 import { memo, useEffect, useState } from 'react'
-import { InlineAlert } from '@/app/components/ui'
+import { TriangleAlert, X } from 'lucide-react'
 import type {
   SeasonForecastTokens,
   SeasonForecastEnvelope
@@ -43,7 +43,8 @@ function CapWasteBanner({
     }
   }, [guildCode, season])
 
-  if (!forecast || dismissed) return null
+  if (!forecast || dismissed || forecast.season.seconds_remaining <= 0)
+    return null
 
   const { tokens } = forecast
   const figures = selectSpendableCapFigures({
@@ -64,37 +65,42 @@ function CapWasteBanner({
       // sessionStorage unavailable: dismiss for this render only.
     }
     setDismissed(true)
+    document.getElementById('usage-projections')?.focus({ preventScroll: true })
   }
 
   return (
-    <InlineAlert
-      tone="warning"
-      title={`${capBoundPlayers} player${capBoundPlayers === 1 ? '' : 's'} will likely cap before season end`}
-      action={
-        <button
-          type="button"
-          onClick={handleDismiss}
-          className="text-xs text-secondary-wh40k underline hover:text-primary-wh40k"
-        >
-          Dismiss for this session
-        </button>
-      }
+    <aside
+      role="status"
+      className="flex items-start gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 py-2 pr-1 pl-3"
     >
-      {figures.source === 'pace' ? (
-        <>
-          ~{figures.estimatedCapWaste} tokens projected lost at the guild&apos;s
-          current spending pace (rotation outlook model).
-        </>
-      ) : (
-        <>
-          ~{figures.estimatedCapWaste} tokens projected lost. Heuristic: these
-          players have <code>time_over_cap_seconds &gt; 0</code> historically
-          AND are projected to hit the 3-token cap before the season ends.
-        </>
-      )}
-    </InlineAlert>
+      <TriangleAlert size={17} aria-hidden className="mt-0.5 shrink-0" />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-semibold">
+          {capBoundPlayers} {capBoundPlayers === 1 ? 'player' : 'players'} may
+          reach the token cap
+        </p>
+        <p className="mt-1 text-xs text-secondary-wh40k">
+          {figures.estimatedCapWaste > 0
+            ? 'The guild could miss about ' +
+              figures.estimatedCapWaste +
+              (figures.estimatedCapWaste === 1 ? ' refill. ' : ' refills. ')
+            : ''}
+          {figures.source === 'pace'
+            ? 'Based on recent spending.'
+            : 'Based on past time at the cap and expected refills.'}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={handleDismiss}
+        aria-label="Dismiss for this session"
+        title="Dismiss for this session"
+        className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-(--hover-bg)"
+      >
+        <X size={18} aria-hidden />
+      </button>
+    </aside>
   )
 }
-
 export default memo(CapWasteBanner)
 export type { SeasonForecastTokens }

@@ -58,7 +58,9 @@ const expectSafeTags = (expected: {
   operation: string
   error_code: string
 }) => {
-  const [capturedError, context] = captureSentryException.mock.calls[0]
+  const call = captureSentryException.mock.calls[0]
+  if (!call) throw new Error('Expected an error report')
+  const [capturedError, context] = call
   expect(context.tags).toEqual({
     component: expected.component,
     source: 'react.error-boundary',
@@ -107,11 +109,9 @@ describe('route render failure capture tags', () => {
       })
     ).toBe(error)
 
-    fireEvent.click(screen.getByRole('button', { name: /rite of repair/i }))
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }))
     expect(reset).toHaveBeenCalledTimes(1)
-    expect(
-      screen.getByText('++ Cogitator fault ++ The Machine Spirit faltered.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('This page could not load')).toBeInTheDocument()
   })
 
   it('tags the app/global-error boundary capture with static route metadata', async () => {
@@ -130,12 +130,8 @@ describe('route render failure capture tags', () => {
       })
     ).toBe(error)
 
-    expect(
-      screen.getByText(
-        '++ Machine Spirit displeased ++ A grave fault has occurred.'
-      )
-    ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /rite of repair/i }))
+    expect(screen.getByText('The app could not start')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }))
     expect(reset).toHaveBeenCalledTimes(1)
   })
 
@@ -156,7 +152,7 @@ describe('route render failure capture tags', () => {
     ).toBe(error)
 
     expect(screen.getByText('Assignments unavailable')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /retry/i }))
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }))
     expect(reset).toHaveBeenCalledTimes(1)
   })
 
@@ -219,9 +215,7 @@ describe('route render failure capture tags', () => {
     const networkTypeError = new TypeError('Load failed')
 
     render(<RouteError error={abortError} reset={vi.fn()} />)
-    expect(
-      screen.getByText('++ Cogitator fault ++ The Machine Spirit faltered.')
-    ).toBeInTheDocument()
+    expect(screen.getByText('This page could not load')).toBeInTheDocument()
 
     render(<BossAssignmentsError error={networkTypeError} reset={vi.fn()} />)
     expect(screen.getByText('Assignments unavailable')).toBeInTheDocument()

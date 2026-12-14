@@ -565,7 +565,8 @@ describe('POST /api/guild/update-api-key', () => {
       mockEncryptApiKey.mockResolvedValue('encrypted-key')
       mockGenerateApiKeyUpdatePayload.mockReturnValue({
         api_key_encrypted: 'encrypted-key',
-        API_Owner: 'Tester'
+        API_Owner: 'Tester',
+        api_key_last_validated: '2026-04-10T12:00:00.000Z'
       })
       mockFetch.mockResolvedValue({
         ok: true,
@@ -585,7 +586,10 @@ describe('POST /api/guild/update-api-key', () => {
         }
       )
 
-      await POST(request)
+      const response = await POST(request)
+      expect((await response.json()).verified_at).toBe(
+        '2026-04-10T12:00:00.000Z'
+      )
 
       expect(mockGenerateApiKeyUpdatePayload).toHaveBeenCalledWith(
         'encrypted-key',
@@ -594,7 +598,7 @@ describe('POST /api/guild/update-api-key', () => {
       )
 
       expect(capturedUpdateSpy).toHaveBeenCalledTimes(1)
-      const writtenPayload = capturedUpdateSpy!.mock.calls[0][0] as Record<
+      const writtenPayload = capturedUpdateSpy!.mock.calls[0]?.[0] as Record<
         string,
         unknown
       >
@@ -647,7 +651,7 @@ describe('POST /api/guild/update-api-key', () => {
       )
 
       expect(capturedUpdateSpy).toHaveBeenCalledTimes(1)
-      const writtenPayload = capturedUpdateSpy!.mock.calls[0][0] as Record<
+      const writtenPayload = capturedUpdateSpy!.mock.calls[0]?.[0] as Record<
         string,
         unknown
       >

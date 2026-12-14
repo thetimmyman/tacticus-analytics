@@ -1,85 +1,87 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import type { SupabaseClient } from '@supabase/supabase-js'
 import { requireRole } from '@/app/lib/auth'
 import { db } from '@/app/lib/db'
 import { clearGuildSettingsCache } from '@/app/lib/calculations/guild-settings'
-import { createComponentLogger } from '@/app/lib/logging'
-
-const logger = createComponentLogger('votlw.actions')
+import { validCutoff, type AwardRuleSnapshot } from './award-settings'
 
 export interface UpdateVOTLWSettingsInput {
   guildCode: string
   applyTokenOffenderFiltering: boolean
   tokenOffenderThreshold: number
   tokenAbuserThreshold: number
+  expected: AwardRuleSnapshot
 }
 
 type UpdateVOTLWSettingsResult =
-  { success: true } | { success: false; error: string }
-
-const MIN_THRESHOLD = 1
-const MAX_THRESHOLD = 14
-
-function clampThreshold(value: number, fallback: number): number {
-  if (!Number.isFinite(value)) return fallback
-  return Math.max(MIN_THRESHOLD, Math.min(MAX_THRESHOLD, Math.round(value)))
-}
+  { success: true } | { success: false; error: string; conflict?: boolean }
 
 export async function updateVOTLWSettingsAction(
   input: UpdateVOTLWSettingsInput
 ): Promise<UpdateVOTLWSettingsResult> {
   try {
     const { profile } = await requireRole('officer')
-
+    const {
+      guildCode,
+      tokenOffenderThreshold: offender,
+      tokenAbuserThreshold: abuser,
+      expected
+    } = input
     if (
-      (profile.guild_code ?? '').toUpperCase() !== input.guildCode.toUpperCase()
+      !profile.guild_code ||
+      profile.guild_code.toUpperCase() !== guildCode.toUpperCase()
     ) {
       return {
         success: false,
         error: 'You can only update settings for your own guild.'
       }
     }
-
-    const offenderThreshold = clampThreshold(input.tokenOffenderThreshold, 4)
-    const abuserThreshold = clampThreshold(input.tokenAbuserThreshold, 5)
-
-    if (abuserThreshold < offenderThreshold) {
-      return {
-        success: false,
-        error:
-          'Abuser threshold must be greater than or equal to the offender threshold.'
-      }
+    if (
+      !expected ||
+      typeof input.applyTokenOffenderFiltering !== 'boolean' ||
+      typeof expected.applyTokenOffenderFiltering !== 'boolean' ||
+      !validCutoff(offender, expected.tokenOffenderThreshold) ||
+      !validCutoff(abuser, expected.tokenAbuserThreshold) ||
+      abuser < offender
+    ) {
+      return { success: false, error: 'Check the two token thresholds.' }
     }
-
     const supabase = await db()
-    // Untyped client: the generated DB types lack `apply_token_offender_filtering`.
-    const { error } = await (supabase as unknown as SupabaseClient)
+    // Match the original rule in the update itself so a second officer
+    // cannot unknowingly replace changes made after this page opened.
+    let update = supabase
       .from('guild_config')
       .update({
         apply_token_offender_filtering: input.applyTokenOffenderFiltering,
-        token_offender_threshold: offenderThreshold,
-        token_abuser_threshold: abuserThreshold,
+        token_offender_threshold: offender,
+        token_abuser_threshold: abuser,
         updated_at: new Date().toISOString()
       })
-      .eq('guild_code', input.guildCode)
-
-    if (error) {
-      logger.error(
-        { guildCode: input.guildCode, error: error.message },
-        'Failed to update VOTLW settings'
+      .eq('guild_code', profile.guild_code)
+      .eq(
+        'apply_token_offender_filtering',
+        expected.applyTokenOffenderFiltering
       )
-      return { success: false, error: 'Failed to save VOTLW settings.' }
+    for (const [column, value] of [
+      ['token_offender_threshold', expected.tokenOffenderThreshold],
+      ['token_abuser_threshold', expected.tokenAbuserThreshold]
+    ] as const) {
+      update =
+        value === null ? update.is(column, null) : update.eq(column, value)
     }
-
-    await clearGuildSettingsCache(input.guildCode)
+    const { data, error } = await update.select('guild_code').maybeSingle()
+    if (error) return { success: false, error: 'Unable to confirm the save.' }
+    if (!data)
+      return {
+        success: false,
+        conflict: true,
+        error: 'Refresh the guild settings and check for changes.'
+      }
+    await clearGuildSettingsCache(profile.guild_code)
     revalidatePath('/votlw')
-
     return { success: true }
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'Unable to save VOTLW settings.'
-    return { success: false, error: message }
+  } catch {
+    return { success: false, error: 'Unable to confirm the save.' }
   }
 }

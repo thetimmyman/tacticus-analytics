@@ -41,4 +41,41 @@ describe('useMetaAtlasPersonalization', () => {
     rerender({ enabled: true })
     expect(usePlayerCurrentTeams).toHaveBeenLastCalledWith('106', true)
   })
+  it('refreshes the plan when the representative team moves to a different stage or encounter', () => {
+    const read = (rarity_set: string, encounter_index: number) =>
+      usePlayerCurrentTeams.mockReturnValue({
+        data: {
+          current_teams: [
+            {
+              boss_type: 'Example',
+              current_team: 'Hero One',
+              current_team_hash: 'one',
+              rarity_set,
+              encounter_index
+            }
+          ]
+        },
+        isFetched: true,
+        isLoading: false,
+        isError: false
+      })
+    read('L1', 0)
+    const { result, rerender } = renderHook(() =>
+      useMetaAtlasPersonalization({
+        season: '106',
+        canPersonalize: true,
+        rosterEntries: ['Hero One'],
+        rosterSignature: 'example',
+        rosterNames: ['Hero One']
+      })
+    )
+    const first = result.current.personalizedPayload?.key
+    read('M1', 0)
+    rerender()
+    const second = result.current.personalizedPayload?.key
+    expect(second).not.toEqual(first)
+    read('M1', 1)
+    rerender()
+    expect(result.current.personalizedPayload?.key).not.toEqual(second)
+  })
 })

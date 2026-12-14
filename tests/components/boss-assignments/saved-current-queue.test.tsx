@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import SavedCurrentQueueClient from '@/app/(dashboard)/boss-assignments/current/SavedCurrentQueueClient'
 
 const props = {
@@ -41,15 +41,25 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('saved current queue ordinary interface', () => {
   it('reads persisted intent for a member without calculating or mutating', async () => {
-    const request = vi.fn<typeof fetch>(async () => Response.json(saved))
+    const pending = deferred<Response>()
+    const request = vi.fn<typeof fetch>(() => pending.promise)
     vi.stubGlobal('fetch', request)
     const { container } = render(<SavedCurrentQueueClient {...props} />)
+    // The section is visible before its saved allocations arrive.
+    const region = screen.getByRole('region', {
+      name: 'Saved assignment intent'
+    })
+    expect(region).not.toHaveTextContent('Saved member')
     expect(
-      await screen.findByRole('region', { name: 'Saved assignment intent' })
-    ).toHaveTextContent('Saved member')
+      within(region).getByRole('button', {
+        name: 'Reload current saved season'
+      })
+    ).toBeDisabled()
+    await act(async () => pending.resolve(Response.json(saved)))
     expect(
-      screen.getByRole('region', { name: 'Saved assignment intent' })
-    ).toHaveTextContent('Riptide')
+      await within(region).findByRole('rowheader', { name: 'Saved member' })
+    ).toBeInTheDocument()
+    expect(region).toHaveTextContent('Riptide')
     expect(
       screen.queryByRole('button', { name: 'Calculate saved queue' })
     ).not.toBeInTheDocument()

@@ -52,6 +52,26 @@ describe('useMetaAtlasFiltersState tab URL state', () => {
     urlSync.sync.mockReset()
   })
 
+  it('keeps the trend stage with the link without changing the team filters', () => {
+    navigation.search = 'season=106&tab=trends&trendStage=L1&rarity=M1'
+    const { result, rerender } = renderHook(() =>
+      useMetaAtlasFiltersState(seasonFilters, null, tabOptions)
+    )
+    expect(result.current.trendStage).toBe('L1')
+    act(() => result.current.setTrendStage('all'))
+    expect(result.current.trendStage).toBe('all')
+    expect(result.current.selectedRaritySets).toEqual(new Set(['M1']))
+    expect(urlSync.sync.mock.calls.at(-1)?.[0]).toMatchObject({
+      trendStage: 'all',
+      activeTab: 'trends'
+    })
+    navigation.search = 'tab=trends&trendStage=all&rarity=M1'
+    rerender()
+    navigation.search = 'tab=trends&trendStage=L1&rarity=M1'
+    rerender()
+    expect(result.current.trendStage).toBe('L1')
+  })
+
   it('follows URL changes from browser back and forward navigation', () => {
     navigation.search = 'season=106&tab=team-ideas'
     const { result, rerender } = renderHook(() =>

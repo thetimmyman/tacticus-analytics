@@ -78,13 +78,20 @@ export function usePlayerSelection(
       const choice =
         choices && Object.hasOwn(choices, label) ? choices[label] : undefined
       const player = choice?.player ?? label
+      // Never clear a loaded report if its request key would stay the same.
+      // A namesake in a different guild is a distinct request.
       const previous = stateRef.current
+      const activeGuild =
+        previous.selection.pickedGuild ??
+        previous.context?.resolvedGuild ??
+        previous.selection.guild
       if (
-        previous.stats &&
         player === previous.selection.player &&
-        choice?.guild === previous.selection.pickedGuild
+        (!choice || choice.guild === activeGuild)
       ) {
-        dispatch({ type: 'SET_SEARCH_TERM', payload: player })
+        if (previous.searchTerm !== player) {
+          dispatch({ type: 'SET_SEARCH_TERM', payload: player })
+        }
         return
       }
       pendingRankingRef.current = null

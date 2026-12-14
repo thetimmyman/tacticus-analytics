@@ -1,5 +1,6 @@
 import type {
   ClusterGuildSummary,
+  ClusterSetupIssue,
   ClusterSummary,
   OnboardingJob,
   OnboardingProgress
@@ -15,12 +16,17 @@ export interface SyncStatusMeta {
   updated_at: string | null
 }
 
+export type ClusterActionIssue =
+  | { action: 'create' | 'add'; message: string }
+  | { action: 'queue'; guildCode: string; message: string }
+
 export type PendingAction =
   | null
   | 'mode'
   | 'existing'
   | 'new'
   | 'sync'
+  | 'claim'
   | 'refresh'
   | 'cluster_create'
   | 'cluster_guild'
@@ -37,6 +43,7 @@ export interface OnboardingDashboardProps {
   initialJob: OnboardingJob | null
   initialCluster: ClusterSummary | null
   initialClusterGuilds: ClusterGuildSummary[]
+  initialClusterIssue?: ClusterSetupIssue | null
   /** `null` = not known yet for the current guild. */
   guildAwaitingFirstClaim?: boolean | null
   /** True only when this account also holds the guild's registration receipt. `null` = unknown. */

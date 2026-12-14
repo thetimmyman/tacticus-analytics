@@ -109,6 +109,7 @@ export const GET = withErrorHandler(
         id: z.id,
         zoneType: z.zone_type,
         assignedPlayer: z.assigned_players?.[0] ?? null,
+        assignedPlayers: z.assigned_players ?? [],
         status: mapZoneStatus(z.zone_status),
         offense: {
           attacks: offAtk,

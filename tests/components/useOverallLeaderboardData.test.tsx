@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { UserDataContext } from '@/app/lib/utils/data-access'
 import { useOverallLeaderboardData } from '@/app/(dashboard)/leaderboards/components/overall-leaderboard/useOverallLeaderboardData'
 
@@ -183,5 +183,60 @@ describe('useOverallLeaderboardData', () => {
       { err: expect.any(Error) },
       'Cluster overall leaderboard RPC failed'
     )
+  })
+
+  it('separates failed and empty responses, and lets the user retry', async () => {
+    dependencies.overallRpc
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValueOnce([])
+    const onPlayersLoaded = vi.fn()
+    const { result } = renderHook(() =>
+      useOverallLeaderboardData({
+        season: '106',
+        userGuild: 'AAA',
+        context: CONTEXT,
+        contextLoading: false,
+        onPlayersLoaded
+      })
+    )
+    await waitFor(() => expect(result.current.failed).toBe(true))
+    act(() => result.current.retry())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.failed).toBe(false)
+    expect(result.current.players).toHaveLength(0)
+    expect(dependencies.historicalRpc).not.toHaveBeenCalled()
+    expect(dependencies.overallRpc).toHaveBeenCalledTimes(2)
+  })
+  it('keeps older reads from changing the visible season and reports a missing history source', async () => {
+    let release!: (value: unknown[]) => void
+    dependencies.overallRpc.mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve
+      })
+    )
+    dependencies.historicalRpc.mockRejectedValueOnce(new Error('No history'))
+    const onPlayersLoaded = vi.fn()
+    const { result, rerender } = renderHook(
+      ({ season }) =>
+        useOverallLeaderboardData({
+          season,
+          userGuild: 'AAA',
+          context: CONTEXT,
+          contextLoading: false,
+          onPlayersLoaded
+        }),
+      { initialProps: { season: '105' } }
+    )
+    rerender({ season: '106' })
+    await waitFor(() =>
+      expect(result.current.players[0]?.displayName).toBe('Alpha')
+    )
+    expect(result.current.historyUnavailable).toBe(true)
+    await act(async () => {
+      release([])
+    })
+    expect(result.current.players[0]?.displayName).toBe('Alpha')
+    expect(result.current.failed).toBe(false)
+    expect(onPlayersLoaded).toHaveBeenCalledOnce()
   })
 })

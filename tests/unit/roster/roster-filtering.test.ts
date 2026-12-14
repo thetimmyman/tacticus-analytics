@@ -155,6 +155,32 @@ describe('filterAndSortUnits', () => {
     ).toEqual(['calgar', 'gulgortz', 'cawl'])
   })
 
+  it('applies exactly the supplied average ability bounds, including levels above six', () => {
+    const rows = [
+      {
+        ...units[0]!,
+        id: 'high',
+        abilities: [
+          { id: 'a', level: 42 },
+          { id: 'p', level: 35 }
+        ]
+      },
+      { ...units[0]!, id: 'recorded-zero', abilities: [{ id: 'a', level: 0 }] },
+      { ...units[0]!, id: 'missing', abilities: [] }
+    ]
+    const matching = (abilityMin: string, abilityMax: string) =>
+      filterAndSortUnits(
+        rows,
+        { ...DEFAULT_CRITERIA, abilityMin, abilityMax },
+        NO_META
+      ).map((u) => u.id)
+    expect(matching('38', '')).toEqual(['high'])
+    expect(matching('38.5', '38.5')).toEqual(['high'])
+    expect(matching('', '38')).toEqual(['recorded-zero'])
+    expect(matching('0', '0')).toEqual(['recorded-zero'])
+    expect(matching('', '')).toHaveLength(3)
+  })
+
   it('sorts by rank desc by default and name asc when asked', () => {
     const byRank = filterAndSortUnits(units, DEFAULT_CRITERIA, NO_META)
     expect(byRank.map((u) => u.rank)).toEqual([20, 14, 9, 3])

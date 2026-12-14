@@ -93,7 +93,7 @@ export function ModeTogglePillGroup<T extends string>({
       className={clsx(
         'inline-flex max-w-full flex-wrap gap-1',
         appearance === 'grouped'
-          ? 'w-full min-w-0 items-stretch rounded-lg border border-(--card-border) bg-(--card-bg) sm:w-auto sm:items-center'
+          ? 'w-full min-w-0 items-stretch rounded-lg border border-(--card-border) bg-(--surface-well) sm:w-auto sm:items-center'
           : 'items-center',
         appearance === 'grouped' && (compact ? 'p-0.5' : 'p-1'),
         className

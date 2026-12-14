@@ -1,8 +1,24 @@
+import {
+  type PrimarySource,
+  readScoringConfig
+} from '@/app/lib/roster-development/scoring-config'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
 import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
 import { getPlayerApiKey } from '@tacticus/app-core/api-key-helper'
-import { tacticusAPI } from '@/app/lib/api/tacticus-client'
+import { completeRows } from '@/app/lib/analytics/complete-rows'
+import {
+  buildHeroCatalog,
+  HERO_MAPPINGS_SELECT
+} from '@/app/lib/catalogs/heroes'
+import {
+  memberRoster,
+  scoreRosterAgainstThresholds
+} from '@/app/lib/roster-development/member-roster'
+import {
+  resolveMachinesOfWar,
+  tacticusAPI
+} from '@/app/lib/api/tacticus-client'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('api.roster-development.member-gaps')
 import { checkFeatureAccess } from '@/app/lib/services/feature-release-service'
@@ -28,20 +44,10 @@ import {
 
 export const dynamic = 'force-dynamic'
 
-const DEFAULT_TIERS = {
-  optimal: 100,
-  strong: 80,
-  suitable: 60
-}
-
-const DEFAULT_RARITY_SETS = ['M1', 'L5']
 const MAIN_ENCOUNTER_FILTER = 'encounter_index.is.null,encounter_index.eq.0'
 const MIN_META_ATTACK_COUNT = 30
 // Runaway guard on sequential live lookups (guilds cap at 30 members).
 const MAX_MEMBER_GAP_LIVE_LOOKUPS = 40
-const FALLBACK_SEASON = '83'
-
-type PrimarySource = 'playbook' | 'global_thresholds'
 
 type ScoreStatus = 'optimal' | 'strong' | 'suitable' | 'weak'
 
@@ -69,6 +75,8 @@ interface MemberGapData {
   has_roster: boolean
   has_api_key: boolean
   roster_count: number
+  machine_count: number
+  lookup_limited: boolean
   overall_score: number | null
   performance_vs_guild_avg: number | null
   status: MemberStatus
@@ -83,6 +91,9 @@ interface MemberGapsResponse {
   targets_label: string
   coach_mode: boolean
   active_source: PrimarySource | null
+  performance_unavailable: boolean
+  benchmark_stage: string | null
+  tiers: { optimal: number; strong: number; suitable: number }
 }
 
 type ScoringTarget = {
@@ -95,51 +106,12 @@ type ScoringTarget = {
 
 const DEFAULT_SOURCE_ORDER: PrimarySource[] = ['playbook', 'global_thresholds']
 
-const isPrimarySource = (value: unknown): value is PrimarySource =>
-  value === 'playbook' || value === 'global_thresholds'
-
-const rankRaritySet = (value: string) => {
-  const match = value.match(/^([LM])(\d+)$/i)
-  if (!match) return -1
-  const prefix = match[1]?.toUpperCase()
-  const setNumber = Number.parseInt(match[2] ?? '', 10)
-  if (!prefix || !Number.isFinite(setNumber)) return -1
-  return (prefix === 'M' ? 100 : 0) + setNumber
-}
-
 const resolveRarityFromRaritySet = (raritySet: string | null) => {
   if (!raritySet) return null
   const prefix = raritySet.trim().toUpperCase().charAt(0)
   if (prefix === 'M') return 'Mythic'
   if (prefix === 'L') return 'Legendary'
   return null
-}
-
-const parseTierValue = (value: unknown, fallback: number) => {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(0, Math.min(100, Math.round(parsed)))
-}
-
-const resolveTierConfig = (
-  row?: {
-    tier_optimal_pct?: number | null
-    tier_strong_pct?: number | null
-    tier_suitable_pct?: number | null
-  } | null
-) => {
-  const optimal = parseTierValue(row?.tier_optimal_pct, DEFAULT_TIERS.optimal)
-  const strong = parseTierValue(row?.tier_strong_pct, DEFAULT_TIERS.strong)
-  const suitable = parseTierValue(
-    row?.tier_suitable_pct,
-    DEFAULT_TIERS.suitable
-  )
-
-  return {
-    optimal: Math.max(optimal, strong, suitable),
-    strong: Math.min(Math.max(strong, suitable), optimal),
-    suitable: Math.min(suitable, strong, optimal)
-  }
 }
 
 const buildSourceOrder = (primary: PrimarySource) => [
@@ -162,167 +134,6 @@ const resolveCoachHighlight = (
   tiers: { optimal: number; strong: number },
   coachMode: boolean
 ) => coachMode && score < tiers.optimal && score >= tiers.strong
-
-const fetchAvailableRaritySets = async (supabase: TypedSupabaseClient) => {
-  const { data, error } = (await supabase.rpc(
-    'get_meta_atlas_distinct_rarity_sets'
-  )) as unknown as {
-    data: Array<{ rarity_set?: string | null }> | null
-    error: unknown
-  }
-
-  if (!error && Array.isArray(data)) {
-    const sorted = data
-      .map((row) => row.rarity_set ?? null)
-      .filter((value): value is string => Boolean(value))
-      .sort((a, b) => rankRaritySet(b) - rankRaritySet(a))
-    if (sorted.length > 0) {
-      return sorted
-    }
-  }
-
-  return DEFAULT_RARITY_SETS
-}
-
-const resolveScoringConfig = async (
-  supabase: TypedSupabaseClient,
-  guildCode: string
-) => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const supabaseAny = supabase as any
-  const { data: configRow, error } = await supabaseAny
-    .from('guild_roster_scoring_config')
-    .select(
-      'primary_source, strength_target_rarity_set, tier_optimal_pct, tier_strong_pct, tier_suitable_pct'
-    )
-    .eq('guild_code', guildCode)
-    .maybeSingle()
-
-  if (error) {
-    logger.warn({ error, guildCode }, 'Failed to load roster scoring config')
-  }
-
-  const availableRaritySets = await fetchAvailableRaritySets(supabase)
-  const defaultRaritySet = availableRaritySets[0] ?? null
-  const tiers = resolveTierConfig(configRow ?? null)
-
-  const primarySource = isPrimarySource(configRow?.primary_source)
-    ? configRow?.primary_source
-    : 'playbook'
-
-  const strengthTarget =
-    configRow?.strength_target_rarity_set &&
-    availableRaritySets.includes(configRow.strength_target_rarity_set)
-      ? configRow.strength_target_rarity_set
-      : defaultRaritySet
-
-  return {
-    config: {
-      primary_source: primarySource,
-      strength_target_rarity_set: strengthTarget,
-      tiers
-    },
-    defaultRaritySet
-  }
-}
-
-const evaluateHeroAgainstThresholdWithReason = (
-  heroRank: number | null,
-  heroActiveAbility: number | null,
-  heroPassiveAbility: number | null,
-  threshold: GlobalThreshold
-) => {
-  if (heroRank == null) return { passes: false, reason: 'Missing rank data' }
-  if (heroRank < threshold.min_rank_index) {
-    return { passes: false, reason: `Below ${threshold.min_rank}` }
-  }
-
-  if (threshold.min_ability_active != null) {
-    if (heroActiveAbility == null)
-      return { passes: false, reason: 'Missing active ability data' }
-    if (heroActiveAbility < threshold.min_ability_active) {
-      return {
-        passes: false,
-        reason: `Active < ${threshold.min_ability_active}`
-      }
-    }
-  }
-
-  if (threshold.min_ability_passive != null) {
-    if (heroPassiveAbility == null)
-      return { passes: false, reason: 'Missing passive ability data' }
-    if (heroPassiveAbility < threshold.min_ability_passive) {
-      return {
-        passes: false,
-        reason: `Passive < ${threshold.min_ability_passive}`
-      }
-    }
-  }
-
-  return { passes: true }
-}
-
-const scoreRosterAgainstThresholds = (
-  roster: Map<
-    string,
-    {
-      rank: number | null
-      activeAbility: number | null
-      passiveAbility: number | null
-    }
-  >,
-  heroNames: string[],
-  thresholds: GlobalThreshold[]
-): RosterStrengthScore => {
-  const strongThreshold =
-    thresholds.find((t) => t.strength_level === 'Strong') ||
-    thresholds.find((t) => t.strength_level === 'Suitable') ||
-    thresholds[0] ||
-    null
-
-  const details: RosterStrengthScore['details'] = []
-  let passing = 0
-  let failing = 0
-  let missing = 0
-
-  for (const heroName of heroNames) {
-    const heroData = roster.get(heroName.toLowerCase())
-
-    if (!heroData) {
-      missing++
-      details.push({ heroName, passes: false, reason: 'Hero not in roster' })
-      continue
-    }
-
-    if (!strongThreshold) {
-      failing++
-      details.push({ heroName, passes: false, reason: 'No global threshold' })
-      continue
-    }
-
-    const result = evaluateHeroAgainstThresholdWithReason(
-      heroData.rank,
-      heroData.activeAbility,
-      heroData.passiveAbility,
-      strongThreshold
-    )
-
-    if (result.passes) {
-      passing++
-    } else {
-      failing++
-    }
-
-    details.push({ heroName, passes: result.passes, reason: result.reason })
-  }
-
-  const total = heroNames.length
-  const score = passing
-  const maxScore = total
-  const percentage = total > 0 ? Math.round((passing / total) * 100) : 0
-
-  return { score, maxScore, percentage, passing, failing, missing, details }
-}
 
 const fetchPlaybookTargets = async (
   supabase: TypedSupabaseClient,
@@ -412,7 +223,7 @@ const fetchGlobalThresholdTargets = async (
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const supabaseAny = supabase as any
   const rarity = resolveRarityFromRaritySet(raritySet)
-  if (!rarity) {
+  if (!rarity || !raritySet) {
     return {
       targets: [] as ScoringTarget[],
       thresholds: [] as GlobalThreshold[]
@@ -425,23 +236,43 @@ const fetchGlobalThresholdTargets = async (
     return { targets: [] as ScoringTarget[], thresholds }
   }
 
-  const { data: metaRows, error } = await supabaseAny
-    .from('meta_atlas_data')
-    .select('boss_type, team_composition, damage_p90, attack_count')
-    .eq('rarity_set', raritySet)
-    .eq('season', season)
-    .or(MAIN_ENCOUNTER_FILTER)
-    .not('team_composition', 'is', null)
-    .gte('attack_count', MIN_META_ATTACK_COUNT)
-    .order('damage_p90', { ascending: false })
-
-  if (error || !metaRows || metaRows.length === 0) {
-    logger.warn(
-      { error, raritySet, season },
-      'Global threshold targets unavailable'
+  let metaRows: Array<{ boss_type: string; team_composition: string | null }>
+  try {
+    metaRows = await completeRows(
+      (from, to) =>
+        supabase
+          .from('meta_atlas_data')
+          .select(
+            'team_hash,boss_type,team_composition,damage_p90,attack_count,encounter_index,rarity,set_num',
+            { count: 'exact' }
+          )
+          .eq('rarity_set', raritySet)
+          .eq('season', season)
+          .or(MAIN_ENCOUNTER_FILTER)
+          .not('team_composition', 'is', null)
+          .gte('attack_count', MIN_META_ATTACK_COUNT)
+          .order('damage_p90', { ascending: false, nullsFirst: false })
+          .order('team_hash')
+          .order('boss_type')
+          .order('encounter_index')
+          .order('rarity')
+          .order('set_num')
+          .range(from, to),
+      (row) =>
+        JSON.stringify([
+          row.team_hash,
+          row.boss_type,
+          row.encounter_index,
+          row.rarity,
+          row.set_num
+        ])
     )
-    return { targets: [] as ScoringTarget[], thresholds }
+  } catch {
+    throw Errors.fromResponse(503, {
+      error: 'The full set of benchmark targets is unavailable.'
+    })
   }
+  if (!metaRows.length) return { targets: [] as ScoringTarget[], thresholds }
 
   const bossMap = new Map<string, { team_composition: string }>()
   for (const row of metaRows as Array<{
@@ -526,19 +357,30 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
 
     const searchParams = request.nextUrl.searchParams
     const coachMode = searchParams.get('coach_mode') === 'true'
-    const requestedSeason = searchParams.get('season')
+    const requestedSeason = searchParams.get('season')?.trim()
 
     const serviceClient = serviceDb()
 
     const { data: seasonData } = requestedSeason
       ? { data: requestedSeason }
       : await serviceClient.rpc('get_latest_season')
-    const season = seasonData || requestedSeason || FALLBACK_SEASON
+    if (typeof seasonData !== 'string' || !seasonData.trim())
+      throw Errors.fromResponse(503, { error: 'Season unavailable.' })
+    const season = seasonData.trim()
 
-    const { config: scoringConfig } = await resolveScoringConfig(
+    const { config } = await readScoringConfig(
       serviceClient,
-      profile.guild_code
+      profile.guild_code,
+      true
     )
+    const scoringConfig = {
+      ...config,
+      tiers: {
+        optimal: config.tier_optimal_pct,
+        strong: config.tier_strong_pct,
+        suitable: config.tier_suitable_pct
+      }
+    }
 
     const sourceOrder = buildSourceOrder(scoringConfig.primary_source)
 
@@ -596,6 +438,31 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
       throw Errors.fromResponse(500, { error: 'Failed to load guild members' })
     }
 
+    const requiredNames = Array.from(
+      new Set(
+        targets.flatMap(
+          (target) =>
+            target.hero_names ??
+            target.hero_requirements?.map((item) => item.hero_name) ??
+            []
+        )
+      )
+    )
+    const heroSample = members.some(
+      (member) =>
+        member.tacticus_api_key_encrypted && member.api_key_is_valid !== false
+    )
+      ? await serviceClient.from('hero_mappings').select(HERO_MAPPINGS_SELECT)
+      : { data: [], error: null }
+    if (heroSample.error || !heroSample.data)
+      throw Errors.fromResponse(503, { error: 'Unit names are unavailable.' })
+    const catalog = buildHeroCatalog(heroSample.data)
+    const nameCounts = new Map<string, number>()
+    for (const member of members) {
+      const name = member.display_name?.trim().toLowerCase()
+      if (name) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
+    }
+    let performanceUnavailable = false
     let performanceMap = new Map<
       string,
       Array<{ player_vs_guild_avg: number }>
@@ -603,80 +470,49 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     try {
       const performanceData = await getBossPerformance(
         profile.guild_code,
-        season
+        season,
+        { measuredOnly: true }
       )
       performanceMap = buildPerformanceMap(performanceData)
     } catch (error) {
+      performanceUnavailable = true
       logger.warn({ error }, 'Member gaps: boss performance unavailable')
     }
 
     const memberGaps: MemberGapData[] = []
     let liveLookupsUsed = 0
-    let liveLookupCapLogged = false
 
     for (const member of members) {
       const hasApiKey = !!(
         member.tacticus_api_key_encrypted && member.api_key_is_valid !== false
       )
 
-      const roster = new Map<
-        string,
-        {
-          rank: number | null
-          activeAbility: number | null
-          passiveAbility: number | null
-        }
-      >()
-      let hasRoster = false
-      let rosterCount = 0
-
+      let snapshot: ReturnType<typeof memberRoster> | null = null
       const underLiveLookupCap = liveLookupsUsed < MAX_MEMBER_GAP_LIVE_LOOKUPS
-      if (hasApiKey && !underLiveLookupCap && !liveLookupCapLogged) {
-        liveLookupCapLogged = true
-        logger.warn(
-          { members: members.length, cap: MAX_MEMBER_GAP_LIVE_LOOKUPS },
-          'Member gaps: live roster lookups truncated to per-request cap'
-        )
-      }
-
       if (hasApiKey && underLiveLookupCap) {
         try {
-          liveLookupsUsed += 1
+          liveLookupsUsed++
           const apiKey = await getPlayerApiKey(member)
-          if (apiKey) {
-            const player = await tacticusAPI.getPlayer(apiKey)
-            if (player?.units) {
-              hasRoster = true
-              rosterCount = player.units.length
-              for (const unit of player.units) {
-                const name = (unit.name || unit.id || '').toLowerCase()
-                if (name) {
-                  const activeAbility =
-                    unit.abilities?.find((a) => a.id === 'active')?.level ??
-                    null
-                  const passiveAbility =
-                    unit.abilities?.find((a) => a.id === 'passive')?.level ??
-                    null
-                  roster.set(name, {
-                    rank: unit.rank ?? null,
-                    activeAbility,
-                    passiveAbility
-                  })
-                }
-              }
-            }
-          }
-        } catch (err) {
-          logger.warn(
-            { playerId: member.player_id, error: err },
-            'Failed to fetch member roster'
-          )
+          const player = apiKey ? await tacticusAPI.getPlayer(apiKey) : null
+          if (player)
+            snapshot = memberRoster(
+              player.units ?? [],
+              resolveMachinesOfWar(player),
+              requiredNames,
+              catalog
+            )
+        } catch {
+          logger.warn('Member gaps: a roster was unavailable')
         }
       }
-
-      const performanceEntries = member.display_name
-        ? performanceMap.get(member.display_name.trim().toLowerCase())
-        : undefined
+      const rosterCount = snapshot?.heroCount ?? 0
+      const machineCount = snapshot?.machineCount ?? 0
+      const hasRoster = rosterCount + machineCount > 0
+      const name = member.display_name?.trim().toLowerCase()
+      const performanceEntries =
+        name && nameCounts.get(name) === 1
+          ? performanceMap.get(name)
+          : undefined
       const performanceAvg =
         performanceEntries && performanceEntries.length > 0
           ? Math.round(
@@ -686,37 +522,26 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
               ) / performanceEntries.length
             )
           : null
-
-      if (targets.length === 0) {
+      const profileRow = {
+        player_id: member.player_id,
+        display_name: member.display_name || 'Unknown',
+        has_roster: hasRoster,
+        has_api_key: hasApiKey,
+        roster_count: rosterCount,
+        machine_count: machineCount,
+        lookup_limited: hasApiKey && !underLiveLookupCap,
+        performance_vs_guild_avg: performanceAvg
+      }
+      if (!targets.length || !hasRoster || !snapshot) {
         memberGaps.push({
-          player_id: member.player_id,
-          display_name: member.display_name || 'Unknown',
-          has_roster: hasRoster,
-          has_api_key: hasApiKey,
-          roster_count: rosterCount,
+          ...profileRow,
           overall_score: null,
-          performance_vs_guild_avg: performanceAvg,
-          status: 'no-requirements',
+          status: !targets.length ? 'no-requirements' : 'no-roster',
           target_scores: []
         })
         continue
       }
-
-      if (!hasRoster) {
-        memberGaps.push({
-          player_id: member.player_id,
-          display_name: member.display_name || 'Unknown',
-          has_roster: false,
-          has_api_key: hasApiKey,
-          roster_count: 0,
-          overall_score: null,
-          performance_vs_guild_avg: performanceAvg,
-          status: 'no-roster',
-          target_scores: []
-        })
-        continue
-      }
-
+      const roster = snapshot.lookup
       const targetScores: TargetScore[] = []
       let totalScore = 0
       let scoreCount = 0
@@ -767,13 +592,8 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
           : resolveStatus(overallScore, scoringConfig.tiers)
 
       memberGaps.push({
-        player_id: member.player_id,
-        display_name: member.display_name || 'Unknown',
-        has_roster: hasRoster,
-        has_api_key: hasApiKey,
-        roster_count: rosterCount,
+        ...profileRow,
         overall_score: overallScore,
-        performance_vs_guild_avg: performanceAvg,
         status: overallStatus,
         target_scores: targetScores
       })
@@ -800,7 +620,13 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
       })),
       targets_label: targetsLabel,
       coach_mode: coachMode,
-      active_source: activeSource
+      active_source: activeSource,
+      performance_unavailable: performanceUnavailable,
+      benchmark_stage:
+        activeSource === 'global_thresholds'
+          ? scoringConfig.strength_target_rarity_set
+          : null,
+      tiers: scoringConfig.tiers
     }
 
     return NextResponse.json(response)

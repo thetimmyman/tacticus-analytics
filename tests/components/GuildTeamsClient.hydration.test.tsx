@@ -1,3 +1,5 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { createTestQueryClient } from '@/tests/utils/render'
 import { act } from 'react'
 import { hydrateRoot, type Root } from 'react-dom/client'
 import { renderToString } from 'react-dom/server'
@@ -45,13 +47,18 @@ describe('GuildTeamsClient hydration', () => {
 
   it('hydrates the server heading without a text mismatch when randomness differs', async () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0)
-    container.innerHTML = renderToString(<GuildTeamsClient {...props} />)
+    const wrapper = (
+      <QueryClientProvider client={createTestQueryClient()}>
+        <GuildTeamsClient {...props} />
+      </QueryClientProvider>
+    )
+    container.innerHTML = renderToString(wrapper)
     const serverHeading = container.querySelector('h1')?.textContent
 
     random.mockReturnValue(0.99)
     const onRecoverableError = vi.fn()
     await act(async () => {
-      root = hydrateRoot(container, <GuildTeamsClient {...props} />, {
+      root = hydrateRoot(container, wrapper, {
         onRecoverableError
       })
     })

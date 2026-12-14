@@ -1,810 +1,388 @@
 'use client'
 
-import { useState, useMemo } from 'react'
-import { Card, CardContent } from '@tacticus/ui-kit'
-import { Button } from '@tacticus/ui-kit'
-import { Badge } from '@tacticus/ui-kit'
-import { Input } from '@tacticus/ui-kit'
-import { Textarea } from '@tacticus/ui-kit/textarea'
+import { useId, useMemo, useRef, useState } from 'react'
+import { Button, SegmentedToggle, Skeleton } from '@tacticus/ui-kit'
+import { Cog, Plus, Trash2, X } from 'lucide-react'
+import { ModalShell } from '@/app/components/ui/ModalShell'
 import {
-  RadixDialog,
-  RadixDialogContent,
-  RadixDialogHeader,
-  RadixDialogTitle,
-  RadixDialogClose
-} from '@tacticus/ui-kit/radix-dialog'
-import {
-  RadixSelect,
-  RadixSelectContent,
-  RadixSelectItem,
-  RadixSelectTrigger,
-  RadixSelectValue
-} from '@tacticus/ui-kit/radix-select'
-import {
-  Shield,
-  Sword,
-  Plus,
-  X,
-  Save,
-  Trash,
-  Search,
-  Users,
-  Cog,
-  Edit2,
-  AlertCircle,
-  Filter,
-  ArrowUpDown,
-  Check,
-  Key
-} from 'lucide-react'
-import {
-  type WarLineup,
-  useWarLineups,
-  useHeroMappings,
   usePlayerRoster,
-  useUpsertLineup,
-  useDeleteLineup,
-  getRankName,
-  getRankShortName,
-  getRankColor,
-  getRankBorderColor,
-  FACTIONS,
-  ALLIANCES
+  type HeroMapping,
+  type WarLineup
 } from '../_hooks/useWarLineups'
+import { useWarDraftWarning } from '../_hooks/useWarDraftWarning'
+import { LineupPortrait } from './LineupPortrait'
+import { HeroChoices, MachineChoices } from './LineupPicker'
 import {
-  buildHeroMappingMap,
-  buildLineupSlots,
-  enrichRoster,
-  filterAndSortRoster,
-  filterMachinesOfWar,
-  getAbilityLevels,
-  getStarTierFromProgressionIndex,
-  type LineupSortDirection,
-  type LineupSortField
+  lineupChoices,
+  lookupChoice,
+  pickHero,
+  fieldLabel,
+  type LineupType
 } from './lineup-editor-model'
+import {
+  saveTeam,
+  removeTeam,
+  LineupChanged,
+  type TeamOwner,
+  type TeamValues
+} from './lineup-storage'
 
-interface LineupEditorProps {
-  guildCode: string
-  lineupType: 'defensive' | 'offensive'
-  maxLineups?: number
-  notesPrompt: string
+type Props = {
+  owner: TeamOwner
+  side: LineupType
+  slot: number
+  team?: WarLineup
+  catalog: HeroMapping[]
+  loading: boolean
+  close: () => void
+  saved: (team: WarLineup | null) => Promise<void>
+  reload: () => Promise<void>
+}
+const panes = [
+  { value: 'heroes', label: 'Heroes' },
+  { value: 'machine', label: 'Machine of War' },
+  { value: 'notes', label: 'Notes' }
+] as const
+type Pane = (typeof panes)[number]['value']
+type Decision = 'discard' | 'delete' | 'reload'
+const actions = {
+  discard: {
+    title: 'Discard changes?',
+    confirm: 'Discard changes',
+    description: 'Your edits to this lineup will be lost.'
+  },
+  delete: {
+    title: 'Delete lineup?',
+    confirm: 'Delete lineup',
+    description: 'This removes your saved lineup and its notes.'
+  },
+  reload: {
+    title: 'Reload lineups?',
+    confirm: 'Discard and reload',
+    description: 'Your edits will be lost and the latest teams will be loaded.'
+  }
 }
 
 export default function LineupEditor({
-  guildCode,
-  lineupType,
-  maxLineups,
-  notesPrompt
-}: LineupEditorProps) {
-  const effectiveMaxLineups = maxLineups ?? 50
-  const { data: lineups = [], isLoading: lineupsLoading } = useWarLineups(
-    guildCode,
-    lineupType
+  owner,
+  side,
+  slot,
+  team,
+  catalog,
+  loading,
+  close,
+  saved,
+  reload
+}: Props) {
+  const id = useId()
+  const roster = usePlayerRoster()
+  const source = useMemo(
+    () => lineupChoices(catalog, roster.data),
+    [catalog, roster.data]
   )
-  const { data: heroMappings = [], isLoading: heroesLoading } =
-    useHeroMappings()
-  const {
-    data: roster = [],
-    isLoading: rosterLoading,
-    error: rosterError
-  } = usePlayerRoster()
-  const upsertMutation = useUpsertLineup()
-  const deleteMutation = useDeleteLineup()
-
-  const [editingSlot, setEditingSlot] = useState<number | null>(null)
-  const [editForm, setEditForm] = useState<{
-    lineupName: string
-    heroes: string[]
-    machineOfWar: string | null
-    notes: string
-  }>({
-    lineupName: '',
-    heroes: [],
-    machineOfWar: null,
-    notes: ''
-  })
-
-  const [heroSearch, setHeroSearch] = useState('')
-  const [mowSearch, setMowSearch] = useState('')
-  const [factionFilter, setFactionFilter] = useState<string>('all')
-  const [allianceFilter, setAllianceFilter] = useState<string>('all')
-  const [sortField, setSortField] = useState<LineupSortField>('rank')
-  const [sortDirection, setSortDirection] =
-    useState<LineupSortDirection>('desc')
-
-  const heroMappingMap = useMemo(() => {
-    return buildHeroMappingMap(heroMappings)
-  }, [heroMappings])
-
-  const enrichedRoster = useMemo(
-    () => enrichRoster(roster, heroMappingMap),
-    [roster, heroMappingMap]
-  )
-
-  const machinesOfWar = useMemo(
-    () => heroMappings.filter((h) => h.category === 'MOW'),
-    [heroMappings]
-  )
-
-  const filteredAndSortedRoster = useMemo(() => {
-    return filterAndSortRoster(enrichedRoster, {
-      search: heroSearch,
-      faction: factionFilter,
-      alliance: allianceFilter,
-      sortField,
-      sortDirection
-    })
-  }, [
-    enrichedRoster,
-    heroSearch,
-    factionFilter,
-    allianceFilter,
-    sortField,
-    sortDirection
-  ])
-
-  const filteredMoW = useMemo(() => {
-    return filterMachinesOfWar(machinesOfWar, mowSearch)
-  }, [machinesOfWar, mowSearch])
-
-  const getHeroById = (unitId: string) => heroMappingMap.get(unitId)
-  const getRosterUnit = (unitId: string) =>
-    enrichedRoster.find((u) => u.id === unitId)
-
-  const { lineupMap, slots } = useMemo(
-    () => buildLineupSlots(lineups, effectiveMaxLineups),
-    [lineups, effectiveMaxLineups]
-  )
-
-  const openEditor = (slotNumber: number) => {
-    const existing = lineupMap.get(slotNumber)
-    setEditForm({
-      lineupName:
-        existing?.lineup_name ||
-        `${lineupType === 'defensive' ? 'Defense' : 'Offense'} ${slotNumber}`,
-      heroes: existing?.heroes || [],
-      machineOfWar: existing?.machine_of_war || null,
-      notes: existing?.notes || ''
-    })
-    setEditingSlot(slotNumber)
-    setHeroSearch('')
-    setMowSearch('')
-    setFactionFilter('all')
-    setAllianceFilter('all')
+  const label = fieldLabel(side, slot)
+  const start: TeamValues = {
+    lineup_name: team?.lineup_name ?? label,
+    heroes: team?.heroes ?? [],
+    machine_of_war: team?.machine_of_war ?? null,
+    notes: team?.notes ?? null
   }
-
-  const closeEditor = () => {
-    setEditingSlot(null)
-    setEditForm({ lineupName: '', heroes: [], machineOfWar: null, notes: '' })
+  const [values, set] = useState(start)
+  const [pane, show] = useState<Pane>('heroes')
+  const [decision, ask] = useState<Decision>()
+  const [error, report] = useState<'save' | 'delete' | 'changed' | 'reload'>()
+  const [busy, wait] = useState(false)
+  const lock = useRef(false)
+  const name = values.lineup_name.trim() || label
+  const dirty = JSON.stringify(start) !== JSON.stringify(values)
+  const conflict = error === 'changed' || error === 'reload'
+  const chosen = values.heroes.map((hero) => lookupChoice(source, hero))
+  const unique = new Set(chosen.map((h) => h.id)).size === chosen.length
+  const selected = values.machine_of_war
+    ? lookupChoice(source, values.machine_of_war)
+    : undefined
+  useWarDraftWarning(dirty)
+  function change(patch: Partial<TeamValues>) {
+    if (lock.current) return
+    if (!conflict) report(undefined)
+    set((prev) => ({ ...prev, ...patch }))
   }
-
-  const toggleHero = (unitId: string) => {
-    if (editForm.heroes.includes(unitId)) {
-      setEditForm((prev) => ({
-        ...prev,
-        heroes: prev.heroes.filter((h) => h !== unitId)
-      }))
-    } else if (editForm.heroes.length < 5) {
-      setEditForm((prev) => ({ ...prev, heroes: [...prev.heroes, unitId] }))
+  function toggle(hero: string) {
+    change({ heroes: pickHero(values.heroes, hero, source) })
+  }
+  function cancel() {
+    if (lock.current) return
+    if (dirty) ask('discard')
+    else close()
+  }
+  async function commit(action: 'save' | Decision) {
+    if (lock.current) return
+    if (action === 'discard') {
+      close()
+      return
+    }
+    if (action === 'delete' && !team) return
+    if (action === 'save' && (!dirty || !unique || conflict)) return
+    lock.current = true
+    wait(true)
+    try {
+      if (action === 'reload') await reload()
+      else if (action === 'delete' && team) {
+        await removeTeam(owner, team)
+        await saved(null)
+      } else {
+        const result = await saveTeam(
+          owner,
+          side,
+          slot,
+          { ...values, lineup_name: name },
+          team
+        )
+        await saved(result)
+      }
+    } catch (reason) {
+      report(reason instanceof LineupChanged ? 'changed' : action)
+      ask(undefined)
+    } finally {
+      lock.current = false
+      wait(false)
     }
   }
-
-  const setMoW = (unitId: string | null) => {
-    setEditForm((prev) => ({ ...prev, machineOfWar: unitId }))
-  }
-
-  const saveLineup = async () => {
-    if (editingSlot === null) return
-
-    await upsertMutation.mutateAsync({
-      guildCode,
-      lineupType,
-      slotNumber: editingSlot,
-      lineupName:
-        editForm.lineupName ||
-        `${lineupType === 'defensive' ? 'Defense' : 'Offense'} ${editingSlot}`,
-      heroes: editForm.heroes,
-      machineOfWar: editForm.machineOfWar,
-      notes: editForm.notes || null
-    })
-    closeEditor()
-  }
-
-  const deleteLineup = async (lineup: WarLineup) => {
-    await deleteMutation.mutateAsync({
-      id: lineup.id,
-      guildCode,
-      lineupType
-    })
-  }
-
-  const isLoading = lineupsLoading || heroesLoading
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <div className="text-secondary-wh40k">Loading lineups...</div>
-      </div>
-    )
-  }
-
-  const Icon = lineupType === 'defensive' ? Shield : Sword
-  const hasRoster = roster.length > 0
-  const noApiKey = rosterError?.message?.includes('API key')
-
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
-        {slots.map((slotNumber) => {
-          const lineup = lineupMap.get(slotNumber)
-          const isEmpty =
-            !lineup || (lineup.heroes.length === 0 && !lineup.machine_of_war)
-
-          return (
-            <Card
-              key={slotNumber}
-              className={`relative transition-all hover:border-[color-mix(in_srgb,var(--accent)_50%,transparent)] cursor-pointer ${
-                isEmpty
-                  ? 'border-dashed border-card-border/20'
-                  : 'border-(--border)'
-              }`}
-              onClick={() => openEditor(slotNumber)}
-            >
-              <CardContent className="p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <div
-                      className={`p-1.5 rounded ${
-                        lineupType === 'defensive'
-                          ? 'bg-blue-500/20 text-blue-400'
-                          : 'bg-red-500/20 text-red-400'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <span className="text-xs font-medium text-primary-wh40k truncate max-w-[100px]">
-                      {lineup?.lineup_name || `Slot ${slotNumber}`}
-                    </span>
-                  </div>
-                  <Edit2 className="h-3 w-3 text-secondary-wh40k" />
-                </div>
-
-                {isEmpty ? (
-                  <div className="text-center py-4">
-                    <Plus className="h-6 w-6 text-(--text-tertiary) mx-auto mb-1" />
-                    <p className="text-[11px] text-(--text-tertiary)">
-                      Add Lineup
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap gap-1">
-                      {lineup?.heroes.map((heroId) => {
-                        const hero = getHeroById(heroId)
-                        const rosterUnit = getRosterUnit(heroId)
-                        return (
-                          <div
-                            key={heroId}
-                            className={`w-8 h-8 rounded-lg overflow-hidden bg-card/40 border-2 ${
-                              rosterUnit
-                                ? getRankBorderColor(rosterUnit.rank ?? 0)
-                                : 'border-(--border)'
-                            }`}
-                            title={`${hero?.display_name || heroId}${rosterUnit ? ` - ${getRankName(rosterUnit.rank ?? 0)}` : ''}`}
-                          >
-                            {hero?.web_icon_url ? (
-                              <img
-                                src={hero.web_icon_url}
-                                alt={hero.display_name || heroId}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-[11px] text-secondary-wh40k">
-                                {heroId.slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                          </div>
-                        )
-                      })}
-                      {lineup?.heroes.length === 0 && (
-                        <span className="text-[11px] text-(--text-tertiary)">
-                          No heroes
-                        </span>
-                      )}
-                    </div>
-
-                    {lineup?.machine_of_war && (
-                      <div className="flex items-center gap-1 pt-1 border-t border-(--border)">
-                        <Cog className="h-3 w-3 text-orange-400" />
-                        <span className="text-[11px] text-secondary-wh40k truncate">
-                          {getHeroById(lineup.machine_of_war)?.display_name ||
-                            lineup.machine_of_war}
-                        </span>
-                      </div>
-                    )}
-
-                    {lineup?.notes && (
-                      <div className="pt-1 border-t border-(--border)">
-                        <p className="text-[11px] text-(--text-tertiary) line-clamp-2">
-                          {lineup.notes}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )
-        })}
-      </div>
-
-      <RadixDialog
-        open={editingSlot !== null}
-        onOpenChange={(open) => !open && closeEditor()}
+    <>
+      <ModalShell
+        titleId={id + 'title'}
+        size="lg"
+        onClose={cancel}
+        closeLabel="Close lineup editor"
+        showCloseButton={!busy}
+        contentClassName="flex h-[min(54rem,calc(100dvh_-_2rem))] flex-col gap-2 space-y-0! p-2! sm:gap-3 sm:p-4!"
       >
-        <RadixDialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-          <RadixDialogHeader>
-            <RadixDialogTitle className="flex items-center gap-2">
-              <Icon
-                className={`h-5 w-5 ${lineupType === 'defensive' ? 'text-blue-400' : 'text-red-400'}`}
-              />
-              Edit {lineupType === 'defensive' ? 'Defensive' : 'Offensive'}{' '}
-              Lineup {editingSlot}
-            </RadixDialogTitle>
-          </RadixDialogHeader>
-
-          <div className="space-y-4 pt-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-primary-wh40k">
-                Lineup Name
-              </label>
-              <Input
-                value={editForm.lineupName}
-                onChange={(e) =>
-                  setEditForm((prev) => ({
-                    ...prev,
-                    lineupName: e.target.value
-                  }))
+        <h2 id={id + 'title'} className="px-1 pt-1 text-lg font-bold sm:pt-0">
+          {team ? 'Edit ' : 'New '}
+          {label}
+        </h2>
+        <input
+          type="text"
+          aria-label="Lineup name"
+          value={values.lineup_name}
+          placeholder={label}
+          disabled={busy}
+          onChange={(e) => change({ lineup_name: e.target.value })}
+          className="min-h-11 w-full shrink-0 rounded-lg border border-(--card-border) bg-(--input-bg) px-2 text-base font-medium"
+        />
+        <div
+          className="mx-auto grid w-full max-w-[30rem] shrink-0 grid-cols-6 gap-0.5 min-[23rem]:gap-1.5 sm:gap-2"
+          role="group"
+          aria-label="Selected team"
+        >
+          {Array.from({ length: 6 }, (_, i) => {
+            const machine = i === 5
+            const item = machine ? selected : chosen[i]
+            const prompt = machine
+              ? 'Choose a machine'
+              : 'Choose hero ' + (i + 1)
+            return (
+              <button
+                key={i}
+                type="button"
+                disabled={busy}
+                aria-label={item ? 'Remove ' + item.name : prompt}
+                title={item ? 'Remove ' + item.name : prompt}
+                onClick={() => {
+                  if (!item) show(machine ? 'machine' : 'heroes')
+                  else if (machine) change({ machine_of_war: null })
+                  else toggle(item.id)
+                }}
+                className={
+                  'relative flex aspect-[190/247] min-h-11 items-center justify-center rounded-md text-sm hover:ring-2 hover:ring-(--accent) ' +
+                  (item
+                    ? ''
+                    : 'border border-dashed border-(--card-border) text-secondary-wh40k')
                 }
-                placeholder="Give this lineup a name..."
-              />
-            </div>
-
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-medium text-primary-wh40k">
-                  <Users className="h-4 w-4 inline mr-1" />
-                  Heroes from Your Roster ({editForm.heroes.length}/5)
-                </label>
-                {editForm.heroes.length >= 5 && (
-                  <Badge className="bg-yellow-500/20 text-yellow-400 border-yellow-500/30 text-xs">
-                    Max reached
-                  </Badge>
-                )}
-              </div>
-
-              <div className="flex flex-wrap gap-2 min-h-[56px] p-3 bg-card/20 rounded-lg border border-(--border)">
-                {editForm.heroes.length === 0 ? (
-                  <span className="text-sm text-(--text-tertiary)">
-                    Tap heroes below to add them
-                  </span>
-                ) : (
-                  editForm.heroes.map((heroId) => {
-                    const hero = getHeroById(heroId)
-                    const rosterUnit = getRosterUnit(heroId)
-                    const starTier = rosterUnit
-                      ? getStarTierFromProgressionIndex(
-                          rosterUnit.progressionIndex ?? 0
-                        )
-                      : null
-                    const abilityLevels = rosterUnit
-                      ? getAbilityLevels(rosterUnit)
-                      : null
-                    return (
-                      <button
-                        key={heroId}
-                        onClick={() => toggleHero(heroId)}
-                        className={`flex items-center gap-2 bg-(--bg-secondary) px-2 py-1.5 rounded-lg border-2 transition-all hover:border-red-500/50 ${
-                          rosterUnit
-                            ? getRankBorderColor(rosterUnit.rank ?? 0)
-                            : 'border-(--border)'
-                        }`}
-                        title={
-                          rosterUnit
-                            ? `${hero?.display_name || heroId} • ${getRankName(rosterUnit.rank ?? 0)} (${getRankShortName(rosterUnit.rank ?? 0)}) • ${starTier} stars${
-                                abilityLevels ? ` • Ab ${abilityLevels}` : ''
-                              }`
-                            : hero?.display_name || heroId
-                        }
-                      >
-                        {hero?.web_icon_url && (
-                          <img
-                            src={hero.web_icon_url}
-                            alt=""
-                            className="w-7 h-7 rounded-sm object-cover"
-                          />
-                        )}
-                        <div className="text-left">
-                          <span className="text-xs text-primary-wh40k block">
-                            {hero?.display_name || heroId}
-                          </span>
-                          {rosterUnit && (
-                            <span className="text-[11px] text-secondary-wh40k flex items-center gap-1 flex-wrap">
-                              <span
-                                className={getRankColor(rosterUnit.rank ?? 0)}
-                              >
-                                {getRankShortName(rosterUnit.rank ?? 0)}
-                              </span>
-                              {starTier !== null && (
-                                <>
-                                  <span className="text-(--text-tertiary)">
-                                    •
-                                  </span>
-                                  <span className="text-(--text-tertiary)">
-                                    {starTier} stars
-                                  </span>
-                                </>
-                              )}
-                              {abilityLevels && (
-                                <>
-                                  <span className="text-(--text-tertiary)">
-                                    •
-                                  </span>
-                                  <span className="text-(--text-tertiary)">
-                                    Ab {abilityLevels}
-                                  </span>
-                                </>
-                              )}
-                            </span>
-                          )}
-                        </div>
-                        <X className="h-3 w-3 text-red-400" />
-                      </button>
-                    )
-                  })
-                )}
-              </div>
-
-              {!hasRoster && (
-                <div className="flex items-center gap-2 p-3 bg-yellow-500/10 rounded-lg border border-yellow-500/30">
-                  <Key className="h-4 w-4 text-yellow-400" />
-                  <p className="text-sm text-yellow-400">
-                    {noApiKey
-                      ? 'Configure your Player API key in Profile to see your roster heroes.'
-                      : rosterLoading
-                        ? 'Loading your roster...'
-                        : 'Unable to load roster. You can still select heroes from the full list below.'}
-                  </p>
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-secondary-wh40k" />
-                  <Input
-                    value={heroSearch}
-                    onChange={(e) => setHeroSearch(e.target.value)}
-                    placeholder="Search heroes..."
-                    className="pl-9"
-                  />
-                </div>
-                <div className="flex gap-2">
-                  <RadixSelect
-                    value={factionFilter}
-                    onValueChange={setFactionFilter}
-                  >
-                    <RadixSelectTrigger className="w-[130px]">
-                      <Filter className="h-3 w-3 mr-1" />
-                      <RadixSelectValue placeholder="Faction" />
-                    </RadixSelectTrigger>
-                    <RadixSelectContent>
-                      <RadixSelectItem value="all">
-                        All Factions
-                      </RadixSelectItem>
-                      {FACTIONS.map((f) => (
-                        <RadixSelectItem key={f} value={f}>
-                          {f}
-                        </RadixSelectItem>
-                      ))}
-                    </RadixSelectContent>
-                  </RadixSelect>
-                  <RadixSelect
-                    value={allianceFilter}
-                    onValueChange={setAllianceFilter}
-                  >
-                    <RadixSelectTrigger className="w-[110px]">
-                      <RadixSelectValue placeholder="Alliance" />
-                    </RadixSelectTrigger>
-                    <RadixSelectContent>
-                      <RadixSelectItem value="all">All</RadixSelectItem>
-                      {ALLIANCES.map((a) => (
-                        <RadixSelectItem key={a} value={a}>
-                          {a}
-                        </RadixSelectItem>
-                      ))}
-                    </RadixSelectContent>
-                  </RadixSelect>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      if (sortField === 'rank') {
-                        setSortDirection((d) => (d === 'desc' ? 'asc' : 'desc'))
-                      } else {
-                        setSortField('rank')
-                        setSortDirection('desc')
-                      }
-                    }}
-                    className="px-2"
-                    title="Sort by rank"
-                  >
-                    <ArrowUpDown className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-
-              <div className="max-h-[250px] overflow-y-auto grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 p-2 bg-card/10 rounded-lg border border-(--border)">
-                {hasRoster
-                  ? filteredAndSortedRoster.map((unit) => {
-                      const isSelected = editForm.heroes.includes(unit.id)
-                      const isDisabled =
-                        editForm.heroes.length >= 5 && !isSelected
-                      const starTier = getStarTierFromProgressionIndex(
-                        unit.progressionIndex ?? 0
-                      )
-                      const abilityLevels = getAbilityLevels(unit)
-                      return (
-                        <button
-                          key={unit.id}
-                          onClick={() => !isDisabled && toggleHero(unit.id)}
-                          disabled={isDisabled}
-                          className={`
-                          relative p-1 rounded-lg border-2 transition-all flex flex-col items-center
-                          ${
-                            isSelected
-                              ? `ring-2 ring-(--accent) ${getRankBorderColor(unit.rank ?? 0)}`
-                              : `${getRankBorderColor(unit.rank ?? 0)} hover:ring-1 hover:ring-[color-mix(in_srgb,var(--accent)_50%,transparent)]`
-                          }
-                          ${isDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}
-                          bg-card/30
-                        `}
-                          title={`${unit.name ?? 'Unknown'} • ${getRankName(unit.rank ?? 0)} (${getRankShortName(unit.rank ?? 0)}) • ${starTier} stars${
-                            abilityLevels ? ` • Ab ${abilityLevels}` : ''
-                          } • ${unit.faction}`}
-                        >
-                          {isSelected && (
-                            <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-accent-wh40k flex items-center justify-center z-10">
-                              <Check className="h-2.5 w-2.5 text-white" />
-                            </div>
-                          )}
-                          <div className="w-10 h-10 rounded-sm overflow-hidden bg-card/40">
-                            {unit.heroMapping?.web_icon_url ? (
-                              <img
-                                src={unit.heroMapping.web_icon_url}
-                                alt=""
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-[11px] text-secondary-wh40k">
-                                {unit.id.slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                          </div>
-                          <span className="text-[11px] text-secondary-wh40k truncate w-full text-center mt-0.5">
-                            {unit.name}
-                          </span>
-                          <div className="flex flex-col items-center gap-0.5">
-                            <span
-                              className={`text-[7px] ${getRankColor(unit.rank ?? 0)}`}
-                            >
-                              {getRankShortName(unit.rank ?? 0)}{' '}
-                              <span className="text-(--text-tertiary)">
-                                {starTier} stars
-                              </span>
-                            </span>
-                            {abilityLevels && (
-                              <span className="text-[7px] text-(--text-tertiary)">
-                                Ab {abilityLevels}
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      )
-                    })
-                  : heroMappings
-                      .filter((h) => h.category === 'Hero')
-                      .slice(0, 60)
-                      .map((hero) => {
-                        const isSelected = editForm.heroes.includes(
-                          hero.unit_id
-                        )
-                        const isDisabled =
-                          editForm.heroes.length >= 5 && !isSelected
-                        return (
-                          <button
-                            key={hero.unit_id}
-                            onClick={() =>
-                              !isDisabled && toggleHero(hero.unit_id)
-                            }
-                            disabled={isDisabled}
-                            className={`
-                          relative p-1 rounded-lg border transition-all flex flex-col items-center
-                          ${
-                            isSelected
-                              ? 'bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] border-accent-wh40k ring-1 ring-(--accent)'
-                              : 'bg-card/20 border-(--border) hover:border-[color-mix(in_srgb,var(--accent)_50%,transparent)]'
-                          }
-                          ${isDisabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}
-                        `}
-                            title={hero.display_name || hero.unit_id}
-                          >
-                            {isSelected && (
-                              <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-accent-wh40k flex items-center justify-center z-10">
-                                <Check className="h-2.5 w-2.5 text-white" />
-                              </div>
-                            )}
-                            <div className="w-10 h-10 rounded-sm overflow-hidden bg-card/40">
-                              {hero.web_icon_url ? (
-                                <img
-                                  src={hero.web_icon_url}
-                                  alt=""
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center text-[11px] text-secondary-wh40k">
-                                  {hero.unit_id.slice(0, 2).toUpperCase()}
-                                </div>
-                              )}
-                            </div>
-                            <span className="text-[11px] text-secondary-wh40k truncate w-full text-center mt-0.5">
-                              {hero.display_name || hero.unit_id}
-                            </span>
-                          </button>
-                        )
-                      })}
-                {hasRoster && filteredAndSortedRoster.length === 0 && (
-                  <div className="col-span-full text-center py-4 text-sm text-secondary-wh40k">
-                    No heroes match your filters
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-primary-wh40k">
-                <Cog className="h-4 w-4 inline mr-1 text-orange-400" />
-                Machine of War (Optional)
-              </label>
-
-              {editForm.machineOfWar && (
-                <div className="flex items-center gap-2 p-2 bg-orange-500/10 rounded-lg border border-orange-500/30">
-                  {getHeroById(editForm.machineOfWar)?.web_icon_url && (
-                    <img
-                      src={getHeroById(editForm.machineOfWar)!.web_icon_url!}
-                      alt=""
-                      className="w-8 h-8 rounded-sm object-cover"
-                    />
-                  )}
-                  <span className="text-sm text-primary-wh40k flex-1">
-                    {getHeroById(editForm.machineOfWar)?.display_name ||
-                      editForm.machineOfWar}
-                  </span>
-                  <button
-                    onClick={() => setMoW(null)}
-                    className="p-1 hover:bg-red-500/20 rounded-sm"
-                  >
-                    <X className="h-4 w-4 text-red-400" />
-                  </button>
-                </div>
-              )}
-
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-secondary-wh40k" />
-                <Input
-                  value={mowSearch}
-                  onChange={(e) => setMowSearch(e.target.value)}
-                  placeholder="Search machines of war..."
-                  className="pl-9"
-                />
-              </div>
-
-              <div className="max-h-[120px] overflow-y-auto grid grid-cols-4 sm:grid-cols-6 gap-2 p-2 bg-card/10 rounded-lg">
-                {filteredMoW.map((mow) => {
-                  const isSelected = editForm.machineOfWar === mow.unit_id
-                  return (
-                    <button
-                      key={mow.unit_id}
-                      onClick={() => setMoW(isSelected ? null : mow.unit_id)}
-                      className={`
-                        relative p-1 rounded-lg border transition-all flex flex-col items-center
-                        ${
-                          isSelected
-                            ? 'bg-orange-500/20 border-orange-500 ring-1 ring-orange-500'
-                            : 'bg-card/20 border-(--border) hover:border-orange-500/50'
-                        }
-                      `}
-                      title={mow.display_name || mow.unit_id}
+              >
+                {item ? (
+                  <>
+                    <LineupPortrait unit={item} />
+                    <span
+                      aria-hidden
+                      className="absolute top-0 right-0 grid size-5 place-items-center rounded-full border border-(--card-border) bg-(--dropdown-bg-solid)"
                     >
-                      {isSelected && (
-                        <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-orange-500 flex items-center justify-center z-10">
-                          <Check className="h-2.5 w-2.5 text-white" />
-                        </div>
-                      )}
-                      <div className="w-10 h-10 rounded-sm overflow-hidden bg-card/40">
-                        {mow.web_icon_url ? (
-                          <img
-                            src={mow.web_icon_url}
-                            alt=""
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[11px] text-secondary-wh40k">
-                            {mow.unit_id.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                      </div>
-                      <span className="text-[11px] text-secondary-wh40k truncate w-full text-center mt-0.5">
-                        {mow.display_name || mow.unit_id}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-primary-wh40k">
-                <AlertCircle className="h-4 w-4 inline mr-1 text-(--accent)" />
-                Notes
+                      <X className="size-3.5" />
+                    </span>
+                  </>
+                ) : machine ? (
+                  <Cog className="size-5" aria-hidden />
+                ) : (
+                  <Plus className="size-4" aria-hidden />
+                )}
+              </button>
+            )
+          })}
+        </div>
+        <p
+          role="status"
+          className="text-center text-xs wrap-anywhere text-secondary-wh40k"
+        >
+          {chosen.length} of 5 heroes · {selected?.name ?? 'No machine'}
+        </p>
+        <SegmentedToggle<Pane>
+          semantics="tab"
+          label="Edit lineup"
+          value={pane}
+          idPrefix={id}
+          className="w-full shrink-0 [&_button]:min-h-11 [&_button]:px-1 sm:[&_button]:text-sm"
+          onChange={show}
+          options={panes.map((tab) => ({
+            ...tab,
+            controls: id + '-pane-' + tab.value
+          }))}
+        />
+        {panes.map((tab) => (
+          <div
+            key={tab.value}
+            role="tabpanel"
+            id={id + '-pane-' + tab.value}
+            aria-labelledby={id + '-' + tab.value}
+            hidden={pane !== tab.value}
+            className="min-h-44 flex-auto overflow-auto overscroll-contain px-1 py-0.5 sm:min-h-52"
+          >
+            {tab.value === 'notes' ? (
+              <label className="block text-sm font-medium">
+                Lineup notes
+                <textarea
+                  value={values.notes ?? ''}
+                  onChange={(e) => change({ notes: e.target.value || null })}
+                  disabled={busy}
+                  placeholder={
+                    side === 'defensive'
+                      ? 'Which zones suit this team?'
+                      : 'What does this team counter?'
+                  }
+                  className="mt-2 block min-h-32 w-full rounded-lg border border-(--card-border) bg-(--input-bg) p-2 text-base font-normal sm:text-sm"
+                />
               </label>
-              <p className="text-xs text-secondary-wh40k">{notesPrompt}</p>
-              <Textarea
-                value={editForm.notes}
-                onChange={(e) =>
-                  setEditForm((prev) => ({ ...prev, notes: e.target.value }))
-                }
-                placeholder={notesPrompt}
-                className="h-24"
-              />
-            </div>
-
-            <div className="flex items-center justify-between pt-4 border-t border-(--border)">
-              {lineupMap.get(editingSlot!) ? (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    const lineup = lineupMap.get(editingSlot!)
-                    if (lineup) {
-                      deleteLineup(lineup)
-                      closeEditor()
-                    }
-                  }}
-                  disabled={deleteMutation.isPending}
-                  className="text-red-400 hover:text-red-300"
-                >
-                  <Trash className="h-4 w-4 mr-2" />
-                  Delete
-                </Button>
-              ) : (
-                <div />
-              )}
-
-              <div className="flex gap-2">
-                <RadixDialogClose asChild>
-                  <Button variant="outline">Cancel</Button>
-                </RadixDialogClose>
-                <Button
-                  onClick={saveLineup}
-                  disabled={upsertMutation.isPending}
-                >
-                  <Save className="h-4 w-4 mr-2" />
-                  {upsertMutation.isPending ? 'Saving...' : 'Save Lineup'}
-                </Button>
+            ) : loading || (tab.value === 'heroes' && roster.isLoading) ? (
+              <div role="status">
+                <span className="sr-only">Loading choices…</span>
+                <Skeleton className="h-40 rounded-lg" />
               </div>
-            </div>
+            ) : tab.value === 'heroes' ? (
+              <HeroChoices
+                source={source}
+                selected={values.heroes}
+                roster={!!roster.data.length}
+                disabled={busy}
+                pick={toggle}
+                retry={roster.error ? () => void roster.refetch() : undefined}
+                needsKey={!!roster.error?.message?.includes('API key')}
+              />
+            ) : (
+              <MachineChoices
+                source={source}
+                selected={values.machine_of_war}
+                disabled={busy}
+                pick={(machine_of_war) => change({ machine_of_war })}
+              />
+            )}
           </div>
-        </RadixDialogContent>
-      </RadixDialog>
-    </div>
+        ))}
+        {(error || !unique) && (
+          <p role="alert" className="text-sm">
+            {error === 'changed'
+              ? 'This lineup changed elsewhere. Reload the latest teams before editing again.'
+              : error === 'reload'
+                ? 'Couldn’t reload. Your edits are intact.'
+                : error === 'delete'
+                  ? 'Couldn’t delete the lineup. Try again.'
+                  : error === 'save'
+                    ? 'Couldn’t confirm the save. Your edits are intact. Try again.'
+                    : 'This lineup includes the same hero twice. Remove duplicates before saving.'}
+          </p>
+        )}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-(--card-border) pt-2">
+          {team && !conflict && (
+            <Button
+              type="button"
+              variant="danger"
+              className="mr-auto min-h-11 min-w-11 gap-2 px-2 text-sm"
+              aria-label="Delete lineup"
+              onClick={() => ask('delete')}
+              disabled={busy}
+            >
+              <Trash2 className="size-4" aria-hidden />
+              <span className="hidden sm:inline">Delete</span>
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 px-3 text-sm"
+            disabled={busy}
+            onClick={cancel}
+          >
+            Cancel
+          </Button>
+          {conflict ? (
+            <Button
+              type="button"
+              className="min-h-11 px-3 text-sm"
+              disabled={busy}
+              onClick={() => ask('reload')}
+            >
+              Reload lineups
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              className="min-h-11 px-3 text-sm"
+              disabled={busy || !dirty || !unique}
+              onClick={() => void commit('save')}
+            >
+              {busy && !decision ? 'Saving…' : 'Save lineup'}
+            </Button>
+          )}
+        </div>
+      </ModalShell>
+      {decision && (
+        <ModalShell
+          titleId={id + 'review'}
+          size="sm"
+          onClose={() => {
+            if (!lock.current) ask(undefined)
+          }}
+          showCloseButton={!busy}
+          closeLabel="Back to lineup"
+        >
+          <h2 id={id + 'review'} className="text-lg font-semibold">
+            {actions[decision].title}
+          </h2>
+          <p className="text-sm wrap-anywhere">
+            <strong>{decision === 'delete' ? team?.lineup_name : name}</strong>{' '}
+            · {actions[decision].description}
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="outline"
+              type="button"
+              disabled={busy}
+              onClick={() => ask(undefined)}
+              className="min-h-11 text-sm"
+            >
+              Keep editing
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={busy}
+              onClick={() => void commit(decision)}
+              className="min-h-11 text-sm"
+            >
+              {busy ? 'Working…' : actions[decision].confirm}
+            </Button>
+          </div>
+        </ModalShell>
+      )}
+    </>
   )
 }

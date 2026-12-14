@@ -18,7 +18,11 @@ export const metadata: Metadata = {
     'Guild raid boss playbooks, maps, teams, strategy guides, and Herald operations.'
 }
 
-export default async function BossPlaybooksPage() {
+export default async function BossPlaybooksPage({
+  searchParams
+}: {
+  searchParams: Promise<{ view?: string }>
+}) {
   const { user, profile } = await requireAuth()
   const access = await checkFeatureAccess(user.id, 'boss_playbooks')
   if (!access.has_access) redirect('/home')
@@ -43,6 +47,9 @@ export default async function BossPlaybooksPage() {
   return (
     <BossPlaybooksClient
       currentSeasonIndex={currentSeasonIndex}
+      initialView={
+        (await searchParams).view === 'library' ? 'library' : 'season'
+      }
       allSeasons={allSeasons}
       playbooks={playbooksData}
       seasonalHub={seasonalHub}

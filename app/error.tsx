@@ -1,4 +1,6 @@
 'use client'
+import { RecoveryPanel } from '@/app/components/error/RecoveryPanel'
+import { pageFailure } from '@/app/components/error/recovery'
 
 import { useEffect, useState } from 'react'
 import { createComponentLogger } from '@/app/lib/logging/client'
@@ -50,21 +52,12 @@ export default function Error({
   }
 
   return (
-    <div className="min-h-screen bg-black text-white flex items-center justify-center">
-      <div className="text-center">
-        <h2>++ Cogitator fault ++ The Machine Spirit faltered.</h2>
-        {error.digest && (
-          <p className="mt-2 text-sm text-gray-400">
-            Error ID: <code>{error.digest}</code>
-          </p>
-        )}
-        <button
-          onClick={() => reset()}
-          className="mt-4 px-4 py-2 bg-red-600 text-white rounded-sm hover:bg-red-700"
-        >
-          Invoke the rite of repair
-        </button>
-      </div>
-    </div>
+    <main id="main-content">
+      <RecoveryPanel
+        notice={pageFailure}
+        retry={reset}
+        reference={error.digest}
+      />
+    </main>
   )
 }

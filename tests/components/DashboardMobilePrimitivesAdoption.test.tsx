@@ -68,6 +68,7 @@ describe('Dashboard shared FilterBar adoptions', () => {
     const user = userEvent.setup()
     const onSearchChange = vi.fn()
     const onRoleFilterChange = vi.fn()
+    const onScopeChange = vi.fn()
 
     render(
       <MemberFilters
@@ -84,8 +85,10 @@ describe('Dashboard shared FilterBar adoptions', () => {
           ])
         }
         rosterCount={25}
-        claimedProfiles={20}
-        veteranCount={10}
+        scope="unassigned"
+        onScopeChange={onScopeChange}
+        unclaimed={5}
+        unassigned={8}
       />
     )
 
@@ -95,6 +98,7 @@ describe('Dashboard shared FilterBar adoptions', () => {
 
     await user.click(within(bar).getByRole('button', { name: 'Reset' }))
     expect(onSearchChange).toHaveBeenCalledWith('')
+    expect(onScopeChange).toHaveBeenCalledWith('all')
     expect(onRoleFilterChange).toHaveBeenCalledWith('all')
   })
 })

@@ -1,9 +1,10 @@
-import GuildManagementLayoutWrapper from './GuildManagementLayoutWrapper'
+import { requireAuth } from '@/app/lib/auth'
 
-export default function GuildManagementLayout({
+export default async function GuildManagementLayout({
   children
 }: {
   children: React.ReactNode
 }) {
-  return <GuildManagementLayoutWrapper>{children}</GuildManagementLayoutWrapper>
+  await requireAuth()
+  return children
 }

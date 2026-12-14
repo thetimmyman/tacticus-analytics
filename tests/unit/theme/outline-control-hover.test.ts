@@ -33,9 +33,9 @@ const CONTROLS: Control[] = [
     rings: ['enabled:hover:inset-ring-1', 'enabled:hover:inset-ring-2']
   },
   {
-    name: 'BattleLog tabs',
-    file: 'app/components/BattleLog.tsx',
-    rings: ['hover:inset-ring-1']
+    name: 'Segmented tabs used by BattleLog',
+    file: 'packages/ui-kit/src/SegmentedToggle.tsx',
+    rings: ['enabled:hover:inset-ring-1']
   },
   {
     name: 'BattleLog shared tabs',

@@ -165,6 +165,67 @@ describe('usePlayerPerformanceData', () => {
     vi.unstubAllGlobals()
   })
 
+  it('limits historical rarities to the reported data and restores the single season selection', () => {
+    fiveSeasonData = [
+      { player_name: 'Example A', rarity: 'Legendary', battle_count: 6 },
+      { player_name: 'Example B', rarity: 'Mythic', battle_count: 7 }
+    ]
+    const { result } = renderHook(() =>
+      usePlayerPerformanceData({
+        selectedGuild: 'EXAMPLE',
+        selectedSeason: '12'
+      })
+    )
+    act(() => result.current.setSelectedRarities(['Epic']))
+    act(() => result.current.setShow5SeasonAvg(true))
+    expect(result.current.availableRarities).toEqual(['Legendary', 'Mythic'])
+    act(() => result.current.setSelectedRarities(['Mythic']))
+    expect(
+      useRecalculatedSummariesMock.mock.calls.at(-1)?.[0].playerFiveSeasonData
+    ).toEqual([fiveSeasonData[1]])
+    act(() => result.current.setShow5SeasonAvg(false))
+    expect(result.current.selectedRarities).toEqual(['Epic'])
+    act(() => result.current.setSelectedRarities([]))
+    expect(result.current.selectedRarities).toEqual(['Epic'])
+  })
+
+  it('offers retry only for the report that failed', () => {
+    const refetch = vi.fn()
+    usePlayerPerformanceSummaryMock.mockReturnValue({
+      isError: true,
+      isLoading: false,
+      refetch
+    })
+    const { result } = renderHook(() =>
+      usePlayerPerformanceData({
+        selectedGuild: 'EXAMPLE',
+        selectedSeason: '112'
+      })
+    )
+    expect(result.current.rankingFailure).toBe(true)
+    expect(result.current.showNoDataCard).toBe(false)
+    act(() => result.current.retryRanking())
+    expect(refetch).toHaveBeenCalledOnce()
+    act(() => result.current.setShow5SeasonAvg(true))
+    expect(result.current.rankingFailure).toBe(false)
+  })
+
+  it('does not show an ordinary ranking under target weighting before targets arrive', () => {
+    useRecalculatedSummariesMock.mockReturnValue([
+      { displayName: 'Example Atlas' }
+    ])
+    const { result } = renderHook(() =>
+      usePlayerPerformanceData({
+        selectedGuild: 'EXAMPLE',
+        selectedSeason: '112'
+      })
+    )
+    act(() => result.current.setPerformanceMode('target-weighted'))
+    expect(
+      usePerformanceCalculationsMock.mock.calls.at(-1)?.[0].summaries
+    ).toEqual([])
+  })
+
   it('sets loading when any dependency is loading', () => {
     usePlayerBossPerformanceMock.mockReturnValue({ data: [], isLoading: true })
 
@@ -1060,7 +1121,9 @@ describe('usePlayerPerformanceData', () => {
 
       renderFiveSeason('target-weighted')
 
-      await expect(targetWeightedQueryConfig?.queryFn?.()).resolves.toEqual({})
+      await expect(targetWeightedQueryConfig?.queryFn?.()).rejects.toThrow(
+        /target performance/i
+      )
     })
   })
 

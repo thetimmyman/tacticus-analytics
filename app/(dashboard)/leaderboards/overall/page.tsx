@@ -1,3 +1,4 @@
+import { PageHeader } from '@tacticus/ui-kit'
 import dynamicImport from 'next/dynamic'
 import { requireAuth } from '@/app/lib/auth'
 import { getLatestSeason } from '@/app/lib/data/get-latest-season'
@@ -20,28 +21,34 @@ const OverallLeaderboard = dynamicImport(
   }
 )
 
-export default async function OverallLeaderboardPage() {
+export default async function OverallLeaderboardPage({
+  searchParams
+}: {
+  searchParams: Promise<{ season?: string }>
+}) {
   const { profile } = await requireAuth()
 
   // Service-role helper: get_latest_season is SECURITY INVOKER, and under caller RLS its
   // "EOT_GR_data" scan is ~10s per render. The latest season is a global scalar.
   const rpcSeason = await getLatestSeason()
-  const currentSeason = rpcSeason ? String(rpcSeason) : '83'
+  const { season } = await searchParams
+  const currentSeason =
+    typeof season === 'string' && /^\d{1,6}$/.test(season)
+      ? season
+      : rpcSeason
+        ? String(rpcSeason)
+        : '83'
   const userGuild = profile.guild_code
   if (!userGuild) redirect('/dashboard')
 
   return (
-    <div className="w-full">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold text-primary-wh40k">
-          Overall Leaderboard
-        </h1>
-        <p className="text-secondary-wh40k mt-2">
-          View player rankings and performance across all battles
-        </p>
-      </div>
-
-      <OverallLeaderboard season={currentSeason} userGuild={userGuild} />
+    <div className="min-w-0">
+      <PageHeader title="Overall Leaderboard" />
+      <OverallLeaderboard
+        key={currentSeason}
+        season={currentSeason}
+        userGuild={userGuild}
+      />
     </div>
   )
 }

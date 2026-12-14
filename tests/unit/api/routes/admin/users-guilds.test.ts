@@ -85,52 +85,80 @@ describe('GET /api/admin/users/guilds', () => {
     expect(body.guilds).toEqual([])
   })
 
-  it('returns guilds with member counts', async () => {
-    mockRequireAuth.mockResolvedValue({
-      profile: { is_app_admin: true }
-    })
-
-    mockSupabase.from.mockImplementation((table: string) => {
-      if (table === 'guild_config') {
-        return {
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockReturnThis(),
-          order: vi.fn().mockResolvedValue({
-            data: [
-              {
-                guild_code: 'GUILD1',
-                display_name: 'Guild One',
-                cluster_code: 'EOT'
+  it.each([true, false])(
+    'counts current accounts across short pages, or leaves counts unknown on failure (available %s)',
+    async (available) => {
+      mockRequireAuth.mockResolvedValue({ profile: { is_app_admin: true } })
+      const range = vi
+        .fn()
+        .mockResolvedValueOnce({
+          count: 2,
+          data: [{ id: 1, guild_code: 'GUILD1', user_id: 'example-user' }],
+          error: null
+        })
+        .mockResolvedValueOnce(
+          available
+            ? {
+                count: 2,
+                data: [{ id: 2, guild_code: 'GUILD1', user_id: null }],
+                error: null
               }
-            ],
-            error: null
-          })
-        }
-      }
-      if (table === 'player_mapping') {
+            : { data: null, count: null, error: { message: 'read failed' } }
+        )
+      mockSupabase.from.mockImplementation((table: string) => {
+        if (table === 'guild_config')
+          return {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            order: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  guild_code: 'GUILD1',
+                  display_name: 'Guild One',
+                  cluster_code: null
+                },
+                {
+                  guild_code: 'GUILD2',
+                  display_name: 'Guild Two',
+                  cluster_code: null
+                }
+              ],
+              error: null
+            })
+          }
         return {
           select: vi.fn().mockReturnThis(),
           in: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
-          not: vi.fn().mockResolvedValue({
-            data: [{ guild_code: 'GUILD1' }, { guild_code: 'GUILD1' }],
-            error: null
-          })
+          not: vi.fn().mockReturnThis(),
+          order: vi.fn().mockReturnThis(),
+          range
         }
-      }
-      return { select: vi.fn().mockReturnThis() }
-    })
-
-    const response = await GET(
-      new NextRequest('http://localhost/api/admin/users-guilds')
-    )
-    const body = await response.json()
-
-    expect(response.status).toBe(200)
-    expect(body.guilds).toHaveLength(1)
-    expect(body.guilds[0].guild_code).toBe('GUILD1')
-    expect(body.guilds[0].guild_name).toBe('Guild One')
-  })
+      })
+      const response = await GET(
+        new NextRequest('http://localhost/api/admin/users/guilds')
+      )
+      const body = await response.json()
+      expect(response.status).toBe(200)
+      expect(body.guilds).toEqual([
+        {
+          guild_code: 'GUILD1',
+          guild_name: 'Guild One',
+          cluster_code: null,
+          member_count: available ? 2 : null,
+          accounts_count: available ? 1 : null
+        },
+        {
+          guild_code: 'GUILD2',
+          guild_name: 'Guild Two',
+          cluster_code: null,
+          member_count: available ? 0 : null,
+          accounts_count: available ? 0 : null
+        }
+      ])
+      expect(range).toHaveBeenNthCalledWith(2, 1, 1000)
+    }
+  )
 
   it('returns 500 on database error', async () => {
     mockRequireAuth.mockResolvedValue({

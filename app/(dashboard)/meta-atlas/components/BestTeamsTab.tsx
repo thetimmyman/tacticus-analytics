@@ -43,19 +43,23 @@ export function BestTeamsTab(props: BestTeamsTabProps) {
   const { density, onDensityChange } = props
 
   const densityButtonClass = (mode: DensityMode) =>
-    `flex min-h-11 items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-full transition-colors ${
+    `flex min-h-11 items-center gap-1.5 px-3 py-1 text-sm font-medium rounded-md border no-transition ${
       density === mode
-        ? 'bg-emerald-500 text-black'
-        : 'text-secondary-wh40k hover:text-white'
+        ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] bg-(--card-bg) text-primary-wh40k font-semibold shadow-[inset_0_-2px_0_var(--accent)]'
+        : 'border-transparent text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k'
     }`
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-end">
+    <div className="space-y-(--kit-gap)">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <p className="hidden text-sm text-secondary-wh40k sm:block">
+          {density === 'compact' ? 'Top lineup per fight' : 'Lineups per fight'}{' '}
+          · Ranked by P90 damage
+        </p>
         <div
           role="group"
           aria-label="Team detail level"
-          className="flex items-center rounded-full border border-(--card-border) bg-card/70 p-1"
+          className="flex w-full items-center gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5 sm:w-fit [&>button]:flex-1 [&>button]:justify-center"
         >
           <button
             type="button"
@@ -102,10 +106,8 @@ export function BestTeamsTab(props: BestTeamsTabProps) {
           rosterEntries={[]}
           rosterRoiEntries={[]}
           rosterRoiLoading={false}
-          rosterError={null}
           hasRoster={false}
           abilityNotice={null}
-          canPersonalize={false}
           currentTeamsLoading={false}
           currentTeamsLookup={{}}
           groupedByRaritySet={props.groupedByRaritySet}
@@ -115,7 +117,6 @@ export function BestTeamsTab(props: BestTeamsTabProps) {
           filterControls={props.filterControls}
           currentSeason={props.currentSeason}
           defaultViewMode="global"
-          showViewToggle={false}
           showRosterRoi={false}
         />
       )}

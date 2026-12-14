@@ -1,9 +1,8 @@
 'use client'
 
 import React from 'react'
-import { ErrorBoundary } from './ErrorBoundary'
-import { RefreshCcw, AlertCircle } from 'lucide-react'
-import { Button } from '@tacticus/ui-kit'
+import { ErrorBoundary, type ErrorFallbackRenderProps } from './ErrorBoundary'
+import { SectionFallback } from './SectionFallback'
 import { createComponentLogger } from '@/app/lib/logging/client'
 const logger = createComponentLogger('components.error.DataErrorBoundary')
 
@@ -13,6 +12,19 @@ interface DataErrorBoundaryProps {
   fallbackMessage?: string
 }
 
+function DataFallback({
+  section,
+  resetErrorBoundary
+}: ErrorFallbackRenderProps) {
+  return (
+    <SectionFallback
+      variant="data"
+      title={section}
+      retry={resetErrorBoundary}
+    />
+  )
+}
+
 export function DataErrorBoundary({
   children,
   onRetry,
@@ -20,32 +32,9 @@ export function DataErrorBoundary({
 }: DataErrorBoundaryProps) {
   return (
     <ErrorBoundary
-      fallback={
-        <div className="p-4 bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 rounded-lg border border-[color-mix(in_srgb,var(--accent)_20%,transparent)]">
-          <div className="flex items-center gap-3">
-            <AlertCircle className="w-5 h-5 text-(--accent)" />
-            <div className="flex-1">
-              <p className="text-primary-wh40k font-medium">
-                {fallbackMessage}
-              </p>
-              <p className="text-sm text-secondary-wh40k mt-1">
-                There was an issue loading the data. Please try again.
-              </p>
-            </div>
-            {onRetry && (
-              <Button
-                onClick={onRetry}
-                variant="outline"
-                size="sm"
-                className="flex items-center gap-2"
-              >
-                <RefreshCcw className="w-4 h-4" />
-                Retry
-              </Button>
-            )}
-          </div>
-        </div>
-      }
+      section={fallbackMessage}
+      onRetry={onRetry}
+      fallbackRender={DataFallback}
       onError={(error, errorInfo) => {
         logger.error(
           {

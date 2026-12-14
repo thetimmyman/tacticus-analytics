@@ -2,7 +2,7 @@
 
 import { DesktopCredentialGuide } from '@/app/components/navigation/DesktopCredentialGuide'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useId } from 'react'
 import { Input } from '@tacticus/ui-kit'
 import { Button } from '@tacticus/ui-kit'
 import { Label } from '@tacticus/ui-kit'
@@ -46,6 +46,7 @@ export function ValidatedApiKeyInput({
   className = '',
   validationScope = 'guild'
 }: ValidatedApiKeyInputProps) {
+  const id = useId()
   const [showKey, setShowKey] = useState(false)
   const [validating, setValidating] = useState(false)
   const [validationStatus, setValidationStatus] = useState<
@@ -150,16 +151,16 @@ export function ValidatedApiKeyInput({
     return <DesktopCredentialGuide />
   return (
     <div className={className}>
-      {label && <Label htmlFor="api-key">{label}</Label>}
+      {label && <Label htmlFor={id}>{label}</Label>}
 
-      <div className="flex gap-2 mt-1">
-        <div className="relative flex-1">
+      <div className="mt-1 flex flex-wrap gap-2">
+        <div className="relative min-w-0 flex-auto basis-52">
           <Input
-            id="api-key"
+            id={id}
             type={showKey ? 'text' : 'password'}
             value={value}
             onChange={(e) => handleChange(e.target.value)}
-            className="pr-10 font-mono"
+            className="min-h-11 w-full pr-12 font-mono text-base sm:text-sm"
             placeholder={placeholder}
             disabled={disabled || validating}
             required={required}
@@ -171,7 +172,8 @@ export function ValidatedApiKeyInput({
           <button
             type="button"
             onClick={() => setShowKey(!showKey)}
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-secondary-wh40k hover:text-primary-wh40k"
+            aria-label={showKey ? 'Hide API key' : 'Show API key'}
+            className="absolute right-0 top-1/2 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-lg text-secondary-wh40k hover:text-primary-wh40k"
             disabled={disabled || validating}
           >
             {showKey ? (
@@ -186,7 +188,7 @@ export function ValidatedApiKeyInput({
           onClick={validateApiKey}
           disabled={disabled || validating || !value.trim()}
           variant="outline"
-          className="min-w-[120px]"
+          className="min-h-11 min-w-[120px] grow"
         >
           {validating ? (
             <>
@@ -205,6 +207,7 @@ export function ValidatedApiKeyInput({
       {/* Validation Status Message */}
       {validationStatus && (
         <div
+          role="status"
           className={`mt-3 p-3 rounded-lg flex items-start gap-3 ${
             validationStatus === 'valid'
               ? 'bg-green-500/10 border border-green-500/30'
@@ -221,15 +224,7 @@ export function ValidatedApiKeyInput({
             <Loader2 className="w-5 h-5 text-(--primary) mt-0.5 animate-spin shrink-0" />
           )}
           <div className="flex-1">
-            <p
-              className={`text-sm font-semibold ${
-                validationStatus === 'valid'
-                  ? 'text-green-400'
-                  : validationStatus === 'invalid'
-                    ? 'text-(--accent)'
-                    : 'text-(--primary)'
-              }`}
-            >
+            <p className="text-sm font-semibold text-primary-wh40k">
               {validationStatus === 'valid'
                 ? 'API Key Valid!'
                 : validationStatus === 'invalid'
@@ -237,15 +232,7 @@ export function ValidatedApiKeyInput({
                   : 'Checking...'}
             </p>
             {validationMessage && (
-              <p
-                className={`text-sm mt-1 ${
-                  validationStatus === 'valid'
-                    ? 'text-green-400/80'
-                    : validationStatus === 'invalid'
-                      ? 'text-[color-mix(in_srgb,var(--accent)_80%,transparent)]'
-                      : 'text-[color-mix(in_srgb,var(--primary)_80%,transparent)]'
-                }`}
-              >
+              <p className="mt-1 text-sm wrap-anywhere text-secondary-wh40k">
                 {validationMessage}
               </p>
             )}
@@ -259,17 +246,17 @@ export function ValidatedApiKeyInput({
           <div className="flex items-start gap-3">
             <Info className="w-5 h-5 text-(--primary) mt-0.5 shrink-0" />
             <div>
-              <p className="text-sm text-(--primary) font-semibold">
+              <p className="text-sm text-primary-wh40k font-semibold">
                 How to get your API key
               </p>
-              <ol className="text-sm text-[color-mix(in_srgb,var(--primary)_80%,transparent)] mt-2 space-y-1 list-decimal list-inside">
+              <ol className="text-sm text-secondary-wh40k mt-2 space-y-1 list-decimal list-inside">
                 <li>
                   Go to{' '}
                   <a
                     href="https://api.tacticusgame.com/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="underline hover:opacity-80"
+                    className="font-semibold text-primary-wh40k! underline underline-offset-2"
                   >
                     api.tacticusgame.com
                   </a>

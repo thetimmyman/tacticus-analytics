@@ -7,6 +7,10 @@ import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 
 interface BossLinkProps {
   bossName: string
+  season?: string
+  guild?: string
+  level?: string
+  prime?: boolean
   className?: string
   children?: React.ReactNode
   showPortrait?: boolean
@@ -16,6 +20,10 @@ interface BossLinkProps {
 
 export function BossLink({
   bossName,
+  season,
+  guild,
+  level,
+  prime = false,
   className = '',
   children,
   showPortrait = false,
@@ -30,12 +38,14 @@ export function BossLink({
   const content = (
     <span className={`flex items-center gap-2 ${className}`}>
       {showPortrait && (
-        <BossPortrait
-          bossName={bossName}
-          size={portraitSize}
-          variant={portraitVariant}
-          showFallback={true}
-        />
+        <span aria-hidden="true" className="shrink-0">
+          <BossPortrait
+            bossName={bossName}
+            size={portraitSize}
+            variant={portraitVariant}
+            showFallback={true}
+          />
+        </span>
       )}
       <span>{children || displayName}</span>
     </span>
@@ -45,9 +55,20 @@ export function BossLink({
     return content
   }
 
+  const stage = level && /^[MLERUC][1-9]\d*$/.test(level) ? level : null
+  const target = stage
+    ? 'level=' +
+      stage +
+      (prime ? '&report=primes&prime=' + encodeURIComponent(bossName) : '')
+    : 'boss=' + encodeURIComponent(bossName)
+  const href =
+    '/boss?' +
+    target +
+    (season ? '&season=' + encodeURIComponent(season) : '') +
+    (guild ? '&guild=' + encodeURIComponent(guild) : '')
   return (
     <Link
-      href={`/boss?boss=${encodeURIComponent(bossName)}`}
+      href={href}
       className={`hover:underline hover:text-(--accent) transition-colors ${className}`}
       title={`View stats for ${displayName}`}
     >

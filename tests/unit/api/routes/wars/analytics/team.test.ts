@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { PostgrestClient } from '@supabase/postgrest-js'
 import { NextRequest } from 'next/server'
 import { AuthError } from '@/app/lib/auth'
 
@@ -7,7 +8,20 @@ let mockCreateServiceClient: ReturnType<typeof vi.fn>
 
 describe('POST /api/wars/analytics/team', () => {
   let POST: (request: NextRequest) => Promise<Response>
-  let mockSupabase: { rpc: ReturnType<typeof vi.fn> }
+  const read = vi.fn<(url: URL) => Response>()
+  const heroKeys = ['a', 'b', 'c', 'd', 'e']
+  const send = (payload: unknown = { heroKeys }) =>
+    POST(
+      new NextRequest('http://localhost/api/wars/analytics/team', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+    )
+  const rows = (items: unknown[], total = items.length) =>
+    Response.json(items, { headers: { 'Content-Range': '*/' + total } })
+  const guild = () =>
+    mockGetAuthUser.mockResolvedValue({ profile: { guild_code: 'ABC' } })
 
   beforeEach(async () => {
     vi.resetModules()
@@ -32,8 +46,17 @@ describe('POST /api/wars/analytics/team', () => {
       }
     }))
 
-    mockSupabase = { rpc: vi.fn() }
-    mockCreateServiceClient.mockReturnValue(mockSupabase)
+    read.mockReset()
+    mockCreateServiceClient.mockReturnValue(
+      new PostgrestClient('http://localhost/rest/v1', {
+        fetch: async (input, init) => {
+          expect(init?.method).toBe('GET')
+          return read(
+            new URL(input instanceof Request ? input.url : input.toString())
+          )
+        }
+      })
+    )
 
     const routeModule = await import('@/app/api/wars/analytics/team/route')
     POST = routeModule.POST
@@ -81,7 +104,7 @@ describe('POST /api/wars/analytics/team', () => {
 
     expect(response.status).toBe(403)
     expect(mockCreateServiceClient).not.toHaveBeenCalled()
-    expect(mockSupabase.rpc).not.toHaveBeenCalled()
+    expect(read).not.toHaveBeenCalled()
   })
 
   it('returns 400 when user has no guild code', async () => {
@@ -124,153 +147,114 @@ describe('POST /api/wars/analytics/team', () => {
     )
   })
 
-  it('returns 500 when RPC fails', async () => {
-    mockGetAuthUser.mockResolvedValue({ profile: { guild_code: 'ABC' } })
-    mockSupabase.rpc.mockResolvedValue({
-      data: null,
-      error: { message: 'boom' }
-    })
-
-    const request = new NextRequest(
-      'http://localhost/api/wars/analytics/team',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          heroKeys: ['a', 'b', 'c', 'd', 'e'],
-          seasonCount: 2
-        })
-      }
-    )
-
-    const response = await POST(request)
-    const body = await response.json()
-
-    expect(response.status).toBe(500)
-    expect(body.error.message).toContain('Failed to analyze team composi')
+  it.each([
+    { heroKeys: ['a', 'a', 'b', 'c', 'd'] },
+    { heroKeys, seasonCount: 0 },
+    { heroKeys: ['a', 'b', null, 'd', 'e'] },
+    { heroKeys, seasonCount: 1.5 }
+  ])('declines invalid team or window %o before lookups', async (body) => {
+    guild()
+    expect((await send(body)).status).toBe(400)
+    expect(read).not.toHaveBeenCalled()
   })
 
-  it('returns default analysis when no data is available', async () => {
-    mockGetAuthUser.mockResolvedValue({ profile: { guild_code: 'ABC' } })
-    mockSupabase.rpc.mockResolvedValue({ data: null, error: null })
-
-    const request = new NextRequest(
-      'http://localhost/api/wars/analytics/team',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ heroKeys: ['a', 'b', 'c', 'd', 'e'] })
-      }
+  it('returns a retryable error when the scoped battle query fails', async () => {
+    guild()
+    read.mockImplementation((url) =>
+      url.pathname.endsWith('matches')
+        ? rows([{ war_id: 'recent', war_season: 24 }])
+        : Response.json({ message: 'interrupted' }, { status: 400 })
     )
-
-    const response = await POST(request)
-    const body = await response.json()
-
+    const response = await send()
+    expect(response.status).toBe(500)
+    expect((await response.json()).error.message).toContain(
+      'Failed to analyze team composi'
+    )
+  })
+  it('returns the empty report when no war season has been recorded', async () => {
+    guild()
+    read.mockImplementation(() => rows([]))
+    const response = await send()
     expect(response.status).toBe(200)
-    expect(body.analysis).toMatchObject({
+    expect((await response.json()).analysis).toMatchObject({
       totalUsed: 0,
       wins: 0,
       losses: 0,
       winRate: 0,
       avgScore: 0,
+      matchups: [],
       zoneBreakdown: [],
-      debuffBreakdown: [],
-      matchups: []
+      debuffBreakdown: []
     })
+    expect(read).toHaveBeenCalledTimes(1)
   })
-
-  it('returns normalized analysis data on success', async () => {
-    mockGetAuthUser.mockResolvedValue({ profile: { guild_code: 'ABC' } })
-    mockSupabase.rpc.mockResolvedValue({
-      data: [
-        {
-          total_uses: '12',
-          wins: 8,
-          losses: '4',
-          win_rate: '66.7',
-          avg_score: '123.4',
-          zone_breakdown: [{ zoneName: 'HQ', uses: '5', winRate: '80' }],
-          buff_breakdown: [{ debuffLevel: '2x', uses: '4', winRate: '50' }],
-          matchup_summary: [{ opponent: 'Enemy', winRate: 55 }]
-        }
-      ],
-      error: null
+  it('limits both reads to the member guild, counts all pages and exposes only aggregate results with raw zone types', async () => {
+    guild()
+    const attack = {
+      id: 'one',
+      attacker_units_json: heroKeys.map((unitId) => ({ unitId })),
+      defender_units_json: [{ unitId: 'rival' }],
+      attempt_debuff: 2,
+      score_earned: 200,
+      zone_type: 'ComsStation',
+      attempt_result: 'win'
+    }
+    read.mockImplementation((url) => {
+      if (url.pathname.endsWith('matches'))
+        return rows([
+          { war_id: 'old', war_season: 3 },
+          { war_id: 'recent', war_season: 24 },
+          { war_id: 'also', war_season: 23 },
+          { war_id: 'undated', war_season: null }
+        ])
+      const params = url.searchParams
+      if (params.get('attacker_units_json') !== 'cs.[{"unitId":"a"}]')
+        return rows([])
+      if (params.get('offset') === '0') return rows([attack], 2)
+      return rows(
+        [{ ...attack, id: 'two', attempt_result: 'loss', score_earned: 0 }],
+        2
+      )
     })
-
-    const request = new NextRequest(
-      'http://localhost/api/wars/analytics/team',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          heroKeys: ['a', 'b', 'c', 'd', 'e'],
-          seasonCount: 3
-        })
-      }
-    )
-
-    const response = await POST(request)
-    const body = await response.json()
-
+    const response = await send({
+      heroKeys,
+      seasonCount: 2,
+      guildCode: 'OTHER'
+    })
     expect(response.status).toBe(200)
-    expect(mockSupabase.rpc).toHaveBeenCalledWith('analyze_team_composition', {
-      p_guild_code: 'ABC',
-      p_hero_keys: ['a', 'b', 'c', 'd', 'e'],
-      p_season_count: 3
+    const { analysis } = await response.json()
+    expect(analysis).toMatchObject({
+      totalUsed: 2,
+      wins: 1,
+      losses: 1,
+      winRate: 50,
+      avgScore: 100
     })
-    expect(body.analysis).toMatchObject({
-      totalUsed: 12,
-      wins: 8,
-      losses: 4,
-      winRate: 66.7,
-      avgScore: 123.4
-    })
-    expect(body.analysis.zoneBreakdown).toEqual([
-      { zoneType: 'HQ', uses: 5, winRate: 80 }
+    expect(analysis.zoneBreakdown).toEqual([
+      { zoneType: 'ComsStation', uses: 2, winRate: 50 }
     ])
-    expect(body.analysis.debuffBreakdown).toEqual([
-      { debuffLevel: '2x', uses: 4, winRate: 50 }
+    expect(analysis.debuffBreakdown).toEqual([
+      { debuffLevel: '2', uses: 2, winRate: 50 }
     ])
-    expect(body.analysis.matchups).toEqual([{ opponent: 'Enemy', winRate: 55 }])
-  })
-
-  // zoneDisplayName is not idempotent ('ComsStation' -> 'Vox-Station' -> 'Vox Station').
-  it('ships the RAW zone_type on the wire and never formats it', async () => {
-    mockGetAuthUser.mockResolvedValue({ profile: { guild_code: 'ABC' } })
-    mockSupabase.rpc.mockResolvedValue({
-      data: [
-        {
-          total_uses: 3,
-          wins: 2,
-          losses: 1,
-          win_rate: 66.7,
-          avg_score: 100,
-          zone_breakdown: [{ zoneName: 'ComsStation', uses: 3, winRate: 66.7 }],
-          buff_breakdown: [],
-          matchup_summary: []
-        }
-      ],
-      error: null
-    })
-
-    const request = new NextRequest(
-      'http://localhost/api/wars/analytics/team',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ heroKeys: ['a', 'b', 'c', 'd', 'e'] })
-      }
+    expect(analysis.matchups).toEqual([
+      { defenderTeam: 'rival', uses: 2, winRate: 50 }
+    ])
+    const filters = new Set<string | null>()
+    for (const [url] of read.mock.calls) {
+      const params = url.searchParams
+      expect(params.get('guild_code')).toBe('eq.ABC')
+      if (url.pathname.endsWith('matches')) continue
+      expect(url.pathname.endsWith('guild_war_battles')).toBe(true)
+      expect(params.get('is_guild_member')).toBe('eq.true')
+      expect(params.get('war_id')).toBe('in.(recent,also)')
+      filters.add(params.get('attacker_units_json'))
+    }
+    expect(filters).toEqual(
+      new Set([
+        'cs.[{"unitId":"a"}]',
+        'cs.[{"heroKey":"a"}]',
+        'cs.[{"id":"a"}]'
+      ])
     )
-
-    const response = await POST(request)
-    const body = await response.json()
-
-    expect(response.status).toBe(200)
-    expect(body.analysis.zoneBreakdown).toEqual([
-      { zoneType: 'ComsStation', uses: 3, winRate: 66.7 }
-    ])
-    const entry = body.analysis.zoneBreakdown[0]
-    expect(entry).not.toHaveProperty('zoneName')
-    expect(JSON.stringify(body)).not.toContain('Vox')
   })
 })

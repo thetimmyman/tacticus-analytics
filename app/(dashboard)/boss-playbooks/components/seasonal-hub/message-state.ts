@@ -209,7 +209,8 @@ export const messageStateFromEncounter = (
   }
 }
 
-const isValidHttpUrl = (value: string) => {
+export const isValidHttpUrl = (value: string) => {
+  if (value.length > 500) return false
   try {
     const url = new URL(value)
     return url.protocol === 'http:' || url.protocol === 'https:'
@@ -217,6 +218,12 @@ const isValidHttpUrl = (value: string) => {
     return false
   }
 }
+
+export const hasInvalidLink = (settings: EncounterMessageState | null) =>
+  Boolean(
+    settings?.include.includes('customLink') &&
+    settings.customLinks.some((link) => !isValidHttpUrl(link.url.trim()))
+  )
 
 export const extraLinksForMessage = (
   settings: EncounterMessageState,

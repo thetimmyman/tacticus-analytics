@@ -49,7 +49,8 @@ export function PublicThemeProvider({
           '--card-border': theme.cardBorder,
           '--text-primary': overrides?.textPrimary ?? theme.text.primary,
           '--text-secondary': overrides?.textSecondary ?? theme.text.secondary,
-          '--text-accent': overrides?.accent ?? theme.text.accent,
+          '--text-accent':
+            overrides?.textAccent ?? overrides?.accent ?? theme.text.accent,
           // The wrapper re-declares the fills, so their label colours too.
           ...getOnFillVariables({
             primary: theme.primary,

@@ -1,149 +1,251 @@
 'use client'
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Skeleton
-} from '@tacticus/ui-kit'
-import {
-  ScoreComparison,
-  StatCard,
-  formatNumber
-} from '../_components/war-shared'
-import { useWarInfo, useWarStats, useWarZones } from '../_hooks'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { ArrowUpRight } from 'lucide-react'
+import { Panel, Stat, Skeleton } from '@tacticus/ui-kit'
+import { BarMeter } from '@/app/components/ui/BarMeter'
+import { useWarStats, useWarZones } from '../_hooks'
 import { zoneDisplayName } from '@/app/lib/war/war-naming'
+import { WarZoneIcon } from '../_components/WarZoneIcon'
+import { getHrefWithSeason } from '@/app/lib/utils/navigation'
+import type { WarStats, ZoneCell } from '../_types'
+import { WarReadNotice } from '../_components/WarReadNotice'
 
-const STAT_SKELETON_KEYS = [
-  'attacks',
-  'theirAttacks',
-  'perfectHits',
-  'winRate',
-  'holdRate',
-  'avgScore'
-] as const
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+const format = (n?: number) => (n == null ? '—' : number.format(n))
 
-function StatsSkeleton() {
+function Rates({
+  stats,
+  defense = false
+}: {
+  stats: WarStats
+  defense?: boolean
+}) {
+  const attempts = defense ? stats.theirAttacks : stats.ourAttacks
+  const rate = defense ? stats.holdRate : stats.winRate
+  const points = defense ? stats.theirPoints : stats.ourPoints
+  const average = defense
+    ? attempts && points != null
+      ? Math.round(points / attempts)
+      : undefined
+    : stats.avgScore
+  const label = defense ? 'Defense' : 'Offense'
+  const wins = defense ? stats.theirWins : stats.ourWins
+  const count = wins == null ? undefined : defense ? attempts - wins : wins
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {STAT_SKELETON_KEYS.map((key) => (
-        <div
-          key={key}
-          className="border border-(--border) rounded-lg bg-(--bg-primary) p-4"
-        >
-          <Skeleton className="h-4 w-20 mb-2" />
-          <Skeleton className="h-8 w-16" />
-        </div>
-      ))}
+    <div className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">{label}</h3>
+        <span className="text-sm font-bold tabular-nums">
+          {!attempts
+            ? 'No attempts'
+            : format(rate) + (defense ? '% held' : '% captured')}
+        </span>
+      </div>
+      {attempts > 0 && (
+        <BarMeter
+          ariaLabel={label + (defense ? ' hold rate' : ' win rate')}
+          size="sm"
+          value={rate}
+          animate={false}
+          tone={defense ? 'success' : 'accent'}
+        />
+      )}
+      <div className="grid grid-cols-3 gap-2">
+        <Stat
+          label={defense ? 'Holds' : 'Captures'}
+          value={count == null ? '—' : format(count) + ' / ' + format(attempts)}
+        />
+        <Stat label={defense ? 'Conceded' : 'Points'} value={format(points)} />
+        <Stat label="Per attack" value={attempts ? format(average) : '—'} />
+      </div>
     </div>
   )
 }
 
-export default function WarSummaryClient({ warId }: { warId: string }) {
-  const { data: war, isLoading: warLoading } = useWarInfo(warId)
-  const { data: stats, isLoading: statsLoading } = useWarStats(warId)
-  const {
-    data: zones = [],
-    isLoading: zonesLoading,
-    error: zonesError
-  } = useWarZones(warId)
-
-  if (warLoading || statsLoading) {
-    return (
-      <div className="space-y-6">
-        <Skeleton className="h-24 w-full" />
-        <StatsSkeleton />
-      </div>
-    )
+function Zones({ zones }: { zones: ZoneCell[] }) {
+  const counts = new Map<
+    string,
+    { type: string; attacks: number; defends: number }
+  >()
+  for (const zone of zones) {
+    const previous = counts.get(zone.zoneType) ?? {
+      type: zone.zoneType,
+      attacks: 0,
+      defends: 0
+    }
+    previous.attacks += zone.offense.attacks
+    previous.defends += zone.defense.defends
+    counts.set(zone.zoneType, previous)
   }
-
-  if (!war || !stats) {
-    return (
-      <div className="text-center py-8 text-secondary-wh40k">
-        Failed to load war data
-      </div>
-    )
-  }
-
-  // Keyed by zone TYPE: legacy `zoneName` conventions differ per sync.
-  const zoneTally = zones.reduce<Record<string, number>>((acc, zone) => {
-    acc[zone.zoneType] = (acc[zone.zoneType] ?? 0) + zone.offense.attacks
-    return acc
-  }, {})
-
+  const rows = [...counts.values()].sort(
+    (a, b) =>
+      b.attacks + b.defends - a.attacks - a.defends ||
+      zoneDisplayName(a.type).localeCompare(zoneDisplayName(b.type), 'en-US')
+  )
+  const max = Math.max(
+    1,
+    ...rows.map((row) => Math.max(row.attacks, row.defends))
+  )
   return (
-    <div className="space-y-6">
-      <ScoreComparison
-        leftLabel={war.guild.guildName}
-        rightLabel={war.opponent.guildName}
-        leftScore={war.guild.score}
-        rightScore={war.opponent.score}
-        caption="Official score (game-reported)"
-        captionTitle="Game-reported war totals, including zone-capture bonuses (up to ~40K per capture)."
-      />
+    <Panel
+      title="Zone activity"
+      headingLevel={2}
+      meta="Attempts by zone type on a shared scale."
+      flush
+    >
+      {rows.length === 0 ? (
+        <p className="p-(--kit-pad) text-sm text-secondary-wh40k">
+          No zone activity has synced for this match.
+        </p>
+      ) : (
+        <>
+          <div className="grid grid-cols-[minmax(0,1.65fr)_1fr_1fr] gap-2 bg-(--surface-well) px-(--kit-pad) py-2 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+            <span>Zone</span>
+            <span className="text-right">Our attacks</span>
+            <span className="text-right">Their attacks</span>
+          </div>
+          <ul className="divide-y divide-(--card-border) border-t border-(--card-border)">
+            {rows.map((row) => {
+              return (
+                <li
+                  key={row.type}
+                  className="grid grid-cols-[minmax(0,1.65fr)_1fr_1fr] items-center gap-2 px-(--kit-pad) py-1.5 text-sm"
+                >
+                  <span className="flex min-w-0 items-center gap-2 font-medium wrap-anywhere">
+                    <WarZoneIcon zoneType={row.type} />
+                    {zoneDisplayName(row.type)}
+                  </span>
+                  {[row.attacks, row.defends].map((n, index) => (
+                    <span
+                      key={index === 0 ? 'offense' : 'defense'}
+                      className="flex min-w-0 flex-col items-end justify-end gap-1 text-right font-semibold tabular-nums sm:flex-row sm:items-center sm:gap-2"
+                    >
+                      <span className="sr-only">
+                        {index === 0 ? 'Our attacks' : 'Their attacks'}
+                      </span>
+                      <span className="min-w-8 sm:order-last">{format(n)}</span>
+                      <span
+                        aria-hidden="true"
+                        className="h-1 w-full overflow-hidden rounded-full border border-(--card-border) bg-(--surface-well) sm:h-1.5"
+                      >
+                        <span
+                          className={
+                            'block h-full rounded-full ' +
+                            (index === 0 ? 'bg-(--accent)' : 'bg-(--warning)')
+                          }
+                          style={{ width: (100 * n) / max + '%' }}
+                        />
+                      </span>
+                    </span>
+                  ))}
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+    </Panel>
+  )
+}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard label="Our Attacks" value={formatNumber(stats.ourAttacks)} />
-        <StatCard
-          label="Their Attacks"
-          value={formatNumber(stats.theirAttacks)}
-        />
-        <StatCard
-          label="Perfect Hits"
-          value={formatNumber(stats.perfectHits)}
-          tone="text-green-400"
-        />
-        <StatCard
-          label="Win Rate"
-          value={`${stats.winRate}%`}
-          tone="text-emerald-400"
-        />
-        <StatCard
-          label="Hold Rate"
-          value={`${stats.holdRate}%`}
-          tone="text-cyan-400"
-        />
-        <StatCard
-          label="Avg Score"
-          value={formatNumber(stats.avgScore)}
-          hint="Per attack, from recorded battles"
-          tooltip="Average score per attack, computed from recorded battles. Totals derived from recorded battles can differ from the game-reported total above (sync timing, score components not tied to individual battles)."
-        />
-      </div>
-
-      <Card className="border-(--border) bg-(--bg-primary)">
-        <CardHeader className="pb-2">
-          <CardTitle>Zone Breakdown</CardTitle>
-        </CardHeader>
-        <CardContent className="pt-4 space-y-3">
-          {zonesLoading ? (
-            <Skeleton className="h-16 w-full" />
-          ) : zonesError ? (
-            <div className="text-center py-4 text-(--text-tertiary)">
-              Zone data unavailable
-            </div>
-          ) : Object.entries(zoneTally).length > 0 ? (
-            Object.entries(zoneTally).map(([zoneType, count]) => (
-              <div
-                key={zoneType}
-                className="flex items-center justify-between text-sm"
-              >
-                <div className="font-semibold text-primary-wh40k">
-                  {zoneDisplayName(zoneType)}
+export default function WarSummaryClient({ warId }: { warId: string }) {
+  const battles = useWarStats(warId)
+  const zones = useWarZones(warId)
+  const stats = battles.data
+  const season = useSearchParams().get('season')
+  const href = (path: string) =>
+    getHrefWithSeason('/wars/' + encodeURIComponent(warId) + '/' + path, season)
+  const link =
+    'inline-flex min-h-11 items-center justify-center gap-1 rounded-lg border border-(--card-border) px-2 text-center text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg)'
+  return (
+    <div className="grid min-w-0 items-start gap-(--kit-gap) text-primary-wh40k xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <div className="min-w-0 space-y-(--kit-gap)">
+        {battles.isError && (
+          <WarReadNotice
+            area="battles"
+            busy={battles.isFetching}
+            retry={() => void battles.refetch()}
+            stale={!!stats}
+          />
+        )}
+        {battles.isLoading && (
+          <div role="status">
+            <span className="sr-only">Loading battles…</span>
+            <Skeleton className="h-48 rounded-xl" />
+          </div>
+        )}
+        {stats && (
+          <Panel title="Recorded battles" headingLevel={2}>
+            {!stats.ourAttacks && !stats.theirAttacks ? (
+              <p className="text-sm text-secondary-wh40k">
+                No battles recorded yet
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid gap-3 divide-y divide-(--card-border) sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-1 xl:divide-x-0 xl:divide-y">
+                  <div className="pb-3 sm:pr-3 sm:pb-0 xl:pr-0 xl:pb-3">
+                    <Rates stats={stats} />
+                  </div>
+                  <Rates stats={stats} defense />
                 </div>
-                <div className="font-mono text-secondary-wh40k">
-                  {formatNumber(count)}
+                <div className="flex flex-wrap justify-between gap-2 border-t border-(--card-border) pt-2 text-sm">
+                  <p>
+                    Perfect hits · both sides{' '}
+                    <strong className="ml-1 tabular-nums">
+                      {format(stats.perfectHits)}
+                    </strong>
+                  </p>
+                  <p>
+                    Our failed attacks{' '}
+                    <strong className="ml-1 tabular-nums">
+                      {format(stats.failedHits)}
+                    </strong>
+                  </p>
                 </div>
+                <p className="text-xs text-secondary-wh40k">
+                  These points come from synced attempts, including any recorded
+                  zone bonuses. The official score can change before new battles
+                  sync.
+                </p>
               </div>
-            ))
-          ) : (
-            <div className="text-center py-4 text-(--text-tertiary)">
-              No zone data available
+            )}
+            <div className="mt-3 grid grid-cols-2 items-stretch gap-1.5 sm:grid-cols-3 xl:grid-cols-2 2xl:grid-cols-3">
+              <Link
+                href={href('board')}
+                className="col-span-2 inline-flex min-h-11 items-center justify-center gap-1 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-2.5 text-sm font-semibold text-on-cta-wh40k hover:underline hover:filter-none sm:col-span-1 xl:col-span-2 2xl:col-span-1"
+              >
+                View board
+                <ArrowUpRight aria-hidden="true" className="size-4" />
+              </Link>
+              <Link href={href('perfect')} className={link}>
+                Our perfect hits
+              </Link>
+              <Link href={href('failed')} className={link}>
+                Our failed attacks
+              </Link>
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </Panel>
+        )}
+      </div>
+      <div className="min-w-0 space-y-(--kit-gap)">
+        {zones.isError && (
+          <WarReadNotice
+            area="zones"
+            busy={zones.isFetching}
+            retry={() => void zones.refetch()}
+            stale={!!zones.data}
+          />
+        )}
+        {zones.isLoading && (
+          <div role="status">
+            <span className="sr-only">Loading zones…</span>
+            <Skeleton className="h-40 rounded-xl" />
+          </div>
+        )}
+        {zones.data && <Zones zones={zones.data} />}
+      </div>
     </div>
   )
 }

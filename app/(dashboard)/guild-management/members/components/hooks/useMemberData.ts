@@ -25,6 +25,9 @@ interface UseMemberDataReturn {
   tokenDataLoading: boolean
   refetchTokenData: () => void
   bossPerformanceData: Record<string, BossPerformanceData[]>
+  performanceError: boolean
+  performanceLoading: boolean
+  retryPerformance: () => void
   availableBosses: Boss[]
   isLoading: boolean
 }
@@ -86,36 +89,23 @@ export function useMemberData({
         )
       }
 
-      const data = Array.isArray(payload)
-        ? (payload as TokenUsageResponse[])
-        : []
+      if (!Array.isArray(payload))
+        throw new Error('Token availability data is temporarily unavailable')
+      const data = payload as TokenUsageResponse[]
       const tokenMap: Record<string, TokenUsageData> = {}
       const norm = (name?: string | null) => (name ?? '').trim().toLowerCase()
 
-      data.forEach(
-        ({
-          display_name,
-          player_id,
-          user_id,
-          bombs_available = 0,
-          bombs_used = 0,
-          ...usage
-        }) => {
-          const entry: TokenUsageData = {
-            ...usage,
-            player_id,
-            user_id,
-            bombs_available,
-            bombs_used
-          }
-          const nameKey = display_name ?? ''
-          if (nameKey) tokenMap[nameKey] = entry
-          if (player_id) tokenMap[player_id] = entry
-          if (user_id) tokenMap[user_id] = entry
-          const normalized = norm(nameKey)
-          if (normalized) tokenMap[`norm:${normalized}`] = entry
-        }
-      )
+      const duplicate = new Set<string>()
+      for (const row of data) {
+        if (row.player_id) tokenMap['player:' + row.player_id] = row
+        if (row.user_id) tokenMap['user:' + row.user_id] = row
+        const name = norm(row.display_name)
+        if (!name) continue
+        const key = 'norm:' + name
+        if (tokenMap[key]) duplicate.add(key)
+        tokenMap[key] = row
+      }
+      for (const key of duplicate) delete tokenMap[key]
       return tokenMap
     },
     enabled: !!selectedSeason,
@@ -130,21 +120,32 @@ export function useMemberData({
         ? 'Token availability data is temporarily unavailable'
         : null
 
-  const { data: bossPerformanceData = {}, isLoading: isPerfLoading } = useQuery(
-    {
-      queryKey: memberDataKeys.bossPerformance(userGuildCode, selectedSeason),
-      queryFn: async () => {
-        const response = await fetch(
-          `/api/members/boss-performance?guild=${userGuildCode}&season=${selectedSeason}`
-        )
-        if (!response.ok) return {}
-        return response.json()
-      },
-      enabled: !!selectedSeason,
-      staleTime: 2 * 60 * 1000,
-      gcTime: 5 * 60 * 1000
-    }
-  )
+  const {
+    data: bossPerformanceData = {},
+    isLoading: isPerfLoading,
+    isError: performanceError,
+    refetch: fetchPerformance
+  } = useQuery({
+    queryKey: memberDataKeys.bossPerformance(userGuildCode, selectedSeason),
+    queryFn: async () => {
+      const response = await fetch(
+        `/api/members/boss-performance?guild=${userGuildCode}&season=${selectedSeason}`
+      )
+      if (!response.ok) throw new Error('Boss results unavailable')
+      const results = await response.json()
+      if (
+        !results ||
+        typeof results !== 'object' ||
+        Array.isArray(results) ||
+        !Object.values(results).every(Array.isArray)
+      )
+        throw new Error('Boss results unavailable')
+      return results as Record<string, BossPerformanceData[]>
+    },
+    enabled: !!selectedSeason,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 5 * 60 * 1000
+  })
 
   return {
     tokenData,
@@ -154,6 +155,9 @@ export function useMemberData({
       void tokenUsageQuery.refetch()
     },
     bossPerformanceData,
+    performanceError,
+    performanceLoading: isPerfLoading,
+    retryPerformance: () => void fetchPerformance(),
     availableBosses,
     isLoading: tokenUsageQuery.isLoading || isPerfLoading
   }

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { resolvePrimeTargets } from '@/app/lib/briefing/prime-targets'
+
 const mocks = vi.hoisted(() => ({
   db: vi.fn(),
   serviceDb: vi.fn(),
@@ -124,6 +126,44 @@ describe('getLandingPageRpcData progression degradation', () => {
       new Error('No captured progression config')
     )
     mocks.getSkippedPrimeEncounters.mockResolvedValue(new Set())
+  })
+
+  it('keeps the last hit point and the exact prime stop boundary for the briefing', async () => {
+    const row = {
+      rarity: 'Legendary',
+      set: 2,
+      max_hp: 10000,
+      loop_index: 0,
+      completed_on: '2026-08-24T12:00:00Z'
+    }
+    mocks.getCurrentBossStatus.mockResolvedValueOnce([
+      { ...row, boss_name: 'Magnus', encounter_id: 0, remaining_hp: 1 },
+      { ...row, boss_name: 'First prime', encounter_id: 1, remaining_hp: 2501 },
+      { ...row, boss_name: 'Second prime', encounter_id: 2, remaining_hp: 700 }
+    ])
+    const result = await getLandingPageRpcData(
+      {
+        guild_code: 'TEST',
+        user_id: 'u1',
+        display_name: 'Player One',
+        cluster_code: null,
+        api_key_last_verified: null
+      } as never,
+      '104'
+    )
+    expect(result.currentBoss?.hpPercentage).toBeCloseTo(0.01)
+    const targets = resolvePrimeTargets(result.primeBosses, {
+      side1Behaviour: 'threshold',
+      side2Behaviour: 'threshold',
+      side1ThresholdHpPct: 25,
+      side2ThresholdHpPct: 7
+    })
+    expect(targets).toHaveLength(1)
+    expect(targets[0]).toMatchObject({
+      encounterId: 1,
+      hpPercentage: 25.01,
+      thresholdHpPct: 25
+    })
   })
 
   it('keeps unrelated home data and observed boss state when config is missing', async () => {

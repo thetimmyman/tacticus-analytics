@@ -7,15 +7,15 @@ export const specialThemes: Record<string, GuildTheme> = {
     secondary: '#3b82f6',
     accent: '#93c5fd',
     background: {
-      from: '#0f172a',
-      via: '#1e293b',
-      to: '#0f172a'
+      from: '#07090e',
+      via: '#0c1018',
+      to: '#07090e'
     },
-    cardBg: 'rgba(30, 41, 59, 0.8)',
-    cardBorder: 'rgba(71, 85, 105, 0.5)',
+    cardBg: 'rgba(18, 22, 31, 0.92)',
+    cardBorder: 'rgba(148, 163, 184, 0.18)',
     text: {
-      primary: '#f3f4f6',
-      secondary: '#d1d5db',
+      primary: '#f3f5f8',
+      secondary: '#b0bac9',
       accent: '#60a5fa'
     }
   },
@@ -26,12 +26,12 @@ export const specialThemes: Record<string, GuildTheme> = {
     secondary: '#1e40af',
     accent: '#1d4ed8',
     background: {
-      from: '#ffffff',
-      via: '#f9fafb',
-      to: '#f3f4f6'
+      from: '#f4f6f9',
+      via: '#f1f4f8',
+      to: '#ebeef3'
     },
-    cardBg: 'rgba(255, 255, 255, 0.9)',
-    cardBorder: 'rgba(209, 213, 219, 1)',
+    cardBg: 'rgba(255, 255, 255, 0.96)',
+    cardBorder: 'rgba(100, 116, 139, 0.24)',
     text: {
       primary: '#0f172a',
       secondary: '#475569',
@@ -76,15 +76,15 @@ export const specialThemes: Record<string, GuildTheme> = {
     secondary: '#3b82f6',
     accent: '#93c5fd',
     background: {
-      from: '#0f172a',
-      via: '#1e293b',
-      to: '#0f172a'
+      from: '#07090e',
+      via: '#0c1018',
+      to: '#07090e'
     },
-    cardBg: 'rgba(30, 41, 59, 0.8)',
-    cardBorder: 'rgba(71, 85, 105, 0.5)',
+    cardBg: 'rgba(18, 22, 31, 0.92)',
+    cardBorder: 'rgba(148, 163, 184, 0.18)',
     text: {
-      primary: '#f3f4f6',
-      secondary: '#d1d5db',
+      primary: '#f3f5f8',
+      secondary: '#b0bac9',
       accent: '#60a5fa'
     }
   },

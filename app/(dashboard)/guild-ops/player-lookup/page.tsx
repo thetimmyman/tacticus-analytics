@@ -113,8 +113,14 @@ export default async function PlayerLookupRoute({ searchParams }: PageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-w-0">
       <PlayerStatsPage
+        key={JSON.stringify([
+          selectedSeason,
+          initialGuildCode,
+          params.player,
+          params.search
+        ])}
         userRole={profile?.role || 'member'}
         userGuild={userGuild}
         userGuildName={userGuildName}

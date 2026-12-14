@@ -1,3 +1,4 @@
+import { PlayerLinkScope } from '@/app/components/ui/PlayerLink'
 import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 import type { PlayerMapping } from '@tacticus/app-core/types'
 import type { AppUser } from '@/app/types'
@@ -8,7 +9,7 @@ import DashboardThemeWrapper from '@/app/(dashboard)/DashboardThemeWrapper'
 import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import { ActivityTracker } from '@/app/components/ActivityTracker'
 import MonitorTelemetryStrip from '@/app/(dashboard)/_components/MonitorTelemetryStrip'
-import OperationalStatusPill from '@/app/(dashboard)/_components/OperationalStatusPill'
+import { HostedStatusScope } from '@/app/providers/CornerDockContext'
 import { DesktopWorkspaceBar } from '@/app/components/navigation/DesktopWorkspaceBar'
 
 interface DashboardShellProps {
@@ -45,13 +46,19 @@ export default function DashboardShell({
             {!hosted && <DesktopWorkspaceBar />}
             <main
               id="main-content"
-              className="mx-auto w-full max-w-[1680px] px-4 py-8 lg:px-6 xl:px-8"
+              className="mx-auto w-full max-w-[1680px] min-w-0 px-3 py-4 sm:px-4 sm:py-5 lg:px-6 xl:px-8"
             >
-              <ErrorBoundary>{children}</ErrorBoundary>
+              <PlayerLinkScope
+                role={
+                  user.membershipStatus === 'inactive' ? null : profile?.role
+                }
+              >
+                <ErrorBoundary>{children}</ErrorBoundary>
+              </PlayerLinkScope>
             </main>
             {hosted && <MonitorTelemetryStrip />}
             <Footer />
-            {hosted && <OperationalStatusPill />}
+            {hosted && <HostedStatusScope />}
           </div>
         </RadixTooltipProvider>
       </DashboardThemeWrapper>

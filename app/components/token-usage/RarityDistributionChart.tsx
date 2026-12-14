@@ -1,95 +1,45 @@
 'use client'
 
 import { memo } from 'react'
-import { formatNumber, formatPercentage } from '@tacticus/app-core/formatters'
-import { getRarityColors } from '@tacticus/charting/theme'
+import { Panel } from '@tacticus/ui-kit'
+import type { Rarity } from '@/app/lib/config'
+import { levels, scopeLabel } from './player-usage'
 import type { PlayerTokens } from './types'
+import { BreakdownRow } from './UsageRows'
 
-const RARITY_COLORS = getRarityColors()
-
-interface RarityDistributionChartProps {
+function RarityDistributionChart({
+  players,
+  rarities = []
+}: {
   players: PlayerTokens[]
-}
-
-function RarityDistributionChart({ players }: RarityDistributionChartProps) {
-  const totalByRarity = players.reduce(
-    (acc, player) => {
-      Object.entries(player.tokensByRarity).forEach(([rarity, count]) => {
-        acc[rarity] = (acc[rarity] || 0) + count
-      })
-      return acc
-    },
-    {} as Record<string, number>
-  )
-
-  const grandTotal = Object.values(totalByRarity).reduce(
-    (sum, count) => sum + count,
-    0
-  )
-
+  rarities?: Rarity[]
+}) {
+  const rows = levels
+    .filter(({ name }) => !rarities.length || rarities.includes(name))
+    .map((level) => ({
+      ...level,
+      count: players.reduce((sum, p) => sum + p.tokensByRarity[level.key], 0)
+    }))
+  const total = rows.reduce((sum, row) => sum + row.count, 0)
   return (
-    <div className="card-wh40k p-3 sm:p-4">
-      <h3 className="heading-wh40k text-base sm:text-lg mb-3">
-        Token Distribution by Rarity
-      </h3>
-
-      <div className="flex flex-wrap gap-2 mb-4 text-xs">
-        {Object.entries(RARITY_COLORS).map(([rarity, color]) => (
-          <div key={rarity} className="flex items-center gap-1">
-            <div
-              className="w-3 h-3 rounded-sm"
-              style={{ backgroundColor: color }}
-            />
-            <span className="capitalize text-secondary-wh40k">{rarity}</span>
-          </div>
+    <Panel
+      title="Tokens by rarity"
+      headingLevel={2}
+      meta={scopeLabel(rarities) + ' · ' + total + ' used'}
+    >
+      <ul className="space-y-1">
+        {rows.map(({ name, count, color }) => (
+          <BreakdownRow
+            key={name}
+            label={name}
+            value={count}
+            color={color}
+            percent={total ? (count / total) * 100 : 0}
+            trailing={total ? undefined : '—'}
+          />
         ))}
-      </div>
-
-      <div className="flex h-8 rounded-lg overflow-hidden mb-4">
-        {Object.entries(RARITY_COLORS).map(([rarity, color]) => {
-          const count = totalByRarity[rarity] || 0
-          const percentage = grandTotal > 0 ? (count / grandTotal) * 100 : 0
-          if (percentage === 0) return null
-
-          return (
-            <div
-              key={rarity}
-              className="h-full flex items-center justify-center text-xs font-medium"
-              style={{
-                backgroundColor: color,
-                width: `${percentage}%`,
-                color: rarity === 'common' ? '#1e293b' : 'white'
-              }}
-              title={`${rarity}: ${count} tokens (${formatPercentage(percentage / 100)})`}
-            >
-              {percentage > 5 && formatPercentage(percentage / 100, 0)}
-            </div>
-          )
-        })}
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-        {Object.entries(RARITY_COLORS)
-          .filter(([rarity]) => (totalByRarity[rarity] || 0) > 0)
-          .map(([rarity, color]) => {
-            const count = totalByRarity[rarity] || 0
-            const percentage = grandTotal > 0 ? (count / grandTotal) * 100 : 0
-
-            return (
-              <div key={rarity} className="text-center">
-                <div className="text-secondary-wh40k capitalize">{rarity}</div>
-                <div className="font-bold" style={{ color }}>
-                  {formatNumber(count)}
-                </div>
-                <div className="text-secondary-wh40k">
-                  {formatPercentage(percentage / 100)}
-                </div>
-              </div>
-            )
-          })}
-      </div>
-    </div>
+      </ul>
+    </Panel>
   )
 }
-
 export default memo(RarityDistributionChart)

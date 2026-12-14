@@ -4,7 +4,7 @@ import ExploreContent from './ExploreContent'
 import { Suspense } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Metadata } from 'next'
-import { Breadcrumbs } from '@/app/components/navigation/Breadcrumbs'
+import { BreadcrumbStructuredData } from '@/app/components/StructuredData'
 
 export const revalidate = 300
 
@@ -39,25 +39,24 @@ export default async function ExplorePage() {
     <>
       <NavigationServer user={authData?.user} profile={authData?.profile} />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8">
-        <div className="mb-2 sm:mb-4">
-          <Breadcrumbs items={[{ name: 'Explore Guilds', href: '/explore' }]} />
-        </div>
-
-        <div className="text-center mb-4 sm:mb-8">
-          <h1 className="text-2xl sm:text-4xl md:text-5xl font-bold text-primary-wh40k mb-2 sm:mb-4">
-            Explore Guilds
-          </h1>
-          <p className="text-secondary-wh40k text-sm sm:text-lg max-w-2xl mx-auto sm:px-4">
-            Compare public guild raid damage, boss hits, and cluster rankings
-            from shared snapshots
-          </p>
-        </div>
-
+      <BreadcrumbStructuredData
+        items={[
+          { name: 'Home', url: 'https://www.tacticusanalytics.com/' },
+          {
+            name: 'Explore Guilds',
+            url: 'https://www.tacticusanalytics.com/explore'
+          }
+        ]}
+      />
+      <div className="mx-auto w-full max-w-7xl px-3 py-3 sm:px-6 sm:py-5 lg:px-8">
         <Suspense
           fallback={
-            <div className="flex items-center justify-center py-20">
-              <Loader2 className="w-8 h-8 animate-spin text-(--primary)" />
+            <div
+              role="status"
+              className="flex items-center justify-center gap-2 py-20 text-secondary-wh40k"
+            >
+              <Loader2 aria-hidden="true" className="size-5 animate-spin" />
+              Loading public guilds…
             </div>
           }
         >

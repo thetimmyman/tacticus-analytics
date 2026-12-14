@@ -12,6 +12,7 @@ function renderPager(currentPage: number, totalPages: number) {
       totalItems={totalPages * 20}
       itemsPerPage={20}
       onPageChange={() => {}}
+      onSizeChange={() => {}}
     />
   )
 }

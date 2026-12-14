@@ -1,12 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useRef } from 'react'
 
 import { getErrorMessage } from './error-helpers'
-import { createEmptyStatus, formatInterval, logger } from './parse'
+import { createEmptyStatus, shortCooldown, logger } from './parse'
 import type { ExportStatusType, PlayerAvailability, StatusState } from './types'
 
-type AvailabilityFilter = 'full' | 'capped' | 'bombs'
+export type AvailabilityFilter = 'full' | 'capped' | 'bombs'
 
 interface UseAvailabilityExportOptions {
   guildCode: string
@@ -15,7 +15,6 @@ interface UseAvailabilityExportOptions {
   totalTokensAvailable: number
   totalBombsAvailable: number
   cappedPlayers: number
-  useMentions: boolean
 }
 
 interface DiscordIdentityMaps {
@@ -60,6 +59,7 @@ export function buildAvailabilityDiscordText({
   discordUserIds
 }: Omit<UseAvailabilityExportOptions, 'guildCode'> & {
   filterType: AvailabilityFilter
+  useMentions: boolean
   discordUsernames: Record<string, string>
   discordUserIds: Record<string, string>
 }): string {
@@ -108,24 +108,13 @@ export function buildAvailabilityDiscordText({
     const playerName = resolveName(player.display_name)
       .substring(0, 14)
       .padEnd(14, ' ')
-    let nextToken = '     '
-    if (player.tokens_available < 3) {
-      const time =
-        player.token_cooldown ||
-        formatInterval(
-          typeof player.time_to_next_token === 'number'
-            ? player.time_to_next_token
-            : null
-        ) ||
-        '--'
-      // "1h5m", "145m" or "11h43".
-      nextToken = time
-        .replace(/\s/g, '')
-        .replace('0h', '')
-        .replace('0m', '')
-        .substring(0, 5)
-        .padEnd(6, ' ')
-    }
+    const timer = shortCooldown(
+      player.token_cooldown || player.time_to_next_token
+    )
+    const nextToken =
+      player.tokens_available >= 3
+        ? '      '
+        : (timer === '—' ? '--' : timer.replace(/\s/g, '')).padEnd(6, ' ')
     const bomb = player.bombs_available > 0 ? 'Y' : 'N'
     const battles = String(player.battles_with_damage).padStart(3, ' ')
     lines.push(
@@ -183,27 +172,53 @@ export function useAvailabilityExport(options: UseAvailabilityExportOptions) {
     }
   }, [options.guildCode])
 
+  const timeout = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (timeout.current !== null) clearTimeout(timeout.current)
+    },
+    []
+  )
+  const prepare = (filterType: AvailabilityFilter, mentions: boolean) => {
+    const content = buildAvailabilityDiscordText({
+      ...options,
+      filterType,
+      useMentions: mentions,
+      discordUsernames: discordIdentities.usernames,
+      discordUserIds: discordIdentities.userIds
+    })
+    const names = new Map(
+      Object.entries(discordIdentities.userIds).map(([name, id]) => [
+        id,
+        discordIdentities.usernames[name] || name
+      ])
+    )
+    return {
+      content,
+      preview: content.replace(
+        /<@(\d+)>/g,
+        (_, id: string) => '@' + (names.get(id) ?? 'linked player')
+      )
+    }
+  }
   const exportToDiscord = useCallback(
-    async (postToWebhook = false, filterType: AvailabilityFilter = 'full') => {
+    async (postToWebhook: boolean, content: string) => {
+      if (timeout.current !== null) clearTimeout(timeout.current)
       if (!options.guildCode) {
         setExportStatus({
           type: 'error',
           message: 'Guild code is missing. Unable to export availability.'
         })
-        setTimeout(() => setExportStatus(createEmptyStatus()), 5000)
-        return
+        timeout.current = setTimeout(
+          () => setExportStatus(createEmptyStatus()),
+          5000
+        )
+        return false
       }
 
       setExporting(true)
       setExportStatus(createEmptyStatus())
       try {
-        const content = buildAvailabilityDiscordText({
-          ...options,
-          filterType,
-          discordUsernames: discordIdentities.usernames,
-          discordUserIds: discordIdentities.userIds
-        })
-
         if (!postToWebhook) {
           await navigator.clipboard.writeText(content)
           setExportStatus({ type: 'success', message: 'Copied to clipboard!' })
@@ -241,8 +256,20 @@ export function useAvailabilityExport(options: UseAvailabilityExportOptions) {
             throw new Error('Failed to post to Discord. Please try again.')
           }
         }
-        setTimeout(() => setExportStatus(createEmptyStatus()), 3000)
+        timeout.current = setTimeout(
+          () => setExportStatus(createEmptyStatus()),
+          4000
+        )
+        return true
       } catch (error) {
+        if (!postToWebhook) {
+          setExportStatus({
+            type: 'error',
+            message:
+              'Automatic copy was unavailable. Select the prepared text to copy it.'
+          })
+          return false
+        }
         logger.error({ err: error }, 'Export error:')
         const message = error instanceof Error ? error.message : 'Export failed'
         setExportStatus({
@@ -254,13 +281,19 @@ export function useAvailabilityExport(options: UseAvailabilityExportOptions) {
               ? 'Authentication required. Please log out and log back in.'
               : message
         })
-        setTimeout(() => setExportStatus(createEmptyStatus()), 5000)
+        return false
       } finally {
         setExporting(false)
       }
     },
-    [discordIdentities, options]
+    [options.guildCode]
   )
 
-  return { exporting, exportStatus, exportToDiscord }
+  return {
+    exporting,
+    exportStatus,
+    exportToDiscord,
+    prepare,
+    clearExport: () => setExportStatus(createEmptyStatus())
+  }
 }

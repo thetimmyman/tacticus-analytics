@@ -423,7 +423,11 @@ describe('TargetsClient', () => {
     renderClient()
     await findGroupHeader()
     fireEvent.click(
-      (await screen.findAllByRole('button', { name: 'Edit' }))[0]!
+      (
+        await screen.findAllByRole('button', {
+          name: 'Edit target for Magnus the Red'
+        })
+      )[0]!
     )
     const input = screen.getAllByRole('spinbutton')[0]!
     fireEvent.change(input, { target: { value: '6' } })
@@ -445,12 +449,168 @@ describe('TargetsClient', () => {
     renderClient()
     await findGroupHeader()
     fireEvent.click(
-      (await screen.findAllByRole('button', { name: 'Edit' }))[0]!
+      (
+        await screen.findAllByRole('button', {
+          name: 'Edit target for Magnus the Red'
+        })
+      )[0]!
     )
     const input = screen.getAllByRole('spinbutton')[0]!
     fireEvent.change(input, { target: { value: '6' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(await screen.findByText(/Save failed/)).toBeInTheDocument()
+  })
+
+  it('keeps invalid target amounts open and saves decimals only on explicit submission', async () => {
+    renderClient()
+    await findGroupHeader()
+    fireEvent.click(
+      (
+        await screen.findAllByRole('button', {
+          name: 'Edit target for Magnus the Red'
+        })
+      )[0]!
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    const input = dialog.getByRole('spinbutton')
+    fireEvent.change(input, { target: { value: '0' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(dialog.getByRole('alert')).toHaveTextContent(/greater than zero/)
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(input, { target: { value: '8.25' } })
+    fireEvent.blur(input)
+    expect(fetchCalls.filter((c) => c.method !== 'GET')).toHaveLength(0)
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(
+      fetchCalls
+        .filter((c) => c.method === 'PUT')
+        .map((c) => c.body.target_tokens)
+    ).toEqual([8.25])
+  })
+
+  it('cancels the narrow editor without saving on blur', async () => {
+    renderClient()
+    fireEvent.click(await findGroupHeader())
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Edit target tokens for Magnus the Red/
+      })
+    )
+    const dialog = within(await screen.findByRole('dialog'))
+    const input = dialog.getByRole('spinbutton')
+    fireEvent.change(input, { target: { value: '11' } })
+    fireEvent.blur(input)
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fetchCalls.some((c) => c.method !== 'GET')).toBe(false)
+  })
+
+  it('keeps the selected season explicit and discards an old draft on navigation', async () => {
+    const { rerender } = renderClient()
+    await findGroupHeader()
+    expect(screen.queryByRole('button', { name: 'Upcoming' })).toBeNull()
+    fireEvent.click(
+      (
+        await screen.findAllByRole('button', {
+          name: 'Edit target for Magnus the Red'
+        })
+      )[0]!
+    )
+    const input = screen.getByRole('spinbutton')
+    fireEvent.change(input, { target: { value: '12' } })
+    const view = screen.getByRole('dialog')
+    expect(view).toHaveTextContent('Season 103')
+    rerender(
+      <QueryClientProvider
+        client={
+          new QueryClient({
+            defaultOptions: { queries: { retry: false, gcTime: 0 } }
+          })
+        }
+      >
+        <TargetsClient
+          guildCode="TESTGUILD"
+          canEdit
+          seasonOptions={[]}
+          selectedSeason="104"
+        />
+      </QueryClientProvider>
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fetchCalls.some((c) => c.method !== 'GET')).toBe(false)
+  })
+
+  it('confirms removal and identifies a shared fallback before deleting it', async () => {
+    mockFetch([targetRow({ season_number: '' })])
+    renderClient()
+    fireEvent.click(await findGroupHeader())
+    const reset = screen.getByRole('button', {
+      name: 'Reset target for Magnus the Red'
+    })
+    fireEvent.click(reset)
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText(/other seasons/)).toBeInTheDocument()
+    expect(fetchCalls.some((c) => c.method === 'DELETE')).toBe(false)
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(reset)
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Reset target'
+      })
+    )
+    await waitFor(() =>
+      expect(fetchCalls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
+    )
+    expect(fetchCalls.find((c) => c.method === 'DELETE')?.url).toContain(
+      'season='
+    )
+  })
+
+  it('does not count missing estimates or plan-only skips as set targets', async () => {
+    mockFetch([
+      targetRow({ target_tokens: 8 }),
+      targetRow({ encounter_id: 1, target_tokens: 5 }),
+      targetRow({
+        encounter_id: 2,
+        target_tokens: 1,
+        skip: true,
+        source: 'historical_seed',
+        seeded_from_seasons: 'None available'
+      })
+    ])
+    renderClient({
+      opsSlice: {
+        seasonNumber: 103,
+        loadFailed: false,
+        byKey: { Magnus__Mythic__1__1: { behaviour: 'skip' } }
+      }
+    })
+    const group = await findGroupHeader()
+    expect(group).toHaveTextContent('1/3 set')
+    expect(within(group).getByText('8')).toBeInTheDocument()
+    const status = within(
+      screen.getByRole('group', { name: 'Filter by target status' })
+    )
+    const missing = status.getByRole('button', { name: /Missing.*1/ })
+    fireEvent.click(missing)
+    const filtered = await findGroupHeader()
+    fireEvent.click(filtered)
+    expect(screen.getAllByText(/None available/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Thaumachus').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Abraxas')).toBeNull()
+    expect(missing).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('asks for confirmation before refreshing historical estimates', async () => {
+    renderClient({ canSeed: true })
+    await findGroupHeader()
+    fireEvent.click(screen.getByRole('button', { name: 'Seed from history' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText(/manual targets/i)).toBeInTheDocument()
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(fetchCalls.some((c) => c.method === 'POST')).toBe(false)
   })
 })

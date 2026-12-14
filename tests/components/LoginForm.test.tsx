@@ -126,7 +126,7 @@ describe('LoginForm', () => {
     render(<LoginForm />)
 
     expect(screen.getByLabelText(/email address/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/password/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument()
   })
 
@@ -159,7 +159,7 @@ describe('LoginForm', () => {
 
   it('handles password input', () => {
     render(<LoginForm />)
-    const passwordInput = screen.getByLabelText(/password/i)
+    const passwordInput = screen.getByLabelText(/^password$/i)
     fireEvent.change(passwordInput, { target: { value: 'password123' } })
     expect(passwordInput).toHaveValue('password123')
   })
@@ -168,7 +168,7 @@ describe('LoginForm', () => {
     render(<LoginForm />)
 
     const emailInput = screen.getByLabelText(/email address/i)
-    const passwordInput = screen.getByLabelText(/password/i)
+    const passwordInput = screen.getByLabelText(/^password$/i)
     const submitButton = screen.getByRole('button', { name: /sign in/i })
 
     fireEvent.change(emailInput, { target: { value: 'test@example.com' } })
@@ -202,7 +202,7 @@ describe('LoginForm', () => {
     fireEvent.change(screen.getByLabelText(/email address/i), {
       target: { value: 'test@example.com' }
     })
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
       target: { value: 'password123' }
     })
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
@@ -223,7 +223,7 @@ describe('LoginForm', () => {
     render(<LoginForm />)
 
     const emailInput = screen.getByLabelText(/email address/i)
-    const passwordInput = screen.getByLabelText(/password/i)
+    const passwordInput = screen.getByLabelText(/^password$/i)
     const submitButton = screen.getByRole('button', { name: /sign in/i })
 
     fireEvent.change(emailInput, { target: { value: 'test@example.com' } })
@@ -241,7 +241,7 @@ describe('LoginForm', () => {
     render(<LoginForm />)
 
     const emailInput = screen.getByLabelText(/email address/i)
-    const passwordInput = screen.getByLabelText(/password/i)
+    const passwordInput = screen.getByLabelText(/^password$/i)
     const submitButton = screen.getByRole('button', { name: /sign in/i })
 
     fireEvent.change(emailInput, { target: { value: 'test@example.com' } })
@@ -283,7 +283,7 @@ describe('LoginForm', () => {
         render(<LoginForm timeoutMs={TEST_TIMEOUT_MS} />)
 
         const emailInput = screen.getByLabelText(/email address/i)
-        const passwordInput = screen.getByLabelText(/password/i)
+        const passwordInput = screen.getByLabelText(/^password$/i)
         fireEvent.change(emailInput, { target: { value: 'test@example.com' } })
         fireEvent.change(passwordInput, { target: { value: 'password123' } })
         fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
@@ -325,7 +325,7 @@ describe('LoginForm', () => {
       fireEvent.change(screen.getByLabelText(/email address/i), {
         target: { value: 'test@example.com' }
       })
-      fireEvent.change(screen.getByLabelText(/password/i), {
+      fireEvent.change(screen.getByLabelText(/^password$/i), {
         target: { value: 'wrongpassword' }
       })
       fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
@@ -350,7 +350,7 @@ describe('LoginForm', () => {
       fireEvent.change(screen.getByLabelText(/email address/i), {
         target: { value: 'test@example.com' }
       })
-      fireEvent.change(screen.getByLabelText(/password/i), {
+      fireEvent.change(screen.getByLabelText(/^password$/i), {
         target: { value: 'password123' }
       })
       fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
@@ -377,7 +377,7 @@ describe('LoginForm', () => {
       fireEvent.change(screen.getByLabelText(/email address/i), {
         target: { value: 'test@example.com' }
       })
-      fireEvent.change(screen.getByLabelText(/password/i), {
+      fireEvent.change(screen.getByLabelText(/^password$/i), {
         target: { value: 'password123' }
       })
       fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
@@ -410,7 +410,7 @@ describe('LoginForm', () => {
         fireEvent.change(screen.getByLabelText(/email address/i), {
           target: { value: 'test@example.com' }
         })
-        fireEvent.change(screen.getByLabelText(/password/i), {
+        fireEvent.change(screen.getByLabelText(/^password$/i), {
           target: { value: 'password123' }
         })
         fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
@@ -452,7 +452,7 @@ describe('LoginForm', () => {
       fireEvent.change(screen.getByLabelText(/email address/i), {
         target: { value: 'test@example.com' }
       })
-      fireEvent.change(screen.getByLabelText(/password/i), {
+      fireEvent.change(screen.getByLabelText(/^password$/i), {
         target: { value: 'wrongpassword' }
       })
       fireEvent.click(screen.getByRole('button', { name: /sign in/i }))

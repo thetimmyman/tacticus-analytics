@@ -1,7 +1,7 @@
 'use client'
 
+import { LogOut } from 'lucide-react'
 import { ChromeLink as Link } from './ChromeLink'
-import { ChevronRight } from 'lucide-react'
 import { AnalyticsIcon } from '@/app/components/icons/AnalyticsIcon'
 
 interface OnboardingNavProps {
@@ -10,46 +10,42 @@ interface OnboardingNavProps {
 
 export function OnboardingNav({ onLogout }: OnboardingNavProps) {
   return (
-    <nav className="bg-black/60 backdrop-blur-xs border-b border-(--card-border) sticky top-0 z-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/onboarding/dashboard"
-              className="flex items-center gap-2"
-            >
-              <AnalyticsIcon className="w-8 h-8 text-(--primary)" />
-              <span className="text-lg font-semibold text-primary-wh40k">
-                Tacticus Analytics
-              </span>
-            </Link>
-            <span className="hidden sm:inline text-sm text-secondary-wh40k">
-              Finish onboarding to unlock the analytics dashboard.
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <Link
-              href="/explore"
-              className="text-primary-wh40k hover:text-(--primary) px-3 py-2 rounded-md text-sm font-medium transition-all duration-200"
-            >
-              Explore
-            </Link>
-            <Link
-              href="/onboarding/dashboard"
-              className="inline-flex items-center gap-2 rounded-md bg-accent-wh40k px-3 py-2 text-sm font-medium text-on-accent-wh40k hover:bg-[color-mix(in_srgb,var(--accent)_90%,transparent)] transition-colors"
-            >
-              Continue Onboarding
-              <ChevronRight className="w-4 h-4" />
-            </Link>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="text-sm text-secondary-wh40k hover:text-primary-wh40k"
-            >
-              Sign out
-            </button>
-          </div>
-        </div>
+    <nav
+      aria-label="Setup navigation"
+      data-public-navigation
+      className="scheme-dark sticky top-0 z-50 border-b border-white/10 bg-black text-white"
+    >
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-1 px-3 text-[13px] font-semibold min-[360px]:text-sm sm:gap-3 sm:px-6 lg:px-8">
+        <Link
+          href="/onboarding"
+          aria-label="Tacticus Analytics"
+          className="mr-auto flex min-h-11 min-w-11 shrink-0 items-center gap-2 rounded-lg text-white"
+        >
+          <AnalyticsIcon />
+          <span className="hidden text-lg font-bold tracking-tight sm:inline">
+            Tacticus Analytics
+          </span>
+        </Link>
+        <Link
+          href="/explore"
+          className="inline-flex min-h-11 items-center rounded-lg px-2 text-gray-200 hover:bg-white/10 hover:text-white sm:px-3"
+        >
+          Explore
+        </Link>
+        <Link
+          href="/onboarding/dashboard"
+          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-2.5 font-bold text-on-cta-wh40k hover:from-(--cta-to) hover:to-(--cta-from) hover:filter-none sm:px-4"
+        >
+          Guild setup
+        </Link>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-gray-200 hover:bg-white/10 hover:text-white sm:px-3"
+        >
+          <LogOut aria-hidden="true" className="hidden size-4 sm:block" />
+          Sign out
+        </button>
       </div>
     </nav>
   )

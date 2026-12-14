@@ -17,7 +17,7 @@ export function DeploymentEnvironmentBanner() {
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-b border-amber-400/30 bg-amber-500/10 px-4 py-2 text-center text-xs font-semibold uppercase text-amber-100"
+      className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-b border-amber-400/30 bg-amber-500/10 px-4 py-2 text-center text-xs font-semibold uppercase text-amber-200"
     >
       <span>
         Alpha demo environment - shared production data, review UI changes

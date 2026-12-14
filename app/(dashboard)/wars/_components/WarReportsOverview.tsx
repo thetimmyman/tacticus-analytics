@@ -1,434 +1,340 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { Card, CardContent } from '@tacticus/ui-kit'
-import { Badge } from '@tacticus/ui-kit'
-import { Button } from '@tacticus/ui-kit'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+import { Button, PageHeader, Panel, Stat } from '@tacticus/ui-kit'
+import { RefreshCw } from 'lucide-react'
+import { MarginMeter } from './MarginMeter'
+import { getHrefWithSeason } from '@/app/lib/utils/navigation'
+import { formatUtcDateShort } from '@/app/lib/season-date/date-format'
+import { WarMatchCard } from './WarMatchCard'
 import {
-  Sword,
-  Trophy,
-  Target,
-  BarChart3,
-  TrendingUp,
-  TrendingDown,
-  Clock
-} from 'lucide-react'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import {
-  buildEstimatedPhaseFromMatch,
-  buildPhaseFromMatch,
-  type WarPhaseInfo
-} from '@/app/lib/war/timing/phase-calculator'
-import { type WarMatch } from './war-reports-model'
+  calculateWarStats,
+  knownOpponent,
+  scoreMargin,
+  warHistory,
+  type WarMatch
+} from './war-reports-model'
 import { useWarReportsData } from './useWarReportsData'
+import WarsListClient from './WarsListClient'
 
-interface WarReportsOverviewProps {
-  guildCode: string
+const signed = new Intl.NumberFormat('en-US', { signDisplay: 'exceptZero' })
+const compact = new Intl.NumberFormat('en-US', {
+  signDisplay: 'exceptZero',
+  notation: 'compact',
+  maximumFractionDigits: 1
+})
+
+function RecordPanel({
+  rows,
+  season
+}: {
+  rows: WarMatch[]
+  season: string | null
+}) {
+  const stats = calculateWarStats(rows)
+  const recent = rows.slice(0, 5)
+  const max = Math.max(
+    1,
+    ...recent.map((row) => Math.abs(scoreMargin(row) ?? 0))
+  )
+  const total = rows.length
+  const streak = stats.current_streak
+    ? stats.current_streak + (stats.streak_type === 'win' ? ' won' : ' lost')
+    : '—'
+  return (
+    <Panel
+      as="section"
+      title={
+        <span className="flex flex-wrap items-center justify-between gap-1">
+          Guild record
+          <span className="text-xs font-medium text-secondary-wh40k">
+            All war seasons
+          </span>
+        </span>
+      }
+      headingLevel={2}
+    >
+      {total === 0 ? (
+        <p className="text-sm text-secondary-wh40k">
+          Your record will appear after a match with a known opponent ends.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-3 gap-2">
+            <Stat
+              label="Win rate"
+              value={
+                stats.win_rate === null ? '—' : Math.round(stats.win_rate) + '%'
+              }
+              size="lg"
+            />
+            <Stat label="Streak" value={streak} size="lg" />
+            <Stat
+              label="Avg. margin"
+              value={
+                stats.avg_score_differential === null
+                  ? '—'
+                  : signed.format(stats.avg_score_differential)
+              }
+              size="lg"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap justify-between gap-1 text-xs font-medium tabular-nums">
+              <span>
+                {stats.wars_won} {stats.wars_won === 1 ? 'win' : 'wins'} ·{' '}
+                {stats.wars_lost} {stats.wars_lost === 1 ? 'loss' : 'losses'} ·{' '}
+                {stats.wars_drawn} {stats.wars_drawn === 1 ? 'draw' : 'draws'}
+              </span>
+              <span className="text-secondary-wh40k">
+                {total} {total === 1 ? 'report' : 'reports'}
+              </span>
+            </div>
+            {stats.decided > 0 && (
+              <div
+                aria-hidden="true"
+                className="flex h-2 overflow-hidden rounded-full"
+              >
+                <span
+                  style={{ flexGrow: stats.wars_won }}
+                  className="bg-(--success)"
+                />
+                <span
+                  style={{ flexGrow: stats.wars_lost }}
+                  className="bg-(--danger)"
+                />
+                <span
+                  style={{ flexGrow: stats.wars_drawn }}
+                  className="bg-(--text-secondary)"
+                />
+              </div>
+            )}
+            {stats.decided < total && (
+              <p className="text-xs text-secondary-wh40k">
+                {stats.decided} of {total} {total === 1 ? 'report' : 'reports'}{' '}
+                {stats.decided === 1 ? 'has' : 'have'} a result. Only recorded
+                results count toward win rate.
+              </p>
+            )}
+            {stats.scored < stats.decided && (
+              <p className="text-xs text-secondary-wh40k">
+                {stats.scored
+                  ? 'Average margin uses ' +
+                    stats.scored +
+                    (stats.scored === 1 ? ' report' : ' reports') +
+                    ' with a result and both scores.'
+                  : 'Average margin needs a final result and both scores.'}
+              </p>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap justify-between gap-1 text-xs text-secondary-wh40k">
+              <h3 className="font-semibold text-primary-wh40k">
+                Recent margins
+              </h3>
+              <span>Newest first</span>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {recent.map((row, i) => {
+                const margin = scoreMargin(row)
+                const outcome = stats.recent_form[i]
+                const amount = margin !== null ? compact.format(margin) : '—'
+                const text =
+                  row.opponent_guild_name +
+                  ' · ' +
+                  formatUtcDateShort(row.war_end_date) +
+                  ' · ' +
+                  (row.war_result ?? 'No result') +
+                  (margin !== null ? ' · ' + signed.format(margin) : '')
+                return (
+                  <Link
+                    key={row.war_id}
+                    href={getHrefWithSeason(
+                      '/wars/' + encodeURIComponent(row.war_id),
+                      season
+                    )}
+                    prefetch={false}
+                    title={text}
+                    className="flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border border-(--card-border) bg-(--card-bg) p-1 text-xs tabular-nums hover:border-(--accent) hover:bg-(--hover-bg)"
+                  >
+                    <span className="font-bold">{outcome}</span>
+                    <MarginMeter compact margin={margin} maximum={max} />
+                    <span className="font-medium">{amount}</span>
+                    <span className="sr-only"> Report for {text}</span>
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </Panel>
+  )
 }
 
-function WarCountdownTimer({
-  activeMatch,
-  phaseMatch,
-  recentMatch
+function ReadFailure({
+  current,
+  retry,
+  stale,
+  busy
 }: {
-  activeMatch?: WarMatch
-  phaseMatch?: WarMatch | null
-  recentMatch?: WarMatch
+  current?: boolean
+  retry: () => void
+  stale: boolean
+  busy: boolean
 }) {
-  const [phaseInfo, setPhaseInfo] = useState<WarPhaseInfo | null>(null)
-  const [timeLeft, setTimeLeft] = useState({
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    seconds: 0
-  })
-
-  useEffect(() => {
-    const updateCountdown = () => {
-      const nowMs = Date.now()
-      // phaseMatch = unknown-opponent war during prep.
-      const phaseSource = activeMatch ?? phaseMatch ?? undefined
-      const matchPhase = phaseSource
-        ? buildPhaseFromMatch(phaseSource, nowMs)
-        : null
-      let info =
-        matchPhase ??
-        (recentMatch ? buildEstimatedPhaseFromMatch(recentMatch, nowMs) : null)
-
-      if (!info) {
-        setPhaseInfo(null)
-        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0 })
-        return
-      }
-
-      if (
-        !activeMatch &&
-        !phaseMatch &&
-        info.isEstimated &&
-        info.phase === 'active'
-      ) {
-        info = {
-          ...info,
-          phase: 'between_seasons',
-          nextEventLabel: 'Next Season TBD',
-          sourceLabel: 'No active war data'
-        }
-      }
-
-      setPhaseInfo(info)
-
-      const diff = info.nextEventTime.getTime() - nowMs
-      if (diff > 0) {
-        const days = Math.floor(diff / (1000 * 60 * 60 * 24))
-        const hours = Math.floor(
-          (diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)
-        )
-        const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60))
-        const seconds = Math.floor((diff % (1000 * 60)) / 1000)
-        setTimeLeft({ days, hours, minutes, seconds })
-      } else {
-        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0 })
-      }
-    }
-
-    updateCountdown()
-    const interval = setInterval(updateCountdown, 1000)
-    return () => clearInterval(interval)
-  }, [activeMatch, phaseMatch, recentMatch])
-
-  if (!phaseInfo) {
-    return (
-      <Card className="border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)]">
-        <CardContent className="p-4">
-          <div className="flex items-center gap-3">
-            <Clock className="h-5 w-5 text-secondary-wh40k" />
-            <div>
-              <span className="text-sm font-medium text-secondary-wh40k">
-                War timer unavailable
-              </span>
-              <span className="text-xs text-(--text-tertiary) block">
-                Waiting for war schedule data.
-              </span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  const isWarActive = phaseInfo.phase === 'active'
-  const isBetweenSeasons = phaseInfo.phase === 'between_seasons'
-  const hasNoActiveWarData = phaseInfo.sourceLabel === 'No active war data'
-  const warLabel =
-    phaseInfo.warNumber > 0 ? `War ${phaseInfo.warNumber}` : 'Current War'
-  const seasonLabel =
-    phaseInfo.seasonNumber > 0
-      ? `Season ${phaseInfo.seasonNumber}`
-      : 'Season TBD'
-  const phaseLabel = (() => {
-    switch (phaseInfo.phase) {
-      case 'prep':
-        return `${warLabel} Prep Phase`
-      case 'active':
-        return `${warLabel} Active Phase`
-      case 'between_wars':
-        return 'Between Wars'
-      case 'between_seasons':
-        return 'Between Seasons'
-      default:
-        return 'War Phase'
-    }
-  })()
-
-  if (isBetweenSeasons && hasNoActiveWarData) {
-    return (
-      <Card className="border-(--card-border) bg-[color-mix(in_srgb,var(--bg-secondary)_20%,transparent)]">
-        <CardContent className="p-4">
-          <div className="flex items-center gap-3">
-            <Clock className="h-5 w-5 text-secondary-wh40k" />
-            <div>
-              <span className="text-sm font-medium text-secondary-wh40k">
-                Between Seasons
-              </span>
-              <span className="text-xs text-(--text-tertiary) block">
-                No active war. Next season schedule TBD.
-              </span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
-
   return (
-    <Card
-      className={
-        isWarActive
-          ? 'border-green-500/30 bg-green-500/5'
-          : 'border-[color-mix(in_srgb,var(--accent)_30%,transparent)]'
-      }
-    >
-      <CardContent className="p-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-start gap-3">
-            {isWarActive ? (
-              <Sword className="h-5 w-5 text-green-400 animate-pulse" />
-            ) : (
-              <Clock className="h-5 w-5 text-(--accent)" />
-            )}
-            <div>
-              <span
-                className={`text-sm font-medium ${isWarActive ? 'text-green-400' : 'text-secondary-wh40k'}`}
-              >
-                {isWarActive
-                  ? `${warLabel} In Progress!`
-                  : phaseInfo.nextEventLabel}
-              </span>
-              <span className="text-xs text-(--text-tertiary) block">
-                {seasonLabel} - {phaseLabel}
-              </span>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] uppercase tracking-wide text-(--text-tertiary)">
-                <span>Source: {phaseInfo.sourceLabel}</span>
-                {phaseInfo.isEstimated && (
-                  <Badge className="border-(--border) bg-(--bg-secondary) text-secondary-wh40k text-[11px] uppercase tracking-wide">
-                    Estimated
-                  </Badge>
-                )}
-              </div>
-            </div>
-          </div>
-          {phaseInfo.isEstimated ? (
-            <div className="text-right text-xs text-secondary-wh40k max-w-[160px]">
-              Schedule is estimated from past wars. Sync to get live war status.
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 sm:gap-4">
-              <div className="text-center">
-                <span className="text-xl sm:text-2xl font-bold text-primary-wh40k font-mono">
-                  {timeLeft.days}
-                </span>
-                <span className="text-[11px] sm:text-xs text-secondary-wh40k block">
-                  Days
-                </span>
-              </div>
-              <span className="text-xl sm:text-2xl font-bold text-(--text-tertiary)">
-                :
-              </span>
-              <div className="text-center">
-                <span className="text-xl sm:text-2xl font-bold text-primary-wh40k font-mono">
-                  {String(timeLeft.hours).padStart(2, '0')}
-                </span>
-                <span className="text-[11px] sm:text-xs text-secondary-wh40k block">
-                  Hours
-                </span>
-              </div>
-              <span className="text-xl sm:text-2xl font-bold text-(--text-tertiary)">
-                :
-              </span>
-              <div className="text-center">
-                <span className="text-xl sm:text-2xl font-bold text-primary-wh40k font-mono">
-                  {String(timeLeft.minutes).padStart(2, '0')}
-                </span>
-                <span className="text-[11px] sm:text-xs text-secondary-wh40k block">
-                  Mins
-                </span>
-              </div>
-              <span className="text-xl sm:text-2xl font-bold text-(--text-tertiary)">
-                :
-              </span>
-              <div className="text-center">
-                <span className="text-xl sm:text-2xl font-bold text-(--accent) font-mono">
-                  {String(timeLeft.seconds).padStart(2, '0')}
-                </span>
-                <span className="text-[11px] sm:text-xs text-secondary-wh40k block">
-                  Secs
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-sm">
+      <p role="alert" className="min-w-0 flex-1 basis-48">
+        {current
+          ? stale
+            ? 'Couldn’t refresh the match. Showing the last known score.'
+            : 'Couldn’t load the current match.'
+          : stale
+            ? 'Couldn’t refresh history. Showing the last available reports.'
+            : 'Couldn’t load war history.'}
+      </p>
+      <Button
+        type="button"
+        className="min-h-11 text-sm"
+        variant="outline"
+        disabled={busy}
+        onClick={retry}
+      >
+        {current ? 'Retry current match' : 'Retry history'}
+      </Button>
+    </div>
   )
 }
 
 export default function WarReportsOverview({
   guildCode
-}: WarReportsOverviewProps) {
-  const {
-    data: queryResult,
-    isLoading,
-    error,
-    refetch
-  } = useWarReportsData(guildCode)
-
-  const activeMatches = queryResult?.activeMatches ?? []
-  const warStats = queryResult?.warStats ?? null
-  // phaseMatch keeps the card when the opponent-name filter excludes the row in early prep.
-  const displayMatches: WarMatch[] =
-    activeMatches.length > 0
-      ? activeMatches
-      : queryResult?.phaseMatch
-        ? [queryResult.phaseMatch]
-        : []
-  const mostRecentMatch = queryResult?.allMatches?.[0] ?? displayMatches[0]
-  const avgScoreDiff = warStats?.avg_score_differential ?? 0
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-secondary-wh40k">Loading war data...</div>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="card-wh40k p-6">
-        <div className="text-center">
-          <p className="text-red-400 mb-4">
-            {error instanceof Error ? error.message : 'Failed to load war data'}
-          </p>
-          <Button onClick={() => refetch()} variant="outline">
-            Retry
-          </Button>
-        </div>
-      </div>
-    )
-  }
-
+}: {
+  guildCode: string
+}) {
+  const { current, history } = useWarReportsData(guildCode)
+  const season = useSearchParams().get('season')
+  const completed = warHistory(history.data ?? [])
+  const loading = current.isFetching || history.isFetching
+  const active = current.data ?? []
+  const loadingHistory = history.isLoading && !!current.data
+  const live = active[0]
+  const more = active.slice(1)
+  const noData = !current.data && !history.data
+  const archive = history.data?.length ?? 0
+  const hidden = archive - completed.length
+  const empty = active.length === 0 && archive === 0
   return (
-    <div className="space-y-4 md:space-y-6 px-3 md:px-0">
-      {/* Stats Overview */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 md:gap-4">
-        <Card>
-          <CardContent className="p-3 md:p-6">
-            <div className="flex items-center space-x-2">
-              <Trophy className="h-4 w-4 md:h-5 md:w-5 text-(--accent) shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs md:text-sm text-secondary-wh40k truncate">
-                  Win Rate
-                </p>
-                <p className="text-lg md:text-2xl font-bold text-primary-wh40k">
-                  {Math.round(warStats?.win_rate ?? 0)}%
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-3 md:p-6">
-            <div className="flex items-center space-x-2">
-              <Sword className="h-4 w-4 md:h-5 md:w-5 text-(--accent) shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs md:text-sm text-secondary-wh40k truncate">
-                  Total Wars
-                </p>
-                <p className="text-lg md:text-2xl font-bold text-primary-wh40k">
-                  {warStats?.total_wars || 0}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-3 md:p-6">
-            <div className="flex items-center space-x-2">
-              <Target className="h-4 w-4 md:h-5 md:w-5 text-(--accent) shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs md:text-sm text-secondary-wh40k truncate">
-                  Active Wars
-                </p>
-                <p className="text-lg md:text-2xl font-bold text-primary-wh40k">
-                  {displayMatches.length}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-3 md:p-6">
-            <div className="flex items-center space-x-2">
-              {warStats?.streak_type === 'win' ? (
-                <TrendingUp className="h-4 w-4 md:h-5 md:w-5 text-green-400 shrink-0" />
-              ) : warStats?.streak_type === 'loss' ? (
-                <TrendingDown className="h-4 w-4 md:h-5 md:w-5 text-red-400 shrink-0" />
-              ) : (
-                <BarChart3 className="h-4 w-4 md:h-5 md:w-5 text-(--accent) shrink-0" />
-              )}
-              <div className="min-w-0">
-                <p className="text-xs md:text-sm text-secondary-wh40k truncate">
-                  Streak
-                </p>
-                <p className="text-lg md:text-2xl font-bold text-primary-wh40k">
-                  {warStats?.current_streak || 0}
-                  {warStats?.streak_type && (
-                    <span
-                      className={`ml-1 text-xs md:text-sm ${
-                        warStats.streak_type === 'win'
-                          ? 'text-green-400'
-                          : 'text-red-400'
-                      }`}
-                    >
-                      {warStats.streak_type === 'win' ? 'W' : 'L'}
-                    </span>
-                  )}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-3 md:p-6">
-            <div className="flex items-center space-x-2">
-              <BarChart3 className="h-4 w-4 md:h-5 md:w-5 text-(--accent) shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs md:text-sm text-secondary-wh40k truncate">
-                  Avg Diff
-                </p>
-                <p
-                  className={`text-lg md:text-2xl font-bold ${
-                    avgScoreDiff > 0
-                      ? 'text-green-400'
-                      : avgScoreDiff < 0
-                        ? 'text-red-400'
-                        : 'text-primary-wh40k'
-                  }`}
-                >
-                  {avgScoreDiff > 0 ? '+' : ''}
-                  {formatNumber(avgScoreDiff)}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-3 md:p-6">
-            <div className="flex items-center space-x-2">
-              <Trophy className="h-4 w-4 md:h-5 md:w-5 text-(--accent) shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs md:text-sm text-secondary-wh40k truncate">
-                  Form
-                </p>
-                <p className="text-sm md:text-lg font-bold text-primary-wh40k font-mono">
-                  {warStats?.recent_form || 'N/A'}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <WarCountdownTimer
-        activeMatch={activeMatches[0]}
-        phaseMatch={queryResult?.phaseMatch}
-        recentMatch={mostRecentMatch}
+    <div className="min-w-0 space-y-(--kit-gap) text-primary-wh40k">
+      <PageHeader
+        title="War Reports"
+        className="items-center! justify-between [&&>div:first-child]:basis-auto! [&&>div:last-child]:basis-auto!"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            aria-label="Refresh war reports"
+            disabled={loading}
+            className="min-h-11 min-w-11 gap-1.5 text-sm"
+            onClick={() => {
+              void current.refetch()
+              void history.refetch()
+            }}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={
+                'size-4 ' + (loading ? 'motion-safe:animate-spin' : '')
+              }
+            />
+            <span className="hidden sm:inline">
+              {loading ? 'Refreshing…' : 'Refresh'}
+            </span>
+          </Button>
+        }
       />
+      {current.isError && (
+        <ReadFailure
+          current
+          stale={!!current.data}
+          busy={current.isFetching}
+          retry={() => void current.refetch()}
+        />
+      )}
+      {history.isError && (
+        <ReadFailure
+          stale={!!history.data}
+          busy={history.isFetching}
+          retry={() => void history.refetch()}
+        />
+      )}
+      {noData && loading && (
+        <p role="status" className="text-sm text-secondary-wh40k">
+          Loading war reports…
+        </p>
+      )}
+      {!noData && (
+        <div
+          className={
+            'grid items-stretch gap-(--kit-gap) ' +
+            (current.data && history.data && !empty
+              ? 'md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]'
+              : '')
+          }
+        >
+          {current.data && (
+            <WarMatchCard
+              match={live}
+              latest={history.data?.[0]}
+              season={season}
+            />
+          )}
+          {!empty && history.data && (
+            <RecordPanel rows={completed} season={season} />
+          )}
+        </div>
+      )}
+      {loadingHistory && (
+        <p role="status" className="text-sm text-secondary-wh40k">
+          Loading history…
+        </p>
+      )}
+      {history.data && current.isLoading && (
+        <p role="status" className="text-sm text-secondary-wh40k">
+          Loading current match…
+        </p>
+      )}
+      {more.length > 0 && (
+        <div className="space-y-1">
+          <h2 className="text-sm font-semibold">More open reports</h2>
+          {more.map((row) => (
+            <Link
+              key={row.war_id}
+              href={getHrefWithSeason(
+                '/wars/' + encodeURIComponent(row.war_id),
+                season
+              )}
+              className="flex min-h-11 items-center rounded-lg border border-(--card-border) px-3 text-sm font-medium underline underline-offset-4"
+            >
+              {knownOpponent(row)
+                ? row.opponent_guild_name
+                : 'Opponent pending'}{' '}
+              · {formatUtcDateShort(row.war_start_date)}
+            </Link>
+          ))}
+        </div>
+      )}
+      {hidden > 0 && (
+        <p className="text-xs text-secondary-wh40k">
+          {hidden} archived {hidden === 1 ? 'match has' : 'matches have'} no
+          opponent and {hidden === 1 ? 'is' : 'are'} excluded from history and
+          the record.
+        </p>
+      )}
+      {history.data && completed.length > 0 && (
+        <WarsListClient rows={completed} season={season} />
+      )}
     </div>
   )
 }

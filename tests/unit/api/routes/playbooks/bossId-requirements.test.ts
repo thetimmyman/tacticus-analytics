@@ -150,7 +150,10 @@ describe('Playbook requirements routes', () => {
 
       mockRequireAuth.mockResolvedValue({ user: { id: 'user-1' } })
       mockCheckFeatureAccess.mockResolvedValue({ has_access: true })
-      mockGetUserAccessLevels.mockResolvedValue({ guild_code: 'GUILD' })
+      mockGetUserAccessLevels.mockResolvedValue({
+        guild_code: 'GUILD',
+        cluster_code: 'EXAMPLE'
+      })
       mockSupabase.from.mockReturnValue(query)
 
       const [request, context] = createGetRequest(
@@ -178,9 +181,30 @@ describe('Playbook requirements routes', () => {
         })
       ])
       expect(body.user_guild_code).toBe('GUILD')
+      expect(body.shared_scope).toBe('cluster')
       expect(query.eq).toHaveBeenCalledWith('boss_id', 'boss-1')
       expect(query.eq).toHaveBeenCalledWith('difficulty', 'hard')
       expect(query.eq).toHaveBeenCalledWith('meta_team_id', 'meta-1')
+    })
+
+    it('does not display shared entries twice for someone without a guild', async () => {
+      const query = buildSelectQuery({
+        data: [{ id: 'sample', guild_code: null, cluster_code: null }],
+        error: null
+      })
+      mockRequireAuth.mockResolvedValue({ user: { id: 'sample-user' } })
+      mockCheckFeatureAccess.mockResolvedValue({ has_access: true })
+      mockGetUserAccessLevels.mockResolvedValue({
+        guild_code: null,
+        cluster_code: null
+      })
+      mockSupabase.from.mockReturnValue(query)
+      const [request, context] = createGetRequest('sample')
+      const response = await GET(request, context)
+      const body = await response.json()
+      expect(body.guild_requirements).toEqual([])
+      expect(body.requirements).toHaveLength(1)
+      expect(body.shared_scope).toBe('global')
     })
 
     it('excludes guild requirements when include_guild_specific=false', async () => {
@@ -257,6 +281,43 @@ describe('Playbook requirements routes', () => {
       expect(body.error.message).toContain('hero_requirements must be an a')
     })
 
+    it.each(['guild', 'cluster'])(
+      'asks for a refresh if the %s destination is no longer available',
+      async (scope) => {
+        mockRequireAuth.mockResolvedValue({ user: { id: 'example-user' } })
+        mockSupabase.rpc.mockResolvedValue({ data: true })
+        mockGetUserAccessLevels.mockResolvedValue({
+          guild_code: null,
+          cluster_code: null
+        })
+        const [request, context] = createPostRequest('sample', {
+          hero_requirements: [{ hero_name: 'Example' }],
+          guild_specific: scope === 'guild',
+          expected_scope: scope
+        })
+        const response = await POST(request, context)
+        expect(response.status).toBe(409)
+        expect(mockSupabase.from).not.toHaveBeenCalled()
+      }
+    )
+
+    it('does not silently redirect a save to a newly selected guild', async () => {
+      mockRequireAuth.mockResolvedValue({ user: { id: 'example-user' } })
+      mockSupabase.rpc.mockResolvedValue({ data: true })
+      mockGetUserAccessLevels.mockResolvedValue({
+        guild_code: 'EXAMPLE-B',
+        cluster_code: 'EXAMPLE'
+      })
+      const [request, context] = createPostRequest('sample', {
+        hero_requirements: [{ hero_name: 'Example' }],
+        guild_specific: true,
+        expected_guild_code: 'EXAMPLE-A',
+        expected_scope: 'guild'
+      })
+      const response = await POST(request, context)
+      expect(response.status).toBe(409)
+      expect(mockSupabase.from).not.toHaveBeenCalled()
+    })
     it('creates a requirement with guild context', async () => {
       const query = buildUpsertQuery({
         data: { id: 'req-1' },
@@ -286,7 +347,7 @@ describe('Playbook requirements routes', () => {
       expect(response.status).toBe(200)
       expect(body.requirement).toEqual({ id: 'req-1' })
       expect(query.upsert).toHaveBeenCalled()
-      const [payload, options] = query.upsert.mock.calls[0]
+      const [payload, options] = query.upsert.mock.calls[0]!
       expect(payload).toMatchObject({
         boss_id: 'boss-1',
         difficulty: 'hard',

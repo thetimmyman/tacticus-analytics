@@ -79,7 +79,9 @@ describe('Providers sync status session gate', () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => url === '/api/sync/freshness')
     ).toHaveLength(0)
-    expect(screen.queryByText('SYS')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /open sync status panel/i })
+    ).not.toBeInTheDocument()
   })
 
   it('mounts the sync panel and fetches freshness with a session', async () => {
@@ -88,7 +90,9 @@ describe('Providers sync status session gate', () => {
 
     await flushProviderEffects()
 
-    expect(await screen.findByText('SYS')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: /open sync status panel/i })
+    ).toBeInTheDocument()
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/sync/freshness',

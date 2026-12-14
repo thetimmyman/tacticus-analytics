@@ -1,111 +1,157 @@
 'use client'
 
-import type { GuildTrendsRow } from '@/app/lib/hooks/queries'
+import { formatNumber } from '@/app/lib/utils/number-format'
+import { useState } from 'react'
 import {
-  formatDamage,
-  formatNumber,
-  formatPercentage,
-  formatPercentageDiff
-} from '@tacticus/app-core/formatters'
+  Panel,
+  DataTable,
+  type DataTableColumn,
+  type SortDirection
+} from '@tacticus/ui-kit'
+import type { GuildTrendsRow as Row } from '@/app/lib/calculations/experimental/guild-trends'
+import { measures, measureValue, type Measure } from './guild-measures'
 
-interface GuildSeasonTableProps {
-  data: GuildTrendsRow[]
-  hasCluster: boolean
+type Key =
+  | Measure
+  | 'season'
+  | 'active_players'
+  | 'guild_rank_in_cluster'
+  | 'max_hit'
+  | 'boss_kills'
+const fields: Key[] = [
+  'season',
+  'total_damage',
+  'total_battles',
+  'active_players',
+  'participation_rate',
+  'avg_damage_per_token',
+  'reliability_score',
+  'vs_cluster_percent',
+  'guild_rank_in_cluster',
+  'max_hit',
+  'boss_kills'
+]
+const names: Record<Key, string> = {
+  ...measures,
+  season: 'Season',
+  active_players: 'Attackers',
+  guild_rank_in_cluster: 'Cluster rank',
+  max_hit: 'Best hit',
+  boss_kills: 'Kills'
 }
-
-export function GuildSeasonTable({ data, hasCluster }: GuildSeasonTableProps) {
-  const displayData = [...data].reverse()
-
+function display(row: Row, key: Key) {
+  switch (key) {
+    case 'season':
+      return <strong>S{row.season}</strong>
+    case 'active_players':
+      return formatNumber(row.active_players)
+    case 'guild_rank_in_cluster':
+      return row.guild_rank_in_cluster == null
+        ? '—'
+        : '#' +
+            row.guild_rank_in_cluster +
+            (row.total_guilds_in_cluster
+              ? ' of ' + row.total_guilds_in_cluster
+              : '')
+    case 'boss_kills':
+    case 'max_hit':
+      return formatNumber(row[key])
+    default:
+      return measureValue(key, row[key])
+  }
+}
+export function GuildSeasonTable({
+  data,
+  hasCluster
+}: {
+  data: Row[]
+  hasCluster: boolean
+}) {
+  const [sort, setSort] = useState<{ key: Key; direction: SortDirection }>({
+    key: 'season',
+    direction: 'desc'
+  })
+  const keys = fields.filter(
+    (k) =>
+      hasCluster ||
+      (k !== 'guild_rank_in_cluster' && k !== 'vs_cluster_percent')
+  )
+  const columns: DataTableColumn<Row, Key>[] = keys.map((key) => ({
+    key,
+    header: names[key],
+    align: key === 'season' ? 'left' : 'right',
+    className: 'text-sm whitespace-nowrap tabular-nums',
+    sortValue: (row) =>
+      row[key] == null
+        ? sort.direction === 'desc'
+          ? -Infinity
+          : Infinity
+        : Number(row[key]),
+    render: (row) => display(row, key)
+  }))
   return (
-    <div className="card-wh40k p-4 overflow-x-auto">
-      <h3 className="subheading-wh40k text-green-400 text-base sm:text-lg mb-3">
-        Season Summary
-      </h3>
-      <table className="min-w-full text-sm">
-        <thead>
-          <tr className="text-left text-xs uppercase tracking-wide text-secondary-wh40k border-b border-(--card-border)">
-            <th className="px-3 py-2">Season</th>
-            {hasCluster && <th className="px-3 py-2 text-right">vs Cluster</th>}
-            {hasCluster && (
-              <th className="px-3 py-2 text-right">Cluster Rank</th>
-            )}
-            <th className="px-3 py-2 text-right">Total Damage</th>
-            <th className="px-3 py-2 text-right">Active Players</th>
-            <th className="px-3 py-2 text-right">Tokens Used</th>
-            <th
-              className="px-3 py-2 text-right"
-              title="Based on current roster size"
-            >
-              Participation*
-            </th>
-            <th className="px-3 py-2 text-right">Avg Dmg/Token</th>
-            <th className="px-3 py-2 text-right">Reliability</th>
-          </tr>
-        </thead>
-        <tbody>
-          {displayData.map((row) => {
-            const vsCluster = row.vs_cluster_percent
-            const vsColor =
-              vsCluster != null && vsCluster >= 0
-                ? 'text-green-400'
-                : 'text-red-400'
-
-            return (
-              <tr
-                key={row.season}
-                className="border-t border-card-border/60 hover:bg-card/50"
-              >
-                <td className="px-3 py-2 font-medium text-primary-wh40k">
-                  S{row.season}
-                </td>
-                {hasCluster && (
-                  <td className={`px-3 py-2 text-right font-mono ${vsColor}`}>
-                    {vsCluster != null
-                      ? formatPercentageDiff(vsCluster, 0)
-                      : 'N/A'}
-                  </td>
-                )}
-                {hasCluster && (
-                  <td className="px-3 py-2 text-right text-primary-wh40k">
-                    {row.guild_rank_in_cluster != null &&
-                    row.total_guilds_in_cluster != null
-                      ? `#${row.guild_rank_in_cluster}/${row.total_guilds_in_cluster}`
-                      : 'N/A'}
-                  </td>
-                )}
-                <td className="px-3 py-2 text-right font-mono text-blue-400">
-                  {formatDamage(row.total_damage)}
-                </td>
-                <td className="px-3 py-2 text-right text-primary-wh40k">
-                  {row.active_players}
-                </td>
-                <td className="px-3 py-2 text-right font-mono text-yellow-400">
-                  {formatNumber(row.total_battles)}
-                </td>
-                <td className="px-3 py-2 text-right text-primary-wh40k">
-                  {row.participation_rate != null
-                    ? formatPercentage(row.participation_rate / 100)
-                    : 'N/A'}
-                </td>
-                <td className="px-3 py-2 text-right font-mono text-primary-wh40k">
-                  {row.avg_damage_per_token != null
-                    ? formatDamage(row.avg_damage_per_token)
-                    : 'N/A'}
-                </td>
-                <td className="px-3 py-2 text-right font-mono text-purple-400">
-                  {row.reliability_score != null
-                    ? row.reliability_score.toFixed(1)
-                    : 'N/A'}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-      <p className="mt-2 text-xs text-secondary-wh40k">
-        * Participation rate is based on current roster size and may differ from
-        actual membership during older seasons.
-      </p>
-    </div>
+    <Panel
+      headingLevel={2}
+      title="Season history"
+      meta={data.length + ' recorded · Newest season may be incomplete'}
+      flush
+    >
+      <DataTable
+        stickyFirstColumn
+        className="p-2 lg:p-0"
+        rows={data}
+        columns={columns}
+        sort={sort}
+        onSortChange={setSort}
+        rowKey={(r) => r.season}
+        density="compact"
+        mobileCard={(row) => (
+          <div className="min-w-0 tabular-nums">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <strong className="text-base">Season {row.season}</strong>
+              <span className="text-sm">
+                <strong>{display(row, 'total_damage')}</strong> damage
+              </span>
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1.5">
+              {keys.slice(2).map((key) => (
+                <div key={key}>
+                  <dt className="text-xs text-secondary-wh40k">{names[key]}</dt>
+                  <dd className="text-sm font-semibold">{display(row, key)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+      />
+      <details className="border-t border-(--card-border) px-(--kit-pad) text-sm">
+        <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+          How seasons are compared
+        </summary>
+        <div className="space-y-2 pb-4 leading-relaxed text-secondary-wh40k">
+          <p>
+            Tokens and attackers cover all battles. Participation compares
+            attackers with the current guild size, up to 100%.
+          </p>
+          <p>
+            Damage, best hit and kills use positive hits on Legendary and Mythic
+            main bosses, excluding partial-health finishes. Damage per token
+            divides that damage by qualifying hits. Seasons without qualifying
+            hits are omitted.
+          </p>
+          <p>
+            Reliability measures how consistent the guild’s average damage was
+            across at least two bosses. A score of 100 means the averages were
+            identical.
+          </p>
+          {hasCluster && (
+            <p>
+              Vs cluster compares average hits on matching bosses, weighted by
+              battles. Cluster rank uses all damage, across every rarity.
+            </p>
+          )}
+        </div>
+      </details>
+    </Panel>
   )
 }

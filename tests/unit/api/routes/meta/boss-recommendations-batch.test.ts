@@ -288,6 +288,26 @@ describe('POST /api/meta/boss-recommendations-batch', () => {
       })
     })
 
+    it('identifies a failed plan by stage and encounter', async () => {
+      const { parseRosterPayload } = await import('@/app/lib/meta/roster-input')
+      vi.mocked(parseRosterPayload).mockReturnValueOnce({ roster: ['Hero1'] })
+      const response = await POST(
+        new Request('http://localhost/api/meta/boss-recommendations-batch', {
+          method: 'POST',
+          body: JSON.stringify({
+            boss_types: ['Hive_Tyrant'],
+            roster: ['Hero1'],
+            season: '45'
+          })
+        })
+      )
+      const body = await response.json()
+      expect(response.status).toBe(200)
+      expect(body.results.Hive_Tyrant.unavailable_progressions).toEqual([
+        'L3|0'
+      ])
+    })
+
     it('returns batch recommendations for multiple boss types', async () => {
       const request = new Request(
         'http://localhost/api/meta/boss-recommendations-batch',

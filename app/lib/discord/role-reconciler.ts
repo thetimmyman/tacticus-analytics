@@ -1,3 +1,4 @@
+import { roleThresholds } from './role-tier-thresholds'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 import 'server-only'
 import { createComponentLogger } from '@/app/lib/logging'
@@ -151,12 +152,7 @@ const loadGuildContext = async (
 
   const tier: 'optimal' | 'strong' | 'suitable' =
     scoringConfig?.auto_role_assign_tier ?? 'strong'
-  const tierPct =
-    tier === 'optimal'
-      ? (scoringConfig?.tier_optimal_pct ?? 100)
-      : tier === 'strong'
-        ? (scoringConfig?.tier_strong_pct ?? 80)
-        : (scoringConfig?.tier_suitable_pct ?? 60)
+  const tierPct = roleThresholds(scoringConfig)[tier]
 
   return {
     discord_server_id: discordServerId,

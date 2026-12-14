@@ -33,7 +33,7 @@ function SwapUnitBadge({
         {unit.icon_url ? (
           <img
             src={unit.icon_url}
-            alt={unit.name}
+            alt=""
             className="h-full w-full object-cover"
             loading="lazy"
           />
@@ -86,7 +86,7 @@ export function StepDelta({
   const addUnits = resolveSwapUnits(swapIn, heroMappings)
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
       <span
         className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${badgeClass}`}
       >
@@ -120,6 +120,12 @@ export function StepDelta({
             </div>
           )}
         </div>
+      )}
+      {removeUnits.length > 0 && addUnits.length > 0 && (
+        <span className="basis-full text-center text-xs font-medium wrap-anywhere text-slate-200">
+          {removeUnits.map((u) => u.name).join(', ')} →{' '}
+          {addUnits.map((u) => u.name).join(', ')}
+        </span>
       )}
     </div>
   )

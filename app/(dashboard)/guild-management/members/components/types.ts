@@ -69,9 +69,9 @@ export interface TokenUsageData {
   max_possible: number
   bombs_used?: number
   bombs_available?: number
-  tokens_available?: number
+  tokens_available?: number | null
   token_next_in_seconds?: number | null
-  bombs_available_live?: number
+  bombs_available_live?: number | null
   bomb_next_in_seconds?: number | null
 }
 

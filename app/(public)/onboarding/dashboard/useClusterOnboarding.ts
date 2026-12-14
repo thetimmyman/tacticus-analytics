@@ -7,7 +7,10 @@ import type {
 } from '@tacticus/app-core/onboarding.types'
 import { useToast } from '@/app/hooks/useToast'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
-import type { PendingAction } from './onboarding-dashboard-types'
+import type {
+  ClusterActionIssue,
+  PendingAction
+} from './onboarding-dashboard-types'
 import { extractApiError } from './onboarding-dashboard-utils'
 
 interface ClusterOnboardingInputs {
@@ -26,6 +29,9 @@ export function useClusterOnboarding({
   refreshProgress
 }: ClusterOnboardingInputs) {
   const { toast } = useToast()
+  const [clusterError, setClusterError] = useState<ClusterActionIssue | null>(
+    null
+  )
   const [clusterForm, setClusterForm] = useState({
     name: '',
     code: '',
@@ -82,6 +88,7 @@ export function useClusterOnboarding({
     }
     if (pendingAction) return
 
+    setClusterError(null)
     setPendingAction('cluster_create')
     try {
       const response = await fetch('/api/clusters/create-cluster', {
@@ -97,6 +104,11 @@ export function useClusterOnboarding({
       })
       const data = await response.json()
       if (!response.ok) {
+        if (response.status === 409)
+          setClusterError({
+            action: 'create',
+            message: 'This cluster code is already in use. Try another code.'
+          })
         throw new Error(extractApiError(data, 'Unable to create cluster.'))
       }
       toast.success(
@@ -106,6 +118,14 @@ export function useClusterOnboarding({
       setClusterForm({ name: '', code: '', description: '' })
       await refreshProgress(true)
     } catch (error) {
+      setClusterError(
+        (message) =>
+          message ?? {
+            action: 'create',
+            message:
+              'Could not create this cluster. Check the details and try again.'
+          }
+      )
       toast.error(
         'Cluster creation failed',
         (error as Error)?.message ?? 'Unable to create cluster.'
@@ -153,6 +173,7 @@ export function useClusterOnboarding({
     }
     if (pendingAction) return
 
+    setClusterError(null)
     setPendingAction('cluster_guild')
     try {
       const response = await fetch('/api/onboarding/cluster/add-guild', {
@@ -175,6 +196,11 @@ export function useClusterOnboarding({
       setClusterGuildForm({ code: '', name: '', apiKey: '' })
       await refreshProgress(true)
     } catch (error) {
+      setClusterError({
+        action: 'add',
+        message:
+          'Could not add this guild. Check the guild details and key, then try again.'
+      })
       toast.error(
         'Guild onboarding failed',
         (error as Error)?.message ?? 'Unable to add guild to cluster.'
@@ -203,6 +229,7 @@ export function useClusterOnboarding({
       }
       if (pendingAction) return
 
+      setClusterError(null)
       setPendingAction('cluster_requeue')
       setClusterRequeueTarget(guildCode)
       try {
@@ -224,6 +251,14 @@ export function useClusterOnboarding({
         )
         await refreshProgress(true)
       } catch (error) {
+        setClusterError({
+          action: 'queue',
+          guildCode,
+          message:
+            'Could not queue the import for ' +
+            getClusterGuildLabel(guildCode) +
+            '. Refresh to check its status.'
+        })
         toast.error(
           'Queueing failed',
           (error as Error)?.message ?? 'Unable to queue guild sync.'
@@ -244,6 +279,7 @@ export function useClusterOnboarding({
   )
 
   return {
+    clusterError,
     clusterForm,
     setClusterForm,
     clusterGuildForm,

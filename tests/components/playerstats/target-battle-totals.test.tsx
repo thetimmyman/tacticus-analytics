@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { BossPerformanceTable } from '@/app/components/playerstats/boss-detail/BossPerformanceTable'
+import { playerLaps } from '@/app/components/playerstats/boss-detail/report-laps'
 import type { BossStatDetail } from '@/app/components/playerstats/types'
 
 const finishes: BossStatDetail = {
@@ -43,36 +44,69 @@ it('counts every battle on the target row and mobile card while keeping qualifyi
         ],
         ['FixtureFinishes_Legendary_1', finishes]
       ]}
-      expandedBosses={new Set()}
-      toggleBossExpanded={() => {}}
-      getLoopDetailsForBoss={() => []}
+      laps={playerLaps([], [])}
+      failed={false}
+      pending={false}
       hasValidCluster
       guildLabel="vs Blue"
-      guildRankTitle="Guild Rank"
     />
   )
 
+  // One responsive row supplies both the compact card and the wide table.
   const [, first, second] = screen.getAllByRole('row')
-  expect(first).toHaveTextContent('FixtureFinishes')
-  expect(
-    within(first!)
+  expect(first).toHaveTextContent('Fixture Finishes')
+  const totals = (row: HTMLElement) =>
+    within(row)
       .getAllByRole('cell')
-      .slice(3, 7)
+      .slice(1, 4)
       .map((cell) => cell.textContent)
-  ).toEqual(['840', '420', '2', '2'])
+  expect(totals(first!)).toEqual(['Damage840', 'Avg/token420', 'Tokens2'])
+  expect(first).toHaveTextContent('2 sweeps')
   expect(first).toHaveTextContent('1.40')
   expect(first).toHaveTextContent('+40%')
   expect(first).toHaveTextContent('+25%')
-  expect(
-    within(second!)
-      .getAllByRole('cell')
-      .slice(3, 6)
-      .map((cell) => cell.textContent)
-  ).toEqual(['600', '300', '2'])
+  expect(totals(second!)).toEqual(['Damage600', 'Avg/token300', 'Tokens2'])
+  expect(screen.getByRole('columnheader', { name: 'Avg/token' })).toBeTruthy()
+})
 
-  // Both compact cards and wide table rows use the same battle totals.
-  expect(screen.getAllByText('840')).toHaveLength(2)
-  expect(screen.getAllByText('420')).toHaveLength(2)
-  expect(screen.getAllByText('1.40')).toHaveLength(2)
-  expect(screen.getAllByText('Avg/token')).toHaveLength(3)
+it('distinguishes a failed token from an unavailable per-token average', () => {
+  render(
+    <BossPerformanceTable
+      title="Prime Performance"
+      entries={[
+        [
+          'FixtureNoResult_Legendary_1',
+          {
+            ...finishes,
+            sweeps: 0,
+            crashes: 0,
+            totalDamageWithSweeps: 0,
+            totalTokens: 0,
+            avgDamageWithSweeps: 0
+          }
+        ],
+        [
+          'FixtureCrash_Legendary_1',
+          {
+            ...finishes,
+            sweeps: 0,
+            crashes: 1,
+            totalDamageWithSweeps: 0,
+            tokens: 1,
+            totalTokens: 1,
+            avgDamageWithSweeps: 0
+          }
+        ]
+      ]}
+      laps={playerLaps([], [])}
+      failed={false}
+      pending={false}
+      primes
+      hasValidCluster={false}
+      guildLabel="vs Blue"
+    />
+  )
+  const [, noResult, crash] = screen.getAllByRole('row')
+  expect(noResult).toHaveTextContent('Avg/token—')
+  expect(crash).toHaveTextContent('Avg/token0')
 })

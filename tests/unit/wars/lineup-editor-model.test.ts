@@ -3,7 +3,12 @@ import {
   buildLineupSlots,
   filterMachinesOfWar,
   getAbilityLevels,
-  getStarTierFromProgressionIndex
+  lineupChoices,
+  normalizedStats,
+  lookupChoice,
+  pickHero,
+  firstAvailableSlot,
+  filterAndSortRoster
 } from '@/app/(dashboard)/wars/_components/lineup-editor-model'
 import type {
   HeroMapping,
@@ -19,10 +24,13 @@ describe('lineup editor model', () => {
     expect(buildLineupSlots(lineups, 3).slots).toEqual([1, 2, 3])
   })
 
-  it('maps progression thresholds to star tiers', () => {
-    expect([0, 3, 6, 9, 12, 16].map(getStarTierFromProgressionIndex)).toEqual([
-      1, 2, 3, 4, 5, 6
-    ])
+  it('shows roster stars across the six rarity thresholds', () => {
+    expect(
+      [0, 3, 6, 9, 12, 16].map(
+        (progressionIndex) =>
+          normalizedStats({ id: 'example', progressionIndex }).stars
+      )
+    ).toEqual([0, 2, 4, 6, 8, 11])
   })
 
   it('orders ability levels by ability id', () => {
@@ -44,5 +52,78 @@ describe('lineup editor model', () => {
 
     expect(filterMachinesOfWar(machines, 'forge')).toEqual([machines[1]])
     expect(filterMachinesOfWar(machines, 'biovore')).toEqual([machines[0]])
+  })
+})
+
+const mapping = (id: string, name: string): HeroMapping => ({
+  unit_id: id,
+  display_name: name,
+  web_icon_url: null,
+  category: 'Hero'
+})
+describe('personal team choices', () => {
+  it('finds a hero beyond the first sixty even when the roster is unavailable', () => {
+    const catalog = Array.from({ length: 85 }, (_, i) =>
+      mapping('example-' + i, 'Example ' + i)
+    )
+    const options = lineupChoices(catalog, [])
+    const filtered = filterAndSortRoster(options.heroes, {
+      search: '  exAmple 79 ',
+      faction: 'all',
+      alliance: 'all',
+      sortField: 'name',
+      sortDirection: 'asc'
+    })
+    expect(filtered.map((o) => o.id)).toEqual(['example-79'])
+  })
+  it('resolves an engine alias for a previously saved team without adding the same hero twice', () => {
+    const options = lineupChoices(
+      [mapping('hero-a', 'Example A')],
+      [{ id: 'source-a', engineId: 'hero-a' }]
+    )
+    expect(lookupChoice(options, 'source-a').name).toBe('Example A')
+    expect(lookupChoice(options, 'hero-a').id).toBe('source-a')
+    expect(pickHero(['hero-a'], 'source-a', options)).toEqual([])
+    expect(lookupChoice(options, 'unknown').name).toBe('unknown')
+  })
+  it('keeps explicitly recorded stars, ability levels and unknowns distinct', () => {
+    expect(
+      normalizedStats({
+        id: 'a',
+        progressionIndex: 12,
+        starLevel: 9,
+        active: 28,
+        passive: 21
+      })
+    ).toEqual({ stars: 9, abilities: '28/21' })
+    expect(normalizedStats({ id: 'a', progressionIndex: 12 }).stars).toBe(8)
+    expect(normalizedStats({ id: 'b' })).toEqual({
+      stars: null,
+      abilities: null
+    })
+  })
+  it('caps the number of distinct heroes at five', () => {
+    const current = ['a', 'b', 'c', 'd', 'e']
+    expect(pickHero(current, 'f', lineupChoices([], []))).toEqual(current)
+    expect(pickHero(current, 'c', lineupChoices([], []))).toEqual([
+      'a',
+      'b',
+      'd',
+      'e'
+    ])
+  })
+  it('fills a gap before offering a new slot within the stored limits', () => {
+    const lineups = Array.from({ length: 10 }, (_, i) => ({
+      slot_number: i + 1
+    })) as WarLineup[]
+    expect(firstAvailableSlot(lineups.slice(0, 5), 'defensive')).toBeUndefined()
+    expect(firstAvailableSlot(lineups.slice(0, 5), 'offensive')).toBe(6)
+    expect(firstAvailableSlot(lineups, 'offensive')).toBeUndefined()
+    expect(
+      firstAvailableSlot(
+        lineups.filter((item) => item.slot_number !== 3),
+        'offensive'
+      )
+    ).toBe(3)
   })
 })

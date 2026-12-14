@@ -58,7 +58,14 @@ export interface TotalStats {
 }
 
 export type SortOption =
-  'total' | 'efficiency' | 'avgPerLoop' | 'historical' | 'projectedBySeasonEnd'
+  | 'total'
+  | 'efficiency'
+  | 'avgPerLoop'
+  | 'historical'
+  | 'projectedBySeasonEnd'
+  | 'available'
+  | 'behind'
+  | 'overcapped'
 
 export const DEFAULT_RARITIES: Rarity[] = [
   'Common',

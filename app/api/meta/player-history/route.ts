@@ -8,93 +8,11 @@ import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 
-interface SeasonPerformance {
-  season: string
-  boss_type: string
-  avg_damage: number
-  total_damage: number
-  total_attacks: number
-  best_damage: number
-}
-
-interface SeasonSummary {
-  season: string
-  total_damage: number
-  total_attacks: number
-  avg_damage_per_attack: number
-  bosses_fought: number
-  best_boss: string | null
-  best_boss_damage: number
-}
-
-interface TrendData {
-  direction: 'improving' | 'declining' | 'stable'
-  change_pct: number
-  cagr: number
-  cagr_periods: number
-  regression_r2: number
-  trendline_points: number[]
-  has_enough_data: boolean
-}
-
-function calculateCAGR(values: number[]): { cagr: number; periods: number } {
-  const validValues = values.filter((v) => v > 0)
-  if (validValues.length < 2) {
-    return { cagr: 0, periods: 0 }
-  }
-  const startValue = validValues[validValues.length - 1]
-  const endValue = validValues[0]
-  const safeStart = startValue ?? 0
-  const safeEnd = endValue ?? 0
-  const periods = validValues.length - 1
-  if (safeStart <= 0 || periods <= 0) {
-    return { cagr: 0, periods }
-  }
-  const cagr = (Math.pow(safeEnd / safeStart, 1 / periods) - 1) * 100
-  return { cagr: Math.round(cagr * 10) / 10, periods }
-}
-
-function calculateLinearRegression(yValues: number[]): {
-  r2: number
-  trendlinePoints: number[]
-} {
-  if (yValues.length < 2) {
-    return { r2: 0, trendlinePoints: [] }
-  }
-  const n = yValues.length
-  let sumX = 0,
-    sumY = 0,
-    sumXY = 0,
-    sumX2 = 0
-  for (let i = 0; i < n; i++) {
-    sumX += i
-    const value = yValues[i] ?? 0
-    sumY += value
-    sumXY += i * value
-    sumX2 += i * i
-  }
-  const denominator = n * sumX2 - sumX * sumX
-  if (denominator === 0) {
-    const avg = sumY / n
-    return { r2: 0, trendlinePoints: yValues.map(() => Math.round(avg)) }
-  }
-  const slope = (n * sumXY - sumX * sumY) / denominator
-  const intercept = (sumY - slope * sumX) / n
-  const trendlinePoints = yValues.map((_, i) =>
-    Math.round(slope * i + intercept)
-  )
-  const meanY = sumY / n
-  let ssRes = 0,
-    ssTot = 0
-  for (let i = 0; i < n; i++) {
-    const predicted = slope * i + intercept
-    const value = yValues[i] ?? 0
-    ssRes += (value - predicted) ** 2
-    ssTot += (value - meanY) ** 2
-  }
-  const r2 = ssTot > 0 ? Math.round((1 - ssRes / ssTot) * 100) / 100 : 0
-  return { r2, trendlinePoints }
-}
+import {
+  damageHistoryTrends,
+  type SeasonPerformance,
+  type SeasonSummary
+} from '@/app/lib/player-stats/damage-history'
 
 export const GET = withErrorHandler(async (request: Request) => {
   const { searchParams } = new URL(request.url)
@@ -156,15 +74,7 @@ export const GET = withErrorHandler(async (request: Request) => {
         guild_code: guildCode,
         seasons: [],
         boss_breakdown: [],
-        trends: {
-          direction: 'stable',
-          change_pct: 0,
-          cagr: 0,
-          cagr_periods: 0,
-          regression_r2: 0,
-          trendline_points: [],
-          has_enough_data: false
-        } as TrendData,
+        trends: damageHistoryTrends([]),
         message: 'No historical data found for this player'
       })
     }
@@ -242,49 +152,12 @@ export const GET = withErrorHandler(async (request: Request) => {
       })
     }
 
-    let trendDirection: 'improving' | 'declining' | 'stable' = 'stable'
-    let trendChangePct = 0
-
-    if (seasonSummaries.length >= 2) {
-      const recent = seasonSummaries[0]
-      const previous = seasonSummaries[1]
-
-      if (recent && previous && previous.avg_damage_per_attack > 0) {
-        trendChangePct =
-          ((recent.avg_damage_per_attack - previous.avg_damage_per_attack) /
-            previous.avg_damage_per_attack) *
-          100
-        trendDirection =
-          trendChangePct > 5
-            ? 'improving'
-            : trendChangePct < -5
-              ? 'declining'
-              : 'stable'
-      }
-    }
-
-    const avgDamageValues = [...seasonSummaries]
-      .reverse()
-      .map((s) => s.avg_damage_per_attack)
-    const { cagr, periods: cagrPeriods } = calculateCAGR(avgDamageValues)
-    const { r2, trendlinePoints } = calculateLinearRegression(avgDamageValues)
-
-    const trends: TrendData = {
-      direction: trendDirection,
-      change_pct: Math.round(trendChangePct * 10) / 10,
-      cagr,
-      cagr_periods: cagrPeriods,
-      regression_r2: r2,
-      trendline_points: trendlinePoints,
-      has_enough_data: seasonSummaries.length >= 3
-    }
-
     return NextResponse.json({
       player_name: playerName,
       guild_code: guildCode,
       seasons: seasonSummaries,
       boss_breakdown: bossBreakdown,
-      trends
+      trends: damageHistoryTrends(seasonSummaries)
     })
   } catch (error) {
     rethrowIfAppError(error)

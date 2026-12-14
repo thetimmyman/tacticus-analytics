@@ -1,3 +1,5 @@
+import { validateDiscordWebhookUrl } from '@/app/lib/webhooks/validate-url'
+import { isMaskedDiscordWebhookUrl } from '@/app/lib/webhooks/mask-url'
 import {
   DEFAULT_BOMB_CALCULATION_MODE,
   isBombCalculationMode,
@@ -65,17 +67,15 @@ export const HERALD_COLUMN_BY_KEY: Record<HeraldToggleKey, string> = {
 
 export const HERALD_TOGGLE_LABEL: Record<HeraldToggleKey, string> = {
   notificationsEnabled: 'Send Herald messages',
-  mentionRolesAsText: 'Render role mentions as plain text',
+  mentionRolesAsText: 'Silent role mentions',
   combinePrimeDeaths: 'Combine prime defeats',
   defeatAlertsEnabled: 'Send boss-defeat alerts',
   bombAlertEnabled: 'Bomb-range alerts',
-  bombAlertPingHolders: 'Bomb-range: ping bomb-holders directly',
-  compactAvailabilityPosts: 'Compact availability posts (no embed)'
+  bombAlertPingHolders: 'Ping bomb holders',
+  compactAvailabilityPosts: 'Compact availability posts'
 }
 
 const DISCORD_SNOWFLAKE_REGEX = /^\d{17,20}$/
-const DISCORD_WEBHOOK_REGEX =
-  /^https:\/\/(?:[a-z]+\.)?discord\.com\/api\/webhooks\//i
 
 // PostgREST errors are plain objects, so an instanceof Error guard would hide DB messages.
 export function describeHeraldError(error: unknown) {
@@ -135,17 +135,24 @@ export function parseHeraldSettingsRow(row: Record<string, unknown>) {
 }
 
 type ValidationResult<T> =
-  { ok: true; value: T } | { ok: false; title: string; message: string }
+  | { ok: true; value: T }
+  | { ok: false; title: string; message: string; field?: keyof BombAlertState }
 
 export function validateBombAlert(
   alert: BombAlertState,
   clearWebhook: boolean,
-  nowIso: string
+  nowIso: string,
+  baseline?: BombAlertState
 ): ValidationResult<Record<string, unknown>> {
-  const overkill = Number.parseInt(alert.overkillPercent.trim(), 10)
-  if (!Number.isFinite(overkill) || overkill < 50 || overkill > 100) {
+  const overkill = Number(alert.overkillPercent.trim())
+  if (
+    !/^\d+$/.test(alert.overkillPercent.trim()) ||
+    overkill < 50 ||
+    overkill > 100
+  ) {
     return {
       ok: false,
+      field: 'overkillPercent',
       title: 'Invalid overkill threshold',
       message:
         'Enter a whole number between 50 and 100. 80 means alert when 80% of bombs in hand can finish the boss.'
@@ -155,15 +162,18 @@ export function validateBombAlert(
   if (roleId && !DISCORD_SNOWFLAKE_REGEX.test(roleId)) {
     return {
       ok: false,
+      field: 'roleId',
       title: 'Invalid role ID',
       message:
         'Discord role IDs are 17-20 digit numbers. Right-click the role in Discord → Copy Role ID (Developer Mode required).'
     }
   }
   const webhook = alert.webhookUrl.trim()
-  if (webhook && !DISCORD_WEBHOOK_REGEX.test(webhook)) {
+  const validated = webhook ? validateDiscordWebhookUrl(webhook) : null
+  if (validated && (!validated.ok || isMaskedDiscordWebhookUrl(webhook))) {
     return {
       ok: false,
+      field: 'webhookUrl',
       title: 'Invalid webhook URL',
       message:
         'Webhook URLs start with https://discord.com/api/webhooks/. Channel Settings → Integrations → Webhooks → Copy URL.'
@@ -173,16 +183,17 @@ export function validateBombAlert(
   const guildLevelText = alert.guildLevel.trim()
   let guildLevel: number | null = null
   if (guildLevelText) {
-    const parsed = Number.parseInt(guildLevelText, 10)
+    const parsed = Number(guildLevelText)
     if (
-      !Number.isFinite(parsed) ||
+      !/^\d+$/.test(guildLevelText) ||
       parsed < MIN_KNOWN_GUILD_LEVEL ||
       parsed > 100
     ) {
       return {
         ok: false,
+        field: 'guildLevel',
         title: 'Invalid guild level',
-        message: `Enter a whole number between ${MIN_KNOWN_GUILD_LEVEL} and 100, or leave blank — Loki sync writes the live level on every sync.`
+        message: `Enter a whole number between ${MIN_KNOWN_GUILD_LEVEL} and 100, or leave blank to use the next synced level.`
       }
     }
     guildLevel = parsed
@@ -191,12 +202,15 @@ export function validateBombAlert(
   const value: Record<string, unknown> = {
     bomb_alert_overkill_threshold: overkill / 100,
     bomb_alert_role_id: roleId || null,
-    guild_level: guildLevel,
-    guild_level_overridden_at: guildLevel !== null ? nowIso : null,
     bomb_alert_calculation_mode: alert.calculationMode
   }
+  // Other edits should never reapply an old level over a newer sync.
+  if (!baseline || baseline.guildLevel !== alert.guildLevel) {
+    value.guild_level = guildLevel
+    value.guild_level_overridden_at = guildLevel !== null ? nowIso : null
+  }
   // Send the webhook only when replaced or cleared; null for a blank field would wipe it.
-  if (webhook) value.bomb_alert_webhook_url = webhook
+  if (validated?.ok) value.bomb_alert_webhook_url = validated.url
   else if (clearWebhook) value.bomb_alert_webhook_url = null
   return { ok: true, value }
 }

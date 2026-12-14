@@ -1,143 +1,104 @@
 'use client'
 
-import { useState, useCallback } from 'react'
-import { createComponentLogger } from '@/app/lib/logging/client'
-const logger = createComponentLogger(
-  'leaderboards.components.cluster-management.hooks.useDiscordInvites'
-)
-import { extractErrorMessage } from './useClusterData'
-import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
+import { useEffect, useState, useRef } from 'react'
 
-interface UseDiscordInvitesOptions {
+interface Options {
   fetchDiscordLinks: () => Promise<void>
 }
-
-interface UseDiscordInvitesReturn {
-  copiedInvite: string | null
-  generatingInviteFor: string | null
-  inviteSuccessMessage: string | null
-  deletingInviteId: number | null
-  handleCopyInvite: (inviteCode: string) => Promise<void>
-  handleGenerateInvite: (guildCode?: string | null) => Promise<void>
-  handleDeleteInvite: (inviteId: number) => Promise<void>
-  setInviteSuccessMessage: React.Dispatch<React.SetStateAction<string | null>>
-  setDiscordLinksError: (error: string | null) => void
-}
-
-export function useDiscordInvites({
-  fetchDiscordLinks
-}: UseDiscordInvitesOptions): UseDiscordInvitesReturn {
+type InviteAction = { scope: 'guild'; guildCode: string } | { inviteId: number }
+export function useDiscordInvites({ fetchDiscordLinks }: Options) {
   const [copiedInvite, setCopiedInvite] = useState<string | null>(null)
-  const [generatingInviteFor, setGeneratingInviteFor] = useState<string | null>(
-    null
+  const [copyFailure, setCopyFailure] = useState<string | null>(null)
+  const [pending, setPending] = useState<InviteAction | null>(null)
+  const [inviteSuccessMessage, setSuccess] = useState<string | null>(null)
+  const [inviteError, setError] = useState<string | null>(null)
+  const writing = useRef(false)
+  const copied = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (copied.current) clearTimeout(copied.current)
+    },
+    []
   )
-  const [inviteSuccessMessage, setInviteSuccessMessage] = useState<
-    string | null
-  >(null)
-  const [deletingInviteId, setDeletingInviteId] = useState<number | null>(null)
-  const [_discordLinksErrorLocal, setDiscordLinksErrorLocal] = useState<
-    string | null
-  >(null)
 
-  const handleCopyInvite = async (inviteCode: string) => {
+  function clearInviteFeedback() {
+    setCopyFailure(null)
+    setError(null)
+    setSuccess(null)
+    setCopiedInvite(null)
+  }
+  async function handleCopyInvite(code: string) {
+    if (!code || writing.current) return
+    clearInviteFeedback()
+    if (copied.current) clearTimeout(copied.current)
     try {
-      await navigator.clipboard.writeText(inviteCode)
-      setCopiedInvite(inviteCode)
-      setTimeout(() => setCopiedInvite(null), 2000)
-    } catch (error) {
-      logger.error({ err: error }, 'Failed to copy invite code:')
-      setDiscordLinksErrorLocal(
-        'Unable to copy invite code. Please copy manually.'
+      await navigator.clipboard.writeText(code)
+      setCopiedInvite(code)
+      copied.current = setTimeout(() => setCopiedInvite(null), 2400)
+    } catch {
+      setCopyFailure(code)
+      setError(
+        'Couldn’t copy the invite. Select the code and copy it manually.'
       )
-      setTimeout(() => setDiscordLinksErrorLocal(null), 3000)
     }
   }
-
-  const handleGenerateInvite = useCallback(
-    async (guildCode?: string | null) => {
-      try {
-        const scope = guildCode ? 'guild' : 'cluster'
-        setGeneratingInviteFor(guildCode ?? 'cluster')
-        setInviteSuccessMessage(null)
-        setDiscordLinksErrorLocal(null)
-
-        const response = await fetch('/api/cluster/discord-links', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            scope === 'guild'
-              ? { scope: 'guild', guildCode }
-              : { scope: 'cluster' }
-          )
-        })
-        const payload = await response.json()
-
-        if (!response.ok || !payload?.success) {
-          throw new Error(payload?.error ?? 'Failed to create invite.')
-        }
-
-        const inviteCode = payload.data?.invite_code ?? payload.data?.inviteCode
-        if (scope === 'guild') {
-          setInviteSuccessMessage(
-            `Invite ${inviteCode ?? ''} created for ${formatGuildDisplayLabel(null, guildCode)}.`
-          )
-        } else {
-          setInviteSuccessMessage(
-            `Cluster invite ${inviteCode ?? ''} created successfully.`
-          )
-        }
-        setTimeout(() => setInviteSuccessMessage(null), 4000)
-        fetchDiscordLinks()
-      } catch (error) {
-        setDiscordLinksErrorLocal(extractErrorMessage(error))
-        setTimeout(() => setDiscordLinksErrorLocal(null), 4000)
-      } finally {
-        setGeneratingInviteFor(null)
-      }
-    },
-    [fetchDiscordLinks]
-  )
-
-  const handleDeleteInvite = useCallback(
-    async (inviteId: number) => {
-      try {
-        setDeletingInviteId(inviteId)
-        setInviteSuccessMessage(null)
-        setDiscordLinksErrorLocal(null)
-
-        const response = await fetch('/api/cluster/discord-links', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ inviteId })
-        })
-        const payload = await response.json()
-
-        if (!response.ok || !payload?.success) {
-          throw new Error(payload?.error ?? 'Failed to deactivate invite.')
-        }
-
-        setInviteSuccessMessage('Invite deactivated.')
-        setTimeout(() => setInviteSuccessMessage(null), 3000)
-        fetchDiscordLinks()
-      } catch (error) {
-        setDiscordLinksErrorLocal(extractErrorMessage(error))
-        setTimeout(() => setDiscordLinksErrorLocal(null), 4000)
-      } finally {
-        setDeletingInviteId(null)
-      }
-    },
-    [fetchDiscordLinks]
-  )
-
+  async function submit(action: InviteAction) {
+    if (writing.current) return false
+    const creating = 'guildCode' in action
+    if (
+      creating
+        ? !action.guildCode.trim()
+        : !Number.isInteger(action.inviteId) || action.inviteId < 1
+    )
+      return false
+    writing.current = true
+    setPending(action)
+    clearInviteFeedback()
+    let saved = false
+    try {
+      const response = await fetch('/api/cluster/discord-links', {
+        method: creating ? 'POST' : 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(action)
+      })
+      const result = await response.json()
+      if (!response.ok || result?.success !== true)
+        throw new Error('Request refused')
+      saved = true
+      setSuccess(
+        creating
+          ? 'Invite created. Copy it from the guild’s invite list.'
+          : 'Invite disabled.'
+      )
+      await fetchDiscordLinks()
+      return true
+    } catch {
+      setError(
+        saved
+          ? 'Change saved. Refresh to see the latest invites.'
+          : creating
+            ? 'Couldn’t create this invite. Refresh the list before trying again.'
+            : 'Couldn’t disable this invite. Refresh to check its status.'
+      )
+      return saved
+    } finally {
+      setPending(null)
+      writing.current = false
+    }
+  }
   return {
     copiedInvite,
-    generatingInviteFor,
+    copyFailure,
     inviteSuccessMessage,
-    deletingInviteId,
+    inviteError,
+    clearInviteFeedback,
+    generatingInviteFor:
+      pending && 'guildCode' in pending ? pending.guildCode : null,
+    deletingInviteId:
+      pending && 'inviteId' in pending ? pending.inviteId : null,
     handleCopyInvite,
-    handleGenerateInvite,
-    handleDeleteInvite,
-    setInviteSuccessMessage,
-    setDiscordLinksError: setDiscordLinksErrorLocal
+    handleGenerateInvite: (guildCode: string) =>
+      submit({ scope: 'guild', guildCode }),
+    handleDeleteInvite: (inviteId: number) => submit({ inviteId })
   }
 }

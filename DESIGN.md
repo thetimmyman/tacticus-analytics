@@ -5,13 +5,13 @@ description: Compact guild analytics with theme-aware surfaces and readable comp
 colors:
   primary: '#60a5fa'
   light-primary: '#1d4ed8'
-  dark-background: '#0f172a'
-  dark-text: '#f3f4f6'
-  light-background: '#ffffff'
+  dark-background: '#07090e'
+  dark-text: '#f3f5f8'
+  light-background: '#f4f6f9'
   light-text: '#0f172a'
 typography:
   sans:
-    fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
+    fontFamily: 'Inter Variable, Inter, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
   mono:
     fontFamily: 'ui-monospace, monospace'
 rounded:
@@ -79,9 +79,11 @@ change the meaning of a status or permission.
 ## Colors
 
 The frontmatter records default dark and light values. Shared surfaces use
-`--card-bg`, `--card-border`, `--dropdown-bg-solid`, `--text-primary`,
+`--card-bg`, `--card-border`, `--surface-well`, `--dropdown-bg-solid`, `--text-primary`,
 `--text-secondary`, `--primary` and `--hover-bg`, allowing the selected theme to
-override them. Phone chrome and the desktop sidebar use the solid dropdown surface so labels
+override them. Recessed wells (`--surface-well`) step between `--bg-primary` and
+`--card-bg` so inset panels, segmented trays, table headers and progress tracks stay
+distinct from card bodies across every theme. Phone chrome and the desktop sidebar use the solid dropdown surface so labels
 remain readable in both light and dark themes. The sidebar and its top strip draw
 every label, icon, focus ring and current-row edge bar in `--text-primary`: the
 secondary text and primary accent tokens do not clear contrast on every
@@ -94,9 +96,11 @@ primary accent. Forced-color mode keeps system-operable scrollbars.
 
 ## Typography
 
-Use the existing Inter/system sans stack for content and controls. Existing
-monospace branding and numeric utility treatments remain available through the
-shared utilities. Phone presentation reduces padding before reducing body text.
+Use the same locally served Inter family for content and controls. It uses
+a variable weight range and loads the Unicode subsets needed for the current
+text. The system stack remains available while files load and for scripts
+outside that range. Both the product and the component previews use the same
+font files. Keep monospace utilities and use tabular figures for comparisons. Phone presentation reduces padding before reducing body text.
 Small navigation labels remain at the existing utility scale, with complete
 workspace labels; report titles wrap rather than being ellipsized.
 
@@ -107,8 +111,13 @@ up, the desktop sidebar is a fixed, full-height 15rem rail listing each visible
 workspace with its section links as labelled rows. The workspace holding the
 current page is open and the others fold behind a toggle; one row carries the
 current-page state, the most specific match. A 3rem top strip beside it names the
-current workspace and section and carries the season selector and the account
-menu. The page offsets itself by `--desktop-sidebar-width` on the root element,
+current workspace and section and carries page search, the season selector,
+hosted sync status and the account menu. The native season picker keeps a
+fixed width at each breakpoint. It shows the Season label or a compact S,
+the selected number and a theme-aware chevron. While the list loads, retain
+the active season. A failed request offers retry in that same space.
+
+The page offsets itself by `--desktop-sidebar-width` on the root element,
 and main content sits in a centered column up to 1680px wide, so wide screens
 gain margins rather than empty space on one side. The sidebar and the phone
 navigation read the same filtered workspace definitions. Phone
@@ -120,10 +129,10 @@ workspace definitions.
 Its height accommodates complete labels without shrinking the text. Content bottom reserve
 and a sticky page-action bar reference that same token and add the safe-area
 inset. A phone viewport must not place the last record or an action underneath
-the navigation bar. The shared corner-stack owner uses the same visible navigation
-offset for auxiliary sync/status controls and sticky page actions. Without phone
-navigation it reserves only the safe-area inset. Desktop pages keep their existing
-document scrolling.
+the navigation bar. A single sync control lives in the active header. Signed-in
+pages without workspace navigation fall back to the corner slot above the safe
+area. Sticky actions use the same navigation offset with the full report width.
+Desktop pages keep their existing document scrolling.
 
 Use cards where a report is read one record at a time. Preserve labelled,
 contained horizontal tables for numeric matrices that require comparison. A
@@ -152,7 +161,7 @@ row is 64px high before the safe-area inset.
 | Desktop chrome                     | `DesktopChrome`, `DesktopSidebar`, `DesktopTopStrip`                   |
 | Record cards and page actions      | `MobileCardList`, `MobileActionBar`                                    |
 | Sorting and responsive table rows  | `packages/ui-kit/src/DataTable.tsx`                                    |
-| Auxiliary sync/status geometry     | `app/components/ui/corner-stack.ts`                                    |
+| Sync control and fallback position | `SyncStatusDialog`, `app/components/ui/corner-stack.ts`                |
 | Filter disclosure                  | `app/components/ui/FilterBar.tsx`                                      |
 | Dialog confirmation                | Existing shared `ConfirmDialog` and page action owner                  |
 | Card container for new displays    | `Panel` (`packages/ui-kit/src/Panel.tsx`)                              |
@@ -182,7 +191,15 @@ component, the new one is canonical for new work:
 | Table                            | `DataTable`, always               | none; no second table is added                  |
 
 `DataTable` also takes `stickyHeader` (with `maxHeight`) and always shows an edge
-shadow on a side that has more columns beyond it.
+shadow on a side that has more columns beyond it. The column arrows appear
+only when the table overflows. Give a rich header a short `sortLabel` so its
+mobile option, sort control and announcement use the same words. Keep any
+longer explanation in `headerTitle`. Sortable headers use uppercase monospace `micro`
+(10.5px) type and at least 44px of height. For wide comparisons, leave the first column available
+for a row identifier that can wrap while the other columns move. Tables with
+at least five columns and no card layout pin that column automatically. Set
+`stickyFirstColumn` on a report with `mobileCard` to keep its row labels in
+view on wider screens as well.
 
 ### Compact phone tier
 
@@ -190,7 +207,9 @@ Below 640px the kit tightens through two tokens, `--kit-gap` (section rhythm,
 12px, 8px on phones) and `--kit-pad` (panel padding, 14px, 10px on phones), and by
 stepping type down one size (`text-xs sm:text-sm`). Pages do not carry their own
 phone overrides for kit parts; use `kit-stack` for a column of panels. Panel and
-page-header actions stack under the title on phones. Touch targets stay 44px:
+page-header actions stack under the title on phones by default. For a short
+shortcut beside a short title, `PageHeader inlineActions` keeps them together
+when they fit. Longer actions wrap to the next line. Touch targets stay 44px:
 `SegmentedToggle` segments are 44px high below 640px.
 
 ### Text floor
@@ -215,3 +234,66 @@ operation that the shared sort contract does not support.
 - Verify light and dark themes, narrow widths, keyboard input and the last record.
 - Offset sticky page headers by the 3rem top strip, not by a fixed constant of their own.
 - Follow [UX-CONTRACT.md](UX-CONTRACT.md) for the responsive presentation contract.
+
+### Finding a page
+
+The top strip exposes a labelled search button with a shortcut hint. The phone
+bar uses the same button with a search icon and accessible name. Its dialog stays
+near the top when the list narrows. Rows pair a page name with its workspace,
+with a check on the current page and an arrow for external destinations.
+A line connects the open sidebar group and a stronger bar marks the selected
+section. The active phone tab has a top marker, heavier icon and tinted fill.
+
+### Updates and feedback
+
+The header status control opens the latest guild reading and, on the hosted
+dashboard, the platform report. Checking again reads both available sources.
+Only the labelled sync action requests an update. A completed request and the
+last confirmed update are independent.
+
+Temporary messages share a bounded notification area. Use the solid menu
+surface with a type icon, readable text and a full-size dismiss action. Leave
+the invoking control focused and keep the area clear of keyboard targets.
+Pause expiration while reading, during modal isolation and in hidden tabs.
+
+### First visit
+
+The public landing page pairs a direct route to signup and guild discovery
+with a clearly labelled sample raid report. Its boss selector updates a single
+cumulative series, portrait and token summary. A separate strip presents public
+totals, with a date for the fallback snapshot. The player ranking toggle
+reorders only the public set returned by the existing reader. Keep rounded
+damage marked, show unavailable and empty states separately, and keep creator
+resources accessible from the community section.
+
+### Account access
+
+Sign-in, registration, verification and recovery share one reading column. The
+brand links home. In the combined view the brand owns the page heading and the
+form sits below a keyboard-operated tab list. Password visibility belongs to
+each field. Recovery stays next to the password, before alternative providers.
+
+Guild setup leads with linking a roster entry. The invite code, leadership and
+roadmap routes are whole links. Account management sits outside that list and
+retains its separate confirmation. A short or rejected code keeps the invite
+field and its error together.
+
+### Daily briefing
+
+The five linked figures lead into the personal recommendation and season
+outlook. Keep the action, confidence and underlying checks together. The ring
+around the target portrait marks tenths of its health. Keep the numeric
+reading visible with the portrait. Compare the player’s recorded damage per
+token on two aligned tracks with the same zero and maximum. When the timing
+rule selects a future boss, that boss is the comparison. Otherwise show the
+earliest comparable main with an estimated arrival. The explanation opens
+in place and names the evidence behind the timing estimate.
+
+A short lap path marks
+the guild's current lap and its projected destination. Keep stage boss damage
+separate from the token cost of a lap. Hide estimates overtaken by the live
+lap. Token details, announcements, recent changes and personal performance follow
+without changing their data sources.
+
+The officer view uses the same heading and query state. A member without
+officer access has a single view. No officer panel is mounted for that member.

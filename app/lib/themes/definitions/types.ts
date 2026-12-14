@@ -49,6 +49,8 @@ export interface GuildTheme {
     info?: string
     textPrimary?: string
     textSecondary?: string
+    /** Overrides only text, independent of the accent fill and its label. */
+    textAccent?: string
     accent?: string
   }
 }

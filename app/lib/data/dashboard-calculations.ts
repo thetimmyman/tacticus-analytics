@@ -210,7 +210,8 @@ export async function getDamageByBossLoop(
       { guildCode, season, error },
       'Error fetching damage by boss loop:'
     )
-    return { data: [], bosses: [], detailedData: [] }
+    // Let the query surface a retry instead of caching a failed read as an empty season.
+    throw new Error('Guild laps unavailable')
   }
 
   const rows = (data || []) as DamageByBossLoopRow[]
@@ -339,7 +340,7 @@ export async function getPlayerDamageByBossLoop(
       { guildCode, season, displayName, error },
       'Error fetching player damage by boss loop:'
     )
-    return { detailedData: [] }
+    throw new Error('Player laps unavailable')
   }
 
   const rows = data ?? []
@@ -407,76 +408,5 @@ export async function getBossDifficultyAnalysis(
     totalLoops: row.total_loops,
     completionRate: Number(row.completion_rate),
     avgDamagePerAttempt: Number(row.avg_damage_per_attempt)
-  }))
-}
-
-interface PlayerDamageByLoopForBossRow {
-  loop_index: number
-  display_name: string
-  avg_damage: number
-  max_damage: number
-  total_damage: number
-  hit_count: number
-}
-
-type PlayerDamageByLoopForBossRpcClient = {
-  rpc(
-    fn: 'get_player_damage_by_loop_for_boss',
-    args: {
-      p_guild_code: string
-      p_season: string
-      p_boss_name: string
-      p_level: string
-    }
-  ): Promise<{ data: PlayerDamageByLoopForBossRow[] | null; error: unknown }>
-}
-
-export interface PlayerLoopDamage {
-  loopIndex: number
-  displayName: string
-  avgDamage: number
-  maxDamage: number
-  totalDamage: number
-  hitCount: number
-}
-
-export async function getPlayerDamageByLoopForBoss(
-  guildCode: string,
-  season: string,
-  bossName: string,
-  level: string // e.g., 'L5', 'M1'
-): Promise<PlayerLoopDamage[]> {
-  await assertClientSession()
-  const supabase = authenticatedDbClient()
-  const playerLoopRpc =
-    supabase as unknown as PlayerDamageByLoopForBossRpcClient
-
-  const { data, error } = await playerLoopRpc.rpc(
-    'get_player_damage_by_loop_for_boss',
-    {
-      p_guild_code: guildCode,
-      p_season: season,
-      p_boss_name: bossName,
-      p_level: level
-    }
-  )
-
-  if (error) {
-    logger.error(
-      { guildCode, season, bossName, level, error },
-      'Error fetching player damage by loop for boss:'
-    )
-    return []
-  }
-
-  const rows = data ?? []
-
-  return rows.map((row) => ({
-    loopIndex: row.loop_index,
-    displayName: row.display_name,
-    avgDamage: Number(row.avg_damage),
-    maxDamage: Number(row.max_damage),
-    totalDamage: Number(row.total_damage),
-    hitCount: row.hit_count
   }))
 }

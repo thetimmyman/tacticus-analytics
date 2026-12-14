@@ -114,6 +114,115 @@ describe('/api/roster-development/scoring-config', () => {
     expect(body.can_edit).toBe(false)
   })
 
+  const version = '2026-03-01T01:02:03.000Z'
+  const config = {
+    primary_source: 'playbook',
+    strength_target_rarity_set: 'M1',
+    tier_optimal_pct: 100,
+    tier_strong_pct: 80,
+    tier_suitable_pct: 60
+  }
+  function request(
+    expected: string | null,
+    values: Partial<typeof config> = {}
+  ) {
+    return new NextRequest(
+      'http://localhost/api/roster-development/scoring-config',
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...config,
+          ...values,
+          expected_updated_at: expected
+        })
+      }
+    )
+  }
+  function mockRow(
+    saved: object | null,
+    error: { code: string } | null = null
+  ) {
+    const write = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: saved, error })
+    }
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: { ...config, updated_at: version },
+        error: null
+      }),
+      update: vi.fn().mockReturnValue(write),
+      insert: vi.fn().mockReturnValue(write),
+      upsert: vi.fn().mockResolvedValue({ error: null })
+    }
+    mockServiceDb.mockReturnValue({
+      ...createServiceClient(),
+      from: vi.fn().mockReturnValue(query)
+    })
+    return { write, query }
+  }
+  it('reads the scoring version and fails closed on a failed settings read', async () => {
+    const { GET } = await loadRoute('officer')
+    const { query } = mockRow(null)
+    const read = () =>
+      GET(
+        new NextRequest(
+          'http://localhost/api/roster-development/scoring-config'
+        )
+      )
+    expect((await (await read()).json()).updated_at).toBe(version)
+    query.maybeSingle.mockResolvedValue({
+      data: null,
+      error: { message: 'Unavailable' }
+    })
+    expect((await read()).status).toBe(503)
+  })
+  it('updates only the expected guild and revision, returning the saved row', async () => {
+    const { PUT } = await loadRoute('officer')
+    const updated = '2026-03-01T01:02:05.000Z'
+    const { write, query } = mockRow({
+      ...config,
+      tier_strong_pct: 75,
+      updated_at: updated
+    })
+    const response = await PUT(request(version, { tier_strong_pct: 75 }))
+    expect(response.status).toBe(200)
+    expect(query.update).toHaveBeenCalledTimes(1)
+    expect(write.eq).toHaveBeenCalledWith('guild_code', 'TEST')
+    expect(write.eq).toHaveBeenCalledWith('updated_at', version)
+    expect(await response.json()).toMatchObject({
+      updated_at: updated,
+      config: { tier_strong_pct: 75 }
+    })
+  })
+  it('never overwrites a concurrent update or insert', async () => {
+    const { PUT } = await loadRoute('leader')
+    const update = mockRow(null)
+    expect((await PUT(request(version))).status).toBe(409)
+    expect(update.query.upsert).not.toHaveBeenCalled()
+    const insert = mockRow(null, { code: '23505' })
+    expect((await PUT(request(null))).status).toBe(409)
+    expect(insert.query.insert).toHaveBeenCalledTimes(1)
+    expect(insert.query.upsert).not.toHaveBeenCalled()
+  })
+  it('rejects invalid tiers and stale stage choices without writing', async () => {
+    const { PUT } = await loadRoute('officer')
+    const { query } = mockRow(null)
+    for (const invalid of [
+      { tier_strong_pct: 102 },
+      { tier_strong_pct: 78.3 },
+      { tier_optimal_pct: 67 },
+      { strength_target_rarity_set: 'M8' }
+    ]) {
+      const response = await PUT(request(version, invalid))
+      expect(response.status).toBe(400)
+    }
+    expect(query.update).not.toHaveBeenCalled()
+    expect(query.upsert).not.toHaveBeenCalled()
+  })
   it('rejects member writes', async () => {
     const { PUT } = await loadRoute('member')
 

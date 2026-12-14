@@ -3,13 +3,14 @@
 import { useMemo, useState } from 'react'
 import { useBossData } from '@/app/lib/hooks/shared'
 import { DataErrorBoundary } from '@/app/components/error/DataErrorBoundary'
-import { Card, CardContent, Tabs } from '@tacticus/ui-kit'
-import { Crown, TrendingUp, Users, Calendar } from 'lucide-react'
+import { Button, EmptyState, PageHeader, Tabs } from '@tacticus/ui-kit'
+import { AtlasGuide } from './components/AtlasGuide'
 import { ReleaseStageBadge } from '@/app/components/release/ReleaseStageBadge'
 import type { ReleaseStage } from '@/app/lib/utils/release-stage'
 import { BestTeamsTab, type DensityMode } from './components/BestTeamsTab'
 import { MetaAtlasTeamsTab } from './components/MetaAtlasTeamsTab'
 import { ContextualMetaScopeLinks } from './components/MetaScopeLinks'
+import { chooseTrendStage } from '@/app/lib/meta/season-trends'
 import { MetaTrends } from './components/MetaTrends'
 import { PersonalBenchmarksSection } from './components/PersonalBenchmarksSection'
 import MyGuildTab from './components/MyGuildTab'
@@ -47,7 +48,13 @@ export function MetaAtlasClient({
   userDisplayName = '',
   releaseStage
 }: MetaAtlasClientProps) {
-  const { filters, loading: filtersLoading } = useMetaFilters()
+  const {
+    filters,
+    loading: filtersLoading,
+    error: filtersError,
+    refetch: retryFilters,
+    isFetching: fetchingFilters
+  } = useMetaFilters()
   // Compact is the default: it matches the old landing tab and needs no private data.
   const [bestTeamsDensity, setBestTeamsDensity] =
     useState<DensityMode>('compact')
@@ -74,6 +81,8 @@ export function MetaAtlasClient({
 
   const {
     selectedSeason,
+    trendStage,
+    setTrendStage,
     availableSeasons,
     availableRaritySets,
     selectedRaritySets,
@@ -93,8 +102,13 @@ export function MetaAtlasClient({
     setActiveTab
   } = useMetaAtlasFiltersState(filters, null, tabOptions)
 
-  const currentSeason = selectedSeason || filters?.current_season || ''
-  const previousSeason = filters?.previous_season || ''
+  const currentSeason = filters
+    ? selectedSeason || filters.current_season || ''
+    : ''
+  const previousSeason =
+    availableSeasons
+      .filter((season) => Number(season) < Number(currentSeason))
+      .sort((a, b) => Number(b) - Number(a))[0] ?? ''
 
   // Private player data is fetched only for Team Ideas, the only view that renders it.
   const isBestTeamsTab = activeTab === TAB_BEST_TEAMS
@@ -116,6 +130,9 @@ export function MetaAtlasClient({
     currentTeams,
     currentTeamsLookup,
     currentTeamsLoading,
+    currentTeamsError,
+    retryCurrentTeams,
+    refreshingCurrentTeams,
     personalizedPayload
   } = useMetaAtlasPersonalization({
     season: currentSeason,
@@ -134,7 +151,12 @@ export function MetaAtlasClient({
     currentTeams,
     rosterSignatureKey,
     // The ROI widget renders only on Team Ideas, so its batch follows that tab.
-    enabled: isTeamIdeasTab && rosterNames.length > 0 && !!currentSeason
+    enabled:
+      isTeamIdeasTab &&
+      canPersonalize &&
+      !currentTeamsError &&
+      currentTeams.length > 0 &&
+      !!currentSeason
   })
   const rosterRoiEntries = rosterRoiQuery.data?.results || []
 
@@ -163,104 +185,126 @@ export function MetaAtlasClient({
     requirePersonalized: rosterQuery.isLoading || canPersonalize,
     enabled: isTeamIdeasTab
   })
-  const displayBosses = globalRecommendations.displayBosses
-  const globalGroupedByRaritySet = globalRecommendations.groupedByRaritySet
-  const globalRecsLoading = globalRecommendations.recsLoading
-  const personalGroupedByRaritySet = personalRecommendations.groupedByRaritySet
-  const personalRecsLoading = personalRecommendations.recsLoading
-  // Chips come from the batch the tab rendered; the global batch is empty on Team Ideas.
-  const globalMetaTeams = globalRecommendations.availableMetaTeams
-  const personalMetaTeams = personalRecommendations.availableMetaTeams
+  const chosen = isTeamIdeasTab
+    ? personalRecommendations
+    : globalRecommendations
+  const displayBossCount = new Set(
+    chosen.groupedByRaritySet.map((group) => group.bossType)
+  ).size
+  const teamProps = {
+    filters: filters
+      ? { ...filters, current_season_bosses: chosen.seasonBosses }
+      : null,
+    filtersLoading,
+    recsLoading: chosen.recsLoading,
+    heroMappings,
+    groupedByRaritySet: chosen.groupedByRaritySet,
+    displayBossCount,
+    availableMetaTeams: chosen.availableMetaTeams,
+    availableRaritySets,
+    filterControls: {
+      bossFilter,
+      onBossFilterChange: setBossFilter,
+      showAllBosses,
+      onToggleShowAll: toggleShowAllBosses,
+      selectedRaritySets,
+      onToggleRaritySet: toggleRaritySet,
+      onSelectAllRaritySets: selectAllRaritySets,
+      onClearRaritySets: clearRaritySets,
+      selectedMetaTeams,
+      onToggleMetaTeam: toggleMetaTeam,
+      onClearMetaTeams: clearMetaTeams,
+      displayBossCount,
+      failure: chosen.recsError
+        ? { retry: chosen.retryRecommendations, refreshing: chosen.refreshing }
+        : undefined
+    },
+    currentSeason
+  }
 
-  const firstSelectedRaritySet =
-    selectedRaritySets.size > 0
-      ? (Array.from(selectedRaritySets)[0] ?? '')
-      : (availableRaritySets[0] ?? '')
+  const trendStages = Array.from(
+    new Set([
+      ...availableRaritySets,
+      ...(filters?.rarity_sets_by_season?.[previousSeason] ?? [])
+    ])
+  ).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
 
   const bestTeamsContent = (
     <BestTeamsTab
       density={bestTeamsDensity}
       onDensityChange={setBestTeamsDensity}
-      filters={filters}
-      filtersLoading={filtersLoading}
-      recsLoading={globalRecsLoading}
-      heroMappings={heroMappings}
-      groupedByRaritySet={globalGroupedByRaritySet}
-      displayBossCount={displayBosses.length}
-      availableMetaTeams={globalMetaTeams}
-      availableRaritySets={availableRaritySets}
-      filterControls={{
-        bossFilter,
-        onBossFilterChange: setBossFilter,
-        showAllBosses,
-        onToggleShowAll: toggleShowAllBosses,
-        selectedRaritySets,
-        onToggleRaritySet: toggleRaritySet,
-        onSelectAllRaritySets: selectAllRaritySets,
-        onClearRaritySets: clearRaritySets,
-        selectedMetaTeams,
-        onToggleMetaTeam: toggleMetaTeam,
-        onClearMetaTeams: clearMetaTeams,
-        displayBossCount: displayBosses.length
-      }}
-      currentSeason={currentSeason}
+      {...teamProps}
     />
   )
 
   const potentialContent = (
     <MetaAtlasTeamsTab
-      filters={filters}
-      filtersLoading={filtersLoading}
-      recsLoading={personalRecsLoading}
-      heroMappings={heroMappings}
+      key={currentSeason}
+      {...teamProps}
       rosterEntries={rosterEntries}
       rosterRoiEntries={rosterRoiEntries}
-      rosterRoiLoading={rosterRoiQuery.isLoading}
-      rosterRoiMessage={rosterRoiQuery.data?.message}
-      rosterError={rosterQuery.error}
+      rosterRoiLoading={rosterRoiQuery.isLoading || currentTeamsLoading}
+      rosterRoiMessage={
+        currentTeams.length === 0
+          ? 'No recorded teams this season. You can still plan with your roster.'
+          : rosterRoiQuery.data?.message
+      }
+      rosterLoading={rosterQuery.isLoading}
+      rosterError={
+        rosterQuery.error
+          ? { retry: rosterQuery.refetch, refreshing: rosterQuery.isLoading }
+          : undefined
+      }
+      historyError={
+        currentTeamsError
+          ? { retry: retryCurrentTeams, refreshing: refreshingCurrentTeams }
+          : undefined
+      }
+      ideasError={
+        rosterRoiQuery.isError
+          ? {
+              retry: rosterRoiQuery.refetch,
+              refreshing: rosterRoiQuery.isFetching
+            }
+          : undefined
+      }
+      retryPlan={chosen.retryRecommendations}
+      refreshingPlan={chosen.refreshing}
       hasRoster={hasRoster}
       abilityNotice={abilityNotice}
-      canPersonalize={canPersonalize}
       currentTeamsLoading={currentTeamsLoading}
       currentTeamsLookup={currentTeamsLookup}
-      groupedByRaritySet={personalGroupedByRaritySet}
-      displayBossCount={displayBosses.length}
-      availableMetaTeams={personalMetaTeams}
-      availableRaritySets={availableRaritySets}
-      filterControls={{
-        bossFilter,
-        onBossFilterChange: setBossFilter,
-        showAllBosses,
-        onToggleShowAll: toggleShowAllBosses,
-        selectedRaritySets,
-        onToggleRaritySet: toggleRaritySet,
-        onSelectAllRaritySets: selectAllRaritySets,
-        onClearRaritySets: clearRaritySets,
-        selectedMetaTeams,
-        onToggleMetaTeam: toggleMetaTeam,
-        onClearMetaTeams: clearMetaTeams,
-        displayBossCount: displayBosses.length
-      }}
-      currentSeason={currentSeason}
       defaultViewMode="personal"
-      showViewToggle={false}
       showRosterRoi={true}
     />
   )
 
   const trendsContent = (
     <DataErrorBoundary fallbackMessage="Failed to load meta trends">
-      <MetaTrends
-        currentSeason={currentSeason}
-        previousSeason={previousSeason}
-        raritySet={firstSelectedRaritySet}
-      />
+      {previousSeason ? (
+        <MetaTrends
+          key={currentSeason}
+          currentSeason={currentSeason}
+          previousSeason={previousSeason}
+          heroMappings={heroMappings}
+          stages={trendStages}
+          stage={chooseTrendStage(trendStage, trendStages, selectedRaritySets)}
+          onStageChange={setTrendStage}
+        />
+      ) : (
+        <EmptyState title="No earlier season to compare">
+          Season {currentSeason} is the earliest available. Choose a later
+          season to see changes.
+        </EmptyState>
+      )}
     </DataErrorBoundary>
   )
 
   const benchmarksContent = (
     <DataErrorBoundary fallbackMessage="Failed to load performance benchmarks">
       <PersonalBenchmarksSection
+        heroMappings={heroMappings}
+        season={currentSeason}
         guildCode={guildCode}
         userDisplayName={userDisplayName}
       />
@@ -271,7 +315,7 @@ export function MetaAtlasClient({
     { id: TAB_BEST_TEAMS, label: 'Best Teams', content: bestTeamsContent },
     {
       id: TAB_TEAM_IDEAS,
-      label: 'Team Ideas For You',
+      label: 'Team Ideas',
       content: potentialContent
     },
     { id: TAB_YOUR_GAPS, label: 'Your Gaps', content: benchmarksContent },
@@ -282,123 +326,101 @@ export function MetaAtlasClient({
             label: 'My Guild',
             content: (
               <DataErrorBoundary fallbackMessage="Failed to load your guild's meta">
-                <MyGuildTab guildCode={guildCode} />
+                <MyGuildTab
+                  key={currentSeason}
+                  heroMappings={heroMappings}
+                  season={currentSeason}
+                  guildCode={guildCode}
+                />
               </DataErrorBoundary>
             )
           }
         ]
       : []),
-    { id: TAB_TRENDS, label: 'Meta Trends', content: trendsContent }
+    { id: TAB_TRENDS, label: 'Trends', content: trendsContent }
   ]
 
+  const scope = {
+    [TAB_BEST_TEAMS]: 'Global teams',
+    [TAB_TEAM_IDEAS]: 'Roster planning',
+    [TAB_YOUR_GAPS]: 'Player benchmarks',
+    [TAB_MY_GUILD]: 'Guild results',
+    [TAB_TRENDS]: 'Global trends'
+  }[activeTab]
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 w-full">
-          <div>
-            <h1 className="text-2xl font-bold text-white flex items-center gap-3">
-              <TrendingUp className="w-6 h-6 text-purple-400" />
-              Towen&apos;s Meta Atlas
-              {releaseStage && releaseStage !== 'public' && (
-                <ReleaseStageBadge stage={releaseStage} size="md" />
-              )}
-            </h1>
-            <p className="text-secondary-wh40k mt-1">
-              Best-performing team compositions based on aggregated data across
-              all guilds
-            </p>
-            {/* Scope-labelled cross-links between the "meta" surfaces. */}
-            <ContextualMetaScopeLinks />
-          </div>
-
-          {availableSeasons.length > 0 && (
-            <div className="flex items-center gap-2 shrink-0">
-              <Calendar className="w-4 h-4 text-secondary-wh40k" />
-              <label
-                htmlFor="meta-season-select"
-                className="text-sm text-secondary-wh40k"
-              >
-                Season:
+    <div className="min-w-0 space-y-(--kit-gap)">
+      <PageHeader
+        title="Towen's Meta Atlas"
+        kicker={scope}
+        meta={
+          releaseStage &&
+          releaseStage !== 'public' && (
+            <ReleaseStageBadge stage={releaseStage} size="md" />
+          )
+        }
+        actions={
+          availableSeasons.length > 0 ? (
+            <>
+              <label className="mr-auto inline-flex min-h-11 items-center gap-2 text-sm text-secondary-wh40k sm:mr-2">
+                Season
+                <select
+                  id="meta-season-select"
+                  value={currentSeason}
+                  onChange={(event) => setSelectedSeason(event.target.value)}
+                  className="min-h-11 cursor-pointer rounded-lg border border-(--card-border) bg-(--card-bg) px-3 font-semibold text-primary-wh40k tabular-nums"
+                >
+                  {availableSeasons.map((season) => (
+                    <option key={season} value={season}>
+                      {season}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <select
-                id="meta-season-select"
-                value={currentSeason}
-                onChange={(e) => setSelectedSeason(e.target.value)}
-                className="min-h-11 px-3 py-1.5 rounded-sm bg-(--card-bg) border border-(--card-border) text-white text-sm focus:border-purple-500 focus:outline-hidden cursor-pointer"
-              >
-                {availableSeasons.map((season) => (
-                  <option key={season} value={season}>
-                    {season}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <Tabs
-        tabs={tabs}
-        value={activeTab}
-        onChange={setActiveTab}
-        defaultTab={TAB_BEST_TEAMS}
+              <ContextualMetaScopeLinks season={currentSeason} />
+            </>
+          ) : null
+        }
       />
-
-      {/* Promo above the explainer so content closes the page. */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-purple-500/30 bg-linear-to-r from-purple-500/10 to-indigo-500/10 px-4 py-2.5 text-sm">
-        <div className="flex items-center gap-2 min-w-0">
-          <Crown className="w-4 h-4 text-purple-400 shrink-0" />
-          <span className="text-purple-200 font-medium">
-            Support the Developer
+      {filtersError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad) text-sm text-primary-wh40k"
+        >
+          <span>
+            {filters
+              ? 'Couldn’t refresh seasons. Showing the last available list.'
+              : 'Couldn’t load the available seasons.'}
           </span>
-          <span className="text-purple-400/70 hidden sm:inline">·</span>
-          <span className="text-purple-400/70 truncate">
-            Please support Towen with his referral code
-          </span>
+          <Button
+            variant="outline"
+            className="min-h-11 text-sm"
+            disabled={fetchingFilters}
+            onClick={() => void retryFilters()}
+          >
+            {fetchingFilters ? 'Retrying…' : 'Retry seasons'}
+          </Button>
         </div>
-        <span className="sm:ml-auto shrink-0 rounded-md border border-purple-500/40 bg-purple-500/20 px-3 py-1 font-mono font-bold tracking-wide text-purple-200">
-          NOD-08-POD
-        </span>
-      </div>
-
-      <Card className="bg-card/50 border-(--card-border)">
-        <CardContent className="py-4">
-          <div className="flex items-start gap-3">
-            <Users className="w-5 h-5 text-blue-400 mt-0.5 shrink-0" />
-            <div className="text-sm text-secondary-wh40k space-y-2">
-              <p>
-                <strong className="text-primary-wh40k">How it works:</strong>{' '}
-                Meta Atlas aggregates anonymized battle data from all guilds to
-                identify the highest-performing team compositions.
-              </p>
-              <p>
-                <strong className="text-primary-wh40k">P90 damage</strong> means
-                90% of attacks with this team deal less damage — this is the
-                damage top performers achieve.
-              </p>
-              <div className="flex flex-wrap items-center gap-4 pt-1">
-                <span className="text-secondary-wh40k text-xs">
-                  Sample size:
-                </span>
-                <span className="flex items-center gap-1.5 text-xs">
-                  <span className="w-2 h-2 rounded-full bg-green-400" />
-                  <span className="text-secondary-wh40k">
-                    100+ attacks (high)
-                  </span>
-                </span>
-                <span className="flex items-center gap-1.5 text-xs">
-                  <span className="w-2 h-2 rounded-full bg-yellow-400" />
-                  <span className="text-secondary-wh40k">30-99 (medium)</span>
-                </span>
-                <span className="flex items-center gap-1.5 text-xs">
-                  <span className="w-2 h-2 rounded-full bg-orange-400" />
-                  <span className="text-secondary-wh40k">&lt;30 (low)</span>
-                </span>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      )}
+      {filtersLoading ? (
+        <p role="status" className="py-4 text-sm text-secondary-wh40k">
+          Loading available seasons…
+        </p>
+      ) : currentSeason ? (
+        <Tabs
+          tabs={tabs}
+          value={activeTab}
+          onChange={setActiveTab}
+          defaultTab={TAB_BEST_TEAMS}
+          mobileColumns={guildCode ? 3 : 2}
+          compact
+        />
+      ) : !filtersError ? (
+        <EmptyState title="No seasons available">
+          Teams appear once a season has qualifying attacks.
+        </EmptyState>
+      ) : null}
+      <AtlasGuide />
     </div>
   )
 }

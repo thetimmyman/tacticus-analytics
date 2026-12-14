@@ -1,697 +1,362 @@
 'use client'
 
-import { guildRosterQuery } from '@/app/lib/data/guild-roster'
-
-import {
-  useState,
-  useEffect,
-  useRef,
-  useMemo,
-  useCallback,
-  DragEvent
-} from 'react'
-import { dbClient } from '@/app/lib/db/client'
-import { Card, CardContent } from '@tacticus/ui-kit'
-import { Button } from '@tacticus/ui-kit'
-import {
-  Target,
-  X,
-  Sparkles,
-  Save,
-  RefreshCw,
-  GripVertical,
-  Info,
-  GitCompare,
-  ArrowRight
-} from 'lucide-react'
-import {
-  buildAvatarFrameMap,
-  resolveAvatarIconUrl
-} from '@/app/lib/utils/avatar'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Square, SquareCheck } from 'lucide-react'
+import { Button, Panel, Skeleton } from '@tacticus/ui-kit'
+import { useMemberLabels } from '@/app/hooks/useMemberLabels'
+import { buildAvatarFrameMap } from '@/app/lib/utils/avatar'
+import { zoneDisplayName } from '@/app/lib/war/war-naming'
+import { guildWarSeasonIds } from '../maps/_data/guild-war-map'
 import {
   useActiveWar,
   useLiveZoneAssignments,
   useWarParticipation
 } from '../_hooks/useWarZoneData'
 import { useAvatarFrames } from '../_hooks/useWarLineups'
+import {
+  capacity,
+  levelFor,
+  removePlayer,
+  sortByLive,
+  type Level
+} from './zone-plan'
+import { readLayout, readRoster } from './zone-storage'
+import { useZoneDraft } from './useZoneDraft'
+import { WarReadNotice } from './WarReadNotice'
+import { ZonePlanReview } from './ZonePlanReview'
+import { ZonePlannerActions } from './ZonePlannerActions'
 import LiveVsPlannedComparison from './LiveVsPlannedComparison'
 import BattlefieldSelectorPanel from './BattlefieldSelectorPanel'
 import ZonePlanningBoard from './ZonePlanningBoard'
-import {
-  BattlefieldLevel,
-  GuildMember,
-  WarZoneConfig
-} from './zoneManagementShared'
 
-interface ZoneManagementProps {
-  guildCode: string
-  userRole: string
-  activeWarId?: string
-  preferredBattlefieldLevel?: 1 | 2 | 3 | 4 | 5
+type ReadState = {
+  error: unknown
+  isFetching: boolean
+  data: unknown
+  refetch: () => Promise<unknown>
+}
+function Notice({ area, query }: { area: string; query: ReadState }) {
+  return query.error ? (
+    <WarReadNotice
+      area={area}
+      retry={() => void query.refetch()}
+      busy={query.isFetching}
+      stale={!!query.data}
+    />
+  ) : null
 }
 
 export default function ZoneManagement({
   guildCode,
   userRole,
-  preferredBattlefieldLevel
-}: ZoneManagementProps) {
-  const [zones, setZones] = useState<WarZoneConfig[]>([])
-  const [assignments, setAssignments] = useState<Map<string, string[]>>(
-    new Map()
-  )
-  const [guildMembers, setGuildMembers] = useState<GuildMember[]>([])
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [draggedPlayer, setDraggedPlayer] = useState<string | null>(null)
-  const [dragOverZone, setDragOverZone] = useState<string | null>(null)
-  const [battlefieldLevel, setBattlefieldLevel] = useState<BattlefieldLevel>(
-    preferredBattlefieldLevel || 3
-  )
-  // Once the user picks a tier, the async recommendation must not overwrite it.
-  const userPickedLevelRef = useRef(false)
-  const [savedBattlefieldLevel, setSavedBattlefieldLevel] =
-    useState<BattlefieldLevel | null>(preferredBattlefieldLevel ?? null)
-  const [activeTab, setActiveTab] = useState<'planning' | 'comparison'>(
-    'planning'
-  )
-  const [useLiveLayout, setUseLiveLayout] = useState(false)
-  const [showOnlySignedUp, setShowOnlySignedUp] = useState(false)
-
-  const supabase = useMemo(() => dbClient(), [])
+  seasonId = guildWarSeasonIds[0] ?? '',
+  findingPreference = false,
+  preferredBattlefieldLevel: preferred
+}: {
+  guildCode: string
+  userRole: string
+  seasonId?: string
+  findingPreference?: boolean
+  preferredBattlefieldLevel?: Level
+}) {
   const canManage = userRole === 'leader' || userRole === 'officer'
-
-  const { data: activeWar } = useActiveWar(guildCode)
-  const { data: liveZones = [] } = useLiveZoneAssignments(
-    guildCode,
-    activeWar?.war_id
-  )
-  const { data: warParticipants = [] } = useWarParticipation(
-    guildCode,
-    activeWar?.war_id
-  )
-  const { data: avatarFrames = [] } = useAvatarFrames()
-
-  const defenseLiveZones = useMemo(
-    () =>
-      liveZones.filter(
-        (zone) => zone.zone_number >= 1 && zone.zone_number <= 15
-      ),
-    [liveZones]
-  )
-
-  const avatarFrameMap = useMemo(
-    () => buildAvatarFrameMap(avatarFrames),
-    [avatarFrames]
-  )
-
-  const signedUpPlayerNames = useMemo(() => {
-    const names = new Set<string>()
-    warParticipants.forEach((p) => {
-      if (p.opted_in && p.display_name) names.add(p.display_name)
-    })
-    return names
-  }, [warParticipants])
-
-  const eligibleMembers = useMemo(() => {
-    if (!showOnlySignedUp || signedUpPlayerNames.size === 0) return guildMembers
-    return guildMembers.filter((m) => signedUpPlayerNames.has(m.display_name))
-  }, [guildMembers, showOnlySignedUp, signedUpPlayerNames])
-
-  const averagePlayerLevel = useMemo(() => {
-    const membersWithLevel = guildMembers.filter(
-      (m) => m.player_level && m.player_level > 0
-    )
-    if (membersWithLevel.length === 0) return 0
-    const total = membersWithLevel.reduce(
-      (sum, m) => sum + (m.player_level || 0),
-      0
-    )
-    return Math.round(total / membersWithLevel.length)
-  }, [guildMembers])
-
-  const recommendedBattlefield = useMemo((): BattlefieldLevel => {
-    if (averagePlayerLevel >= 70) return 5
-    if (averagePlayerLevel >= 60) return 4
-    if (averagePlayerLevel >= 50) return 3
-    if (averagePlayerLevel >= 40) return 2
-    return 1
-  }, [averagePlayerLevel])
-
-  const activeBattlefieldLevel = useMemo(() => {
-    const level = (
-      activeWar as unknown as { battlefield_level?: number | null } | null
-    )?.battlefield_level
-    if (typeof level === 'number' && level >= 1 && level <= 5) {
-      return level as BattlefieldLevel
-    }
-    return null
-  }, [activeWar])
-
-  const defaultBattlefieldLevel = useMemo(() => {
-    if (savedBattlefieldLevel) return savedBattlefieldLevel
-    if (activeBattlefieldLevel) return activeBattlefieldLevel
-    return recommendedBattlefield
-  }, [activeBattlefieldLevel, recommendedBattlefield, savedBattlefieldLevel])
-
-  const fetchZoneConfig = useCallback(async (bf: BattlefieldLevel = 3) => {
-    try {
-      const response = await fetch(`/api/war/zone-config?bf=${bf}`)
-      if (!response.ok) throw new Error('Failed to fetch zone config')
-      const data = await response.json()
-      setZones(data.zones || [])
-    } catch (err) {
-      console.error('Error fetching zone config:', err)
-      setError('Failed to load zone configuration')
-    }
-  }, [])
-
+  const [picked, pick] = useState<Level>()
+  const [compare, showComparison] = useState(false)
+  const [useLive, reposition] = useState(false)
+  const [filter, signed] = useState(false)
+  const { labelFor } = useMemberLabels()
+  const draft = useZoneDraft(guildCode, canManage)
+  const { saved, plan } = draft
+  const summary = useRef<HTMLParagraphElement>(null)
+  const changed = useRef(false)
   useEffect(() => {
     if (
-      preferredBattlefieldLevel &&
-      preferredBattlefieldLevel >= 1 &&
-      preferredBattlefieldLevel <= 5
-    ) {
-      setSavedBattlefieldLevel(preferredBattlefieldLevel)
-    } else {
-      setSavedBattlefieldLevel(null)
-    }
-  }, [preferredBattlefieldLevel])
-
-  useEffect(() => {
-    if (userPickedLevelRef.current) return
-    setBattlefieldLevel(defaultBattlefieldLevel)
-  }, [defaultBattlefieldLevel])
-
-  useEffect(() => {
-    fetchZoneConfig(battlefieldLevel)
-  }, [battlefieldLevel, fetchZoneConfig])
-
-  const fetchGuildMembers = useCallback(async () => {
-    try {
-      const { data, error } = await guildRosterQuery(
-        supabase,
-        guildCode,
-        'display_name, role, player_level, avatar_unit_id'
-      ).order('display_name')
-
-      if (error) {
-        if (
-          error.message?.includes('column') &&
-          error.message?.includes('does not exist')
-        ) {
-          const { data: fallbackData, error: fallbackError } =
-            await guildRosterQuery(
-              supabase,
-              guildCode,
-              'display_name, role'
-            ).order('display_name')
-
-          if (fallbackError) throw fallbackError
-          setGuildMembers((fallbackData as unknown as GuildMember[]) || [])
-          return
-        }
-        throw error
-      }
-      setGuildMembers((data as unknown as GuildMember[]) || [])
-    } catch (err) {
-      console.error('Error fetching guild members:', err)
-    }
-  }, [guildCode, supabase])
-
-  const fetchSavedAssignments = useCallback(async () => {
-    try {
-      const { data, error } = await supabase
-        .from('guild_war_zone_assignments')
-        .select('zone_id, assigned_players')
-        .eq('guild_code', guildCode)
-
-      if (error && error.code !== 'PGRST116') throw error
-
-      const assignmentMap = new Map<string, string[]>()
-      ;(data || []).forEach((row) => {
-        assignmentMap.set(row.zone_id, row.assigned_players || [])
-      })
-      setAssignments(assignmentMap)
-    } catch (err) {
-      console.error('Error fetching assignments:', err)
-    }
-  }, [guildCode, supabase])
-
-  useEffect(() => {
-    const loadData = async () => {
-      setLoading(true)
-      await Promise.all([fetchGuildMembers(), fetchSavedAssignments()])
-      setLoading(false)
-    }
-    loadData()
-  }, [fetchGuildMembers, fetchSavedAssignments])
-
-  const cleanupRanRef = useRef(false)
-  useEffect(() => {
-    if (cleanupRanRef.current) return
-    if (guildMembers.length === 0 || assignments.size === 0) return
-
-    const currentNames = new Set(
-      guildMembers.map((m) => m.display_name).filter(Boolean)
+      changed.current &&
+      !draft.dirty &&
+      document.activeElement === document.body
     )
-    let changed = false
-    const cleaned = new Map<string, string[]>()
-    assignments.forEach((players, zoneId) => {
-      const filtered = players.filter((p) => currentNames.has(p))
-      cleaned.set(zoneId, filtered)
-      if (filtered.length !== players.length) changed = true
-    })
-
-    if (changed) {
-      cleanupRanRef.current = true
-      setAssignments(cleaned)
-      const upsertData = Array.from(cleaned.entries()).map(
-        ([zoneId, players]) => ({
-          guild_code: guildCode,
-          zone_id: zoneId,
-          assigned_players: players,
-          updated_at: new Date().toISOString()
-        })
-      )
-      supabase
-        .from('guild_war_zone_assignments')
-        .upsert(upsertData as never, { onConflict: 'guild_code,zone_id' })
-        .then(({ error }) => {
-          if (error)
-            console.error('Failed to persist cleaned zone assignments:', error)
-        })
-    }
-  }, [guildMembers, assignments, guildCode, supabase])
-
-  const saveAssignments = async () => {
-    if (!canManage) return
-    setSaving(true)
-    try {
-      const upsertData = Array.from(assignments.entries()).map(
-        ([zoneId, players]) => ({
-          guild_code: guildCode,
-          zone_id: zoneId,
-          assigned_players: players,
-          updated_at: new Date().toISOString()
-        })
-      )
-
-      const { error } = await supabase
-        .from('guild_war_zone_assignments')
-        .upsert(upsertData as never, { onConflict: 'guild_code,zone_id' })
-
-      if (error) throw error
-    } catch (err) {
-      console.error('Error saving assignments:', err)
-      setError('Failed to save assignments')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const getAssignedPlayers = (zoneId: string): string[] => {
-    return assignments.get(zoneId) || []
-  }
-
-  const getAllAssignedPlayers = (): Set<string> => {
-    const assigned = new Set<string>()
-    assignments.forEach((players) => players.forEach((p) => assigned.add(p)))
-    return assigned
-  }
-
-  const getPlayerLevel = (name: string): number => {
-    const member = guildMembers.find((m) => m.display_name === name)
-    return member?.player_level || 0
-  }
-
-  const getAvatarUrlFromId = (
-    avatarUnitId: string | undefined
-  ): string | undefined =>
-    resolveAvatarIconUrl(avatarUnitId, avatarFrameMap) ?? undefined
-
-  const getPlayerAvatarUrl = (name: string): string | undefined => {
-    const member = guildMembers.find((m) => m.display_name === name)
-    return getAvatarUrlFromId(member?.avatar_unit_id)
-  }
-
-  const handleDragStart = (
-    e: DragEvent<HTMLDivElement>,
-    playerName: string
-  ) => {
-    if (!canManage) return
-    setDraggedPlayer(playerName)
-    e.dataTransfer.setData('text/plain', playerName)
-    e.dataTransfer.effectAllowed = 'move'
-  }
-
-  const handleDragEnd = () => {
-    setDraggedPlayer(null)
-    setDragOverZone(null)
-  }
-
-  const handleDragOver = (e: DragEvent<HTMLDivElement>, zoneId: string) => {
-    if (!canManage) return
-    e.preventDefault()
-    e.dataTransfer.dropEffect = 'move'
-    setDragOverZone(zoneId)
-  }
-
-  const handleDragLeave = () => {
-    setDragOverZone(null)
-  }
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>, zoneId: string) => {
-    if (!canManage) return
-    e.preventDefault()
-    const playerName = e.dataTransfer.getData('text/plain')
-
-    if (!playerName) return
-
-    setAssignments((prev) => {
-      const next = new Map(prev)
-
-      prev.forEach((players, existingZoneId) => {
-        if (players.includes(playerName)) {
-          next.set(
-            existingZoneId,
-            players.filter((p) => p !== playerName)
-          )
-        }
-      })
-
-      const currentPlayers = next.get(zoneId) || []
-      if (currentPlayers.length < 2 && !currentPlayers.includes(playerName)) {
-        next.set(zoneId, [...currentPlayers, playerName])
-      }
-
-      return next
-    })
-
-    setDraggedPlayer(null)
-    setDragOverZone(null)
-  }
-
-  const removePlayerFromZone = (zoneId: string, playerName: string) => {
-    if (!canManage) return
-    setAssignments((prev) => {
-      const next = new Map(prev)
-      const players = next.get(zoneId) || []
-      next.set(
-        zoneId,
-        players.filter((p) => p !== playerName)
-      )
-      return next
-    })
-  }
-
-  const clearAssignments = () => {
-    if (!canManage) return
-    setAssignments(new Map())
-  }
-
-  const generateAutoAssignments = () => {
-    if (!canManage) return
-
-    const sortedMembers = [...eligibleMembers].sort(
-      (a, b) => (b.player_level || 0) - (a.player_level || 0)
-    )
-
-    const sortedZones = [...zones].sort(
-      (a, b) => b.recommendedPower - a.recommendedPower
-    )
-
-    const newAssignments = new Map<string, string[]>()
-    const usedPlayers = new Set<string>()
-
-    sortedZones.forEach((zone) => {
-      const availablePlayers = sortedMembers
-        .filter((m) => !usedPlayers.has(m.display_name))
-        .slice(0, 2)
-
-      const assigned = availablePlayers.map((p) => p.display_name)
-      assigned.forEach((p) => usedPlayers.add(p))
-      newAssignments.set(zone.zoneId, assigned)
-    })
-
-    setAssignments(newAssignments)
-  }
-
-  const handleApplyLiveToPlanned = (zoneId: string, players: string[]) => {
-    if (!canManage) return
-    setAssignments((prev) => {
-      const next = new Map(prev)
-      next.set(zoneId, players)
-      return next
-    })
-  }
-
-  const handleApplyAllLiveToPlanned = () => {
-    if (!canManage) return
-    const newAssignments = new Map<string, string[]>()
-    defenseLiveZones.forEach((zone) => {
-      if (!zone.zone_type) return
-      newAssignments.set(zone.zone_type, zone.assigned_players)
-    })
-    setAssignments(newAssignments)
-  }
-
-  const plannedZonesForComparison = useMemo(() => {
-    return Array.from(assignments.entries()).map(
-      ([zone_id, assigned_players]) => ({
-        zone_id,
-        assigned_players,
-        updated_at: new Date().toISOString()
-      })
-    )
-  }, [assignments])
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <RefreshCw className="h-6 w-6 animate-spin text-secondary-wh40k" />
-        <span className="ml-2 text-secondary-wh40k">
-          Loading zone configuration...
-        </span>
-      </div>
-    )
-  }
-
-  if (zones.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-12 text-center">
-          <Target className="h-12 w-12 text-secondary-wh40k mx-auto mb-4" />
-          <h3 className="text-lg font-medium text-primary-wh40k mb-2">
-            Zone Configuration Unavailable
-          </h3>
-          <p className="text-secondary-wh40k">
-            Unable to load war zone configuration from game data.
-          </p>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  const displayedZones = (() => {
-    if (!useLiveLayout || defenseLiveZones.length === 0) return zones
-
-    const positionByType = new Map<string, number>()
-    defenseLiveZones.forEach((zone) => {
-      if (zone.zone_type && typeof zone.zone_number === 'number') {
-        positionByType.set(zone.zone_type, zone.zone_number)
-      }
-    })
-
-    return zones.map((zone) => {
-      const position = positionByType.get(zone.zoneId)
-      if (typeof position !== 'number' || position < 1) return zone
-
-      const index = position - 1
-      const row = Math.floor(index / 3)
-      const column = index % 3
-      return { ...zone, row, column }
-    })
-  })()
-
-  const groupedByRow = displayedZones.reduce(
-    (acc, zone) => {
-      const rowKey = zone.row
-      const rowGroup = acc[rowKey] ?? []
-      rowGroup.push(zone)
-      acc[rowKey] = rowGroup
-      return acc
-    },
-    {} as Record<number, WarZoneConfig[]>
+      summary.current?.focus()
+    changed.current = draft.dirty
+  }, [draft.dirty])
+  const roster = useQuery({
+    queryKey: ['war-plan-members', guildCode],
+    queryFn: () => readRoster(guildCode),
+    staleTime: 60_000,
+    retry: false
+  })
+  const active = useActiveWar(guildCode)
+  const id = active.data?.war_id
+  const live = useLiveZoneAssignments(guildCode, id)
+  const participation = useWarParticipation(guildCode, id)
+  const avatars = useAvatarFrames()
+  const members = roster.data?.members ?? []
+  const recommended = levelFor(members)
+  const current = active.data?.battlefield_level
+  const level =
+    picked ??
+    preferred ??
+    (current === 1 ||
+    current === 2 ||
+    current === 3 ||
+    current === 4 ||
+    current === 5
+      ? current
+      : (recommended?.level ?? 3))
+  const checkingLevel =
+    !picked &&
+    (findingPreference ||
+      (!preferred && (active.isLoading || (!current && roster.isLoading))))
+  const layout = useQuery({
+    enabled: !checkingLevel,
+    queryKey: ['defense-layout', level, seasonId],
+    queryFn: ({ signal }) => readLayout(level, seasonId, signal),
+    staleTime: 30 * 60_000,
+    retry: false
+  })
+  const defense = useMemo(
+    () =>
+      (live.data ?? []).filter(
+        (z) => z.zone_number >= 1 && z.zone_number <= 15
+      ),
+    [live.data]
   )
-
-  const assignedPlayersSet = getAllAssignedPlayers()
-  const unassignedPlayers = eligibleMembers
-    .filter((m) => !assignedPlayersSet.has(m.display_name))
-    .sort((a, b) => (b.player_level || 0) - (a.player_level || 0))
+  const synced = defense.length > 0
+  const signedUp = new Set(
+    (participation.data ?? []).flatMap((p) =>
+      p.opted_in && p.display_name ? [p.display_name] : []
+    )
+  )
+  const signedOnly = filter && !!id
+  const CheckIcon = signedOnly ? SquareCheck : Square
+  const eligible = members
+    .filter((m) => !signedOnly || signedUp.has(m.display_name))
+    .sort((a, b) => (b.player_level ?? 0) - (a.player_level ?? 0))
+  const people = {
+    label: labelFor,
+    byName: new Map(members.map((m) => [m.display_name, m])),
+    frames: buildAvatarFrameMap(avatars.data ?? []),
+    signedUp
+  }
+  const zones = layout.data ?? []
+  const other = [...plan].filter(
+    ([key, names]) => names.length && !zones.some((z) => z.zoneId === key)
+  )
+  const positions = zones.flatMap((z) => plan.get(z.zoneId) ?? [])
+  const assigned = new Set(positions.filter((n) => people.byName.has(n)))
+  const open = zones.reduce(
+    (n, z) => n + Math.max(0, capacity - (plan.get(z.zoneId)?.length ?? 0)),
+    0
+  )
+  const eligibleAssigned = eligible.filter((m) =>
+    assigned.has(m.display_name)
+  ).length
+  const missing = Array.from(
+    new Set(positions.filter((n) => !people.byName.has(n)))
+  )
+  const duplicates = roster.data?.duplicates ?? []
+  const ordered = useLive && synced ? sortByLive(zones, defense) : zones
+  const team = { draft, eligible, people, zones: ordered }
+  const ready = !checkingLevel && !!layout.data && !!roster.data && !!saved.data
+  const pending =
+    checkingLevel || layout.isLoading || roster.isLoading || saved.isLoading
 
   return (
-    <div className="space-y-4">
-      {error && (
-        <div className="border border-red-500/30 bg-red-500/10 p-4 rounded-lg">
-          <p className="text-red-400">{error}</p>
-          <Button
-            onClick={() => setError(null)}
-            variant="ghost"
-            size="sm"
-            className="mt-2"
-          >
-            Dismiss
-          </Button>
-        </div>
-      )}
-
-      <BattlefieldSelectorPanel
-        battlefieldLevel={battlefieldLevel}
-        setBattlefieldLevel={setBattlefieldLevel}
-        userPickedLevelRef={userPickedLevelRef}
-        recommendedBattlefield={recommendedBattlefield}
-        averagePlayerLevel={averagePlayerLevel}
-      />
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg md:text-xl font-bold text-primary-wh40k">
-            Zone Defense Setup
-          </h2>
-          <p className="text-xs md:text-sm text-secondary-wh40k">
-            {assignedPlayersSet.size}/{eligibleMembers.length} assigned
-            {activeWar && (
-              <span className="ml-2 text-green-400">
-                vs {activeWar.opponent_guild_name || 'Unknown'}
+    <>
+      <Notice area="zone layout" query={layout} />
+      <Notice area="zone roster" query={roster} />
+      <Notice area="saved plan" query={saved} />
+      <Notice area="active war" query={active} />
+      <Notice area="live positions" query={live} />
+      <Notice area="sign-ups" query={participation} />
+      <Panel
+        title="Defense plan"
+        headingLevel={2}
+        className="[&>div:first-child]:items-center [&>div:first-child>div:first-child]:basis-28 [&>div:first-child>div:first-child]:grow [&>div:first-child>div:last-child]:basis-auto"
+        meta={
+          <>
+            {active.data && (
+              <>vs {active.data.opponent_guild_name || 'Unknown opponent'}</>
+            )}
+            {!canManage && (
+              <span className="block">
+                Officers and leaders manage these assignments.
               </span>
             )}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {defenseLiveZones.length > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setActiveTab(
-                  activeTab === 'planning' ? 'comparison' : 'planning'
-                )
-              }
-              className="text-xs"
-            >
-              <GitCompare className="h-3 w-3 md:h-4 md:w-4 mr-1 md:mr-2" />
-              {activeTab === 'planning' ? 'Compare' : 'Plan'}
-            </Button>
-          )}
-          {/* Active state swaps to the filled variant: call-site colour
-              classes would fight the outline variant's border/text utilities
-              in the CSS cascade. */}
-          {defenseLiveZones.length > 0 && (
-            <Button
-              variant={useLiveLayout ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setUseLiveLayout((v) => !v)}
-              aria-pressed={useLiveLayout}
-              className="text-xs"
-              title="Reposition the planning grid to match live zone numbers"
-            >
-              <GripVertical className="h-3 w-3 md:h-4 md:w-4 mr-1 md:mr-2" />
-              Live Layout
-            </Button>
-          )}
-          {canManage && (
+          </>
+        }
+        actions={
+          synced && (
             <>
               <Button
+                type="button"
+                className="min-h-11 px-2 text-sm"
                 variant="outline"
-                size="sm"
-                onClick={clearAssignments}
-                className="text-xs text-red-400 hover:text-red-300 border-red-500/30 hover:border-red-500/60"
-                title="Clear all zone assignments (use Auto or manually reassign, then Save)"
+                aria-pressed={compare}
+                onClick={() => showComparison(!compare)}
               >
-                <X className="h-3 w-3 md:h-4 md:w-4 mr-1 md:mr-2" />
-                Clear
+                {compare ? 'Back to plan' : 'Compare'}
               </Button>
               <Button
-                variant="outline"
-                size="sm"
-                onClick={generateAutoAssignments}
-                className="text-xs"
+                type="button"
+                className="min-h-11 px-2 text-sm"
+                variant={useLive ? 'default' : 'outline'}
+                aria-pressed={useLive}
+                title="Reposition the planning grid to match live zone numbers"
+                onClick={() => reposition(!useLive)}
               >
-                <Sparkles className="h-3 w-3 md:h-4 md:w-4 mr-1 md:mr-2" />
-                Auto
-              </Button>
-              <Button
-                size="sm"
-                onClick={saveAssignments}
-                disabled={saving}
-                className="text-xs"
-              >
-                <Save className="h-3 w-3 md:h-4 md:w-4 mr-1 md:mr-2" />
-                {saving ? '...' : 'Save'}
+                Live layout
               </Button>
             </>
+          )
+        }
+      >
+        <div className="space-y-2">
+          <BattlefieldSelectorPanel
+            level={level}
+            pick={pick}
+            preferred={preferred}
+            recommended={recommended}
+            current={current}
+          />
+          {ready && (
+            <>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-(--card-border) pt-2 text-sm tabular-nums">
+                <span>
+                  <strong>
+                    {eligibleAssigned}/{eligible.length}
+                  </strong>{' '}
+                  assigned
+                </span>
+                <span>
+                  <strong>{open}</strong> open {open === 1 ? 'slot' : 'slots'}
+                </span>
+                {synced && (
+                  <span>
+                    <strong>
+                      {defense.reduce(
+                        (n, z) => n + z.assigned_players.length,
+                        0
+                      )}
+                    </strong>{' '}
+                    in game
+                  </span>
+                )}
+                {id && (signedUp.size > 0 || filter) && (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-1 text-sm hover:bg-(--hover-bg)"
+                    aria-checked={signedOnly}
+                    onClick={() => signed(!signedOnly)}
+                  >
+                    <CheckIcon aria-hidden className="size-5 shrink-0" />
+                    Signed up only ({signedUp.size})
+                  </button>
+                )}
+                {draft.enabled && (
+                  <ZonePlannerActions team={team} signedOnly={signedOnly} />
+                )}
+              </div>
+              {signedOnly && (
+                <p className="text-xs text-secondary-wh40k">
+                  Showing signed-up players. Existing assignments stay visible.
+                </p>
+              )}
+              {duplicates.length > 0 && (
+                <p role="status" className="text-sm wrap-anywhere">
+                  Shared names cannot be assigned individually. Check{' '}
+                  {duplicates.map(labelFor).join(', ')}.
+                </p>
+              )}
+              {missing.length > 0 && (
+                <p role="status" className="text-sm wrap-anywhere">
+                  No unique roster match for {missing.map(labelFor).join(', ')}.
+                  Their saved assignments are still shown.
+                </p>
+              )}
+              {other.length > 0 && (
+                <details>
+                  <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
+                    Other layouts · {other.length}{' '}
+                    {other.length === 1 ? 'zone' : 'zones'}
+                  </summary>
+                  <p className="mb-2 text-xs text-secondary-wh40k">
+                    These assignments are shared with other layouts. They occupy
+                    no slots on this board.
+                  </p>
+                  {other.map(([key, names]) => (
+                    <div key={key} className="text-sm">
+                      <h3 className="font-medium">{zoneDisplayName(key)}</h3>
+                      {Array.from(new Set(names)).map((n) => (
+                        <div
+                          className="flex flex-wrap items-center justify-between gap-2 py-1"
+                          key={n}
+                        >
+                          <span className="wrap-anywhere">{labelFor(n)}</span>
+                          {draft.enabled && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="min-h-11"
+                              aria-label={
+                                'Remove ' +
+                                labelFor(n) +
+                                ' from ' +
+                                zoneDisplayName(key)
+                              }
+                              onClick={() =>
+                                draft.change(
+                                  removePlayer(plan, n, key),
+                                  labelFor(n) +
+                                    ' removed from ' +
+                                    zoneDisplayName(key) +
+                                    '.'
+                                )
+                              }
+                            >
+                              Remove
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </details>
+              )}
+              <p
+                role="status"
+                ref={summary}
+                tabIndex={-1}
+                aria-atomic="true"
+                className="scroll-mt-20 text-sm wrap-anywhere empty:hidden"
+              >
+                {draft.status}
+                {draft.dirty && ' Unsaved changes.'}
+              </p>
+            </>
+          )}
+          {!ready && draft.dirty && (
+            <p role="status" className="text-sm">
+              Your draft is preserved. Return to the previous layout or retry to
+              edit it.
+            </p>
           )}
         </div>
-      </div>
-
-      {defenseLiveZones.length > 0 && (
-        <div className="flex items-center gap-2 p-2 rounded-lg bg-blue-500/10 border border-blue-500/30">
-          <Info className="h-4 w-4 text-blue-400" />
-          <span className="text-sm text-blue-400">
-            {defenseLiveZones.length} defense zones synced with{' '}
-            {
-              defenseLiveZones.filter((z) => z.assigned_players.length > 0)
-                .length
-            }{' '}
-            player assignments
-          </span>
-          {canManage &&
-            defenseLiveZones.some((z) => z.assigned_players.length > 0) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="ml-auto text-blue-400 hover:text-blue-300"
-                onClick={handleApplyAllLiveToPlanned}
-              >
-                <ArrowRight className="h-4 w-4 mr-1" />
-                Apply All to Plan
-              </Button>
-            )}
+      </Panel>
+      {pending && (
+        <div role="status">
+          <span className="sr-only">Loading defense plan…</span>
+          <Skeleton className="h-64 rounded-xl" />
         </div>
       )}
-
-      {activeTab === 'comparison' && defenseLiveZones.length > 0 ? (
-        <LiveVsPlannedComparison
-          liveZones={defenseLiveZones}
-          plannedZones={plannedZonesForComparison}
-          onApplyLiveToPlanned={handleApplyLiveToPlanned}
-          onApplyAllLiveToPlanned={handleApplyAllLiveToPlanned}
-          canManage={canManage}
-        />
-      ) : (
-        <ZonePlanningBoard
-          guildCode={guildCode}
-          canManage={canManage}
-          groupedByRow={groupedByRow}
-          unassignedPlayers={unassignedPlayers}
-          signedUpPlayerNames={signedUpPlayerNames}
-          showOnlySignedUp={showOnlySignedUp}
-          setShowOnlySignedUp={setShowOnlySignedUp}
-          draggedPlayer={draggedPlayer}
-          dragOverZone={dragOverZone}
-          getAssignedPlayers={getAssignedPlayers}
-          getPlayerLevel={getPlayerLevel}
-          getPlayerAvatarUrl={getPlayerAvatarUrl}
-          getAvatarUrlFromId={getAvatarUrlFromId}
-          handleDragStart={handleDragStart}
-          handleDragEnd={handleDragEnd}
-          handleDragOver={handleDragOver}
-          handleDragLeave={handleDragLeave}
-          handleDrop={handleDrop}
-          removePlayerFromZone={removePlayerFromZone}
-        />
-      )}
-    </div>
+      {ready &&
+        (compare && synced ? (
+          <LiveVsPlannedComparison team={team} live={defense} />
+        ) : (
+          <ZonePlanningBoard team={team} />
+        ))}
+      {canManage && <ZonePlanReview draft={draft} label={labelFor} />}
+    </>
   )
 }

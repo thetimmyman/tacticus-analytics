@@ -82,6 +82,29 @@ describe('useMetaUrlSync', () => {
     expect(parsed.searchParams.get('tab')).toBe('trends')
   })
 
+  it('writes the comparison stage, tab and boss as one change', async () => {
+    navigation.search = 'season=105&tab=best-teams'
+    renderHook(() =>
+      useMetaUrlSync({
+        ...baseState,
+        bossFilter: 'Avatar',
+        activeTab: 'trends',
+        trendStage: 'L1'
+      })
+    )
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledTimes(1))
+    const url = new URL(
+      String(navigation.replace.mock.calls[0]?.[0]),
+      'https://example.test'
+    )
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      tab: 'trends',
+      trendStage: 'L1',
+      boss: 'Avatar',
+      season: '105'
+    })
+  })
+
   it('keeps the data default explicit when the dashboard season is implicit', async () => {
     renderHook(() =>
       useMetaUrlSync({

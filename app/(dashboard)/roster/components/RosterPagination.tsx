@@ -4,7 +4,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
-  ChevronsRight
+  ChevronsRight,
+  type LucideIcon
 } from 'lucide-react'
 
 interface RosterPaginationProps {
@@ -24,63 +25,53 @@ export function RosterPagination({
   onPageChange,
   onPageSizeChange
 }: RosterPaginationProps) {
+  const step = (label: string, Icon: LucideIcon, target: number) => (
+    <button
+      type="button"
+      onClick={() => onPageChange(target)}
+      disabled={target < 1 || target > totalPages || target === currentPage}
+      className="grid size-11 place-items-center rounded-lg border border-(--card-border) text-primary-wh40k enabled:hover:bg-(--hover-bg) disabled:opacity-40"
+      aria-label={label}
+    >
+      <Icon className="size-4" aria-hidden="true" />
+    </button>
+  )
   return (
-    <div className="card-wh40k p-3 sm:p-4 mt-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center justify-between sm:justify-start gap-2 text-sm text-secondary-wh40k">
-          <span className="whitespace-nowrap">
-            {(currentPage - 1) * pageSize + 1}-
-            {Math.min(currentPage * pageSize, totalItems)} of {totalItems}
-          </span>
+    <nav
+      aria-label="Roster pages"
+      className="flex flex-wrap items-center justify-between gap-2 border-t border-(--card-border) pt-3 text-sm tabular-nums text-secondary-wh40k"
+    >
+      <div className="flex flex-1 basis-full items-center justify-between gap-2 sm:basis-auto sm:justify-start sm:gap-4">
+        <span aria-live="polite" aria-atomic="true">
+          {(currentPage - 1) * pageSize + 1}–
+          {Math.min(currentPage * pageSize, totalItems)} of {totalItems}
+        </span>
+        <label className="flex items-center gap-2">
+          Per page
           <select
             value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="input-wh40k py-1 px-2 text-sm"
+            onChange={(event) => onPageSizeChange(Number(event.target.value))}
+            className="h-11 appearance-none rounded-lg border border-(--card-border) bg-(--input-bg) py-1 pl-2 text-base text-(--input-text) sm:text-sm"
           >
-            <option value={30}>30</option>
-            <option value={60}>60</option>
-            <option value={120}>120</option>
-            <option value={240}>240</option>
+            {[30, 60, 120, 240].map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
           </select>
-        </div>
-        <div className="flex items-center justify-center gap-1">
-          <button
-            onClick={() => onPageChange(1)}
-            disabled={currentPage === 1}
-            className="p-2 rounded-sm border border-(--card-border) bg-(--bg-secondary) disabled:opacity-30 disabled:cursor-not-allowed hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:border-[color-mix(in_srgb,var(--accent)_50%,transparent)] transition-colors"
-            aria-label="First page"
-          >
-            <ChevronsLeft className="h-4 w-4" />
-          </button>
-          <button
-            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-            disabled={currentPage === 1}
-            className="p-2 rounded-sm border border-(--card-border) bg-(--bg-secondary) disabled:opacity-30 disabled:cursor-not-allowed hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:border-[color-mix(in_srgb,var(--accent)_50%,transparent)] transition-colors"
-            aria-label="Previous page"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span className="px-3 py-1 text-sm text-primary-wh40k min-w-[80px] text-center">
+        </label>
+      </div>
+      {totalPages > 1 && (
+        <div className="flex w-full items-center justify-center gap-1 sm:w-auto">
+          {step('First page', ChevronsLeft, 1)}
+          {step('Previous page', ChevronLeft, currentPage - 1)}
+          <span className="px-2 text-primary-wh40k">
             {currentPage} / {totalPages}
           </span>
-          <button
-            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-            disabled={currentPage === totalPages}
-            className="p-2 rounded-sm border border-(--card-border) bg-(--bg-secondary) disabled:opacity-30 disabled:cursor-not-allowed hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:border-[color-mix(in_srgb,var(--accent)_50%,transparent)] transition-colors"
-            aria-label="Next page"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-          <button
-            onClick={() => onPageChange(totalPages)}
-            disabled={currentPage === totalPages}
-            className="p-2 rounded-sm border border-(--card-border) bg-(--bg-secondary) disabled:opacity-30 disabled:cursor-not-allowed hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] hover:border-[color-mix(in_srgb,var(--accent)_50%,transparent)] transition-colors"
-            aria-label="Last page"
-          >
-            <ChevronsRight className="h-4 w-4" />
-          </button>
+          {step('Next page', ChevronRight, currentPage + 1)}
+          {step('Last page', ChevronsRight, totalPages)}
         </div>
-      </div>
-    </div>
+      )}
+    </nav>
   )
 }

@@ -9,43 +9,50 @@ export interface MetaAtlasTeam {
   attack_count: number | null
   rarity?: string | null
   rarity_set?: string | null
+  set_num?: number | null
+  sub_boss_name?: string | null
+  encounter_index?: number | null
 }
 
-export interface RosterGap {
+interface UnitRank {
   hero_name: string
   appears_in_meta_teams: number
-  damage_boost_potential: number
+  measured_teams: number
   boss_types: string[]
-  priority_score: number
+  priority_score: number | null
 }
 
-export interface RosterPriority {
-  hero_name: string
-  appears_in_meta_teams: number
-  damage_potential: number
-  boss_types: string[]
-  priority_score: number
+export interface RosterGap extends UnitRank {
+  damage_boost_potential: number | null
+}
+
+export interface RosterPriority extends UnitRank {
+  damage_potential: number | null
 }
 
 export interface BossCoverage {
   boss_type: string
   teams_analyzed: number
+  /** All units on a single roster. */
   teams_available: number
+  /** All units somewhere in the sample, including split ownership. */
+  teams_covered: number
   coverage_pct: number
 }
 
-export interface TeamRecommendation {
+export interface TeamRecommendation extends Omit<
+  MetaAtlasTeam,
+  'team_composition' | 'boss_type'
+> {
   composition: string
-  damage_p90: number
-  damage_avg: number
-  attack_count: number
-  rarity?: string | null
-  rarity_set?: string | null
   missing_units: string[]
+  fewest_missing: number | null
+  complete_rosters: number
 }
 
 export interface BossRecommendations {
   boss_type: string
+  lineups: TeamRecommendation[]
   available_teams: TeamRecommendation[]
   close_teams: TeamRecommendation[]
   coverage_pct: number
@@ -54,6 +61,7 @@ export interface BossRecommendations {
 export interface AnalyzeRosterOptions {
   teams: MetaAtlasTeam[]
   roster: Set<string>
+  memberRosters?: Set<string>[]
   canonicalNameByNormalized?: Map<string, string>
   maxRecommendationsPerBoss?: number
   maxCloseTeamsPerBoss?: number
@@ -67,204 +75,170 @@ export interface AnalyzeRosterResult {
   meta_teams_analyzed: number
 }
 
-const normalizeValue = normalizeIdentifier
-
-export const normalizeUnitName = (value: string) => normalizeValue(value)
-
+export const normalizeUnitName = (value: string) => normalizeIdentifier(value)
 export { parseTeamComposition }
 
-const resolveCanonicalName = (
-  rawName: string,
-  canonicalNameByNormalized?: Map<string, string>
-) => {
-  const normalized = normalizeValue(rawName)
-  if (!normalized) return ''
-  return canonicalNameByNormalized?.get(normalized) ?? rawName.trim()
+interface UnitSample {
+  name: string
+  owned: boolean
+  appearances: number
+  bosses: Set<string>
+  total: number
+  measured: number
+}
+
+function rankedUnits(samples: Map<string, UnitSample>) {
+  const gaps: RosterGap[] = []
+  const development: RosterPriority[] = []
+  for (const sample of samples.values()) {
+    const rank = {
+      hero_name: sample.name,
+      appears_in_meta_teams: sample.appearances,
+      measured_teams: sample.measured,
+      boss_types: [...sample.bosses],
+      priority_score: sample.measured ? Math.round(sample.total) : null
+    }
+    // These legacy field names represent mean lineup benchmarks, never predicted gains.
+    const mean = sample.measured
+      ? Math.round(sample.total / sample.measured)
+      : null
+    if (sample.owned) development.push({ ...rank, damage_potential: mean })
+    else gaps.push({ ...rank, damage_boost_potential: mean })
+  }
+  const sort = (a: UnitRank, b: UnitRank) =>
+    (b.priority_score ?? -1) - (a.priority_score ?? -1) ||
+    b.appears_in_meta_teams - a.appears_in_meta_teams ||
+    a.hero_name.localeCompare(b.hero_name)
+  return {
+    gaps: gaps.sort(sort),
+    development_priorities: development.sort(sort)
+  }
+}
+
+function byBenchmark(a: TeamRecommendation, b: TeamRecommendation) {
+  return (
+    (b.damage_p90 ?? -1) - (a.damage_p90 ?? -1) ||
+    (b.damage_avg ?? -1) - (a.damage_avg ?? -1)
+  )
 }
 
 export function analyzeRoster({
   teams,
   roster,
+  memberRosters = roster.size ? [roster] : [],
   canonicalNameByNormalized,
   maxRecommendationsPerBoss = 3,
   maxCloseTeamsPerBoss = 3
 }: AnalyzeRosterOptions): AnalyzeRosterResult {
-  const gapMap = new Map<
-    string,
-    { name: string; count: number; bosses: Set<string>; totalDamage: number }
-  >()
-  const ownedMap = new Map<
-    string,
-    { name: string; count: number; bosses: Set<string>; totalDamage: number }
-  >()
-  const coverageMap = new Map<
-    string,
-    {
-      analyzed: number
-      available: number
-      availableTeams: TeamRecommendation[]
-      closeTeams: TeamRecommendation[]
-    }
-  >()
-
+  const canonical = (unit: string) =>
+    canonicalNameByNormalized?.get(normalizeUnitName(unit)) ?? unit.trim()
+  const samples = new Map<string, UnitSample>()
+  const lineupsByBoss = new Map<string, TeamRecommendation[]>()
   let teamsAnalyzed = 0
 
-  teams.forEach((team) => {
-    if (!team.team_composition) return
-
+  for (const team of teams) {
+    if (!team.team_composition) continue
     const parsed = parseTeamComposition(team.team_composition)
-    if (parsed.units.length === 0) return
+    const heroes = new Map<string, string>()
+    for (const hero of parsed.heroes) {
+      const name = canonical(hero)
+      const key = normalizeUnitName(name)
+      if (key) heroes.set(key, name)
+    }
+    if (!heroes.size) continue
+    const name = parsed.mow ? canonical(parsed.mow) : ''
+    const machineKey = normalizeUnitName(name)
+    const machine = machineKey && !heroes.has(machineKey) ? name : null
+    const units = new Map(heroes)
+    if (machine) units.set(machineKey, machine)
 
-    const bossType = team.boss_type
-    const missingUnits: string[] = []
-    const damageValue = Math.round(team.damage_p90 ?? team.damage_avg ?? 0)
-    const damageAvg = Math.round(team.damage_avg ?? 0)
-    const attackCount = Math.round(team.attack_count ?? 0)
-
-    parsed.units.forEach((unit) => {
-      const normalized = normalizeValue(unit)
-      if (!normalized) return
-      const canonical = resolveCanonicalName(unit, canonicalNameByNormalized)
-      if (!roster.has(normalized)) {
-        missingUnits.push(canonical)
-        const existing = gapMap.get(normalized)
-        if (!existing) {
-          gapMap.set(normalized, {
-            name: canonical,
-            count: 1,
-            bosses: new Set([bossType]),
-            totalDamage: damageValue
-          })
-        } else {
-          existing.count += 1
-          existing.totalDamage += damageValue
-          existing.bosses.add(bossType)
+    const missing: string[] = []
+    const metric = team.damage_p90 ?? team.damage_avg
+    if (memberRosters.length) {
+      for (const [key, name] of units) {
+        const sample = samples.get(key) ?? {
+          name,
+          owned: roster.has(key),
+          appearances: 0,
+          bosses: new Set<string>(),
+          total: 0,
+          measured: 0
         }
-      } else {
-        const existing = ownedMap.get(normalized)
-        if (!existing) {
-          ownedMap.set(normalized, {
-            name: canonical,
-            count: 1,
-            bosses: new Set([bossType]),
-            totalDamage: damageValue
-          })
-        } else {
-          existing.count += 1
-          existing.totalDamage += damageValue
-          existing.bosses.add(bossType)
+        if (!sample.owned) missing.push(name)
+        sample.appearances++
+        sample.bosses.add(team.boss_type)
+        if (metric != null) {
+          sample.total += metric
+          sample.measured++
         }
+        samples.set(key, sample)
       }
-    })
-
-    teamsAnalyzed += 1
-
-    const coverage = coverageMap.get(bossType) ?? {
-      analyzed: 0,
-      available: 0,
-      availableTeams: [] as TeamRecommendation[],
-      closeTeams: [] as TeamRecommendation[]
     }
 
-    coverage.analyzed += 1
-
-    const recommendation: TeamRecommendation = {
-      composition: team.team_composition,
-      damage_p90: damageValue,
-      damage_avg: damageAvg,
-      attack_count: attackCount,
+    let complete = 0
+    let fewest: number | null = null
+    for (const member of memberRosters) {
+      let absent = 0
+      for (const key of units.keys()) if (!member.has(key)) absent++
+      if (absent === 0) complete++
+      if (fewest === null || absent < fewest) fewest = absent
+    }
+    const lineups = lineupsByBoss.get(team.boss_type) ?? []
+    lineups.push({
+      composition:
+        [...heroes.values()].join(', ') + (machine ? ' + ' + machine : ''),
+      damage_p90: team.damage_p90,
+      damage_avg: team.damage_avg,
+      attack_count: team.attack_count,
       rarity: team.rarity ?? null,
       rarity_set: team.rarity_set ?? null,
-      missing_units: missingUnits
-    }
-
-    if (missingUnits.length === 0) {
-      coverage.available += 1
-      coverage.availableTeams.push(recommendation)
-    } else if (missingUnits.length <= 2) {
-      coverage.closeTeams.push(recommendation)
-    }
-
-    coverageMap.set(bossType, coverage)
-  })
-
-  const gaps: RosterGap[] = Array.from(gapMap.values())
-    .map((gap) => {
-      const avgDamage = gap.count > 0 ? gap.totalDamage / gap.count : 0
-      const score = Math.round(avgDamage * gap.count)
-      return {
-        hero_name: gap.name,
-        appears_in_meta_teams: gap.count,
-        damage_boost_potential: Math.round(avgDamage),
-        boss_types: Array.from(gap.bosses),
-        priority_score: score
-      }
+      set_num: team.set_num ?? null,
+      encounter_index: team.encounter_index ?? null,
+      sub_boss_name: team.sub_boss_name ?? null,
+      complete_rosters: complete,
+      fewest_missing: fewest,
+      missing_units: missing
     })
-    .sort((a, b) => b.priority_score - a.priority_score)
-
-  const developmentPriorities: RosterPriority[] = Array.from(ownedMap.values())
-    .map((hero) => {
-      const avgDamage = hero.count > 0 ? hero.totalDamage / hero.count : 0
-      const score = Math.round(avgDamage * hero.count)
-      return {
-        hero_name: hero.name,
-        appears_in_meta_teams: hero.count,
-        damage_potential: Math.round(avgDamage),
-        boss_types: Array.from(hero.bosses),
-        priority_score: score
-      }
+    lineupsByBoss.set(team.boss_type, lineups)
+    teamsAnalyzed++
+  }
+  const coverage: BossCoverage[] = []
+  const recommendations: BossRecommendations[] = []
+  for (const [boss_type, lineups] of lineupsByBoss) {
+    lineups.sort(byBenchmark)
+    const available = lineups.filter((row) => row.complete_rosters > 0)
+    const close = lineups
+      .filter((row) => row.fewest_missing === 1 || row.fewest_missing === 2)
+      .sort(
+        (a, b) =>
+          (a.fewest_missing ?? 0) - (b.fewest_missing ?? 0) || byBenchmark(a, b)
+      )
+    const coverage_pct = Math.round((100 * available.length) / lineups.length)
+    coverage.push({
+      boss_type,
+      teams_analyzed: lineups.length,
+      teams_available: available.length,
+      teams_covered: lineups.filter(
+        (row) => row.fewest_missing !== null && !row.missing_units.length
+      ).length,
+      coverage_pct
     })
-    .sort((a, b) => b.priority_score - a.priority_score)
-
-  const coverageByBoss: BossCoverage[] = Array.from(coverageMap.entries())
-    .map(([bossType, coverage]) => {
-      const coveragePct =
-        coverage.analyzed > 0
-          ? Math.round((coverage.available / coverage.analyzed) * 100)
-          : 0
-      return {
-        boss_type: bossType,
-        teams_analyzed: coverage.analyzed,
-        teams_available: coverage.available,
-        coverage_pct: coveragePct
-      }
+    recommendations.push({
+      boss_type,
+      lineups,
+      available_teams: available.slice(0, maxRecommendationsPerBoss),
+      close_teams: close.slice(0, maxCloseTeamsPerBoss),
+      coverage_pct
     })
-    .sort((a, b) => a.coverage_pct - b.coverage_pct)
-
-  const recommendationsByBoss: BossRecommendations[] = Array.from(
-    coverageMap.entries()
-  )
-    .map(([bossType, coverage]) => {
-      const coveragePct =
-        coverage.analyzed > 0
-          ? Math.round((coverage.available / coverage.analyzed) * 100)
-          : 0
-      const availableTeams = [...coverage.availableTeams]
-        .sort((a, b) => b.damage_p90 - a.damage_p90)
-        .slice(0, maxRecommendationsPerBoss)
-      const closeTeams = [...coverage.closeTeams]
-        .sort((a, b) => {
-          if (a.missing_units.length !== b.missing_units.length) {
-            return a.missing_units.length - b.missing_units.length
-          }
-          return b.damage_p90 - a.damage_p90
-        })
-        .slice(0, maxCloseTeamsPerBoss)
-
-      return {
-        boss_type: bossType,
-        available_teams: availableTeams,
-        close_teams: closeTeams,
-        coverage_pct: coveragePct
-      }
-    })
-    .sort((a, b) => a.coverage_pct - b.coverage_pct)
-
+  }
+  const byCoverage = (
+    a: BossRecommendations | BossCoverage,
+    b: BossRecommendations | BossCoverage
+  ) => a.coverage_pct - b.coverage_pct || a.boss_type.localeCompare(b.boss_type)
   return {
-    gaps,
-    development_priorities: developmentPriorities,
-    coverage_by_boss: coverageByBoss,
-    recommendations_by_boss: recommendationsByBoss,
+    ...rankedUnits(samples),
+    coverage_by_boss: coverage.sort(byCoverage),
+    recommendations_by_boss: recommendations.sort(byCoverage),
     meta_teams_analyzed: teamsAnalyzed
   }
 }

@@ -1,5 +1,9 @@
 'use client'
 
+import { AccountFrame } from '@/app/components/auth/AccountFrame'
+import { FormField } from '@/app/components/ui/FormField'
+import { Button } from '@tacticus/ui-kit'
+
 import { useState, useEffect } from 'react'
 import { dbClient } from '@/app/lib/db/client'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -191,118 +195,94 @@ export default function ResetPasswordPage() {
 
   if (success) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-(--bg-primary) px-4">
-        <div className="max-w-md w-full">
-          <div
-            role="status"
-            aria-live="polite"
-            className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-8 text-center"
-          >
-            <div className="w-16 h-16 bg-green-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
-              <svg
-                className="w-8 h-8 text-green-500"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M5 13l4 4L19 7"
-                />
-              </svg>
-            </div>
-            <h1 className="text-2xl font-bold text-primary-wh40k mb-2">
-              Password Reset Successful!
-            </h1>
-            <p className="text-secondary-wh40k mb-4">
-              Your password has been successfully reset.
-            </p>
-            <p className="text-secondary-wh40k text-sm">
-              Redirecting to login page...
-            </p>
+      <AccountFrame>
+        <div role="status" aria-live="polite" className="text-center">
+          <div className="w-16 h-16 bg-green-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
+            <svg
+              className="w-8 h-8 text-green-500"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M5 13l4 4L19 7"
+              />
+            </svg>
           </div>
+          <h1 className="text-2xl font-bold text-primary-wh40k mb-2">
+            Password Reset Successful!
+          </h1>
+          <p className="text-secondary-wh40k mb-4">
+            Your password has been successfully reset.
+          </p>
+          <p className="text-secondary-wh40k text-sm">
+            Redirecting to login page...
+          </p>
         </div>
-      </div>
+      </AccountFrame>
     )
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-(--bg-primary) px-4">
-      <div className="max-w-md w-full">
-        <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-8">
-          <h1 className="text-2xl font-bold text-primary-wh40k mb-6 text-center">
-            Reset Your Password
-          </h1>
+    <AccountFrame>
+      <h1 className="text-2xl font-bold text-primary-wh40k mb-6 text-center">
+        Reset Your Password
+      </h1>
 
-          {error && (
-            <ValidationError
-              key={submitCount}
-              message={error}
-              className="mb-6"
-            />
-          )}
+      {error && (
+        <ValidationError key={submitCount} message={error} className="mb-6" />
+      )}
 
-          <form method="post" onSubmit={handleSubmit} className="space-y-6">
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-sm font-medium text-secondary-wh40k mb-2"
-              >
-                New Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full px-4 py-3 bg-(--bg-primary) border border-(--card-border) rounded-lg text-primary-wh40k placeholder-(--text-secondary) focus:outline-hidden focus:ring-2 focus:ring-(--primary) focus:border-transparent"
-                placeholder="Enter your new password"
-                required
-                minLength={PASSWORD_MIN_LENGTH}
-              />
-            </div>
+      <form method="post" onSubmit={handleSubmit} className="space-y-4">
+        <FormField
+          id="password"
+          label="New Password"
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Enter your new password"
+          showPasswordToggle
+          required
+          minLength={PASSWORD_MIN_LENGTH}
+        />
+        <FormField
+          id="confirmPassword"
+          label="Confirm New Password"
+          type="password"
+          autoComplete="new-password"
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          placeholder="Confirm your new password"
+          showPasswordToggle
+          passwordToggleTarget="password confirmation"
+          required
+          minLength={PASSWORD_MIN_LENGTH}
+        />
+        <Button
+          type="submit"
+          size="lg"
+          disabled={isLoading || !password || !confirmPassword}
+          loading={isLoading}
+          loadingText="Resetting..."
+          className="w-full"
+        >
+          Reset Password
+        </Button>
+      </form>
 
-            <div>
-              <label
-                htmlFor="confirmPassword"
-                className="block text-sm font-medium text-secondary-wh40k mb-2"
-              >
-                Confirm New Password
-              </label>
-              <input
-                id="confirmPassword"
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full px-4 py-3 bg-(--bg-primary) border border-(--card-border) rounded-lg text-primary-wh40k placeholder-(--text-secondary) focus:outline-hidden focus:ring-2 focus:ring-(--primary) focus:border-transparent"
-                placeholder="Confirm your new password"
-                required
-                minLength={PASSWORD_MIN_LENGTH}
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading || !password || !confirmPassword}
-              className="w-full py-3 px-4 bg-primary-wh40k hover:bg-(--secondary) disabled:bg-gray-600 disabled:cursor-not-allowed text-on-primary-wh40k hover:text-on-secondary-wh40k font-semibold rounded-lg no-transition"
-            >
-              {isLoading ? 'Resetting...' : 'Reset Password'}
-            </button>
-          </form>
-
-          <p className="mt-6 text-center text-sm text-secondary-wh40k">
-            Remember your password?{' '}
-            <a
-              href="/auth/login"
-              className="text-(--accent) hover:text-blue-300"
-            >
-              Sign in
-            </a>
-          </p>
-        </div>
-      </div>
-    </div>
+      <p className="mt-6 text-center text-sm text-secondary-wh40k">
+        Remember your password?{' '}
+        <a
+          href="/auth/login"
+          className="inline-flex items-center min-h-11 font-semibold text-primary-wh40k underline underline-offset-4"
+        >
+          Sign in
+        </a>
+      </p>
+    </AccountFrame>
   )
 }

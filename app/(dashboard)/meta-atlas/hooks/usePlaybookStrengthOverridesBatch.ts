@@ -27,11 +27,13 @@ type BatchRequest = {
 type BatchResult = Record<string, StrengthOverrideRow | null>
 
 const fetchBatchOverrides = async (
-  requests: BatchRequest[]
+  requests: BatchRequest[],
+  signal: AbortSignal
 ): Promise<BatchResult> => {
   if (requests.length === 0) return {}
 
   const res = await fetch('/api/meta/strength-overrides/batch', {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ requests })
@@ -88,8 +90,9 @@ export function usePlaybookStrengthOverridesBatch(
 
   return useQuery({
     queryKey: ['playbookStrengthOverridesBatch', validRequests],
-    queryFn: async (): Promise<StrengthOverridesLookup> => {
-      const results = await fetchBatchOverrides(validRequests)
+    retry: false,
+    queryFn: async ({ signal }): Promise<StrengthOverridesLookup> => {
+      const results = await fetchBatchOverrides(validRequests, signal)
       const lookup = new Map<string, PlaybookStrengthOverrides | null>()
 
       Object.entries(results).forEach(([key, row]) => {

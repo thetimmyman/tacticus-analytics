@@ -92,7 +92,9 @@ describe('BossFavorites', () => {
   it('renders with required props', () => {
     render(<BossFavorites playerId="player1" guildCode="TEST" />)
 
-    expect(document.querySelector('.card-wh40k')).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'Boss preferences' })
+    ).toBeInTheDocument()
   })
 
   it('accepts currentPreferences prop', () => {
@@ -105,7 +107,9 @@ describe('BossFavorites', () => {
       />
     )
 
-    expect(document.querySelector('.card-wh40k')).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'Boss preferences' })
+    ).toBeInTheDocument()
   })
 
   it('accepts onUpdate callback', () => {
@@ -114,7 +118,9 @@ describe('BossFavorites', () => {
       <BossFavorites playerId="player1" guildCode="TEST" onUpdate={onUpdate} />
     )
 
-    expect(document.querySelector('.card-wh40k')).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'Boss preferences' })
+    ).toBeInTheDocument()
   })
 
   it('renders skeleton while loading', () => {
@@ -127,13 +133,17 @@ describe('BossFavorites', () => {
   it('handles empty playerId', () => {
     render(<BossFavorites playerId="" guildCode="TEST" />)
 
-    expect(document.querySelector('.card-wh40k')).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'Boss preferences' })
+    ).toBeInTheDocument()
   })
 
   it('handles empty guildCode', () => {
     render(<BossFavorites playerId="player1" guildCode="" />)
 
-    expect(document.querySelector('.card-wh40k')).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'Boss preferences' })
+    ).toBeInTheDocument()
   })
 
   it('accepts empty preferences object', () => {
@@ -145,7 +155,9 @@ describe('BossFavorites', () => {
       />
     )
 
-    expect(document.querySelector('.card-wh40k')).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'Boss preferences' })
+    ).toBeInTheDocument()
   })
 
   it('resolves a raw main boss_type to its curated name and does not collapse a prime name onto its main', async () => {

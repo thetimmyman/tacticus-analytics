@@ -73,7 +73,18 @@ describe('OAuthAccountLink Discord unlink', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+    const unlink = screen.getByRole('button', { name: 'Unlink Discord' })
+    fireEvent.click(unlink)
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    expect(document.activeElement).toBe(cancel)
+    fireEvent.click(cancel)
+    expect(document.activeElement).toBe(unlink)
+    expect(screen.queryByRole('button', { name: 'Confirm unlink' })).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(unlinkIdentity).not.toHaveBeenCalled()
+
+    fireEvent.click(unlink)
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm unlink' }))
 
     await waitFor(() => expect(onLinkChange).toHaveBeenCalledWith(false))
     expect(order).toEqual(['DELETE', 'unlinkIdentity', 'PATCH'])
@@ -101,7 +112,8 @@ describe('OAuthAccountLink Discord unlink', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink Discord' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm unlink' }))
 
     // The failure is announced to assistive technology, not just painted.
     expect(await screen.findByRole('alert')).toHaveTextContent(

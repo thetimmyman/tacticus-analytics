@@ -1,6 +1,10 @@
 'use client'
 
-import { memo } from 'react'
+import StageBudget from './StageBudget'
+import { useMediaQuery } from '@/app/lib/hooks/useMediaQuery'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { passName, quietClass } from './plan-controls'
+import { memo, useState } from 'react'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
@@ -18,12 +22,6 @@ interface BossFeasibilityTableProps {
   tokensSpendable?: number | null
 }
 
-const DIFFICULTY_CLASS: Record<BossStageEntry['difficulty'], string> = {
-  easy: 'text-green-400',
-  medium: 'text-amber-300',
-  hard: 'text-red-400'
-}
-
 /** Officer-skipped primes show "Skipped" instead of silently shrinking totals. */
 function PrimesCell({ entry }: { entry: BossStageEntry }) {
   const primes = [entry.encounters.prime1, entry.encounters.prime2].filter(
@@ -35,7 +33,7 @@ function PrimesCell({ entry }: { entry: BossStageEntry }) {
     <>
       {activeCount > 0 ? `+${activeCount}` : '—'}
       {skippedCount > 0 && (
-        <span className="ml-1 text-[11px] uppercase tracking-wide text-(--text-tertiary)">
+        <span className="ml-1 text-xs uppercase tracking-wide text-secondary-wh40k">
           {skippedCount} Skipped
         </span>
       )}
@@ -45,7 +43,7 @@ function PrimesCell({ entry }: { entry: BossStageEntry }) {
 
 interface FeasibilityRow {
   entry: BossStageEntry
-  cumulative: number
+  cumulative: number | null
   outOfReach: boolean
 }
 
@@ -56,9 +54,9 @@ const stageKey = (entry: BossStageEntry) =>
 const renderStageCell = (entry: BossStageEntry) => (
   <>
     {entry.stageCode}
-    <span className="text-(--text-tertiary)"> L{entry.loopIndex}</span>
+    <span className="text-secondary-wh40k"> · {passName(entry.loopIndex)}</span>
     {entry.isCurrentStage && (
-      <span className="ml-1 text-[11px] text-(--accent)">now</span>
+      <span className="ml-1 text-xs text-primary-wh40k">now</span>
     )}
   </>
 )
@@ -107,7 +105,16 @@ function buildFeasibilityColumns(
       key: 'stage',
       header: 'Stage',
       sortable: false,
-      render: ({ entry }) => renderStageCell(entry)
+      render: ({ entry, outOfReach }) => (
+        <>
+          {renderStageCell(entry)}
+          {outOfReach ? (
+            <span className="block text-xs font-semibold text-secondary-wh40k">
+              Over budget
+            </span>
+          ) : null}
+        </>
+      )
     },
     {
       key: 'boss',
@@ -134,7 +141,9 @@ function buildFeasibilityColumns(
       sortable: false,
       render: ({ entry }) => (
         <span className="text-primary-wh40k">
-          {!hasOfficerTargets ? (
+          {!(stageBudgetTokens(entry) > 0) ? (
+            '—'
+          ) : !hasOfficerTargets ? (
             formatNumber(entry.estimatedTokensNeeded)
           ) : stageHasOfficerTarget(entry) ? (
             <>
@@ -159,8 +168,8 @@ function buildFeasibilityColumns(
       header: 'Cumulative',
       sortable: false,
       render: ({ cumulative }) => (
-        <span className="font-semibold text-(--accent)">
-          {formatNumber(cumulative)}
+        <span className="font-semibold text-primary-wh40k">
+          {cumulative === null ? '—' : formatNumber(cumulative)}
         </span>
       )
     },
@@ -169,112 +178,178 @@ function buildFeasibilityColumns(
       header: 'Difficulty',
       sortable: false,
       render: ({ entry }) => (
-        <span className={`capitalize ${DIFFICULTY_CLASS[entry.difficulty]}`}>
-          {entry.difficulty}
+        <span className="capitalize text-primary-wh40k">
+          {entry.estimatedTokensNeeded > 0 ? entry.difficulty : '—'}
         </span>
       )
     }
   ]
 }
 
+function SmallBudgetList({
+  rows,
+  signal
+}: {
+  rows: FeasibilityRow[]
+  signal: boolean
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const visible = expanded ? rows : rows.slice(0, 5)
+  return (
+    <>
+      <ul className="divide-y divide-(--card-border)">
+        {visible.map(({ entry, cumulative, outOfReach }) => {
+          const cost = stageBudgetTokens(entry)
+          const variance = entry.budgetVarianceTokens
+          const boss = getBossDisplayName(entry.encounters.main.bossName)
+          return (
+            <li
+              key={stageKey(entry)}
+              className="flex items-start gap-2.5 py-2.5 text-xs leading-relaxed text-secondary-wh40k"
+            >
+              <span className="shrink-0" aria-hidden="true">
+                <BossPortrait size="small" bossName={boss} />
+              </span>
+              <div className="min-w-0 flex-1 wrap-anywhere">
+                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                  <strong className="text-sm text-primary-wh40k">
+                    {entry.stageCode} · {boss}
+                  </strong>
+                  <span>
+                    {passName(entry.loopIndex)}
+                    {entry.isCurrentStage ? ' · Now' : ''}
+                  </span>
+                </div>
+                <p>
+                  HP {renderHpCell(entry)} · Primes <PrimesCell entry={entry} />
+                </p>
+                {signal ? (
+                  <div className="mt-0.5 tabular-nums">
+                    {cost > 0 ? (
+                      <p>
+                        <strong className="text-primary-wh40k">
+                          {stageHasOfficerTarget(entry) ? 'Target' : 'Estimate'}{' '}
+                          {formatNumber(cost)}
+                        </strong>
+                        {typeof variance === 'number' && variance !== 0
+                          ? ' · model ' +
+                            formatNumber(entry.estimatedTokensNeeded) +
+                            ' (' +
+                            (variance > 0 ? '+' : '') +
+                            formatNumber(variance) +
+                            ')'
+                          : ''}
+                        {entry.estimatedTokensNeeded > 0
+                          ? ' · ' + entry.difficulty
+                          : ''}
+                      </p>
+                    ) : (
+                      <p>Cost unavailable</p>
+                    )}
+                    {cumulative !== null ? (
+                      <p>
+                        {formatNumber(cumulative)} tokens total
+                        {outOfReach ? ' · Over budget' : ''}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {rows.length > 5 ? (
+        <button
+          type="button"
+          className={quietClass + ' w-full'}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded
+            ? 'Show fewer stages'
+            : 'See all ' + rows.length + ' stages'}
+        </button>
+      ) : null}
+    </>
+  )
+}
+
 function BossFeasibilityTable({
   sequence,
   tokensSpendable
 }: BossFeasibilityTableProps) {
-  if (sequence.length === 0) return null
-
+  const narrow = useMediaQuery('(max-width:767px)')
+  if (!sequence.length) return null
   const hasOfficerTargets = sequence.some(stageHasOfficerTarget)
-
-  // No history gives 0 tokens / 'hard' everywhere, a contradiction: show low confidence instead.
   const hasDamageSignal = sequence.some((entry) => stageBudgetTokens(entry) > 0)
-
-  if (!hasDamageSignal) {
-    return (
-      <div className="rounded-lg border border-(--card-border) bg-card/40 p-4">
-        <h4 className="text-sm font-semibold text-primary-wh40k">
-          Remaining boss feasibility
-        </h4>
-        <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-          Not enough recent attack history to estimate token cost or difficulty
-          yet. The remaining bosses are listed below; per-stage estimates and
-          the reachable-frontier projection appear once the guild logs some boss
-          damage this season.
-        </div>
+  const missing = sequence.findIndex((entry) => !(stageBudgetTokens(entry) > 0))
+  const rows = buildCumulativeFeasibility(sequence)
+  const reach =
+    missing === -1 && tokensSpendable != null
+      ? reachableStageIndex(rows, tokensSpendable)
+      : null
+  const displayRows: FeasibilityRow[] = rows.map(
+    ({ entry, cumulative }, index) => ({
+      entry,
+      cumulative: missing >= 0 && index >= missing ? null : cumulative,
+      outOfReach: reach !== null && index > reach
+    })
+  )
+  const current = 'bg-[color-mix(in_srgb,var(--accent)_5%,transparent)]!'
+  return (
+    <div className="min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)">
+      <h4 className="text-base font-bold text-primary-wh40k">
+        Remaining boss feasibility
+      </h4>
+      <p className="mt-1 text-xs leading-relaxed text-secondary-wh40k">
+        {!hasDamageSignal
+          ? 'Not enough recent attack history to estimate token costs.'
+          : hasOfficerTargets
+            ? 'Each stage uses officer targets where set and estimates for the rest.'
+            : 'Estimated cost to clear each stage in the remaining rotation.'}
+      </p>
+      {missing >= 0 && hasDamageSignal ? (
+        <p className="mt-2 text-sm text-primary-wh40k">
+          Some stages have no token estimate. Running totals stop at the first
+          gap.
+        </p>
+      ) : null}
+      {reach !== null && tokensSpendable != null ? (
+        <StageBudget
+          key={reach + '-' + tokensSpendable}
+          rows={rows}
+          reachable={reach}
+          spendable={tokensSpendable}
+        />
+      ) : null}
+      {narrow ? (
+        <SmallBudgetList rows={displayRows} signal={hasDamageSignal} />
+      ) : hasDamageSignal ? (
+        <DataTable
+          rows={displayRows}
+          columns={buildFeasibilityColumns(hasOfficerTargets)}
+          rowKey={({ entry }) => stageKey(entry)}
+          rowClassName={({ entry }) =>
+            entry.isCurrentStage ? current : undefined
+          }
+          stickyHeader
+          maxHeight="31rem"
+          className="mt-3"
+          tableClassName="text-left"
+        />
+      ) : (
         <DataTable
           rows={sequence}
           columns={LOW_CONFIDENCE_COLUMNS}
           rowKey={stageKey}
-          rowClassName={(entry) =>
-            entry.isCurrentStage
-              ? 'bg-[color-mix(in_srgb,var(--accent)_5%,transparent)]!'
-              : undefined
-          }
+          rowClassName={(entry) => (entry.isCurrentStage ? current : undefined)}
+          stickyHeader
+          maxHeight="31rem"
           className="mt-3"
           tableClassName="text-left"
         />
-      </div>
-    )
-  }
-
-  const rows = buildCumulativeFeasibility(sequence)
-  // Index of the last reachable row; -1 if none, null without a budget.
-  const reachable =
-    tokensSpendable != null ? reachableStageIndex(rows, tokensSpendable) : null
-  const reachableEntry =
-    reachable != null && reachable >= 0
-      ? (rows[reachable]?.entry ?? null)
-      : null
-  const displayRows: FeasibilityRow[] = rows.map((row, idx) => ({
-    ...row,
-    outOfReach: reachable != null && idx > reachable
-  }))
-
-  return (
-    <div className="rounded-lg border border-(--card-border) bg-card/40 p-4">
-      <h4 className="text-sm font-semibold text-primary-wh40k">
-        Remaining boss feasibility
-      </h4>
-      <p className="mt-1 text-xs text-secondary-wh40k">
-        {hasOfficerTargets
-          ? 'Budgeted tokens per remaining stage (officer targets where set, model estimates otherwise), and the running total to reach it.'
-          : 'Estimated tokens to clear each remaining stage, and the running total to reach it.'}
-        {reachable != null &&
-          (reachableEntry ? (
-            <>
-              {' '}
-              With ~{formatNumber(tokensSpendable ?? 0)} spendable tokens by
-              season end, projected to reach{' '}
-              <span className="font-semibold text-primary-wh40k">
-                {getBossDisplayName(reachableEntry.encounters.main.bossName)} (L
-                {reachableEntry.loopIndex})
-              </span>
-              ; greyed rows are beyond the token budget.
-            </>
-          ) : (
-            <>
-              {' '}
-              ~{formatNumber(tokensSpendable ?? 0)} spendable tokens by season
-              end aren&apos;t enough to clear the current stage.
-            </>
-          ))}
-      </p>
-      <DataTable
-        rows={displayRows}
-        columns={buildFeasibilityColumns(hasOfficerTargets)}
-        rowKey={({ entry }) => stageKey(entry)}
-        rowClassName={({ entry, outOfReach }) =>
-          [
-            entry.isCurrentStage
-              ? 'bg-[color-mix(in_srgb,var(--accent)_5%,transparent)]!'
-              : '',
-            outOfReach ? 'opacity-40' : ''
-          ]
-            .filter(Boolean)
-            .join(' ') || undefined
-        }
-        className="mt-3"
-        tableClassName="text-left"
-      />
+      )}
     </div>
   )
 }

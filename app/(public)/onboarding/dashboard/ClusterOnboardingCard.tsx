@@ -1,21 +1,22 @@
-import type { Dispatch, SetStateAction } from 'react'
-import { RefreshCw, Users } from 'lucide-react'
+import type { ClusterActionIssue } from './onboarding-dashboard-types'
+import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
 import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-  StatusLabel
-} from '@tacticus/ui-kit'
+  ArrowDown,
+  Clock3,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Users
+} from 'lucide-react'
+import { Button, Chip, Input, Label } from '@tacticus/ui-kit'
 import type {
   ClusterGuildSummary,
-  ClusterSummary
+  ClusterSummary,
+  ClusterSetupIssue
 } from '@tacticus/app-core/onboarding.types'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import { JOB_STATUS_LABELS } from './OnboardingStatusCards'
+import { formatRelativeTime } from './onboarding-dashboard-utils'
 
 interface ClusterForm {
   name: string
@@ -36,6 +37,9 @@ interface ClusterOnboardingCardProps {
   setClusterForm: Dispatch<SetStateAction<ClusterForm>>
   clusterGuildForm: ClusterGuildForm
   setClusterGuildForm: Dispatch<SetStateAction<ClusterGuildForm>>
+  issue: ClusterSetupIssue | 'refresh' | null
+  error: ClusterActionIssue | null
+  watching: boolean
   pendingAction: string | null
   clusterRequeueTarget: string | null
   onRefresh: () => void
@@ -44,285 +48,462 @@ interface ClusterOnboardingCardProps {
   onRequeueGuild: (guildCode: string) => void
 }
 
-export function ClusterOnboardingCard({
-  cluster,
-  clusterGuilds,
-  clusterForm,
-  setClusterForm,
-  clusterGuildForm,
-  setClusterGuildForm,
-  pendingAction,
-  clusterRequeueTarget,
-  onRefresh,
-  onCreateCluster,
-  onAddGuild,
-  onRequeueGuild
-}: ClusterOnboardingCardProps) {
+const input = 'min-h-11 text-base sm:text-sm'
+const help = 'text-sm text-secondary-wh40k'
+const button = 'min-h-11 gap-2 text-sm'
+const problems = {
+  cluster: 'We could not check for a cluster.',
+  guilds: 'We could not load the guilds in this cluster.',
+  imports: 'We could not check every import.',
+  refresh:
+    'We could not refresh this cluster. The last update may be out of date.'
+}
+
+function Alert({ message }: { message: string }) {
   return (
-    <Card className="border-card-border/60 bg-[color-mix(in_srgb,var(--bg-primary)_60%,transparent)] backdrop-blur-xs">
-      <CardHeader className="space-y-2">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-lg font-semibold flex items-center gap-2">
-            <Users className="h-5 w-5 text-(--accent)" />
-            Cluster onboarding
-          </CardTitle>
-          <StatusLabel type={cluster ? 'success' : 'inactive'} size="xs">
-            {cluster ? 'Configured' : 'Not started'}
-          </StatusLabel>
-        </div>
-        <p className="text-sm text-secondary-wh40k">
-          Create or manage a cluster and queue guild sync jobs without leaving
-          the dashboard.
+    <p
+      role="alert"
+      className="rounded-lg border border-(--warning) bg-(--warning-bg) px-3 py-2 text-sm text-primary-wh40k wrap-anywhere"
+    >
+      {message}
+    </p>
+  )
+}
+
+function CreateCluster({
+  clusterForm: form,
+  setClusterForm: set,
+  pendingAction,
+  onCreateCluster,
+  error
+}: ClusterOnboardingCardProps) {
+  const creating = pendingAction === 'cluster_create'
+  return (
+    <form
+      method="post"
+      className="grid gap-3 sm:grid-cols-[1fr_minmax(12rem,0.55fr)]"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onCreateCluster()
+      }}
+    >
+      <div className="min-w-0 space-y-1.5">
+        <Label htmlFor="setup-cluster-name">Cluster name</Label>
+        <Input
+          className={input}
+          id="setup-cluster-name"
+          required
+          disabled={creating}
+          autoComplete="off"
+          value={form.name}
+          onChange={(event) => set({ ...form, name: event.target.value })}
+        />
+      </div>
+      <div className="min-w-0 space-y-1.5">
+        <Label htmlFor="setup-cluster-code">Cluster code</Label>
+        <Input
+          className={input}
+          id="setup-cluster-code"
+          required
+          disabled={creating}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          pattern="[A-Z0-9]{2,10}"
+          aria-describedby="cluster-code-hint"
+          value={form.code}
+          onChange={(event) =>
+            set({ ...form, code: event.target.value.toUpperCase() })
+          }
+        />
+        <p className={help} id="cluster-code-hint">
+          Use 2–10 letters or numbers.
         </p>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        {cluster ? (
-          <>
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div>
-                <p className="text-sm text-secondary-wh40k">Cluster code</p>
-                <p className="text-lg font-semibold text-primary-wh40k">
+      </div>
+      <div className="min-w-0 space-y-1.5 sm:col-span-full">
+        <Label htmlFor="setup-cluster-description">
+          Description (optional)
+        </Label>
+        <textarea
+          rows={2}
+          className="block min-h-16 w-full rounded-lg border border-(--card-border) bg-(--bg-primary) px-3 py-2 text-base text-primary-wh40k sm:text-sm"
+          id="setup-cluster-description"
+          disabled={creating}
+          value={form.description}
+          onChange={(event) =>
+            set({ ...form, description: event.target.value })
+          }
+        />
+      </div>
+      {error?.action === 'create' && (
+        <div className="sm:col-span-full">
+          <Alert message={error.message} />
+        </div>
+      )}
+      <Button
+        className={button + ' sm:col-span-full sm:justify-self-start'}
+        type="submit"
+        loading={creating}
+        loadingText="Creating…"
+        disabled={pendingAction !== null}
+      >
+        <Plus className="size-4" aria-hidden="true" />
+        Create cluster
+      </Button>
+    </form>
+  )
+}
+
+function AddGuild({
+  clusterGuilds,
+  clusterGuildForm: form,
+  setClusterGuildForm: set,
+  pendingAction,
+  error,
+  onAddGuild
+}: ClusterOnboardingCardProps) {
+  const duplicate = clusterGuilds.some(
+    (guild) => guild.guild_code.toUpperCase() === form.code.trim().toUpperCase()
+  )
+  const adding = pendingAction === 'cluster_guild'
+  return (
+    <form
+      method="post"
+      id="add-cluster-guild"
+      tabIndex={-1}
+      aria-labelledby="add-guild-title"
+      className="min-w-0 scroll-mt-20 space-y-3 rounded-xl border border-(--card-border) bg-(--bg-secondary) p-3 sm:p-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!duplicate) onAddGuild()
+      }}
+    >
+      <h3
+        className="flex items-center gap-2 font-semibold"
+        id="add-guild-title"
+      >
+        <Plus className="size-5 text-(--accent)" aria-hidden="true" />
+        Add a guild
+      </h3>
+      <div className="space-y-1.5">
+        <Label htmlFor="cluster-guild-code">Guild code to add</Label>
+        <Input
+          id="cluster-guild-code"
+          className={input}
+          required
+          disabled={adding}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          pattern="[A-Z]{2,7}"
+          aria-invalid={duplicate || undefined}
+          aria-describedby="cluster-guild-code-hint"
+          value={form.code}
+          onChange={(event) =>
+            set({ ...form, code: event.target.value.toUpperCase() })
+          }
+        />
+        <div id="cluster-guild-code-hint">
+          {duplicate ? (
+            <Alert message="This guild is already linked to this cluster." />
+          ) : (
+            <p className={help}>Choose 2–7 letters for a new guild.</p>
+          )}
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="cluster-guild-name">Guild display name</Label>
+        <Input
+          id="cluster-guild-name"
+          className={input}
+          required
+          disabled={adding}
+          autoComplete="off"
+          value={form.name}
+          onChange={(event) => set({ ...form, name: event.target.value })}
+        />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="cluster-guild-key">Guild key for import</Label>
+        <Input
+          id="cluster-guild-key"
+          type="password"
+          required
+          disabled={adding}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          className={input}
+          aria-describedby="cluster-guild-key-hint"
+          value={form.apiKey}
+          onChange={(event) => set({ ...form, apiKey: event.target.value })}
+        />
+        <p className={help} id="cluster-guild-key-hint">
+          Use a leader API key with read access to Guild and Guild Raid.
+        </p>
+      </div>
+      {error?.action === 'add' && !duplicate && (
+        <Alert message={error.message} />
+      )}
+      <Button
+        type="submit"
+        className={button + ' w-full'}
+        loading={adding}
+        loadingText="Adding guild…"
+        disabled={pendingAction !== null || duplicate}
+      >
+        Add and sync guild
+      </Button>
+    </form>
+  )
+}
+
+function ImportRow({
+  guild,
+  canQueue,
+  unavailable,
+  disabled,
+  error,
+  submitting,
+  onQueue
+}: {
+  guild: ClusterGuildSummary
+  canQueue: boolean
+  unavailable: boolean
+  disabled: boolean
+  error?: string
+  submitting: boolean
+  onQueue: () => void
+}) {
+  const row = useRef<HTMLDivElement>(null)
+  const { job } = guild
+  const label = formatGuildDisplayLabel(guild)
+  const complete = job ? job.status === 'completed' : guild.onboarding_completed
+  const failed = job?.status === 'failed'
+  const running = job?.status === 'processing'
+  const queued = job?.status === 'queued'
+  const updated = job?.updated_at ? new Date(job.updated_at) : null
+  const action = failed ? 'Retry sync' : complete ? 'Sync again' : 'Queue sync'
+  const status = job
+    ? JOB_STATUS_LABELS[job.status]
+    : unavailable
+      ? 'Unavailable'
+      : complete
+        ? 'Setup complete'
+        : 'No import recorded'
+  return (
+    <li className="py-3 first:pt-0">
+      <div
+        role="group"
+        ref={row}
+        tabIndex={-1}
+        aria-label={label}
+        className="flex flex-wrap items-center justify-between gap-2 rounded-md"
+      >
+        <div className="min-w-0 flex-1 basis-44 space-y-1">
+          <p className="font-medium wrap-anywhere">{label}</p>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-secondary-wh40k tabular-nums">
+            <Chip
+              className="text-xs"
+              tone={
+                failed
+                  ? 'bad'
+                  : unavailable && !job
+                    ? 'warn'
+                    : complete
+                      ? 'good'
+                      : running
+                        ? 'accent'
+                        : 'neutral'
+              }
+              icon={
+                running ? (
+                  <LoaderCircle
+                    aria-hidden="true"
+                    className="size-3 motion-safe:animate-spin"
+                  />
+                ) : queued ? (
+                  <Clock3 aria-hidden="true" className="size-3" />
+                ) : undefined
+              }
+            >
+              <span aria-live="polite">{status}</span>
+            </Chip>
+            {job && (
+              <span>
+                {job.attempts} of {job.max_attempts} attempts
+              </span>
+            )}
+            {updated && Number.isFinite(updated.getTime()) && (
+              <time dateTime={updated.toISOString()}>
+                {formatRelativeTime(updated)}
+              </time>
+            )}
+          </div>
+        </div>
+        {canQueue && !running && !queued && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            className={button}
+            loading={submitting}
+            loadingText="Queueing…"
+            aria-label={action + ' for ' + label}
+            onClick={() => {
+              // A queued import removes the button. Keep the reader on this guild.
+              row.current?.focus({ preventScroll: true })
+              onQueue()
+            }}
+          >
+            {action}
+          </Button>
+        )}
+      </div>
+      {error && !queued && !running && (
+        <div className="mt-2">
+          <Alert message={error} />
+        </div>
+      )}
+    </li>
+  )
+}
+
+export function ClusterOnboardingCard(props: ClusterOnboardingCardProps) {
+  const {
+    cluster,
+    clusterGuilds: guilds,
+    pendingAction,
+    issue,
+    error,
+    watching,
+    onRefresh,
+    onRequeueGuild,
+    clusterRequeueTarget
+  } = props
+  const requested = useRef(false)
+  useEffect(() => {
+    if (!requested.current || pendingAction !== null) return
+    requested.current = false
+    if (!cluster || issue || document.activeElement !== document.body) return
+    const field = document.getElementById('cluster-guild-code')
+    field?.focus({ preventScroll: true })
+    field?.scrollIntoView?.({ block: 'center' })
+  }, [cluster, issue, pendingAction])
+  const canQueue = cluster?.can_requeue === true && !issue
+  return (
+    <div className="space-y-4 border-t border-(--card-border) p-3 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-52 space-y-1">
+          {cluster ? (
+            <>
+              <p className="text-sm">
+                Cluster code{' '}
+                <strong className="font-mono wrap-anywhere">
                   {cluster.cluster_code}
-                </p>
-                {cluster.description && (
-                  <p className="text-xs text-secondary-wh40k mt-1">
-                    {cluster.description}
-                  </p>
+                </strong>
+              </p>
+              {cluster.description && (
+                <p className={help + ' wrap-anywhere'}>{cluster.description}</p>
+              )}
+            </>
+          ) : (
+            !issue && (
+              <p className={help}>
+                Bring several guilds together to compare results and track their
+                imports.
+              </p>
+            )
+          )}
+          {watching && <p className={help}>Checking every 10 seconds</p>}
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className={button}
+          disabled={pendingAction !== null}
+          aria-busy={pendingAction === 'refresh'}
+          onClick={onRefresh}
+        >
+          <RefreshCw aria-hidden="true" className="size-4 shrink-0" />
+          Refresh cluster
+        </Button>
+      </div>
+      {issue && (
+        <Alert message={problems[issue] + ' Refresh to check again.'} />
+      )}
+      {!cluster && !issue && (
+        <CreateCluster
+          {...props}
+          onCreateCluster={() => {
+            requested.current = true
+            props.onCreateCluster()
+          }}
+        />
+      )}
+      {cluster && (
+        <>
+          <div
+            className={
+              issue
+                ? ''
+                : 'grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)]'
+            }
+          >
+            <div className="min-w-0 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <h3 className="flex items-center gap-2 font-semibold">
+                  <Users
+                    aria-hidden="true"
+                    className="size-5 text-(--accent)"
+                  />
+                  Guild imports
+                </h3>
+                {!issue && guilds.length > 0 && (
+                  <a
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-semibold text-(--accent) hover:underline lg:hidden"
+                    href="#add-cluster-guild"
+                  >
+                    Add a guild
+                    <ArrowDown className="size-4" aria-hidden="true" />
+                  </a>
                 )}
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onRefresh}
-                disabled={pendingAction !== null}
-              >
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Refresh status
-              </Button>
-            </div>
-
-            <div className="space-y-3">
-              <h4 className="text-sm font-semibold text-primary-wh40k">
-                Guilds in this cluster
-              </h4>
-              {clusterGuilds.length === 0 ? (
-                <p className="text-sm text-secondary-wh40k">
-                  No guilds are linked yet. Add a guild below to queue its
-                  initial sync.
+              {!issue && !canQueue && guilds.length > 0 && (
+                <p className={help}>
+                  Only the cluster owner can queue another sync for a linked
+                  guild.
                 </p>
+              )}
+              {guilds.length > 0 ? (
+                <ul className="divide-y divide-(--card-border)">
+                  {guilds.map((guild) => (
+                    <ImportRow
+                      key={guild.guild_code}
+                      guild={guild}
+                      canQueue={canQueue}
+                      error={
+                        !issue &&
+                        error?.action === 'queue' &&
+                        error.guildCode === guild.guild_code
+                          ? error.message
+                          : undefined
+                      }
+                      unavailable={issue === 'imports'}
+                      disabled={pendingAction !== null}
+                      submitting={clusterRequeueTarget === guild.guild_code}
+                      onQueue={() => onRequeueGuild(guild.guild_code)}
+                    />
+                  ))}
+                </ul>
               ) : (
-                <div className="space-y-3">
-                  {clusterGuilds.map((guild) => {
-                    const status = guild.job
-                      ? {
-                          label:
-                            JOB_STATUS_LABELS[guild.job.status] ??
-                            guild.job.status,
-                          type:
-                            guild.job.status === 'completed'
-                              ? ('success' as const)
-                              : guild.job.status === 'failed'
-                                ? ('error' as const)
-                                : ('pending' as const)
-                        }
-                      : guild.onboarding_completed || guild.enabled
-                        ? { label: 'Ready', type: 'success' as const }
-                        : { label: 'Pending', type: 'pending' as const }
-                    const isProcessing = guild.job?.status === 'processing'
-                    const actionLabel = isProcessing
-                      ? 'Sync in progress'
-                      : guild.job
-                        ? 'Retry sync'
-                        : 'Queue sync'
-
-                    return (
-                      <div
-                        key={guild.guild_code}
-                        className="rounded-lg border border-card-border/60 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] p-4 space-y-2"
-                      >
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                          <p className="text-sm font-semibold text-primary-wh40k">
-                            {formatGuildDisplayLabel(
-                              {
-                                display_name: guild.display_name,
-                                guild_tag: (
-                                  guild as { guild_tag?: string | null }
-                                ).guild_tag,
-                                guild_code: guild.guild_code
-                              },
-                              guild.guild_code
-                            )}
-                          </p>
-                          <StatusLabel type={status.type} size="xs">
-                            {status.label}
-                          </StatusLabel>
-                        </div>
-                        {guild.job && (
-                          <div className="flex flex-wrap items-center gap-3 text-xs text-secondary-wh40k">
-                            <span>
-                              Attempts {guild.job.attempts}/
-                              {guild.job.max_attempts}
-                            </span>
-                            {guild.job.error_message && (
-                              <span className="text-red-300">
-                                Last error: {guild.job.error_message}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => onRequeueGuild(guild.guild_code)}
-                          disabled={
-                            isProcessing ||
-                            (pendingAction !== null &&
-                              pendingAction !== 'cluster_requeue') ||
-                            (pendingAction === 'cluster_requeue' &&
-                              clusterRequeueTarget !== guild.guild_code)
-                          }
-                          loading={
-                            pendingAction === 'cluster_requeue' &&
-                            clusterRequeueTarget === guild.guild_code
-                          }
-                        >
-                          {actionLabel}
-                        </Button>
-                      </div>
-                    )
-                  })}
-                </div>
+                !issue && <p className={help}>No guilds yet</p>
               )}
             </div>
-
-            <div className="space-y-3">
-              <h4 className="text-sm font-semibold text-primary-wh40k">
-                Add a guild to this cluster
-              </h4>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <div className="space-y-2">
-                  <Label htmlFor="clusterGuildCode">Guild code</Label>
-                  <Input
-                    id="clusterGuildCode"
-                    placeholder="e.g. NOVA"
-                    value={clusterGuildForm.code}
-                    onChange={(event) =>
-                      setClusterGuildForm((previous) => ({
-                        ...previous,
-                        code: event.target.value
-                          .toUpperCase()
-                          .replace(/[^A-Z0-9]/g, '')
-                      }))
-                    }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="clusterGuildName">Guild name</Label>
-                  <Input
-                    id="clusterGuildName"
-                    placeholder="Guild display name"
-                    value={clusterGuildForm.name}
-                    onChange={(event) =>
-                      setClusterGuildForm((previous) => ({
-                        ...previous,
-                        name: event.target.value
-                      }))
-                    }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="clusterGuildApiKey">Leader API key</Label>
-                  <Input
-                    id="clusterGuildApiKey"
-                    placeholder="Paste API key"
-                    value={clusterGuildForm.apiKey}
-                    onChange={(event) =>
-                      setClusterGuildForm((previous) => ({
-                        ...previous,
-                        apiKey: event.target.value
-                      }))
-                    }
-                    type="password"
-                  />
-                </div>
-              </div>
-              <p className="text-xs text-secondary-wh40k">
-                We store leader API keys encrypted and queue an initial sync job
-                automatically.
-              </p>
-              <Button
-                onClick={onAddGuild}
-                loading={pendingAction === 'cluster_guild'}
-                disabled={pendingAction !== null}
-              >
-                Queue guild sync
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-secondary-wh40k">
-              Create a cluster to onboard multiple guilds together and unlock
-              shared analytics.
-            </p>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="clusterName">Cluster name</Label>
-                <Input
-                  id="clusterName"
-                  placeholder="Cluster display name"
-                  value={clusterForm.name}
-                  onChange={(event) =>
-                    setClusterForm((previous) => ({
-                      ...previous,
-                      name: event.target.value
-                    }))
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="clusterCode">Cluster code</Label>
-                <Input
-                  id="clusterCode"
-                  placeholder="2-10 letters or numbers"
-                  value={clusterForm.code}
-                  onChange={(event) =>
-                    setClusterForm((previous) => ({
-                      ...previous,
-                      code: event.target.value
-                        .toUpperCase()
-                        .replace(/[^A-Z0-9]/g, '')
-                    }))
-                  }
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="clusterDescription">Description (optional)</Label>
-              <textarea
-                id="clusterDescription"
-                value={clusterForm.description}
-                onChange={(event) =>
-                  setClusterForm((previous) => ({
-                    ...previous,
-                    description: event.target.value
-                  }))
-                }
-                rows={3}
-                className="w-full rounded-md border border-(--card-border) bg-[color-mix(in_srgb,var(--bg-primary)_60%,transparent)] px-3 py-2 text-sm text-primary-wh40k focus:outline-hidden focus:ring-1 focus:ring-(--accent)"
-                placeholder="Share how the cluster operates or who it serves."
-              />
-            </div>
-            <Button
-              onClick={onCreateCluster}
-              loading={pendingAction === 'cluster_create'}
-              disabled={pendingAction !== null}
-            >
-              Create cluster
-            </Button>
-          </>
-        )}
-      </CardContent>
-    </Card>
+            {!issue && <AddGuild {...props} />}
+          </div>
+        </>
+      )}
+    </div>
   )
 }

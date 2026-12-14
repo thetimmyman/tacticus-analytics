@@ -16,7 +16,7 @@ const createSupabase = (role: string) => ({
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
     single: vi.fn().mockResolvedValue({
-      data: { guild_code: 'TEST', cluster_code: 'EOT', role },
+      data: { guild_code: 'TEST', cluster_code: 'DEMO', role },
       error: null
     })
   })
@@ -59,7 +59,10 @@ const createQuery = (table: string) => {
 }
 
 const createServiceClient = () => ({
-  rpc: vi.fn().mockResolvedValue({ data: [], error: null }),
+  rpc: vi.fn().mockImplementation(async (name: string) => ({
+    data: name === 'get_latest_season' ? '119' : [{ rarity_set: 'M1' }],
+    error: null
+  })),
   from: vi.fn((table: string) => createQuery(table))
 })
 
@@ -84,7 +87,9 @@ async function loadRoute(role: string) {
   }))
 
   vi.doMock('@/app/lib/api/tacticus-client', () => ({
-    tacticusAPI: { getPlayer: vi.fn() }
+    tacticusAPI: { getPlayer: vi.fn() },
+    resolveMachinesOfWar: (player: { machines_of_war?: object[] }) =>
+      player.machines_of_war ?? []
   }))
 
   vi.doMock('@/app/lib/services/strength-precedence', () => ({
@@ -138,6 +143,121 @@ describe('/api/roster-development/member-gaps', () => {
     }
   )
 
+  it('does not assume a season when the lookup fails', async () => {
+    const { GET } = await loadRoute('officer')
+    const client = createServiceClient()
+    client.rpc.mockResolvedValue({
+      data: null,
+      error: { message: 'Unavailable' }
+    })
+    mockServiceDb.mockReturnValue(client)
+    const response = await GET(
+      new NextRequest('http://localhost/api/roster-development/member-gaps')
+    )
+    expect(response.status).toBe(503)
+    expect(client.from).not.toHaveBeenCalled()
+  })
+  it('uses complete main encounters, resolves machines and keeps absent comparisons separate', async () => {
+    const { GET } = await loadRoute('officer')
+    const { getPlayerApiKey } =
+      await import('@tacticus/app-core/api-key-helper')
+    const { tacticusAPI } = await import('@/app/lib/api/tacticus-client')
+    const { getBossPerformance } =
+      await import('@/app/lib/data/boss-performance')
+    const { fetchGlobalThresholds } =
+      await import('@/app/lib/services/strength-precedence')
+    vi.mocked(fetchGlobalThresholds).mockResolvedValue([
+      {
+        rarity: 'Mythic',
+        strength_level: 'Strong',
+        min_rank: 'Diamond',
+        min_rank_index: 20,
+        min_ability_active: 40,
+        min_ability_passive: 40
+      }
+    ])
+    vi.mocked(getPlayerApiKey).mockResolvedValue('sample')
+    const levels = [
+      { id: 'one', level: 40 },
+      { id: 'two', level: 40 }
+    ]
+    vi.mocked(tacticusAPI.getPlayer).mockResolvedValue({
+      units: [
+        { id: 'unit1', name: 'Example Hero', rank: 21, abilities: levels }
+      ],
+      machines_of_war: [
+        { id: 'engine', name: 'Example Machine', abilities: levels }
+      ]
+    } as never)
+    const client = createServiceClient()
+    const team = {
+      boss_type: 'Magnus',
+      rarity: 'Mythic',
+      rarity_set: 'M1',
+      set_num: 1,
+      team_composition: 'Example Hero + Example Machine',
+      damage_p90: 5900,
+      attack_count: 36,
+      encounter_index: 0
+    }
+    const range = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: [{ ...team, team_hash: 'one' }],
+        count: 2,
+        error: null
+      })
+      .mockResolvedValueOnce({
+        data: [{ ...team, team_hash: 'two', boss_type: 'Riptide' }],
+        count: 2,
+        error: null
+      })
+    const main = createQuery('meta_atlas_data')
+    client.from.mockImplementation((table) => {
+      const q = createQuery(table)
+      if (table === 'player_mapping')
+        q.order.mockResolvedValue({
+          data: [
+            {
+              display_name: 'Sample',
+              player_id: 'sample-one',
+              tacticus_api_key_encrypted: 'example',
+              api_key_is_valid: true
+            }
+          ],
+          error: null
+        })
+      if (table === 'hero_mappings')
+        q.select.mockResolvedValue({ data: [], error: null })
+      if (table === 'meta_atlas_data') return Object.assign(main, { range })
+      return q
+    })
+    mockServiceDb.mockReturnValue(client)
+    const response = await GET(
+      new NextRequest(
+        'http://localhost/api/roster-development/member-gaps?season=118'
+      )
+    )
+    const body = await response.json()
+    expect(response.status).toBe(200)
+    expect(main.eq).toHaveBeenCalledWith('season', '118')
+    expect(main.or).toHaveBeenCalledWith(
+      'encounter_index.is.null,encounter_index.eq.0'
+    )
+    expect(range).toHaveBeenCalledTimes(2)
+    expect(body.active_source).toBe('global_thresholds')
+    expect(body.members[0]).toMatchObject({
+      overall_score: 100,
+      status: 'optimal',
+      performance_vs_guild_avg: null,
+      machine_count: 1,
+      roster_count: 1
+    })
+    expect(body.members[0].target_scores).toHaveLength(2)
+    expect(getBossPerformance).toHaveBeenCalledWith('TEST', '118', {
+      measuredOnly: true
+    })
+  })
   it('rejects member role before service work', async () => {
     const { GET } = await loadRoute('member')
 

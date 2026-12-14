@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import warMaps from '@/public/images/game-assets/guild-war/index.json'
 import { getGuildWarSeasonConfigs } from '@/app/lib/loki/global-config'
 import type {
   LokiGuildWarLevel,
@@ -221,10 +222,18 @@ export const GET = withErrorHandler(async (request: Request) => {
       })
     }
 
-    const currentSeason = seasonConfigs[0]
+    // Existing clients use the default. The planner can request a layout from
+    // the published rotation, which is a subset of the game configurations.
+    const requested = searchParams.get('season')
+    const currentSeason =
+      requested === null
+        ? seasonConfigs[0]
+        : seasonConfigs.find(
+            (s) => s.id === requested && Object.hasOwn(warMaps.seasons, s.id)
+          )
     if (!currentSeason) {
       throw Errors.fromResponse(404, {
-        error: 'No war season configs available'
+        error: 'The selected war layout is unavailable'
       })
     }
     const battlefieldPowerThresholds =

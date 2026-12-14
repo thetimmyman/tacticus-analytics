@@ -46,6 +46,13 @@ describe('MetaScopeLinks', () => {
     )
   })
 
+  it('carries the selected season through the global comparison link', () => {
+    render(<MetaScopeLinks hasCluster season="105" />)
+    expect(
+      screen.getByRole('link', { name: 'Global Meta' }).getAttribute('href')
+    ).toBe('/leaderboards/meta-analysis?season=105')
+  })
+
   it('never links to the deleted tiered meta analysis page', () => {
     const { container } = render(<MetaScopeLinks hasCluster={true} />)
 
@@ -73,9 +80,7 @@ describe('MetaScopeLinks', () => {
   it('labels the surviving destination with its real, global scope', () => {
     const { container } = render(<MetaScopeLinks hasCluster />)
 
-    expect(container).toHaveTextContent(
-      'Global Meta (what every guild actually runs)'
-    )
+    expect(container).toHaveTextContent('Global Meta')
     expect(container).not.toHaveTextContent('Cluster Meta')
     expect(container).not.toHaveTextContent('your cluster actually runs')
   })

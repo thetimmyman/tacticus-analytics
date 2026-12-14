@@ -1,411 +1,275 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
-import Link from 'next/link'
-import { DataTable, type DataTableColumn } from '@tacticus/ui-kit'
+import { useEffect, useState } from 'react'
 import {
-  ArrowLeft,
-  RefreshCw,
-  RotateCcw,
-  Trash,
-  Server,
-  CheckCircle,
-  XCircle,
-  Clock,
-  AlertTriangle,
-  Terminal
+  Activity,
+  BookOpen,
+  Clock3,
+  PackageOpen,
+  RefreshCw
 } from 'lucide-react'
+import { Button, Chip, Panel, Stat } from '@tacticus/ui-kit'
+import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
+import { InlineAlert } from '@/app/components/ui/InlineAlert'
 import { DEPLOYMENT_RUNBOOK_GUIDANCE } from '@/app/lib/admin/deployment-guidance'
+import { AdminHeader } from '../AdminHeader'
 
-interface VersionInfo {
-  tag: string
-  created: string
-  size: string
-  isCurrent: boolean
+interface Report {
+  version: string | null
+  build: number | null
+  updated: string | null
+  checked: string
 }
 
-interface ServiceVersions {
-  service: string
-  running: string
-  versions: VersionInfo[]
-}
+type State =
+  | { kind: 'loading' | 'ready' | 'failed'; report: Report | null }
+  | { kind: 'unavailable' | 'access'; report: null }
 
-interface DeploymentData {
-  current: {
-    version: string
-    buildNumber: number
-    lastUpdated: string
+const whenChecked = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+  timeZone: 'UTC',
+  timeZoneName: 'short'
+})
+
+function readReport(result: unknown): Report {
+  if (
+    !result ||
+    typeof result !== 'object' ||
+    !('selfHosted' in result) ||
+    result.selfHosted !== true ||
+    !('current' in result) ||
+    !('timestamp' in result)
+  ) {
+    throw new Error('Missing release details')
   }
-  services: ServiceVersions[]
-  selfHosted: boolean
-  timestamp: string
+  const { current, timestamp } = result
+  if (
+    !current ||
+    typeof current !== 'object' ||
+    !('version' in current) ||
+    typeof current.version !== 'string' ||
+    typeof timestamp !== 'string' ||
+    !Number.isFinite(Date.parse(timestamp))
+  )
+    throw new Error('Invalid release details')
+  const version = current.version.trim()
+  const build = 'buildNumber' in current ? current.buildNumber : null
+  const updated = 'lastUpdated' in current ? current.lastUpdated : null
+  // A missing version file returns "unknown" with build 0 and a blank date.
+  return {
+    version: version && version !== 'unknown' ? version : null,
+    build:
+      typeof build === 'number' && Number.isSafeInteger(build) && build > 0
+        ? build
+        : null,
+    updated:
+      typeof updated === 'string' && updated.trim() ? updated.trim() : null,
+    checked: timestamp
+  }
 }
 
-interface ActionResult {
-  success: boolean
-  action: string
-  output: string
-  stderr?: string
-  error?: string
+function RecordedVersion({
+  report,
+  previous
+}: {
+  report: Report
+  previous: boolean
+}) {
+  return (
+    <Panel
+      headingLevel={2}
+      title="Version details"
+      actions={previous ? <Chip tone="warn">Previous result</Chip> : undefined}
+      footer={
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-secondary-wh40k">
+          <Clock3 aria-hidden="true" className="size-4" />
+          <span>Last checked</span>
+          <time className="tabular-nums" dateTime={report.checked}>
+            {whenChecked.format(new Date(report.checked))}
+          </time>
+        </p>
+      }
+    >
+      {report.version ? (
+        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+          <Stat
+            label="App version"
+            value={<span className="font-mono">{report.version}</span>}
+            className="flex-1 basis-40"
+            size="lg"
+          />
+          {report.build !== null && (
+            <Stat
+              label="Build number"
+              className="flex-1 basis-32"
+              size="lg"
+              value={report.build}
+            />
+          )}
+          {report.updated && (
+            <Stat
+              className="flex-1 basis-40"
+              size="lg"
+              label="Version updated"
+              value={report.updated}
+            />
+          )}
+        </div>
+      ) : (
+        <p className="text-sm text-secondary-wh40k">
+          No version was recorded for this installation.
+        </p>
+      )}
+    </Panel>
+  )
 }
 
 export function DeploymentManager() {
-  const [data, setData] = useState<DeploymentData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [actionLoading, setActionLoading] = useState(false)
-  const [actionResult, setActionResult] = useState<ActionResult | null>(null)
-  const [selectedService, setSelectedService] = useState<string>('all')
-
-  const fetchVersions = useCallback(async () => {
-    try {
-      setLoading(true)
-      setError(null)
-      const response = await fetch('/api/admin/deployments')
-      if (!response.ok) {
-        const err = await response.json()
-        throw new Error(err.error || 'Failed to fetch versions')
-      }
-      const result = await response.json()
-      setData(result)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
+  const [state, setState] = useState<State>({ kind: 'loading', report: null })
+  const [request, setRequest] = useState(0)
   useEffect(() => {
-    fetchVersions()
-  }, [fetchVersions])
-
-  const executeAction = async (
-    action: string,
-    params: Record<string, unknown> = {}
-  ) => {
-    try {
-      setActionLoading(true)
-      setActionResult(null)
-
-      const response = await fetch('/api/admin/deployments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, ...params })
-      })
-
-      const result = await response.json()
-
-      if (!response.ok) {
-        setActionResult({
-          success: false,
-          action,
-          output: '',
-          error: result.error || 'Action failed'
+    const controller = new AbortController()
+    const { signal } = controller
+    const fail = () =>
+      setState((previous) => ({ kind: 'failed', report: previous.report }))
+    const timer = window.setTimeout(() => {
+      controller.abort()
+      fail()
+    }, 15000)
+    async function load() {
+      try {
+        const res = await fetch('/api/admin/deployments', {
+          method: 'GET',
+          cache: 'no-store',
+          signal
         })
-      } else {
-        setActionResult(result)
-        await fetchVersions()
+        if (signal.aborted) return
+        if (res.status === 401 || res.status === 403) {
+          setState({ kind: 'access', report: null })
+          return
+        }
+        // The route returns validation status only outside self-hosted mode.
+        if (res.status === 400) {
+          setState({ kind: 'unavailable', report: null })
+          return
+        }
+        if (!res.ok) throw new Error('Check interrupted')
+        const report = readReport(await res.json())
+        if (!signal.aborted) setState({ kind: 'ready', report })
+      } catch {
+        if (!signal.aborted) fail()
+      } finally {
+        window.clearTimeout(timer)
       }
-    } catch (err) {
-      setActionResult({
-        success: false,
-        action,
-        output: '',
-        error: err instanceof Error ? err.message : 'Unknown error'
-      })
-    } finally {
-      setActionLoading(false)
     }
-  }
-
-  const handleRollback = (version?: string) => {
-    const confirmMsg = version
-      ? `Are you sure you want to rollback to version ${version}?`
-      : 'Are you sure you want to rollback to the previous version?'
-
-    if (confirm(confirmMsg)) {
-      executeAction('rollback', {
-        version,
-        service: selectedService
-      })
+    void load()
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
     }
+  }, [request])
+  const loading = state.kind === 'loading'
+  function refresh() {
+    if (loading) return
+    setState({ kind: 'loading', report: state.report })
+    setRequest((n) => n + 1)
   }
-
-  const handleCleanup = () => {
-    if (confirm('This will remove old container versions. Continue?')) {
-      executeAction('cleanup', { keepCount: 12 })
-    }
-  }
-
-  // Images keep API order; cells set text colour because DataTable's `<td>` forces text-secondary.
-  const versionColumns = useMemo<DataTableColumn<VersionInfo>[]>(
-    () => [
-      {
-        key: 'version',
-        header: 'Version',
-        sortable: false,
-        render: (version) => (
-          <>
-            <span className="font-mono text-white">{version.tag}</span>
-            {version.isCurrent && (
-              <span className="ml-2 px-2 py-0.5 bg-green-500/20 text-green-400 text-xs rounded-sm">
-                CURRENT
-              </span>
-            )}
-          </>
-        )
-      },
-      {
-        key: 'created',
-        header: 'Created',
-        sortable: false,
-        render: (version) => (
-          <span className="flex items-center gap-2">
-            <Clock className="h-4 w-4" />
-            {version.created}
-          </span>
-        )
-      },
-      {
-        key: 'size',
-        header: 'Size',
-        sortable: false,
-        render: (version) => version.size
-      },
-      {
-        key: 'actions',
-        header: 'Actions',
-        sortable: false,
-        align: 'right',
-        render: (version) =>
-          version.isCurrent ? null : (
-            <button
-              onClick={() => handleRollback(version.tag)}
-              disabled={actionLoading}
-              className="px-3 py-1 bg-yellow-600/20 hover:bg-yellow-600/40 text-yellow-400 rounded-sm text-sm disabled:opacity-50"
-            >
-              Rollback
-            </button>
-          )
-      }
-    ],
-    // `handleRollback` closes over `selectedService`, so both belong here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [actionLoading, selectedService]
-  )
-
-  if (!data?.selfHosted && !loading) {
-    return (
-      <div className="max-w-4xl mx-auto p-6">
-        <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-lg p-6 text-center">
-          <AlertTriangle className="h-12 w-12 text-yellow-500 mx-auto mb-4" />
-          <h2 className="text-xl font-semibold text-yellow-400 mb-2">
-            Not Available
-          </h2>
-          <p className="text-secondary-wh40k">
-            Deployment management is only available on self-hosted instances.
-          </p>
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="p-6 space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <Link
-            href="/admin/feature-releases"
-            className="text-secondary-wh40k hover:text-white flex items-center gap-2 mb-2"
+    <div className="mx-auto max-w-4xl space-y-(--kit-gap) text-primary-wh40k">
+      <AdminHeader
+        title="Release information"
+        meta={<Chip>Read only</Chip>}
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 gap-2 text-sm"
+            onClick={refresh}
+            aria-busy={loading}
+            aria-disabled={loading}
           >
-            <ArrowLeft className="h-4 w-4" />
-            Back to Admin
-          </Link>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-3">
-            <Server className="h-6 w-6 text-blue-400" />
-            Deployment Manager
-          </h1>
-          <p className="text-secondary-wh40k mt-1">
-            Manage container versions and perform rollbacks
-          </p>
-        </div>
-
-        <button
-          onClick={() => fetchVersions()}
-          disabled={loading}
-          className="flex items-center gap-2 px-4 py-2 bg-(--card-bg) hover:bg-zinc-700 rounded-lg text-white disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
-      </div>
-
-      {/* Error Display */}
-      {error && (
-        <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-4 flex items-center gap-3">
-          <XCircle className="h-5 w-5 text-red-500" />
-          <span className="text-red-400">{error}</span>
-        </div>
-      )}
-
-      {/* Current Version Card */}
-      {data && (
-        <div className="bg-(--card-bg) border border-(--card-border) rounded-lg p-6">
-          <h2 className="text-lg font-semibold text-white mb-4">
-            Current Deployment
-          </h2>
-          <div className="grid grid-cols-3 gap-6">
-            <div>
-              <div className="text-secondary-wh40k text-sm">Version</div>
-              <div className="text-2xl font-mono text-green-400">
-                v{data.current.version}
-              </div>
-            </div>
-            <div>
-              <div className="text-secondary-wh40k text-sm">Build Number</div>
-              <div className="text-2xl font-mono text-white">
-                #{data.current.buildNumber}
-              </div>
-            </div>
-            <div>
-              <div className="text-secondary-wh40k text-sm">Last Updated</div>
-              <div className="text-lg text-white">
-                {data.current.lastUpdated}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Service Filter */}
-      <div className="flex items-center gap-4">
-        <span className="text-secondary-wh40k">Service:</span>
-        <select
-          value={selectedService}
-          onChange={(e) => setSelectedService(e.target.value)}
-          className="bg-(--card-bg) border border-(--card-border) rounded-lg px-3 py-2 text-white"
-        >
-          <option value="all">All Services</option>
-          <option value="nextjs">NextJS App</option>
-        </select>
-      </div>
-
-      {/* Quick Actions */}
-      <div className="flex gap-4">
-        <button
-          onClick={() => handleRollback()}
-          disabled={actionLoading}
-          className="flex items-center gap-2 px-4 py-2 bg-yellow-600 hover:bg-yellow-500 rounded-lg text-white disabled:opacity-50"
-        >
-          <RotateCcw className="h-4 w-4" />
-          Rollback to Previous
-        </button>
-
-        <button
-          onClick={handleCleanup}
-          disabled={actionLoading}
-          className="flex items-center gap-2 px-4 py-2 bg-zinc-700 hover:bg-zinc-600 rounded-lg text-white disabled:opacity-50"
-        >
-          <Trash className="h-4 w-4" />
-          Cleanup Old Versions
-        </button>
-      </div>
-
-      {/* Action Result */}
-      {actionResult && (
-        <div
-          className={`border rounded-lg p-4 ${
-            actionResult.success
-              ? 'bg-green-500/10 border-green-500/20'
-              : 'bg-red-500/10 border-red-500/20'
-          }`}
-        >
-          <div className="flex items-center gap-2 mb-2">
-            {actionResult.success ? (
-              <CheckCircle className="h-5 w-5 text-green-500" />
-            ) : (
-              <XCircle className="h-5 w-5 text-red-500" />
-            )}
-            <span
+            <RefreshCw
+              aria-hidden="true"
               className={
-                actionResult.success ? 'text-green-400' : 'text-red-400'
+                'size-4 shrink-0 ' + (loading ? 'motion-safe:animate-spin' : '')
               }
-            >
-              {actionResult.success ? 'Action completed' : 'Action failed'}
-            </span>
-          </div>
-          {actionResult.output && (
-            <pre className="bg-black/50 rounded-sm p-3 text-xs text-primary-wh40k overflow-x-auto max-h-64">
-              {actionResult.output}
-            </pre>
-          )}
-          {actionResult.error && (
-            <p className="text-red-400 text-sm mt-2">{actionResult.error}</p>
-          )}
-        </div>
+            />
+            Refresh
+          </Button>
+        }
+      />
+      {loading && (
+        <p role="status" className="text-sm text-secondary-wh40k">
+          Checking version details…
+        </p>
       )}
-
-      {/* Version Tables */}
-      {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <RefreshCw className="h-8 w-8 text-secondary-wh40k animate-spin" />
-        </div>
-      ) : (
-        data?.services && (
-          <div className="space-y-6">
-            {data.services.map((service) => (
-              <div
-                key={service.service}
-                className="bg-(--card-bg) border border-(--card-border) rounded-lg overflow-hidden"
-              >
-                <div className="bg-(--card-bg) px-6 py-3 flex items-center justify-between">
-                  <h3 className="font-semibold text-white flex items-center gap-2">
-                    <Terminal className="h-4 w-4 text-blue-400" />
-                    {service.service}
-                  </h3>
-                  <span className="text-sm text-secondary-wh40k">
-                    Running:{' '}
-                    <span className="text-green-400 font-mono">
-                      {service.running}
-                    </span>
-                  </span>
-                </div>
-
-                {service.versions.length === 0 ? (
-                  <div className="p-6 text-center text-secondary-wh40k">
-                    No versioned images found. Deploy using the versioning
-                    script to enable rollbacks.
-                  </div>
-                ) : (
-                  <DataTable
-                    mobileCard="auto"
-                    rows={service.versions}
-                    columns={versionColumns}
-                    rowKey={(version) => version.tag}
-                    rowClassName={(version) =>
-                      // !bg: the current-version tint must survive DataTable's row hover.
-                      version.isCurrent ? 'bg-green-500/5!' : undefined
-                    }
-                    tableClassName="w-full"
-                  />
-                )}
-              </div>
-            ))}
-          </div>
-        )
+      {state.kind === 'unavailable' && (
+        <Panel headingLevel={2} title="Version report unavailable">
+          <p className="flex items-start gap-2 text-sm text-secondary-wh40k">
+            <PackageOpen
+              aria-hidden="true"
+              className="size-5 shrink-0 text-(--accent)"
+            />
+            Version details are available on self-hosted installations. You can
+            check service health below.
+          </p>
+        </Panel>
       )}
-
-      {/* Release process */}
-      <div className="bg-(--card-bg) border border-(--card-border) rounded-lg p-6">
-        <h3 className="font-semibold text-white mb-3 flex items-center gap-2">
-          <Terminal className="h-4 w-4 text-secondary-wh40k" />
-          Releases and rollback
-        </h3>
-        <p className="text-secondary-wh40k text-sm">
+      {state.kind === 'access' && (
+        <InlineAlert
+          tone="warning"
+          role="alert"
+          className="text-sm!"
+          title="Check your admin access"
+        >
+          Sign in with an administrator account and refresh to see version
+          details.
+        </InlineAlert>
+      )}
+      {state.kind === 'failed' && (
+        <InlineAlert
+          tone="warning"
+          role="alert"
+          className="text-sm!"
+          title="Could not check the version"
+        >
+          {state.report
+            ? 'Showing the last successful check. Refresh to try again.'
+            : 'Refresh to try again or check service status.'}
+        </InlineAlert>
+      )}
+      {state.report && (
+        <RecordedVersion
+          previous={state.kind === 'failed'}
+          report={state.report}
+        />
+      )}
+      <Panel
+        headingLevel={2}
+        title={
+          <span className="flex items-center gap-2">
+            <BookOpen aria-hidden="true" className="size-5 text-(--accent)" />
+            Releases and rollbacks
+          </span>
+        }
+      >
+        <p className="max-w-prose text-sm text-secondary-wh40k">
           {DEPLOYMENT_RUNBOOK_GUIDANCE}
         </p>
-      </div>
+        <Link
+          prefetch={false}
+          href="/status"
+          className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-lg border border-(--card-border) px-3 text-sm font-semibold hover:bg-(--hover-bg)"
+        >
+          <Activity aria-hidden="true" className="size-4 text-(--accent)" />
+          Service status
+        </Link>
+      </Panel>
     </div>
   )
 }

@@ -5,16 +5,21 @@ import { extractErrorMessage } from '@/app/lib/utils/error-message'
 import type { RosterInputEntry } from '@/app/lib/meta/roster-input'
 import type { PlayerCurrentTeamsResponse, RosterRoiResponse } from '../types'
 
-async function fetchRosterRoi(payload: {
-  roster: RosterInputEntry[]
-  season?: string
-  currentTeams?: PlayerCurrentTeamsResponse['current_teams']
-}): Promise<RosterRoiResponse> {
+async function fetchRosterRoi(
+  signal: AbortSignal,
+  payload: {
+    roster: RosterInputEntry[]
+    season?: string
+    currentTeams?: PlayerCurrentTeamsResponse['current_teams']
+  }
+): Promise<RosterRoiResponse> {
   const res = await fetch('/api/meta/roster-roi', {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       roster: payload.roster,
+      limit: 250,
       season: payload.season,
       ...(payload.currentTeams && payload.currentTeams.length > 0
         ? { current_teams: payload.currentTeams }
@@ -39,10 +44,16 @@ export function useRosterRoi(options: {
       'rosterRoi',
       options.season,
       options.rosterSignatureKey,
-      options.currentTeams.length
+      options.currentTeams.map((team) => [
+        team.boss_type,
+        team.rarity_set ?? team.rarity,
+        team.encounter_index ?? 0,
+        team.current_team_hash || team.current_team
+      ])
     ],
-    queryFn: () =>
-      fetchRosterRoi({
+    retry: false,
+    queryFn: ({ signal }) =>
+      fetchRosterRoi(signal, {
         roster: options.rosterEntries,
         season: options.season,
         currentTeams: options.currentTeams

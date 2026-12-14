@@ -1,5 +1,7 @@
 'use client'
 
+import { AccountFrame } from '@/app/components/auth/AccountFrame'
+
 import { Spinner } from '@tacticus/ui-kit'
 
 import { Suspense } from 'react'
@@ -64,91 +66,87 @@ function VerifyEmailContent() {
   }, [searchParams])
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4">
-      <div className="max-w-md w-full space-y-8">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold text-primary-wh40k">
-            Email Verification
-          </h1>
-        </div>
-
-        <div className="card-wh40k p-8">
-          {verifying ? (
-            <div role="status" aria-live="polite" className="text-center">
-              <Spinner size="lg" className="mx-auto h-12 w-12" />
-              <p className="mt-4 text-secondary-wh40k">
-                Verifying your email...
-              </p>
-            </div>
-          ) : success ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className="text-center space-y-4"
-            >
-              <div className="w-16 h-16 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
-                <svg
-                  className="w-8 h-8 text-emerald-400"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M5 13l4 4L19 7"
-                  />
-                </svg>
-              </div>
-              <h2 className="text-xl font-semibold text-primary-wh40k">
-                Email Verified!
-              </h2>
-              <p className="text-secondary-wh40k">
-                Your email has been successfully verified. You can now log in to
-                your account.
-              </p>
-              <Link href="/auth" className="btn-wh40k inline-block mt-4">
-                Go to Login
-              </Link>
-            </div>
-          ) : (
-            <div role="alert" className="text-center space-y-4">
-              <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
-                <svg
-                  className="w-8 h-8 text-red-400"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </div>
-              <h2 className="text-xl font-semibold text-primary-wh40k">
-                Verification Failed
-              </h2>
-              <p className="text-secondary-wh40k">
-                {error ? (
-                  <LinkifiedText key="error" text={error} />
-                ) : (
-                  <span key="fallback">
-                    Something went wrong. Please try again.
-                  </span>
-                )}
-              </p>
-              <Link href="/auth" className="btn-wh40k inline-block mt-4">
-                Back to Login
-              </Link>
-            </div>
-          )}
-        </div>
+    <AccountFrame>
+      <div className="text-center">
+        <h1 className="text-2xl font-bold tracking-tight text-primary-wh40k">
+          Email Verification
+        </h1>
       </div>
-    </div>
+
+      {verifying ? (
+        <div role="status" aria-live="polite" className="text-center">
+          <Spinner size="lg" className="mx-auto h-12 w-12" />
+          <p className="mt-4 text-secondary-wh40k">Verifying your email...</p>
+        </div>
+      ) : success ? (
+        <div role="status" aria-live="polite" className="text-center space-y-4">
+          <div className="w-16 h-16 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
+            <svg
+              className="w-8 h-8 text-primary-wh40k"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M5 13l4 4L19 7"
+              />
+            </svg>
+          </div>
+          <h2 className="text-xl font-semibold text-primary-wh40k">
+            Email Verified!
+          </h2>
+          <p className="text-secondary-wh40k">
+            Your email has been successfully verified. You can now log in to
+            your account.
+          </p>
+          <Link
+            href="/auth"
+            className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4"
+          >
+            Go to Login
+          </Link>
+        </div>
+      ) : (
+        <div role="alert" className="text-center space-y-4">
+          <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
+            <svg
+              className="w-8 h-8 text-primary-wh40k"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M6 18L18 6M6 6l12 12"
+              />
+            </svg>
+          </div>
+          <h2 className="text-xl font-semibold text-primary-wh40k">
+            Verification Failed
+          </h2>
+          <p className="text-secondary-wh40k">
+            {error ? (
+              <LinkifiedText key="error" text={error} />
+            ) : (
+              <span key="fallback">
+                Something went wrong. Please try again.
+              </span>
+            )}
+          </p>
+          <Link
+            href="/auth"
+            className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4"
+          >
+            Back to Login
+          </Link>
+        </div>
+      )}
+    </AccountFrame>
   )
 }
 

@@ -1,10 +1,9 @@
 /** Headlines are the signed regression slope, never "N/A" (CAGR is undefined for zero-crossing series). */
 import { describe, it, expect } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { vi } from 'vitest'
 import { HistoricalPerformanceSection } from '@/app/components/playerstats/OverviewTab'
-import { GuildPerformanceTrendChart } from '@/app/components/guild-trends/GuildPerformanceTrendChart'
-import { GuildReliabilityTrendChart } from '@/app/components/guild-trends/GuildReliabilityTrendChart'
+import { TrendDirection } from '@/app/components/guild-trends/TrendChartCard'
 import type { GuildTrendsRow } from '@/app/lib/hooks/queries'
 
 vi.mock('@tacticus/ui-kit', () => ({
@@ -46,25 +45,13 @@ vi.mock('@/app/lib/catalogs/rarity-set', () => ({
 type ChartRow = Record<string, string | number | null | undefined>
 
 vi.mock('@/app/components/RechartsWrapper', () => ({
-  RadarChart: ({
-    children,
-    data
-  }: {
-    children: React.ReactNode
-    data?: ChartRow[]
-  }) => (
-    <div data-testid="radar-chart" data-chart={JSON.stringify(data)}>
-      {children}
-    </div>
+  RadarChart: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="radar-chart">{children}</div>
   ),
-  Radar: ({ dataKey, dot }: { dataKey: string; dot?: { r: number } }) => (
-    <span data-testid={`radar-${dataKey}`} data-radius={dot?.r} />
-  ),
+  Radar: () => null,
   PolarGrid: () => null,
   PolarAngleAxis: () => null,
-  PolarRadiusAxis: ({ domain }: { domain: number[] }) => (
-    <span data-testid="radar-scale" data-range={domain.join(',')} />
-  ),
+  PolarRadiusAxis: () => null,
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
@@ -145,9 +132,7 @@ const chronological = [
 ]
 
 const historicalData = {
-  fiveSeasonAvgGuild: 0,
-  fiveSeasonAvgCluster: 0,
-  radarData: [...chronological].reverse()
+  seasons: [...chronological].reverse()
 }
 
 const renderSection = (hasValidCluster = true) =>
@@ -160,143 +145,155 @@ const renderSection = (hasValidCluster = true) =>
   )
 
 describe('HistoricalPerformanceSection trend headlines', () => {
-  it('marks isolated observations and keeps average at the midpoint above 50%', () => {
-    const radarData = historicalData.radarData.map((row, index) => ({
-      ...row,
-      vsCluster: index === 1 ? 87 : 0,
-      hasClusterComparison: index === 1
-    }))
-    render(
-      <HistoricalPerformanceSection
-        data={{ ...historicalData, radarData }}
-        hasValidCluster
-        selectedSeason="104"
-      />
+  it('compares any two recorded seasons, keeping a negative value and exact parity distinct', () => {
+    renderSection()
+    const table = within(
+      screen.getByRole('table', { name: 'Season comparison' })
     )
-    for (const series of ['vsGuild', 'vsCluster']) {
-      expect(
-        Number(screen.getByTestId(`radar-${series}`).dataset.radius)
-      ).toBeGreaterThan(0)
-    }
-    expect(screen.getByTestId('radar-scale')).toHaveAttribute(
-      'data-range',
-      '-100,100'
+    const from = table.getByLabelText('From season')
+    const to = table.getByLabelText('To season')
+    expect(from).toHaveValue('S103')
+    expect(to).toHaveValue('S104')
+    fireEvent.change(from, { target: { value: 'S100' } })
+    fireEvent.change(to, { target: { value: 'S102' } })
+    const row = table.getByRole('row', { name: /vs guild/i })
+    expect(row).toHaveTextContent('-13.0%')
+    expect(row).toHaveTextContent('0.0%')
+    expect(row).toHaveTextContent('+13.0 pt')
+    expect(table.getByRole('row', { name: /Per token/i })).toHaveTextContent(
+      '—'
     )
-    expect(screen.queryByText('Cluster Trend:')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Swap seasons' }))
+    expect(from).toHaveValue('S102')
+    expect(to).toHaveValue('S100')
+    expect(row).toHaveTextContent('-13.0 pt')
   })
 
-  it('leaves missing comparisons blank while retaining signed scores and an observed zero', () => {
-    const radarData = [
+  it('keeps gaps in the plot, skips unavailable comparisons and uses elapsed seasons for the slope', () => {
+    const rows = [
       {
-        season: 'S44',
-        vsGuild: 12,
-        vsCluster: 4,
-        reliability: 90,
-        tokens: 8,
-        totalDamage: 200
-      },
-      {
-        season: 'S43',
+        season: 'S104',
         vsGuild: 0,
-        vsCluster: 0,
-        reliability: 80,
-        tokens: 2,
-        totalDamage: 100,
-        hasClusterComparison: false
+        vsCluster: null,
+        guildRank: 3,
+        tokens: 9,
+        totalDamage: 82000,
+        reliability: null
       },
       {
-        season: 'S42',
-        vsGuild: -12,
-        vsCluster: 6,
-        reliability: 70,
-        tokens: 6,
-        totalDamage: 150
+        season: 'S103',
+        vsGuild: null,
+        vsCluster: null,
+        tokens: 1,
+        totalDamage: 70000,
+        reliability: null
       },
       {
-        season: 'S41',
-        vsGuild: 0,
-        vsCluster: 0,
-        reliability: null,
-        tokens: 0,
-        totalDamage: 0,
-        hasGuildComparison: false,
-        hasClusterComparison: false
+        season: 'S101',
+        vsGuild: -15,
+        vsCluster: null,
+        guildRank: 7,
+        tokens: 4,
+        totalDamage: 44000,
+        reliability: null
       }
     ]
     render(
       <HistoricalPerformanceSection
-        data={{ ...historicalData, radarData }}
-        hasValidCluster
-        selectedSeason="44"
-      />
-    )
-    expect(screen.getByText('+12.0%')).toBeInTheDocument()
-    expect(screen.getByText('-1.0%')).toBeInTheDocument()
-    expect(screen.getByText('S41').closest('tr')?.textContent).not.toContain(
-      '%'
-    )
-    expect(screen.getByText('S43').closest('tr')?.textContent).toContain('+0%')
-    expect(screen.getByText('S42').closest('tr')?.textContent).toContain('-12%')
-    expect(screen.queryByText('12%')).not.toBeInTheDocument()
-    const radar: ChartRow[] = JSON.parse(
-      screen.getByTestId('radar-chart').getAttribute('data-chart') ?? '[]'
-    )
-    expect(radar.at(-1)).toMatchObject({ vsGuild: null, vsCluster: null })
-    expect(radar[1]).toMatchObject({ vsGuild: 0, vsCluster: null })
-    const points: ChartRow[] = JSON.parse(
-      screen.getAllByTestId('composed-chart')[0]?.getAttribute('data-chart') ??
-        '[]'
-    )
-    expect(points[0]).toMatchObject({
-      vsGuild: null,
-      vsCluster: null,
-      tokens: 0
-    })
-    expect(points[0]?.vsGuildTrend).toBeUndefined()
-    expect(points[2]).toMatchObject({
-      vsGuild: 0,
-      vsCluster: null,
-      vsClusterTrend: 5
-    })
-  })
-
-  it('can show a cluster trend independently when there are no guild benchmarks', () => {
-    const radarData = chronological
-      .map((row) => ({ ...row, vsGuild: 0, hasGuildComparison: false }))
-      .reverse()
-    render(
-      <HistoricalPerformanceSection
-        data={{ ...historicalData, radarData }}
+        data={{ seasons: rows }}
         hasValidCluster
         selectedSeason="104"
       />
     )
-    expect(screen.queryByText('Guild Trend:')).not.toBeInTheDocument()
-    expect(screen.getByText('-2.0%')).toBeInTheDocument()
+    const table = within(
+      screen.getByRole('table', { name: 'Season comparison' })
+    )
+    expect(table.getByRole('row', { name: /vs guild/i })).toHaveTextContent('—')
+    fireEvent.change(table.getByLabelText('From season'), {
+      target: { value: 'S101' }
+    })
+    expect(table.getByRole('row', { name: /Guild rank/i })).toHaveTextContent(
+      'Up 4'
+    )
+    expect(screen.getByText('+5.0 pt')).toBeInTheDocument()
+    expect(screen.queryByText('Cluster trend')).not.toBeInTheDocument()
+    const values = screen
+      .getAllByTestId('composed-chart')
+      .flatMap(
+        (el) => JSON.parse(el.getAttribute('data-chart') ?? '[]') as ChartRow[]
+      )
+    expect(values).toContainEqual(
+      expect.objectContaining({ season: 'S102', vsGuild: null })
+    )
+    expect(values).toContainEqual(
+      expect.objectContaining({ season: 'S103', vsGuildTrend: -5 })
+    )
+  })
+
+  it('does not invent a comparison or trend for a single season', () => {
+    render(
+      <HistoricalPerformanceSection
+        data={{ seasons: chronological.slice(0, 1) }}
+        hasValidCluster={false}
+        selectedSeason="100"
+      />
+    )
+    expect(screen.queryByLabelText('From season')).not.toBeInTheDocument()
+    expect(screen.getByText(/one recorded season/i)).toBeInTheDocument()
+    expect(screen.queryByText('Guild trend')).not.toBeInTheDocument()
   })
 
   it('shows the signed per-season slope for a zero-crossing vs-Guild series, never N/A', () => {
     renderSection()
-    expect(screen.getByText('Guild Trend:')).toBeInTheDocument()
-    expect(screen.getByText('+6.3%')).toBeInTheDocument()
+    expect(screen.getByText('Guild trend')).toBeInTheDocument()
+    expect(screen.getByText('+6.3 pt')).toBeInTheDocument()
     expect(screen.queryByText('N/A')).not.toBeInTheDocument()
   })
 
   it('shows a signed negative slope for a declining vs-Cluster series', () => {
     renderSection()
-    expect(screen.getByText('Cluster Trend:')).toBeInTheDocument()
-    expect(screen.getByText('-2.0%')).toBeInTheDocument()
+    expect(screen.getByText('Cluster trend')).toBeInTheDocument()
+    expect(
+      within(
+        screen.getByRole('region', { name: 'Against the average' })
+      ).getByText('-2.0 pt')
+    ).toBeInTheDocument()
+  })
+
+  it('shows the cluster trend independently of missing guild benchmarks', () => {
+    render(
+      <HistoricalPerformanceSection
+        data={{
+          seasons: historicalData.seasons.map((point) => ({
+            ...point,
+            vsGuild: null
+          }))
+        }}
+        hasValidCluster
+        selectedSeason="104"
+      />
+    )
+    const region = within(
+      screen.getByRole('region', { name: 'Against the average' })
+    )
+    expect(region.queryByText('Guild trend')).not.toBeInTheDocument()
+    expect(region.getByText('Cluster trend')).toBeInTheDocument()
+    expect(region.getByText('-2.0 pt')).toBeInTheDocument()
   })
 
   it('hides the cluster headline without a valid cluster', () => {
     renderSection(false)
-    expect(screen.queryByText('Cluster Trend:')).not.toBeInTheDocument()
+    expect(screen.queryByText('Cluster trend')).not.toBeInTheDocument()
   })
 
   it('shows the reliability slope even when a season scored 0 (CAGR-undefined case)', () => {
     renderSection()
-    expect(screen.getByText('Trend:')).toBeInTheDocument()
-    expect(screen.getByText('+25.0')).toBeInTheDocument()
+    expect(screen.getByText('Trend')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: 'Reliability' })).getByText(
+        '+25.0 pt'
+      )
+    ).toBeInTheDocument()
   })
 
   it('plots the consistency panel VERBATIM from totalDamage (already per-token; null when tokens=0)', () => {
@@ -337,26 +334,26 @@ const guildTrendsRow = (
 })
 
 describe('guild-trends chart headlines', () => {
-  it('GuildPerformanceTrendChart shows the slope for a zero-crossing vs-Cluster series', () => {
+  it('The guild chart shows the slope for a zero-crossing vs-Cluster series', () => {
     const data = [
       guildTrendsRow('100', { vs_cluster_percent: -5 }),
       guildTrendsRow('101', { vs_cluster_percent: 0 }),
       guildTrendsRow('102', { vs_cluster_percent: 5 })
     ]
-    render(<GuildPerformanceTrendChart data={data} />)
-    expect(screen.getByText('Trend:')).toBeInTheDocument()
-    expect(screen.getByText('+5.0%')).toBeInTheDocument()
+    render(<TrendDirection data={data} measure="vs_cluster_percent" />)
+    expect(screen.getByText('Trend per season')).toBeInTheDocument()
+    expect(screen.getByText('+5.0 pp')).toBeInTheDocument()
     expect(screen.queryByText('N/A')).not.toBeInTheDocument()
   })
 
-  it('GuildReliabilityTrendChart shows a signed declining slope', () => {
+  it('The reliability measure shows a signed declining slope', () => {
     const data = [
       guildTrendsRow('100', { reliability_score: 80 }),
       guildTrendsRow('101', { reliability_score: 70 }),
       guildTrendsRow('102', { reliability_score: 60 })
     ]
-    render(<GuildReliabilityTrendChart data={data} />)
-    expect(screen.getByText('Trend:')).toBeInTheDocument()
+    render(<TrendDirection data={data} measure="reliability_score" />)
+    expect(screen.getByText('Trend per season')).toBeInTheDocument()
     expect(screen.getByText('-10.0')).toBeInTheDocument()
   })
 })

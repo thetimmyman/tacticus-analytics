@@ -1,3 +1,4 @@
+import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 import type { ReleaseStage } from '@/app/lib/utils/release-stage'
 import type { UserRole } from '@tacticus/app-core/types'
 import { isAlphaDeploymentEnvironment } from '@/app/lib/utils/deployment-environment'
@@ -41,6 +42,7 @@ export interface WorkspaceSection {
   requiresCluster?: boolean
   external?: boolean
   deployment?: 'alpha'
+  hostedOnly?: boolean
   /** Hidden unless `isAppAdmin`; parks admin-only beta features. */
   appAdminOnly?: boolean
 }
@@ -118,6 +120,7 @@ export const workspaces: Workspace[] = [
     match: [
       '/guild-management',
       '/guild-teams',
+      '/roster-development',
       '/guild-trends',
       '/player-performance',
       '/token-usage',
@@ -147,6 +150,12 @@ export const workspaces: Workspace[] = [
         href: '/guild-teams',
         label: 'Guild Meta Tracker',
         roles: ['officer', 'leader']
+      },
+      {
+        href: '/roster-development',
+        label: 'Roster Development',
+        roles: ['officer', 'leader'],
+        releaseStage: 'public'
       },
       // Must match the page gate (requireRole('officer')) or members bounce off /unauthorized.
       { href: '/token-usage', label: 'Tokens', roles: ['officer', 'leader'] },
@@ -181,6 +190,12 @@ export const workspaces: Workspace[] = [
     match: ['/wars', '/war-room', '/war-explorer'],
     sections: [
       { href: '/wars', label: 'War Reports' },
+      {
+        href: '/war-explorer',
+        label: 'War Explorer',
+        releaseStage: 'public',
+        roles: ['member', 'officer', 'leader']
+      },
       { href: '/war-room', label: 'War Room' },
       { href: '/war-room/matchups', label: 'Matchups' },
       { href: '/wars/my-war', label: 'My War' },
@@ -264,9 +279,15 @@ export const workspaces: Workspace[] = [
     label: 'Community',
     icon: Users,
     primaryHref: '/creators',
-    match: ['/creators', '/support-creator', '/acknowledgements'],
+    match: [
+      '/creators',
+      '/community/roadmap',
+      '/support-creator',
+      '/acknowledgements'
+    ],
     sections: [
       { href: '/creators', label: 'Creators' },
+      { href: '/community/roadmap', label: 'Roadmap' },
       { href: '/support-creator', label: 'Support' },
       { href: '/acknowledgements', label: 'Thanks' },
       {
@@ -282,7 +303,13 @@ export const workspaces: Workspace[] = [
     mobileTab: true,
     icon: Settings,
     primaryHref: '/profile',
-    match: ['/profile', '/api-keys', '/guild-settings'],
+    match: [
+      '/profile',
+      '/api-keys',
+      '/guild-settings',
+      '/error-codes',
+      '/error-monitoring'
+    ],
     sections: [
       { href: '/profile', label: 'Profile' },
       // Makes `/guild-management/settings` reachable without Guild Ops; its ONLY nav entry.
@@ -300,6 +327,17 @@ export const workspaces: Workspace[] = [
         href: '/api-keys',
         label: 'Guild API Key',
         roles: ['member', 'officer', 'leader']
+      },
+      {
+        href: '/error-codes',
+        label: 'Error codes',
+        roles: ['member', 'officer', 'leader']
+      },
+      {
+        href: '/error-monitoring',
+        label: 'Webhook health',
+        roles: ['leader'],
+        hostedOnly: true
       }
     ]
   },
@@ -313,7 +351,12 @@ export const workspaces: Workspace[] = [
     sections: [
       {
         href: '/admin/feature-releases',
-        label: 'Feature Releases',
+        label: 'Admin dashboard',
+        appAdminOnly: true
+      },
+      {
+        href: '/admin/raid-config',
+        label: 'Raid overrides',
         appAdminOnly: true
       }
     ]
@@ -378,6 +421,7 @@ export function getVisibleWorkspaceSections(
     if (inactiveNavigation && !INACTIVE_SAFE_SECTION_HREFS.has(section.href)) {
       return false
     }
+    if (section.hostedOnly && getRuntimeProfile() !== 'hosted') return false
     if (section.deployment === 'alpha' && !isAlphaDeployment) return false
     if (section.appAdminOnly && !isAppAdmin) return false
     if (section.requiresCluster && !hasCluster) return false

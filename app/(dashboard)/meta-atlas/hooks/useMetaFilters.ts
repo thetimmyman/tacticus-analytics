@@ -10,12 +10,18 @@ async function fetchMetaFilters(): Promise<MetaFilters> {
 }
 
 export function useMetaFilters() {
-  const { data: filters, isLoading: loading } = useQuery({
+  const {
+    data: filters,
+    isLoading: loading,
+    error,
+    refetch,
+    isFetching
+  } = useQuery({
     queryKey: ['metaFilters'],
     queryFn: fetchMetaFilters,
     staleTime: 10 * 60 * 1000,
     gcTime: 30 * 60 * 1000
   })
 
-  return { filters: filters ?? null, loading }
+  return { filters: filters ?? null, loading, error, refetch, isFetching }
 }

@@ -16,6 +16,8 @@ vi.mock('@/app/lib/db/client', () => ({ dbClient: () => ({ rpc }) }))
 
 const bossTarget = 'FixtureBossOne_Legendary_2'
 const attack = {
+  guildRank: 3,
+  totalPlayersOnBossGuild: 12,
   damage: 800,
   tokens: 1,
   avgDamage: 800,
@@ -75,7 +77,7 @@ function openReport(playerStats = player) {
       />
     </QueryClientProvider>
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Blue' }))
+  fireEvent.click(screen.getByRole('button', { name: /Your guild Blue/ }))
 }
 
 function score(
@@ -117,7 +119,7 @@ it('ranks against the selected season at full precision and returns to the recor
     p_guild_code: 'blue',
     p_seasons: ['42']
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Red' }))
+  fireEvent.click(screen.getByRole('button', { name: /Player’s guild Red/ }))
   expect(screen.getByText('of 18 in guild').parentElement).toHaveTextContent(
     '#3'
   )
@@ -137,7 +139,9 @@ it('never substitutes a home rank while scores load or fail and lets the user re
   openReport()
   await screen.findByText('Loading rank…')
   expect(screen.queryByText('#3')).not.toBeInTheDocument()
-  expect(screen.getByRole('cell', { name: '-20%' })).toBeVisible()
+  expect(
+    screen.getByRole('cell', { name: 'vs Blue -20% Home guild rank #3 of 12' })
+  ).toBeVisible()
   rejectScores()
   const retry = await screen.findByRole('button', { name: 'Retry rank' })
   expect(screen.queryByText('#3')).not.toBeInTheDocument()
@@ -184,11 +188,11 @@ it('uses the same qualifying battle average as season history for the selected g
     return { data: [] }
   })
   openReport()
-  const table = within(screen.getByRole('table'))
+  const table = within(
+    screen.getByRole('table', { name: 'Boss Performance results' })
+  )
   await table.findByRole('columnheader', { name: 'vs Blue' })
-  expect(
-    table.getByRole('columnheader', { name: 'Home Guild Rank' })
-  ).toBeVisible()
+  expect(table.getByText('Home guild rank #3 of 12')).toBeVisible()
   expect(table.getByText('-20%')).toBeVisible()
   expect(table.getByText('+7%')).toBeVisible()
   expect(screen.getByText('Avg Score').parentElement).toHaveTextContent('0.80')
@@ -198,9 +202,10 @@ it('uses the same qualifying battle average as season history for the selected g
     p_guild_code: 'blue',
     p_seasons: ['42']
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Red' }))
+  fireEvent.click(screen.getByRole('button', { name: /Player’s guild Red/ }))
   expect(table.getByText('+12%')).toBeVisible()
-  expect(table.getByRole('columnheader', { name: 'Guild Rank' })).toBeVisible()
+  expect(table.getByText('#3 of 12')).toBeVisible()
+  expect(table.queryByText(/Home guild rank/)).not.toBeInTheDocument()
 })
 
 it('excludes a zero-damage attempt from the selected target average and overall weight', async () => {
@@ -220,7 +225,9 @@ it('excludes a zero-damage attempt from the selected target average and overall 
       [second]: { ...attack, encounterId: 1, rarity: 'Mythic', set: 1 }
     }
   })
-  await screen.findByRole('cell', { name: '-20%' })
+  await within(
+    screen.getByRole('table', { name: 'Boss Performance results' })
+  ).findByText('-20%')
   expect(screen.getByText('Avg Score').parentElement).toHaveTextContent('1.40')
 })
 
@@ -356,9 +363,15 @@ it('recomputes which finishes count and weights the overall score by scored hits
     }
   })
   // The boss loses its 900 finish (-20%). The 700 prime finish now counts (+40%).
-  await screen.findByRole('cell', { name: '-20%' })
-  expect(screen.getByRole('cell', { name: '+40%' })).toBeVisible()
-  expect(screen.getByRole('cell', { name: /Sky_Guard/ })).toBeVisible()
+  await within(
+    screen.getByRole('table', { name: 'Boss Performance results' })
+  ).findByText('-20%')
+  expect(
+    within(
+      screen.getByRole('table', { name: 'Prime Performance results' })
+    ).getByText('+40%')
+  ).toBeVisible()
+  expect(screen.getByRole('rowheader', { name: /Sky[ _]Guard/ })).toBeVisible()
   expect(screen.getByText('Avg Score').parentElement).toHaveTextContent('1.10')
 })
 
@@ -377,11 +390,44 @@ it('shows unscored cluster targets as unavailable and does not overwrite a measu
     ...displayScores(reported),
     bossStats: { [bossTarget]: { ...unscored, ...displayScores(unscored) } }
   })
-  await screen.findByRole('cell', { name: '-20%' })
-  expect(screen.getByRole('cell', { name: 'N/A' })).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: 'Red' }))
-  expect(screen.getByText('+0%').parentElement).toHaveTextContent('vs Red')
-  expect(document.body).not.toHaveTextContent('-9999')
+  await within(
+    screen.getByRole('table', { name: 'Boss Performance results' })
+  ).findByText('-20%')
+  const table = within(
+    screen.getByRole('table', { name: 'Boss Performance results' })
+  )
+  expect(table.getByText('—')).toBeVisible()
+  expect(
+    screen.getByRole('region', { name: 'Performance by target' })
+  ).toHaveTextContent('No comparison')
+  fireEvent.click(screen.getByRole('button', { name: /Player’s guild Red/ }))
+  expect(screen.getAllByText('vs Red')[0]?.parentElement).toHaveTextContent(
+    '+0%'
+  )
+  expect(screen.getByText('vs Cluster Avg').parentElement).toHaveTextContent(
+    'No comparison'
+  )
+  expect(document.body).not.toHaveTextContent(/9999|9,999/)
+})
+
+it('keeps measured cluster parity and hides missing guild results even when a historical value exists', async () => {
+  rpc.mockResolvedValue({ data: [] })
+  const summary = {
+    ...player,
+    vsGuildAvg: 0,
+    hasGuildComparison: false,
+    vsClusterAvg: 0,
+    hasClusterComparison: true
+  }
+  openReport({ ...summary, ...displayScores(summary) })
+  fireEvent.click(screen.getByRole('button', { name: /Player’s guild Red/ }))
+  expect(screen.getAllByText('vs Red')[0]?.parentElement).toHaveTextContent(
+    'No comparison'
+  )
+  expect(screen.getByText('vs Cluster Avg').parentElement).toHaveTextContent(
+    '+0%'
+  )
+  expect(document.body).not.toHaveTextContent(/9999|9,999/)
 })
 
 it('keeps a secondary guild score visible without displaying the primary guild’s rank', async () => {
@@ -402,11 +448,13 @@ it('keeps a secondary guild score visible without displaying the primary guild�
       }
     }
   })
-  await screen.findByRole('cell', { name: '-20%' })
+  await within(
+    screen.getByRole('table', { name: 'Boss Performance results' })
+  ).findByText('-20%')
   const tile = screen.getByText('vs Cluster Avg').parentElement?.parentElement
   expect(tile).toHaveTextContent('+0%')
   expect(tile).not.toHaveTextContent('#27')
-  fireEvent.click(screen.getByRole('button', { name: 'Red' }))
+  fireEvent.click(screen.getByRole('button', { name: /Player’s guild Red/ }))
   expect(tile).toHaveTextContent('+0%')
   expect(tile).not.toHaveTextContent('#27')
 })
@@ -424,7 +472,9 @@ it('keeps a measured tie instead of substituting the home percentage', async () 
     ]
   })
   openReport()
-  await screen.findByRole('cell', { name: '+0%' })
+  await within(
+    screen.getByRole('table', { name: 'Boss Performance results' })
+  ).findByText('+0%')
   expect(
     screen.getAllByText('vs Blue')[0]?.parentElement?.parentElement
   ).toHaveTextContent('+0%')
@@ -433,7 +483,11 @@ it('keeps a measured tie instead of substituting the home percentage', async () 
 it('shows an unavailable standing when the guild has no scored hits on this target', async () => {
   rpc.mockResolvedValue({ data: [] })
   openReport()
-  await screen.findByRole('cell', { name: 'N/A' })
+  await within(
+    screen.getByRole('table', { name: 'Boss Performance results' })
+  ).findByRole('columnheader', { name: 'vs Blue' })
+  const targets = screen.getByRole('region', { name: 'Performance by target' })
+  expect(targets).toHaveTextContent('No comparison')
   expect(
     screen.getAllByText('vs Blue')[0]?.parentElement?.parentElement
   ).toHaveTextContent('—')
@@ -456,9 +510,13 @@ it('does not label home figures with the selected guild during loading or failur
   await screen.findByText(/Loading averages/)
   expect(screen.getByRole('columnheader', { name: 'vs Red' })).toBeVisible()
   fail()
-  await screen.findByRole('button', { name: 'Retry' })
+  await screen.findByRole('button', { name: 'Retry comparison' })
   expect(screen.getByRole('columnheader', { name: 'vs Red' })).toBeVisible()
-  expect(screen.getByRole('cell', { name: '+12%' })).toBeVisible()
+  expect(
+    within(
+      screen.getByRole('table', { name: 'Boss Performance results' })
+    ).getByText('+12%')
+  ).toBeVisible()
   rpc.mockResolvedValue({
     data: [
       {
@@ -470,7 +528,11 @@ it('does not label home figures with the selected guild during loading or failur
       }
     ]
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Retry comparison' }))
   await screen.findByRole('columnheader', { name: 'vs Blue' })
-  expect(screen.getByRole('cell', { name: '-20%' })).toBeVisible()
+  expect(
+    within(
+      screen.getByRole('table', { name: 'Boss Performance results' })
+    ).getByText('-20%')
+  ).toBeVisible()
 })

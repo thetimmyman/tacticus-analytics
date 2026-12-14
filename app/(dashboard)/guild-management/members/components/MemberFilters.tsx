@@ -1,11 +1,12 @@
 'use client'
 
-import { useId } from 'react'
+import { Search } from 'lucide-react'
 import { Input } from '@tacticus/ui-kit'
 import type { PlayerRole } from '@tacticus/app-core/types'
 import { FilterBar } from '@/app/components/ui/FilterBar'
 import { getRoleDisplayName } from '@/app/lib/auth/permissions'
 import type { RoleFilter } from './types'
+import type { ProfileScope } from './directory'
 
 interface MemberFiltersProps {
   searchTerm: string
@@ -15,8 +16,10 @@ interface MemberFiltersProps {
   roleOptions: PlayerRole[]
   roleBreakdown: Map<PlayerRole, number>
   rosterCount: number
-  claimedProfiles: number
-  veteranCount: number
+  scope: ProfileScope
+  onScopeChange: (value: ProfileScope) => void
+  unclaimed: number
+  unassigned: number
 }
 
 export function MemberFilters({
@@ -27,92 +30,79 @@ export function MemberFilters({
   roleOptions,
   roleBreakdown,
   rosterCount,
-  claimedProfiles,
-  veteranCount
+  scope,
+  onScopeChange,
+  unclaimed,
+  unassigned
 }: MemberFiltersProps) {
-  const searchId = useId()
-  const roleId = useId()
-  const activeCount =
-    (searchTerm.trim() ? 1 : 0) + (roleFilter !== 'all' ? 1 : 0)
-
+  const groups = [
+    { value: 'all', label: 'Everyone', count: rosterCount },
+    { value: 'unclaimed', label: 'Unclaimed', count: unclaimed },
+    { value: 'unassigned', label: 'Unassigned', count: unassigned }
+  ] as const
   return (
-    <div className="card-wh40k overflow-hidden">
-      <div className="px-6 py-4 border-b border-(--card-border)">
-        <div>
-          <h2 className="text-lg font-semibold text-primary-wh40k">
-            Member Management
-          </h2>
-          <div className="flex flex-wrap gap-4 mt-2 text-sm text-secondary-wh40k">
-            <span>{rosterCount} total members</span>
-            <span className="text-accent-wh40k">&middot;</span>
-            <span>{claimedProfiles} claimed profiles</span>
-            <span className="text-accent-wh40k">&middot;</span>
-            <span>{veteranCount} five-season veterans</span>
+    <FilterBar
+      inlineSearch
+      search={
+        <div className="flex min-w-0 flex-auto basis-64 items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-secondary-wh40k"
+              aria-hidden="true"
+            />
+            <Input
+              aria-label="Search Members"
+              type="search"
+              className="min-h-11 w-full pl-9 text-base sm:text-sm"
+              value={searchTerm}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Find a player"
+            />
           </div>
-        </div>
-      </div>
-
-      <div className="px-6 py-4">
-        <FilterBar
-          search={
-            <div className="flex flex-1 flex-col gap-2 md:max-w-md">
-              <label
-                htmlFor={searchId}
-                className="text-xs font-medium text-secondary-wh40k uppercase tracking-wide"
-              >
-                Search Members
-              </label>
-              <Input
-                id={searchId}
-                value={searchTerm}
-                onChange={(event) => onSearchChange(event.target.value)}
-                placeholder="Search by display name, Discord handle, role, or user ID..."
-              />
-            </div>
-          }
-          primaryFilters={
-            <div className="flex w-full flex-col gap-2 md:w-56">
-              <label
-                htmlFor={roleId}
-                className="text-xs font-medium text-secondary-wh40k uppercase tracking-wide"
-              >
-                Role Filter
-              </label>
-              <select
-                id={roleId}
-                value={roleFilter}
-                onChange={(event) =>
-                  onRoleFilterChange(event.target.value as RoleFilter)
-                }
-                className="w-full min-h-[44px] rounded-sm border border-(--card-border) bg-(--bg-secondary) px-3 py-2 text-sm text-primary-wh40k"
-              >
-                <option value="all">All Roles</option>
-                {roleOptions.map((role) => (
-                  <option key={role} value={role}>
-                    {getRoleDisplayName(role)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          }
-          activeCount={activeCount}
-          onReset={() => {
-            onSearchChange('')
-            onRoleFilterChange('all')
-          }}
-        >
-          <div className="flex flex-wrap gap-3 pt-2 text-xs text-secondary-wh40k">
+          <select
+            aria-label="Role Filter"
+            value={roleFilter}
+            onChange={(e) => onRoleFilterChange(e.target.value as RoleFilter)}
+            className="min-h-11 w-28 rounded-lg border border-(--card-border) bg-(--card-bg) pl-2 text-sm text-primary-wh40k [--select-arrow-space:1.5rem] [background-size:16px_16px] [background-position:right_4px_center] sm:w-36"
+          >
+            <option value="all">All roles</option>
             {roleOptions.map((role) => (
-              <span
-                key={role}
-                className="rounded-sm bg-(--bg-secondary) px-2 py-1"
-              >
-                {getRoleDisplayName(role)} · {roleBreakdown.get(role) ?? 0}
-              </span>
+              <option key={role} value={role}>
+                {getRoleDisplayName(role)} ({roleBreakdown.get(role) ?? 0})
+              </option>
             ))}
-          </div>
-        </FilterBar>
-      </div>
-    </div>
+          </select>
+        </div>
+      }
+      primaryFilters={
+        <div
+          role="group"
+          aria-label="Profile status"
+          className="grid min-w-0 grow basis-72 grid-cols-[0.88fr_1fr_1.06fr] gap-1 sm:flex sm:grow-0 sm:basis-auto"
+        >
+          {groups.map(({ value, label, count }) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={scope === value}
+              onClick={() => onScopeChange(value)}
+              className="no-transition flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-x-1 rounded-lg border border-(--card-border) bg-(--card-bg) px-0.5 py-1 text-xs font-semibold text-secondary-wh40k hover:bg-(--hover-bg) aria-pressed:border-(--primary) aria-pressed:bg-[color-mix(in_srgb,var(--primary)_12%,var(--card-bg))] aria-pressed:text-primary-wh40k sm:px-2 sm:text-sm"
+            >
+              {label} <span className="tabular-nums">{count}</span>
+            </button>
+          ))}
+        </div>
+      }
+      activeCount={
+        Number(!!searchTerm) +
+        Number(roleFilter !== 'all') +
+        Number(scope !== 'all')
+      }
+      onReset={() => {
+        onSearchChange('')
+        onRoleFilterChange('all')
+        onScopeChange('all')
+      }}
+    />
   )
 }

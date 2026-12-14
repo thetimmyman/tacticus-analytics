@@ -44,10 +44,22 @@ export function LapLedger({
   rarities = []
 }: LapLedgerProps) {
   const markerLabel = isLatestSeason ? 'Current' : 'Last lap'
+  // The damage-by-lap report covers Legendary and Mythic even when the
+  // token request changes scope. A ratio requires the same set of battles.
+  const comparable =
+    !rarities.length ||
+    (rarities.length === 2 &&
+      rarities.includes('Legendary') &&
+      rarities.includes('Mythic'))
   const meta = (
     <>
-      Season {season}
+      Season {season} · Legendary and Mythic damage
       {rarities.length > 0 && ` · tokens counted for ${rarities.join(', ')}`}
+      {!comparable && (
+        <span className="mt-1 block">
+          Per-token damage requires only Legendary and Mythic together.
+        </span>
+      )}
     </>
   )
 
@@ -92,7 +104,9 @@ export function LapLedger({
       align: 'right',
       sortValue: (row) => row.totalDamage ?? -1,
       render: (row) => (
-        <span className="tabular-nums">{damageText(row.totalDamage)}</span>
+        <span className="font-mono font-semibold tabular-nums text-primary-wh40k">
+          {damageText(row.totalDamage)}
+        </span>
       )
     },
     {
@@ -101,7 +115,7 @@ export function LapLedger({
       align: 'right',
       sortValue: (row) => row.tokens ?? -1,
       render: (row) => (
-        <span className="tabular-nums">{tokenText(row.tokens)}</span>
+        <span className="font-mono tabular-nums">{tokenText(row.tokens)}</span>
       )
     },
     {
@@ -110,7 +124,9 @@ export function LapLedger({
       align: 'right',
       sortValue: (row) => row.damagePerToken ?? -1,
       render: (row) => (
-        <span className="tabular-nums">{perTokenText(row.damagePerToken)}</span>
+        <span className="font-mono tabular-nums">
+          {perTokenText(row.damagePerToken)}
+        </span>
       )
     }
   ]
@@ -156,14 +172,20 @@ export function LapLedger({
       <div className="p-(--kit-pad) lg:p-0">
         <DataTable
           rows={rows}
-          columns={columns}
+          columns={
+            comparable
+              ? columns
+              : columns.filter((column) => column.key !== 'perToken')
+          }
           rowKey={(row) => `lap-${row.lap}`}
           defaultSort={{ key: 'lap', direction: 'asc' }}
           tableClassName="[&_td]:py-1.5"
           stickyHeader
           maxHeight="var(--ledger-max)"
           rowClassName={(row) =>
-            row.isCurrent ? '!bg-(--bg-secondary)' : undefined
+            row.isCurrent
+              ? '!bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] shadow-[inset_2px_0_0_var(--accent)]'
+              : undefined
           }
           mobileCard={(row) => (
             <MetricBar
@@ -187,11 +209,15 @@ export function LapLedger({
                   label: 'Tokens',
                   value: tokenText(row.tokens)
                 },
-                {
-                  key: 'perToken',
-                  label: 'Per token',
-                  value: perTokenText(row.damagePerToken)
-                }
+                ...(comparable
+                  ? [
+                      {
+                        key: 'perToken',
+                        label: 'Per token',
+                        value: perTokenText(row.damagePerToken)
+                      }
+                    ]
+                  : [])
               ]}
             />
           )}

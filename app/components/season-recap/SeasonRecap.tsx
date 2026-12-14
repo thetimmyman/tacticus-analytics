@@ -34,7 +34,7 @@ export function RecapDialog({
           variant="outline"
           type="button"
           disabled={disabled}
-          className="gap-2 whitespace-nowrap text-sm"
+          className="min-h-11 gap-1.5 whitespace-nowrap px-3 text-sm"
         >
           <Share2 size={16} aria-hidden />
           Share recap
@@ -48,7 +48,7 @@ export function RecapDialog({
           padding: 'clamp(12px, 2vw, 20px)',
           gap: '12px'
         }}
-        className="flex-col overflow-y-auto rounded-lg text-primary-wh40k"
+        className="flex-col overflow-y-auto overscroll-contain rounded-lg text-primary-wh40k"
       >
         <RadixDialogTitle className="pr-8">Share recap</RadixDialogTitle>
         <RadixDialogDescription className="sr-only">
@@ -94,7 +94,7 @@ const choices = {
   single: 'Single boss'
 } as const
 const selector =
-  'max-w-full min-h-9 min-w-0 appearance-none rounded-md border border-(--card-border) bg-(--dropdown-bg-solid) pl-2 pr-8 py-1.5 text-sm'
+  'max-w-full min-h-11 min-w-0 rounded-md border border-(--card-border) bg-(--dropdown-bg-solid) pl-2 pr-8 py-1.5 text-sm'
 
 export function RecapPreview(props: PreviewProps) {
   return <Preview key={props.guildCode + '|' + props.raid?.season} {...props} />
@@ -145,13 +145,13 @@ function Preview({ board, guildCode, raid }: PreviewProps) {
           <div
             role="group"
             aria-label="Report"
-            className="flex w-full flex-wrap gap-1 sm:w-auto"
+            className="grid w-full grid-cols-2 gap-1 sm:flex sm:w-auto sm:flex-wrap"
           >
             {views.map((key) => (
               <Button
                 type="button"
                 key={key}
-                className="min-h-9 grow px-1.5! whitespace-nowrap sm:grow-0 sm:px-3!"
+                className="min-h-11 grow px-1.5! whitespace-nowrap sm:grow-0 sm:px-3!"
                 size="sm"
                 variant={view === key ? 'default' : 'outline'}
                 aria-pressed={view === key}
@@ -173,10 +173,10 @@ function Preview({ board, guildCode, raid }: PreviewProps) {
           </p>
         )}
         {roster && (
-          <label className="inline-flex cursor-pointer items-center gap-2 py-1 text-sm">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 py-1 text-sm">
             <input
               type="checkbox"
-              className="size-4"
+              className="size-5 accent-(--accent)"
               checked={hidden}
               onChange={(e) => setHidden(e.target.checked)}
             />

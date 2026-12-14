@@ -1,4 +1,4 @@
-import { ShieldX } from 'lucide-react'
+import { RecoveryPanel } from '@/app/components/error/RecoveryPanel'
 import { createPageMetadata } from '@/app/lib/metadata'
 
 export const dynamic = 'force-dynamic'
@@ -9,22 +9,20 @@ export const metadata = createPageMetadata({
   path: '/auth/suspended'
 })
 
-/** No reason or identifier shown: that would tell a ban evader which handle to change. */
+/** Keep this notice generic for every account. */
 export default function Page() {
   return (
-    <div className="min-h-screen flex items-center justify-center p-6">
-      <div className="max-w-md w-full text-center space-y-4 p-8 rounded-lg bg-(--bg-secondary) border border-(--card-border)">
-        <ShieldX className="h-12 w-12 mx-auto text-red-400" />
-        <h1 className="text-2xl font-bold text-primary-wh40k">
-          Account Suspended
-        </h1>
-        <p className="text-secondary-wh40k">
-          This account has been suspended and cannot access Tacticus Analytics.
-        </p>
-        <p className="text-sm text-secondary-wh40k">
-          If you believe this is a mistake, contact an app administrator.
-        </p>
-      </div>
-    </div>
+    <RecoveryPanel
+      notice={{
+        kind: 'access',
+        title: 'Account suspended',
+        message:
+          'This account has been suspended and cannot access Tacticus Analytics.',
+        guidance:
+          'If you believe this is a mistake, contact an app administrator.',
+        primary: { href: '/faq#report-a-problem', label: 'Get support' },
+        secondary: { href: '/', label: 'Go home' }
+      }}
+    />
   )
 }

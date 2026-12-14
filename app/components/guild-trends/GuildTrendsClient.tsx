@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo } from 'react'
+import { EmptyState, PageHeader, SegmentedToggle } from '@tacticus/ui-kit'
+import { useId, useMemo, useState } from 'react'
 import {
   useGuildTrendsBatch,
   useGuildVsClusterBossPerformance
@@ -9,19 +10,17 @@ import type { GuildTrendsRow } from '@/app/lib/calculations/experimental/guild-t
 import type { GuildVsClusterBossRow } from '@/app/lib/calculations/experimental/guild-vs-cluster'
 import { GuildSeasonTable } from './GuildSeasonTable'
 import { PlayerSeasonRankingHeatmap } from './PlayerSeasonRankingHeatmap'
-import { GuildDamageTrendChart } from './GuildDamageTrendChart'
-import { GuildTokenTrendChart } from './GuildTokenTrendChart'
-import { GuildEfficiencyChart } from './GuildEfficiencyChart'
-import { GuildVsClusterRadar } from './GuildVsClusterRadar'
-import { GuildPerformanceTrendChart } from './GuildPerformanceTrendChart'
-import { GuildReliabilityTrendChart } from './GuildReliabilityTrendChart'
+import { TrendChartCard } from './TrendChartCard'
+import { BossComparison } from './BossComparison'
+import { ReportStatus } from './ReportStatus'
+type View = 'seasons' | 'players' | 'bosses'
 
 interface GuildTrendsClientProps {
   guildCode: string
   clusterCode: string
   latestSeason: string
   initialTrends?: GuildTrendsRow[]
-  initialRadar?: GuildVsClusterBossRow[]
+  initialBosses?: GuildVsClusterBossRow[]
 }
 
 export function GuildTrendsClient({
@@ -29,7 +28,7 @@ export function GuildTrendsClient({
   clusterCode,
   latestSeason,
   initialTrends,
-  initialRadar
+  initialBosses
 }: GuildTrendsClientProps) {
   const seasons = useMemo(() => {
     const latest = parseInt(latestSeason, 10)
@@ -37,93 +36,104 @@ export function GuildTrendsClient({
     return Array.from({ length: 10 }, (_, i) => String(latest - i))
   }, [latestSeason])
 
-  const {
-    data: trendsData,
-    isLoading,
-    error
-  } = useGuildTrendsBatch(guildCode, seasons, {
+  const id = useId()
+  const [selected, setSelected] = useState<View>('seasons')
+  const [showPlayers, setShowPlayers] = useState(false)
+  const hasCluster = !!clusterCode
+  const view = !hasCluster && selected === 'bosses' ? 'seasons' : selected
+  const trends = useGuildTrendsBatch(guildCode, seasons, {
     enabled: !!guildCode && seasons.length > 0,
     initialData: initialTrends
   })
-
-  const hasCluster = !!clusterCode
-  const { data: radarData } = useGuildVsClusterBossPerformance(
-    guildCode,
-    latestSeason,
-    {
-      enabled: hasCluster && !!guildCode && !!latestSeason,
-      initialData: initialRadar
-    }
-  )
-
-  const chronologicalData = useMemo(() => {
-    if (!trendsData) return []
-    return [...trendsData].sort(
-      (a, b) => parseInt(a.season, 10) - parseInt(b.season, 10)
-    )
-  }, [trendsData])
-
-  if (!guildCode) {
+  const bosses = useGuildVsClusterBossPerformance(guildCode, latestSeason, {
+    enabled: hasCluster && !!guildCode && view === 'bosses',
+    initialData: initialBosses
+  })
+  const options: View[] = hasCluster
+    ? ['seasons', 'players', 'bosses']
+    : ['seasons', 'players']
+  const tab = (name: View) => ({
+    id: id + '-' + name + '-panel',
+    'aria-labelledby': id + '-' + name,
+    role: 'tabpanel',
+    hidden: view !== name
+  })
+  const labels = { seasons: 'Seasons', players: 'Players', bosses: 'Bosses' }
+  const data = trends.data ?? []
+  if (!guildCode)
     return (
-      <div className="p-6 text-center">
-        <h1 className="heading-wh40k text-2xl mb-4">
-          Guild Performance Trends
-        </h1>
-        <p className="text-secondary-wh40k">
-          You must be a member of a guild to view guild trends.
-        </p>
+      <div className="space-y-(--kit-gap)">
+        <PageHeader title="Guild trends" />
+        <EmptyState title="No guild selected">
+          Join a guild to compare its raid seasons.
+        </EmptyState>
       </div>
     )
-  }
-
-  if (isLoading) {
-    return (
-      <div className="p-6 space-y-4">
-        <h1 className="heading-wh40k text-2xl">Guild Performance Trends</h1>
-        <div className="animate-pulse space-y-4">
-          <div className="h-64 bg-(--card-bg) rounded-lg" />
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="h-80 bg-(--card-bg) rounded-lg" />
-            <div className="h-80 bg-(--card-bg) rounded-lg" />
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (error || !chronologicalData.length) {
-    return (
-      <div className="p-6 text-center">
-        <h1 className="heading-wh40k text-2xl mb-4">
-          Guild Performance Trends
-        </h1>
-        <p className="text-secondary-wh40k">
-          No trend data available. Guild performance data will appear here once
-          battle data is recorded across multiple seasons.
-        </p>
-      </div>
-    )
-  }
-
   return (
-    <div className="p-6 space-y-6">
-      <h1 className="heading-wh40k text-2xl">Guild Performance Trends</h1>
-      <GuildSeasonTable data={chronologicalData} hasCluster={hasCluster} />
-      <PlayerSeasonRankingHeatmap
-        guildCode={guildCode}
-        latestSeason={latestSeason}
+    <div className="min-w-0 space-y-(--kit-gap) text-primary-wh40k">
+      <PageHeader
+        title="Guild trends"
+        description={
+          view === 'seasons'
+            ? 'Up to 10 seasons · Season ' + latestSeason + ' may be incomplete'
+            : view === 'players'
+              ? 'Completed seasons · Through S' + seasons[1]
+              : 'Season ' + latestSeason + ' · Compared with your cluster'
+        }
+        actions={
+          <SegmentedToggle<View>
+            semantics="tab"
+            label="Guild report"
+            idPrefix={id}
+            options={options.map((value) => ({
+              value,
+              label: labels[value],
+              controls: tab(value).id
+            }))}
+            className="no-transition w-full [&_button]:min-h-11 [&_button]:whitespace-nowrap [&_button]:px-2 [&_button]:text-sm sm:w-auto sm:[&_button]:px-4"
+            value={view}
+            onChange={(name) => {
+              setSelected(name)
+              if (name === 'players') setShowPlayers(true)
+            }}
+          />
+        }
       />
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <GuildDamageTrendChart data={chronologicalData} />
-        <GuildTokenTrendChart data={chronologicalData} />
+      <div {...tab('seasons')} className="space-y-(--kit-gap)">
+        <ReportStatus query={trends} name="Season history" />
+        {data.length ? (
+          <>
+            <TrendChartCard
+              key={guildCode + latestSeason}
+              data={data}
+              latestSeason={latestSeason}
+              hasCluster={hasCluster}
+            />
+            <GuildSeasonTable data={data} hasCluster={hasCluster} />
+          </>
+        ) : trends.isSuccess ? (
+          <EmptyState title="No qualifying battles">
+            Season history starts with a qualifying Legendary or Mythic boss
+            hit. Player rankings are available separately.
+          </EmptyState>
+        ) : null}
       </div>
-      <GuildEfficiencyChart data={chronologicalData} />
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {hasCluster && <GuildPerformanceTrendChart data={chronologicalData} />}
-        <GuildReliabilityTrendChart data={chronologicalData} />
+      <div {...tab('players')}>
+        {showPlayers && (
+          <PlayerSeasonRankingHeatmap
+            key={guildCode + latestSeason}
+            guildCode={guildCode}
+            latestSeason={latestSeason}
+          />
+        )}
       </div>
-      {hasCluster && radarData && radarData.length > 0 && (
-        <GuildVsClusterRadar data={radarData} season={latestSeason} />
+      {hasCluster && (
+        <div {...tab('bosses')} className="space-y-(--kit-gap)">
+          <ReportStatus query={bosses} name="Boss comparison" />
+          {bosses.data && (
+            <BossComparison data={bosses.data} season={latestSeason} />
+          )}
+        </div>
       )}
     </div>
   )

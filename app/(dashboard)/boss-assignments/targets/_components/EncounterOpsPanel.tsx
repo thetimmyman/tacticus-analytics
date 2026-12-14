@@ -7,7 +7,6 @@ import { useRef, useState } from 'react'
 import {
   BehaviourToggle,
   NotesInput,
-  OpsCard,
   RoleListInput,
   ThresholdPicker,
   type OpsRoleEntry,
@@ -45,7 +44,6 @@ export interface EncounterOpsPanelProps {
 type FieldStatus = { status: SaveStatus; note?: string }
 
 export function EncounterOpsPanel({
-  title,
   ops,
   canManage,
   loadFailed,
@@ -56,6 +54,7 @@ export function EncounterOpsPanel({
   reusableRoles,
   onSaved
 }: EncounterOpsPanelProps) {
+  const [savedNotes, setSavedNotes] = useState(ops.notes ?? '')
   const [roles, setRoles] = useState<OpsRoleEntry[]>(() =>
     ops.roleIds.map((id) => ({
       id,
@@ -121,39 +120,39 @@ export function EncounterOpsPanel({
   const statusLine = (field: string) => {
     const f = fields[field]
     if (!f || f.status === 'idle') return null
-    const tone =
-      f.status === 'error'
-        ? 'text-red-400'
-        : f.note
-          ? 'text-(--warning)'
-          : 'text-(--text-tertiary)'
+    const error = f.status === 'error'
     const label =
       f.status === 'saving'
         ? 'Saving…'
-        : f.status === 'error'
-          ? (f.note ?? 'Save failed')
+        : error
+          ? 'Change not saved. Try again.'
           : (f.note ?? 'Saved')
-    return <div className={`mt-1 text-[11px] ${tone}`}>{label}</div>
+    return (
+      <p
+        role={error ? 'alert' : 'status'}
+        className="mt-1 text-sm font-semibold wrap-anywhere"
+      >
+        {label}
+      </p>
+    )
   }
 
+  if (loadFailed)
+    return (
+      <p role="alert" className="pb-2 text-sm font-semibold">
+        Settings are unavailable. Close this panel and reload the rules to try
+        again.
+      </p>
+    )
+  const updatingRule = fields.behaviour?.status === 'saving'
   return (
-    <OpsCard
-      title={title}
-      description={
-        loadFailed
-          ? undefined
-          : isPrime
-            ? 'Applies to this prime only.'
-            : 'Main encounter — always expected.'
-      }
-    >
-      {loadFailed && (
-        <div className="rounded-md border border-[color-mix(in_srgb,var(--danger)_45%,transparent)] bg-(--danger-bg) px-3 py-2 text-xs text-(--danger)">
-          Ops settings could not be loaded. Editing is disabled so a failed read
-          can&apos;t be saved back as a change.
-        </div>
-      )}
-
+    <div className="divide-y divide-(--card-border) text-sm text-primary-wh40k [&>div]:py-2">
+      <p className="pb-2 text-sm text-secondary-wh40k">
+        Season {seasonNumber} ·{' '}
+        {isPrime
+          ? 'Applies to this prime only.'
+          : 'Main bosses are always included.'}
+      </p>
       <div>
         <RoleListInput
           label="Discord ping roles"
@@ -161,25 +160,22 @@ export function EncounterOpsPanel({
           reusableRoles={reusableRoles}
           disabled={disabled}
           onRememberRoles={() => {}}
-          onChange={(next) => {
-            setRoles(next)
-            // Require complete snowflakes: the regex also matches a 17-digit prefix of an 18-digit id.
-            const complete = next.every((r) => /^\d{17,20}$/.test(r.id.trim()))
-            if (!complete) return
+          onChange={async (next) => {
             const payload = next.map((r) => ({
               id: r.id.trim(),
               label: r.label
             }))
-            void run(
+            await run(
               'roles',
               () => saveEncounterRoles(ref, payload),
               JSON.stringify(payload)
-            ).catch(() => {})
+            )
+            setRoles(next)
           }}
         />
         {/* Roles are keyed (guild_code, boss_id), so they are not season-scoped. */}
-        <div className="mt-1 text-[11px] text-(--text-tertiary)">
-          Ping roles apply to every season, not just S{seasonNumber}.
+        <div className="mt-1 text-xs text-secondary-wh40k">
+          Changes to ping roles apply to every season.
         </div>
         {statusLine('roles')}
       </div>
@@ -187,26 +183,25 @@ export function EncounterOpsPanel({
       <div>
         <NotesInput
           label="Ping notes"
-          value={ops.notes ?? ''}
+          value={savedNotes}
           disabled={disabled}
           placeholder="Shown in the Herald Discord post for this encounter."
-          onChange={(value) =>
-            run('notes', () => saveEncounterNotes(ref, value))
-          }
+          onChange={async (value) => {
+            await run('notes', () => saveEncounterNotes(ref, value))
+            setSavedNotes(value)
+          }}
         />
         {statusLine('notes')}
       </div>
 
       {isPrime && (
         <div>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-            Rule
-          </div>
+          <div className="mb-1 text-sm font-semibold">Rule</div>
           <BehaviourToggle
             value={behaviour}
             disabled={disabled}
+            busy={updatingRule}
             onChange={(next) => {
-              setBehaviour(next)
               // run() records the failure and rethrows for the notes editor; swallow it here.
               void run('behaviour', () =>
                 saveEncounterBehaviour(ref, {
@@ -216,19 +211,19 @@ export function EncounterOpsPanel({
                   wasSkipped: behaviour === 'skip',
                   currentTargetTokens
                 })
-              ).catch(() => {})
+              )
+                .then(() => setBehaviour(next))
+                .catch(() => {})
             }}
           />
           {behaviour === 'threshold' && (
             <div className="mt-2">
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-(--text-tertiary)">
-                Threshold — HP remaining
-              </div>
+              <div className="mb-1 text-sm font-semibold">HP remaining</div>
               <ThresholdPicker
                 value={threshold}
                 disabled={disabled}
+                busy={updatingRule}
                 onChange={(next) => {
-                  setThreshold(next)
                   // The field status carries the error; swallow the rethrow.
                   void run('behaviour', () =>
                     saveEncounterBehaviour(ref, {
@@ -238,7 +233,9 @@ export function EncounterOpsPanel({
                       wasSkipped: false,
                       currentTargetTokens
                     })
-                  ).catch(() => {})
+                  )
+                    .then(() => setThreshold(next))
+                    .catch(() => {})
                 }}
               />
             </div>
@@ -248,11 +245,10 @@ export function EncounterOpsPanel({
       )}
 
       {!canManage && (
-        <div className="text-[11px] text-(--text-tertiary)">
-          Ops settings are read-only — officers and leaders of this guild can
-          edit them.
+        <div className="text-xs text-secondary-wh40k">
+          Guild officers and leaders can edit these settings.
         </div>
       )}
-    </OpsCard>
+    </div>
   )
 }

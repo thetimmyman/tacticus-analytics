@@ -66,7 +66,10 @@ export function AdminUnlinkModal({
 
       onMemberUpdate({
         player_id: member.player_id,
-        user_id: null
+        user_id: null,
+        hasApiKey: false,
+        api_key_is_valid: null,
+        discord_username: null
       })
       setSuccess({ priorUserId: result.prior_user_id ?? null })
     } catch (err) {
@@ -77,7 +80,12 @@ export function AdminUnlinkModal({
   }
 
   return (
-    <ModalShell onClose={onClose} titleId={titleId}>
+    <ModalShell
+      size="md"
+      contentClassName="wrap-anywhere [&_button]:min-h-11"
+      onClose={loading ? undefined : onClose}
+      titleId={titleId}
+    >
       <h3 id={titleId} className="text-lg font-semibold text-primary-wh40k">
         Unlink Player — <MemberName value={member.display_name} />
       </h3>
@@ -85,14 +93,14 @@ export function AdminUnlinkModal({
       {success ? (
         <div className="space-y-4">
           <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4">
-            <p className="text-sm text-emerald-200">
+            <p className="text-sm text-primary-wh40k">
               Unlinked successfully. <MemberName value={member.display_name} />{' '}
               can now re-claim only with a fresh single-use invite code at{' '}
               <code className="font-mono">/onboarding/claim</code>.
             </p>
             {success.priorUserId && (
-              <p className="text-xs text-emerald-300/70 mt-2 font-mono">
-                Prior user_id: {success.priorUserId}
+              <p className="text-xs text-primary-wh40k mt-2 font-mono">
+                Previous account · {success.priorUserId}
               </p>
             )}
           </div>
@@ -102,19 +110,17 @@ export function AdminUnlinkModal({
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
-            <p className="font-medium mb-1">Admin action: this will:</p>
-            <ul className="list-disc list-inside text-xs space-y-1 text-amber-200/90">
+          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-primary-wh40k">
+            <p className="font-medium mb-1">Unlinking this player will</p>
+            <ul className="list-disc list-inside text-xs space-y-1 text-primary-wh40k">
               <li>
-                Revoke the ownership attestation and clear player/Discord
-                authority
+                Revoke their ownership and remove their Discord connection
               </li>
-              <li>Clear the stored Tacticus API key (forces re-validation)</li>
-              <li>Write an audit row capturing your reason</li>
               <li>
-                Require a fresh exact single-use invite before anyone can bind
-                the slot again
+                Clear the stored Tacticus API key and require verification again
               </li>
+              <li>Record your reason in the audit log</li>
+              <li>Require a new single-use invite to claim this profile</li>
             </ul>
           </div>
 
@@ -135,13 +141,16 @@ export function AdminUnlinkModal({
               placeholder="e.g. Player reported leaked API key — clearing stale link so they can re-claim with fresh credentials."
               disabled={loading}
             />
-            <p className="mt-1 text-xs text-(--text-tertiary)">
+            <p className="mt-1 text-xs text-secondary-wh40k">
               {trimmedReason.length}/{MIN_REASON_LENGTH}+ chars
             </p>
           </div>
 
           {error && (
-            <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">
+            <div
+              role="alert"
+              className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-primary-wh40k"
+            >
               {error}
             </div>
           )}
@@ -155,7 +164,7 @@ export function AdminUnlinkModal({
               disabled={!reasonValid || loading}
               loading={loading}
               loadingText="Unlinking..."
-              className="bg-red-600 hover:bg-red-700"
+              className="bg-red-700! text-white! hover:bg-red-800!"
             >
               Unlink
             </Button>

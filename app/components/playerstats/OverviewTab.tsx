@@ -1,11 +1,14 @@
 import { matchingGuild } from './season-standings'
 import type { ReactNode } from 'react'
+import { ArrowUpRight } from 'lucide-react'
+import { useGuildStanding } from './hooks/useGuildStanding'
+import { RankPlot } from '@/app/components/ui/RankPlot'
+import { cn } from '@/app/lib/utils/cn'
 import {
   useGuildComparisonOverlay,
   weightedGuildDelta,
   VS_GUILD_NA
 } from './hooks/useGuildComparisonOverlay'
-import { useGuildStanding } from './hooks/useGuildStanding'
 import {
   formatDamage,
   formatNumber,
@@ -38,6 +41,27 @@ interface PlayerOverviewProps {
   userGuildCode?: string
   userGuildName?: string
   guildName?: string
+  onSeeHistory?: () => void
+}
+
+// Older reports use zero as a placeholder. Only those reports can fall back
+// to the season history. An explicit tie or missing benchmark is conclusive.
+function comparisonDelta(
+  value: number,
+  measured: boolean | undefined,
+  previous?: number,
+  previouslyMeasured?: boolean
+) {
+  if (measured === false || value === VS_GUILD_NA) return null
+  if (Number.isFinite(value) && (value !== 0 || measured === true)) return value
+  if (
+    measured === true ||
+    previouslyMeasured === false ||
+    previous === VS_GUILD_NA
+  )
+    return null
+  if (previous != null && Number.isFinite(previous)) return previous
+  return value === 0 ? 0 : null
 }
 
 export function PlayerOverview({
@@ -50,6 +74,7 @@ export function PlayerOverview({
   guildCode,
   userGuildCode = '',
   userGuildName = '',
+  onSeeHistory,
   guildName = ''
 }: PlayerOverviewProps) {
   const {
@@ -58,8 +83,8 @@ export function PlayerOverview({
     canCompare,
     isLoadingUserGuildAverages,
     comparisonFailed,
-    retryComparison,
     showingUserGuild,
+    retryComparison,
     effectiveStats,
     comparisonGuildLabel
   } = useGuildComparisonOverlay({
@@ -81,20 +106,25 @@ export function PlayerOverview({
   const seasonEntry = playerStats.historicalPerformance?.[selectedSeason]
   const guildEntry = matchingGuild(seasonEntry, guildCode ?? undefined)
 
-  // Older home reports used 0 when the score was unavailable. An explicit
-  // comparison flag or a selected-guild result makes a measured tie final.
-  const effectiveVsGuild =
-    Number.isFinite(effectiveStats.vsGuildAvg) &&
-    (showingUserGuild ||
-      playerStats.hasGuildComparison != null ||
-      effectiveStats.vsGuildAvg !== 0)
-      ? effectiveStats.vsGuildAvg
-      : (guildEntry?.vsGuild ?? effectiveStats.vsGuildAvg ?? VS_GUILD_NA)
-  const effectiveVsCluster =
-    Number.isFinite(playerStats.vsClusterAvg) &&
-    (playerStats.hasClusterComparison != null || playerStats.vsClusterAvg !== 0)
-      ? playerStats.vsClusterAvg
-      : (guildEntry?.vsCluster ?? playerStats.vsClusterAvg ?? VS_GUILD_NA)
+  const hasHits = playerStats.tokensUsed > 0 || playerStats.avgDamagePerHit > 0
+  const effectiveVsGuild = showingUserGuild
+    ? comparisonDelta(effectiveStats.vsGuildAvg, true)
+    : hasHits
+      ? comparisonDelta(
+          playerStats.vsGuildAvg,
+          playerStats.hasGuildComparison,
+          guildEntry?.vsGuild,
+          guildEntry?.hasGuildComparison
+        )
+      : null
+  const effectiveVsCluster = hasHits
+    ? comparisonDelta(
+        playerStats.vsClusterAvg,
+        playerStats.hasClusterComparison,
+        guildEntry?.vsCluster,
+        guildEntry?.hasClusterComparison
+      )
+    : null
 
   const effectiveClusterRank =
     playerStats.clusterRanking && playerStats.clusterRanking > 0
@@ -116,7 +146,27 @@ export function PlayerOverview({
       ? playerStats.totalPlayersInGuild
       : guildEntry?.totalPlayersInGuild
 
-  // Use the same token count for the tile and its budget.
+  const seasonNumber = Number(selectedSeason)
+  const recentRank = (key: 'guildRank' | 'clusterRank', latest?: number) => {
+    if (!Number.isInteger(seasonNumber) || seasonNumber < 2) return []
+    const start = Math.max(1, seasonNumber - 4)
+    return Array.from({ length: seasonNumber - start + 1 }, (_, index) => {
+      const season = start + index
+      const rank =
+        season === seasonNumber
+          ? latest
+          : playerStats.historicalPerformance?.[season]?.[key]
+      return rank && rank > 0 ? rank : null
+    })
+  }
+  const guildRanks = showingUserGuild
+    ? []
+    : recentRank('guildRank', effectiveGuildRank)
+  const clusterRanks = hasValidCluster
+    ? recentRank('clusterRank', effectiveClusterRank)
+    : []
+  const anyTrend = [guildRanks, clusterRanks].some(hasRankHistory)
+  // Resolve one token count for the tile and its budget.
   const tokensUsed =
     tokenAvailability?.tokensUsed ?? playerStats.tokensUsed ?? 0
   // No bomb equivalent in the guild-tokens payload.
@@ -244,26 +294,97 @@ export function PlayerOverview({
   })
 
   return (
-    <div className="space-y-6">
-      {/* Performance Summary */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium text-secondary-wh40k uppercase tracking-wider">
-          Performance Summary
-        </h3>
-
-        <div className="space-y-4">
-          {/* Rank leads, delta supports; two compact cards keep the rest above the fold. */}
+    <div className="min-w-0 space-y-4">
+      <div className="space-y-3">
+        <h3 className="sr-only">Performance Summary</h3>
+        {canCompare && (
           <div>
-            <SectionLabel withDivider={false}>Standing</SectionLabel>
-            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
+            <div
+              role="group"
+              aria-label="Compare against"
+              className="flex flex-wrap gap-1 rounded-xl border border-(--card-border) bg-(--surface-well) p-1 text-sm"
+            >
+              {[playerGuildLabel, userGuildLabel].map((label, index) => {
+                const isViewer = index === 1
+                return (
+                  <button
+                    type="button"
+                    key={index}
+                    aria-pressed={isCompareToUserGuild === isViewer}
+                    onClick={() => setCompareToUserGuild(isViewer)}
+                    className="min-h-11 min-w-0 flex-1 rounded-lg border border-transparent px-3 py-1.5 font-semibold wrap-anywhere text-secondary-wh40k transition-colors hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:font-bold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
+                  >
+                    <span className="block font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+                      {isViewer ? 'Your guild' : 'Player’s guild'}
+                    </span>
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+            {isCompareToUserGuild && (
+              <div
+                role="status"
+                className="mt-1 flex flex-wrap items-center gap-x-3 text-sm wrap-anywhere text-secondary-wh40k"
+              >
+                {isLoadingUserGuildAverages ? (
+                  `Loading averages for ${userGuildLabel}… Showing ${playerGuildLabel}.`
+                ) : comparisonFailed ? (
+                  <>
+                    Couldn’t load {userGuildLabel}. Showing {playerGuildLabel}.
+                    <button
+                      className="min-h-11 rounded-md font-semibold underline underline-offset-4"
+                      type="button"
+                      onClick={retryComparison}
+                    >
+                      Retry comparison
+                    </button>
+                  </>
+                ) : effectiveVsGuild == null ? (
+                  'No shared targets with scored hits this season.'
+                ) : (
+                  `Guild scores use matching targets and qualifying hits. The projected rank compares this player with ${userGuildLabel}. Encounter ranks stay with ${playerGuildLabel}.`
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {!hasHits && !playerStats.bombsUsed && !playerStats.sweeps && (
+          <p className="rounded-lg border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm text-secondary-wh40k">
+            No raid activity recorded for season {selectedSeason}. Ranks and
+            averages appear after qualifying battles.
+          </p>
+        )}
+        <div className="space-y-3">
+          <div>
+            <SectionLabel
+              className="flex-row! min-h-6 items-center! justify-between"
+              withDivider={false}
+              helper={
+                anyTrend &&
+                onSeeHistory && (
+                  <button
+                    type="button"
+                    className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primary-wh40k hover:bg-(--hover-bg)"
+                    onClick={onSeeHistory}
+                  >
+                    <span className="not-italic">Rank history</span>{' '}
+                    <ArrowUpRight aria-hidden size={15} />
+                  </button>
+                )
+              }
+            >
+              Standing
+            </SectionLabel>
+            <div
+              className={cn(
+                'grid gap-(--kit-gap)',
+                hasValidCluster ? 'grid-cols-2' : 'grid-cols-1'
+              )}
+            >
               <StandingTile
                 label={guildComparisonLabel}
-                delta={
-                  effectiveVsGuild === VS_GUILD_NA
-                    ? '—'
-                    : formatPercentageDiff(effectiveVsGuild, 0)
-                }
-                positive={effectiveVsGuild >= 0}
+                delta={effectiveVsGuild}
                 rank={showingUserGuild ? standing.rank : effectiveGuildRank}
                 total={showingUserGuild ? standing.total : effectiveGuildTotal}
                 scope={showingUserGuild ? 'projected' : 'in guild'}
@@ -273,7 +394,7 @@ export function PlayerOverview({
                   !standing.rank && (
                     <span
                       role="status"
-                      className="text-sm text-secondary-wh40k"
+                      className="flex flex-wrap items-center gap-x-2 text-sm text-secondary-wh40k"
                     >
                       <span>
                         {standing.loading
@@ -283,7 +404,7 @@ export function PlayerOverview({
                       {standing.retry && (
                         <button
                           type="button"
-                          className="ml-2 underline"
+                          className="min-h-11 rounded-lg px-1 font-semibold text-primary-wh40k underline underline-offset-4"
                           onClick={() => void standing.retry?.()}
                         >
                           Retry rank
@@ -292,19 +413,18 @@ export function PlayerOverview({
                     </span>
                   )
                 }
+                history={guildRanks}
+                season={seasonNumber}
               />
               {hasValidCluster && (
                 <StandingTile
                   label="vs Cluster Avg"
-                  delta={
-                    effectiveVsCluster === VS_GUILD_NA
-                      ? '—'
-                      : formatPercentageDiff(effectiveVsCluster, 0)
-                  }
-                  positive={(effectiveVsCluster ?? 0) >= 0}
+                  delta={effectiveVsCluster}
                   rank={effectiveClusterRank}
                   total={effectiveClusterTotal}
                   scope="in cluster"
+                  history={clusterRanks}
+                  season={seasonNumber}
                 />
               )}
             </div>
@@ -312,7 +432,7 @@ export function PlayerOverview({
 
           <div>
             <SectionLabel withDivider={false}>Damage</SectionLabel>
-            <div className="mt-2 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            <div className="mt-1 grid grid-cols-6 gap-px overflow-hidden rounded-xl border border-(--card-border) bg-(--card-border) [&>div]:col-span-2 [&>div:nth-child(-n+2)]:col-span-3 md:grid-cols-5 md:[&>div]:col-span-1 md:[&>div:nth-child(-n+2)]:col-span-1">
               {/* Total Damage sums battles and bombs; Avg Damage/Hit is battles-only, sans sweeps and 0-damage. */}
               <SummaryStat
                 label="Total Damage"
@@ -322,7 +442,7 @@ export function PlayerOverview({
               <SummaryStat
                 label="Avg Damage/Hit"
                 value={formatNumber(playerStats.avgDamagePerHit)}
-                caption="battles only, excl. sweeps & 0-dmg"
+                caption="excludes sweeps and zeroes"
               />
               <SummaryStat
                 label="Avg Score"
@@ -338,19 +458,19 @@ export function PlayerOverview({
               <SummaryStat
                 label="One-Shots"
                 value={formatNumber(oneShots)}
-                caption="killed at full HP"
+                caption="at full HP"
               />
               <SummaryStat
                 label="Sweeps"
                 value={formatNumber(sweeps)}
-                caption="killed below full HP"
+                caption="below full HP"
               />
             </div>
           </div>
 
           <div>
             <SectionLabel withDivider={false}>Economy</SectionLabel>
-            <div className="mt-2 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            <div className="mt-1 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-(--card-border) bg-(--card-border) md:grid-cols-4">
               <SummaryStat
                 label="Tokens Used"
                 value={
@@ -423,7 +543,7 @@ export function PlayerOverview({
               />
             </div>
             {/* Bombs get their own row, mirroring the token row. */}
-            <div className="mt-4 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            <div className="mt-1 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-(--card-border) bg-(--card-border) md:grid-cols-4">
               <SummaryStat
                 label="Bombs Used"
                 value={
@@ -497,76 +617,25 @@ export function PlayerOverview({
               />
             </div>
             {capBudget && (
-              <p className="mt-3 text-xs text-secondary-wh40k">
-                <span className="text-primary-wh40k">Burn timer</span> is the
-                total time still affordable at a full bank across the rest of
-                the season — the regeneration clock pauses when you are full, so
-                every minute there pushes future tokens back until one slips
-                past the season deadline. At zero, one is gone and the timer
-                resets to a full interval. Bombs work identically: the 18h
-                cooldown only runs once the bomb is spent, so a bomb sitting in
-                hand is burning the same way 3/3 tokens are.
-              </p>
+              <details className="text-sm text-secondary-wh40k">
+                <summary className="cursor-pointer rounded-lg py-3 font-medium text-primary-wh40k">
+                  How burn timers work
+                </summary>
+                <p>
+                  At 3 tokens or 1 bomb, regeneration pauses. The timer shows
+                  how long you can stay full and still earn every remaining
+                  refill this season. Spend one to pause the timer.
+                </p>
+                <p className="mt-2">
+                  When the timer reaches zero, one refill moves past the season
+                  deadline. The timer resets for the next refill. A bomb needs
+                  18 hours to recharge.
+                </p>
+              </details>
             )}
           </div>
         </div>
       </div>
-
-      {/* Cross-Guild Comparison Toggle */}
-      {canCompare && (
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <span className="text-secondary-wh40k">Compare against:</span>
-          <div className="flex max-w-full items-center gap-0.5 bg-(--card-bg) border border-(--card-border) rounded-lg p-0.5">
-            <button
-              type="button"
-              aria-pressed={!isCompareToUserGuild}
-              onClick={() => setCompareToUserGuild(false)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                !isCompareToUserGuild
-                  ? 'bg-primary-wh40k text-on-primary-wh40k'
-                  : 'text-secondary-wh40k hover:text-primary-wh40k'
-              }`}
-            >
-              {playerGuildLabel || 'Their Guild'}
-            </button>
-            <button
-              type="button"
-              aria-pressed={isCompareToUserGuild}
-              onClick={() => setCompareToUserGuild(true)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                isCompareToUserGuild
-                  ? 'bg-primary-wh40k text-on-primary-wh40k'
-                  : 'text-secondary-wh40k hover:text-primary-wh40k'
-              }`}
-            >
-              {userGuildLabel || 'Your Guild'}
-            </button>
-          </div>
-          {isLoadingUserGuildAverages && (
-            <span role="status" className="text-secondary-wh40k">
-              Loading averages for {userGuildLabel}…
-            </span>
-          )}
-          {comparisonFailed && (
-            <span role="status" className="text-secondary-wh40k">
-              Couldn’t load {userGuildLabel}. Showing {playerGuildLabel}.{' '}
-              <button
-                type="button"
-                onClick={retryComparison}
-                className="underline"
-              >
-                Retry
-              </button>
-            </span>
-          )}
-          {showingUserGuild && effectiveVsGuild === VS_GUILD_NA && (
-            <span role="status" className="text-secondary-wh40k">
-              No shared targets with scored hits this season.
-            </span>
-          )}
-        </div>
-      )}
-
       {/* Boss Detail */}
       <BossDetailSection
         bossStats={effectiveStats.bossStats ?? {}}
@@ -576,7 +645,8 @@ export function PlayerOverview({
         guildCode={guildCode}
         season={selectedSeason}
         guildLabel={guildComparisonLabel}
-        guildRankTitle={showingUserGuild ? 'Home Guild Rank' : 'Guild Rank'}
+        homeGuild={playerGuildLabel}
+        showHomeRank={showingUserGuild}
       />
     </div>
   )
@@ -584,52 +654,106 @@ export function PlayerOverview({
 
 interface StandingTileProps {
   label: string
-  delta: string
-  positive: boolean
+  delta: number | null
   rank?: number
   total?: number
   scope: 'in guild' | 'in cluster' | 'projected'
   rankStatus?: ReactNode
+  history: (number | null)[]
+  season: number
 }
 
-// Rank headline with the vs-avg delta as support; delta when no rank.
+function hasRankHistory(ranks: (number | null)[]) {
+  return ranks.filter((rank) => rank != null).length > 1
+}
+
 function StandingTile({
   label,
   delta,
-  positive,
   rank,
   total,
   scope,
-  rankStatus
+  rankStatus,
+  history,
+  season
 }: StandingTileProps) {
-  const hasRank = Boolean(rank && total)
-  const deltaClass =
-    delta === '—'
-      ? 'text-secondary-wh40k'
-      : positive
-        ? 'text-green-400'
-        : 'text-red-400'
+  const hasRank = Boolean(rank && rank > 0 && total && total > 0)
+  const hasDelta = delta != null && Number.isFinite(delta)
+  const first = season - history.length + 1
+  const summary = history
+    .map(
+      (place, index) =>
+        'S' + (first + index) + ' ' + (place ? '#' + place : 'unranked')
+    )
+    .join(', ')
   return (
-    <div className="rounded-lg border border-(--card-border) border-l-2 border-l-(--accent) bg-(--card-bg) px-4 py-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-sm text-secondary-wh40k">{label}</div>
-        {hasRank && (
-          <div className={`text-sm font-semibold ${deltaClass}`}>{delta}</div>
-        )}
+    <div
+      className={cn(
+        'grid min-w-0 grid-cols-1 gap-1.5 rounded-xl border border-(--card-border) bg-(--card-bg) bg-linear-to-br from-[color-mix(in_srgb,var(--accent)_7%,transparent)] to-transparent p-(--kit-pad)',
+        hasRank &&
+          hasRankHistory(history) &&
+          'xl:grid-cols-[minmax(0,1fr)_46%] xl:items-center xl:gap-x-6'
+      )}
+    >
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5 text-xs sm:text-sm xl:justify-start xl:gap-x-2">
+        <span className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k wrap-anywhere">
+          {label}
+        </span>
+        <span
+          className={cn(
+            'font-mono font-bold tabular-nums',
+            !hasRank && 'w-full text-2xl',
+            !hasDelta || !delta
+              ? 'text-primary-wh40k'
+              : delta > 0
+                ? 'text-(--success)'
+                : 'text-(--danger)'
+          )}
+        >
+          {hasDelta ? (
+            formatPercentageDiff(delta, 1)
+          ) : (
+            <>
+              <span aria-hidden>—</span>
+              <span className="sr-only">No comparison</span>
+            </>
+          )}
+        </span>
       </div>
-      {hasRank ? (
-        <div className="mt-1 flex items-baseline gap-2">
-          <span className="text-3xl font-bold text-(--accent)">#{rank}</span>
-          <span className="text-sm text-secondary-wh40k">
+      {hasRank && (
+        <div className="mt-auto flex flex-wrap items-baseline gap-x-1.5 xl:mt-0 tabular-nums">
+          <span className="font-mono text-2xl leading-tight font-bold tracking-tight text-primary-wh40k sm:text-3xl">
+            #{rank}
+          </span>
+          <span className="min-w-0 text-xs wrap-anywhere text-secondary-wh40k sm:text-sm">
             {scope === 'projected'
               ? `projected vs ${total} ${total === 1 ? 'player' : 'players'}`
               : `of ${total} ${scope}`}
           </span>
         </div>
-      ) : (
-        <div className="mt-1 flex flex-wrap items-baseline gap-2">
-          <div className={`text-3xl font-bold ${deltaClass}`}>{delta}</div>
-          {rankStatus}
+      )}
+      {!hasRank && rankStatus}
+      {hasRank && hasRankHistory(history) && (
+        <div
+          role="img"
+          title={summary}
+          aria-label={'Rank ' + scope + ', ' + summary}
+          className="flex flex-wrap items-center justify-between gap-x-1 border-t border-(--card-border) pt-1 text-xs tabular-nums text-secondary-wh40k sm:justify-start sm:gap-x-2 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:block xl:border-t-0 xl:pt-0"
+        >
+          <div className="min-w-0 xl:hidden">
+            <RankPlot small primary={history} />
+          </div>
+          <div className="hidden xl:block">
+            <RankPlot primary={history} />
+            <div className="mt-1 flex justify-between">
+              {history.map((_, i) => (
+                <span key={first + i}>S{first + i}</span>
+              ))}
+            </div>
+          </div>
+          <span className="xl:hidden">
+            S{first}–{season}
+          </span>
         </div>
       )}
     </div>
@@ -640,46 +764,25 @@ interface SummaryStatProps {
   label: string
   value: string
   className?: string
-  accent?: boolean
-  emphasis?: boolean
-  /** Line under the value: source, countdown, status pip. */
   caption?: ReactNode
-  captionClassName?: string
 }
 
-function SummaryStat({
-  label,
-  value,
-  className = '',
-  accent,
-  emphasis,
-  caption,
-  captionClassName = ''
-}: SummaryStatProps) {
+function SummaryStat({ label, value, className, caption }: SummaryStatProps) {
   return (
-    <div>
-      <div className="text-sm text-secondary-wh40k">{label}</div>
+    <div className="min-w-0 bg-(--card-bg) p-2.5 wrap-anywhere sm:p-(--kit-pad)">
+      <div className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+        {label}
+      </div>
       <div
-        className={[
-          'text-xl font-bold',
-          accent ? 'text-(--accent)' : 'text-primary-wh40k',
-          emphasis ? 'text-(--primary)' : '',
+        className={cn(
+          'mt-0.5 font-mono text-lg font-bold tracking-tight tabular-nums text-primary-wh40k sm:text-xl',
           className
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        )}
       >
         {value}
       </div>
       {caption && (
-        <div
-          className={[
-            'text-xs mt-1',
-            captionClassName || 'text-secondary-wh40k'
-          ].join(' ')}
-        >
-          {caption}
-        </div>
+        <div className="mt-0.5 text-xs text-secondary-wh40k">{caption}</div>
       )}
     </div>
   )

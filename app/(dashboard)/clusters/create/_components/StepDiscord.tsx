@@ -1,114 +1,70 @@
 'use client'
-
-import { Input, Label } from '@tacticus/ui-kit'
-
+import { Input } from '@tacticus/ui-kit'
 import type { DiscordStepProps } from '../_lib/cluster-types'
+import { Field, SkipStep } from './Field'
 
 export function StepDiscord({
   data,
   setData,
-  errors = {},
   skipDiscord,
-  setSkipDiscord
+  setSkipDiscord,
+  errors = {}
 }: DiscordStepProps) {
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-bold text-primary-wh40k">
-          Discord Integration
-        </h2>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={skipDiscord}
-            onChange={(e) => setSkipDiscord(e.target.checked)}
-            className="rounded-sm"
-          />
-          <span className="text-sm text-secondary-wh40k">Skip this step</span>
-        </label>
-      </div>
-
-      {!skipDiscord && (
-        <>
-          <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-4">
-            <p className="text-sm text-(--accent)">
-              <strong>Optional:</strong> Connect your Discord server for
-              notifications and community features.
-            </p>
-          </div>
-
-          <div>
-            <Label>Discord Server ID</Label>
-            <Input
-              value={data.discordServerId}
-              onChange={(e) =>
-                setData({ ...data, discordServerId: e.target.value })
+    <>
+      <SkipStep
+        label="Skip Discord"
+        checked={skipDiscord}
+        change={setSkipDiscord}
+      />
+      {skipDiscord ? (
+        <p className="text-sm text-secondary-wh40k">
+          Discord details won’t be submitted.
+        </p>
+      ) : (
+        <div className="space-y-(--kit-pad)">
+          {(
+            [
+              ['discordServerId', 'Discord server ID', 'text'],
+              ['discordInviteUrl', 'Discord invite URL', 'url'],
+              ['discordWebhookUrl', 'Discord webhook URL', 'password']
+            ] as const
+          ).map(([id, label, type]) => (
+            <Field
+              key={id}
+              id={id}
+              label={label}
+              error={errors[id]}
+              hint={
+                type === 'password'
+                  ? 'Copy the webhook URL from your channel settings. Keep it private.'
+                  : undefined
               }
-              placeholder="e.g., 1234567890123456789"
-            />
-            <p className="text-xs text-secondary-wh40k mt-1">
-              Your Discord server&apos;s ID
-            </p>
-          </div>
-
-          <div>
-            <Label>Discord Invite URL</Label>
-            <Input
-              value={data.discordInviteUrl}
-              onChange={(e) =>
-                setData({ ...data, discordInviteUrl: e.target.value })
-              }
-              placeholder="https://discord.gg/yourinvite"
-            />
-            {errors.discordInviteUrl && (
-              <p className="text-red-400 text-sm mt-1">
-                {errors.discordInviteUrl}
-              </p>
-            )}
-            <p className="text-xs text-secondary-wh40k mt-1">
-              Public invite link for new members
-            </p>
-          </div>
-
-          <div>
-            <Label>Discord Webhook URL</Label>
-            <Input
-              value={data.discordWebhookUrl}
-              onChange={(e) =>
-                setData({ ...data, discordWebhookUrl: e.target.value })
-              }
-              placeholder="https://discord.com/api/webhooks/..."
-              type="text"
-              className="font-mono"
-              autoComplete="off"
-              data-form-type="other"
-              data-lpignore="true"
-              data-1p-ignore="true"
-            />
-            {errors.discordWebhookUrl && (
-              <p className="text-red-400 text-sm mt-1">
-                {errors.discordWebhookUrl}
-              </p>
-            )}
-            <p className="text-xs text-secondary-wh40k mt-1">
-              For sending notifications to your Discord channel
-            </p>
-          </div>
-
-          <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4">
-            <h3 className="font-semibold text-yellow-400 mb-2">
-              How to get a Discord Webhook:
-            </h3>
-            <ol className="list-decimal list-inside space-y-1 text-sm text-amber-200">
-              <li>Go to your Discord server settings</li>
-              <li>Navigate to Integrations → Webhooks</li>
-              <li>Click &quot;New Webhook&quot;</li>
-              <li>Choose the channel for notifications</li>
-              <li>Copy the webhook URL</li>
-            </ol>
-          </div>
-        </>
+            >
+              <Input
+                id={id}
+                type={type}
+                className="min-h-11"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                value={data[id]}
+                placeholder="Optional"
+                onChange={(e) =>
+                  setData({ ...data, [id]: e.target.value.trim() })
+                }
+                aria-invalid={!!errors[id]}
+                aria-describedby={
+                  errors[id] || type === 'password' ? id + '-hint' : undefined
+                }
+              />
+            </Field>
+          ))}
+        </div>
       )}
-    </div>
+    </>
   )
 }

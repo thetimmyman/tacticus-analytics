@@ -129,20 +129,26 @@ describe('RecommendedTeamsPanel — desktop table', () => {
   it('keeps canonical DataTable headers and chrome while loading', () => {
     const loaded = renderPanel([team()])
     const loadedTable = loaded.container.querySelector('table')!
-    const loadedHeaders = Array.from(loadedTable.querySelectorAll('th')).map(
-      (header) => header.textContent
-    )
+    const loadedHeaders = Array.from(
+      loadedTable.querySelectorAll('thead th')
+    ).map((header) => header.textContent)
+    expect(
+      loadedTable.querySelector('tbody th[scope="row"]')?.textContent
+    ).toContain('M1 HiveTyrantKronos')
     const loadedHeaderChrome = loadedTable.querySelector('thead')!.className
     const loadedTableChrome = loadedTable.className
     loaded.unmount()
 
     const loading = renderPanel([], 'all', true)
     const loadingTable = loading.container.querySelector('table')!
-    const loadingHeaders = Array.from(loadingTable.querySelectorAll('th')).map(
-      (header) => header.textContent
-    )
+    const loadingHeaders = Array.from(
+      loadingTable.querySelectorAll('thead th')
+    ).map((header) => header.textContent)
 
     expect(loadingHeaders).toEqual(loadedHeaders)
+    expect(loadingTable.querySelectorAll('tbody th[scope="row"]')).toHaveLength(
+      SKELETON_ROW_IDS.length
+    )
     expect(loadingTable.querySelector('thead')!.className).toBe(
       loadedHeaderChrome
     )
@@ -161,6 +167,7 @@ describe('RecommendedTeamsPanel — desktop table', () => {
     const table = screen.getByRole('table')
     expect(within(table).queryByText(/FilteredOutBoss/)).toBeNull()
     expect(screen.queryByText(/No data available/)).toBeNull()
+    expect(within(table).getByText('No picks match these filters')).toBeTruthy()
   })
 })
 

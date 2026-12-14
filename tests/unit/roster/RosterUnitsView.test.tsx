@@ -10,7 +10,7 @@ import { RosterUnitsView } from '@/app/(dashboard)/roster/components/RosterUnits
 import type { ProcessedRosterUnit } from '@/app/(dashboard)/roster/_lib/process-units'
 import type { RosterFiltersApi } from '@/app/(dashboard)/roster/_lib/useRosterFilters'
 
-// View mode is CSS-gated, so both grid and table exist in jsdom; assert the table.
+// The detail view uses responsive rows and phone cards from one ordered list.
 
 const baseUnit: ProcessedRosterUnit = {
   id: 'unit-1',
@@ -157,6 +157,68 @@ describe('roster level and ability badges', () => {
     expect(within(row).getByText('Lv 8')).toBeTruthy()
   })
 
+  it('opens a two-column comparison, keeps the first selection through filtering and distinguishes missing levels', async () => {
+    const roster = (list: ProcessedRosterUnit[]) => (
+      <RosterUnitsView
+        units={list}
+        totalFilteredCount={list.length}
+        viewMode="grid"
+        rf={makeRf()}
+      />
+    )
+    const { rerender } = render(roster(withAbilities))
+    fireEvent.click(screen.getByRole('button', { name: 'Alpha details' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.click(dialog.getByRole('button', { name: /^compare/i }))
+    expect(
+      dialog.getByRole('columnheader', { name: 'Alpha' })
+    ).toBeInTheDocument()
+    expect(
+      dialog.getByRole('columnheader', { name: 'Beta' })
+    ).toBeInTheDocument()
+    expect(
+      dialog.getByRole('row', { name: /Active.*35.*Not recorded/i })
+    ).toBeInTheDocument()
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    rerender(roster([withAbilities[1]!]))
+    expect(screen.getByText('Alpha')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Beta details' }))
+    const comparison = within(await screen.findByRole('dialog'))
+    expect(comparison.getByRole('row', { name: /Level.*60.*8/ })).toBeVisible()
+    fireEvent.click(
+      comparison.getByRole('button', { name: /Clear comparison/ })
+    )
+    expect(comparison.queryByRole('columnheader', { name: 'Alpha' })).toBeNull()
+  })
+
+  it('navigates the ordered roster from a table row and keeps the endpoints bounded', async () => {
+    render(
+      <RosterUnitsView
+        units={units}
+        totalFilteredCount={units.length}
+        viewMode="table"
+        rf={makeRf()}
+      />
+    )
+    const table = within(screen.getByRole('table'))
+    fireEvent.click(table.getByRole('button', { name: 'Beta details' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Beta' })).toBeVisible()
+    fireEvent.keyDown(dialog, { key: 'ArrowRight' })
+    expect(within(dialog).getByRole('heading', { name: 'Gamma' })).toBeVisible()
+    expect(
+      within(dialog).getByRole('button', { name: 'Next character' })
+    ).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'ArrowLeft' })
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Previous character' })
+    )
+    expect(within(dialog).getByRole('heading', { name: 'Alpha' })).toBeVisible()
+    expect(
+      within(dialog).getByRole('button', { name: 'Previous character' })
+    ).toBeDisabled()
+  })
+
   it('labels the tile ability levels for assistive technology', () => {
     render(
       <RosterUnitsView
@@ -167,8 +229,8 @@ describe('roster level and ability badges', () => {
       />
     )
     const tile = screen.getByRole('button', { name: 'Alpha details' })
-    expect(within(tile).getByText('Active ability level 35')).toBeTruthy()
-    expect(within(tile).getByText('Passive ability level 32')).toBeTruthy()
-    expect(within(tile).getByText('Lv 60')).toBeTruthy()
+    expect(tile).toHaveAccessibleDescription(/Active ability level 35/)
+    expect(tile).toHaveAccessibleDescription(/Passive ability level 32/)
+    expect(screen.getByText('Lv 60')).toBeVisible()
   })
 })

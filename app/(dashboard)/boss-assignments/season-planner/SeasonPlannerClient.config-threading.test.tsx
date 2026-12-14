@@ -885,17 +885,18 @@ describe(
       fireEvent.click(screen.getByText('Generate Plan'))
       await waitFor(() => expect(generateUrls().length).toBeGreaterThan(0))
 
-      const saveButton = screen.getByRole('button', {
-        name: /save plan/i
-      }) as HTMLButtonElement
-      await waitFor(() => expect(saveButton.disabled).toBe(false))
+      const saveButton = () =>
+        screen.getByRole('button', {
+          name: /save plan/i
+        }) as HTMLButtonElement
+      await waitFor(() => expect(saveButton().disabled).toBe(false))
 
       fireEvent.change(screen.getByLabelText(/lookback days/i), {
         target: { value: '45' }
       })
 
       await waitFor(() => {
-        expect(saveButton.disabled).toBe(true)
+        expect(saveButton().disabled).toBe(true)
         expect(
           screen.getByText(
             /generate a plan or load a saved plan to view output/i

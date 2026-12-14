@@ -1,119 +1,88 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { UserRole } from '@tacticus/app-core/types'
+import { Activity, CircleAlert } from 'lucide-react'
+import type { UserRole } from '@tacticus/app-core/types'
 import { createComponentLogger } from '@/app/lib/logging/client'
 const logger = createComponentLogger('components.dashboard.SystemHealthWidget')
 
+const checks = [
+  ['database', 'Database'],
+  ['auth', 'Sign-in'],
+  ['calculations', 'Metrics']
+] as const
 interface HealthStatus {
   status: 'healthy' | 'degraded' | 'unhealthy'
-  checks: {
-    database: { status: string }
-    auth: { status: string }
-    calculations: { status: string }
-  }
+  checks?: Partial<Record<(typeof checks)[number][0], { status?: unknown }>>
 }
 
-interface SystemHealthWidgetProps {
-  userRole?: UserRole
+function isStatus(value: unknown): value is HealthStatus {
+  if (!value || typeof value !== 'object' || !('status' in value)) return false
+  return (
+    value.status === 'healthy' ||
+    value.status === 'degraded' ||
+    value.status === 'unhealthy'
+  )
 }
 
-export function SystemHealthWidget({ userRole }: SystemHealthWidgetProps) {
-  const [health, setHealth] = useState<HealthStatus | null>(null)
-  const [loading, setLoading] = useState(true)
+function describeCheck(status: unknown) {
+  if (status === 'pass') return 'Available'
+  if (status === 'fail') return 'Unavailable'
+  return 'Unknown'
+}
 
+export function SystemHealthWidget({ userRole }: { userRole?: UserRole }) {
+  const [health, setHealth] = useState<HealthStatus | null>()
   useEffect(() => {
-    fetchHealth()
+    const controller = new AbortController()
+    async function fetchHealth() {
+      try {
+        // A degraded service may return a useful report with a non-2xx response.
+        const response = await fetch('/api/health', {
+          signal: controller.signal
+        })
+        const report: unknown = await response.json()
+        if (!controller.signal.aborted)
+          setHealth(isStatus(report) ? report : null)
+      } catch (err) {
+        if (controller.signal.aborted) return
+        logger.error({ err }, 'Failed to fetch health status')
+        setHealth(null)
+      }
+    }
+    void fetchHealth()
     const interval = setInterval(fetchHealth, 5 * 60 * 1000)
-    return () => clearInterval(interval)
+    return () => {
+      controller.abort()
+      clearInterval(interval)
+    }
   }, [])
-
-  const fetchHealth = async () => {
-    try {
-      const res = await fetch('/api/health')
-      const data = await res.json()
-      setHealth(data)
-    } catch (err) {
-      logger.error({ err: err }, 'Failed to fetch health status:')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  if (loading || !health) {
+  if (
+    health === undefined ||
+    (health?.status === 'healthy' && userRole !== 'leader')
+  )
     return null
-  }
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'healthy':
-      case 'pass':
-        return 'bg-green-500'
-      case 'degraded':
-        return 'bg-amber-500'
-      case 'unhealthy':
-      case 'fail':
-        return 'bg-red-500'
-      default:
-        return 'bg-(--card-bg)'
-    }
-  }
-
-  const allHealthy = health.status === 'healthy'
-
-  if (allHealthy && userRole !== 'leader') {
-    return null
-  }
-
+  const Icon = health?.status === 'healthy' ? Activity : CircleAlert
   return (
     <div
-      className={`rounded-lg p-3 sm:p-4 ${
-        allHealthy
-          ? 'bg-green-500/10 border border-green-500/30'
-          : health.status === 'degraded'
-            ? 'bg-amber-500/10 border border-amber-500/30'
-            : 'bg-red-500/10 border border-red-500/30'
-      }`}
+      role="status"
+      className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) py-2 text-sm text-primary-wh40k"
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-2 sm:space-x-3">
-          <div
-            className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full ${getStatusColor(health.status)} animate-pulse`}
-          />
-          <div>
-            <h3 className="text-xs sm:text-sm font-medium text-primary-wh40k">
-              System Status:{' '}
-              {health.status.charAt(0).toUpperCase() + health.status.slice(1)}
-            </h3>
-            <div className="flex flex-wrap items-center gap-2 sm:gap-0 sm:space-x-4 mt-1 text-[11px] sm:text-xs text-secondary-wh40k">
-              <span className="flex items-center space-x-1">
-                <div
-                  className={`w-2 h-2 rounded-full ${getStatusColor(health.checks.database.status)}`}
-                />
-                <span>Database</span>
-              </span>
-              <span className="flex items-center space-x-1">
-                <div
-                  className={`w-2 h-2 rounded-full ${getStatusColor(health.checks.auth.status)}`}
-                />
-                <span>Auth</span>
-              </span>
-              <span className="flex items-center space-x-1">
-                <div
-                  className={`w-2 h-2 rounded-full ${getStatusColor(health.checks.calculations.status)}`}
-                />
-                <span>Metrics</span>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {userRole === 'leader' && (
-          <span className="text-xs text-secondary-wh40k">
-            {/* Monitoring dashboard removed during cleanup */}
+      <span className="flex items-center gap-2 font-semibold">
+        <Icon aria-hidden size={17} className="shrink-0" />
+        {health
+          ? 'Service status · ' + health.status
+          : 'Service status unavailable'}
+      </span>
+      {health &&
+        checks.map(([key, label]) => (
+          <span className="text-xs text-secondary-wh40k" key={key}>
+            {label}{' '}
+            <strong className="font-semibold text-primary-wh40k">
+              {describeCheck(health.checks?.[key]?.status)}
+            </strong>
           </span>
-        )}
-      </div>
+        ))}
     </div>
   )
 }

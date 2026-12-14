@@ -4,9 +4,9 @@
  * their `cluster_code`. Keep in sync with those gates.
  */
 export const PLAYER_STATS_AUDIENCE: readonly string[] = [
-  'The player themselves',
-  'Officers & leaders in their cluster'
+  'the player',
+  'all officers and leaders in their cluster'
 ] as const
 
 export const PLAYER_STATS_AUDIENCE_FOOTNOTE =
-  'Cluster-wide, not guild-only: any officer or leader of a guild in the same cluster can open this page.'
+  'Officers and leaders of every guild in the same cluster can open this report.'

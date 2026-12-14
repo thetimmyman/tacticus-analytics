@@ -30,14 +30,14 @@ function TokenAlertNudgeCard() {
     >
       <div className="flex items-start gap-3 sm:gap-4">
         <span
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-(--accent)"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-primary-wh40k"
           style={{ backgroundColor: accentMix(14) }}
         >
           <BellRing className="h-5 w-5" aria-hidden />
         </span>
 
         <div className="min-w-0 flex-1">
-          <p className="text-2xs font-bold uppercase tracking-wider text-(--accent)">
+          <p className="text-xs font-semibold uppercase tracking-wider text-secondary-wh40k">
             New feature
           </p>
           <h2
@@ -51,20 +51,16 @@ function TokenAlertNudgeCard() {
             minutes before they cap, or every time you gain one.
           </p>
           {!linked && (
-            <p className="mt-1 text-xs text-(--text-tertiary)">
+            <p className="mt-1 text-xs text-secondary-wh40k">
               Token alerts need a linked Discord account.
             </p>
           )}
 
           {/* Column on narrow phones so the CTA never crowds the dismiss control. */}
-          <div className="mt-3 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
+          <div className="mt-3 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
             <Link
               href={tokenAlertNudgeHref(linked)}
-              className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-semibold text-(--accent) transition-colors duration-fast"
-              style={{
-                borderColor: accentMix(35),
-                backgroundColor: accentMix(10)
-              }}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-4 py-2 text-sm font-semibold text-on-cta-wh40k hover:from-(--cta-to) hover:to-(--cta-from) hover:filter-none focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               {tokenAlertNudgeCta(linked)}
               <ChevronRight className="h-4 w-4" aria-hidden />
@@ -73,7 +69,7 @@ function TokenAlertNudgeCard() {
             <button
               type="button"
               onClick={dismiss}
-              className="text-xs text-secondary-wh40k underline hover:text-primary-wh40k"
+              className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-secondary-wh40k underline underline-offset-4 hover:text-primary-wh40k focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               Dismiss
             </button>

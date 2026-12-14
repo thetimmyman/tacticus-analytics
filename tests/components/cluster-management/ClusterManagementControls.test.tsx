@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { GuildTableRow } from '@/app/(dashboard)/leaderboards/components/cluster-management/components/GuildTableRow'
-import { GuildCard } from '@/app/(dashboard)/leaderboards/components/cluster-management/components/GuildCard'
+import { GuildEditor } from '@/app/(dashboard)/leaderboards/components/cluster-management/components/GuildEditor'
 import { DiscordBotSection } from '@/app/(dashboard)/leaderboards/components/cluster-management/components/DiscordBotSection'
 import { GuildTable } from '@/app/(dashboard)/leaderboards/components/cluster-management/components/GuildTable'
 import ClusterManagement from '@/app/(dashboard)/leaderboards/components/cluster-management/ClusterManagement'
@@ -91,12 +90,9 @@ vi.mock(
 vi.mock(
   '@/app/(dashboard)/leaderboards/components/cluster-management/components',
   () => ({
-    ClusterHeader: () => null,
-    LeaderWarningBanner: () => null,
     AddGuildForm: () => null,
     DeleteConfirmDialog: () => null,
     GuildTable: () => null,
-    GuildCards: () => null,
     DiscordBotSection: () => null
   })
 )
@@ -161,109 +157,43 @@ const guildInvite = {
 }
 
 describe('cluster management labelled controls', () => {
-  it('GuildTableRow edit row labels its icon-only buttons and inputs', () => {
-    render(
-      <table>
-        <tbody>
-          <GuildTableRow
-            {...commonProps}
-            isEditing
-            editedGuild={guild}
-            onEditedGuildChange={vi.fn()}
-          />
-        </tbody>
-      </table>
-    )
-
-    expect(screen.getByLabelText('API key')).toBeTruthy()
+  it('labels the shared editor and masks the replacement field', () => {
+    render(<GuildEditor {...commonProps} editedGuild={guild} />)
+    expect(screen.getByLabelText('API key')).toHaveAttribute('type', 'password')
     expect(screen.getByLabelText('API key owner')).toBeTruthy()
-    expect(screen.getByRole('switch', { name: 'Guild enabled' })).toBeTruthy()
-    expect(
-      screen.getByRole('button', { name: 'Save guild changes' })
-    ).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Cancel editing' })).toBeTruthy()
-    expect(
-      screen.getByRole('button', { name: 'Validate API key' })
-    ).toBeTruthy()
+    expect(screen.getByRole('switch', { name: 'Guild enabled' })).toBeChecked()
+    for (const name of [
+      'Save guild changes',
+      'Cancel editing',
+      'Validate API key'
+    ])
+      expect(screen.getByRole('button', { name })).toBeTruthy()
   })
-
-  it('GuildTableRow webhooks toggle exposes its expanded state', () => {
-    render(
-      <table>
-        <tbody>
-          <GuildTableRow {...commonProps} expandedWebhooks="TEST1" />
-        </tbody>
-      </table>
-    )
-
-    const toggle = screen.getByRole('button', {
-      name: 'Manage webhooks for Example Guild'
-    })
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle).toHaveAttribute('aria-controls', 'guild-webhooks-TEST1')
-  })
-
-  it('GuildTable gives the expanded webhook region a matching id', () => {
+  it('labels every table and card action and exposes the active webhook panel once', () => {
     render(
       <GuildTable
+        {...commonProps}
         guilds={[guild]}
-        editingGuild={null}
-        editedGuild={null}
-        validatingKey={null}
-        expandedWebhooks="TEST1"
         clusterId="CLU1"
-        onEdit={vi.fn()}
-        onCancelEdit={vi.fn()}
-        onSaveEdit={vi.fn()}
-        onDelete={vi.fn()}
-        onValidateKey={vi.fn()}
-        onToggleWebhooks={vi.fn()}
-        onEditedGuildChange={vi.fn()}
-        getApiKeyStatus={commonProps.getApiKeyStatus}
+        expandedWebhooks="TEST1"
       />
     )
-
-    const toggle = screen.getByRole('button', {
+    const controls = screen.getAllByRole('button', {
       name: 'Manage webhooks for Example Guild'
     })
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(document.getElementById('guild-webhooks-TEST1')).toBeTruthy()
-  })
-
-  it('GuildCard edit form associates labels with inputs and switch', () => {
-    render(
-      <GuildCard
-        {...commonProps}
-        isEditing
-        editedGuild={guild}
-        clusterId="CLU1"
-      />
-    )
-
-    expect(screen.getByLabelText('API Key')).toBeTruthy()
-    expect(screen.getByLabelText('API Key Owner')).toBeTruthy()
-    expect(screen.getByRole('switch', { name: 'Guild Enabled' })).toBeTruthy()
+    expect(controls).toHaveLength(2)
+    for (const toggle of controls) {
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+      expect(toggle).toHaveAttribute('aria-controls', 'guild-webhooks-TEST1')
+    }
     expect(
-      screen.getByRole('button', { name: 'Save guild changes' })
-    ).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Cancel editing' })).toBeTruthy()
+      screen.getAllByRole('button', { name: 'Edit Example Guild' })
+    ).toHaveLength(2)
     expect(
-      screen.getByRole('button', { name: 'Validate API key' })
-    ).toBeTruthy()
+      screen.getAllByRole('button', { name: 'Disable Example Guild' })
+    ).toHaveLength(2)
   })
-
-  it('GuildCard webhooks toggle exposes its expanded state and region', () => {
-    render(
-      <GuildCard {...commonProps} expandedWebhooks="TEST1" clusterId="CLU1" />
-    )
-
-    const toggle = screen.getByRole('button', { name: 'Webhooks' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(toggle).toHaveAttribute('aria-controls', 'guild-webhooks-TEST1')
-    expect(document.getElementById('guild-webhooks-TEST1')).toBeTruthy()
-  })
-
-  it('DiscordBotSection labels its icon-only copy and delete invite buttons', () => {
+  it('DiscordBotSection labels its icon-only copy and disable invite buttons', () => {
     render(
       <DiscordBotSection
         clusterCode="TEST"
@@ -293,38 +223,32 @@ describe('cluster management labelled controls', () => {
       screen.getByRole('button', { name: 'Copy invite CLUSTER-INV' })
     ).toBeTruthy()
     expect(
-      screen.getByRole('button', { name: 'Delete invite CLUSTER-INV' })
+      screen.getByRole('button', { name: 'Disable invite CLUSTER-INV' })
     ).toBeTruthy()
     // Both the table and the mobile card chrome render the guild invite.
     expect(
       screen.getAllByRole('button', { name: 'Copy invite GUILD-INV' })
     ).toHaveLength(2)
     expect(
-      screen.getAllByRole('button', { name: 'Delete invite GUILD-INV' })
+      screen.getAllByRole('button', { name: 'Disable invite GUILD-INV' })
     ).toHaveLength(2)
   })
 
-  it('ClusterManagement webhook settings toggle exposes expanded state', () => {
+  it('connects the webhooks tab to the section and announces its selection', () => {
     render(
       <ClusterManagement
-        season="S1"
         userRole="leader"
         userGuildCode="TEST1"
         clusterCode="TEST"
       />
     )
-
-    const toggle = screen.getByRole('button', { name: /show settings/i })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(toggle).toHaveAttribute(
-      'aria-controls',
-      'discord-webhook-management'
-    )
-
+    const toggle = screen.getByRole('tab', { name: 'Webhooks' })
+    expect(toggle).toHaveAttribute('aria-selected', 'false')
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
+    expect(panel).not.toBeVisible()
     fireEvent.click(toggle)
-
-    expect(
-      screen.getByRole('button', { name: /hide settings/i })
-    ).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle).toHaveAttribute('aria-selected', 'true')
+    expect(panel).toBeVisible()
+    expect(panel).toHaveAttribute('aria-labelledby', toggle.id)
   })
 })

@@ -27,12 +27,9 @@ vi.mock('@/app/lib/auth/server', () => ({
 }))
 
 const mockGuildConfigGetBasic = vi.fn()
-const mockGuildConfigGetClusterGuilds = vi.fn()
 vi.mock('@/app/lib/services/guild-config-service', () => ({
   GuildConfigService: {
-    getBasic: (...args: any[]) => mockGuildConfigGetBasic(...args),
-    getClusterGuilds: (...args: any[]) =>
-      mockGuildConfigGetClusterGuilds(...args)
+    getBasic: (...args: any[]) => mockGuildConfigGetBasic(...args)
   }
 }))
 
@@ -73,7 +70,6 @@ describe('GET /api/onboarding/progress', () => {
     })
     mockResolveOnboardingMembershipState.mockResolvedValue('none')
     mockGuildConfigGetBasic.mockResolvedValue(null)
-    mockGuildConfigGetClusterGuilds.mockResolvedValue([])
     mockIsGuildAwaitingFirstClaim.mockResolvedValue(false)
     mockHasGuildRegistrationReceipt.mockResolvedValue(false)
   })
@@ -380,7 +376,7 @@ describe('GET /api/onboarding/progress', () => {
     expect(mockFetchLatestJobForGuild).not.toHaveBeenCalled()
     expect(mockServiceSupabase.from).not.toHaveBeenCalled()
     expect(mockGuildConfigGetBasic).not.toHaveBeenCalled()
-    expect(mockGuildConfigGetClusterGuilds).not.toHaveBeenCalled()
+    expect(mockServiceSupabase.from).not.toHaveBeenCalledWith('guild_config')
   })
 
   it('includes cluster data for leaders', async () => {
@@ -408,16 +404,22 @@ describe('GET /api/onboarding/progress', () => {
     ]
     mockGetOrCreateOnboardingProgress.mockResolvedValue(mockProgress)
     mockSupabase.from.mockReturnValue(createChainedMock(null))
-    mockGuildConfigGetClusterGuilds.mockResolvedValue(mockGuildRows)
     mockServiceSupabase.from.mockImplementation((table: string) => {
       if (table === 'clusters') {
         return createChainedMock(mockCluster)
       }
-      if (table === 'onboarding_jobs') {
-        const chain = createChainedMock(null)
-        chain.then = (resolve: any) => resolve({ data: [], error: null })
-        return chain
-      }
+      if (table === 'guild_config') return createChainedMock(mockGuildRows)
+      if (table === 'onboarding_jobs')
+        return createChainedMock([
+          {
+            guild_code: 'GUILD1',
+            status: 'queued',
+            attempts: 0,
+            max_attempts: 3,
+            updated_at: '2026-03-02T10:30:00Z',
+            payload: { note: 'extra information' }
+          }
+        ])
       return createChainedMock(null)
     })
     mockFetchLatestJobForGuild.mockResolvedValue(null)
@@ -430,7 +432,16 @@ describe('GET /api/onboarding/progress', () => {
     expect(json.cluster).toMatchObject({
       id: 'cluster-id',
       cluster_code: 'CLUSTER1',
-      display_name: 'Test Cluster'
+      display_name: 'Test Cluster',
+      can_requeue: true
+    })
+    expect(json.cluster).not.toHaveProperty('created_by')
+    expect(json.clusterIssue).toBeNull()
+    expect(json.clusterGuilds[0].job).toEqual({
+      status: 'queued',
+      attempts: 0,
+      max_attempts: 3,
+      updated_at: '2026-03-02T10:30:00Z'
     })
     expect(json.clusterGuilds).toHaveLength(1)
     expect(json.clusterGuilds[0].guild_code).toBe('GUILD1')
@@ -486,6 +497,9 @@ describe('GET /api/onboarding/progress', () => {
     const json = await response.json()
 
     expect(response.status).toBe(200)
+    expect(json.cluster.can_requeue).toBe(false)
+    expect(json.cluster).not.toHaveProperty('created_by')
+    expect(json.clusterIssue).toBeNull()
   })
 
   it('handles sync metadata lookup errors gracefully', async () => {
@@ -534,6 +548,7 @@ describe('GET /api/onboarding/progress', () => {
     expect(response.status).toBe(200)
     expect(json.cluster).toBeNull()
     expect(json.clusterGuilds).toEqual([])
+    expect(json.clusterIssue).toBe('cluster')
   })
 
   it('returns 500 on unexpected errors', async () => {

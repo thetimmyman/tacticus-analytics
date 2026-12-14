@@ -66,11 +66,6 @@ describe('WarRoomClient', () => {
       refetch: vi.fn()
     })
     mockUseHeroCatalog.mockReturnValue({ data: undefined })
-    // happy-dom has no window.confirm; spyOn cannot wrap a missing method.
-    vi.stubGlobal(
-      'confirm',
-      vi.fn(() => true)
-    )
   })
 
   afterEach(() => {
@@ -107,6 +102,18 @@ describe('WarRoomClient', () => {
     expect(screen.getByRole('combobox', { name: 'Guild' })).toBeTruthy()
   })
 
+  it('withholds the old guild actions and teams while switching', () => {
+    mockUseWarRoom.mockReturnValue({
+      ...mockUseWarRoom(),
+      isPlaceholderData: true
+    })
+    renderWithProviders(<WarRoomClient canEdit />)
+    expect(screen.queryByRole('button', { name: /New team/ })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /Delete Ork swarm/ })
+    ).toBeNull()
+    expect(screen.getByRole('status').textContent).toContain('Loading War Room')
+  })
   it('surfaces a DELETE transport failure in the existing error state', async () => {
     vi.stubGlobal(
       'fetch',
@@ -117,6 +124,10 @@ describe('WarRoomClient', () => {
     renderWithProviders(<WarRoomClient canEdit />)
     await user.click(screen.getByRole('button', { name: 'Delete Ork swarm' }))
 
+    expect((await screen.findByRole('dialog')).textContent).toContain(
+      'Ork swarm'
+    )
+    await user.click(screen.getByRole('button', { name: 'Delete team' }))
     expect((await screen.findByRole('alert')).textContent).toContain(
       'network is offline'
     )

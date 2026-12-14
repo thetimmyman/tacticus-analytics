@@ -2,13 +2,12 @@ import dynamic from 'next/dynamic'
 import { requireAuth } from '@/app/lib/auth'
 import { getLatestSeason } from '@/app/lib/utils/season'
 import { resolveEffectiveSeason } from '@/app/lib/season-date/precedence'
-import { EmptyState } from '@tacticus/ui-kit'
-import { Spinner } from '@tacticus/ui-kit'
+import { EmptyState, Spinner } from '@tacticus/ui-kit'
 import { createPageMetadata } from '@/app/lib/metadata'
 import type { UserRole } from '@tacticus/app-core/types'
 
 export const metadata = createPageMetadata({
-  title: 'VOTLW Awards',
+  title: 'Veteran of the Long War awards',
   description:
     'Review Veteran of the Long War awards, raid contribution highlights, and season recognition data.',
   path: '/votlw'
@@ -16,11 +15,12 @@ export const metadata = createPageMetadata({
 
 const VOTLW = dynamic(() => import('@/app/components/votlw/VOTLWContainer'), {
   loading: () => (
-    <div className="flex items-center justify-center min-h-[400px]">
-      <div className="text-center">
-        <Spinner size="lg" className="mx-auto mb-4 h-12 w-12 text-primary" />
-        <p className="text-secondary-wh40k">Loading VOTLW data...</p>
-      </div>
+    <div
+      role="status"
+      className="flex min-h-24 items-center justify-center gap-2 text-sm text-secondary-wh40k"
+    >
+      <Spinner size="sm" aria-hidden />
+      Loading season awards…
     </div>
   )
 })
@@ -45,8 +45,8 @@ export default async function VOTLWPage({ searchParams }: PageProps) {
     return (
       <div className="px-4 py-6">
         <EmptyState title="Season data unavailable">
-          We couldn&apos;t determine the latest season right now. Please try
-          again shortly.
+          Choose a season in the navigation or reload this page to look up the
+          latest one.
         </EmptyState>
       </div>
     )

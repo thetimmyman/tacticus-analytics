@@ -44,6 +44,9 @@ describe('GET /api/wars/[warId]/recent', () => {
       select: ReturnType<typeof vi.fn>
       eq: ReturnType<typeof vi.fn>
       order: ReturnType<typeof vi.fn>
+      or: ReturnType<typeof vi.fn>
+      is: ReturnType<typeof vi.fn>
+      not: ReturnType<typeof vi.fn>
       lt: ReturnType<typeof vi.fn>
       limit: ReturnType<typeof vi.fn>
       then: (resolve: (value: typeof result) => void) => void
@@ -51,6 +54,9 @@ describe('GET /api/wars/[warId]/recent', () => {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
       lt: vi.fn().mockReturnThis(),
       limit: vi.fn().mockImplementation(() => query),
       then: (resolve) => resolve(result)
@@ -236,7 +242,7 @@ describe('GET /api/wars/[warId]/recent', () => {
           is_guild_member: true
         },
         {
-          id: 'b2',
+          id: '00000000-0000-4000-8000-000000000002',
           attacker_player_name: null,
           attacker_guild_name: null,
           defender_player_name: null,
@@ -334,18 +340,78 @@ describe('GET /api/wars/[warId]/recent', () => {
       buffLevel: 2
     })
     expect(body.attempts[1]).toMatchObject({
-      id: 'b2',
+      id: '00000000-0000-4000-8000-000000000002',
       zoneType: 'ComsStation',
-      score: 0,
+      score: null,
+      kills: null,
+      isFailed: null,
       buffLevel: 1
     })
     expect(body.attempts[0]).not.toHaveProperty('zoneName')
     expect(body.attempts[1]).not.toHaveProperty('zoneName')
     expect(JSON.stringify(body.attempts)).not.toContain('Vox-Station')
     expect(body.attempts[1].attackerUnits).toEqual([])
-    expect(body.nextCursor).toBe('2026-01-01T23:58:00.000Z')
+    expect(body.nextCursor).toBe(
+      '2026-01-01T23:58:00.000Z|00000000-0000-4000-8000-000000000002'
+    )
+    expect(body.attempts[1].attacker.guildTag).toBe('Opponents')
+    expect(body.attempts[1].defender.guildTag).toBe('Alpha Guild')
+    expect(battleQuery.order).toHaveBeenCalledWith('id', { ascending: false })
     expect(body.warTitle).toBe('Alpha Guild v Opponents')
     expect(body.viewerGuildName).toBe('Alpha Guild')
     expect(body.opponentGuildName).toBe('Opponents')
+  })
+
+  it('continues through tied times, undated rows and all opponent attempts', async () => {
+    const id = '00000000-0000-4000-8000-000000000002'
+    const time = '2026-02-01T12:30:18.333123+00:00'
+    const battleQuery = buildBattleQuery({
+      data: [
+        { id, attempt_end_time: null, is_guild_member: null },
+        { id: '00000000-0000-4000-8000-000000000001', attempt_end_time: null }
+      ],
+      error: null
+    })
+    mockSupabase.auth.getUser.mockResolvedValue({
+      data: { user: { id: 'example' } }
+    })
+    mockGuildConfigGetBasic.mockResolvedValue({ display_name: 'Example Guild' })
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === 'guild_war_matches')
+        return buildMaybeSingleQuery({
+          data: { war_id: 'war-1', guild_code: 'ABC' },
+          error: null
+        })
+      if (table === 'player_mapping')
+        return buildSingleQuery({ data: { guild_code: 'ABC' }, error: null })
+      if (table === 'guild_war_battles') return battleQuery
+      throw Error(table)
+    })
+    const page = (cursor: string) =>
+      GET(
+        new NextRequest(
+          'https://example.org/api/wars/war-1/recent?limit=1&filter=opponent&cursor=' +
+            encodeURIComponent(cursor)
+        ),
+        { params: Promise.resolve({ warId: 'war-1' }) }
+      )
+    const response = await page(time + '|' + id)
+    expect(response.status).toBe(200)
+    expect(battleQuery.not).toHaveBeenCalledWith('is_guild_member', 'is', true)
+    expect(battleQuery.or).toHaveBeenCalledWith(
+      'attempt_end_time.lt.' +
+        time +
+        ',and(attempt_end_time.eq.' +
+        time +
+        ',id.lt.' +
+        id +
+        '),attempt_end_time.is.null'
+    )
+    const { nextCursor } = await response.json()
+    expect(nextCursor).toBe('|' + id)
+    await page(nextCursor)
+    expect(battleQuery.is).toHaveBeenCalledWith('attempt_end_time', null)
+    expect(battleQuery.lt).toHaveBeenCalledWith('id', id)
+    expect((await page('not-a-time|' + id)).status).toBe(400)
   })
 })

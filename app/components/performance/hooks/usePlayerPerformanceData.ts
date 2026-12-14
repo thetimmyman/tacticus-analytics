@@ -1,21 +1,15 @@
 'use client'
+import { displayEncounter } from '../encounter-display'
 
 import React, { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { useDataContext } from '@/app/lib/hooks/useDataContext'
-import {
-  usePlayerBossPerformance,
-  usePlayerPerformanceSummary,
-  useGuildVsClusterBossPerformance
-} from '@/app/lib/hooks/queries'
 import { Rarity } from '@tacticus/app-core/rarity-utils'
-import { dbClient } from '@/app/lib/db/client'
 import { normalizeDisplayName } from '@/app/lib/utils/normalize'
 import {
   usePerformanceCalculations,
   useRecalculatedSummaries
 } from '@/app/components/performance'
-import type { GuildVsClusterPerformance } from '@/app/components/performance/PerformanceRadarCharts'
+import type { GuildVsClusterBossRow } from '@/app/lib/calculations/experimental/guild-vs-cluster'
 import type { PerformanceSummary } from '@tacticus/app-core/performance.types'
 import type {
   BossPerformanceFilter,
@@ -25,37 +19,36 @@ import type {
   TokenRatioMaps,
   TokenWeightingMode
 } from '@/app/components/performance/types'
-import type { FiveSeasonPlayerRow } from '@/app/components/performance'
-import type { SeasonTokenStats } from '@tacticus/app-core/tokens.types'
 import { deriveParticipationShareRatiosFromSummaries } from '@tacticus/app-core/token-weighting'
 import { aggregateByPlayer } from '@/app/lib/boss-assignments/performance-leaderboard-aggregate'
-import type { TokenPerformanceData } from '@/app/(dashboard)/guild-management/upcoming-assignments/types'
 import {
   buildTargetWeightedCalculationSummaries,
   clampTargetLoopRange,
   filterTokenPerformanceByLoopRange,
-  fiveSeasonWindow,
   getTargetLoopList,
   hasCompleteTargetLoopCoverage,
   isFullTargetLoopRange,
-  mergeSeasonTokenPerformance,
   targetAggregateCalculationId
 } from './player-performance-data/helpers'
-import { queryKeys } from './player-performance-data/query-keys'
 import type {
-  PlayerMappingStatusRow,
   PlayerPerformancePageProps,
   TargetLoopRange
 } from './player-performance-data/types'
 import {
   buildBurnStatsLookup,
   buildBurnStatsSummary,
-  buildPlayerMembershipMap,
   buildTokenRatioState
 } from './player-performance-data/model'
-import { useTokenBurnRows } from './player-performance-data/useTokenBurnRows'
+import { useReportQueries } from './player-performance-data/useReportQueries'
 
-// Pending query results must retain their identity across renders.
+const historyScope: Rarity[] = ['Legendary', 'Mythic']
+const seasonScope: Rarity[] = [
+  'Common',
+  'Uncommon',
+  'Rare',
+  'Epic',
+  ...historyScope
+]
 const EMPTY_ROSTER_MEMBERSHIP = new Map<string, boolean>()
 
 export function usePlayerPerformanceData({
@@ -83,88 +76,79 @@ export function usePlayerPerformanceData({
   const [targetLoopRange, setTargetLoopRange] =
     useState<TargetLoopRange | null>(null)
 
-  const [selectedRarities, setSelectedRarities] = useState<Rarity[]>([
-    'Legendary',
-    'Mythic'
-  ])
-  const [availableRarities] = useState<Rarity[]>([
-    'Common',
-    'Uncommon',
-    'Rare',
-    'Epic',
-    'Legendary',
-    'Mythic'
-  ])
+  const [seasonRarities, setSeasonRarities] = useState<Rarity[]>(historyScope)
+  const [historyRarities, setHistoryRarities] = useState<Rarity[]>(historyScope)
+  const availableRarities = show5SeasonAvg ? historyScope : seasonScope
+  const selectedRarities = show5SeasonAvg ? historyRarities : seasonRarities
+  function setSelectedRarities(next: Rarity[]) {
+    const filtered = next.filter((value) => availableRarities.includes(value))
+    if (filtered.length)
+      (show5SeasonAvg ? setHistoryRarities : setSeasonRarities)(filtered)
+  }
 
   const hasCluster = !!context?.clusterCode
+  const targetCompareMode: 'guild' | 'cluster' =
+    compareMode === 'cluster' || compareMode === 'cluster-boss'
+      ? 'cluster'
+      : 'guild'
+  // In Target Weighting `-boss` Compare variants mean mains only; primes default on.
+  const targetIncludePrimes =
+    compareMode !== 'guild-boss' && compareMode !== 'cluster-boss'
+  const setTargetIncludePrimes = React.useCallback((next: boolean) => {
+    setCompareMode((prev) => {
+      const base =
+        prev === 'cluster' || prev === 'cluster-boss' ? 'cluster' : 'guild'
+      return next ? base : (`${base}-boss` as CompareMode)
+    })
+  }, [])
+  const targetClusterCode = context?.clusterCode ?? ''
+  const targetRaritiesKey = [...selectedRarities].sort().join(',')
 
-  const { data: playerBossStats, isLoading: bossStatsLoading } =
-    usePlayerBossPerformance(selectedGuild, selectedSeason, {
-      rarities: selectedRarities
-    })
-  const { data: playerSummaries, isLoading: summaryLoading } =
-    usePlayerPerformanceSummary(selectedGuild, selectedSeason, {
-      rarities: selectedRarities
-    })
-  const { data: guildVsClusterBoss, isLoading: guildClusterLoading } =
-    useGuildVsClusterBossPerformance(selectedGuild, selectedSeason, {
-      enabled: hasCluster,
-      rarities: selectedRarities
-    })
-
-  const currentSeasonNum = parseInt(selectedSeason) || 0
-  // Token and Target scoring pool these seasons, like the Battle average.
-  const historySeasons = useMemo(
-    () => (show5SeasonAvg ? fiveSeasonWindow(currentSeasonNum) : []),
-    [currentSeasonNum, show5SeasonAvg]
+  const queries = useReportQueries({
+    selectedGuild,
+    selectedSeason,
+    userRole,
+    selectedRarities,
+    hasCluster,
+    show5SeasonAvg,
+    performanceMode,
+    targetCompareMode,
+    targetClusterCode,
+    targetRaritiesKey,
+    targetIncludePrimes
+  })
+  const {
+    ranking,
+    season,
+    history,
+    encounters,
+    cluster,
+    tokens,
+    target,
+    burn,
+    membership,
+    playerFiveSeasonData
+  } = queries
+  const targetWeightedRaw = target.data
+  const playerSummaries = season.data
+  const playerBossStats = encounters.data
+  const guildVsClusterBoss = cluster.data
+  const rosterMembershipData = membership.data
+  const membershipLoaded = membership.isSuccess
+  const tokenStats = tokens.data ?? null
+  const tokenUsageBurnRows = useMemo(() => burn.data ?? [], [burn.data])
+  const burnStatsLoading = burn.isLoading
+  const rankingFailure = Boolean(ranking.isError && ranking.data == null)
+  const rankingLoading = Boolean(
+    ranking.isLoading ||
+    (performanceMode === 'token-weighted' && tokens.isLoading)
   )
-
-  const { data: playerFiveSeasonData = [] } = useQuery({
-    queryKey: queryKeys.fiveSeasonAverages(selectedGuild, currentSeasonNum),
-    queryFn: async () => {
-      // The RPC joins player_mapping (no browser grants), so it goes through a
-      // service-role route with a guild membership gate.
-      const params = new URLSearchParams({
-        guild: selectedGuild,
-        season: String(currentSeasonNum)
-      })
-      const res = await fetch(
-        `/api/performance/five-season-averages?${params.toString()}`
-      )
-      if (!res.ok) {
-        throw new Error(
-          `five-season averages fetch failed: ${res.status} ${res.statusText}`
-        )
-      }
-      return (await res.json()) as FiveSeasonPlayerRow[]
-    },
-    enabled: show5SeasonAvg && !!selectedGuild && !!selectedSeason,
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000
-  })
-
-  const { data: rosterMembershipData, isSuccess: membershipLoaded } = useQuery({
-    queryKey: queryKeys.rosterMembership(selectedGuild),
-    queryFn: async () => {
-      const supabase = dbClient()
-      const { data, error } = await supabase
-        .from('player_mapping')
-        .select('player_id, display_name, is_current, is_active')
-        .eq('guild_code', selectedGuild)
-
-      if (error) throw error
-
-      const entries = Array.isArray(data)
-        ? (data as PlayerMappingStatusRow[])
-        : []
-      return buildPlayerMembershipMap(entries)
-    },
-    enabled: !!selectedGuild,
-    staleTime: 2 * 60 * 1000,
-    gcTime: 5 * 60 * 1000,
-    placeholderData: EMPTY_ROSTER_MEMBERSHIP
-  })
-
+  const loading = Boolean(
+    rankingLoading ||
+    encounters.isLoading ||
+    cluster.isLoading ||
+    contextLoading
+  )
   const playerMembershipMap = useMemo(
     () => rosterMembershipData ?? EMPTY_ROSTER_MEMBERSHIP,
     [rosterMembershipData]
@@ -201,48 +185,6 @@ export function usePlayerPerformanceData({
     [basePlayerSummaries]
   )
 
-  const seasonNumber = parseInt(selectedSeason, 10)
-  const includeCluster = hasCluster
-  const { data: tokenStats = null } = useQuery({
-    queryKey: queryKeys.tokenStats(
-      selectedGuild,
-      seasonNumber,
-      includeCluster,
-      show5SeasonAvg ? 5 : 1
-    ),
-    queryFn: async () => {
-      const supabase = dbClient()
-      const fetchSeason = async (
-        season: number
-      ): Promise<SeasonTokenStats[]> => {
-        const { data, error } = await supabase.rpc('get_season_token_stats', {
-          p_guild_code: selectedGuild,
-          p_season: season,
-          p_include_cluster: includeCluster
-        })
-
-        if (error) throw error
-
-        return Array.isArray(data) ? (data as SeasonTokenStats[]) : []
-      }
-      const seasons = show5SeasonAvg
-        ? historySeasons.map(Number)
-        : [seasonNumber]
-      return (await Promise.all(seasons.map(fetchSeason))).flat()
-    },
-    enabled: !!selectedGuild && !!selectedSeason && !Number.isNaN(seasonNumber),
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000
-  })
-
-  const { data: tokenUsageBurnRows = [], isLoading: burnStatsLoading } =
-    useTokenBurnRows(
-      selectedGuild,
-      selectedSeason,
-      !!selectedGuild && !!selectedSeason && !show5SeasonAvg,
-      userRole
-    )
-
   const tokenRatioState = React.useMemo(
     () =>
       buildTokenRatioState(tokenStats, fallbackTokenRatioMaps, show5SeasonAvg),
@@ -263,7 +205,11 @@ export function usePlayerPerformanceData({
     !usingRpcTokenData
 
   React.useEffect(() => {
-    if (performanceMode !== 'token-weighted') {
+    if (
+      performanceMode !== 'token-weighted' ||
+      rankingLoading ||
+      rankingFailure
+    ) {
       return
     }
 
@@ -281,7 +227,13 @@ export function usePlayerPerformanceData({
     }
 
     setPerformanceMode('battle-weighted')
-  }, [appliedTokenRatioMaps, performanceMode, tokenWeightingMode])
+  }, [
+    appliedTokenRatioMaps,
+    performanceMode,
+    tokenWeightingMode,
+    rankingLoading,
+    rankingFailure
+  ])
 
   const includePlayer = React.useCallback(
     (playerId?: string, name?: string, isActiveOverride?: boolean) => {
@@ -332,98 +284,22 @@ export function usePlayerPerformanceData({
     ]
   )
 
-  const loading =
-    bossStatsLoading || summaryLoading || guildClusterLoading || contextLoading
-
   const rawPerformanceBossStatsArray: PerformanceBossStats[] = Array.isArray(
     playerBossStats
   )
-    ? (playerBossStats as PerformanceBossStats[])
-    : []
-
-  const targetCompareMode: 'guild' | 'cluster' =
-    compareMode === 'cluster' || compareMode === 'cluster-boss'
-      ? 'cluster'
-      : 'guild'
-  // In Target Weighting `-boss` Compare variants mean mains only; primes default on.
-  const targetIncludePrimes =
-    compareMode !== 'guild-boss' && compareMode !== 'cluster-boss'
-  const setTargetIncludePrimes = React.useCallback((next: boolean) => {
-    setCompareMode((prev) => {
-      const base =
-        prev === 'cluster' || prev === 'cluster-boss' ? 'cluster' : 'guild'
-      return next ? base : (`${base}-boss` as CompareMode)
-    })
-  }, [])
-  const targetClusterCode = context?.clusterCode ?? ''
-  const targetRaritiesKey = [...selectedRarities].sort().join(',')
-  const { data: targetWeightedRaw } = useQuery({
-    queryKey: queryKeys.targetWeightedTokenPerformance(
-      selectedGuild,
-      selectedSeason,
-      targetCompareMode,
-      targetClusterCode,
-      targetRaritiesKey,
-      targetIncludePrimes,
-      show5SeasonAvg ? 5 : 1
-    ),
-    queryFn: async (): Promise<TokenPerformanceData> => {
-      const fetchSeason = async (
-        season: string
-      ): Promise<TokenPerformanceData | null> => {
-        const params = new URLSearchParams({ guild_code: selectedGuild })
-        if (season) params.set('season', season)
-        params.set('compare_mode', targetCompareMode)
-        if (targetCompareMode === 'cluster' && targetClusterCode) {
-          params.set('cluster_code', targetClusterCode)
-        }
-        if (targetRaritiesKey) params.set('rarities', targetRaritiesKey)
-        // Loop ranges are single-season, so the pooled view skips per-loop data.
-        if (!show5SeasonAvg) params.set('include_per_loop', 'true')
-        // Historical view: keep players who left the roster. Assignment surfaces leave this off.
-        params.set('include_historical_players', 'true')
-        if (targetIncludePrimes) params.set('include_primes', 'true')
-        const res = await fetch(
-          `/api/upcoming/token-performance?${params.toString()}`
-        )
-        if (!res.ok) {
-          // Empty on failure keeps the heatmap usable; log to tell auth/RLS/500 from no data.
-          console.warn(
-            'usePlayerPerformanceData: target-weighted token-performance fetch failed',
-            {
-              status: res.status,
-              statusText: res.statusText,
-              season,
-              compareMode: targetCompareMode
-            }
+    ? (playerBossStats
+        .filter((row) => {
+          if (
+            row.rarity &&
+            !selectedRarities.some(
+              (value) => value.toLowerCase() === row.rarity?.toLowerCase()
+            )
           )
-          return null
-        }
-        return (await res.json()) as TokenPerformanceData
-      }
-
-      if (!show5SeasonAvg) return (await fetchSeason(selectedSeason)) ?? {}
-
-      // A missing season would skew the pooled score, so show none instead.
-      const perSeason = await Promise.all(
-        historySeasons.map(async (season) => ({
-          season,
-          data: await fetchSeason(season)
-        }))
-      )
-      if (perSeason.some((entry) => entry.data === null)) return {}
-      return mergeSeasonTokenPerformance(
-        perSeason.map(({ season, data }) => ({ season, data: data ?? {} }))
-      )
-    },
-    enabled:
-      !!selectedGuild &&
-      performanceMode === 'target-weighted' &&
-      (!show5SeasonAvg || historySeasons.length > 0) &&
-      (targetCompareMode === 'guild' || !!targetClusterCode),
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000
-  })
+            return false
+          return targetIncludePrimes || !row.encounterId
+        })
+        .map(displayEncounter) as PerformanceBossStats[])
+    : []
 
   const targetLoopList = useMemo(
     () => getTargetLoopList(targetWeightedRaw),
@@ -523,12 +399,8 @@ export function usePlayerPerformanceData({
   }, [targetWeightedAggregateRows])
 
   const targetWeightedCalculationSummaries = useMemo(() => {
-    if (
-      performanceMode !== 'target-weighted' ||
-      targetWeightedFilteredRaw === null
-    ) {
-      return basePlayerSummaries
-    }
+    if (performanceMode !== 'target-weighted') return basePlayerSummaries
+    if (targetWeightedFilteredRaw === null) return []
 
     if (targetWeightedAggregateRows.length === 0) {
       return []
@@ -596,16 +468,9 @@ export function usePlayerPerformanceData({
       return 'bg-(--card-border)'
     }
     if (value > 0) {
-      return value >= 20 ? 'bg-emerald-400' : 'bg-accent-wh40k'
+      return 'bg-accent-wh40k'
     }
-    return value <= -20 ? 'bg-red-600' : 'bg-red-500/80'
-  }, [])
-
-  const getTextColor = React.useCallback((value: number) => {
-    if (!Number.isFinite(value) || value === 0) {
-      return 'text-secondary-wh40k'
-    }
-    return value > 0 ? 'text-(--accent)' : 'text-red-400'
+    return 'bg-red-500'
   }, [])
 
   const resetBossDetailFilters = React.useCallback(() => {
@@ -619,12 +484,15 @@ export function usePlayerPerformanceData({
     setBossPerformanceFilter,
     setBossMinBattles
   ])
-  const guildVsClusterBossArray: GuildVsClusterPerformance[] = Array.isArray(
+  const guildVsClusterBossArray: GuildVsClusterBossRow[] = Array.isArray(
     guildVsClusterBoss
   )
-    ? (guildVsClusterBoss as GuildVsClusterPerformance[])
+    ? guildVsClusterBoss.filter(
+        (row) => targetIncludePrimes || row.encounter_type !== 'Prime'
+      )
     : []
-  const showNoDataCard = !loading && playerSummariesArray.length === 0
+  const showNoDataCard =
+    !rankingLoading && !rankingFailure && playerSummariesArray.length === 0
   const allHiddenByFilter = showNoDataCard && hiddenPlayerCount > 0
   const showBurnStatsCard = !show5SeasonAvg
 
@@ -656,6 +524,13 @@ export function usePlayerPerformanceData({
     availableRarities,
     hasCluster,
     loading,
+    rankingLoading,
+    rankingFailure,
+    rankingStale: Boolean(ranking.isError && ranking.data != null),
+    retryRanking: () => void ranking.refetch(),
+    extras: { burn, cluster, encounters, membership, history, tokens },
+    historySeasons: queries.historySeasons,
+    memberEncounters: rawPerformanceBossStatsArray,
     playerSummariesArray,
     displayBossStats,
     bossDetailTypes,
@@ -666,7 +541,6 @@ export function usePlayerPerformanceData({
     topPlayer,
     tokenModeActive,
     getBarColor,
-    getTextColor,
     resetBossDetailFilters,
     guildVsClusterBossArray,
     showNoDataCard,

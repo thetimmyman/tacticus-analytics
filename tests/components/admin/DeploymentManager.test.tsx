@@ -1,123 +1,165 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { DeploymentManager } from '@/app/(dashboard)/admin/deployments/DeploymentManager'
 
-const DEPLOYMENT_DATA = {
-  current: {
-    version: '1.2.3',
-    buildNumber: 42,
-    lastUpdated: '2026-08-03 12:00'
-  },
-  services: [
-    {
-      service: 'nextjs-web',
-      running: 'abcd1234',
-      versions: [
-        {
-          tag: 'abcd1234',
-          created: '2026-08-03',
-          size: '412MB',
-          isCurrent: true
-        },
-        {
-          tag: 'deadbeef',
-          created: '2026-08-02',
-          size: '410MB',
-          isCurrent: false
-        }
-      ]
-    }
-  ],
+const current = { version: '1.2.3', buildNumber: 42, lastUpdated: '2026-05-01' }
+const report = {
+  current,
+  services: [],
   selfHosted: true,
+  managementAvailable: false,
   timestamp: '2026-08-03T12:00:00Z'
 }
-
-// The running tag also appears in the header.
-const rowFor = (tag: string) =>
-  screen
-    .getAllByText(tag)
-    .map((node) => node.closest('tr'))
-    .find((row): row is HTMLTableRowElement => row != null)!
-
-describe('DeploymentManager version table', () => {
-  beforeEach(() => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() =>
-        Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(DEPLOYMENT_DATA)
-        } as Response)
-      )
-    )
+function mount(...results: Response[]) {
+  const load = vi.fn(async () => {
+    const response = results.shift()
+    if (!response) throw Error('Example connection lost')
+    return response
   })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('renders the version headers in order', async () => {
-    render(<DeploymentManager />)
-
-    await waitFor(() =>
-      expect(screen.getAllByRole('columnheader').length).toBe(4)
+  vi.stubGlobal('fetch', load)
+  render(<DeploymentManager />)
+  return load
+}
+const check = () =>
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+const error = (status: number) =>
+  Response.json({ error: { message: 'private example' } }, { status })
+function paths() {
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+    'Release information'
+  )
+  expect(
+    screen.getByRole('link', { name: 'Admin dashboard' }).getAttribute('href')
+  ).toBe('/admin/feature-releases')
+  expect(
+    screen.getByRole('link', { name: 'Service status' }).getAttribute('href')
+  ).toBe('/status')
+  expect(
+    screen.queryByRole('button', { name: /rollback|remove|clean|deploy/i })
+  ).toBeNull()
+  expect(screen.queryByText('private example')).toBeNull()
+}
+afterEach(() => vi.unstubAllGlobals())
+describe('Deployment report', () => {
+  it('displays version metadata and a separate check time using read requests only', async () => {
+    const load = mount(
+      Response.json(report),
+      Response.json({ ...report, current: { ...current, version: '1.2.4' } })
     )
+    await screen.findByText('1.2.3')
+    paths()
+    expect(screen.getByText('42')).toBeTruthy()
+    expect(screen.getByText('2026-05-01')).toBeTruthy()
     expect(
-      screen.getAllByRole('columnheader').map((th) => th.textContent?.trim())
-    ).toEqual(['Version', 'Created', 'Size', 'Actions'])
-  })
-
-  it('renders the first row and keeps the rollback button off the current version', async () => {
-    render(<DeploymentManager />)
-
-    await waitFor(() =>
-      expect(screen.getAllByText('abcd1234').length).toBeGreaterThan(1)
+      screen.getByText(/last checked/i).parentElement?.querySelector('time')
+        ?.dateTime
+    ).toBe(report.timestamp)
+    expect(screen.getByText(/operator release runbook/)).toBeTruthy()
+    check()
+    await screen.findByText('1.2.4')
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(load).toHaveBeenNthCalledWith(
+      1,
+      '/api/admin/deployments',
+      expect.objectContaining({ method: 'GET', cache: 'no-store' })
     )
-
-    const current = rowFor('abcd1234')
-    expect(current.textContent).toContain('CURRENT')
-    expect(current.textContent).toContain('2026-08-03')
-    expect(current.textContent).toContain('412MB')
-    expect(current.textContent).not.toContain('Rollback')
-
-    expect(rowFor('deadbeef').querySelector('button')?.textContent).toBe(
-      'Rollback'
+    expect(load).toHaveBeenNthCalledWith(
+      2,
+      '/api/admin/deployments',
+      expect.objectContaining({ method: 'GET' })
     )
   })
-
-  it('tints only the current version row', async () => {
-    render(<DeploymentManager />)
-
-    await waitFor(() =>
-      expect(screen.getAllByText('abcd1234').length).toBeGreaterThan(1)
-    )
-
-    expect(rowFor('abcd1234')).toHaveClass('bg-green-500/5!')
-    expect(rowFor('deadbeef')).not.toHaveClass('bg-green-500/5!')
+  it('omits absent build metadata', async () => {
+    mount(Response.json({ ...report, current: { version: 'example-release' } }))
+    await screen.findByText('example-release')
+    expect(screen.queryByText('Build number')).toBeNull()
+    expect(screen.queryByText('Version updated')).toBeNull()
   })
-
-  it('keeps the no-images notice instead of rendering an empty table', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() =>
-        Promise.resolve({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              ...DEPLOYMENT_DATA,
-              services: [
-                { service: 'nextjs-web', running: 'abcd1234', versions: [] }
-              ]
-            })
-        } as Response)
-      )
+  it('explains the missing file fallback without publishing fake build zero', async () => {
+    mount(
+      Response.json({
+        ...report,
+        current: { version: 'unknown', buildNumber: 0, lastUpdated: '' }
+      })
     )
-
-    render(<DeploymentManager />)
-
-    await waitFor(() =>
-      expect(screen.getByText(/No versioned images found/i)).toBeTruthy()
+    await screen.findByText(/No version was recorded/i)
+    paths()
+    expect(screen.queryByText('0')).toBeNull()
+    expect(screen.queryByText('unknown')).toBeNull()
+  })
+  it('distinguishes an unsupported installation from an interrupted check', async () => {
+    mount(error(400))
+    await screen.findByText(/self-hosted installations/)
+    expect(screen.queryByRole('alert')).toBeNull()
+    paths()
+  })
+  it('provides a retry when a report is interrupted', async () => {
+    mount(error(500), Response.json(report))
+    await screen.findByRole('alert')
+    expect(screen.queryByText(/self-hosted installations/)).toBeNull()
+    paths()
+    check()
+    await screen.findByText('1.2.3')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+  it('keeps the last confirmed version clearly dated on a transient interruption', async () => {
+    mount(Response.json(report))
+    await screen.findByText('1.2.3')
+    check()
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /last successful check/
     )
-    expect(screen.queryAllByRole('columnheader')).toHaveLength(0)
+    expect(screen.getByText('1.2.3')).toBeTruthy()
+    expect(screen.getByText('Previous result')).toBeTruthy()
+  })
+  it.each([401, 403])(
+    'clears prior metadata when access changes (%d)',
+    async (status) => {
+      mount(Response.json(report), error(status))
+      await screen.findByText('1.2.3')
+      check()
+      await waitFor(() => expect(screen.queryByText('1.2.3')).toBeNull())
+      expect(screen.getByRole('alert').textContent).toMatch(/admin access/i)
+      paths()
+    }
+  )
+  it('does not treat malformed data as version metadata', async () => {
+    mount(Response.json({ ...report, current: { version: { private: true } } }))
+    await screen.findByRole('alert')
+    paths()
+  })
+  it('ignores a late response after a stalled check has timed out and the next one succeeded', async () => {
+    vi.useFakeTimers()
+    try {
+      let resolve: (input: Response) => void = () => {}
+      const load = vi
+        .fn()
+        .mockReturnValueOnce(
+          new Promise<Response>((done) => {
+            resolve = done
+          })
+        )
+        .mockResolvedValueOnce(Response.json(report))
+      vi.stubGlobal('fetch', load)
+      render(<DeploymentManager />)
+      expect(screen.getByRole('status').textContent).toMatch(/Checking/)
+      check()
+      expect(load).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15001)
+      })
+      expect(screen.getByRole('alert')).toBeTruthy()
+      await act(async () => {
+        check()
+      })
+      expect(screen.getByText('1.2.3')).toBeTruthy()
+      await act(async () => {
+        resolve(Response.json({ ...report, current: { version: 'previous' } }))
+      })
+      expect(screen.queryByText('previous')).toBeNull()
+      expect(screen.getByText('1.2.3')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

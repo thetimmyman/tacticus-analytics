@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { Panel } from '@tacticus/ui-kit'
 import { ShieldCheck, ShieldOff, ShieldQuestionMark } from 'lucide-react'
 import { dbClient } from '@/app/lib/db/client'
 import { FormField } from '@/app/components/ui/FormField'
@@ -291,20 +292,15 @@ export default function MfaEnrollment() {
   )
 
   return (
-    <section
+    <Panel
       id="two-factor"
-      aria-labelledby="two-factor-heading"
-      className="card-wh40k p-4 sm:p-6 scroll-mt-24"
+      tabIndex={-1}
+      title="Two-factor authentication"
+      headingLevel={2}
+      className="scroll-mt-24"
       data-testid="mfa-enrollment"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <h2
-          id="two-factor-heading"
-          className="text-lg font-semibold text-primary-wh40k"
-        >
-          Two-factor authentication
-        </h2>
-        {!loading && (
+      actions={
+        !loading && (
           <span
             data-testid="mfa-status"
             className="inline-flex items-center gap-1.5 rounded-md border border-(--card-border) px-2.5 py-1 text-xs font-medium text-primary-wh40k"
@@ -318,24 +314,25 @@ export default function MfaEnrollment() {
             )}
             {!factorsKnown ? 'Unknown' : enabled ? 'On' : 'Off'}
           </span>
-        )}
-      </div>
-      <p className="text-sm text-secondary-wh40k mb-4">
+        )
+      }
+    >
+      <p className="text-sm text-secondary-wh40k">
         Add a one-time code from an authenticator app to password and social
-        sign-in. It is optional.{' '}
-        <Link
-          href="/faq#two-factor"
-          className="text-(--accent) underline hover:brightness-110"
-        >
-          How it works and what to do if you lose your phone
-        </Link>
+        sign-in. It is optional.
       </p>
+      <Link
+        href="/faq#two-factor"
+        className="mb-1 inline-flex min-h-11 items-center py-1 text-sm font-medium text-primary-wh40k underline underline-offset-2"
+      >
+        Setup and lost phone help
+      </Link>
 
       {error && <ValidationError message={error} className="mb-4" />}
       {notice && (
         <p
           role="status"
-          className="mb-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-400"
+          className="mb-4 rounded-md border border-(--card-border) bg-(--success-bg) p-3 text-sm text-primary-wh40k"
         >
           {notice}
         </p>
@@ -347,7 +344,7 @@ export default function MfaEnrollment() {
         </p>
       ) : mode === 'enrolling' && enrollment ? (
         <form method="post" onSubmit={confirmEnrollment} noValidate>
-          <div className="grid gap-5 sm:grid-cols-[auto_1fr] sm:items-start">
+          <div className="grid gap-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
             <div className="rounded-lg bg-white p-2 w-fit mx-auto sm:mx-0">
               {/* Data URI from the auth server; next/image adds nothing for an inline SVG. */}
               <img
@@ -373,10 +370,10 @@ export default function MfaEnrollment() {
                 <li>Enter the {MFA_CODE_LENGTH}-digit code the app shows.</li>
               </ol>
               {codeField}
-              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap">
                 <button
                   type="button"
-                  className="btn-wh40k min-h-11"
+                  className="btn-wh40k min-h-11 text-sm"
                   onClick={() => void cancelEnrollment()}
                   disabled={busy}
                 >
@@ -384,7 +381,7 @@ export default function MfaEnrollment() {
                 </button>
                 <button
                   type="submit"
-                  className="btn-accent-wh40k min-h-11"
+                  className="min-h-11 rounded-md bg-accent-wh40k px-4 py-2 text-sm font-medium text-on-accent-wh40k hover:inset-ring-2 disabled:opacity-60"
                   disabled={busy}
                 >
                   {busy ? 'Verifying…' : 'Turn on two-factor'}
@@ -400,7 +397,7 @@ export default function MfaEnrollment() {
           </p>
           <button
             type="button"
-            className="btn-wh40k min-h-11"
+            className="btn-wh40k min-h-11 text-sm"
             onClick={() => void retryLoad()}
             disabled={busy}
           >
@@ -419,10 +416,10 @@ export default function MfaEnrollment() {
             back to password or social sign-in only.
           </p>
           {codeField}
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap">
             <button
               type="button"
-              className="btn-wh40k min-h-11"
+              className="btn-wh40k min-h-11 text-sm"
               onClick={reset}
               disabled={busy}
             >
@@ -430,7 +427,7 @@ export default function MfaEnrollment() {
             </button>
             <button
               type="submit"
-              className="btn-wh40k min-h-11"
+              className="btn-wh40k min-h-11 text-sm"
               disabled={busy}
             >
               {busy ? 'Turning off…' : 'Turn off two-factor'}
@@ -448,7 +445,7 @@ export default function MfaEnrollment() {
           </p>
           <button
             type="button"
-            className="btn-wh40k min-h-11"
+            className="btn-wh40k min-h-11 text-sm"
             onClick={() => {
               setError(null)
               setNotice(null)
@@ -469,7 +466,7 @@ export default function MfaEnrollment() {
           )}
           <button
             type="button"
-            className="btn-accent-wh40k min-h-11"
+            className="min-h-11 rounded-md bg-accent-wh40k px-4 py-2 text-sm font-medium text-on-accent-wh40k hover:inset-ring-2 disabled:opacity-60"
             onClick={() => void beginEnrollment()}
             disabled={busy}
           >
@@ -481,6 +478,6 @@ export default function MfaEnrollment() {
           </button>
         </div>
       )}
-    </section>
+    </Panel>
   )
 }

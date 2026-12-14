@@ -1,0 +1,55 @@
+.stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse 50% 94% at 76% 48%,
+      color-mix(in srgb, var(--primary) 18%, transparent),
+      transparent
+    ),
+    var(--bg-from);
+}
+
+.stage::before,
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.stage::before {
+  --rule: color-mix(in srgb, var(--primary) 11%, transparent);
+  background-image:
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: linear-gradient(100deg, transparent 10%, black 75%);
+}
+
+.stage::after {
+  --orbit: color-mix(in srgb, var(--primary) 22%, transparent);
+  background: repeating-radial-gradient(
+    circle at 75% 46%,
+    transparent 0 93px,
+    var(--orbit) 93px 94px,
+    transparent 94px 102px
+  );
+  mask-image: radial-gradient(
+    circle at 75% 46%,
+    black 10%,
+    transparent min(46rem, 92vw)
+  );
+}
+
+.emphasis {
+  color: color-mix(in srgb, var(--text-primary) 35%, var(--primary));
+}
+
+@media (forced-colors: active) {
+  .emphasis {
+    color: CanvasText;
+  }
+}

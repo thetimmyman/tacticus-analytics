@@ -105,12 +105,13 @@ export function ExportPage({
 
   return (
     <>
-      <div className="flex min-h-44 flex-1 flex-col gap-2">
+      <div className="flex min-h-48 min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-1">
           <Button
             type="button"
             size="sm"
             variant="ghost"
+            className="min-h-11"
             onClick={() => {
               setStatus('')
               setShowText((prev) => !prev)
@@ -126,7 +127,7 @@ export function ExportPage({
               disabled={!ready}
               aria-pressed={zoom}
               onClick={() => setZoom((prev) => !prev)}
-              className="gap-1"
+              className="min-h-11 gap-1"
             >
               {zoom ? <ZoomOut size={16} /> : <ZoomIn size={16} />}{' '}
               {zoom ? 'Fit width' : 'Zoom in'}
@@ -139,12 +140,12 @@ export function ExportPage({
             aria-label="Discord text"
             readOnly
             value={text}
-            className="min-h-28 h-[45dvh] flex-auto resize-none rounded-md border border-(--card-border) bg-(--bg-primary) p-3 font-mono text-sm"
+            className="min-h-28 h-[45dvh] min-w-0 flex-auto resize-none rounded-md border border-(--card-border) bg-(--dropdown-bg-solid) p-3 font-mono text-sm text-primary-wh40k"
           />
         ) : (
-          <div className="relative grid min-h-32 overflow-hidden">
+          <div className="relative grid min-h-32 min-w-0 overflow-hidden">
             <div
-              className="overflow-auto rounded-md border border-(--card-border) bg-(--bg-primary)"
+              className="min-w-0 overflow-auto focus-visible:-outline-offset-2 rounded-md border border-(--card-border) bg-(--bg-primary)"
               tabIndex={0}
               role="region"
               aria-label="Image preview"
@@ -199,7 +200,7 @@ export function ExportPage({
             type="button"
             disabled={!ready}
             onClick={copyImage}
-            className="col-span-2 gap-2 sm:col-span-1"
+            className="col-span-2 min-h-11 gap-2 sm:col-span-1"
           >
             <ImageIcon size={17} />
             Copy image
@@ -209,7 +210,7 @@ export function ExportPage({
             disabled={!ready}
             variant="outline"
             onClick={save}
-            className="gap-2"
+            className="min-h-11 gap-2 px-2 sm:px-4"
           >
             <Download size={17} />
             Save PNG
@@ -218,7 +219,7 @@ export function ExportPage({
             type="button"
             variant="outline"
             onClick={copyText}
-            className="gap-2"
+            className="min-h-11 gap-2 px-2 sm:px-4"
           >
             <Copy size={17} />
             Copy text

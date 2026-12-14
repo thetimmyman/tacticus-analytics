@@ -1,20 +1,16 @@
 import {
   useCallback,
-  useEffect,
-  useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction
 } from 'react'
-import { useToast } from '@/app/hooks/useToast'
-import { extractErrorMessage } from '@/app/lib/utils/error-message'
 import type { GuildSettingsRecord } from '@/app/lib/services/guild-settings-service'
-import { markApiKeyValidatedAction } from './actions'
+import { useToast } from '@/app/hooks/useToast'
 import type { SummaryDetail } from './IntegrationSettingsPanel'
 
 export type ApiKeyValidationStatus = 'valid' | 'invalid' | 'checking' | null
-
-interface UseGuildApiKeyOptions {
+interface Options {
   config: GuildSettingsRecord
   setConfig: Dispatch<SetStateAction<GuildSettingsRecord>>
   currentUserDisplayName: string | null
@@ -26,127 +22,57 @@ export function useGuildApiKey({
   setConfig,
   currentUserDisplayName,
   formatDateTime
-}: UseGuildApiKeyOptions) {
+}: Options) {
   const { toast } = useToast()
-  const [apiKey, setApiKey] = useState('')
-  const [showApiKey, setShowApiKey] = useState(false)
-  const [validatingApiKey, setValidatingApiKey] = useState(false)
-  const [validationStatus, setValidationStatus] =
-    useState<ApiKeyValidationStatus>(null)
-  const [validationMessage, setValidationMessage] = useState<string | null>(
-    null
-  )
-  const [hasStoredApiKey, setHasStoredApiKey] = useState(
-    config.hasEncryptedApiKey
-  )
-
-  useEffect(() => {
-    // Only mark 'valid' when the database confirms it and nothing newer exists.
-    if (
-      config.api_key_is_valid === true &&
-      validationStatus !== 'valid' &&
-      validationStatus !== 'checking'
-    ) {
-      setValidationStatus('valid')
-      setValidationMessage('API key is valid and working!')
-    } else if (
-      config.api_key_is_valid === false &&
-      validationStatus !== 'invalid' &&
-      validationStatus !== 'checking'
-    ) {
-      setValidationStatus('invalid')
-      setValidationMessage(
-        'Previously failed validation - please validate again'
-      )
-    }
-  }, [config.api_key_is_valid, validationStatus])
-
-  const apiKeySummary = useMemo<SummaryDetail>(() => {
-    if (validationStatus === 'valid') {
-      return {
-        status: 'Connected',
-        helper: validationMessage ?? 'Leader API key verified successfully.',
-        tone: 'success'
+  const [apiKey, change] = useState('')
+  const [showApiKey, show] = useState(false)
+  const [status, setStatus] = useState<ApiKeyValidationStatus>(null)
+  const [savingKey, setSaving] = useState(false)
+  const [message, notify] = useState<string | null>(null)
+  const revision = useRef(0)
+  const hasStoredApiKey = config.hasEncryptedApiKey
+  const checked = config.api_key_last_validated
+    ? new Date(config.api_key_last_validated)
+    : null
+  const apiKeyLastValidatedLabel =
+    checked && Number.isFinite(checked.getTime())
+      ? formatDateTime(checked, 'Recorded')
+      : 'Not recorded'
+  const apiKeySummary: SummaryDetail = !hasStoredApiKey
+    ? {
+        status: 'Not set',
+        helper: 'Add a guild key to enable sync.',
+        tone: 'muted'
       }
-    }
-    if (validationStatus === 'invalid') {
-      return {
-        status: 'Needs Attention',
-        helper: validationMessage ?? 'The supplied key failed verification.',
-        tone: 'warning'
-      }
-    }
-    if (validationStatus === 'checking') {
-      return {
-        status: 'Validating...',
-        helper: 'Testing the key against the Tacticus service.',
-        tone: 'info'
-      }
-    }
-    if (hasStoredApiKey) {
-      if (config.api_key_is_valid === false) {
-        return {
-          status: 'Invalid',
-          helper: 'Last verification failed. Replace the key to restore sync.',
-          tone: 'warning'
-        }
-      }
-      return {
-        status: 'Connected',
-        helper: config.api_key_last_validated
-          ? `Last checked ${formatDateTime(new Date(config.api_key_last_validated), 'recently')}`
-          : 'Stored key present; validate to confirm connectivity.',
-        tone: 'success'
-      }
-    }
-    return {
-      status: 'Missing',
-      helper: 'Add your leader API key to enable automations.',
-      tone: 'muted'
-    }
-  }, [
-    config.api_key_is_valid,
-    config.api_key_last_validated,
-    formatDateTime,
-    hasStoredApiKey,
-    validationMessage,
-    validationStatus
-  ])
+    : config.api_key_is_valid === true
+      ? { status: 'Connected', helper: 'Last check passed.', tone: 'success' }
+      : config.api_key_is_valid === false
+        ? {
+            status: 'Check failed',
+            helper: 'Replace the key to restore sync.',
+            tone: 'warning'
+          }
+        : {
+            status: 'Unchecked',
+            helper: 'Key stored. No validation result yet.',
+            tone: 'muted'
+          }
 
-  const apiKeyLastValidatedLabel = useMemo(() => {
-    if (validationStatus === 'valid') return 'Just verified'
-    if (validationStatus === 'invalid') return 'Validation failed'
-    if (config.api_key_last_validated) {
-      return formatDateTime(new Date(config.api_key_last_validated), 'Recently')
-    }
-    return 'Not yet validated'
-  }, [config.api_key_last_validated, formatDateTime, validationStatus])
+  const setApiKey = useCallback((value: string) => {
+    revision.current += 1
+    change(value)
+    if (!value) show(false)
+    setStatus(null)
+    notify(null)
+  }, [])
 
-  const apiKeyLastUpdatedBy = useMemo(() => {
-    if (validationStatus === 'valid' && currentUserDisplayName) {
-      return currentUserDisplayName
-    }
-    return config.API_Owner || 'Not recorded'
-  }, [config.API_Owner, currentUserDisplayName, validationStatus])
-
-  const apiKeyStoredState = useMemo(() => {
-    if (!hasStoredApiKey) return 'No key stored'
-    if (config.api_key_is_valid === true)
-      return 'Stored key previously validated'
-    if (config.api_key_is_valid === false) return 'Stored key failed validation'
-    return 'Stored key unverified'
-  }, [config.api_key_is_valid, hasStoredApiKey])
-
-  const handleValidateApiKey = useCallback(async () => {
-    if (!apiKey.trim()) {
-      setValidationStatus('invalid')
-      setValidationMessage('Please enter an API key')
-      return
-    }
-
-    setValidatingApiKey(true)
-    setValidationStatus('checking')
-    setValidationMessage('Validating API key...')
+  // The test is a preview of this draft. Only the update endpoint persists a key
+  // and the matching validation result, owner and timestamp.
+  const handleValidateApiKey = async () => {
+    if (!apiKey.trim() || status === 'checking' || savingKey) return
+    const version = revision.current
+    setStatus('checking')
+    notify('Checking the draft key…')
     try {
       const response = await fetch('/api/guild/test-api-key', {
         method: 'POST',
@@ -154,73 +80,81 @@ export function useGuildApiKey({
         body: JSON.stringify({ api_key: apiKey.trim() })
       })
       const data = await response.json()
-      if (response.ok && data.success) {
-        const result = await markApiKeyValidatedAction(config.guild_code)
-        if (!result.success) {
-          const message =
-            'error' in result ? result.error : 'API key validation failed'
-          setValidationStatus('invalid')
-          setValidationMessage(message)
-          toast.error('Validation failed', message)
-          return
-        }
-
-        setValidationStatus('valid')
-        setValidationMessage(
-          data.summary?.recommendation || 'API key is valid and working!'
-        )
-        toast.success(
-          'API key validated',
-          'Your Tacticus API key is working correctly.'
-        )
-        setConfig((previous) => ({
-          ...previous,
-          api_key_is_valid: true,
-          api_key_last_validated: result.validatedAt,
-          API_Owner: result.validatedBy ?? previous.API_Owner
-        }))
-        setHasStoredApiKey(true)
+      if (version !== revision.current) return
+      if (response.ok && data?.success === true) {
+        setStatus('valid')
+        notify('Checks passed. Save the key to connect it.')
       } else {
-        const message =
-          data.summary?.recommendation ||
-          extractErrorMessage(data, 'API key validation failed')
-        setValidationStatus('invalid')
-        setValidationMessage(message)
-        toast.error(
-          'API key validation failed',
-          data.summary?.recommendation ||
-            extractErrorMessage(
-              data,
-              'Please check your API key and try again.'
-            )
+        setStatus('invalid')
+        notify(
+          'Check failed. Verify the key and its guild and raid permissions, then try again.'
         )
       }
     } catch {
-      setValidationStatus('invalid')
-      setValidationMessage('Failed to validate API key. Please try again.')
-      toast.error(
-        'Validation error',
-        'Failed to validate API key. Please try again.'
+      if (version !== revision.current) return
+      setStatus('invalid')
+      notify('Couldn’t run the check. Try again.')
+    }
+  }
+
+  const saveKey = async () => {
+    if (!apiKey.trim() || status !== 'valid' || savingKey) return
+    setSaving(true)
+    notify(null)
+    try {
+      const response = await fetch('/api/guild/update-api-key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          guild_code: config.guild_code,
+          api_key: apiKey.trim()
+        })
+      })
+      const data = await response.json()
+      if (!response.ok || data?.success !== true) {
+        notify(
+          'Couldn’t save this key. Check that it belongs to this guild and try again.'
+        )
+        return
+      }
+      setConfig((prev) => ({
+        ...prev,
+        hasEncryptedApiKey: true,
+        API_Owner: currentUserDisplayName || prev.API_Owner,
+        api_key_is_valid: true,
+        api_key_last_validated:
+          typeof data.timestamp === 'string' ? data.timestamp : null
+      }))
+      setApiKey('')
+      toast.success(
+        'Guild key saved',
+        data.details?.syncTriggered
+          ? 'Guild sync started.'
+          : 'The new key is connected.'
+      )
+    } catch {
+      notify(
+        'Couldn’t confirm the save. Check your connection before trying again.'
       )
     } finally {
-      setValidatingApiKey(false)
+      setSaving(false)
     }
-  }, [apiKey, config.guild_code, setConfig, toast])
-
+  }
   return {
     apiKey,
     setApiKey,
     showApiKey,
-    toggleApiKeyVisibility: () => setShowApiKey((visible) => !visible),
-    validatingApiKey,
-    validationStatus,
-    validationMessage,
+    toggleApiKeyVisibility: () => show((v) => !v),
+    hideApiKey: () => show(false),
+    savingKey,
+    saveKey,
+    validatingApiKey: status === 'checking',
+    validationStatus: status,
+    validationMessage: message,
     hasStoredApiKey,
-    setHasStoredApiKey,
     apiKeySummary,
     apiKeyLastValidatedLabel,
-    apiKeyLastUpdatedBy,
-    apiKeyStoredState,
+    apiKeyLastUpdatedBy: config.API_Owner || 'Not recorded',
     handleValidateApiKey
   }
 }

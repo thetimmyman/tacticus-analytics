@@ -128,4 +128,62 @@ describe('useGuildEditingActions display name editing', () => {
     )
     expect(result.current.editingGuild).toBe('GUILD1')
   })
+
+  it('keeps a refused disable request in the dialog and never claims success', async () => {
+    updateResult.current = { data: [], error: null }
+    const { result, toast, fetchGuilds } = setup()
+    act(() => result.current.handleDelete(baseGuild.guild_code))
+    act(() => result.current.setDeleteConfirmText('disable this guild'))
+    await act(async () => {
+      await result.current.handleDeleteConfirmed()
+    })
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(result.current.deleteConfirmOpen).toBe(true)
+    expect(result.current.disableError).toMatch(/permission/i)
+    expect(fetchGuilds).not.toHaveBeenCalled()
+  })
+  it('guards disabling from the edit switch with the same exact confirmation', async () => {
+    const { result } = setup()
+    act(() => result.current.handleEdit(baseGuild))
+    act(() => result.current.setEditedGuild({ ...baseGuild, enabled: false }))
+    await act(async () => {
+      await result.current.handleSaveEdit()
+    })
+    expect(updates).toHaveLength(0)
+    await act(async () => {
+      await result.current.handleSaveEdit('disable this guild')
+    })
+    expect(updates).toHaveLength(1)
+  })
+  it('retains the draft and reports a partial save if the key was accepted before settings failed', async () => {
+    updateResult.current = { data: [], error: null }
+    const { result, toast } = setup()
+    const request = vi.fn().mockResolvedValue(Response.json({ success: true }))
+    vi.stubGlobal('fetch', request)
+    try {
+      act(() => result.current.handleEdit(baseGuild))
+      act(() =>
+        result.current.setEditedGuild({
+          ...baseGuild,
+          display_name: 'New Name',
+          api_key: 'example'
+        })
+      )
+      await act(async () => {
+        await result.current.handleSaveEdit()
+      })
+      expect(result.current.editedGuild?.api_key).toBeFalsy()
+      expect(result.current.editedGuild?.display_name).toBe('New Name')
+      expect(result.current.editError).toMatch(/key.*saved/i)
+      expect(toast.success).not.toHaveBeenCalled()
+      updateResult.current = { data: [{ guild_code: 'GUILD1' }], error: null }
+      await act(async () => {
+        await result.current.handleSaveEdit()
+      })
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(toast.success).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
