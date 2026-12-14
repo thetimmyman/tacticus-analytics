@@ -466,6 +466,27 @@ const client = {
       name === 'get_distinct_seasons_for_guild' &&
       args.p_guild === 'EXAMPLE'
     ) {
+      const id = new URLSearchParams(location.search).get('id')
+      if (id === 'ui-sync-status--season-retry') {
+        performance.mark('season-example:read')
+        if (performance.getEntriesByName('season-example:read').length === 1) {
+          return {
+            abortSignal: async () => ({
+              error: { message: 'Seasons unavailable in this example' },
+              data: null,
+              status: 503
+            })
+          }
+        }
+      }
+      if (id === 'ui-sync-status--season-loading') {
+        return {
+          abortSignal: async () => {
+            await new Promise((resolve) => setTimeout(resolve, 2200))
+            return { data: ['112', '111'], error: null, status: 200 }
+          }
+        }
+      }
       return resolved(['112', '111'])
     }
     return unsupported()

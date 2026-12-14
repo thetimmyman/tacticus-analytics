@@ -18,6 +18,7 @@ const meta: Meta = {
   },
   beforeEach: ({ id }) => {
     const scene = id.split('--')[1]
+    if (scene === 'season-retry') performance.clearMarks('season-example:read')
     const original = window.fetch
     let recovered = false
     let confirmed = false
@@ -170,4 +171,19 @@ export const Partial: Story = { render: example }
 export const Interrupted: Story = { render: example }
 export const SignedInPublicPage: Story = {
   render: () => <StatusExample hosted={false} />
+}
+
+export const SeasonRetry: Story = { render: example }
+export const SeasonLoading: Story = { render: example }
+export const EarlySeason: Story = {
+  render: example,
+  parameters: {
+    nextjs: { navigation: { pathname: '/home', query: { season: '7' } } }
+  }
+}
+export const LongSeason: Story = {
+  render: example,
+  parameters: {
+    nextjs: { navigation: { pathname: '/home', query: { season: '1000' } } }
+  }
 }

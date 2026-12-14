@@ -110,7 +110,12 @@ workspace with its section links as labelled rows. The workspace holding the
 current page is open and the others fold behind a toggle; one row carries the
 current-page state, the most specific match. A 3rem top strip beside it names the
 current workspace and section and carries page search, the season selector,
-hosted sync status and the account menu. The page offsets itself by `--desktop-sidebar-width` on the root element,
+hosted sync status and the account menu. The native season picker keeps a
+fixed width at each breakpoint. It shows the Season label or a compact S,
+the selected number and a theme-aware chevron. While the list loads, retain
+the active season. A failed request offers retry in that same space.
+
+The page offsets itself by `--desktop-sidebar-width` on the root element,
 and main content sits in a centered column up to 1680px wide, so wide screens
 gain margins rather than empty space on one side. The sidebar and the phone
 navigation read the same filtered workspace definitions. Phone

@@ -65,6 +65,10 @@ controls keep their existing owners and are outside this change.
   reason to remove an action.
 - Page actions and destructive confirmations stay with their existing owners.
 - Changing the phone representation must not lose a detail link or callback.
+- Keep the season label, selected number and dropdown indicator distinct.
+  Preserve query filters and the active section. Treat an empty list and a
+  failed read separately. Return keyboard focus after a retry only when the
+  reader has stayed on the picker.
 - The hosted sync control occupies one header slot. Without workspace
   navigation its fallback clears the bottom bar and gesture area. Keep sticky
   saves a full row wide and clear of the bottom bar.
