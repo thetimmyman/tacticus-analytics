@@ -91,7 +91,7 @@ export function RarityFilterControls({
       aria-label={label}
       className={`flex min-w-0 flex-wrap items-center gap-1.5 ${className}`}
     >
-      <span className="mr-1 text-xs font-medium text-secondary-wh40k max-sm:basis-full">
+      <span className="mr-1 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k max-sm:basis-full">
         {label}
       </span>
       {sortedAvailable.map((rarity) => {
@@ -104,7 +104,7 @@ export function RarityFilterControls({
             key={rarity}
             type="button"
             onClick={() => toggleRarity(rarity)}
-            className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border font-semibold text-primary-wh40k hover:bg-(--hover-bg) ${pillSizeClasses} ${isActive ? 'border-(--primary) bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]' : 'border-(--card-border)'}`}
+            className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border font-semibold text-primary-wh40k transition-colors hover:bg-(--hover-bg) ${pillSizeClasses} ${isActive ? 'border-[color-mix(in_srgb,var(--primary)_65%,var(--card-border))] bg-(--card-bg) shadow-[inset_0_-2px_0_var(--primary)]' : 'border-(--card-border) bg-(--card-bg) text-secondary-wh40k hover:text-primary-wh40k'}`}
             aria-pressed={isActive}
             data-rarity={rarity}
           >

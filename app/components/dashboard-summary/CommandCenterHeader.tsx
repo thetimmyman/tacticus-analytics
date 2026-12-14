@@ -77,7 +77,7 @@ function RecentLaps({
           />
         ))}
       </div>
-      <span className="mt-1 block text-xs text-secondary-wh40k">
+      <span className="mt-1 block font-mono text-micro uppercase tracking-[0.06em] text-secondary-wh40k">
         Damage by lap
       </span>
     </div>
@@ -127,7 +127,7 @@ export function CommandCenterHeader({
         <div className="grid items-center gap-(--kit-gap) bg-linear-to-br from-[color-mix(in_srgb,var(--primary)_9%,transparent)] to-transparent p-(--kit-pad) lg:grid-cols-[2fr_3fr]">
           <div className="flex min-w-0 items-center justify-between gap-2 lg:pr-3">
             <div className="min-w-0">
-              <span className="block text-xs font-medium text-secondary-wh40k">
+              <span className="block font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
                 Season damage
               </span>
               {typeof totalDamage === 'number' ? (
@@ -183,7 +183,7 @@ export function CommandCenterHeader({
             />
           </div>
         </div>
-        <div className="border-t border-(--card-border) px-(--kit-pad) py-2">
+        <div className="border-t border-(--card-border) bg-(--surface-well) px-(--kit-pad) py-2">
           <RarityFilterControls
             label="Token and target filters"
             availableRarities={availableRarities}

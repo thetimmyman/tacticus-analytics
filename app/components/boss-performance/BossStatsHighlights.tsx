@@ -38,10 +38,10 @@ export function BossStatsHighlights() {
       >
         {records.map(({ label, damage, name, tied }) => (
           <div key={label}>
-            <dt className="text-xs font-medium text-secondary-wh40k">
+            <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
               {label}
             </dt>
-            <dd className="text-lg font-bold tabular-nums sm:text-xl">
+            <dd className="mt-0.5 text-lg font-bold tracking-tight tabular-nums sm:text-xl">
               {damage > 0 ? formatDamage(damage) : '—'}
             </dd>
             <dd className="text-xs wrap-anywhere text-secondary-wh40k">
@@ -67,10 +67,10 @@ export function BossStatsHighlights() {
           { label: 'Prime tokens', value: primes }
         ].map(({ label, value }) => (
           <div key={label} className="max-md:border-t">
-            <dt className="text-xs font-medium text-secondary-wh40k">
+            <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
               {label}
             </dt>
-            <dd className="text-lg font-bold tabular-nums sm:text-xl">
+            <dd className="mt-0.5 text-lg font-bold tracking-tight tabular-nums sm:text-xl">
               {count.format(value)}
             </dd>
             <dd className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-secondary-wh40k">
@@ -80,7 +80,7 @@ export function BossStatsHighlights() {
               </span>
               <span
                 aria-hidden
-                className="h-1.5 min-w-6 grow overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-secondary)_20%,transparent)]"
+                className="h-1.5 min-w-6 grow overflow-hidden rounded-full border border-(--card-border) bg-(--surface-well)"
               >
                 <span
                   className="block h-full rounded-full bg-(--accent)"

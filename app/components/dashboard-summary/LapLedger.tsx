@@ -104,7 +104,9 @@ export function LapLedger({
       align: 'right',
       sortValue: (row) => row.totalDamage ?? -1,
       render: (row) => (
-        <span className="tabular-nums">{damageText(row.totalDamage)}</span>
+        <span className="font-mono font-semibold tabular-nums text-primary-wh40k">
+          {damageText(row.totalDamage)}
+        </span>
       )
     },
     {
@@ -113,7 +115,7 @@ export function LapLedger({
       align: 'right',
       sortValue: (row) => row.tokens ?? -1,
       render: (row) => (
-        <span className="tabular-nums">{tokenText(row.tokens)}</span>
+        <span className="font-mono tabular-nums">{tokenText(row.tokens)}</span>
       )
     },
     {
@@ -122,7 +124,9 @@ export function LapLedger({
       align: 'right',
       sortValue: (row) => row.damagePerToken ?? -1,
       render: (row) => (
-        <span className="tabular-nums">{perTokenText(row.damagePerToken)}</span>
+        <span className="font-mono tabular-nums">
+          {perTokenText(row.damagePerToken)}
+        </span>
       )
     }
   ]
@@ -179,7 +183,9 @@ export function LapLedger({
           stickyHeader
           maxHeight="var(--ledger-max)"
           rowClassName={(row) =>
-            row.isCurrent ? '!bg-(--bg-secondary)' : undefined
+            row.isCurrent
+              ? '!bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] shadow-[inset_2px_0_0_var(--accent)]'
+              : undefined
           }
           mobileCard={(row) => (
             <MetricBar
