@@ -1,5 +1,7 @@
 import { Suspense } from 'react'
 import { createPageMetadata } from '@/app/lib/metadata'
+import { RecoveryPanel } from '@/app/components/error/RecoveryPanel'
+import { checkingSignIn } from '@/app/components/error/recovery'
 import ClientPage from './ClientPage'
 
 export const dynamic = 'force-dynamic'
@@ -13,7 +15,7 @@ export const metadata = createPageMetadata({
 
 export default function Page() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RecoveryPanel notice={checkingSignIn} />}>
       <ClientPage />
     </Suspense>
   )
