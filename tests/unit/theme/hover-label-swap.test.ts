@@ -82,10 +82,13 @@ describe('colour swaps on hover happen in one frame', () => {
   }
 
   /** Text of every string and template literal: comments never count. */
-  function literals(file: string): string[] {
+  function literals(
+    file: string,
+    sourceText = readFileSync(file, 'utf8')
+  ): string[] {
     const source = ts.createSourceFile(
       file,
-      readFileSync(file, 'utf8'),
+      sourceText,
       ts.ScriptTarget.Latest,
       true,
       /x$/u.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
@@ -111,6 +114,18 @@ describe('colour swaps on hover happen in one frame', () => {
   const ON_TOKEN_SWAP =
     /(?:^|[\s:])hover:text-(?:on-[a-z0-9-]+|\(--on-[a-z0-9-]+\)|\[var\(--on-[a-z0-9-]+\)\])(?=\s|$)/u
 
+  it.each([
+    'hover:text-on-accent-wh40k',
+    'sm:hover:text-(--on-danger)',
+    'hover:text-[var(--on-primary)]'
+  ])('recognises a swap even without an opt-out (%s)', (token) => {
+    const strings = literals(
+      'example.tsx',
+      `<a className="px-2 ${token} py-1" />`
+    )
+    expect(strings.some((text) => ON_TOKEN_SWAP.test(text))).toBe(true)
+  })
+
   it('every file that swaps an on-token label on hover opts out of the fade', () => {
     const roots = [
       'app',
@@ -126,12 +141,12 @@ describe('colour swaps on hover happen in one frame', () => {
         })
     ]
     const missing: string[] = []
-    let swappers = 0
+    const swappers: string[] = []
     for (const root of roots) {
       for (const file of sourceFiles(root)) {
         const strings = literals(file)
         if (!strings.some((text) => ON_TOKEN_SWAP.test(text))) continue
-        swappers++
+        swappers.push(file)
         // A class token, so a comment, `md:no-transition` or a prefix do not count.
         const optedOut = strings.some((text) =>
           text.split(/\s+/u).includes('no-transition')
@@ -139,7 +154,14 @@ describe('colour swaps on hover happen in one frame', () => {
         if (!optedOut) missing.push(file)
       }
     }
-    expect(swappers).toBeGreaterThanOrEqual(3)
+    // Check that both source trees were scanned using known controls. A
+    // redesign can legitimately remove swaps (e.g. by using the kit Button).
+    expect(swappers).toContain(
+      path.join('app', 'components', 'homepage', 'ContentCreators.tsx')
+    )
+    expect(swappers).toContain(
+      path.join('packages', 'ui-kit', 'src', 'Button.tsx')
+    )
     expect(missing).toEqual([])
   })
 })
