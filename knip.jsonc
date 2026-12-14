@@ -7,9 +7,22 @@
   // results. File reachability is stable enough to enforce alongside the
   // dependency contract; deeper API-surface reviews can opt into `--exports`.
   "include": ["files", "dependencies", "unlisted", "unresolved", "binaries"],
-  // Host tools installed by workstation/devcontainer bootstrap, not npm.
-  // magick (ImageMagick): scripts/assets/generate-pwa-icons.mjs
-  "ignoreBinaries": ["actionlint", "zizmor", "magick"],
+  // Host tools installed by workstation/devcontainer/bootstrap, not npm.
+  // actionlint/zizmor: CI workflow linters. cc/go/unshare: spawned by the
+  // desktop runtime-guard test, macOS native build inputs, and the offline
+  // proof journey respectively.
+  "ignoreBinaries": ["actionlint", "zizmor", "cc", "go", "unshare"],
+  // Resolved outside the source tree, so Knip cannot follow them:
+  // - ../addons/native-runtime.cjs is generated at macOS package time
+  //   (apps/desktop/platform/macos/stage.mjs -> apps/addons/build-native.mjs
+  //   writes it beside the staged launcher).
+  // - /desktop/cached-player-features.mjs is a browser URL served by the macOS
+  //   workspace loopback handler (apps/desktop/platform/macos/workspace.mjs);
+  //   tests/desktop/macos/workspace.test.mjs fetches the same path.
+  "ignoreUnresolved": [
+    "../addons/native-runtime.cjs",
+    "/desktop/cached-player-features.mjs"
+  ],
   "ignoreDependencies": [
     "pino-pretty",
     "node-gyp",
@@ -17,7 +30,14 @@
     "critters",
     "eslint-plugin-react-hooks",
     // Sentry's bundler plugin consumes webpack as a toolchain peer.
-    "webpack"
+    "webpack",
+    // `require('electron')` in the apps/desktop launcher/platform/proof code is
+    // provided by the Electron shell downloaded per runtime-inputs.json, not
+    // by npm: apps/desktop has no package.json and electron is not installed.
+    "electron",
+    // Transitive ESLint helper (hoisted with the lint toolchain) imported by the
+    // standalone apps/desktop/platform/windows/eslint.config.mjs flat config.
+    "globals"
   ],
   "ignore": [
     // Deliberate placeholder kept unimported — see eslint.config.mjs:8.
@@ -35,7 +55,25 @@
         // Manually/CI/systemd-invoked operational scripts and tools. Entries,
         // not full projects: unreferenced scripts stop being flagged, but a
         // dead helper module under scripts/ still would be.
-        "scripts/**/*.{js,mjs,ts}"
+        "scripts/**/*.{js,mjs,ts}",
+        // Electron desktop shell. apps/desktop has no package.json manifest and
+        // its modules are reached at runtime rather than by static import: the
+        // launcher main/preload, menus and helpers are loaded by Electron, the
+        // macOS/Windows platform backends are spawned per-OS, package/ holds
+        // release staging and runtime-guard scripts, and proof/ journeys,
+        // workers and renderers are spawned by run-all.mjs and each other via
+        // string paths (see apps/desktop/proof-readme.md). Stylesheets and
+        // .d.mts sidecars are consumed by the renderer and tsc the same way.
+        "apps/desktop/launcher/**/*.{cjs,js,mjs,mts,css}",
+        "apps/desktop/platform/**/*.{cjs,js,mjs,mts,css}",
+        "apps/desktop/package/**/*.{cjs,js,mjs,mts,css}",
+        "apps/desktop/proof/**/*.{cjs,js,mjs,mts,css}",
+        // Source-only addon host (no package.json). index.ts and the native
+        // manager are esbuild entryPoints in apps/addons/build.mjs and
+        // build-native.mjs (run from the addon-host CI workflow); Knip cannot
+        // see those programmatic entryPoints arrays, so name the roots.
+        "packages/addon-host/src/index.ts",
+        "apps/addons/native-manager.tsx"
       ]
     },
     "packages/*": {},
