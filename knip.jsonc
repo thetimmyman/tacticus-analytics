@@ -19,7 +19,10 @@
   // - /desktop/cached-player-features.mjs is a browser URL served by the macOS
   //   workspace loopback handler (apps/desktop/platform/macos/workspace.mjs);
   //   tests/desktop/macos/workspace.test.mjs fetches the same path.
-  "ignoreUnresolved": ["../addons/native-runtime.cjs", "/desktop/cached-player-features.mjs"],
+  "ignoreUnresolved": [
+    "../addons/native-runtime.cjs",
+    "/desktop/cached-player-features.mjs"
+  ],
   "ignoreDependencies": [
     "pino-pretty",
     "node-gyp",
