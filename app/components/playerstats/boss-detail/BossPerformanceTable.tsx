@@ -43,9 +43,19 @@ export function BossPerformanceTable({
 }: BossPerformanceTableProps) {
   if (entries.length === 0) return null
 
-  const sortedEntries = [...entries].sort(
-    (a, b) => (b[1].damage ?? 0) - (a[1].damage ?? 0)
-  )
+  // The comparison can admit different finishes for each guild. Battle
+  // totals and damage per token must stay the same when the guild changes.
+  const sortedEntries = entries
+    .map(([name, stats]) => {
+      const damage = stats.totalDamageWithSweeps ?? stats.damage
+      const tokens = stats.totalTokens ?? stats.tokens
+      const perToken =
+        tokens > 0
+          ? formatNumber(stats.avgDamageWithSweeps ?? damage / tokens)
+          : '—'
+      return { name, stats, damage, tokens, perToken }
+    })
+    .sort((a, b) => b.damage - a.damage)
 
   const guildRankLabel = (stats: BossStatDetail) =>
     stats.guildRank && stats.guildRank > 0 && stats.totalPlayersOnBossGuild
@@ -59,7 +69,8 @@ export function BossPerformanceTable({
 
   const renderCards = (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:hidden">
-      {sortedEntries.map(([name, stats]) => {
+      {sortedEntries.map((row) => {
+        const { name, stats, damage, tokens, perToken } = row
         const displayName = targetNameFromKey(name)
         const guildRank = guildRankLabel(stats)
         const clusterRank = clusterRankLabel(stats)
@@ -94,21 +105,15 @@ export function BossPerformanceTable({
             <div className="grid grid-cols-2 gap-2 text-sm">
               <div>
                 <div className="text-xs text-secondary-wh40k">Damage</div>
-                <div className="text-primary-wh40k">
-                  {formatDamage(stats.damage ?? 0)}
-                </div>
+                <div className="text-primary-wh40k">{formatDamage(damage)}</div>
               </div>
               <div>
-                <div className="text-xs text-secondary-wh40k">Avg Damage</div>
-                <div className="text-primary-wh40k">
-                  {formatNumber(stats.avgDamage ?? 0)}
-                </div>
+                <div className="text-xs text-secondary-wh40k">Avg/token</div>
+                <div className="text-primary-wh40k">{perToken}</div>
               </div>
               <div>
                 <div className="text-xs text-secondary-wh40k">Tokens</div>
-                <div className="text-primary-wh40k">
-                  {formatNumber(stats.tokens ?? stats.totalTokens ?? 0)}
-                </div>
+                <div className="text-primary-wh40k">{formatNumber(tokens)}</div>
               </div>
               <div>
                 <div className="text-xs text-secondary-wh40k">Sweeps</div>
@@ -200,6 +205,9 @@ export function BossPerformanceTable({
   return (
     <div className="space-y-3">
       <h3 className="text-lg font-semibold text-primary-wh40k">{title}</h3>
+      <p className="text-xs text-secondary-wh40k">
+        Totals include sweeps and failed attacks. Scores use qualifying hits.
+      </p>
       <div className="hidden lg:block">
         <div className="overflow-x-auto border border-(--card-border) rounded-lg">
           <table className="min-w-full text-sm">
@@ -209,7 +217,7 @@ export function BossPerformanceTable({
                 <th className="px-4 py-2">Boss</th>
                 <th className="px-4 py-2">Level</th>
                 <th className="px-4 py-2 text-right">Damage</th>
-                <th className="px-4 py-2 text-right">Avg Damage</th>
+                <th className="px-4 py-2 text-right">Avg/token</th>
                 <th className="px-4 py-2 text-right">Tokens</th>
                 <th className="px-4 py-2 text-right">Sweeps</th>
                 <th className="px-4 py-2 text-right">One-Shots</th>
@@ -230,7 +238,8 @@ export function BossPerformanceTable({
               </tr>
             </thead>
             <tbody>
-              {sortedEntries.map(([name, stats]) => {
+              {sortedEntries.map((row) => {
+                const { name, stats, damage, tokens, perToken } = row
                 const displayName = targetNameFromKey(name)
                 const level = getBossLevelFromSetAndRarity(
                   stats.set || 0,
@@ -264,13 +273,13 @@ export function BossPerformanceTable({
                         {level}
                       </td>
                       <td className="px-4 py-2 text-right text-primary-wh40k">
-                        {formatDamage(stats.damage ?? 0)}
+                        {formatDamage(damage)}
                       </td>
                       <td className="px-4 py-2 text-right text-primary-wh40k">
-                        {formatNumber(stats.avgDamage ?? 0)}
+                        {perToken}
                       </td>
                       <td className="px-4 py-2 text-right text-primary-wh40k">
-                        {formatNumber(stats.tokens ?? stats.totalTokens ?? 0)}
+                        {formatNumber(tokens)}
                       </td>
                       <td className="px-4 py-2 text-right text-primary-wh40k">
                         {formatNumber(stats.sweeps ?? 0)}
