@@ -7,7 +7,7 @@ import {
   loginPathForConsent,
   parseAuthorizationId
 } from '@/app/lib/oauth/consent'
-import { ConsentShell } from './ConsentShell'
+import { ConsentProblem } from './ConsentShell'
 import OAuthConsentClient from './OAuthConsentClient'
 
 export const dynamic = 'force-dynamic'
@@ -34,12 +34,7 @@ export default async function OAuthConsentPage({
   )
 
   if (!authorizationId) {
-    return (
-      <ConsentShell
-        title="This authorization link is not valid"
-        message="The request is missing its authorization ID. Start the connection again from the app you were using."
-      />
-    )
+    return <ConsentProblem stage="invalid" />
   }
 
   const supabase = await db()
@@ -54,12 +49,7 @@ export default async function OAuthConsentPage({
     if (error instanceof AppError && error.statusCode === 403) {
       redirect('/auth/suspended')
     }
-    return (
-      <ConsentShell
-        title="We could not check your account"
-        message="Account checks are unavailable right now, so no app can be authorized. Try again in a few minutes."
-      />
-    )
+    return <ConsentProblem stage="account" />
   }
 
   return <OAuthConsentClient authorizationId={authorizationId} />

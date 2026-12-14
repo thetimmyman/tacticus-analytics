@@ -6,17 +6,19 @@ import styles from '../entry.module.css'
 /** One reading column for credentials, recovery and verification, even in the tabbed view. */
 export function AccountFrame({
   children,
-  brandAsTitle = false
+  brandAsTitle = false,
+  wide = false
 }: {
   children: ReactNode
   brandAsTitle?: boolean
+  wide?: boolean
 }) {
   const Brand = brandAsTitle ? 'h1' : 'div'
   return (
     <div
       className={`${styles.stage} flex min-h-svh items-center justify-center px-3 py-5 sm:px-6 sm:py-8`}
     >
-      <div className="w-full min-w-0 max-w-md">
+      <div className={'w-full min-w-0 ' + (wide ? 'max-w-xl' : 'max-w-md')}>
         <Brand className="mb-3 flex justify-center">
           <Link
             href="/"
