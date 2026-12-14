@@ -124,6 +124,26 @@ describe('Explore filter panel', () => {
     expect(screen.getByTestId('explore-season').textContent).toBe('114')
   })
 
+  it('omits season totals if the matched guilds cover multiple seasons', () => {
+    const rows = [guild(), guild({ season: '13' })]
+    setup({ guilds: rows, filteredGuilds: rows })
+    expect(screen.getByTestId('explore-season').textContent).toBe('Mixed')
+    expect(
+      screen.getByText('Raiders', { selector: 'dt' }).nextElementSibling
+        ?.textContent
+    ).toBe('—')
+    expect(screen.getByText('Damage').nextElementSibling?.textContent).toBe('—')
+  })
+
+  it('labels a filter that no longer exists after a refresh', () => {
+    setup({ selectedCluster: 'Retired' })
+    expect(
+      (
+        screen.getByRole('combobox', { name: 'Cluster' }) as HTMLSelectElement
+      ).selectedOptions.item(0)?.textContent
+    ).toBe('Cluster unavailable')
+  })
+
   it('shows the season from the loaded data', () => {
     setup({ guilds: [guild({ season: '114' })] })
     expect(screen.getByTestId('explore-season').textContent).toBe('114')

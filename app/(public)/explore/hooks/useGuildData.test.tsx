@@ -25,6 +25,7 @@ vi.mock('@/app/lib/logging/client', () => ({
 
 interface SnapshotRow {
   guild_code: string
+  guild_tag?: string
   guild_name: string
   cluster_code: string
   cluster_name: string
@@ -100,25 +101,28 @@ function setVisibilityState(state: DocumentVisibilityState) {
   })
 }
 
+const selected = vi.fn()
+function snapshotRows(response: Promise<QueryResult<SnapshotRow[]>>) {
+  const query = {
+    select: (...args: unknown[]) => {
+      selected(...args)
+      return query
+    },
+    order: () => query,
+    range: async () => {
+      const result = await response
+      return { ...result, count: result.data?.length ?? null }
+    }
+  }
+  return query
+}
 describe('useGuildData snapshot refresh boundary', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setVisibilityState('visible')
     fromMock.mockImplementation((table: string) => {
       if (table === 'public_guild_snapshots_explore') {
-        return {
-          select: vi.fn(() => ({
-            order: vi.fn(() => ({
-              limit: vi.fn().mockResolvedValue({ data: [], error: null })
-            }))
-          }))
-        }
-      }
-
-      if (table === 'guild_config') {
-        return {
-          select: vi.fn().mockResolvedValue({ data: [], error: null })
-        }
+        return snapshotRows(Promise.resolve({ data: [], error: null }))
       }
 
       throw new Error(`Unexpected table query: ${table}`)
@@ -139,6 +143,36 @@ describe('useGuildData snapshot refresh boundary', () => {
     expect(rpcMock).not.toHaveBeenCalled()
   })
 
+  it('reads only public summary fields and follows short pages without dropping eligible guilds', async () => {
+    const pages = [makeSnapshot(1, { guild_tag: 'PUBLIC' }), makeSnapshot(2)]
+    const ranges = vi.fn()
+    fromMock.mockImplementation((table: string) => {
+      expect(table).toBe('public_guild_snapshots_explore')
+      const query = {
+        select: (...args: unknown[]) => {
+          selected(...args)
+          return query
+        },
+        order: () => query,
+        range: async (from: number) => {
+          ranges(from)
+          return { data: pages.slice(from, from + 1), count: 2, error: null }
+        }
+      }
+      return query
+    })
+    const { result } = renderHook(() => useGuildData())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(ranges.mock.calls).toEqual([[0], [1]])
+    expect(result.current.guilds).toHaveLength(2)
+    expect(result.current.guilds[0]?.guild_tag).toBe('PUBLIC')
+    const select = String(selected.mock.calls[0]?.[0]).split(',')
+    expect(select).toContain('guild_tag')
+    expect(select).not.toContain('top_boss_hits')
+    expect(select).not.toContain('votlw_champions')
+    expect(select).not.toContain('*')
+    expect(fromMock).not.toHaveBeenCalledWith('guild_config')
+  })
   it('manually refreshes by re-fetching snapshots without invoking the refresh RPC', async () => {
     const { result } = renderHook(() => useGuildData())
 
@@ -178,18 +212,7 @@ describe('useGuildData snapshot refresh boundary', () => {
       if (table === 'public_guild_snapshots_explore') {
         const d = createDeferred<QueryResult<SnapshotRow[]>>()
         snapshotDeferreds.push(d)
-        return {
-          select: vi.fn(() => ({
-            order: vi.fn(() => ({
-              limit: vi.fn(() => d.promise)
-            }))
-          }))
-        }
-      }
-      if (table === 'guild_config') {
-        return {
-          select: vi.fn().mockResolvedValue({ data: [], error: null })
-        }
+        return snapshotRows(d.promise)
       }
       throw new Error(`Unexpected table query: ${table}`)
     })
@@ -311,18 +334,7 @@ describe('useGuildData snapshot refresh boundary', () => {
       if (table === 'public_guild_snapshots_explore') {
         const d = createDeferred<QueryResult<SnapshotRow[]>>()
         snapshotDeferreds.push(d)
-        return {
-          select: vi.fn(() => ({
-            order: vi.fn(() => ({
-              limit: vi.fn(() => d.promise)
-            }))
-          }))
-        }
-      }
-      if (table === 'guild_config') {
-        return {
-          select: vi.fn().mockResolvedValue({ data: [], error: null })
-        }
+        return snapshotRows(d.promise)
       }
       throw new Error(`Unexpected table query: ${table}`)
     })
@@ -411,18 +423,7 @@ describe('useGuildData snapshot refresh boundary', () => {
             error: null
           })
         }
-        return {
-          select: vi.fn(() => ({
-            order: vi.fn(() => ({
-              limit: vi.fn(() => response)
-            }))
-          }))
-        }
-      }
-      if (table === 'guild_config') {
-        return {
-          select: vi.fn().mockResolvedValue({ data: [], error: null })
-        }
+        return snapshotRows(response)
       }
       throw new Error(`Unexpected table query: ${table}`)
     })
@@ -476,18 +477,7 @@ describe('useGuildData snapshot refresh boundary', () => {
                   makeSnapshot(2, { explore_privacy_mode: 'hide_all' })
                 ]
               : []
-        return {
-          select: vi.fn(() => ({
-            order: vi.fn(() => ({
-              limit: vi.fn().mockResolvedValue({ data, error: null })
-            }))
-          }))
-        }
-      }
-      if (table === 'guild_config') {
-        return {
-          select: vi.fn().mockResolvedValue({ data: [], error: null })
-        }
+        return snapshotRows(Promise.resolve({ data, error: null }))
       }
       throw new Error(`Unexpected table query: ${table}`)
     })
@@ -524,21 +514,9 @@ describe('useGuildData snapshot refresh boundary', () => {
     fromMock.mockImplementation((table: string) => {
       if (table === 'public_guild_snapshots_explore') {
         snapshotCalls += 1
-        return {
-          select: vi.fn(() => ({
-            order: vi.fn(() => ({
-              limit: vi.fn().mockResolvedValue({
-                data: [makeSnapshot(snapshotCalls)],
-                error: null
-              })
-            }))
-          }))
-        }
-      }
-      if (table === 'guild_config') {
-        return {
-          select: vi.fn().mockResolvedValue({ data: [], error: null })
-        }
+        return snapshotRows(
+          Promise.resolve({ data: [makeSnapshot(snapshotCalls)], error: null })
+        )
       }
       throw new Error(`Unexpected table query: ${table}`)
     })

@@ -1,300 +1,256 @@
 'use client'
 
 import { useEffect, useId, useRef } from 'react'
-import {
-  Users,
-  Sword,
-  Crown,
-  Target,
-  Star,
-  ChevronDown,
-  ChevronUp
-} from 'lucide-react'
-import { formatNumber } from '@tacticus/app-core/formatters'
-import { formatDamageWithPrivacy } from '@tacticus/app-core/explore-privacy'
-import type { Rarity } from '@tacticus/app-core/rarity-utils'
-import { getGuildCardClasses, isVotlwChampion } from '../utils'
-import { PrimaryTargetView } from './PrimaryTargetView'
-import { DetailedBossHits } from './DetailedBossHits'
+import { Check, ChevronDown, GitCompareArrows, Trophy } from 'lucide-react'
+import { Chip } from '@tacticus/ui-kit'
+import { BarMeter } from '@/app/components/ui/BarMeter'
+import { isGuildUuid } from '@/app/lib/format/guild'
 import type { GuildData } from '../types'
-import { formatGuildTag } from '@/app/lib/format/guild'
+import {
+  displayDamage,
+  guildTag,
+  present,
+  warRank,
+  type SortBy
+} from '../explore-model'
+import { GuildHighlights, type HighlightFilters } from './GuildHighlights'
 
-interface GuildCardProps {
+interface GuildCardProps extends HighlightFilters {
   guild: GuildData
   isExpanded: boolean
-  onToggleExpand: (guildCode: string) => void
-  selectedRarities: Rarity[]
-  defaultRarities: Rarity[]
+  onToggleExpand: (code: string) => void
   hasMounted: boolean
+  sortBy?: SortBy
+  maxDamage?: number
+  selected?: boolean
+  limitReached?: boolean
+  onCompare?: (code: string) => void
+}
+const time = new Intl.DateTimeFormat('en-US', {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit'
+})
+function rank(n: number | null) {
+  return n ? '#' + present(n) : '—'
+}
+function Metric({
+  label,
+  value,
+  bar
+}: {
+  label: string
+  value: string
+  bar?: number
+}) {
+  return (
+    <div className="min-w-0 space-y-0.5 wrap-anywhere">
+      <dt className="text-xs text-secondary-wh40k">{label}</dt>
+      <dd className="text-sm font-bold text-primary-wh40k tabular-nums sm:text-base">
+        {value}
+        {bar != null && (
+          <BarMeter
+            ariaLabel="Damage relative to the highest matching guild"
+            size="xs"
+            className="mt-1"
+            animate={false}
+            value={bar}
+          />
+        )}
+      </dd>
+    </div>
+  )
 }
 
 export function GuildCard({
   guild,
   isExpanded,
   onToggleExpand,
-  selectedRarities,
-  defaultRarities,
-  hasMounted
+  hasMounted,
+  sortBy = 'ranking',
+  maxDamage = 0,
+  selected = false,
+  limitReached = false,
+  onCompare,
+  ...filters
 }: GuildCardProps) {
-  const isPremium = guild.is_premium === true
   const detailsId = useId()
   const headerRef = useRef<HTMLDivElement>(null)
+  const tag = guildTag(guild)
+  const cluster =
+    guild.cluster_name && !isGuildUuid(guild.cluster_name)
+      ? guild.cluster_name
+      : ''
+  const byWar = sortBy === 'warRank'
+  const leading = byWar ? warRank(guild) : guild.current_gr_ranking
+  const podium = leading != null && leading > 0 && leading < 4
+  const timestamp =
+    hasMounted && guild.last_updated ? Date.parse(guild.last_updated) : NaN
+  const average = sortBy === 'average'
+  const damage = average ? guild.avg_damage_per_battle : guild.total_damage
+  const veteran = sortBy === 'veterans'
 
-  // Opening one guild closes the open one, which can sit above this card and
-  // push its header off-screen, taking the keyboard focus with it.
+  // Expanding one card collapses the previous one and may shift this header.
   useEffect(() => {
-    if (isExpanded) headerRef.current?.scrollIntoView({ block: 'nearest' })
+    if (isExpanded) headerRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [isExpanded])
-
   return (
-    <div className={getGuildCardClasses(guild)}>
-      {isPremium && (
-        <div className="absolute top-0 left-0 right-0 h-0.5 bg-linear-to-r from-transparent via-amber-500 to-transparent" />
-      )}
-      {/* Guild Header. The whole row is a pointer target; the button in the
-          title is the keyboard and screen-reader control (its click bubbles
-          up to this handler, so there is exactly one toggle path). */}
-      <div
-        ref={headerRef}
-        className="scroll-mt-24 p-4 cursor-pointer transition-colors duration-200 hover:bg-(--card-hover) has-focus-visible:bg-(--card-hover)"
-        onClick={() => onToggleExpand(guild.guild_code)}
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            {/* Ranking Badges */}
-            <div className="flex gap-2">
-              {guild.current_gr_ranking && (
-                <div className="flex flex-col items-center">
-                  <div
-                    className={`flex items-center justify-center w-12 h-12 rounded-full ${isPremium ? 'bg-amber-500/20 border border-amber-500/50' : 'bg-green-500/20 border border-green-500/50'}`}
-                  >
-                    <span
-                      className={`font-bold ${isPremium ? 'text-amber-400' : 'text-green-400'}`}
-                    >
-                      #{guild.current_gr_ranking}
-                    </span>
-                  </div>
-                  <span className="text-xs text-(--text-tertiary) mt-1">
-                    Raid
-                  </span>
-                </div>
-              )}
-              {(guild.current_war_rank || guild.war_rank) && (
-                <div className="flex flex-col items-center">
-                  <div className="flex items-center justify-center w-12 h-12 rounded-full bg-red-500/20 border border-red-500/50">
-                    <span className="font-bold text-red-400">
-                      #{guild.current_war_rank || guild.war_rank}
-                    </span>
-                  </div>
-                  <span className="text-xs text-(--text-tertiary) mt-1">
-                    War
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Guild Info */}
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-lg font-bold text-primary-wh40k">
-                  {/* Two-tone focus mark (black band under a white outline): one of
-                      the two clears 3:1 on any theme background; the outline also
-                      survives forced-colors mode, which drops box-shadow. */}
-                  <button
-                    type="button"
-                    aria-expanded={isExpanded}
-                    aria-controls={isExpanded ? detailsId : undefined}
-                    className="-mx-1 -my-0.5 rounded-sm px-1 py-0.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white focus-visible:shadow-[0_0_0_2px_black]"
-                  >
-                    {guild.guild_name}
-                  </button>
-                </h3>
-                {isPremium && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                    <Crown className="w-3 h-3" />
-                    Premium
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 text-sm text-secondary-wh40k">
-                <span className="font-mono">{formatGuildTag(guild)}</span>
-                {guild.cluster_name && (
-                  <>
-                    <span>•</span>
-                    <span className="text-(--accent)">
-                      {guild.cluster_name}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Stats */}
-          <div className="flex items-center gap-6">
-            {/* distinct raiders this season, not roster size */}
-            <div
-              className="text-center hidden sm:block"
-              title="Distinct players with recorded raid battles this season"
+    <article
+      className={
+        'min-w-0 rounded-xl border bg-(--card-bg) text-primary-wh40k ' +
+        (isExpanded || selected
+          ? 'border-(--accent)'
+          : 'border-(--card-border)')
+      }
+    >
+      <div className="relative flex min-w-0 gap-1.5 px-(--kit-pad) sm:gap-3">
+        <div
+          ref={headerRef}
+          className="grid min-w-0 flex-1 scroll-mt-36 cursor-pointer grid-cols-[minmax(3.25rem,auto)_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-lg py-2 sm:gap-x-3 md:grid-cols-[5rem_minmax(0,1fr)_clamp(15rem,33vw,28rem)_auto] hover:bg-(--hover-bg) has-focus-visible:bg-(--hover-bg)"
+          onClick={() => onToggleExpand(guild.guild_code)}
+        >
+          <div
+            className={
+              'flex min-h-14 flex-col items-center justify-center rounded-lg px-1 text-center tabular-nums ' +
+              (podium
+                ? 'bg-linear-to-br from-[color-mix(in_srgb,var(--accent)_17%,transparent)] to-[color-mix(in_srgb,var(--accent)_4%,transparent)]'
+                : 'bg-(--bg-secondary)')
+            }
+          >
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-secondary-wh40k">
+              {podium && <Trophy className="size-3.5" aria-hidden="true" />}
+              {byWar ? 'War' : 'Raid'}
+            </span>
+            <strong
+              className={
+                podium ? 'text-xl text-(--accent)' : 'text-sm sm:text-base'
+              }
             >
-              <div className="text-lg font-bold text-primary-wh40k">
-                {guild.active_players || '--'}
-              </div>
-              <div className="text-xs text-secondary-wh40k">Active Players</div>
-            </div>
-            <div className="text-center hidden md:block">
-              <div className="text-lg font-bold text-primary-wh40k">
-                {guild.total_damage > 0
-                  ? guild.isObfuscated
-                    ? formatDamageWithPrivacy(
-                        guild.total_damage,
-                        'obfuscate_values',
-                        guild.originalTotalDamage,
-                        guild.obfuscationPercent ??
-                          guild.explore_obfuscation_percent ??
-                          undefined
-                      )
-                    : formatNumber(guild.total_damage)
-                  : '--'}
-              </div>
-              <div className="text-xs text-secondary-wh40k">Total Damage</div>
-            </div>
-            <div className="text-center hidden lg:block">
-              <div className="text-lg font-bold text-primary-wh40k">
-                {guild.veteran_count || 0}
-              </div>
-              <div className="text-xs text-secondary-wh40k">Veterans</div>
-            </div>
-            <div>
-              {isExpanded ? (
-                <ChevronUp
-                  className="w-5 h-5 text-secondary-wh40k"
-                  aria-hidden="true"
-                />
-              ) : (
-                <ChevronDown
-                  className="w-5 h-5 text-secondary-wh40k"
-                  aria-hidden="true"
-                />
-              )}
+              {rank(leading)}
+            </strong>
+          </div>
+          <div className="min-w-0">
+            <h3 className="font-bold tracking-tight text-primary-wh40k sm:text-lg">
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                aria-controls={isExpanded ? detailsId : undefined}
+                className="flex min-h-11 min-w-11 max-w-full items-center rounded-md py-1 text-left wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white focus-visible:shadow-[0_0_0_2px_black]"
+              >
+                {guild.guild_name}
+              </button>
+            </h3>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs wrap-anywhere text-secondary-wh40k">
+              {tag && <span className="font-mono font-semibold">{tag}</span>}
+              {tag && cluster && <span aria-hidden="true">·</span>}
+              {cluster && <span>{cluster}</span>}
+              {guild.is_premium && <Chip tone="accent">Premium</Chip>}
             </div>
           </div>
+          <ChevronDown
+            aria-hidden="true"
+            className={
+              'size-5 shrink-0 text-secondary-wh40k md:order-last ' +
+              (isExpanded ? 'rotate-180' : '')
+            }
+          />
+          <dl className="col-span-full grid grid-cols-[minmax(3rem,1fr)_minmax(3rem,1fr)_minmax(0,1.6fr)] items-start gap-2 pt-1 text-left md:col-auto md:pt-0">
+            <Metric
+              label={byWar ? 'Raid rank' : 'War rank'}
+              value={rank(byWar ? guild.current_gr_ranking : warRank(guild))}
+            />
+            <Metric
+              label={veteran ? 'Veterans' : 'Raiders'}
+              value={present(
+                veteran ? guild.veteran_count : guild.active_players
+              )}
+            />
+            <Metric
+              label={average ? 'Avg. damage' : 'Damage'}
+              value={displayDamage(damage, guild.isObfuscated)}
+              bar={
+                maxDamage > 0 && damage != null
+                  ? (100 * damage) / maxDamage
+                  : undefined
+              }
+            />
+          </dl>
         </div>
+        {onCompare && (
+          <button
+            type="button"
+            aria-label={'Compare ' + guild.guild_name}
+            aria-pressed={selected}
+            disabled={limitReached && !selected}
+            onClick={() => onCompare(guild.guild_code)}
+            title={
+              limitReached && !selected
+                ? 'Remove a selection to compare this guild'
+                : 'Compare ' + guild.guild_name
+            }
+            className="my-3 inline-flex min-h-11 min-w-16 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-(--card-border) text-sm font-semibold hover:bg-(--hover-bg) disabled:opacity-45 aria-pressed:border-(--accent) aria-pressed:bg-(--hover-bg) max-sm:flex-col max-sm:gap-0.5 max-sm:text-xs sm:min-w-28 sm:px-3 md:self-center"
+          >
+            {selected ? (
+              <Check aria-hidden="true" className="size-4" />
+            ) : (
+              <GitCompareArrows aria-hidden="true" className="size-4" />
+            )}
+            <span>Compare</span>
+          </button>
+        )}
       </div>
-
-      {/* Expanded Details */}
       {isExpanded && (
         <div
           id={detailsId}
-          className="border-t border-(--card-border) p-4 space-y-4"
+          className="min-w-0 space-y-3 border-t border-(--card-border) bg-(--bg-secondary) p-(--kit-pad) rounded-b-xl"
         >
-          {/* Last Updated */}
-          <div className="flex items-center justify-end mb-4">
-            <div className="text-xs text-(--text-tertiary)">
-              Last updated:{' '}
-              {hasMounted &&
-                // eslint-disable-next-line no-restricted-syntax
-                new Date(guild.last_updated).toLocaleString()}
-              {!hasMounted && '\u2014'}
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-secondary-wh40k">
+            <span>
+              {guild.season ? 'Season ' + guild.season : 'Season unavailable'}
+              {guild.isObfuscated && ' · Approximate damage'}
+            </span>
+            <span>
+              Snapshot{' '}
+              {Number.isFinite(timestamp)
+                ? time.format(timestamp)
+                : 'date unavailable'}
+            </span>
           </div>
-
-          {/* Stats Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div title="Distinct players with recorded raid battles this season">
-              <div className="flex items-center gap-2 text-sm text-secondary-wh40k mb-1">
-                <Users className="w-4 h-4" />
-                Active Players
-              </div>
-              <div className="text-xl font-bold text-primary-wh40k">
-                {guild.active_players || '--'}
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-2 text-sm text-secondary-wh40k mb-1">
-                <Sword className="w-4 h-4" />
-                Total Battles
-              </div>
-              <div className="text-xl font-bold text-primary-wh40k">
-                {formatNumber(guild.total_battles) || '--'}
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-2 text-sm text-secondary-wh40k mb-1">
-                <Target className="w-4 h-4" />
-                Avg Damage
-              </div>
-              <div className="text-xl font-bold text-primary-wh40k">
-                {guild.avg_damage_per_battle > 0
-                  ? guild.isObfuscated
-                    ? formatDamageWithPrivacy(
-                        guild.avg_damage_per_battle,
-                        'obfuscate_values',
-                        guild.originalAvgDamagePerBattle,
-                        guild.obfuscationPercent ??
-                          guild.explore_obfuscation_percent ??
-                          undefined
-                      )
-                    : formatNumber(guild.avg_damage_per_battle)
-                  : '--'}
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-2 text-sm text-secondary-wh40k mb-1">
-                <Star className="w-4 h-4" />
-                5-Season Veterans
-              </div>
-              <div className="text-xl font-bold text-primary-wh40k">
-                {guild.veteran_count || 0}
-              </div>
-            </div>
-          </div>
-
-          {/* Boss Targets */}
-          {guild.top_boss_hits && guild.top_boss_hits.length > 0 && (
-            <div>
-              {isExpanded ? (
-                <DetailedBossHits
-                  bossHits={guild.top_boss_hits}
-                  selectedRarities={selectedRarities}
-                  defaultRarities={defaultRarities}
-                  availableRarities={guild.available_rarities}
-                />
-              ) : (
-                <PrimaryTargetView bossHits={guild.top_boss_hits} />
-              )}
-            </div>
-          )}
-
-          {/* VOTLW Champions */}
-          {guild.votlw_champions && guild.votlw_champions.length > 0 && (
-            <div>
-              <h4 className="text-sm font-semibold text-secondary-wh40k mb-2 flex items-center gap-2">
-                <Crown className="w-4 h-4 text-(--primary)" />
-                Recent VOTLW Champions
-              </h4>
-              <div className="flex flex-wrap gap-2">
-                {(Array.isArray(guild.votlw_champions)
-                  ? guild.votlw_champions.filter(isVotlwChampion)
-                  : []
-                )
-                  .slice(0, 5)
-                  .map((champ) => (
-                    <div
-                      // One per season, so unique even for a shared anonymous label.
-                      key={`${champ.season}-${champ.player}`}
-                      className="px-3 py-1 bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] border border-[color-mix(in_srgb,var(--primary)_30%,transparent)] rounded-full"
-                    >
-                      <span className="text-sm text-(--primary)">
-                        Season {champ.season}: {champ.player}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            </div>
-          )}
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <Metric
+              label="Active players"
+              value={present(guild.active_players)}
+            />
+            <Metric
+              label="Total battles"
+              value={present(guild.total_battles)}
+            />
+            <Metric
+              label="Total damage"
+              value={
+                guild.isObfuscated
+                  ? displayDamage(guild.total_damage, true)
+                  : present(guild.total_damage)
+              }
+            />
+            <Metric
+              label="Avg. per battle"
+              value={
+                guild.isObfuscated
+                  ? displayDamage(guild.avg_damage_per_battle, true)
+                  : present(guild.avg_damage_per_battle)
+              }
+            />
+            <Metric
+              label="5-season veterans"
+              value={present(guild.veteran_count)}
+            />
+          </dl>
+          <GuildHighlights guild={guild} {...filters} />
         </div>
       )}
-    </div>
+    </article>
   )
 }

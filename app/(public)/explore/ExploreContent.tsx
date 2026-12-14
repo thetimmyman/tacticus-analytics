@@ -2,6 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
+import { PageHeader } from '@tacticus/ui-kit'
+import { CompareGuilds, useGuildComparison } from './components/CompareGuilds'
+import {
+  hasPublicStats,
+  maxComparison,
+  pageForSize,
+  pageSizes
+} from './explore-model'
 import { AlertCircle, Trophy } from 'lucide-react'
 import { useGuildData, useRaritySelection, useGuildFiltering } from './hooks'
 import {
@@ -27,7 +35,7 @@ export default function ExploreContent(_props: ExploreContentProps) {
     selectedRarities,
     defaultRarities,
     availableRarities,
-    rarityCounts,
+    customRarity,
     handleRarityChange,
     handleRarityReset
   } = useRaritySelection(guilds)
@@ -43,6 +51,7 @@ export default function ExploreContent(_props: ExploreContentProps) {
     currentPage,
     setCurrentPage,
     itemsPerPage,
+    setItemsPerPage,
     clusters,
     filteredGuilds,
     sortedGuilds,
@@ -56,7 +65,8 @@ export default function ExploreContent(_props: ExploreContentProps) {
     setSearchQuery('')
     setSelectedCluster('all')
     handleRarityReset()
-  }, [setSearchQuery, setSelectedCluster, handleRarityReset])
+    handleSortChange('ranking')
+  }, [setSearchQuery, setSelectedCluster, handleRarityReset, handleSortChange])
 
   // A pager press replaces the list: put the reader at its top edge instead of
   // leaving focus on a control that moved or disabled itself. Filters that
@@ -82,20 +92,28 @@ export default function ExploreContent(_props: ExploreContentProps) {
     if (!results) return
     results.focus({ preventScroll: true })
     results.scrollIntoView?.({ block: 'start' })
-  }, [currentPage, totalPages])
+  }, [currentPage, totalPages, itemsPerPage])
 
   const showSkeletons = loading && guilds.length === 0
-  const hasSourceGuilds = useMemo(
-    () =>
-      guilds.some(
-        (g) =>
-          g.total_battles > 0 ||
-          g.total_damage > 0 ||
-          g.active_players > 0 ||
-          (g.top_boss_hits && g.top_boss_hits.length > 0)
-      ),
-    [guilds]
-  )
+  const hasSourceGuilds = guilds.some(hasPublicStats)
+  const selected = useGuildComparison(guilds)
+  const maxDamage =
+    new Set(filteredGuilds.map((row) => row.season)).size === 1 &&
+    filteredGuilds[0]?.season
+      ? Math.max(
+          0,
+          ...filteredGuilds.map((row) =>
+            sortBy === 'average' ? row.avg_damage_per_battle : row.total_damage
+          )
+        )
+      : 0
+  const handleSizeChange = (size: number) => {
+    if (!pageSizes.includes(size) || itemsPerPage === size) return
+    const target = pageForSize(currentPage, itemsPerPage, size)
+    pendingFocusPage.current = target
+    setItemsPerPage(size)
+    setCurrentPage(target)
+  }
   const formattedLastRefreshed =
     lastRefreshed && hasMounted ? lastRefreshed.toLocaleTimeString() : '—'
   const skeletonGuilds = useMemo(
@@ -108,8 +126,12 @@ export default function ExploreContent(_props: ExploreContentProps) {
   )
 
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* Filters and Controls */}
+    <div className="min-w-0 space-y-(--kit-gap)">
+      <PageHeader
+        title="Explore Guilds"
+        kicker="Public raid snapshots"
+        description="Open a guild to see its best hits or select up to three to compare."
+      />
       <GuildFilterPanel
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -121,7 +143,12 @@ export default function ExploreContent(_props: ExploreContentProps) {
         availableRarities={availableRarities}
         selectedRarities={selectedRarities}
         defaultRarities={defaultRarities}
-        rarityCounts={rarityCounts}
+        quickCount={
+          selected.selected.length
+            ? 0
+            : Math.min(paginatedGuilds.length, maxComparison)
+        }
+        onCompareFirst={() => selected.compareFirst(paginatedGuilds)}
         onRarityChange={handleRarityChange}
         onRarityReset={handleRarityReset}
         onResetFilters={handleResetFilters}
@@ -139,7 +166,7 @@ export default function ExploreContent(_props: ExploreContentProps) {
       {!showSkeletons && error && hasSourceGuilds && (
         <div
           role="alert"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--warning) bg-(--card-bg) p-(--kit-pad) text-sm"
         >
           <div className="space-y-0.5">
             <p className="font-medium text-primary-wh40k">
@@ -154,16 +181,36 @@ export default function ExploreContent(_props: ExploreContentProps) {
             type="button"
             onClick={handleManualRefresh}
             disabled={refreshing}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-(--card-bg) px-3 py-1.5 text-sm font-medium text-primary-wh40k transition-colors hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-11 inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-(--card-border) bg-(--card-bg) px-3 py-1.5 text-sm font-medium text-primary-wh40k transition-colors hover:bg-(--hover-bg) disabled:cursor-not-allowed disabled:opacity-50"
           >
             {refreshing ? 'Retrying...' : 'Retry'}
           </button>
         </div>
       )}
 
-      {/* Guild Cards */}
+      <CompareGuilds
+        state={selected}
+        onClear={() => {
+          const list = resultsRef.current
+          if (!list) return
+          list.focus({ preventScroll: true })
+          list.scrollIntoView?.({ block: 'start' })
+        }}
+      />
+      <h2 className="sr-only">Public guild results</h2>
       <div
         ref={resultsRef}
+        onFocusCapture={(event) => {
+          const node = event.target
+          if (event.currentTarget === node || !node.matches(':focus-visible'))
+            return
+          const bounds = node.getBoundingClientRect()
+          if (
+            bounds.height &&
+            bounds.top < (selected.selected.length ? 128 : 68)
+          )
+            node.scrollIntoView?.({ block: 'center' })
+        }}
         role="region"
         aria-label={
           totalPages > 1
@@ -172,7 +219,7 @@ export default function ExploreContent(_props: ExploreContentProps) {
         }
         aria-busy={showSkeletons}
         tabIndex={-1}
-        className="grid gap-4 scroll-mt-20 lg:scroll-mt-32 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-white focus-visible:shadow-[0_0_0_2px_black]"
+        className="grid min-w-0 grid-cols-1 gap-2 scroll-mt-36 [&_button]:scroll-mt-36 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-white focus-visible:shadow-[0_0_0_2px_black]"
       >
         {showSkeletons &&
           skeletonGuilds.map((id) => <GuildCardSkeleton key={id} />)}
@@ -181,6 +228,14 @@ export default function ExploreContent(_props: ExploreContentProps) {
             <GuildCard
               key={guild.guild_code}
               guild={guild}
+              selected={selected.selected.includes(guild)}
+              limitReached={selected.selected.length >= maxComparison}
+              onCompare={selected.toggle}
+              onRefresh={handleManualRefresh}
+              maxDamage={maxDamage}
+              sortBy={sortBy}
+              customRarity={customRarity}
+              onRarityReset={handleRarityReset}
               isExpanded={expandedGuild === guild.guild_code}
               onToggleExpand={toggleGuildExpansion}
               selectedRarities={selectedRarities}
@@ -192,7 +247,7 @@ export default function ExploreContent(_props: ExploreContentProps) {
         {!showSkeletons && error && !hasSourceGuilds && (
           <div role="alert" className="text-center py-12">
             <AlertCircle
-              className="w-12 h-12 text-amber-400 mx-auto mb-4"
+              className="w-12 h-12 text-secondary-wh40k mx-auto mb-4"
               aria-hidden="true"
             />
             <p className="font-medium text-primary-wh40k">
@@ -203,7 +258,7 @@ export default function ExploreContent(_props: ExploreContentProps) {
               type="button"
               onClick={handleManualRefresh}
               disabled={refreshing}
-              className="mt-4 inline-flex items-center justify-center gap-2 rounded-lg border border-(--card-border) bg-(--card-bg) px-4 py-2 text-sm font-medium text-primary-wh40k transition-colors hover:inset-ring-2 disabled:cursor-not-allowed disabled:opacity-50"
+              className="min-h-11 mt-4 inline-flex items-center justify-center gap-2 rounded-lg border border-(--card-border) bg-(--card-bg) px-4 py-2 text-sm font-medium text-primary-wh40k transition-colors hover:inset-ring-2 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {refreshing ? 'Retrying...' : 'Retry'}
             </button>
@@ -215,7 +270,7 @@ export default function ExploreContent(_props: ExploreContentProps) {
           sortedGuilds.length === 0 && (
             <div className="text-center py-12">
               <Trophy
-                className="w-12 h-12 text-(--text-tertiary) mx-auto mb-4"
+                className="w-12 h-12 text-secondary-wh40k mx-auto mb-4"
                 aria-hidden="true"
               />
               {loading ? (
@@ -225,9 +280,8 @@ export default function ExploreContent(_props: ExploreContentProps) {
                   <p className="text-secondary-wh40k">
                     No guilds found matching your filters
                   </p>
-                  <p className="text-xs text-(--text-tertiary) mt-2">
-                    Adjust search, cluster, or rarity filters to broaden the
-                    public snapshot results.
+                  <p className="text-xs text-secondary-wh40k mt-2">
+                    Adjust search or cluster filters to see more guilds.
                   </p>
                 </>
               ) : (
@@ -235,7 +289,7 @@ export default function ExploreContent(_props: ExploreContentProps) {
                   <p className="text-secondary-wh40k">
                     No guilds found in the public snapshot
                   </p>
-                  <p className="text-xs text-(--text-tertiary) mt-2">
+                  <p className="text-xs text-secondary-wh40k mt-2">
                     Public guild snapshots are currently empty. Check back after
                     the next scheduled refresh.
                   </p>
@@ -248,17 +302,20 @@ export default function ExploreContent(_props: ExploreContentProps) {
       {showSkeletons && <div className="mt-6 h-12" />}
 
       {/* Pagination Controls */}
-      {!showSkeletons && sortedGuilds.length > 0 && totalPages > 1 && (
-        <PaginationControls
-          currentPage={currentPage}
-          totalPages={totalPages}
-          startIndex={startIndex}
-          endIndex={endIndex}
-          totalItems={sortedGuilds.length}
-          itemsPerPage={itemsPerPage}
-          onPageChange={handlePageChange}
-        />
-      )}
+      {!showSkeletons &&
+        (sortedGuilds.length > 10 || itemsPerPage !== 20) &&
+        totalPages > 0 && (
+          <PaginationControls
+            currentPage={currentPage}
+            totalPages={totalPages}
+            startIndex={startIndex}
+            endIndex={endIndex}
+            totalItems={sortedGuilds.length}
+            itemsPerPage={itemsPerPage}
+            onSizeChange={handleSizeChange}
+            onPageChange={handlePageChange}
+          />
+        )}
     </div>
   )
 }

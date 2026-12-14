@@ -39,6 +39,7 @@ import { configScene, configTable } from './war-config'
 import { mapScene, mapsTable } from './war-maps'
 import { metricsScene, metricsTable } from './war-metrics'
 import { detailScene } from './war-detail'
+import { publicDirectory } from './public-guilds'
 import { explorerScene, explorerQuery } from './war-explorer'
 import { warReportScene, warReportsTable } from './war-reports'
 import { managementStory, exampleCluster } from './cluster-management'
@@ -209,6 +210,7 @@ const client = {
     signOut: async () => (mfaScene() ? { error: null } : unsupported())
   },
   from(table: string) {
+    if (table === 'public_guild_snapshots_explore') return publicDirectory()
     if (bossScene()) {
       const data = bossTable(table)
       if (data) return data

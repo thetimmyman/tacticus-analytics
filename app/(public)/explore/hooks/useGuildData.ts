@@ -2,37 +2,11 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { dbClient } from '@/app/lib/db/client'
 import { createComponentLogger } from '@/app/lib/logging/client'
 const logger = createComponentLogger('explore.hooks.useGuildData')
-import { filterGuildsByPrivacy } from '@tacticus/app-core/explore-privacy'
-import type { GuildSnapshot } from '@tacticus/app-core/database-extensions'
-import { transformGuildSnapshot } from '../utils'
+import { readDirectory } from '../public-snapshots'
 import type { GuildData } from '../types'
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000
 const LOAD_ERROR_MESSAGE = 'Unable to load public guild snapshots right now.'
-
-const isTestGuild = (snapshot: GuildSnapshot) => {
-  const name = snapshot.guild_name?.toLowerCase() ?? ''
-  return snapshot.guild_code === 'TEST' || name.includes('test')
-}
-
-const normalizeGuildSnapshot = (
-  snapshot: GuildSnapshot | Record<string, unknown>
-): GuildSnapshot => {
-  const rawMode = (snapshot as { explore_privacy_mode?: unknown })
-    .explore_privacy_mode
-  const explorePrivacyMode =
-    typeof rawMode === 'string'
-      ? rawMode
-      : Array.isArray(rawMode) &&
-          rawMode.every((entry): entry is string => typeof entry === 'string')
-        ? rawMode
-        : null
-
-  return {
-    ...snapshot,
-    explore_privacy_mode: explorePrivacyMode
-  } as GuildSnapshot
-}
 
 export function useGuildData() {
   const [guilds, setGuilds] = useState<GuildData[]>([])
@@ -75,66 +49,10 @@ export function useGuildData() {
     try {
       logger.debug('Fetching guild data from public_guild_snapshots_explore...')
 
-      // Privacy-enforcing view, never the base table: redaction happens server-side.
-      const [snapshotResult, tagResult] = await Promise.all([
-        supabaseClient
-          .from('public_guild_snapshots_explore')
-          .select('*')
-          .order('rank', { ascending: true, nullsFirst: false })
-          .limit(500),
-        supabaseClient.from('guild_config').select('guild_code, guild_tag')
-      ])
-
-      if (!isMountedRef.current || requestId !== latestRequestIdRef.current) {
+      const cards = await readDirectory(supabaseClient)
+      if (!isMountedRef.current || requestId !== latestRequestIdRef.current)
         return
-      }
-
-      const { data: snapshotData, error: snapshotError } = snapshotResult
-      if (snapshotError || !Array.isArray(snapshotData)) {
-        logger.error(
-          { err: snapshotError ?? null },
-          'Could not load public guild snapshots'
-        )
-        setError(LOAD_ERROR_MESSAGE)
-        return
-      }
-
-      const tagByCode = new Map<string, string | null>(
-        (tagResult.data ?? []).map(
-          (row: { guild_code: string; guild_tag: string | null }) => [
-            row.guild_code,
-            row.guild_tag
-          ]
-        )
-      )
-
-      const publicGuilds = snapshotData
-        .map(normalizeGuildSnapshot)
-        .filter((snapshot) => !isTestGuild(snapshot))
-        .map((snapshot) => ({
-          ...transformGuildSnapshot(snapshot),
-          guild_tag: tagByCode.get(snapshot.guild_code) ?? null
-        }))
-
-      const guildMap = new Map<string, GuildData>()
-      publicGuilds.forEach((g) => guildMap.set(g.guild_code, g))
-
-      const mergedData = Array.from(guildMap.values())
-      const filteredData = filterGuildsByPrivacy(mergedData)
-
-      if (!isMountedRef.current || requestId !== latestRequestIdRef.current) {
-        return
-      }
-
-      if (snapshotData.length === 0) {
-        logger.debug(
-          'Public guild snapshot query returned zero rows (cron owns refresh)'
-        )
-      } else {
-        logger.debug(`Loaded ${mergedData.length} public guilds`)
-      }
-
-      setGuilds(filteredData as GuildData[])
+      setGuilds(cards)
       setError(null)
       setLastRefreshed(new Date())
     } catch (err) {

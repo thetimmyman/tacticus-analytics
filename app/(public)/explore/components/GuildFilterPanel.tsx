@@ -1,8 +1,10 @@
 'use client'
 
 import { useId, useRef } from 'react'
-import { TrendingUp, Filter, RefreshCw, Search } from 'lucide-react'
-import { formatNumber } from '@tacticus/app-core/formatters'
+import { sorts, displayDamage, present, hasPublicStats } from '../explore-model'
+import { isGuildUuid } from '@/app/lib/format/guild'
+import { RefreshCw, Search } from 'lucide-react'
+
 import type { Rarity } from '@tacticus/app-core/rarity-utils'
 import { RarityFilterControls } from '@/app/components/filters/RarityFilterControls'
 import { FilterBar } from '@/app/components/ui/FilterBar'
@@ -19,7 +21,7 @@ interface GuildFilterPanelProps {
   availableRarities: Rarity[]
   selectedRarities: Rarity[]
   defaultRarities: Rarity[]
-  rarityCounts: Partial<Record<Rarity, number>>
+  rarityCounts?: Partial<Record<Rarity, number>>
   onRarityChange: (rarities: Rarity[]) => void
   onRarityReset: () => void
   /** Clears search, cluster and rarity together. */
@@ -29,13 +31,15 @@ interface GuildFilterPanelProps {
   hasMounted: boolean
   refreshing: boolean
   onRefresh: () => void
+  quickCount?: number
+  onCompareFirst?: () => void
   showSkeletons: boolean
   filteredGuilds: GuildData[]
   guilds: GuildData[]
 }
 
 const SELECT_CLASS =
-  'w-full min-h-[44px] px-3 py-2 bg-(--bg-secondary) border border-(--card-border) rounded-lg text-primary-wh40k focus:outline-hidden focus:border-primary-wh40k disabled:opacity-60 disabled:cursor-not-allowed'
+  'min-h-11 min-w-0 w-full max-w-full rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-2 text-sm text-primary-wh40k disabled:opacity-60 max-sm:[--select-arrow-space:1.5rem] max-sm:[background-size:16px_16px] max-sm:[background-position:right_4px_center]'
 
 const sameRarities = (a: Rarity[], b: Rarity[]) =>
   a.length === b.length && a.every((rarity) => b.includes(rarity))
@@ -60,6 +64,8 @@ export function GuildFilterPanel({
   hasMounted,
   refreshing,
   onRefresh,
+  quickCount = 0,
+  onCompareFirst,
   showSkeletons,
   filteredGuilds,
   guilds
@@ -68,55 +74,73 @@ export function GuildFilterPanel({
   const searchId = useId()
   const clusterId = useId()
   const sortId = useId()
-  const season = guilds.find((guild) => guild.season)?.season
 
-  // Rarity only changes which boss hits each card lists, so it is the one
-  // secondary setting; cluster and search narrow the list itself.
-  const rarityActive =
+  const matched =
+    searchQuery.trim() || selectedCluster !== 'all'
+      ? filteredGuilds
+      : guilds.filter(hasPublicStats)
+  const seasons = new Set(matched.map((item) => item.season).filter(Boolean))
+  const season = seasons.size > 1 ? 'Mixed' : seasons.values().next().value
+  const comparable =
+    filteredGuilds.length > 0 &&
+    !!filteredGuilds[0]?.season &&
+    filteredGuilds.every((g) => g.season === filteredGuilds[0]?.season)
+  const custom =
     selectedRarities.length > 0 &&
     !sameRarities(selectedRarities, defaultRarities)
-      ? 1
-      : 0
-  const activeCount =
-    rarityActive + (searchQuery ? 1 : 0) + (selectedCluster !== 'all' ? 1 : 0)
-
+  const activeCount = [
+    custom,
+    searchQuery,
+    selectedCluster !== 'all',
+    sortBy !== 'ranking'
+  ].filter(Boolean).length
+  const names = new Map(
+    guilds.map((row) => [row.cluster_code, row.cluster_name])
+  )
+  const approximate = filteredGuilds.some((row) => row.isObfuscated)
+  const damage = filteredGuilds.reduce(
+    (total, row) => total + row.total_damage,
+    0
+  )
+  const raiders = filteredGuilds.reduce(
+    (total, row) => total + row.active_players,
+    0
+  )
+  const loading = showSkeletons || (!!error && !guilds.length)
   return (
     <div
       ref={panelRef}
       role="group"
       aria-label="Guild filters"
       tabIndex={-1}
-      className="rounded-lg border border-(--card-border) bg-(--card-bg) p-3 sm:p-4 transition-colors duration-200 hover:bg-card/90"
+      className="min-w-0 rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)"
     >
       <FilterBar
+        inlineSearch
         search={
-          <div className="relative w-full">
+          <div className="relative min-w-0 flex-[2_1_16rem] max-sm:basis-full">
             <label htmlFor={searchId} className="sr-only">
-              Search guilds, clusters, or codes
+              Search guilds, clusters, or codes and tags
             </label>
             <Search
-              className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-(--text-tertiary)"
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-secondary-wh40k"
               aria-hidden="true"
             />
             <input
               id={searchId}
               type="text"
-              placeholder="Search guilds, clusters, or codes..."
+              placeholder="Guild, tag or cluster"
               value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
+              onChange={(event) => onSearchChange(event.target.value)}
               disabled={showSkeletons}
-              className="w-full min-h-[44px] pl-10 pr-4 py-2 bg-(--bg-secondary) border border-(--card-border) rounded-lg text-primary-wh40k placeholder-(--text-tertiary) focus:outline-hidden focus:border-primary-wh40k disabled:opacity-60 disabled:cursor-not-allowed"
+              className="min-h-11 w-full min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) py-2 pr-2 pl-10 text-base text-primary-wh40k placeholder:text-secondary-wh40k disabled:opacity-60 sm:text-sm"
             />
           </div>
         }
         primaryFilters={
-          <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex-1 sm:gap-4">
-            <div>
-              <label
-                htmlFor={clusterId}
-                className="mb-1 block text-sm font-medium text-secondary-wh40k"
-              >
-                <Filter className="mr-1 inline h-4 w-4" aria-hidden="true" />
+          <div className="grid min-w-0 flex-[2_1_18rem] grid-cols-2 items-center gap-2 max-sm:basis-full">
+            <div className="min-w-0">
+              <label htmlFor={clusterId} className="sr-only">
                 Cluster
               </label>
               <select
@@ -126,38 +150,48 @@ export function GuildFilterPanel({
                 disabled={showSkeletons}
                 className={SELECT_CLASS}
               >
-                <option value="all">All Clusters</option>
-                {clusters.map((cluster) => (
-                  <option key={cluster} value={cluster}>
-                    {cluster === 'Independent'
-                      ? 'Independent Guilds'
-                      : `${cluster} Cluster`}
-                  </option>
-                ))}
+                <option value="all">All clusters</option>
+                {selectedCluster !== 'all' &&
+                  !clusters.includes(selectedCluster) && (
+                    <option value={selectedCluster}>Cluster unavailable</option>
+                  )}
+                {clusters.map((cluster) => {
+                  const name = names.get(cluster)
+                  const display =
+                    name && !isGuildUuid(name)
+                      ? name
+                      : isGuildUuid(cluster)
+                        ? 'Cluster'
+                        : cluster
+                  return (
+                    <option key={cluster} value={cluster}>
+                      {cluster === 'Independent'
+                        ? 'Independent'
+                        : display +
+                          (display !== cluster && !isGuildUuid(cluster)
+                            ? ' (' + cluster + ')'
+                            : '')}
+                    </option>
+                  )
+                })}
               </select>
             </div>
-            <div>
-              <label
-                htmlFor={sortId}
-                className="mb-1 block text-sm font-medium text-secondary-wh40k"
-              >
-                <TrendingUp
-                  className="mr-1 inline h-4 w-4"
-                  aria-hidden="true"
-                />
-                Sort By
+            <div className="min-w-0">
+              <label htmlFor={sortId} className="sr-only">
+                Sort by
               </label>
               <select
                 id={sortId}
+                className={SELECT_CLASS}
                 value={sortBy}
                 onChange={(e) => onSortChange(e.target.value)}
                 disabled={showSkeletons}
-                className={SELECT_CLASS}
               >
-                <option value="ranking">GR Ranking</option>
-                <option value="warRank">War Ranking</option>
-                <option value="damage">Total Damage</option>
-                <option value="players">Active Players</option>
+                {Object.entries(sorts).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -166,19 +200,10 @@ export function GuildFilterPanel({
         secondaryOpenOnWide
         secondaryFilters={
           showSkeletons ? (
-            <div className="flex w-full flex-wrap gap-2">
-              {[
-                'rarity-skel-1',
-                'rarity-skel-2',
-                'rarity-skel-3',
-                'rarity-skel-4'
-              ].map((id) => (
-                <div
-                  key={id}
-                  className="h-6 w-20 rounded-full bg-white/5 animate-pulse"
-                />
-              ))}
-            </div>
+            <div
+              aria-hidden="true"
+              className="h-11 w-full animate-pulse rounded-lg bg-(--hover-bg)"
+            />
           ) : (
             <RarityFilterControls
               availableRarities={availableRarities}
@@ -187,110 +212,105 @@ export function GuildFilterPanel({
               onChange={onRarityChange}
               onReset={onRarityReset}
               counts={rarityCounts}
-              label="Rarity"
+              label="Boss hits"
               hideIfSingle={false}
             />
           )
         }
-        activeSecondaryCount={rarityActive}
+        activeSecondaryCount={custom ? 1 : 0}
         activeCount={activeCount}
         onReset={() => {
           onResetFilters()
-          // The Reset button unmounts once nothing is active; keep focus here.
           panelRef.current?.focus({ preventScroll: true })
         }}
         actions={
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing || showSkeletons}
-            className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--primary)_20%,transparent)] border border-[color-mix(in_srgb,var(--primary)_30%,transparent)] rounded-lg text-(--primary) text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            {refreshing ? 'Refreshing...' : 'Refresh Data'}
-          </button>
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            {onCompareFirst && quickCount > 1 && (
+              <button
+                type="button"
+                className={
+                  'min-h-11 rounded-lg border border-(--accent) px-2 text-sm font-semibold text-(--accent) hover:bg-(--hover-bg) ' +
+                  (activeCount ? 'max-sm:hidden' : '')
+                }
+                title="Compare the first guilds on this page"
+                aria-haspopup="dialog"
+                onClick={onCompareFirst}
+              >
+                Compare first {quickCount}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onRefresh}
+              aria-label="Refresh data"
+              disabled={refreshing || showSkeletons}
+              title="Refresh data"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-(--card-border) px-2 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg) disabled:opacity-60"
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={'size-4 ' + (refreshing ? 'animate-spin' : '')}
+              />
+              <span className="max-sm:hidden">
+                {refreshing ? 'Refreshing…' : 'Refresh'}
+              </span>
+            </button>
+          </div>
         }
       >
-        {/* Stats Summary */}
-        <div className="grid grid-cols-4 gap-2 border-t border-(--card-border) pt-3 sm:gap-4">
-          {showSkeletons ? (
-            [
-              'summary-guilds',
-              'summary-players',
-              'summary-damage',
-              'summary-season'
-            ].map((id) => (
-              // Same heights as the loaded figures, so the cards do not jump.
-              <div key={id} className="text-center">
-                <div className="mx-auto h-7 w-14 rounded-sm bg-white/5 animate-pulse sm:h-8" />
-                <div className="min-h-8 pt-1 sm:min-h-4">
-                  <div className="mx-auto h-3 w-12 rounded-sm bg-white/5 animate-pulse" />
-                </div>
-              </div>
-            ))
-          ) : (
-            <>
-              <div className="text-center">
-                <div className="text-lg sm:text-2xl font-bold text-(--primary)">
-                  {filteredGuilds.length}
-                </div>
-                <div className="text-xs text-secondary-wh40k">Guilds</div>
-              </div>
-              <div className="text-center">
-                <div className="text-lg sm:text-2xl font-bold text-(--accent)">
-                  {formatNumber(
-                    filteredGuilds.reduce((sum, g) => sum + g.active_players, 0)
-                  )}
-                </div>
-                <div className="text-xs text-secondary-wh40k">
-                  Total Players
-                </div>
-              </div>
-              <div className="text-center">
-                <div className="text-lg sm:text-2xl font-bold text-green-400">
-                  {formatNumber(
-                    filteredGuilds.reduce((sum, g) => sum + g.total_damage, 0)
-                  )}
-                </div>
-                <div className="text-xs text-secondary-wh40k">Total Damage</div>
-              </div>
-              <div className="text-center">
-                <div
-                  className="text-lg sm:text-2xl font-bold text-blue-400"
-                  data-testid="explore-season"
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-(--card-border) pt-2">
+          <dl
+            aria-live="polite"
+            className="grid min-w-0 flex-1 grid-cols-4 gap-1 text-secondary-wh40k sm:max-w-2xl sm:gap-3"
+          >
+            {[
+              ['Season', season || '—'],
+              ['Guilds', present(filteredGuilds.length)],
+              ['Raiders', comparable ? present(raiders) : '—'],
+              ['Damage', comparable ? displayDamage(damage, approximate) : '—']
+            ].map(([key, value]) => (
+              <div key={key} className="min-w-0">
+                <dt className="text-xs">{key}</dt>
+                <dd
+                  data-testid={key === 'Season' ? 'explore-season' : undefined}
+                  className="text-sm font-bold wrap-anywhere text-primary-wh40k tabular-nums sm:text-lg"
                 >
-                  {season || '\u2014'}
-                </div>
-                <div className="text-xs text-secondary-wh40k">
-                  Current Season
-                </div>
+                  {loading ? '—' : value}
+                </dd>
               </div>
-            </>
-          )}
-        </div>
-        <div className="min-h-5 text-sm text-(--text-tertiary) text-center sm:text-left">
-          {error ? (
-            lastRefreshed ? (
-              <>
-                Last successful update:{' '}
-                {hasMounted ? lastRefreshed.toLocaleTimeString() : '\u2014'}{' '}
-                (refresh failed)
-              </>
+            ))}
+          </dl>
+          <div className="text-xs text-secondary-wh40k max-sm:basis-full">
+            {error ? (
+              lastRefreshed ? (
+                <>
+                  Last successful update:{' '}
+                  {hasMounted ? lastRefreshed.toLocaleTimeString() : '\u2014'}{' '}
+                  (refresh failed)
+                </>
+              ) : (
+                'Last updated: \u2014 (load failed)'
+              )
             ) : (
-              'Last updated: \u2014 (load failed)'
-            )
-          ) : (
-            <>
-              Last updated:{' '}
-              {lastRefreshed && hasMounted
-                ? lastRefreshed.toLocaleTimeString()
-                : '\u2014'}
-            </>
-          )}
+              <>
+                Last updated:{' '}
+                {lastRefreshed && hasMounted
+                  ? lastRefreshed.toLocaleTimeString()
+                  : '\u2014'}
+              </>
+            )}
+          </div>
         </div>
+        {!comparable && filteredGuilds.length > 0 && (
+          <p className="text-xs text-secondary-wh40k">
+            Totals and bars require snapshots from the same known season.
+          </p>
+        )}
+        {approximate && (
+          <p className="text-xs text-secondary-wh40k">
+            ~ includes approximate damage shared by guilds.
+          </p>
+        )}
       </FilterBar>
     </div>
   )

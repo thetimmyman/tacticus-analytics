@@ -112,7 +112,7 @@ describe('Explore page filters', () => {
     )
   })
 
-  it('offers Reset for a whitespace-only search, which also narrows the list', async () => {
+  it('offers Reset for a whitespace-only search without hiding results', async () => {
     const user = userEvent.setup()
     render(<ExploreContent />)
     await user.type(
@@ -131,9 +131,7 @@ describe('Explore page filters', () => {
 
     const alert = screen.getByRole('alert')
     expect(alert.textContent).toMatch(/unable to load/i)
-    expect(
-      screen.queryByText(/adjust search, cluster, or rarity filters/i)
-    ).toBeNull()
+    expect(screen.queryByText(/adjust search or cluster filters/i)).toBeNull()
     expect(screen.queryByText(/matching your filters/i)).toBeNull()
 
     await user.click(screen.getByRole('button', { name: /^retry$/i }))
@@ -189,9 +187,7 @@ describe('Explore page filters', () => {
     expect(
       screen.getByText(/no guilds found in the public snapshot/i)
     ).toBeTruthy()
-    expect(
-      screen.queryByText(/adjust search, cluster, or rarity filters/i)
-    ).toBeNull()
+    expect(screen.queryByText(/adjust search or cluster filters/i)).toBeNull()
 
     // Non-empty source with an active search matching zero guilds shows filter advice
     dataState.guilds = GUILDS
@@ -204,8 +200,6 @@ describe('Explore page filters', () => {
         screen.getByText(/no guilds found matching your filters/i)
       ).toBeTruthy()
     )
-    expect(
-      screen.getByText(/adjust search, cluster, or rarity filters/i)
-    ).toBeTruthy()
+    expect(screen.getByText(/adjust search or cluster filters/i)).toBeTruthy()
   })
 })

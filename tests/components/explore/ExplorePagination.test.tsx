@@ -70,6 +70,80 @@ describe('Explore pager moves the reader to the new page', () => {
     vi.restoreAllMocks()
   })
 
+  it('keeps the first visible record when the visitor changes page size', async () => {
+    const user = userEvent.setup()
+    render(<ExploreContent />)
+    await user.click(screen.getByRole('button', { name: 'Page 3' }))
+    const size = screen.getByRole('combobox', { name: 'Guilds per page' })
+    expect((size as HTMLSelectElement).disabled).toBe(false)
+    await user.selectOptions(size, '10')
+    expect(screen.getByText('Showing 41-50 of 90 guilds')).toBeTruthy()
+    await user.selectOptions(size, '100')
+    expect(
+      screen.getByRole('combobox', { name: 'Guilds per page' })
+    ).toBeTruthy()
+    expect(screen.getByText('Showing 1-90 of 90 guilds')).toBeTruthy()
+  })
+  it('compares the first three on this page and recovers focus when the dialog ends', async () => {
+    const user = userEvent.setup()
+    render(<ExploreContent />)
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await user.click(screen.getByRole('button', { name: 'Compare first 3' }))
+    const panel = await screen.findByRole('dialog', {
+      name: 'Guild comparison'
+    })
+    expect(panel.textContent).toContain('Pager Guild 21')
+    expect(panel.textContent).toContain('Pager Guild 23')
+    expect(panel.textContent).not.toContain('Pager Guild 01')
+    await user.keyboard('{Escape}')
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Compare 3 guilds' })
+    )
+    await user.keyboard('{Enter}')
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Remove Pager Guild 21 from comparison'
+      })
+    )
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Remove Pager Guild 22 from comparison'
+      })
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Clear' })
+    )
+    await user.keyboard('{Enter}')
+    expect(document.activeElement).toBe(results(2, 5))
+  })
+
+  it('compares across pages and drops removed snapshots', async () => {
+    const user = userEvent.setup()
+    const view = render(<ExploreContent />)
+    await user.click(
+      screen.getByRole('button', { name: 'Compare Pager Guild 01' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Compare Pager Guild 21' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Compare 2 guilds' }))
+    const panel = await screen.findByRole('dialog', {
+      name: 'Guild comparison'
+    })
+    expect(panel.textContent).toContain('Pager Guild 01')
+    expect(panel.textContent).toContain('Pager Guild 21')
+    source.guilds = GUILDS.slice(1)
+    view.rerender(<ExploreContent />)
+    expect(screen.queryByText('Pager Guild 01')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    source.guilds = GUILDS
+    view.rerender(<ExploreContent />)
+    expect(
+      screen.queryByRole('button', { name: 'Compare 2 guilds' })
+    ).toBeNull()
+  })
   it('does not move focus or scroll on first render', () => {
     render(<ExploreContent />)
     expect(document.activeElement).toBe(document.body)
@@ -117,7 +191,7 @@ describe('Explore pager moves the reader to the new page', () => {
     await user.click(screen.getByRole('button', { name: /^page 5$/i }))
     await user.click(screen.getByRole('button', { name: /^page 4$/i }))
     // Page 4: the "1" shortcut is separate from the pages around the current one.
-    const shortcut = screen.getAllByRole('button', { name: /^page 1$/i })[0]
+    const shortcut = screen.getByRole('button', { name: /^page 1$/i })
     shortcut.focus()
     await user.keyboard('{Enter}')
     expect(screen.getByText('Pager Guild 01')).toBeTruthy()
