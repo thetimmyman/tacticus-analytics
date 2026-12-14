@@ -12,6 +12,14 @@
   // desktop runtime-guard test, macOS native build inputs, and the offline
   // proof journey respectively.
   "ignoreBinaries": ["actionlint", "zizmor", "cc", "go", "unshare"],
+  // Resolved outside the source tree, so Knip cannot follow them:
+  // - ../addons/native-runtime.cjs is generated at macOS package time
+  //   (apps/desktop/platform/macos/stage.mjs -> apps/addons/build-native.mjs
+  //   writes it beside the staged launcher).
+  // - /desktop/cached-player-features.mjs is a browser URL served by the macOS
+  //   workspace loopback handler (apps/desktop/platform/macos/workspace.mjs);
+  //   tests/desktop/macos/workspace.test.mjs fetches the same path.
+  "ignoreUnresolved": ["../addons/native-runtime.cjs", "/desktop/cached-player-features.mjs"],
   "ignoreDependencies": [
     "pino-pretty",
     "node-gyp",
