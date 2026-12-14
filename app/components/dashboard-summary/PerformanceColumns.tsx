@@ -94,6 +94,7 @@ function TargetMeterRow({
         </div>
       </div>
       <div
+        data-testid="progress-bar"
         role="progressbar"
         aria-label={`${stage ? stage + ' ' : ''}${name}`}
         aria-valuenow={pct}
@@ -239,7 +240,7 @@ export function PerformanceColumns({
                 {loopTokenData.reduce((sum, row) => sum + row.primeTokens, 0)}
               </span>
               <strong className="text-primary-wh40k">
-                Total{' '}
+                Total:{' '}
                 {loopTokenData.reduce((sum, row) => sum + row.totalTokens, 0)}
               </strong>
             </span>
@@ -279,6 +280,7 @@ export function PerformanceColumns({
                       </span>
                     </div>
                     <div
+                      data-testid="stacked-progress-bar"
                       role="img"
                       aria-label={`Lap ${row.loop}: ${row.bossTokens} boss tokens, ${row.primeTokens} prime tokens, ${row.totalTokens} total`}
                       className="flex h-2.5 w-full overflow-hidden rounded-full border border-(--card-border) bg-(--surface-well)"
