@@ -1,3 +1,4 @@
+import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 import type { ReleaseStage } from '@/app/lib/utils/release-stage'
 import type { UserRole } from '@tacticus/app-core/types'
 import { isAlphaDeploymentEnvironment } from '@/app/lib/utils/deployment-environment'
@@ -41,6 +42,7 @@ export interface WorkspaceSection {
   requiresCluster?: boolean
   external?: boolean
   deployment?: 'alpha'
+  hostedOnly?: boolean
   /** Hidden unless `isAppAdmin`; parks admin-only beta features. */
   appAdminOnly?: boolean
 }
@@ -301,7 +303,13 @@ export const workspaces: Workspace[] = [
     mobileTab: true,
     icon: Settings,
     primaryHref: '/profile',
-    match: ['/profile', '/api-keys', '/guild-settings', '/error-codes'],
+    match: [
+      '/profile',
+      '/api-keys',
+      '/guild-settings',
+      '/error-codes',
+      '/error-monitoring'
+    ],
     sections: [
       { href: '/profile', label: 'Profile' },
       // Makes `/guild-management/settings` reachable without Guild Ops; its ONLY nav entry.
@@ -324,6 +332,12 @@ export const workspaces: Workspace[] = [
         href: '/error-codes',
         label: 'Error codes',
         roles: ['member', 'officer', 'leader']
+      },
+      {
+        href: '/error-monitoring',
+        label: 'Webhook health',
+        roles: ['leader'],
+        hostedOnly: true
       }
     ]
   },
@@ -407,6 +421,7 @@ export function getVisibleWorkspaceSections(
     if (inactiveNavigation && !INACTIVE_SAFE_SECTION_HREFS.has(section.href)) {
       return false
     }
+    if (section.hostedOnly && getRuntimeProfile() !== 'hosted') return false
     if (section.deployment === 'alpha' && !isAlphaDeployment) return false
     if (section.appAdminOnly && !isAppAdmin) return false
     if (section.requiresCluster && !hasCluster) return false

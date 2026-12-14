@@ -1,27 +1,23 @@
 import { requireRole } from '@/app/lib/auth'
+import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
+import { PageHeader } from '@tacticus/ui-kit'
 import { ErrorMonitoringDashboard } from './ErrorMonitoringDashboard'
 
 export const metadata = {
-  title: 'Error Monitoring | Tacticus Analytics',
-  description: 'Real-time error tracking and analysis dashboard'
+  title: 'Webhook health | Tacticus Analytics',
+  description:
+    'Check platform webhook log counts for the past 24 hours and the latest recorded successful sync.'
 }
 
 export default async function ErrorMonitoringPage() {
   await requireRole('leader')
-
-  return (
-    <div className="py-8 px-4">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-primary-wh40k mb-4">
-          Error Monitoring Dashboard
-        </h1>
-        <p className="text-secondary-wh40k text-lg">
-          Real-time error tracking, analysis, and version-based insights for
-          production debugging.
-        </p>
-      </div>
-
-      <ErrorMonitoringDashboard />
-    </div>
-  )
+  if (getRuntimeProfile() !== 'hosted') {
+    return (
+      <PageHeader
+        title="Webhook health"
+        description="Platform reports are available in the hosted app."
+      />
+    )
+  }
+  return <ErrorMonitoringDashboard />
 }

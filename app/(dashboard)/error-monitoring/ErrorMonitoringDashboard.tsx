@@ -1,440 +1,299 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState } from 'react'
 import {
-  AlertTriangle,
-  TrendingUp,
-  Clock,
-  Bug,
+  ArrowRight,
+  BookOpen,
+  CircleHelp,
+  Clock3,
   Download,
-  RefreshCw
+  RefreshCw,
+  Settings2
 } from 'lucide-react'
-import { Button, ClientDate } from '@tacticus/ui-kit'
-import { getVersionInfo } from '@tacticus/app-core/error-handler'
-import { createComponentLogger } from '@/app/lib/logging/client'
-import { formatGuildCodeFallback } from '@/app/lib/format/guild'
-const logger = createComponentLogger(
-  'error-monitoring.ErrorMonitoringDashboard'
-)
+import { Button, PageHeader, Panel, Stat } from '@tacticus/ui-kit'
+import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
+import {
+  failureRate,
+  formatCount,
+  isCurrent,
+  reportCsv,
+  reportTime,
+  type MonitorReport
+} from '../_components/monitor-report'
+import { useMonitorReport } from '../_components/useMonitorReport'
 
-interface ErrorLogEntry {
-  id: string
-  code: string
-  message: string
-  category: string
-  severity: 'low' | 'medium' | 'high' | 'critical'
-  timestamp: string
-  version: string
-  endpoint?: string
-  user_id?: string
-  guild_code?: string
-  count: number
-}
-
-const secureRandom = (): number => {
-  const value = new Uint32Array(1)
-  crypto.getRandomValues(value)
-  return value[0]! / 0x1_0000_0000
-}
-
-const pickRandom = <T,>(items: readonly T[], fallback: T): T => {
-  if (items.length === 0) {
-    return fallback
+const action =
+  'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-(--card-border) bg-(--card-bg) px-3 py-2 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg)'
+function saveCsv(report: MonitorReport) {
+  const file = new Blob([reportCsv(report)], { type: 'text/csv;charset=utf-8' })
+  const href = URL.createObjectURL(file)
+  const link = document.createElement('a')
+  try {
+    link.href = href
+    link.download =
+      'all-guilds-webhook-logs-' + report.checkedAt.slice(0, 10) + '.csv'
+    document.body.appendChild(link)
+    link.click()
+  } finally {
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(href), 1000)
   }
-
-  const selected = items[Math.floor(secureRandom() * items.length)]
-  return selected ?? fallback
 }
 
-// Simulated data; production would read the logging system.
-const generateMockErrorData = (): ErrorLogEntry[] => {
-  const errorCodes = [
-    'UNAUTHORIZED',
-    'INSUFFICIENT_PERMISSIONS',
-    'INVALID_API_KEY',
-    'DATABASE_ERROR',
-    'FETCH_FAILED',
-    'DISCORD_API_FAILURE',
-    'TACTICUS_API_FAILURE',
-    'MISSING_REQUIRED_FIELDS'
-  ]
+function LogBreakdown({ report }: { report: MonitorReport }) {
+  const { total, failed } = report
+  const other = total - failed
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        {total > 0 && (
+          <div className="relative grid size-24 shrink-0 place-items-center sm:size-28">
+            <svg
+              viewBox="0 0 100 100"
+              aria-hidden="true"
+              className="absolute inset-0 size-full -rotate-90"
+              strokeWidth="9"
+              fill="none"
+            >
+              <circle
+                cx="50"
+                cy="50"
+                r="44"
+                stroke="var(--primary)"
+                opacity=".78"
+              />
+              <circle
+                cx="50"
+                cy="50"
+                r="44"
+                stroke="var(--danger)"
+                pathLength="100"
+                strokeDasharray={(failed / total) * 100 + ' 100'}
+              />
+            </svg>
+            <div className="text-center">
+              <span className="block text-xs text-secondary-wh40k">Failed</span>
+              <span className="text-base font-bold tabular-nums text-primary-wh40k sm:text-lg">
+                {failureRate(failed, total)}
+              </span>
+            </div>
+          </div>
+        )}
+        <div className="grid min-w-0 flex-1 basis-32 grid-cols-1 gap-x-2 gap-y-2 min-[365px]:grid-cols-2 sm:grid-cols-3 sm:gap-x-5">
+          <Stat
+            label="Total logs"
+            value={formatCount(total)}
+            size="lg"
+            className="max-sm:col-span-full"
+          />
+          <Stat
+            label={
+              <span className="flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="size-2 shrink-0 rounded-full bg-(--danger)"
+                />
+                Failed logs
+              </span>
+            }
+            value={formatCount(failed)}
+            size="lg"
+          />
+          <Stat
+            label={
+              <span className="flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="size-2 shrink-0 rounded-full bg-(--primary) opacity-80"
+                />
+                Other logs
+              </span>
+            }
+            value={formatCount(other)}
+            size="lg"
+          />
+        </div>
+      </div>
+      <p className="text-sm leading-relaxed text-primary-wh40k">
+        {total === 0
+          ? 'No webhook logs matched in this period. A failure rate needs at least one entry.'
+          : 'Other logs are entries without a failed status. They don’t confirm delivery.'}
+      </p>
+      <p className="text-xs leading-relaxed text-secondary-wh40k">
+        Counts exclude suppressed entries and manual overrides.
+      </p>
+    </div>
+  )
+}
 
-  const endpoints = [
-    '/api/webhooks/save',
-    '/api/player-api-key',
-    '/api/discord-webhooks/leaderboard',
-    '/api/meta-analysis/batch',
-    '/api/validate-api-key'
-  ]
-
-  const versions = ['1.39.52', '1.39.51', '1.39.50']
-  const guilds = ['IW', 'AL', 'DA', 'HL', 'IH', 'RG', 'TS']
-
-  const severityLevels: ErrorLogEntry['severity'][] = [
-    'low',
-    'medium',
-    'high',
-    'critical'
-  ]
-
-  const categories = ['auth', 'database', 'external', 'validation'] as const
-
-  return Array.from({ length: 50 }, (_, i) => ({
-    id: `error_${i}`,
-    code: pickRandom(errorCodes, 'UNKNOWN_ERROR'),
-    message: 'Error occurred during operation',
-    category: pickRandom([...categories], 'external'),
-    severity: pickRandom(severityLevels, 'low'),
-    timestamp: new Date(
-      Date.now() - secureRandom() * 7 * 24 * 60 * 60 * 1000
-    ).toISOString(),
-    version: pickRandom(versions, 'development'),
-    endpoint: pickRandom(endpoints, '/api/status'),
-    user_id:
-      secureRandom() > 0.3
-        ? `user_${Math.floor(secureRandom() * 100)}`
-        : undefined,
-    guild_code: secureRandom() > 0.4 ? pickRandom(guilds, 'IW') : undefined,
-    count: Math.floor(secureRandom() * 20) + 1
-  }))
+function Snapshot({ report }: { report: MonitorReport }) {
+  return (
+    <div className="grid min-w-0 gap-(--kit-gap) lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <Panel
+        title="Webhook logs"
+        headingLevel={2}
+        meta="All guilds · Past 24 hours"
+      >
+        <LogBreakdown report={report} />
+      </Panel>
+      <Panel
+        title="Latest successful sync"
+        headingLevel={2}
+        meta="Across all guilds"
+      >
+        <div className="space-y-3">
+          <p className="flex items-start gap-2 text-base font-semibold tabular-nums text-primary-wh40k">
+            <Clock3 className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+            {report.lastSync ? (
+              <time dateTime={report.lastSync}>
+                {reportTime(report.lastSync)}
+              </time>
+            ) : (
+              'No successful sync recorded'
+            )}
+          </p>
+          <p className="text-sm leading-relaxed text-secondary-wh40k">
+            Your guild may have synced at a different time. Check its connection
+            under Integrations in guild settings.
+          </p>
+          <Link
+            href="/error-codes#SYNC_FAILED"
+            prefetch={false}
+            className={action}
+          >
+            Sync help <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+        </div>
+      </Panel>
+    </div>
+  )
 }
 
 export function ErrorMonitoringDashboard() {
-  const [errors, setErrors] = useState<ErrorLogEntry[]>([])
-  const [loading, setLoading] = useState(true)
-  const [timeRange, setTimeRange] = useState('24h')
-  const [selectedSeverity, setSelectedSeverity] = useState<string>('all')
-  const [selectedVersion, setSelectedVersion] = useState<string>('all')
-
-  const versionInfo = getVersionInfo()
-
-  useEffect(() => {
-    loadErrorData()
-  }, [timeRange])
-
-  const loadErrorData = async () => {
-    setLoading(true)
+  const { report, phase, refresh } = useMonitorReport()
+  const [notice, setNotice] = useState('')
+  const pending = phase === 'checking'
+  const failed = phase === 'denied' || phase === 'unavailable'
+  function download() {
+    if (!report || phase !== 'ready') return
+    if (!isCurrent(report, Date.now())) {
+      setNotice(
+        'Refreshing the snapshot. Export again when the new counts arrive.'
+      )
+      refresh()
+      return
+    }
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-      const mockData = generateMockErrorData()
-      setErrors(mockData)
-    } catch (error) {
-      logger.error({ err: error }, 'Failed to load error monitoring data:')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const filteredErrors = useMemo(() => {
-    let filtered = errors
-
-    if (selectedSeverity !== 'all') {
-      filtered = filtered.filter((error) => error.severity === selectedSeverity)
-    }
-
-    if (selectedVersion !== 'all') {
-      filtered = filtered.filter((error) => error.version === selectedVersion)
-    }
-
-    return filtered.sort(
-      (a, b) =>
-        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-    )
-  }, [errors, selectedSeverity, selectedVersion])
-
-  const errorStats = useMemo(() => {
-    const total = filteredErrors.length
-    const totalOccurrences = filteredErrors.reduce(
-      (sum, error) => sum + error.count,
-      0
-    )
-
-    const bySeverity = filteredErrors.reduce(
-      (acc, error) => {
-        acc[error.severity] = (acc[error.severity] || 0) + error.count
-        return acc
-      },
-      {} as Record<string, number>
-    )
-
-    const byVersion = filteredErrors.reduce(
-      (acc, error) => {
-        acc[error.version] = (acc[error.version] || 0) + error.count
-        return acc
-      },
-      {} as Record<string, number>
-    )
-
-    const topErrors = Object.entries(
-      filteredErrors.reduce(
-        (acc, error) => {
-          acc[error.code] = (acc[error.code] || 0) + error.count
-          return acc
-        },
-        {} as Record<string, number>
+      saveCsv(report)
+      setNotice('CSV requested. Check your browser downloads.')
+    } catch {
+      setNotice(
+        'Couldn’t start the download. Check browser permissions and try again.'
       )
-    )
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 5)
-
-    return {
-      total,
-      totalOccurrences,
-      bySeverity,
-      byVersion,
-      topErrors
-    }
-  }, [filteredErrors])
-
-  const getSeverityColor = (severity: string) => {
-    switch (severity) {
-      case 'critical':
-        return 'text-red-400 bg-red-500/10'
-      case 'high':
-        return 'text-orange-400 bg-orange-500/10'
-      case 'medium':
-        return 'text-yellow-400 bg-yellow-500/10'
-      case 'low':
-        return 'text-blue-400 bg-blue-500/10'
-      default:
-        return 'text-gray-400 bg-gray-500/10'
     }
   }
-
-  const exportErrorData = () => {
-    const csv = [
-      'Code,Message,Severity,Version,Timestamp,Endpoint,Guild,Count',
-      ...filteredErrors.map(
-        (error) =>
-          `${error.code},"${error.message}",${error.severity},${error.version},${error.timestamp},${error.endpoint || ''},${error.guild_code || ''},${error.count}`
-      )
-    ].join('\n')
-
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `error-report-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <RefreshCw className="w-8 h-8 animate-spin text-(--primary)" />
-        <span className="ml-3 text-secondary-wh40k">Loading error data...</span>
-      </div>
-    )
-  }
-
   return (
-    <div className="space-y-6">
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-secondary-wh40k text-sm">Total Errors</p>
-              <p className="text-2xl font-bold text-primary-wh40k">
-                {errorStats.total}
-              </p>
-            </div>
-            <Bug className="w-8 h-8 text-red-400" />
-          </div>
-        </div>
-
-        <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-secondary-wh40k text-sm">Total Occurrences</p>
-              <p className="text-2xl font-bold text-primary-wh40k">
-                {errorStats.totalOccurrences}
-              </p>
-            </div>
-            <TrendingUp className="w-8 h-8 text-orange-400" />
-          </div>
-        </div>
-
-        <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-secondary-wh40k text-sm">Critical Errors</p>
-              <p className="text-2xl font-bold text-red-400">
-                {errorStats.bySeverity.critical || 0}
-              </p>
-            </div>
-            <AlertTriangle className="w-8 h-8 text-red-400" />
-          </div>
-        </div>
-
-        <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-secondary-wh40k text-sm">Current Version</p>
-              <p className="text-lg font-bold text-(--primary)">
-                {versionInfo.version}
-              </p>
-            </div>
-            <Clock className="w-8 h-8 text-(--primary)" />
-          </div>
-        </div>
-      </div>
-
-      {/* Filters and Controls */}
-      <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6">
-        <div className="flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between">
-          <div className="flex flex-wrap gap-4">
-            <div>
-              <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-                Time Range
-              </label>
-              <select
-                value={timeRange}
-                onChange={(e) => setTimeRange(e.target.value)}
-                className="px-3 py-2 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k"
-              >
-                <option value="1h">Last Hour</option>
-                <option value="24h">Last 24 Hours</option>
-                <option value="7d">Last 7 Days</option>
-                <option value="30d">Last 30 Days</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-                Severity
-              </label>
-              <select
-                value={selectedSeverity}
-                onChange={(e) => setSelectedSeverity(e.target.value)}
-                className="px-3 py-2 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k"
-              >
-                <option value="all">All Severities</option>
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-secondary-wh40k mb-2">
-                Version
-              </label>
-              <select
-                value={selectedVersion}
-                onChange={(e) => setSelectedVersion(e.target.value)}
-                className="px-3 py-2 bg-(--card-bg) border border-(--card-border) rounded-sm text-primary-wh40k"
-              >
-                <option value="all">All Versions</option>
-                {Object.keys(errorStats.byVersion).map((version) => (
-                  <option key={version} value={version}>
-                    {version}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <Button onClick={loadErrorData} variant="outline">
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Refresh
-            </Button>
-            <Button onClick={exportErrorData}>
-              <Download className="w-4 h-4 mr-2" />
-              Export CSV
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Top Errors */}
-      <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg p-6">
-        <h3 className="text-lg font-semibold text-primary-wh40k mb-4">
-          Top Error Codes
-        </h3>
-        <div className="space-y-3">
-          {errorStats.topErrors.map(([code, count]) => (
-            <div
-              key={code}
-              className="flex items-center justify-between p-3 bg-(--bg-secondary) hover:bg-card/80 transition-colors duration-200 rounded-sm"
+    <div className="mx-auto max-w-6xl space-y-(--kit-gap)">
+      <PageHeader
+        title="Webhook health"
+        description="Discord webhook logs across all guilds. Updates every five minutes while this page is visible."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              type="button"
+              className="min-h-11 gap-2 px-3 text-sm"
+              onClick={() => {
+                if (!pending) {
+                  setNotice('')
+                  refresh()
+                }
+              }}
+              aria-disabled={pending}
             >
-              <span className="font-mono text-primary-wh40k">{code}</span>
-              <span className="text-secondary-wh40k">{count} occurrences</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Error List */}
-      <div className="bg-(--card-bg) hover:bg-card/80 transition-colors duration-200 border border-(--card-border) rounded-lg">
-        <div className="p-6 border-b border-(--card-border)">
-          <h3 className="text-lg font-semibold text-primary-wh40k">
-            Recent Errors
-          </h3>
-          <p className="text-secondary-wh40k text-sm mt-1">
-            Showing {filteredErrors.length} error types
-          </p>
-        </div>
-
-        <div className="divide-y divide-(--card-border)">
-          {filteredErrors.slice(0, 20).map((error) => (
-            <div key={error.id} className="p-6">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
-                    <span className="font-mono text-primary-wh40k bg-(--bg-secondary) px-2 py-1 rounded-sm text-sm">
-                      {error.code}
-                    </span>
-                    <span
-                      className={`px-2 py-1 rounded-sm text-xs font-medium ${getSeverityColor(error.severity)}`}
-                    >
-                      {error.severity.toUpperCase()}
-                    </span>
-                    <span className="text-xs text-secondary-wh40k font-mono">
-                      v{error.version}
-                    </span>
-                  </div>
-
-                  <p className="text-secondary-wh40k mb-2">{error.message}</p>
-
-                  <div className="flex items-center gap-4 text-xs text-secondary-wh40k">
-                    <span>
-                      <ClientDate date={error.timestamp} format="full" />
-                    </span>
-                    {error.endpoint && <span>{error.endpoint}</span>}
-                    {error.guild_code ? (
-                      <span>
-                        Guild: {formatGuildCodeFallback(error.guild_code)}
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <div className="text-lg font-bold text-primary-wh40k">
-                    {error.count}
-                  </div>
-                  <div className="text-xs text-secondary-wh40k">
-                    occurrences
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {filteredErrors.length > 20 && (
-          <div className="p-6 border-t border-(--card-border) text-center">
-            <p className="text-secondary-wh40k">
-              Showing 20 of {filteredErrors.length} errors. Export CSV for
-              complete data.
-            </p>
-          </div>
+              <RefreshCw
+                className={
+                  'size-4 shrink-0 ' +
+                  (pending ? 'motion-safe:animate-spin' : '')
+                }
+                aria-hidden="true"
+              />
+              {failed ? 'Retry' : 'Refresh'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 gap-2 px-3 text-sm"
+              disabled={phase !== 'ready'}
+              onClick={download}
+            >
+              <Download className="size-4 shrink-0" aria-hidden="true" />
+              Export summary
+            </Button>
+          </>
+        }
+      />
+      <div
+        role="status"
+        aria-atomic="true"
+        className={
+          'space-y-1 text-sm text-primary-wh40k ' +
+          (failed
+            ? 'rounded-xl border border-(--card-border) bg-(--card-bg) p-(--kit-pad)'
+            : '')
+        }
+      >
+        {pending && (
+          <p>{report ? 'Checking for new data…' : 'Loading webhook counts…'}</p>
         )}
+        {phase === 'denied' && (
+          <p>
+            Access to this report is unavailable. Check your sign-in and retry.
+          </p>
+        )}
+        {phase === 'unavailable' && (
+          <p>
+            {report
+              ? 'Refresh failed. Showing the previous snapshot. Retry to enable export.'
+              : 'Couldn’t load the report. Retry or check service status.'}
+          </p>
+        )}
+        {report && (
+          <p className="text-xs text-secondary-wh40k">
+            Checked{' '}
+            <time dateTime={report.checkedAt}>
+              {reportTime(report.checkedAt)}
+            </time>
+          </p>
+        )}
+        {notice && <p>{notice}</p>}
       </div>
+      {report && <Snapshot report={report} />}
+      <Panel title="Missing a guild message?" headingLevel={2}>
+        <p className="max-w-prose text-sm leading-relaxed text-primary-wh40k">
+          Check the intended Discord channel before sending again. If the
+          message is missing, check the destination and event in your guild
+          settings.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link href="/guild-settings" prefetch={false} className={action}>
+            <Settings2 className="size-4" aria-hidden="true" />
+            Guild settings
+          </Link>
+          <Link
+            href="/error-codes#DISCORD_API_FAILURE"
+            prefetch={false}
+            className={action}
+          >
+            <BookOpen className="size-4" aria-hidden="true" />
+            Discord error help
+          </Link>
+          <Link href="/status" prefetch={false} className={action}>
+            <CircleHelp className="size-4" aria-hidden="true" />
+            Service status
+          </Link>
+        </div>
+      </Panel>
     </div>
   )
 }

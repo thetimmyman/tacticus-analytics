@@ -1,112 +1,109 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
-import type { TelemetryResponse } from '@/app/api/health/telemetry/route'
-
-const REFRESH_INTERVAL_MS = 5 * 60 * 1000
-
-function formatRelative(iso: string | null, hasMounted: boolean): string {
-  if (!hasMounted) return '—'
-  if (!iso) return 'never'
-  const ageMs = Date.now() - new Date(iso).getTime()
-  if (!Number.isFinite(ageMs) || ageMs < 0) return '—'
-  const seconds = Math.round(ageMs / 1000)
-  if (seconds < 60) return `${seconds}s ago`
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.round(hours / 24)
-  return `${days}d ago`
-}
-
-function formatCount(n: number): string {
-  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-}
+import { useId, useState } from 'react'
+import { usePathname } from 'next/navigation'
+import { ArrowRight, Activity, ChevronDown } from 'lucide-react'
+import { ChromeLink } from '@/app/components/navigation/ChromeLink'
+import { useMonitorReport } from './useMonitorReport'
+import { formatCount, reportTime } from './monitor-report'
 
 export default function MonitorTelemetryStrip() {
-  const hasMounted = useHasMounted()
-  const [data, setData] = useState<TelemetryResponse | null>(null)
-  const [error, setError] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-
-    const fetchTelemetry = async () => {
-      try {
-        const res = await fetch('/api/health/telemetry', { cache: 'no-store' })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const json = (await res.json()) as TelemetryResponse
-        if (!cancelled) {
-          setData(json)
-          setError(false)
-        }
-      } catch {
-        if (!cancelled) setError(true)
-      }
-    }
-
-    fetchTelemetry()
-    const interval = setInterval(fetchTelemetry, REFRESH_INTERVAL_MS)
-    return () => {
-      cancelled = true
-      clearInterval(interval)
-    }
-  }, [])
-
-  if (error || !data) {
-    return null
-  }
-
-  return (
-    <div className="border-t border-(--border) bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] px-4 py-2">
-      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-xs text-(--text-tertiary)">
-        <Kpi
-          label="Latest successful sync"
-          value={formatRelative(data.last_poll_at, hasMounted)}
-        />
-        <span className="opacity-40">·</span>
-        <Kpi label="Cadence" value="Unavailable" />
-        <span className="opacity-40">·</span>
-        <Kpi
-          label="Webhook logs (24h)"
-          value={formatCount(data.api_calls_24h)}
-        />
-        <span className="opacity-40">·</span>
-        <Kpi
-          label="Failed webhook logs (24h)"
-          value={formatCount(data.errors_24h)}
-          tone={data.errors_24h > 0 ? 'warn' : undefined}
-        />
-      </div>
-    </div>
-  )
+  // The full report owns the request on this page. Don't show a second
+  // independently timed set of counts in its footer.
+  const path = usePathname()
+  if (path === '/error-monitoring' || path === '/error-monitoring/') return null
+  return <PlatformSummary />
 }
 
-function Kpi({
-  label,
-  value,
-  tone
-}: {
-  label: string
-  value: string
-  tone?: 'warn'
-}) {
+function PlatformSummary() {
+  const { report, phase } = useMonitorReport()
+  const [expanded, setExpanded] = useState(false)
+  const details = useId()
+  if (!report || phase === 'denied' || phase === 'unavailable') return null
   return (
-    <span className="inline-flex items-center gap-1.5 font-mono">
-      <span className="text-secondary-wh40k uppercase tracking-wider">
-        {label}
-      </span>
-      <span
-        className={
-          tone === 'warn'
-            ? 'text-amber-400 font-semibold'
-            : 'text-primary-wh40k'
-        }
-      >
-        {value}
-      </span>
-    </span>
+    <section
+      aria-label="Platform activity"
+      className="border-t border-(--card-border) bg-(--bg-secondary)"
+    >
+      <div className="mx-auto max-w-7xl px-3 py-2 sm:px-6 lg:px-8">
+        <div className="grid min-w-0 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 md:grid-cols-[auto_1fr_auto] lg:gap-x-5">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={details}
+            onClick={() => setExpanded((v) => !v)}
+            className="flex min-h-11 items-center gap-2 justify-self-start rounded-md text-sm font-semibold text-primary-wh40k underline-offset-4 hover:underline"
+          >
+            <Activity aria-hidden="true" className="size-4 shrink-0" />
+            All guilds
+            <span className="sr-only">activity details</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={'size-4 shrink-0 ' + (expanded ? 'rotate-180' : '')}
+            />
+          </button>
+          <dl className="col-span-2 flex min-w-0 flex-wrap gap-x-3 gap-y-2 text-xs md:col-span-1 md:justify-around">
+            <div className="basis-full sm:basis-auto">
+              <dt className="text-secondary-wh40k">Latest successful sync</dt>
+              <dd className="mt-0.5 font-semibold tabular-nums text-primary-wh40k">
+                {report.lastSync ? (
+                  <time dateTime={report.lastSync}>
+                    {reportTime(report.lastSync)}
+                  </time>
+                ) : (
+                  'None recorded'
+                )}
+              </dd>
+            </div>
+            <div className="flex min-w-0 flex-col max-sm:flex-1">
+              <dt className="text-secondary-wh40k">Webhook logs (24h)</dt>
+              <dd className="mt-auto pt-0.5 text-sm font-semibold tabular-nums wrap-anywhere text-primary-wh40k">
+                {formatCount(report.total)}
+              </dd>
+            </div>
+            <div className="flex min-w-0 flex-col max-sm:flex-1">
+              <dt className="text-secondary-wh40k">
+                Failed webhook logs (24h)
+              </dt>
+              <dd className="mt-auto pt-0.5 text-sm font-semibold tabular-nums wrap-anywhere text-primary-wh40k">
+                {formatCount(report.failed)}
+              </dd>
+            </div>
+          </dl>
+          <ChromeLink
+            href="/status"
+            prefetch={false}
+            className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm font-medium text-primary-wh40k underline-offset-4 hover:underline max-md:col-start-2 max-md:row-start-1"
+          >
+            Service status
+            <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+          </ChromeLink>
+        </div>
+        <div
+          hidden={!expanded}
+          id={details}
+          className="mt-2 space-y-1.5 border-t border-(--card-border) pt-2 text-xs text-secondary-wh40k"
+        >
+          <p>
+            Activity covers all guilds. Webhook logs exclude suppressed entries
+            and manual overrides. They don’t confirm individual deliveries.
+          </p>
+          <dl className="flex flex-wrap gap-x-4 gap-y-1">
+            <div className="flex flex-wrap gap-x-1.5">
+              <dt>Checked</dt>
+              <dd className="font-medium text-primary-wh40k">
+                <time dateTime={report.checkedAt}>
+                  {reportTime(report.checkedAt)}
+                </time>
+              </dd>
+            </div>
+            <div className="flex gap-1.5">
+              <dt>Cadence</dt>
+              <dd className="font-medium text-primary-wh40k">Unavailable</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </section>
   )
 }

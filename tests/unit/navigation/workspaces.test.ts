@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   getVisibleWorkspaceSections,
   resolveActiveWorkspace,
@@ -10,6 +10,38 @@ describe('workspace visibility', () => {
   const guildOps = workspaces.find((workspace) => workspace.id === 'guild-ops')
   const tools = workspaces.find((workspace) => workspace.id === 'tools')
 
+  it('keeps Webhook health in hosted leader Settings', () => {
+    const href = '/error-monitoring'
+    const workspace = resolveActiveWorkspace(href)
+    expect(workspace.id).toBe('settings')
+    for (const effectiveRole of [
+      'leader',
+      'officer',
+      'member',
+      'onboarding'
+    ] as const) {
+      const entry = (inactive = false) =>
+        getVisibleWorkspaceSections(workspace, {
+          effectiveRole,
+          hasProfile: !inactive,
+          hideAnalytics: inactive
+        }).find((s) => s.href === href)
+      if (effectiveRole === 'leader')
+        expect(entry()?.label).toBe('Webhook health')
+      else expect(entry()).toBeUndefined()
+      expect(entry(true)).toBeUndefined()
+    }
+    vi.stubEnv('NEXT_PUBLIC_RUNTIME_PROFILE', 'desktop')
+    try {
+      expect(
+        getVisibleWorkspaceSections(workspace, {
+          effectiveRole: 'leader'
+        }).some((s) => s.href === href)
+      ).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
   it('lists the error code reference in Settings for active guild members', () => {
     const href = '/error-codes'
     const workspace = resolveActiveWorkspace(href)
