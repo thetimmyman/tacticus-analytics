@@ -92,12 +92,22 @@ export function BossPerformanceTable({
       return next
     })
   }
-  const ordered = [...entries].sort((a, b) => b[1].damage - a[1].damage)
+  // Switching the comparison guild can change which finishes qualify for
+  // a score. It must never change battle totals or per-token averages.
+  const ordered = entries
+    .map(([key, stats]) => {
+      const damage = stats.totalDamageWithSweeps ?? stats.damage
+      const tokens = stats.totalTokens ?? stats.tokens
+      const perToken =
+        tokens > 0 ? (stats.avgDamageWithSweeps ?? damage / tokens) : null
+      return { key, stats, damage, tokens, perToken }
+    })
+    .sort((a, b) => b.damage - a.damage)
   const header = [
     'Target',
     'Score',
     'Damage',
-    'Avg hit',
+    'Avg/token',
     'Tokens',
     guildLabel,
     ...(hasValidCluster ? ['vs Cluster'] : []),
@@ -106,6 +116,9 @@ export function BossPerformanceTable({
   return (
     <section className="min-w-0 space-y-2">
       <h3 className="text-base font-semibold text-primary-wh40k">{title}</h3>
+      <p className="text-xs text-secondary-wh40k">
+        Totals include sweeps and failed attacks. Scores use qualifying hits.
+      </p>
       <div className="min-w-0 lg:rounded-xl lg:border lg:border-(--card-border) lg:bg-(--card-bg)">
         <table
           aria-label={title + ' results'}
@@ -125,7 +138,7 @@ export function BossPerformanceTable({
             </tr>
           </thead>
           <tbody className="grid min-w-0 grid-cols-1 items-start gap-(--kit-gap) sm:grid-cols-2 lg:table-row-group">
-            {ordered.map(([key, stats], index) => {
+            {ordered.map(({ key, stats, damage, tokens, perToken }, index) => {
               const raw = targetName(key)
               const name = getBossDisplayName(raw)
               const level = getBossLevelFromSetAndRarity(
@@ -182,27 +195,27 @@ export function BossPerformanceTable({
                     </td>
                     <td
                       className="col-span-2 min-w-0 font-semibold"
-                      title={precise(stats.damage)}
+                      title={precise(damage)}
                     >
                       <span className="block text-xs font-normal text-secondary-wh40k lg:hidden">
                         Damage
                       </span>
-                      {formatDamage(stats.damage)}
+                      {formatDamage(damage)}
                     </td>
                     <td
                       className="col-span-2 min-w-0"
-                      title={precise(stats.avgDamage)}
+                      title={precise(perToken)}
                     >
                       <span className="block text-xs text-secondary-wh40k lg:hidden">
-                        Avg hit
+                        Avg/token
                       </span>
-                      {formatDamage(stats.avgDamage)}
+                      {perToken == null ? '—' : formatDamage(perToken)}
                     </td>
                     <td className="col-span-2 text-right">
                       <span className="block text-xs text-secondary-wh40k lg:hidden">
                         Tokens
                       </span>
-                      {stats.tokens}
+                      {tokens}
                     </td>
                     <td className="col-span-3 min-w-0">
                       <Standing
