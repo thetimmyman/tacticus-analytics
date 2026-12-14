@@ -5,9 +5,9 @@ description: Compact guild analytics with theme-aware surfaces and readable comp
 colors:
   primary: '#60a5fa'
   light-primary: '#1d4ed8'
-  dark-background: '#0f172a'
-  dark-text: '#f3f4f6'
-  light-background: '#ffffff'
+  dark-background: '#07090e'
+  dark-text: '#f3f5f8'
+  light-background: '#f4f6f9'
   light-text: '#0f172a'
 typography:
   sans:
@@ -79,9 +79,11 @@ change the meaning of a status or permission.
 ## Colors
 
 The frontmatter records default dark and light values. Shared surfaces use
-`--card-bg`, `--card-border`, `--dropdown-bg-solid`, `--text-primary`,
+`--card-bg`, `--card-border`, `--surface-well`, `--dropdown-bg-solid`, `--text-primary`,
 `--text-secondary`, `--primary` and `--hover-bg`, allowing the selected theme to
-override them. Phone chrome and the desktop sidebar use the solid dropdown surface so labels
+override them. Recessed wells (`--surface-well`) step between `--bg-primary` and
+`--card-bg` so inset panels, segmented trays, table headers and progress tracks stay
+distinct from card bodies across every theme. Phone chrome and the desktop sidebar use the solid dropdown surface so labels
 remain readable in both light and dark themes. The sidebar and its top strip draw
 every label, icon, focus ring and current-row edge bar in `--text-primary`: the
 secondary text and primary accent tokens do not clear contrast on every
@@ -192,8 +194,8 @@ component, the new one is canonical for new work:
 shadow on a side that has more columns beyond it. The column arrows appear
 only when the table overflows. Give a rich header a short `sortLabel` so its
 mobile option, sort control and announcement use the same words. Keep any
-longer explanation in `headerTitle`. Sortable headers use 12px type and at
-least 44px of height. For wide comparisons, leave the first column available
+longer explanation in `headerTitle`. Sortable headers use uppercase monospace `micro`
+(10.5px) type and at least 44px of height. For wide comparisons, leave the first column available
 for a row identifier that can wrap while the other columns move. Tables with
 at least five columns and no card layout pin that column automatically. Set
 `stickyFirstColumn` on a report with `mobileCard` to keep its row labels in

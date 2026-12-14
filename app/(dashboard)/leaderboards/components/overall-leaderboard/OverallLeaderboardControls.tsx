@@ -87,7 +87,7 @@ export function OverallLeaderboardControls({
         <div
           role="group"
           aria-label="Scoring basis"
-          className="grid w-full grid-cols-3 gap-1 rounded-lg bg-(--bg-secondary) p-1 sm:w-auto sm:min-w-80"
+          className="grid w-full grid-cols-3 gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5 sm:w-auto sm:min-w-80"
         >
           {modes.map((mode) => (
             <button
@@ -98,10 +98,10 @@ export function OverallLeaderboardControls({
               disabled={!mode.available}
               title={mode.label}
               className={cn(
-                'min-h-11 min-w-0 rounded-md px-1 text-xs font-semibold sm:px-3 lg:text-sm disabled:cursor-not-allowed disabled:opacity-60',
+                'min-h-11 min-w-0 rounded-md border px-1 text-xs transition-colors sm:px-3 lg:text-sm disabled:cursor-not-allowed disabled:opacity-60',
                 mode.selected
-                  ? 'bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) text-on-cta-wh40k hover:filter-none'
-                  : 'text-secondary-wh40k enabled:hover:inset-ring-1 enabled:hover:text-primary-wh40k'
+                  ? 'border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] bg-(--card-bg) font-bold text-primary-wh40k shadow-[inset_0_-2px_0_var(--accent)]'
+                  : 'border-transparent font-medium text-secondary-wh40k enabled:hover:inset-ring-1 enabled:hover:text-primary-wh40k'
               )}
             >
               {mode.label}

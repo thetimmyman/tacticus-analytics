@@ -45,12 +45,12 @@ export function PageHeader({
         )}
       >
         {kicker && (
-          <div className="text-xs font-semibold uppercase tracking-wider text-secondary-wh40k">
+          <div className="font-mono text-micro font-semibold uppercase tracking-[0.1em] text-secondary-wh40k">
             {kicker}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Heading className="min-w-0 text-xl font-bold tracking-tight wrap-anywhere text-primary-wh40k sm:text-2xl">
+          <Heading className="min-w-0 text-xl font-bold tracking-[-0.02em] wrap-anywhere text-primary-wh40k sm:text-2xl">
             {title}
           </Heading>
           {meta}

@@ -158,6 +158,11 @@ describe('display kit utilities', () => {
     )
   })
 
+  it('defines the recessed well token for inset panels, trays and tracks', () => {
+    const css = stylesheet.toString()
+    expect(css).toMatch(/--surface-well:\s*color-mix\(/u)
+  })
+
   it('uses no fixed colour: no palette, white, black or hex in kit classes', () => {
     const fixed = tokens.filter((token) =>
       /(^|:)(bg|text|border|ring|shadow|from|to|via|fill|stroke)-(white|black|transparent-?x|(slate|gray|zinc|neutral|stone|red|green|blue|yellow|amber|emerald|sky|cyan|purple|orange)-\d+|\[#)/u.test(

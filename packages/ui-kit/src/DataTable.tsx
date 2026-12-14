@@ -397,13 +397,15 @@ export function DataTable<Row, Key extends string = string>({
       {overflowing && (
         <div
           className={clsx(
-            'flex items-center justify-between gap-2 border-b border-(--card-border) px-2 text-sm text-secondary-wh40k',
+            'flex items-center justify-between gap-2 border-b border-(--card-border) bg-(--surface-well) px-3 text-sm text-secondary-wh40k',
             mobileCard &&
               (tableFrom === 'xl' ? 'hidden xl:flex' : 'hidden lg:flex')
           )}
           data-testid="datatable-scroll-hint"
         >
-          <span className="min-w-0 text-xs font-medium">Scroll columns</span>
+          <span className="min-w-0 font-mono text-micro font-semibold uppercase tracking-[0.08em]">
+            Scroll columns
+          </span>
           <div role="group" aria-label="Scroll columns" className="flex gap-1">
             <button
               type="button"
@@ -562,7 +564,7 @@ export function DataTable<Row, Key extends string = string>({
               tableClassName
             )}
           >
-            <thead className="border-b border-(--card-border) bg-(--bg-secondary)">
+            <thead className="border-b border-(--card-border) bg-(--surface-well)">
               <tr>
                 {columns.map((col, colIndex) => {
                   const isActive = sortKey === col.key
@@ -572,7 +574,7 @@ export function DataTable<Row, Key extends string = string>({
                       key={col.key}
                       scope="col"
                       className={clsx(
-                        'border-b border-(--card-border) p-0 text-xs font-semibold text-secondary-wh40k select-none',
+                        'border-b border-(--card-border) p-0 font-mono text-micro font-semibold uppercase tracking-[0.06em] text-secondary-wh40k select-none',
                         alignClass[col.align ?? 'left'],
                         stickyFirstColumn &&
                           colIndex === 0 &&
@@ -598,7 +600,7 @@ export function DataTable<Row, Key extends string = string>({
                         <button
                           type="button"
                           className={clsx(
-                            'inline-flex min-h-11 w-full items-center gap-1 text-xs font-semibold hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary)',
+                            'inline-flex min-h-11 w-full items-center gap-1 font-mono text-micro font-semibold uppercase tracking-[0.06em] hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--primary)',
                             density === 'compact'
                               ? 'px-1 py-1 sm:px-2'
                               : 'px-3 py-2',
@@ -633,7 +635,7 @@ export function DataTable<Row, Key extends string = string>({
                       ) : (
                         <span
                           className={clsx(
-                            'inline-flex w-full items-center gap-1 text-xs font-semibold',
+                            'inline-flex w-full items-center gap-1 font-mono text-micro font-semibold uppercase tracking-[0.06em]',
                             density === 'compact'
                               ? 'px-1 py-1.5 sm:px-2'
                               : 'min-h-11 px-3 py-2',
@@ -662,7 +664,7 @@ export function DataTable<Row, Key extends string = string>({
                   <tr
                     key={rowKey(row)}
                     className={clsx(
-                      'border-b border-(--card-border) hover:bg-(--bg-secondary) focus-within:bg-(--hover-bg) last:border-b-0',
+                      'border-b border-(--card-border) transition-colors hover:bg-(--hover-bg) focus-within:bg-(--hover-bg) last:border-b-0',
                       onRowClick && 'cursor-pointer',
                       rowClassName?.(row)
                     )}

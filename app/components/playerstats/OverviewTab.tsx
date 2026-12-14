@@ -302,7 +302,7 @@ export function PlayerOverview({
             <div
               role="group"
               aria-label="Compare against"
-              className="flex flex-wrap gap-1 rounded-xl border border-(--card-border) bg-(--card-bg) p-1 text-sm"
+              className="flex flex-wrap gap-1 rounded-xl border border-(--card-border) bg-(--surface-well) p-1 text-sm"
             >
               {[playerGuildLabel, userGuildLabel].map((label, index) => {
                 const isViewer = index === 1
@@ -312,9 +312,9 @@ export function PlayerOverview({
                     key={index}
                     aria-pressed={isCompareToUserGuild === isViewer}
                     onClick={() => setCompareToUserGuild(isViewer)}
-                    className="min-h-11 min-w-0 flex-1 rounded-lg px-2 font-semibold wrap-anywhere text-secondary-wh40k hover:bg-(--hover-bg) aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k"
+                    className="min-h-11 min-w-0 flex-1 rounded-lg border border-transparent px-3 py-1.5 font-semibold wrap-anywhere text-secondary-wh40k transition-colors hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:font-bold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
                   >
-                    <span className="block text-xs font-medium">
+                    <span className="block font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
                       {isViewer ? 'Your guild' : 'Player’s guild'}
                     </span>
                     {label}

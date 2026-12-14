@@ -33,8 +33,10 @@ export interface SegmentedToggleProps<T extends string> {
 /**
  * Segmented control for a view or mode. One segment is in the tab order
  * (roving tabindex); arrow keys, Home and End move and select, skipping
- * disabled segments. The selected segment is filled and bold, so selection is
- * not carried by hue. Segments are 44px high on phones.
+ * disabled segments. The selected segment lifts onto the card surface with a
+ * border, accent bottom indicator and bold label, so selection is never
+ * carried by hue alone and never competes with the screen's primary CTA.
+ * Segments are 44px high on phones.
  */
 export function SegmentedToggle<T extends string>({
   options,
@@ -92,7 +94,7 @@ export function SegmentedToggle<T extends string>({
       aria-disabled={disabled || undefined}
       onKeyDown={move}
       className={cn(
-        'inline-flex max-w-full gap-0.5 rounded-lg border border-(--card-border) bg-(--bg-secondary) p-0.5',
+        'inline-flex max-w-full gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5',
         className
       )}
     >
@@ -120,11 +122,11 @@ export function SegmentedToggle<T extends string>({
             disabled={off}
             onClick={() => onChange(option.value)}
             className={cn(
-              'min-h-11 min-w-0 flex-auto rounded-md px-2 py-1 text-xs wrap-break-word sm:min-h-9 sm:px-3 sm:pointer-coarse:min-h-11',
+              'min-h-11 min-w-0 flex-auto rounded-md border px-2 py-1 text-xs wrap-break-word transition-colors sm:min-h-9 sm:px-3 sm:pointer-coarse:min-h-11',
               'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--primary)',
               selected
-                ? 'bg-accent-wh40k font-bold text-on-accent-wh40k'
-                : 'font-medium text-secondary-wh40k enabled:hover:text-primary-wh40k enabled:hover:inset-ring-1',
+                ? 'border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] bg-(--card-bg) font-bold text-primary-wh40k shadow-[inset_0_-2px_0_var(--accent)]'
+                : 'border-transparent font-medium text-secondary-wh40k enabled:hover:text-primary-wh40k enabled:hover:inset-ring-1',
               off && 'cursor-not-allowed opacity-40'
             )}
           >

@@ -388,10 +388,10 @@ export function applyThemeToCSS(theme: GuildTheme) {
     root.style.setProperty('--warning-text', overrides?.warning ?? '#854d0e')
     root.style.setProperty('--info', overrides?.info ?? '#0369a1')
   } else {
-    root.style.setProperty('--hover-bg', 'rgba(255, 255, 255, 0.05)')
-    root.style.setProperty('--input-bg', 'rgba(30, 41, 59, 0.9)')
-    root.style.setProperty('--input-text', '#f3f4f6')
-    root.style.setProperty('--input-border', 'rgba(71, 85, 105, 0.6)')
+    root.style.setProperty('--hover-bg', 'rgba(255, 255, 255, 0.06)')
+    root.style.setProperty('--input-bg', 'rgba(11, 14, 21, 0.88)')
+    root.style.setProperty('--input-text', '#f3f5f8')
+    root.style.setProperty('--input-border', 'rgba(148, 163, 184, 0.28)')
     root.style.setProperty(
       '--dropdown-bg-solid',
       theme.background.via || theme.background.from

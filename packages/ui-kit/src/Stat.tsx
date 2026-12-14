@@ -72,17 +72,17 @@ export function Stat({
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-col',
+        'flex min-w-0 flex-col gap-0.5',
         align === 'end' && 'items-end text-right',
         className
       )}
     >
-      <span className="text-xs font-medium wrap-anywhere text-secondary-wh40k">
+      <span className="font-mono text-micro font-semibold uppercase tracking-[0.08em] wrap-anywhere text-secondary-wh40k">
         {label}
       </span>
       <span
         className={cn(
-          'font-semibold tabular-nums wrap-anywhere text-primary-wh40k',
+          'font-semibold tracking-tight tabular-nums wrap-anywhere text-primary-wh40k',
           valueSize[size]
         )}
       >

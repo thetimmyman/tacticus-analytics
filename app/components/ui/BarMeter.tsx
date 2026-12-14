@@ -87,7 +87,7 @@ export function BarMeter({
               : undefined
           }
           className={clsx(
-            'w-full overflow-hidden rounded-full border border-(--card-border) bg-(--bg-secondary) relative',
+            'w-full overflow-hidden rounded-full border border-(--card-border) bg-(--surface-well) relative',
             sizeClass[size]
           )}
         >

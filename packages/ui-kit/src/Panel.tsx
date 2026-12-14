@@ -4,13 +4,13 @@ import { cn } from './cn'
 export type PanelVariant = 'default' | 'inset' | 'raised'
 
 // Surfaces come from the runtime theme tokens only. `inset` is a recessed well
-// (secondary surface, inner shadow); `raised` adds an outer shadow and a border
+// (`--surface-well`, inner shadow); `raised` adds an outer shadow and a border
 // mixed toward the accent, so the three differ by more than hue.
 const variantStyles: Record<PanelVariant, string> = {
-  default: 'border-(--card-border) bg-(--card-bg)',
-  inset: 'border-(--card-border) bg-(--bg-secondary) shadow-inner',
+  default: 'border-(--card-border) bg-(--card-bg) shadow-xs',
+  inset: 'border-(--card-border) bg-(--surface-well) shadow-inner',
   raised:
-    'border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] bg-(--card-bg) shadow-lg'
+    'border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] bg-(--card-bg) shadow-md'
 }
 
 export interface PanelProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
@@ -66,14 +66,14 @@ export function Panel({
         <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5 border-b border-(--card-border) px-(--kit-pad) py-[calc(var(--kit-pad)*0.7)]">
           <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
             {kicker && (
-              <div className="text-xs font-semibold uppercase tracking-wider text-secondary-wh40k">
+              <div className="font-mono text-micro font-semibold uppercase tracking-[0.09em] text-secondary-wh40k">
                 {kicker}
               </div>
             )}
             {title && (
               <Heading
                 id={titleId}
-                className="text-base font-semibold leading-snug wrap-anywhere text-primary-wh40k"
+                className="text-base font-semibold leading-snug tracking-[-0.01em] wrap-anywhere text-primary-wh40k"
               >
                 {title}
               </Heading>
