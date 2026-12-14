@@ -48,8 +48,10 @@ function Score({ match }: { match: WarMatch }) {
     <div className="space-y-1.5 text-primary-wh40k">
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] items-center wrap-anywhere gap-2 text-xs font-medium tabular-nums">
         <div>
-          <span className="block text-secondary-wh40k">Your guild</span>
-          <span className="block text-xl font-bold tracking-tight sm:text-2xl">
+          <span className="block font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+            Your guild
+          </span>
+          <span className="mt-0.5 block font-mono text-xl font-bold tracking-tight sm:text-2xl">
             {a == null ? '—' : numbers.format(a)}
           </span>
         </div>
@@ -62,8 +64,10 @@ function Score({ match }: { match: WarMatch }) {
                 numbers.format(Math.abs(margin))}
         </span>
         <div className="text-right">
-          <span className="block text-secondary-wh40k">Opponent</span>
-          <span className="block text-xl font-bold tracking-tight sm:text-2xl">
+          <span className="block font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+            Opponent
+          </span>
+          <span className="mt-0.5 block font-mono text-xl font-bold tracking-tight sm:text-2xl">
             {b == null ? '—' : numbers.format(b)}
           </span>
         </div>

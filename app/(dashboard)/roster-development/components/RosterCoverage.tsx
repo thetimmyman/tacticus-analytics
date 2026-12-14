@@ -57,9 +57,11 @@ export function RosterSample({
             }}
             className="flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-md text-left hover:bg-(--hover-bg)"
           >
-            <span className="grid min-w-0 gap-0.5 text-xs font-medium text-secondary-wh40k">
-              On one roster
-              <strong className="text-base tabular-nums text-primary-wh40k sm:text-xl">
+            <span className="grid min-w-0 gap-0.5">
+              <span className="font-mono text-micro font-semibold uppercase tracking-[0.09em] text-secondary-wh40k">
+                On one roster
+              </span>
+              <strong className="font-mono text-base tabular-nums text-primary-wh40k sm:text-xl">
                 {single + ' / ' + s.meta_teams_analyzed}
               </strong>
             </span>

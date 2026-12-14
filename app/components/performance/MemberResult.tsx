@@ -89,21 +89,25 @@ export function MemberResult({
       aria-label="Member detail"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-(--card-border) pb-2">
-        <span className="text-xs font-semibold text-secondary-wh40k">
+        <span className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
           Rank {rank}
         </span>
         <h3 className="mr-auto min-w-0 text-base font-bold wrap-anywhere">
           {player.displayName}
         </h3>
-        <strong className="text-lg tabular-nums">
+        <strong className="font-mono text-lg tabular-nums">
           {scoreLabel(score, target)}
         </strong>
       </div>
       <dl className="grid min-w-0 grid-flow-col auto-cols-fr gap-2">
         {stats.map(([name, value]) => (
           <div key={name}>
-            <dt className="text-xs text-secondary-wh40k">{name}</dt>
-            <dd className="text-lg font-bold tabular-nums">{value}</dd>
+            <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+              {name}
+            </dt>
+            <dd className="mt-0.5 font-mono text-lg font-bold tabular-nums">
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
@@ -134,7 +138,7 @@ export function MemberResult({
       )}
       {high && (
         <div className="space-y-1.5 border-t border-(--card-border) pt-2">
-          <p className="text-xs font-semibold text-secondary-wh40k">
+          <p className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
             Battle results vs {label}
           </p>
           {[high, low].map(

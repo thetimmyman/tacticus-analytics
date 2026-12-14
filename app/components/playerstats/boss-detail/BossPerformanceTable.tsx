@@ -119,18 +119,18 @@ export function BossPerformanceTable({
       <p className="text-xs text-secondary-wh40k">
         Totals include sweeps and failed attacks. Scores use qualifying hits.
       </p>
-      <div className="min-w-0 lg:rounded-xl lg:border lg:border-(--card-border) lg:bg-(--card-bg)">
+      <div className="min-w-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-(--card-border) lg:bg-(--card-bg)">
         <table
           aria-label={title + ' results'}
           className="block w-full text-left text-sm tabular-nums lg:table lg:table-fixed"
         >
           <thead className="sr-only lg:not-sr-only">
-            <tr className="text-right text-xs text-secondary-wh40k">
+            <tr className="border-b border-(--card-border) bg-(--surface-well) text-right font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
               {header.map((name, index) => (
                 <th
                   key={index}
                   scope="col"
-                  className="px-2 py-2 font-medium wrap-anywhere first:w-[24%] first:pl-3 first:text-left last:w-16 last:text-center"
+                  className="px-2 py-2.5 font-semibold wrap-anywhere first:w-[24%] first:pl-3 first:text-left last:w-16 last:text-center"
                 >
                   {index === 0 && primes ? 'Prime' : name}
                 </th>

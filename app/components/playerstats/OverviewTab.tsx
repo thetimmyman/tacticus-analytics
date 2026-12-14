@@ -696,12 +696,12 @@ function StandingTile({
       )}
     >
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-1 gap-y-0.5 text-xs sm:text-sm xl:justify-start xl:gap-x-2">
-        <span className="font-medium text-secondary-wh40k wrap-anywhere">
+        <span className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k wrap-anywhere">
           {label}
         </span>
         <span
           className={cn(
-            'font-bold tabular-nums',
+            'font-mono font-bold tabular-nums',
             !hasRank && 'w-full text-2xl',
             !hasDelta || !delta
               ? 'text-primary-wh40k'
@@ -722,7 +722,7 @@ function StandingTile({
       </div>
       {hasRank && (
         <div className="mt-auto flex flex-wrap items-baseline gap-x-1.5 xl:mt-0 tabular-nums">
-          <span className="text-2xl leading-tight font-bold tracking-tight text-primary-wh40k sm:text-3xl">
+          <span className="font-mono text-2xl leading-tight font-bold tracking-tight text-primary-wh40k sm:text-3xl">
             #{rank}
           </span>
           <span className="min-w-0 text-xs wrap-anywhere text-secondary-wh40k sm:text-sm">
@@ -769,11 +769,13 @@ interface SummaryStatProps {
 
 function SummaryStat({ label, value, className, caption }: SummaryStatProps) {
   return (
-    <div className="min-w-0 bg-(--dropdown-bg-solid) p-2.5 wrap-anywhere sm:p-(--kit-pad)">
-      <div className="text-xs text-secondary-wh40k sm:text-sm">{label}</div>
+    <div className="min-w-0 bg-(--card-bg) p-2.5 wrap-anywhere sm:p-(--kit-pad)">
+      <div className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+        {label}
+      </div>
       <div
         className={cn(
-          'text-lg font-bold tracking-tight tabular-nums text-primary-wh40k sm:text-xl',
+          'mt-0.5 font-mono text-lg font-bold tracking-tight tabular-nums text-primary-wh40k sm:text-xl',
           className
         )}
       >

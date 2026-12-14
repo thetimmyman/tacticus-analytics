@@ -148,7 +148,7 @@ export function PerformanceChart({
       </div>
       <div className="grid min-w-0 items-start gap-2 px-(--kit-pad) pb-(--kit-pad) xl:grid-cols-[minmax(0,1.75fr)_minmax(18rem,1fr)] xl:gap-5">
         <div className="min-w-0">
-          <div className="flex min-w-0 items-center justify-between gap-2 border-b border-(--card-border) px-1.5 pb-2 text-xs font-medium text-secondary-wh40k sm:gap-3">
+          <div className="mb-1 flex min-w-0 items-center justify-between gap-2 rounded-lg border border-(--card-border) bg-(--surface-well) px-2 py-1.5 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k sm:gap-3">
             <span className="hidden w-5 sm:block" aria-hidden />
             <div className="flex min-w-0 flex-1 items-center justify-between gap-x-3 sm:grid sm:grid-cols-[minmax(8rem,1fr)_1.3fr]">
               <span role="status">
@@ -201,7 +201,7 @@ export function PerformanceChart({
                           : '')
                       }
                     >
-                      <span className="w-5 shrink-0 text-center text-xs font-semibold text-secondary-wh40k">
+                      <span className="w-5 shrink-0 text-center font-mono text-xs font-semibold text-secondary-wh40k">
                         <span className="sr-only">Rank </span>
                         <span>{rank}</span>
                       </span>
