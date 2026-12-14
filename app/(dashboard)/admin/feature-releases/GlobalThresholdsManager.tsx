@@ -1,439 +1,337 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
-import { Button } from '@tacticus/ui-kit'
+import { useState, useRef, useEffect, useId } from 'react'
+import Image from 'next/image'
 import {
-  Gauge,
-  Edit2,
-  Check,
-  X,
-  RefreshCw,
-  AlertTriangle,
-  Save
-} from 'lucide-react'
+  Button,
+  Panel,
+  DataTable,
+  type DataTableColumn
+} from '@tacticus/ui-kit'
+import {
+  RARITY_HIERARCHY,
+  getRarityConfig,
+  type Rarity
+} from '@tacticus/app-core/rarity-utils'
+import { ChevronDown, NotebookPen, RefreshCw } from 'lucide-react'
+import { getRankIconUrl } from '@/app/(dashboard)/roster/utils/roster-helpers'
+import {
+  levels,
+  locationKey,
+  type Threshold,
+  type Level
+} from './threshold-editor'
+import { useGlobalThresholds } from './useGlobalThresholds'
+import { ThresholdEditor } from './ThresholdEditor'
 
-import { extractErrorMessage } from '@/app/lib/utils/error-message'
-import { RANK_SELECT_OPTIONS as RANKS } from '@/app/lib/tacticus/ranks'
-
-interface GlobalThreshold {
-  id: string
-  rarity: string
-  strength_level: string
-  min_rank: string
-  min_rank_index: number
-  min_ability_active: number | null
-  min_ability_passive: number | null
-  notes: string | null
-  updated_at: string
+function RarityLabel({ rarity }: { rarity: Rarity }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-primary-wh40k">
+      <span
+        className="size-2.5 shrink-0 rotate-45 rounded-xs"
+        aria-hidden="true"
+        style={{ backgroundColor: getRarityConfig(rarity).color }}
+      />
+      {rarity}
+    </span>
+  )
 }
 
-type EditingThreshold = Partial<GlobalThreshold>
+function Entry({
+  row,
+  level,
+  start,
+  phone = false,
+  saved
+}: {
+  row: Threshold | undefined
+  level: Level
+  start: (item: Threshold) => void
+  phone?: boolean
+  saved: string
+}) {
+  const description = useId()
+  const title = phone && (
+    <span className="block text-xs font-medium text-secondary-wh40k">
+      {level}
+    </span>
+  )
+  if (!row)
+    return (
+      <div className="rounded-md border border-dashed border-(--card-border) p-2 text-center text-sm text-secondary-wh40k">
+        {title}Not set
+      </div>
+    )
+  const icon = getRankIconUrl(row.min_rank_index)
+  const name = locationKey(row)
+  return (
+    <button
+      type="button"
+      data-entry={name}
+      aria-describedby={description}
+      onClick={() => start(row)}
+      className={
+        'group relative flex min-h-11 w-full min-w-0 flex-wrap items-center justify-center gap-x-2 rounded-lg border px-1 py-1.5 text-center text-primary-wh40k hover:bg-(--hover-bg) hover:inset-ring-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--primary) ' +
+        (saved === name
+          ? 'border-(--accent) bg-(--hover-bg)'
+          : 'border-(--card-border) bg-(--bg-secondary)')
+      }
+    >
+      <span className="sr-only">{'Edit ' + (phone ? row.rarity : name)} </span>
+      <span hidden id={description}>
+        {'Active ' +
+          (row.min_ability_active ?? 'no minimum') +
+          '. Passive ' +
+          (row.min_ability_passive ?? 'no minimum') +
+          (row.notes ? '. Has notes.' : '')}
+      </span>
+      {icon && !phone && (
+        <Image
+          unoptimized
+          src={icon}
+          width={30}
+          height={30}
+          alt=""
+          className="size-7 shrink-0 lg:max-xl:hidden"
+        />
+      )}
+      <span className={'min-w-0 text-left ' + (phone ? 'w-full px-1' : '')}>
+        {phone && (
+          <span className="flex min-h-6 items-center justify-between gap-1">
+            {title}
+            {icon && (
+              <Image
+                unoptimized
+                width={24}
+                height={24}
+                src={icon}
+                alt=""
+                className="size-6 shrink-0"
+              />
+            )}
+          </span>
+        )}
+        <span className="block text-sm font-semibold wrap-break-word">
+          {row.min_rank}
+        </span>
+        <span className="flex items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-secondary-wh40k">
+          <span>A {row.min_ability_active ?? '—'}</span>
+          <span>P {row.min_ability_passive ?? '—'}</span>
+          {row.notes && <NotebookPen aria-hidden="true" className="size-3.5" />}
+        </span>
+      </span>
+    </button>
+  )
+}
 
-const RARITIES = ['Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic']
-const STRENGTH_LEVELS = ['Weak', 'Suitable', 'Strong', 'Optimal']
+function Matrix({
+  rows,
+  rarity,
+  start,
+  saved
+}: {
+  rows: Threshold[]
+  rarity: string
+  start: (item: Threshold) => void
+  saved: string
+}) {
+  const all = RARITY_HIERARCHY.filter((name) => !rarity || name === rarity)
+  function entry(name: Rarity, level: Level, phone = false) {
+    return (
+      <Entry
+        key={level}
+        level={level}
+        phone={phone}
+        row={rows.find(
+          (item) => item.rarity === name && item.strength_level === level
+        )}
+        start={start}
+        saved={saved}
+      />
+    )
+  }
+  const columns: DataTableColumn<Rarity>[] = [
+    {
+      key: 'rarity',
+      header: 'Rarity',
+      rowHeader: true,
+      sortable: false,
+      render: (name) => <RarityLabel rarity={name} />,
+      className: 'w-28'
+    },
+    ...levels.map((level) => ({
+      key: level,
+      header: level,
+      sortable: false,
+      align: 'center' as const,
+      render: (name: Rarity) => entry(name, level)
+    }))
+  ]
+  return (
+    <DataTable
+      aria-label="Global strength thresholds"
+      columns={columns}
+      rows={all}
+      rowKey={(name) => name}
+      density="compact"
+      tableClassName="table-fixed"
+      mobileCard={(name) => (
+        <div className="space-y-2">
+          <RarityLabel rarity={name} />
+          <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
+            {levels.map((level) => entry(name, level, true))}
+          </div>
+        </div>
+      )}
+    />
+  )
+}
 
 export function GlobalThresholdsManager() {
-  const [thresholds, setThresholds] = useState<GlobalThreshold[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState<string | null>(null)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editingData, setEditingData] = useState<EditingThreshold | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [selectedRarity, setSelectedRarity] = useState<string>('Legendary')
-
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true)
-      setError(null)
-
-      const res = await fetch('/api/admin/global-thresholds')
-      if (!res.ok) throw new Error('Failed to load thresholds')
-
-      const data = await res.json()
-      setThresholds(data.thresholds || [])
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load thresholds')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
+  const state = useGlobalThresholds()
+  const {
+    list: { data, failed },
+    saved,
+    editing,
+    refresh
+  } = state
+  const [rarity, setRarity] = useState('')
+  const root = useRef<HTMLDivElement>(null)
+  const returning = useRef<string | null>(null)
+  const filter = useRef<HTMLSelectElement>(null)
   useEffect(() => {
-    fetchData()
-  }, [fetchData])
-
-  const startEditing = (threshold: GlobalThreshold) => {
-    setEditingId(threshold.id)
-    setEditingData({ ...threshold })
+    if (editing || !returning.current || !root.current || !data) return
+    const entry = Array.from(
+      root.current.querySelectorAll<HTMLButtonElement>('[data-entry]')
+    ).find(
+      (btn) =>
+        btn.dataset.entry === returning.current && btn.getClientRects().length
+    )
+    returning.current = null
+    const target = entry ?? filter.current
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'center' })
+  }, [editing, data])
+  function start(item: Threshold) {
+    returning.current = locationKey(item)
+    state.start(item)
   }
-
-  const cancelEditing = () => {
-    setEditingId(null)
-    setEditingData(null)
-  }
-
-  const saveThreshold = async () => {
-    if (!editingId || !editingData) return
-
-    setSaving(true)
-    setError(null)
-
-    try {
-      const res = await fetch(`/api/admin/global-thresholds/${editingId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          min_rank: editingData.min_rank,
-          min_rank_index: editingData.min_rank_index,
-          min_ability_active: editingData.min_ability_active,
-          min_ability_passive: editingData.min_ability_passive,
-          notes: editingData.notes
-        })
-      })
-
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(extractErrorMessage(data, 'Failed to save threshold'))
-      }
-
-      setSuccess('Threshold updated successfully')
-      setTimeout(() => setSuccess(null), 3000)
-      setEditingId(null)
-      setEditingData(null)
-      fetchData()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save threshold')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const handleRankChange = (rankIndex: number) => {
-    const rank = RANKS.find((r) => r.index === rankIndex)
-    if (rank && editingData) {
-      setEditingData({
-        ...editingData,
-        min_rank: rank.name,
-        min_rank_index: rank.index
-      })
-    }
-  }
-
-  const filteredThresholds = thresholds.filter(
-    (t) => t.rarity === selectedRarity
-  )
-
-  const getLevelColor = (level: string) => {
-    switch (level) {
-      case 'Optimal':
-        return 'text-green-400 bg-green-500/10 border-green-500/20'
-      case 'Strong':
-        return 'text-blue-400 bg-blue-500/10 border-blue-500/20'
-      case 'Suitable':
-        return 'text-amber-400 bg-amber-500/10 border-amber-500/20'
-      case 'Weak':
-        return 'text-red-400 bg-red-500/10 border-red-500/20'
-      default:
-        return 'text-secondary-wh40k bg-gray-500/10 border-gray-500/20'
-    }
-  }
-
-  const getRarityColor = (rarity: string) => {
-    switch (rarity) {
-      case 'Common':
-        return 'text-primary-wh40k'
-      case 'Uncommon':
-        return 'text-green-400'
-      case 'Rare':
-        return 'text-blue-400'
-      case 'Epic':
-        return 'text-purple-400'
-      case 'Legendary':
-        return 'text-amber-400'
-      case 'Mythic':
-        return 'text-red-400'
-      default:
-        return 'text-secondary-wh40k'
-    }
-  }
-
+  if (editing) return <ThresholdEditor state={state} />
+  const count = data?.filter((item) => !rarity || item.rarity === rarity).length
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Gauge className="h-5 w-5 text-(--accent)" />
-            Global Strength Thresholds
-          </CardTitle>
-          <p className="text-sm text-secondary-wh40k mt-1">
-            Fallback thresholds used when no guild or cluster playbook
-            requirements exist. These define minimum hero strength levels for
-            boss assignments.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {error && (
-            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-sm flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4" />
-              {error}
+    <div ref={root} className="space-y-(--kit-gap)">
+      <Panel>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-primary-wh40k">
+                Global strength thresholds
+              </h2>
+              <p className="text-sm text-secondary-wh40k">
+                Choose a minimum to review or edit it across all guilds.
+              </p>
             </div>
-          )}
-
-          {success && (
-            <div className="p-3 rounded-lg bg-green-500/10 border border-green-500/20 text-green-400 text-sm flex items-center gap-2">
-              <Check className="h-4 w-4" />
-              {success}
+            <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
+              <select
+                ref={filter}
+                value={rarity}
+                aria-label="Rarity"
+                onChange={(e) => setRarity(e.target.value)}
+                className="h-11 min-w-0 flex-1 rounded-lg border border-(--card-border) bg-(--input-bg) pl-2 text-base text-primary-wh40k sm:flex-none sm:text-sm"
+              >
+                <option value="">All rarities</option>
+                {RARITY_HIERARCHY.map((name) => (
+                  <option value={name} key={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant="outline"
+                className="size-11 min-h-11 shrink-0 px-0!"
+                aria-label="Refresh thresholds"
+                title="Refresh thresholds"
+                onClick={refresh}
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+              </Button>
             </div>
-          )}
-
-          <div className="flex items-center justify-between">
-            <div className="flex gap-2">
-              {RARITIES.map((rarity) => (
-                <button
-                  key={rarity}
-                  onClick={() => setSelectedRarity(rarity)}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    selectedRarity === rarity
-                      ? `${getRarityColor(rarity)} bg-(--card-bg) border border-current`
-                      : 'text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1'
-                  }`}
-                >
-                  {rarity}
-                </button>
-              ))}
-            </div>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={fetchData}
-              disabled={loading}
+          </div>
+          {saved && (
+            <p
+              role="status"
+              className="rounded-md border-l-2 border-(--accent) bg-(--bg-secondary) p-2 text-sm"
             >
-              <RefreshCw
-                className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`}
-              />
-              Refresh
-            </Button>
-          </div>
-
-          {loading ? (
-            <div className="flex justify-center py-8">
-              <RefreshCw className="h-6 w-6 animate-spin text-secondary-wh40k" />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="border-b border-(--card-border)">
-                    <th className="text-left py-3 px-4 text-sm font-medium text-secondary-wh40k">
-                      Strength Level
-                    </th>
-                    <th className="text-left py-3 px-4 text-sm font-medium text-secondary-wh40k">
-                      Min Rank
-                    </th>
-                    <th className="text-left py-3 px-4 text-sm font-medium text-secondary-wh40k">
-                      Active Ability
-                    </th>
-                    <th className="text-left py-3 px-4 text-sm font-medium text-secondary-wh40k">
-                      Passive Ability
-                    </th>
-                    <th className="text-left py-3 px-4 text-sm font-medium text-secondary-wh40k">
-                      Notes
-                    </th>
-                    <th className="text-right py-3 px-4 text-sm font-medium text-secondary-wh40k">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {STRENGTH_LEVELS.map((level) => {
-                    const threshold = filteredThresholds.find(
-                      (t) => t.strength_level === level
-                    )
-                    const isEditing = editingId === threshold?.id
-
-                    if (!threshold) {
-                      return (
-                        <tr
-                          key={level}
-                          className="border-b border-card-border/50"
-                        >
-                          <td className="py-3 px-4">
-                            <span
-                              className={`px-2 py-1 rounded-sm border text-xs font-medium ${getLevelColor(level)}`}
-                            >
-                              {level}
-                            </span>
-                          </td>
-                          <td
-                            colSpan={5}
-                            className="py-3 px-4 text-sm text-secondary-wh40k"
-                          >
-                            Not configured
-                          </td>
-                        </tr>
-                      )
-                    }
-
-                    return (
-                      <tr
-                        key={threshold.id}
-                        className="border-b border-card-border/50 hover:bg-card/50"
-                      >
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-1 rounded-sm border text-xs font-medium ${getLevelColor(level)}`}
-                          >
-                            {level}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          {isEditing ? (
-                            <select
-                              value={
-                                editingData?.min_rank_index ??
-                                threshold.min_rank_index
-                              }
-                              onChange={(e) =>
-                                handleRankChange(parseInt(e.target.value))
-                              }
-                              className="px-2 py-1 rounded-sm border border-(--card-border) bg-(--bg-primary) text-primary-wh40k text-sm"
-                            >
-                              {RANKS.map((rank) => (
-                                <option key={rank.index} value={rank.index}>
-                                  {rank.name}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <span className="text-sm text-primary-wh40k">
-                              {threshold.min_rank}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          {isEditing ? (
-                            <input
-                              type="number"
-                              min="0"
-                              max="60"
-                              value={editingData?.min_ability_active ?? ''}
-                              onChange={(e) =>
-                                setEditingData({
-                                  ...editingData,
-                                  min_ability_active: e.target.value
-                                    ? parseInt(e.target.value)
-                                    : null
-                                })
-                              }
-                              className="w-16 px-2 py-1 rounded-sm border border-(--card-border) bg-(--bg-primary) text-primary-wh40k text-sm"
-                              placeholder="-"
-                            />
-                          ) : (
-                            <span className="text-sm text-primary-wh40k">
-                              {threshold.min_ability_active ?? '-'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          {isEditing ? (
-                            <input
-                              type="number"
-                              min="0"
-                              max="60"
-                              value={editingData?.min_ability_passive ?? ''}
-                              onChange={(e) =>
-                                setEditingData({
-                                  ...editingData,
-                                  min_ability_passive: e.target.value
-                                    ? parseInt(e.target.value)
-                                    : null
-                                })
-                              }
-                              className="w-16 px-2 py-1 rounded-sm border border-(--card-border) bg-(--bg-primary) text-primary-wh40k text-sm"
-                              placeholder="-"
-                            />
-                          ) : (
-                            <span className="text-sm text-primary-wh40k">
-                              {threshold.min_ability_passive ?? '-'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          {isEditing ? (
-                            <input
-                              type="text"
-                              value={editingData?.notes ?? ''}
-                              onChange={(e) =>
-                                setEditingData({
-                                  ...editingData,
-                                  notes: e.target.value || null
-                                })
-                              }
-                              className="w-full px-2 py-1 rounded-sm border border-(--card-border) bg-(--bg-primary) text-primary-wh40k text-sm"
-                              placeholder="Optional notes..."
-                            />
-                          ) : (
-                            <span className="text-sm text-secondary-wh40k">
-                              {threshold.notes || '-'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          {isEditing ? (
-                            <div className="flex items-center justify-end gap-2">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={cancelEditing}
-                                disabled={saving}
-                              >
-                                <X className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="default"
-                                size="sm"
-                                onClick={saveThreshold}
-                                disabled={saving}
-                              >
-                                {saving ? (
-                                  <RefreshCw className="h-4 w-4 animate-spin" />
-                                ) : (
-                                  <Save className="h-4 w-4" />
-                                )}
-                              </Button>
-                            </div>
-                          ) : (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => startEditing(threshold)}
-                            >
-                              <Edit2 className="h-4 w-4" />
-                            </Button>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <div className="mt-4 p-3 rounded-lg bg-blue-500/10 border border-blue-500/20">
-            <p className="text-sm text-blue-300">
-              <strong>How it works:</strong> When assigning a player to a boss,
-              the system first looks for guild-specific playbook requirements,
-              then cluster-level requirements. If neither exists, these global
-              thresholds are used as a fallback to evaluate whether a
-              player&apos;s roster meets the minimum strength requirements.
+              {saved} saved. Cached reports can take up to 30 minutes to reflect
+              changes.
             </p>
-          </div>
-        </CardContent>
-      </Card>
+          )}
+          {failed ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 text-sm"
+            >
+              Couldn’t load strength thresholds.
+              <Button
+                variant="outline"
+                className="min-h-11 text-sm"
+                onClick={refresh}
+              >
+                Retry thresholds
+              </Button>
+            </div>
+          ) : !data ? (
+            <p role="status" className="text-sm">
+              Loading thresholds…
+            </p>
+          ) : !data.length ? (
+            <p role="status" className="text-sm">
+              No strength thresholds configured.
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-(--card-border) pt-2 text-xs text-secondary-wh40k">
+                <strong className="text-primary-wh40k">
+                  {count} of{' '}
+                  {rarity
+                    ? levels.length
+                    : levels.length * RARITY_HIERARCHY.length}{' '}
+                  set
+                </strong>
+                <span>A · Active</span>
+                <span>P · Passive</span>
+                <span>— No minimum</span>
+                <span className="inline-flex items-center gap-1">
+                  <NotebookPen className="size-3.5" aria-hidden="true" /> Notes
+                </span>
+              </div>
+              <Matrix rows={data} rarity={rarity} start={start} saved={saved} />
+            </>
+          )}
+        </div>
+      </Panel>
+      <details className="group rounded-xl border border-(--card-border) bg-(--card-bg) px-(--kit-pad) text-sm">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 font-semibold text-primary-wh40k">
+          How scoring uses these levels
+          <ChevronDown
+            aria-hidden="true"
+            className="size-4 shrink-0 group-open:rotate-180"
+          />
+        </summary>
+        <div className="space-y-2 pb-3 text-secondary-wh40k">
+          <p>
+            Guilds can prioritize a playbook or global thresholds. When global
+            thresholds apply, roster scoring uses Strong for the target rarity.
+            If Strong is missing, it uses Suitable, then the lowest rank
+            available.
+          </p>
+          <p>
+            Officer briefings check Suitable for a hero’s rarity when the rank
+            and threshold are known. Machines in roster scoring use the higher
+            of the two ability minimums.
+          </p>
+        </div>
+      </details>
     </div>
   )
 }

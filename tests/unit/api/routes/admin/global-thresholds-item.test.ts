@@ -101,129 +101,120 @@ describe('PUT /api/admin/global-thresholds/[id]', () => {
     expect(response.status).toBe(400)
   })
 
-  it('returns 500 when update fails', async () => {
-    mockRequireAuth.mockResolvedValue({
-      profile: { is_app_admin: true }
-    })
-
-    const updateMock = vi.fn().mockReturnThis()
-    const eqMock = vi.fn().mockReturnThis()
-    const selectMock = vi.fn().mockReturnThis()
-    const singleMock = vi.fn().mockResolvedValue({
-      data: null,
-      error: { message: 'Update failed' }
-    })
-
-    mockSupabase.from.mockReturnValue({
-      update: updateMock,
-      eq: eqMock,
-      select: selectMock,
-      single: singleMock
-    })
-
-    const request = new NextRequest(
-      'http://localhost/api/admin/global-thresholds/1',
-      {
+  const valid = { min_rank: 'Gold I', min_rank_index: 12 }
+  const version = '2026-03-01T12:00:00.123456+00:00'
+  function save(body: unknown = valid, revision?: string) {
+    mockRequireAuth.mockResolvedValue({ profile: { is_app_admin: true } })
+    return PUT(
+      new NextRequest('http://localhost/api/admin/global-thresholds/1', {
         method: 'PUT',
-        body: JSON.stringify({ min_rank: 'gold', min_rank_index: 5 })
-      }
+        headers: revision ? { 'If-Match': revision } : {},
+        body: JSON.stringify(body)
+      }),
+      { params: Promise.resolve({ id: '1' }) }
     )
-
-    const response = await PUT(request, {
-      params: Promise.resolve({ id: '1' })
-    })
-    expect(response.status).toBe(500)
-  })
-
-  it('returns 404 when threshold is not found', async () => {
-    mockRequireAuth.mockResolvedValue({
-      profile: { is_app_admin: true }
-    })
-
-    const updateMock = vi.fn().mockReturnThis()
-    const eqMock = vi.fn().mockReturnThis()
-    const selectMock = vi.fn().mockReturnThis()
-    const singleMock = vi.fn().mockResolvedValue({
-      data: null,
-      error: null
-    })
-
-    mockSupabase.from.mockReturnValue({
-      update: updateMock,
-      eq: eqMock,
-      select: selectMock,
-      single: singleMock
-    })
-
-    const request = new NextRequest(
-      'http://localhost/api/admin/global-thresholds/1',
-      {
-        method: 'PUT',
-        body: JSON.stringify({ min_rank: 'gold', min_rank_index: 5 })
-      }
-    )
-
-    const response = await PUT(request, {
-      params: Promise.resolve({ id: '1' })
-    })
-    expect(response.status).toBe(404)
-  })
-
-  it('updates the threshold successfully', async () => {
-    mockRequireAuth.mockResolvedValue({
-      profile: { is_app_admin: true }
-    })
-
-    const updateMock = vi.fn().mockReturnThis()
-    const eqMock = vi.fn().mockReturnThis()
-    const selectMock = vi.fn().mockReturnThis()
-    const singleMock = vi.fn().mockResolvedValue({
-      data: {
-        id: '1',
-        rarity: 'legendary',
-        strength_level: 'high',
-        min_rank: 'gold',
-        min_rank_index: 5,
-        min_ability_active: null,
-        min_ability_passive: null,
-        notes: null,
-        created_at: '2026-01-01',
-        updated_at: '2026-01-02'
-      },
-      error: null
-    })
-
-    mockSupabase.from.mockReturnValue({
-      update: updateMock,
-      eq: eqMock,
-      select: selectMock,
-      single: singleMock
-    })
-
-    const request = new NextRequest(
-      'http://localhost/api/admin/global-thresholds/1',
-      {
-        method: 'PUT',
-        body: JSON.stringify({ min_rank: 'gold', min_rank_index: 5 })
-      }
-    )
-
-    const response = await PUT(request, {
-      params: Promise.resolve({ id: '1' })
-    })
-    const body = await response.json()
-
-    expect(response.status).toBe(200)
-    expect(body.threshold.id).toBe('1')
-    expect(updateMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        min_rank: 'gold',
-        min_rank_index: 5,
-        min_ability_active: null,
-        min_ability_passive: null,
-        notes: null,
-        updated_at: expect.any(String)
+  }
+  function row() {
+    const change = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: { ...valid, id: '1', updated_at: version },
+        error: null
       })
+    }
+    mockSupabase.from.mockReturnValue(change)
+    return change
+  }
+  it.each([
+    { min_rank: 'Iron I' },
+    { min_rank_index: '12' },
+    { min_rank_index: 12.5 },
+    { min_ability_active: -1 },
+    { min_ability_passive: 60.1 },
+    { min_ability_active: 32.7 },
+    { min_ability_passive: 61 },
+    { min_ability_active: '40' },
+    { notes: 3 }
+  ])('rejects contradictory or invalid values %o', async (overrides) => {
+    const response = await save(
+      { ...valid, ...overrides },
+      JSON.stringify(version)
     )
+    expect(response.status).toBe(400)
+    expect(mockSupabase.from).not.toHaveBeenCalled()
+  })
+  it('rejects malformed revisions rather than dropping the check', async () => {
+    const response = await save(valid, '"unknown"')
+    expect(response.status).toBe(400)
+    expect(mockSupabase.from).not.toHaveBeenCalled()
+  })
+  it('returns 500 on a database error without reflecting internal messages', async () => {
+    const change = row()
+    change.maybeSingle.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'DB error' }
+    })
+    const response = await save(valid, JSON.stringify(version))
+    expect(response.status).toBe(500)
+    expect(await response.text()).not.toContain('DB error')
+  })
+  it('returns 404 when an older client edits a missing row', async () => {
+    const change = row()
+    change.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+    const response = await save()
+    expect(response.status).toBe(404)
+    expect(change.update).not.toHaveBeenCalled()
+  })
+  it('reads the current revision for older clients and saves against that exact revision', async () => {
+    const change = row()
+    const response = await save()
+    expect(response.status).toBe(200)
+    expect((await response.json()).threshold.id).toBe('1')
+    expect(change.maybeSingle).toHaveBeenCalledTimes(2)
+    expect(change.eq).toHaveBeenCalledWith('updated_at', version)
+    expect(change.update).toHaveBeenCalledWith({
+      ...valid,
+      min_ability_active: null,
+      min_ability_passive: null,
+      notes: null,
+      updated_at: expect.any(String)
+    })
+  })
+  it('includes the original revision with id in the write and preserves zero and null', async () => {
+    const change = row()
+    const values = {
+      ...valid,
+      min_ability_active: 0,
+      min_ability_passive: null,
+      notes: 'Example'
+    }
+    const response = await save(values, JSON.stringify(version))
+    expect(response.status).toBe(200)
+    expect(change.eq).toHaveBeenCalledWith('id', '1')
+    expect(change.eq).toHaveBeenCalledWith('updated_at', version)
+    expect(change.maybeSingle).toHaveBeenCalledTimes(1)
+    expect(change.update).toHaveBeenCalledWith({
+      ...values,
+      updated_at: expect.any(String)
+    })
+  })
+  it('guards a missing original timestamp explicitly', async () => {
+    const change = row()
+    const response = await save(
+      { ...valid, min_ability_passive: 60 },
+      '"initial"'
+    )
+    expect(response.status).toBe(200)
+    expect(change.is).toHaveBeenCalledWith('updated_at', null)
+  })
+  it('reports a newer revision as a conflict without a second attempt', async () => {
+    const change = row()
+    change.maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+    const response = await save(valid, JSON.stringify(version))
+    expect(response.status).toBe(409)
+    expect(change.update).toHaveBeenCalledTimes(1)
   })
 })

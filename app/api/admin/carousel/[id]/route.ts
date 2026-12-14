@@ -1,4 +1,5 @@
 import { withAdminGuards } from '@/app/api/admin/_lib/with-admin-guards'
+import { rowRevision, nextRevision } from '@/app/api/admin/_lib/row-revision'
 import { NextResponse } from 'next/server'
 import { db } from '@/app/lib/db'
 import { Errors } from '@/app/lib/errors/AppError'
@@ -8,23 +9,13 @@ const conflict = () =>
     'This update changed or was removed. Check the latest version.'
   )
 
-// Keep the database timestamp intact. Converting it to a JS Date before
-// comparing would discard fractional digits in the row revision.
 async function expectedRevision(
   client: Awaited<ReturnType<typeof db>>,
   id: string,
   request: Request
 ) {
-  const expected = request.headers.get('if-match')
-  if (expected !== null) {
-    if (expected === '"initial"') return null
-    const stamp = expected.match(
-      /^"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))"$/
-    )?.[1]
-    if (!stamp || !Number.isFinite(Date.parse(stamp)))
-      throw Errors.fromResponse(400, { error: 'Invalid update revision.' })
-    return stamp
-  }
+  const revision = rowRevision(request)
+  if (revision !== undefined) return revision
   // Older clients have no revision header. Protect the interval from
   // this read to their write as well.
   const { data, error } = await client
@@ -62,9 +53,7 @@ export const PUT = withAdminGuards(
         priority: body.priority,
         starts_at: body.starts_at,
         expires_at: body.expires_at,
-        updated_at: new Date(
-          Math.max(Date.now(), expected ? Date.parse(expected) + 1 : 0)
-        ).toISOString()
+        updated_at: nextRevision(expected)
       })
       .eq('id', id)
 
