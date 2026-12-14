@@ -47,21 +47,21 @@ export function DesktopTopStrip({
     >
       <p
         data-testid="desktop-page-identity"
-        className="flex min-w-0 items-center gap-1.5 text-sm"
+        className="flex min-w-0 items-center gap-1.5"
       >
         {workspace && (
-          <span className="shrink-0 text-(--text-primary)">
+          <span className="shrink-0 font-mono text-micro font-semibold uppercase tracking-[0.09em] text-(--text-primary)">
             {workspace.label}
           </span>
         )}
         {workspace && section && (
           <ChevronRight
-            className="h-4 w-4 shrink-0 text-(--text-primary)"
+            className="h-3.5 w-3.5 shrink-0 text-(--text-primary)"
             aria-hidden="true"
           />
         )}
         {section && (
-          <span className="truncate font-semibold text-(--text-primary)">
+          <span className="truncate text-sm font-semibold tracking-[-0.01em] text-(--text-primary)">
             {section.label}
           </span>
         )}

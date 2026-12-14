@@ -86,16 +86,16 @@ export function DesktopSidebar({
             aria-hidden="true"
           />
         )}
-        <span className="truncate text-base font-bold tracking-tight text-(--text-primary)">
+        <span className="truncate text-base font-bold tracking-[-0.02em] text-(--text-primary)">
           Tacticus Analytics
         </span>
       </Link>
 
       <nav
         aria-label="Workspaces"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2.5"
       >
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-0.5">
           {workspaces.map((workspace) => {
             const WorkspaceIcon = workspace.icon
             const expanded = open.has(workspace.id)
@@ -116,10 +116,10 @@ export function DesktopSidebar({
                 >
                   <WorkspaceIcon
                     className={cn(
-                      'size-7 shrink-0 rounded-lg p-1.5',
+                      'size-7 shrink-0 rounded-lg p-1.5 ring-1',
                       activeWorkspaceId === workspace.id
-                        ? 'bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] ring-1 ring-(--card-border)'
-                        : 'bg-card-bg'
+                        ? 'bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] ring-[color-mix(in_srgb,var(--primary)_42%,var(--card-border))]'
+                        : 'bg-(--surface-well) ring-(--card-border)'
                     )}
                     aria-hidden="true"
                   />
@@ -145,7 +145,7 @@ export function DesktopSidebar({
                       const rowClass = cn(
                         'relative flex min-h-11 items-center gap-2 rounded-lg py-2 pr-2 pl-12 text-sm transition-colors motion-reduce:transition-none hover:bg-(--workspace-current-bg)',
                         active
-                          ? 'bg-(--workspace-current-bg) font-semibold'
+                          ? 'bg-(--workspace-current-bg) font-semibold shadow-[inset_0_0_0_1px_var(--card-border)]'
                           : 'font-normal',
                         'text-(--text-primary)',
                         focusRing

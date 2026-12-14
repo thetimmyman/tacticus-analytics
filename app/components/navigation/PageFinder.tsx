@@ -79,14 +79,14 @@ export function PageFinder({
           className={
             compact
               ? ''
-              : 'flex h-9 min-w-44 items-center gap-2 rounded-lg border border-(--card-border) bg-card-bg px-3 group-hover:border-(--primary) xl:min-w-56'
+              : 'flex h-9 min-w-44 items-center gap-2 rounded-lg border border-(--card-border) bg-(--surface-well) px-3 transition-colors group-hover:border-[color-mix(in_srgb,var(--primary)_60%,var(--card-border))] xl:min-w-56'
           }
         >
           <Search className="size-4" aria-hidden="true" />
           {!compact && (
             <>
               <span>Find a page</span>
-              <kbd className="ml-auto rounded border border-(--card-border) px-1.5 text-xs">
+              <kbd className="ml-auto rounded border border-(--card-border) bg-(--card-bg) px-1.5 py-0.5 font-mono text-micro font-semibold">
                 Ctrl K
               </kbd>
             </>
@@ -195,7 +195,7 @@ function PageResults({ workspaces, currentSeason, pathname }: PageFinderProps) {
         Search pages and workspaces. Use the arrow keys to move and Enter to
         open a page.
       </RadixDialogDescription>
-      <div className="flex shrink-0 items-center gap-3 border-b border-(--card-border) py-1.5 pr-14 pl-4">
+      <div className="flex shrink-0 items-center gap-3 border-b border-(--card-border) bg-(--surface-well) py-1.5 pr-14 pl-4">
         <Search aria-hidden="true" className="size-5 shrink-0" />
         <input
           ref={input}
@@ -225,7 +225,7 @@ function PageResults({ workspaces, currentSeason, pathname }: PageFinderProps) {
       </div>
       <p
         role="status"
-        className="px-4 pt-3 pb-2 text-xs font-semibold text-secondary-wh40k"
+        className="px-4 pt-3 pb-2 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k"
       >
         {matches.length === 0
           ? 'No matching pages. Try a workspace name or clear the search.'
@@ -252,14 +252,14 @@ function PageResults({ workspaces, currentSeason, pathname }: PageFinderProps) {
                   ? { target: '_blank', rel: 'noopener noreferrer' }
                   : { prefetch: false })}
                 aria-current={current === section ? 'page' : undefined}
-                className="flex min-h-12 items-center gap-3 rounded-lg px-2 py-1.5 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg) focus-visible:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2"
+                className="flex min-h-12 items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-primary-wh40k transition-colors hover:bg-(--hover-bg) focus-visible:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 aria-[current=page]:bg-(--workspace-current-bg) aria-[current=page]:shadow-[inset_0_0_0_1px_var(--card-border)]"
               >
                 <Icon className="size-4 shrink-0" aria-hidden="true" />
                 <span>{section.label}</span>
                 {current === section && (
                   <Check className="size-4" aria-hidden="true" />
                 )}
-                <span className="ml-auto text-right text-xs font-normal text-secondary-wh40k">
+                <span className="ml-auto text-right font-mono text-micro font-medium uppercase tracking-[0.06em] text-secondary-wh40k">
                   {workspace.label}
                 </span>
                 {external && (
@@ -278,13 +278,26 @@ function PageResults({ workspaces, currentSeason, pathname }: PageFinderProps) {
       </ul>
       <div
         aria-hidden="true"
-        className="hidden shrink-0 items-center gap-4 border-t border-(--card-border) bg-card-bg px-4 py-2 text-xs text-secondary-wh40k sm:flex"
+        className="hidden shrink-0 items-center gap-4 border-t border-(--card-border) bg-(--surface-well) px-4 py-2 text-xs text-secondary-wh40k sm:flex"
       >
-        <span>↑ ↓ Move</span>
-        <span className="inline-flex items-center gap-1">
-          <CornerDownLeft className="size-3" /> Open
+        <span className="inline-flex items-center gap-1.5">
+          <kbd className="rounded border border-(--card-border) bg-(--card-bg) px-1.5 py-0.5 font-mono text-micro text-primary-wh40k">
+            ↑ ↓
+          </kbd>
+          Move
         </span>
-        <span className="ml-auto">Esc Close</span>
+        <span className="inline-flex items-center gap-1.5">
+          <kbd className="inline-flex items-center rounded border border-(--card-border) bg-(--card-bg) px-1.5 py-0.5 font-mono text-micro text-primary-wh40k">
+            <CornerDownLeft className="size-3" />
+          </kbd>
+          Open
+        </span>
+        <span className="ml-auto inline-flex items-center gap-1.5">
+          <kbd className="rounded border border-(--card-border) bg-(--card-bg) px-1.5 py-0.5 font-mono text-micro text-primary-wh40k">
+            Esc
+          </kbd>
+          Close
+        </span>
       </div>
     </div>
   )
