@@ -1,17 +1,18 @@
 'use client'
-
+import { forwardRef, type ComponentPropsWithoutRef } from 'react'
 import { ChromeLink as Link } from './ChromeLink'
 import { Avatar } from '@tacticus/ui-kit'
 import { RadixDropdownMenuItem } from '@tacticus/ui-kit/radix-dropdown'
-import { LogOut, Settings } from 'lucide-react'
+import { LogOut, ChevronRight } from 'lucide-react'
 import { MemberName } from '@/app/components/ui/MemberName'
 import { getHrefWithSeason } from '@/app/lib/utils/navigation'
 import type {
   AccountNavigationProfile,
   AccountNavigationUser
 } from './account-navigation'
+import type { Workspace } from './workspaces'
 
-interface AccountMenuHeaderProps {
+interface IdentityProps {
   currentSeason: string | null
   effectiveRole?: string | null
   guildDisplayLabel: string
@@ -21,79 +22,93 @@ interface AccountMenuHeaderProps {
   variant: 'desktop' | 'mobile'
 }
 
-export function AccountMenuHeader({
-  currentSeason,
-  effectiveRole,
-  guildDisplayLabel,
-  inactiveNavigation,
-  profile,
-  user,
-  variant
-}: AccountMenuHeaderProps) {
-  const isMobile = variant === 'mobile'
-  const profileLink = (
-    <Link
-      href={getHrefWithSeason('/profile', currentSeason)}
-      className={
-        isMobile
-          ? 'flex min-h-[44px] min-w-[44px] flex-col items-center justify-center rounded-md p-2 transition-colors hover:bg-[color-mix(in_srgb,var(--primary)_20%,transparent)]'
-          : 'flex flex-col items-center rounded-md p-2 transition-colors hover:bg-[color-mix(in_srgb,var(--primary)_20%,transparent)]'
-      }
-    >
-      <Settings
-        className={isMobile ? 'h-3.5 w-3.5' : 'h-4 w-4'}
-        aria-hidden="true"
-      />
-      <span className="text-[11px] text-secondary-wh40k">Profile</span>
-    </Link>
+export function AccountIdentity({
+  workspaces,
+  ...props
+}: IdentityProps & { workspaces: Workspace[] }) {
+  const linked = workspaces.some((group) =>
+    group.sections.some((s) => s.href === '/profile')
   )
-
-  return (
-    <div className="border-b border-(--card-border) bg-linear-to-r from-[color-mix(in_srgb,var(--primary)_10%,transparent)] to-[color-mix(in_srgb,var(--accent)_10%,transparent)] p-3">
-      <div className="flex items-center justify-between gap-2">
-        <div
-          className={`flex min-w-0 items-center ${isMobile ? 'space-x-2' : 'space-x-3'}`}
-        >
-          <div className={isMobile ? 'h-8 w-8 shrink-0' : 'h-10 w-10 shrink-0'}>
-            <Avatar
-              displayName={profile?.display_name || user.email || 'User'}
-              guildCode={profile?.guild_code || 'DEFAULT'}
-              size={isMobile ? 'sm' : 'md'}
-              avatarUrl={profile?.avatar_url}
-            />
-          </div>
-          <div className="min-w-0 wrap-anywhere">
-            <p
-              className={`font-semibold text-primary-wh40k ${isMobile ? 'text-xs' : 'text-sm'}`}
-            >
-              <MemberName value={profile?.display_name || user.email} />
-            </p>
-            <p
-              className={`${isMobile ? 'text-[11px]' : 'text-xs'} text-secondary-wh40k`}
-            >
-              {guildDisplayLabel} •{' '}
-              {inactiveNavigation ? (
-                'INACTIVE'
-              ) : !isMobile && effectiveRole !== profile?.role ? (
-                <span className="text-(--accent)">
-                  {effectiveRole?.toUpperCase()} (temp)
-                </span>
-              ) : (
-                profile?.role?.toUpperCase() || 'MEMBER'
-              )}
-            </p>
-          </div>
-        </div>
-        {!inactiveNavigation &&
-          (isMobile ? (
-            <RadixDropdownMenuItem asChild>{profileLink}</RadixDropdownMenuItem>
-          ) : (
-            profileLink
-          ))}
-      </div>
-    </div>
+  return linked ? (
+    <RadixDropdownMenuItem asChild>
+      <AccountMenuHeader {...props} />
+    </RadixDropdownMenuItem>
+  ) : (
+    <AccountMenuHeader {...props} hideLink />
   )
 }
+
+type HeaderProps = IdentityProps & { hideLink?: boolean } & Omit<
+    ComponentPropsWithoutRef<'a'>,
+    'href'
+  >
+export const AccountMenuHeader = forwardRef<HTMLAnchorElement, HeaderProps>(
+  function AccountMenuHeader(
+    {
+      currentSeason,
+      effectiveRole,
+      guildDisplayLabel,
+      inactiveNavigation,
+      profile,
+      user,
+      variant,
+      hideLink = false,
+      className,
+      ...props
+    },
+    ref
+  ) {
+    const mobile = variant === 'mobile'
+    const identity = (
+      <>
+        <div className={mobile ? 'size-8 shrink-0' : 'size-10 shrink-0'}>
+          <Avatar
+            displayName={profile?.display_name || user.email || 'User'}
+            guildCode={profile?.guild_code || 'DEFAULT'}
+            size={mobile ? 'sm' : 'md'}
+            avatarUrl={profile?.avatar_url}
+          />
+        </div>
+        <div className="min-w-0 flex-1 wrap-anywhere">
+          <p className="text-sm font-semibold text-primary-wh40k">
+            <MemberName value={profile?.display_name || user.email} />
+          </p>
+          <p className="mt-0.5 text-xs text-secondary-wh40k">
+            {guildDisplayLabel} ·{' '}
+            {inactiveNavigation ? (
+              'INACTIVE'
+            ) : effectiveRole && effectiveRole !== profile?.role ? (
+              <span>{effectiveRole.toUpperCase()} (temp)</span>
+            ) : (
+              profile?.role?.toUpperCase() || 'MEMBER'
+            )}
+          </p>
+        </div>
+      </>
+    )
+    const base =
+      'flex min-h-11 w-full items-center gap-3 border-b border-(--card-border) p-3'
+    if (inactiveNavigation || hideLink)
+      return <div className={base}>{identity}</div>
+    return (
+      <Link
+        {...props}
+        ref={ref}
+        href={getHrefWithSeason('/profile', currentSeason)}
+        className={
+          base +
+          ' rounded-lg hover:bg-(--hover-bg)! focus:bg-(--hover-bg)! focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-(--text-primary) ' +
+          (className ?? '')
+        }
+      >
+        {identity}
+        <span className="inline-flex items-center gap-1 text-sm font-semibold text-primary-wh40k">
+          Profile <ChevronRight className="size-4" aria-hidden="true" />
+        </span>
+      </Link>
+    )
+  }
+)
 
 interface AccountMenuLogoutProps {
   onLogout: () => void
@@ -109,18 +124,18 @@ export function AccountMenuLogout({
   if (process.env.NEXT_PUBLIC_RUNTIME_PROFILE === 'desktop') return null
   return (
     <div className={isMobile ? 'p-2' : 'p-3'}>
-      <button
-        type="button"
-        onClick={onLogout}
-        className={`flex w-full items-center justify-center space-x-2 rounded-md bg-red-500/10 px-3 text-red-400 transition-colors hover:bg-red-500/20 ${
-          isMobile ? 'min-h-[44px] py-2.5' : 'py-2'
-        }`}
-      >
-        <LogOut className="h-4 w-4" aria-hidden="true" />
-        <span className={`${isMobile ? 'text-xs' : 'text-sm'} font-semibold`}>
-          Logout
-        </span>
-      </button>
+      <RadixDropdownMenuItem asChild>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-(--card-border) px-3 py-2 text-primary-wh40k! hover:text-primary-wh40k! focus:text-primary-wh40k! hover:bg-(--hover-bg)! focus:bg-(--hover-bg)! focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-(--text-primary)"
+        >
+          <LogOut className="h-4 w-4" aria-hidden="true" />
+          <span className={`${isMobile ? 'text-xs' : 'text-sm'} font-semibold`}>
+            Logout
+          </span>
+        </button>
+      </RadixDropdownMenuItem>
     </div>
   )
 }

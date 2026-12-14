@@ -37,6 +37,9 @@ vi.mock('@tacticus/ui-kit/radix-dropdown', () => ({
   RadixDropdownMenuContent: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="dropdown-content">{children}</div>
   ),
+  RadixDropdownMenuItem: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
   RadixDropdownMenuSeparator: () => <hr />
 }))
 

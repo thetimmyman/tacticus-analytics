@@ -57,7 +57,22 @@ describe('Navigation Utilities', () => {
       )
     })
 
-    it('handles paths with fragments before season', () => {
+    it('places a season before the full fragment and leaves anchors alone without a season', () => {
+      expect(getHrefWithSeason('/profile#api-key', '112')).toBe(
+        '/profile?season=112#api-key'
+      )
+      expect(getHrefWithSeason('/profile#api-key', null)).toBe(
+        '/profile#api-key'
+      )
+      expect(getHrefWithSeason('/help#topic?detail', '99')).toBe(
+        '/help?season=99#topic?detail'
+      )
+      expect(getHrefWithSeason('/page?view=a%20b#focus', '83')).toBe(
+        '/page?view=a%20b&season=83#focus'
+      )
+    })
+
+    it('handles paths with one existing query parameter', () => {
       const href = '/page?existing=true'
       expect(getHrefWithSeason(href, '50')).toBe(
         '/page?existing=true&season=50'

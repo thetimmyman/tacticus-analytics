@@ -181,7 +181,7 @@ export default function SeasonSelector({
       } else {
         const params = new URLSearchParams(searchParams.toString())
         params.set('season', newSeason)
-        router.push(`${pathname}?${params.toString()}`)
+        router.push(`${pathname}?${params.toString()}${window.location.hash}`)
       }
     },
     [onSeasonChange, searchParams, router, pathname]

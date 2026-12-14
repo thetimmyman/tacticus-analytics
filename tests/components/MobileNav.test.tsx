@@ -47,10 +47,6 @@ vi.mock('@tacticus/ui-kit/radix-dropdown', () => ({
   RadixDropdownMenuSeparator: () => <hr />
 }))
 
-vi.mock('@/app/lib/utils/navigation', () => ({
-  getHrefWithSeason: vi.fn((href, season) => `${href}?season=${season}`)
-}))
-
 vi.mock('@/app/lib/utils/release-stage', () => ({
   getStageDisplayInfo: vi.fn(() => ({
     label: 'Beta',
@@ -114,6 +110,14 @@ describe('MobileNav', () => {
     const planner = dialog.getByRole('link', { name: /Planner.*new tab/ })
     expect(planner).toHaveAttribute('href', 'https://tacticusplanner.app/')
     expect(planner).toHaveAttribute('target', '_blank')
+  })
+
+  it('links a member directly to their API key with the current season', () => {
+    render(<MobileNav {...defaultProps} />)
+    expect(screen.getByRole('link', { name: 'My API Key' })).toHaveAttribute(
+      'href',
+      '/profile?season=81#api-key'
+    )
   })
 
   it('renders season selector', () => {

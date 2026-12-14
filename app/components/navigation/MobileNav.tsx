@@ -1,6 +1,7 @@
 'use client'
 
 import { ChromeLink as Link } from './ChromeLink'
+import { useNavigationOverlay } from './useNavigationOverlay'
 import { usePathname } from 'next/navigation'
 import { AnalyticsIcon } from '@/app/components/icons/AnalyticsIcon'
 import { MemberName } from '@/app/components/ui/MemberName'
@@ -22,7 +23,7 @@ import {
 import { WorkspaceSectionMenuLink } from './WorkspaceSectionMenuLink'
 import { PageFinder } from './PageFinder'
 import { MobileTabBar } from './MobileTabBar'
-import { AccountMenuHeader, AccountMenuLogout } from './AccountMenuChrome'
+import { AccountIdentity, AccountMenuLogout } from './AccountMenuChrome'
 
 interface MobileNavProps extends AccountNavigationPolicyInput {
   user: AccountNavigationUser
@@ -44,6 +45,7 @@ export function MobileNav({
   featureReleaseStages = {}
 }: MobileNavProps) {
   const pathname = usePathname()
+  const overlay = useNavigationOverlay()
   const {
     guildDisplayLabel,
     inactiveNavigation,
@@ -106,7 +108,11 @@ export function MobileNav({
               </div>
             )}
 
-            <RadixDropdownMenu>
+            <RadixDropdownMenu
+              modal={false}
+              open={overlay.open}
+              onOpenChange={overlay.setOpen}
+            >
               <RadixDropdownMenuTrigger asChild>
                 <button
                   type="button"
@@ -152,12 +158,16 @@ export function MobileNav({
               </RadixDropdownMenuTrigger>
 
               <RadixDropdownMenuContent
+                onClickCapture={overlay.onClickCapture}
+                onCloseAutoFocus={overlay.onCloseAutoFocus}
                 align="end"
                 sideOffset={4}
                 className="w-[min(23rem,calc(100vw-1rem))] max-h-[min(85dvh,calc(100dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_3.5rem_-_var(--mobile-navigation-height)))] overflow-y-auto bg-(--dropdown-bg-solid) border border-(--card-border)"
               >
-                <AccountMenuHeader
+                <AccountIdentity
                   currentSeason={currentSeason}
+                  workspaces={filteredWorkspaces}
+                  effectiveRole={effectiveRole}
                   guildDisplayLabel={guildDisplayLabel}
                   inactiveNavigation={inactiveNavigation}
                   profile={profile}
@@ -179,18 +189,23 @@ export function MobileNav({
                           {workspace.label}
                         </p>
                         <div className="grid grid-cols-2 gap-1">
-                          {workspace.sections.map((section) => {
-                            return (
-                              <RadixDropdownMenuItem key={section.href} asChild>
-                                <WorkspaceSectionMenuLink
-                                  currentSeason={currentSeason}
-                                  pathname={pathname}
-                                  section={section}
-                                  variant="mobile"
-                                />
-                              </RadixDropdownMenuItem>
-                            )
-                          })}
+                          {workspace.sections
+                            .filter((section) => section.href !== '/profile')
+                            .map((section) => {
+                              return (
+                                <RadixDropdownMenuItem
+                                  key={section.href}
+                                  asChild
+                                >
+                                  <WorkspaceSectionMenuLink
+                                    currentSeason={currentSeason}
+                                    pathname={pathname}
+                                    section={section}
+                                    variant="mobile"
+                                  />
+                                </RadixDropdownMenuItem>
+                              )
+                            })}
                         </div>
                       </div>
                     )

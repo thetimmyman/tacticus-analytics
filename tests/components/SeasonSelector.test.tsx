@@ -150,6 +150,25 @@ describe('SeasonSelector', () => {
     expect(mockPush).toHaveBeenCalled()
   })
 
+  it('keeps the active section and search filters when switching seasons', async () => {
+    const previous = location.href
+    try {
+      window.history.replaceState(
+        {},
+        '',
+        '/dashboard?season=81&view=all#activity'
+      )
+      mockSearchParams.value = 'season=81&view=all'
+      renderWithQueryClient(<SeasonSelector currentSeason="81" />)
+      const select = await screen.findByRole('combobox')
+      fireEvent.change(select, { target: { value: '80' } })
+      expect(mockPush).toHaveBeenCalledWith(
+        '/dashboard?season=80&view=all#activity'
+      )
+    } finally {
+      window.history.replaceState(null, '', previous)
+    }
+  })
   it('calls onSeasonChange callback when provided', async () => {
     const onSeasonChange = vi.fn()
 

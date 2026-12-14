@@ -118,6 +118,27 @@ describe('desktop navigation', () => {
     expect(trigger).toHaveFocus()
   })
 
+  it('keeps the profile shortcut intact in the sidebar and page search', async () => {
+    const keyboard = userEvent.setup()
+    navigation.pathname = '/profile'
+    navigation.season = '106'
+    renderChrome()
+    const destination = '/profile?season=106#api-key'
+    expect(
+      within(sidebar()).getByRole('link', { name: 'My API Key' })
+    ).toHaveAttribute('href', destination)
+    await keyboard.click(
+      screen.getByRole('button', { name: 'Find a page Ctrl K' })
+    )
+    const finder = within(screen.getByRole('dialog'))
+    await keyboard.type(finder.getByRole('searchbox'), 'my api')
+    expect(finder.getByRole('link', { name: /My API Key/ })).toHaveAttribute(
+      'href',
+      destination
+    )
+    await keyboard.keyboard('{Escape}')
+  })
+
   it('leads with War Reports for war, ahead of substring matches such as Awards', async () => {
     const keyboard = userEvent.setup()
     renderChrome()

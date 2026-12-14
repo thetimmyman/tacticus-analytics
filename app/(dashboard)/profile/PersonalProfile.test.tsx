@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { getHrefWithSeason } from '@/app/lib/utils/navigation'
 import { ProfileSections } from './ProfileSections'
 import { LifetimeStats } from './LifetimeStats'
 import { MentionsReceivedChart } from './MentionsReceivedChart'
@@ -72,6 +73,27 @@ describe('Personal settings', () => {
     await waitFor(() =>
       expect(screen.getByRole('tabpanel').textContent).toContain('API access')
     )
+  })
+  it('reveals and focuses the API key panel from another section with a selected season', async () => {
+    window.history.replaceState(null, '', '/profile?season=112#privacy')
+    const user = userEvent.setup()
+    render(
+      <>
+        <a
+          href={getHrefWithSeason('/profile#api-key', '112')}
+          onClick={(e) => e.preventDefault()}
+        >
+          My API Key
+        </a>
+        {settings()}
+      </>
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Export data' })
+    ).toBeTruthy()
+    await user.click(screen.getByRole('link', { name: 'My API Key' }))
+    await waitFor(() => expect(document.activeElement?.id).toBe('api-key'))
+    expect(screen.getByRole('tabpanel').textContent).toContain('API access')
   })
   it('starts on required linking, and skips unavailable account screens in a local workspace', () => {
     const { unmount } = render(settings({ required: true }))

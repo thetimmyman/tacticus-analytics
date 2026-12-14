@@ -1,11 +1,13 @@
 'use client'
 
+import { useNavigationOverlay } from './useNavigationOverlay'
 import { usePathname } from 'next/navigation'
 import { Avatar } from '@tacticus/ui-kit'
 import { MemberName } from '@/app/components/ui/MemberName'
 import {
   RadixDropdownMenu,
   RadixDropdownMenuTrigger,
+  RadixDropdownMenuItem,
   RadixDropdownMenuContent,
   RadixDropdownMenuSeparator
 } from '@tacticus/ui-kit/radix-dropdown'
@@ -15,7 +17,7 @@ import {
   type AccountNavigationUser
 } from './account-navigation'
 import { WorkspaceSectionMenuLink } from './WorkspaceSectionMenuLink'
-import { AccountMenuHeader, AccountMenuLogout } from './AccountMenuChrome'
+import { AccountIdentity, AccountMenuLogout } from './AccountMenuChrome'
 
 interface UserMenuProps extends AccountNavigationPolicyInput {
   user: AccountNavigationUser
@@ -37,6 +39,7 @@ export function UserMenu({
   onLogout
 }: UserMenuProps) {
   const pathname = usePathname()
+  const overlay = useNavigationOverlay()
   const {
     guildDisplayLabel,
     inactiveNavigation,
@@ -53,9 +56,17 @@ export function UserMenu({
   })
 
   return (
-    <RadixDropdownMenu>
+    <RadixDropdownMenu
+      modal={false}
+      open={overlay.open}
+      onOpenChange={overlay.setOpen}
+    >
       <RadixDropdownMenuTrigger asChild>
-        <button className="flex h-11 items-center gap-2 px-2 rounded-lg focus-visible:outline-2 hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] transition-colors relative">
+        <button
+          type="button"
+          className="flex h-11 min-w-11 items-center gap-2 px-2 rounded-lg focus-visible:outline-2 hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] transition-colors relative"
+        >
+          <span className="sr-only">Open account menu</span>
           <div className="max-w-32 text-right hidden lg:block xl:max-w-48">
             <div className="truncate text-sm font-medium text-primary-wh40k">
               <MemberName
@@ -79,12 +90,15 @@ export function UserMenu({
       </RadixDropdownMenuTrigger>
 
       <RadixDropdownMenuContent
+        onClickCapture={overlay.onClickCapture}
+        onCloseAutoFocus={overlay.onCloseAutoFocus}
         align="end"
         sideOffset={4}
-        className="w-80 max-h-[85vh] overflow-y-auto bg-(--dropdown-bg-solid) border border-(--card-border)"
+        className="w-96 max-w-[calc(100vw-1rem)] max-h-[85vh] overflow-y-auto bg-(--dropdown-bg-solid) border border-(--card-border)"
       >
-        <AccountMenuHeader
+        <AccountIdentity
           currentSeason={currentSeason}
+          workspaces={filteredWorkspaces}
           effectiveRole={effectiveRole}
           guildDisplayLabel={guildDisplayLabel}
           inactiveNavigation={inactiveNavigation}
@@ -110,17 +124,20 @@ export function UserMenu({
                     {workspace.label}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
-                    {workspace.sections.map((section) => {
-                      return (
-                        <WorkspaceSectionMenuLink
-                          key={section.href}
-                          currentSeason={currentSeason}
-                          pathname={pathname}
-                          section={section}
-                          variant="desktop"
-                        />
-                      )
-                    })}
+                    {workspace.sections
+                      .filter((section) => section.href !== '/profile')
+                      .map((section) => {
+                        return (
+                          <RadixDropdownMenuItem key={section.href} asChild>
+                            <WorkspaceSectionMenuLink
+                              currentSeason={currentSeason}
+                              pathname={pathname}
+                              section={section}
+                              variant="desktop"
+                            />
+                          </RadixDropdownMenuItem>
+                        )
+                      })}
                   </div>
                 </div>
               )

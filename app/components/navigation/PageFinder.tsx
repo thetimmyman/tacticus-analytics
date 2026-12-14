@@ -9,6 +9,7 @@ import {
   RadixDialogTitle,
   RadixDialogTrigger
 } from '@tacticus/ui-kit/radix-dialog'
+import { useNavigationOverlay } from './useNavigationOverlay'
 import { getHrefWithSeason } from '@/app/lib/utils/navigation'
 import { ChromeLink } from './ChromeLink'
 import { resolveActiveSection } from './section-active'
@@ -28,7 +29,8 @@ export function PageFinder({
   pathname,
   compact
 }: PageFinderProps) {
-  const [open, setOpen] = useState(false)
+  const { open, setOpen, onCloseAutoFocus, onClickCapture } =
+    useNavigationOverlay()
   const trigger = useRef<HTMLButtonElement>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
 
@@ -59,7 +61,7 @@ export function PageFinder({
     }
     document.addEventListener('keydown', shortcut)
     return () => document.removeEventListener('keydown', shortcut)
-  }, [])
+  }, [setOpen])
 
   return (
     <RadixDialog open={open} onOpenChange={setOpen}>
@@ -93,10 +95,16 @@ export function PageFinder({
       </RadixDialogTrigger>
       <RadixDialogContent
         className="page-finder"
+        onClickCapture={onClickCapture}
         onCloseAutoFocus={(event) => {
           const previous = previousFocus.current
           previousFocus.current = null
-          if (previous?.isConnected && previous !== document.body) {
+          onCloseAutoFocus(event)
+          if (
+            !event.defaultPrevented &&
+            previous?.isConnected &&
+            previous !== document.body
+          ) {
             event.preventDefault()
             previous.focus()
           }
@@ -107,7 +115,6 @@ export function PageFinder({
             workspaces={workspaces}
             currentSeason={currentSeason}
             pathname={pathname}
-            close={() => setOpen(false)}
           />
         )}
       </RadixDialogContent>
@@ -115,12 +122,7 @@ export function PageFinder({
   )
 }
 
-function PageResults({
-  workspaces,
-  currentSeason,
-  pathname,
-  close
-}: PageFinderProps & { close: () => void }) {
+function PageResults({ workspaces, currentSeason, pathname }: PageFinderProps) {
   const [query, setQuery] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -251,7 +253,6 @@ function PageResults({
                   : { prefetch: false })}
                 aria-current={current === section ? 'page' : undefined}
                 className="flex min-h-12 items-center gap-3 rounded-lg px-2 py-1.5 text-sm font-semibold text-primary-wh40k hover:bg-(--hover-bg) focus-visible:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2"
-                onClick={close}
               >
                 <Icon className="size-4 shrink-0" aria-hidden="true" />
                 <span>{section.label}</span>
