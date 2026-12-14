@@ -114,7 +114,12 @@ describe('StatusPageClient', () => {
     )
     expect(screen.getByText('Connected')).toBeInTheDocument()
     expect(screen.getByText('Operational')).toBeInTheDocument()
-    expect(screen.getByText('RPC probes available')).toBeInTheDocument()
+    const metrics = screen.getByRole('article', {
+      name: 'Metrics & Token State'
+    })
+    expect(
+      within(metrics).getByText('Calculations available')
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /refresh/i })).toBeEnabled()
 
     // Periodic 30s poll updates status when a new report arrives
@@ -461,5 +466,111 @@ describe('StatusPageClient', () => {
     expect(
       screen.queryByText('All Systems Operational')
     ).not.toBeInTheDocument()
+  })
+  it('keeps a manual check in keyboard order while the refresh button is disabled', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(healthyPayload()))
+      .mockResolvedValueOnce(jsonResponse({}, 503))
+    render(<StatusPageClient />)
+    await flushMicrotasks()
+    const refresh = screen.getByRole('button', { name: /refresh/i })
+    refresh.focus()
+    fireEvent.click(refresh, { detail: 0 })
+    await flushMicrotasks()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    expect(refresh).toBeEnabled()
+  })
+
+  it('uses the report time, counts a cached sample once and keeps zero millisecond readings', async () => {
+    const first = healthyPayload({
+      timestamp: '2026-12-13T11:59:59Z',
+      responseTime: 0
+    })
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(first))
+      .mockResolvedValueOnce(
+        jsonResponse({ ...first, requestId: 'another-sample' })
+      )
+      .mockResolvedValueOnce(jsonResponse(degradedEmptyDatabasePayload()))
+    render(<StatusPageClient />)
+    await flushMicrotasks()
+    const reportTime = screen.getByText(/^Checked /)
+    expect(reportTime).toHaveAttribute('dateTime', first.timestamp)
+    expect(screen.getByText('0 ms')).toBeTruthy()
+    expect(screen.queryByText('N/A')).toBeNull()
+    expect(screen.queryByText('Environment')).toBeNull()
+    const refresh = screen.getByRole('button', { name: /refresh/i })
+    fireEvent.click(refresh)
+    await flushMicrotasks()
+    expect(screen.queryByText(/Recent reports/)).toBeNull()
+    fireEvent.click(refresh)
+    await flushMicrotasks()
+    fireEvent.click(screen.getByText('Recent reports'))
+    const samples = screen.getByRole('list', { name: 'Reports on this page' })
+    const rows = within(samples).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]?.textContent).toContain('Disruption')
+    expect(rows[1]?.textContent).toContain('0 ms')
+  })
+  it('retains only the ten most recent distinct reports from this visit', async () => {
+    let i = 0
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse(
+        healthyPayload({
+          timestamp: new Date(Date.now() + i++ * 30000).toISOString()
+        })
+      )
+    )
+    render(<StatusPageClient />)
+    await flushMicrotasks()
+    for (let n = 0; n < 12; n++) {
+      fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
+      await flushMicrotasks()
+    }
+    fireEvent.click(screen.getByText('Recent reports'))
+    const samples = screen.getByRole('list', { name: 'Reports on this page' })
+    expect(within(samples).getAllByRole('listitem')).toHaveLength(10)
+    expect(samples.querySelector('time')?.dateTime).toBe(
+      new Date(Date.now() + 12 * 30000).toISOString()
+    )
+  })
+  it('keeps the previous status historical if the latest report cannot be read', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(healthyPayload()))
+      .mockResolvedValueOnce(
+        jsonResponse({ status: 'healthy', checks: {}, timestamp: 'unreadable' })
+      )
+    render(<StatusPageClient />)
+    await flushMicrotasks()
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
+    await flushMicrotasks()
+    expect(screen.getByText('Historical — last confirmed report')).toBeTruthy()
+    expect(screen.queryByText('All Systems Operational')).toBeNull()
+    expect(screen.getByText('Connected (last known)')).toBeTruthy()
+  })
+  it('explains additional service issues without printing diagnostics or private fields', async () => {
+    const sample = healthyPayload()
+    const payload = {
+      ...sample,
+      status: 'degraded',
+      checks: {
+        ...sample.checks,
+        writeQueue: {
+          status: 'fail',
+          details: { error: 'sample note for staff' }
+        }
+      },
+      environment: 'example deployment'
+    }
+    globalThis.fetch = vi.fn().mockResolvedValueOnce(jsonResponse(payload))
+    render(<StatusPageClient />)
+    await flushMicrotasks()
+    expect(screen.getByText('Pending updates')).toBeTruthy()
+    expect(
+      screen.queryByText(/sample note for staff|example deployment/)
+    ).toBeNull()
   })
 })
