@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  * Toast theming: component tests mock useToast, so voice-wrapping is asserted only here.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { ToastProvider, useToast, useToastContext } from '@/app/hooks/useToast'
 
@@ -58,5 +58,65 @@ describe('useToast Mechanicus theming', () => {
     expect(last(result)?.description).toBe('Saved cleanly')
     act(() => result.current.api.toast.info('Note', 'For your information', 0))
     expect(last(result)?.description).toBe('For your information')
+  })
+})
+
+describe('time available to read', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('pauses the remaining duration for a hidden tab without restarting the whole timer', () => {
+    vi.useFakeTimers()
+    const visibility = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('visible')
+    const { result } = setup()
+    act(() => result.current.api.toast.success('Report ready', undefined, 4000))
+    act(() => vi.advanceTimersByTime(1500))
+    visibility.mockReturnValue('hidden')
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    act(() => vi.advanceTimersByTime(18000))
+    expect(last(result)?.title).toBe('Report ready')
+    visibility.mockReturnValue('visible')
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    act(() => vi.advanceTimersByTime(2499))
+    expect(last(result)?.title).toBe('Report ready')
+    act(() => vi.advanceTimersByTime(1))
+    expect(result.current.ctx.toasts).toEqual([])
+  })
+
+  it('keeps each countdown independent and leaves persistent notices to the reader', () => {
+    vi.useFakeTimers()
+    const { result } = setup()
+    act(() => result.current.api.toast.info('Keep this', undefined, 0))
+    act(() => result.current.api.toast.success('First'))
+    act(() => vi.advanceTimersByTime(4000))
+    act(() => result.current.api.toast.success('Second'))
+    act(() => vi.advanceTimersByTime(1100))
+    expect(result.current.ctx.toasts.map((t) => t.title)).toEqual([
+      'Keep this',
+      'Second'
+    ])
+    act(() => vi.advanceTimersByTime(10000))
+    expect(result.current.ctx.toasts.map((t) => t.title)).toEqual(['Keep this'])
+    act(() => result.current.api.dismissAll())
+    expect(result.current.ctx.toasts).toHaveLength(0)
+  })
+
+  it('releases timers on cleanup', () => {
+    vi.useFakeTimers()
+    const { result, unmount } = setup()
+    const before = vi.getTimerCount()
+    act(() => result.current.api.toast.info('One'))
+    act(() => result.current.api.toast.info('Two'))
+    expect(vi.getTimerCount()).toBeGreaterThan(before)
+    unmount()
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(before)
   })
 })

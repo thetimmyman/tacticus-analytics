@@ -107,8 +107,8 @@ up, the desktop sidebar is a fixed, full-height 15rem rail listing each visible
 workspace with its section links as labelled rows. The workspace holding the
 current page is open and the others fold behind a toggle; one row carries the
 current-page state, the most specific match. A 3rem top strip beside it names the
-current workspace and section and carries the season selector and the account
-menu. The page offsets itself by `--desktop-sidebar-width` on the root element,
+current workspace and section and carries page search, the season selector,
+hosted sync status and the account menu. The page offsets itself by `--desktop-sidebar-width` on the root element,
 and main content sits in a centered column up to 1680px wide, so wide screens
 gain margins rather than empty space on one side. The sidebar and the phone
 navigation read the same filtered workspace definitions. Phone
@@ -120,10 +120,10 @@ workspace definitions.
 Its height accommodates complete labels without shrinking the text. Content bottom reserve
 and a sticky page-action bar reference that same token and add the safe-area
 inset. A phone viewport must not place the last record or an action underneath
-the navigation bar. The shared corner-stack owner uses the same visible navigation
-offset for auxiliary sync/status controls and sticky page actions. Without phone
-navigation it reserves only the safe-area inset. Desktop pages keep their existing
-document scrolling.
+the navigation bar. A single sync control lives in the active header. Signed-in
+pages without workspace navigation fall back to the corner slot above the safe
+area. Sticky actions use the same navigation offset with the full report width.
+Desktop pages keep their existing document scrolling.
 
 Use cards where a report is read one record at a time. Preserve labelled,
 contained horizontal tables for numeric matrices that require comparison. A
@@ -152,7 +152,7 @@ row is 64px high before the safe-area inset.
 | Desktop chrome                     | `DesktopChrome`, `DesktopSidebar`, `DesktopTopStrip`                   |
 | Record cards and page actions      | `MobileCardList`, `MobileActionBar`                                    |
 | Sorting and responsive table rows  | `packages/ui-kit/src/DataTable.tsx`                                    |
-| Auxiliary sync/status geometry     | `app/components/ui/corner-stack.ts`                                    |
+| Sync control and fallback position | `SyncStatusDialog`, `app/components/ui/corner-stack.ts`                |
 | Filter disclosure                  | `app/components/ui/FilterBar.tsx`                                      |
 | Dialog confirmation                | Existing shared `ConfirmDialog` and page action owner                  |
 | Card container for new displays    | `Panel` (`packages/ui-kit/src/Panel.tsx`)                              |
@@ -235,6 +235,18 @@ with a check on the current page and an arrow for external destinations.
 A line connects the open sidebar group and a stronger bar marks the selected
 section. The active phone tab has a top marker, heavier icon and tinted fill.
 
+### Updates and feedback
+
+The header status control opens the latest guild reading and, on the hosted
+dashboard, the platform report. Checking again reads both available sources.
+Only the labelled sync action requests an update. A completed request and the
+last confirmed update are independent.
+
+Temporary messages share a bounded notification area. Use the solid menu
+surface with a type icon, readable text and a full-size dismiss action. Leave
+the invoking control focused and keep the area clear of keyboard targets.
+Pause expiration while reading, during modal isolation and in hidden tabs.
+
 ### First visit
 
 The public landing page pairs a direct route to signup and guild discovery
@@ -261,10 +273,11 @@ field and its error together.
 
 The five linked figures lead into the personal recommendation and season
 outlook. Keep the action, confidence and underlying checks together. The ring
-around the target portrait repeats the numeric HP value. A solid lap bar shows
-completed progress, stripes show the estimate and the text distinguishes a
-projection being updated. Token details, announcements, recent changes and
-personal performance follow without changing their data sources.
+around the target portrait repeats the numeric HP value. A short lap path marks
+the guild's current lap and its projected destination. Keep stage boss damage
+separate from the token cost of a lap. Hide estimates overtaken by the live
+lap. Token details, announcements, recent changes and personal performance follow
+without changing their data sources.
 
 The officer view uses the same heading and query state. A member without
 officer access has a single view. No officer panel is mounted for that member.

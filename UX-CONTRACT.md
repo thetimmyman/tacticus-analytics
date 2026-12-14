@@ -65,9 +65,15 @@ controls keep their existing owners and are outside this change.
   reason to remove an action.
 - Page actions and destructive confirmations stay with their existing owners.
 - Changing the phone representation must not lose a detail link or callback.
-- The shared corner stack clears the visible phone navigation and gesture area.
-  Its status, manual-sync control and existing sticky-page clearances keep their
-  desktop spacing; narrow landscape controls also respect the right safe area.
+- The hosted sync control occupies one header slot. Without workspace
+  navigation its fallback clears the bottom bar and gesture area. Keep sticky
+  saves a full row wide and clear of the bottom bar.
+- Closing status, search or the account menu with Escape keeps the reader's
+  place. Following an in-page link transfers focus to its destination.
+- A status check never requests a manual sync. Distinguish the last successful
+  update, the device connection, platform health and the current request.
+- Announce new notifications without moving focus. Pause expiry while a notice
+  is being read or the tab is hidden. Persistent messages require dismissal.
 
 ## Filters
 
@@ -115,6 +121,9 @@ that also works with Tab. Clear restores the list, and Escape restores focus.
   Switching tabs never grants access to the officer view.
 - Each readiness figure keeps its own destination and missing-data state.
   Full token balances, refill times and sync failures have text labels.
+- Show the current and projected laps together. Label the fraction of stage boss
+  HP dealt separately from lap cost. Suppress a projection once the guild passes
+  its predicted lap.
 - A missing target comparison is distinct from meeting or exceeding the
   target. Target source and guild average stay visible on small screens.
 
