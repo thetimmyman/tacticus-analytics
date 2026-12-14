@@ -1,5 +1,5 @@
 import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
-import { useEffect, useRef, type ComponentProps } from 'react'
+import { useLayoutEffect, useRef, type ComponentProps } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
@@ -118,8 +118,13 @@ export function SyncStatusCard({
   busy = false
 }: SyncStatusCardProps) {
   const keyField = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (apiKeyRequired && !pendingSync) keyField.current?.focus()
+  useLayoutEffect(() => {
+    const field = keyField.current
+    if (!apiKeyRequired || pendingSync || !field) return
+    // Focus as soon as the field is enabled. A slow reply must not pull
+    // someone back from a different task they started in the meantime.
+    const active = document.activeElement
+    if (active === document.body || field.form?.contains(active)) field.focus()
   }, [apiKeyRequired, pendingSync])
   const syncing = progress.sync_status === 'syncing'
   const failed = progress.sync_status === 'failed' || job?.status === 'failed'

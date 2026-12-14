@@ -76,6 +76,35 @@ describe('Guild setup', () => {
     expect((button('Start data sync') as HTMLButtonElement).disabled).toBe(true)
     expect((field as HTMLInputElement).form?.method).toBe('post')
   })
+  it('respects a new keyboard destination while the sync response is pending', async () => {
+    const state = setupExample({ ...sampleGuild, sync_status: 'pending' })
+    let release!: (value: Response) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string) =>
+        path.endsWith('/data-sync/start')
+          ? new Promise<Response>((resolve) => {
+              release = resolve
+            })
+          : response({ progress: state.initialProgress })
+      )
+    )
+    render(
+      <>
+        <Dashboard {...state} />
+        <button type="button">Read setup guide</button>
+      </>
+    )
+    fireEvent.click(button('Start data sync'))
+    const guide = button('Read setup guide')
+    guide.focus()
+    await act(async () => {
+      release(response({ error: { code: 'GUILD_ATTESTATION_REQUIRED' } }, 409))
+    })
+    expect(screen.getByLabelText('Guild API key for sync')).toBeEnabled()
+    expect(document.activeElement).toBe(guide)
+  })
+
   it('puts the active guild task first without a disabled sync or profile form', () => {
     mount(setupExample())
     expect(
