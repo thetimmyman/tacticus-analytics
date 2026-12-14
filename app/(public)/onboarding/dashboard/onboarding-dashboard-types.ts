@@ -21,6 +21,7 @@ export type PendingAction =
   | 'existing'
   | 'new'
   | 'sync'
+  | 'claim'
   | 'refresh'
   | 'cluster_create'
   | 'cluster_guild'

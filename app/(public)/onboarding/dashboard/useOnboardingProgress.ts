@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   ClusterGuildSummary,
   ClusterSummary,
@@ -8,6 +8,7 @@ import type {
   OnboardingJob,
   OnboardingProgress
 } from '@tacticus/app-core/onboarding.types'
+import { isGuildUuid } from '@/app/lib/format/guild'
 import { useToast } from '@/app/hooks/useToast'
 import type {
   OnboardingDashboardProps,
@@ -15,6 +16,9 @@ import type {
   SyncStatusMeta
 } from './onboarding-dashboard-types'
 
+function editableCode(code: string | null) {
+  return code && !isGuildUuid(code) ? code : ''
+}
 type ProgressInputs = Pick<
   OnboardingDashboardProps,
   | 'initialProgress'
@@ -39,8 +43,10 @@ export function useOnboardingProgress({
   const [progress, setProgress] = useState<OnboardingProgress>(initialProgress)
   const [mode, setMode] = useState<GuildMode>(initialProgress.guild_mode)
   const [existingGuildCode, setExistingGuildCode] = useState(
-    initialProgress.guild_code ?? ''
+    editableCode(initialProgress.guild_code)
   )
+  const [refreshFailed, setRefreshFailed] = useState(false)
+  const checking = useRef(false)
   const [pendingAction, setPendingAction] = useState<PendingAction>(null)
   const [syncMeta, setSyncMeta] = useState<SyncStatusMeta | null>(
     initialSyncStatus
@@ -55,12 +61,13 @@ export function useOnboardingProgress({
   const [canSelfClaimSeatState, setCanSelfClaimSeat] = useState<boolean | null>(
     canSelfClaimSeat
   )
-  const [seatClaimed, setSeatClaimed] = useState(false)
+  const [claimedGuild, setClaimedGuild] = useState<string | null>(null)
+  const seatClaimed = !!claimedGuild && claimedGuild === progress.guild_code
 
   useEffect(() => {
     setProgress(initialProgress)
     setMode(initialProgress.guild_mode)
-    setExistingGuildCode(initialProgress.guild_code ?? '')
+    setExistingGuildCode(editableCode(initialProgress.guild_code))
   }, [initialProgress])
 
   useEffect(() => setSyncMeta(initialSyncStatus), [initialSyncStatus])
@@ -80,21 +87,28 @@ export function useOnboardingProgress({
 
   const refreshProgress = useCallback(
     async (showToast = false) => {
+      if (checking.current) return
+      checking.current = true
       setPendingAction('refresh')
-      // Step 1 blanks this on guild change; a failed refresh must restore it.
-      const lastKnownAwaitingFirstClaim = awaitingFirstClaim
-      const lastKnownCanSelfClaimSeat = canSelfClaimSeatState
       try {
         const response = await fetch('/api/onboarding/progress')
         if (!response.ok) {
           throw new Error('Unable to refresh onboarding state.')
         }
         const data = await response.json()
-        if (data?.progress) {
-          setProgress(data.progress)
-          setMode(data.progress.guild_mode)
-          setExistingGuildCode(data.progress.guild_code ?? '')
+        if (!data?.progress)
+          throw new Error('Unable to refresh onboarding state.')
+        const latest: OnboardingProgress = data.progress
+        setProgress(latest)
+        setMode(latest.guild_mode)
+        // A failed lookup must leave the typed guild code available for correction.
+        if (
+          latest.guild_status === 'complete' &&
+          latest.guild_code !== progress.guild_code
+        ) {
+          setExistingGuildCode(editableCode(latest.guild_code))
         }
+        setRefreshFailed(false)
         setSyncMeta(
           data?.syncStatus ? (data.syncStatus as SyncStatusMeta) : null
         )
@@ -121,25 +135,24 @@ export function useOnboardingProgress({
             'Fetched the latest onboarding state.'
           )
         }
-      } catch (error) {
-        setAwaitingFirstClaim(lastKnownAwaitingFirstClaim)
-        setCanSelfClaimSeat(lastKnownCanSelfClaimSeat)
-        toast.error(
-          'Refresh failed',
-          (error as Error)?.message ?? 'Unable to refresh progress.'
-        )
+      } catch {
+        // Successful guild changes invalidate the old claim options. Never
+        // reapply another guild's answer if the new lookup was interrupted.
+        setRefreshFailed(true)
       } finally {
+        checking.current = false
         setPendingAction(null)
       }
     },
-    [awaitingFirstClaim, canSelfClaimSeatState, toast]
+    [progress.guild_code, toast]
   )
 
   useEffect(() => {
-    if (progress.sync_status !== 'syncing') return undefined
+    if (progress.sync_status !== 'syncing' || pendingAction !== null)
+      return undefined
     const interval = window.setInterval(() => refreshProgress(false), 10000)
     return () => window.clearInterval(interval)
-  }, [progress.sync_status, refreshProgress])
+  }, [progress.sync_status, pendingAction, refreshProgress])
 
   return {
     progress,
@@ -161,7 +174,8 @@ export function useOnboardingProgress({
     setAwaitingFirstClaim,
     canSelfClaimSeat: canSelfClaimSeatState,
     seatClaimed,
-    setSeatClaimed,
+    markSeatClaimed: () => setClaimedGuild(progress.guild_code),
+    refreshFailed,
     refreshProgress
   }
 }

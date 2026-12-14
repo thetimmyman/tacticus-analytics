@@ -153,9 +153,11 @@ async function startSync(user: ReturnType<typeof userEvent.setup>) {
       calls.filter((call) => call.url === '/api/onboarding/data-sync/start')
     ).toHaveLength(before + 1)
   )
-  return calls.filter((call) => call.url === '/api/onboarding/data-sync/start')[
-    before
-  ].body
+  const request = calls.filter(
+    (call) => call.url === '/api/onboarding/data-sync/start'
+  )[before]
+  if (!request) throw new Error('Expected a sync request')
+  return request.body
 }
 
 describe('onboarding Step 2 — which key the sync is allowed to spend', () => {
@@ -184,6 +186,7 @@ describe('onboarding Step 2 — which key the sync is allowed to spend', () => {
 
     await registerNewGuild(user, GUILD_A, KEY_A)
 
+    await user.click(screen.getByRole('button', { name: /change guild/i }))
     await user.click(
       screen.getByRole('button', { name: /join existing guild/i })
     )

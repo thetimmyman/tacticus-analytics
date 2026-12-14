@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
-import { Button, Input } from '@tacticus/ui-kit'
-import { CheckCircle2, KeyRound } from 'lucide-react'
+import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
+import { Button, Input, Label } from '@tacticus/ui-kit'
+import { CheckCircle2, ExternalLink } from 'lucide-react'
 import { dbClient } from '@/app/lib/db/client'
 import { createComponentLogger } from '@/app/lib/logging/client'
 import { extractErrorMessage } from '@/app/lib/utils/error-message'
@@ -15,13 +15,17 @@ const logger = createComponentLogger('onboarding.leader-seat-claim')
 /** For a new guild's registrar, who has no officer to issue an invite. */
 export function LeaderSeatClaim({
   guildName,
-  onClaimed
+  onClaimed,
+  disabled = false,
+  onBusyChange
 }: {
   guildName: string | null
   onClaimed?: () => void
+  disabled?: boolean
+  onBusyChange?: (busy: boolean) => void
 }) {
   const router = useRouter()
-  const supabase = dbClient()
+  const field = useRef<HTMLInputElement>(null)
   const [apiKey, setApiKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -29,12 +33,18 @@ export function LeaderSeatClaim({
   // The seat is bound either way.
   const [onboardingFinalized, setOnboardingFinalized] = useState(true)
 
+  useEffect(() => {
+    if (error && !busy) field.current?.focus()
+  }, [error, busy])
+
   async function claim() {
+    if (busy || disabled) return
     if (!apiKey.trim()) {
       setError('Enter your Player API key')
       return
     }
     setBusy(true)
+    onBusyChange?.(true)
     setError(null)
 
     try {
@@ -52,6 +62,7 @@ export function LeaderSeatClaim({
         return
       }
 
+      const supabase = dbClient()
       const {
         data: { user }
       } = await supabase.auth.getUser()
@@ -114,78 +125,95 @@ export function LeaderSeatClaim({
       setError('An error occurred while claiming your profile.')
     } finally {
       setBusy(false)
+      onBusyChange?.(false)
     }
   }
 
   if (done) {
     return (
-      <div className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
-        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-        {onboardingFinalized ? (
-          <p key="finalized">Your profile is linked. Loading your dashboard…</p>
-        ) : (
-          <p key="manual">
-            Your profile is linked. We could not finish marking onboarding
-            complete —{' '}
-            <Link href="/home" className="font-medium underline">
-              go to your dashboard
-            </Link>
-            .
-          </p>
-        )}
+      <div className="space-y-2 rounded-lg border border-(--card-border) bg-(--bg-secondary) p-3 text-sm">
+        <div role="status" className="flex items-start gap-2">
+          <CheckCircle2
+            className="mt-0.5 size-4 shrink-0 text-(--accent)"
+            aria-hidden="true"
+          />
+          {onboardingFinalized ? (
+            <p key="finalized">
+              Your profile is linked. You can open your dashboard.
+            </p>
+          ) : (
+            <p key="manual">
+              Your profile is linked. We could not mark setup complete. Open
+              your dashboard to continue.
+            </p>
+          )}
+        </div>
+        <Link
+          href="/home"
+          className="inline-flex min-h-11 items-center rounded-md font-semibold text-(--accent) underline underline-offset-4"
+        >
+          Go to your dashboard
+        </Link>
       </div>
     )
   }
-
   return (
-    <div className="space-y-3 rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] p-4">
-      <div className="flex items-start gap-2">
-        <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-(--accent)" />
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-primary-wh40k">
-            Link your player profile
-          </p>
-          <p className="text-xs text-secondary-wh40k">
-            Paste an API key with <strong>Player</strong> read access.
-            We&apos;ll match your player name against the roster already synced
-            for {guildName || 'this guild'}. No invite code is needed for the
-            first registrar.
-          </p>
-          <ol className="text-xs text-secondary-wh40k list-decimal list-inside space-y-0.5 my-1">
-            <li>
-              Go to{' '}
-              <a
-                href="https://api.tacticusgame.com/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-(--accent) underline hover:opacity-80"
-              >
-                api.tacticusgame.com
-              </a>
-            </li>
-            <li>
-              Click &quot;Create New API Key&quot; with Player read access
-            </li>
-            <li>Copy and paste it below</li>
-          </ol>
-        </div>
-      </div>
-
+    <form
+      method="post"
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void claim()
+      }}
+    >
+      <p
+        id="player-key-hint"
+        className="text-sm leading-relaxed wrap-anywhere text-secondary-wh40k"
+      >
+        Use a key with <strong>Player</strong> read access to match your profile
+        to the roster for {guildName || 'this guild'}. No invite code is needed
+        for the first registrar.
+      </p>
+      <a
+        href="https://api.tacticusgame.com/"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-semibold text-(--accent) hover:underline"
+      >
+        api.tacticusgame.com
+        <ExternalLink className="size-4" aria-hidden="true" />
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+      <Label htmlFor="leader-seat-key" className="block">
+        Player API key
+      </Label>
       <Input
+        id="leader-seat-key"
+        ref={field}
         type="password"
+        autoComplete="off"
+        spellCheck={false}
+        autoCapitalize="none"
         value={apiKey}
-        onChange={(event) => setApiKey(event.target.value)}
-        placeholder="Paste your Player API key"
-        aria-label="Player API key"
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? 'leader-seat-error' : undefined}
+        onChange={(event) => {
+          setApiKey(event.target.value)
+          if (error) setError(null)
+        }}
         disabled={busy}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={
+          error ? 'player-key-hint leader-seat-error' : 'player-key-hint'
+        }
+        className="min-h-11 text-base sm:text-sm"
       />
       {error && <ValidationError id="leader-seat-error" message={error} />}
-
-      <Button onClick={claim} disabled={busy} className="w-full">
+      <Button
+        type="submit"
+        disabled={busy || disabled}
+        className="min-h-11 w-full text-sm"
+      >
         {busy ? 'Verifying…' : 'Link my profile'}
       </Button>
-    </div>
+    </form>
   )
 }

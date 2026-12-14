@@ -69,6 +69,8 @@ export function useGuildOnboardingSteps({
       // A carried key does not attest to the guild about to be selected.
       setSyncApiKey('')
       setSyncApiKeyGuild(null)
+      setSyncKeyRequired(false)
+      setNewGuildApiKey('')
       try {
         const response = await fetch('/api/onboarding/start', {
           method: 'POST',
@@ -116,9 +118,9 @@ export function useGuildOnboardingSteps({
         'Missing guild code',
         'Enter the guild code you want to join.'
       )
-      return
+      return false
     }
-    if (pendingAction) return
+    if (pendingAction) return false
     if (mode !== 'existing_guild') await handleModeChange('existing_guild')
 
     setPendingAction('existing')
@@ -139,11 +141,13 @@ export function useGuildOnboardingSteps({
       // The server-rendered flag described the previous guild.
       setAwaitingFirstClaim(null)
       toast.success('Guild saved', 'Guild selection updated successfully.')
+      return true
     } catch (error) {
       toast.error(
         'Guild selection failed',
         (error as Error)?.message ?? 'Please verify the guild code.'
       )
+      return false
     } finally {
       setPendingAction(null)
       void refreshProgress()
@@ -170,9 +174,9 @@ export function useGuildOnboardingSteps({
         'Missing details',
         'Provide guild code, guild name, and API key.'
       )
-      return
+      return false
     }
-    if (pendingAction) return
+    if (pendingAction) return false
     if (mode !== 'new_guild') await handleModeChange('new_guild')
 
     setPendingAction('new')
@@ -207,13 +211,17 @@ export function useGuildOnboardingSteps({
       setNewGuildApiKey('')
       toast.success(
         'Guild registered',
-        'We saved your guild configuration. Continue with data sync.'
+        data?.progress?.sync_status === 'pending'
+          ? 'Continue with the first data sync.'
+          : 'Continue to your player profile.'
       )
+      return true
     } catch (error) {
       toast.error(
         'Guild registration failed',
         (error as Error)?.message ?? 'Please verify your API key.'
       )
+      return false
     } finally {
       setPendingAction(null)
       void refreshProgress()
@@ -242,7 +250,13 @@ export function useGuildOnboardingSteps({
 
   const startSync = useCallback(async () => {
     const guildComplete = progress.guild_status === 'complete'
-    if (!guildComplete || progress.sync_status === 'syncing' || pendingAction) {
+    if (
+      !guildComplete ||
+      progress.sync_status === 'syncing' ||
+      progress.sync_status === 'complete' ||
+      progress.sync_status === 'not_required' ||
+      pendingAction
+    ) {
       return
     }
     const trimmedKey = syncApiKey.trim()
@@ -263,6 +277,8 @@ export function useGuildOnboardingSteps({
       if (!response.ok) {
         const code = (data as { error?: { code?: unknown } })?.error?.code
         if (response.status === 409 && code === 'GUILD_ATTESTATION_REQUIRED') {
+          setSyncApiKey('')
+          setSyncApiKeyGuild(null)
           setSyncKeyRequired(true)
         }
         throw new Error(extractApiError(data, 'Sync failed. Please try again.'))

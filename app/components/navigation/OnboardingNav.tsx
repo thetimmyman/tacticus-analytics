@@ -15,7 +15,7 @@ export function OnboardingNav({ onLogout }: OnboardingNavProps) {
       data-public-navigation
       className="scheme-dark sticky top-0 z-50 border-b border-white/10 bg-black text-white"
     >
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-1 px-3 text-sm font-semibold sm:gap-3 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center gap-1 px-3 text-[13px] font-semibold min-[360px]:text-sm sm:gap-3 sm:px-6 lg:px-8">
         <Link
           href="/onboarding"
           aria-label="Tacticus Analytics"
@@ -34,7 +34,7 @@ export function OnboardingNav({ onLogout }: OnboardingNavProps) {
         </Link>
         <Link
           href="/onboarding/dashboard"
-          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-3 font-bold text-on-cta-wh40k hover:from-(--cta-to) hover:to-(--cta-from) hover:filter-none sm:px-4"
+          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-2.5 font-bold text-on-cta-wh40k hover:from-(--cta-to) hover:to-(--cta-from) hover:filter-none sm:px-4"
         >
           Guild setup
         </Link>

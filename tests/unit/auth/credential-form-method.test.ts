@@ -20,7 +20,9 @@ const EXPECTED_CREDENTIAL_FORM_FILES = [
   'app/(dashboard)/leaderboards/components/cluster-management/components/GuildEditor.tsx',
   'app/(dashboard)/profile/edit/EditProfilePlayerIdSection.tsx',
   'app/(dashboard)/profile/change-password/ChangePasswordClient.tsx',
-  'app/(public)/onboarding/dashboard/OnboardingDashboardClient.tsx',
+  'app/(public)/onboarding/dashboard/GuildSetupForm.tsx',
+  'app/(public)/onboarding/dashboard/LeaderSeatClaim.tsx',
+  'app/(public)/onboarding/dashboard/OnboardingStatusCards.tsx',
   'app/components/auth/LoginForm.tsx',
   'app/components/auth/MfaChallenge.tsx',
   'app/components/gr-availability/ApiKeyModal.tsx'

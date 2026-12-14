@@ -1,67 +1,35 @@
 'use client'
 
-import { useMemo } from 'react'
-import type { ComponentProps } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@tacticus/ui-kit'
-import { Button } from '@tacticus/ui-kit'
-import { Input } from '@tacticus/ui-kit'
-import { Label } from '@tacticus/ui-kit'
-import { StatusLabel } from '@tacticus/ui-kit'
-import { CheckCircle2, RefreshCw, Shield } from 'lucide-react'
-import type {
-  OnboardingGuildStatus,
-  OnboardingSyncStatus,
-  OnboardingProfileStatus
-} from '@tacticus/app-core/onboarding.types'
-import { cn } from '@/app/lib/utils/cn'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Chip, PageHeader, Panel } from '@tacticus/ui-kit'
+import { RefreshCw, Shield, AlertTriangle, Network } from 'lucide-react'
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
 import { ClusterOnboardingCard } from './ClusterOnboardingCard'
+import { GuildSetupForm } from './GuildSetupForm'
+import { SetupProgress } from './SetupProgress'
 import type { OnboardingDashboardProps } from './onboarding-dashboard-types'
 import { formatRelativeTime } from './onboarding-dashboard-utils'
 import {
-  displayableStepError,
   JOB_STATUS_LABELS,
   ProfileClaimCard,
-  StepErrorBanner,
   SyncStatusCard
 } from './OnboardingStatusCards'
 import { useClusterOnboarding } from './useClusterOnboarding'
 import { useGuildOnboardingSteps } from './useGuildOnboardingSteps'
 import { useOnboardingProgress } from './useOnboardingProgress'
 
-type StatusType = ComponentProps<typeof StatusLabel>['type']
-
-const GUILD_STATUS_LABELS: Record<
-  OnboardingGuildStatus,
-  { label: string; type: StatusType }
-> = {
-  not_started: { label: 'Not started', type: 'inactive' },
-  pending: { label: 'Pending review', type: 'pending' },
-  in_progress: { label: 'In progress', type: 'in_progress' },
-  complete: { label: 'Complete', type: 'completed' },
-  failed: { label: 'Needs attention', type: 'error' }
+const syncLabels = {
+  not_required: 'Not required',
+  pending: 'Ready to sync',
+  syncing: 'Syncing…',
+  complete: 'Sync complete',
+  failed: 'Sync failed'
 }
-
-const SYNC_STATUS_LABELS: Record<
-  OnboardingSyncStatus,
-  { label: string; type: StatusType }
-> = {
-  not_required: { label: 'Not required', type: 'info' },
-  pending: { label: 'Ready to sync', type: 'pending' },
-  syncing: { label: 'Syncing...', type: 'pending' },
-  complete: { label: 'Sync complete', type: 'completed' },
-  failed: { label: 'Sync failed', type: 'error' }
-}
-
-const PROFILE_STATUS_LABELS: Record<
-  OnboardingProfileStatus,
-  { label: string; type: StatusType }
-> = {
-  not_started: { label: 'Not started', type: 'inactive' },
-  pending: { label: 'Verifying player', type: 'pending' },
-  complete: { label: 'Profile claimed', type: 'completed' },
-  failed: { label: 'Claim failed', type: 'error' }
+function relativeTime(time: string | null | undefined, mounted: boolean) {
+  if (!time || !mounted) return null
+  const date = new Date(time)
+  return Number.isNaN(date.getTime()) ? null : formatRelativeTime(date)
 }
 
 export default function OnboardingDashboardClient({
@@ -86,56 +54,21 @@ export default function OnboardingDashboardClient({
   })
   const {
     progress,
-    setProgress,
     mode,
-    setMode,
-    existingGuildCode,
-    setExistingGuildCode,
     pendingAction,
     setPendingAction,
-    syncMeta,
-    job,
-    setJob,
     cluster,
-    setCluster,
     clusterGuilds,
-    setClusterGuilds,
     awaitingFirstClaim,
-    setAwaitingFirstClaim,
     canSelfClaimSeat: selfClaimSeat,
     seatClaimed,
-    setSeatClaimed,
+    markSeatClaimed,
+    refreshFailed,
     refreshProgress
   } = progressState
-  const guildSteps = useGuildOnboardingSteps({
-    progress,
-    setProgress,
-    mode,
-    setMode,
-    existingGuildCode,
-    pendingAction,
-    setPendingAction,
-    setJob,
-    setCluster,
-    setClusterGuilds,
-    setAwaitingFirstClaim,
-    refreshProgress
-  })
-  const {
-    newGuildCode,
-    setNewGuildCode,
-    newGuildName,
-    setNewGuildName,
-    newGuildApiKey,
-    setNewGuildApiKey,
-    syncApiKey,
-    syncKeyRequired,
-    handleSyncApiKeyChange,
-    handleModeChange,
-    submitExistingGuild,
-    submitNewGuild,
-    startSync
-  } = guildSteps
+  const guildSteps = useGuildOnboardingSteps(progressState)
+  const { syncApiKey, syncKeyRequired, handleSyncApiKeyChange, startSync } =
+    guildSteps
   const clusterSteps = useClusterOnboarding({
     cluster,
     clusterGuilds,
@@ -158,40 +91,20 @@ export default function OnboardingDashboardClient({
     { display_name: progress.guild_name, guild_code: progress.guild_code },
     progress.guild_code
   )
-  const guildStatus = useMemo(
-    () => GUILD_STATUS_LABELS[progress.guild_status],
-    [progress.guild_status]
+  const job =
+    progressState.job?.guild_code === progress.guild_code
+      ? progressState.job
+      : null
+  const syncMeta =
+    progressState.syncMeta?.guild_code === progress.guild_code
+      ? progressState.syncMeta
+      : null
+  const latestJobStatus = job ? JOB_STATUS_LABELS[job.status] : null
+  const jobRelative = relativeTime(
+    job?.updated_at ?? job?.completed_at ?? job?.started_at ?? job?.created_at,
+    hasMounted
   )
-  const syncStatus = useMemo(
-    () =>
-      SYNC_STATUS_LABELS[progress.sync_status] ?? {
-        label: 'Awaiting kickoff',
-        type: 'inactive'
-      },
-    [progress.sync_status]
-  )
-  const profileStatus = useMemo(
-    () => PROFILE_STATUS_LABELS[progress.profile_status],
-    [progress.profile_status]
-  )
-  // Relative timestamps depend on Date.now(); defer until mounted so SSR and hydration match.
-  const lastSyncValue = syncMeta?.last_sync ?? null
-  const lastSyncRelative = (() => {
-    if (!lastSyncValue) return null
-    const parsed = new Date(lastSyncValue)
-    if (Number.isNaN(parsed.getTime())) return null
-    return hasMounted ? formatRelativeTime(parsed) : '—'
-  })()
-  const latestJobStatus = job
-    ? (JOB_STATUS_LABELS[job.status] ?? job.status)
-    : null
-  const jobTimestamp =
-    job?.completed_at ?? job?.started_at ?? job?.created_at ?? null
-  const jobRelative = (() => {
-    if (!jobTimestamp || !hasMounted) return null
-    const parsed = new Date(jobTimestamp)
-    return Number.isNaN(parsed.getTime()) ? null : formatRelativeTime(parsed)
-  })()
+  const lastSyncRelative = relativeTime(syncMeta?.last_sync, hasMounted)
   const isLeader = progress.role_intent === 'leader'
   const guildComplete = progress.guild_status === 'complete'
   const syncComplete =
@@ -199,286 +112,228 @@ export default function OnboardingDashboardClient({
     progress.sync_status === 'not_required'
   const profileComplete = progress.profile_status === 'complete'
   const allStepsComplete = guildComplete && syncComplete && profileComplete
-  const refreshDisabled =
-    pendingAction !== null || progress.sync_status === 'syncing'
+  const [editing, setEditing] = useState(false)
+  const [clusterOpen, setClusterOpen] = useState(false)
+  const current =
+    !guildComplete || editing ? 0 : !syncComplete ? 1 : !profileComplete ? 2 : 3
+  const task = useRef<HTMLDivElement>(null)
+  const previous = useRef(current)
+  useEffect(() => {
+    const changed = previous.current !== current
+    previous.current = current
+    // When a step replaces the control that had focus, continue at the new
+    // task. A background import must not steal focus from a cluster form.
+    if (!changed || !task.current) return
+    const focused = document.activeElement
+    if (focused === document.body || task.current.contains(focused)) {
+      task.current.focus({ preventScroll: true })
+      task.current.scrollIntoView?.({ block: 'start' })
+    }
+  }, [current])
 
   return (
-    <div className="space-y-8">
-      <header className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <div>
-          <p className="text-sm uppercase text-(--accent) tracking-wide">
-            Welcome, {user.displayName || user.email}
-          </p>
-          <h1 className="text-3xl font-semibold text-primary-wh40k">
-            Onboarding Dashboard
-          </h1>
-          <p className="text-sm text-secondary-wh40k">
-            Complete the steps below to finish setting up your guild analytics.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => refreshProgress(true)}
-            loading={pendingAction === 'refresh'}
-            disabled={refreshDisabled}
-            tooltip="Refresh onboarding progress"
-          >
-            <RefreshCw className="mr-2 h-4 w-4" />
-            Refresh
-          </Button>
-          {profileComplete ? (
-            <StatusLabel key="complete" type="success" className="text-xs">
-              <CheckCircle2 className="mr-1 h-4 w-4" />
-              <span>Onboarding complete</span>
-            </StatusLabel>
-          ) : (
-            <StatusLabel key="in-progress" type="pending" className="text-xs">
-              <RefreshCw className="h-4 w-4" />
-              <span>In progress</span>
-            </StatusLabel>
-          )}
-        </div>
-      </header>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card className="border-card-border/60 bg-[color-mix(in_srgb,var(--bg-primary)_60%,transparent)] backdrop-blur-xs">
-          <CardHeader className="space-y-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-lg font-semibold flex items-center gap-2">
-                <Shield className="h-5 w-5 text-(--accent)" />
-                Step 1 - Guild setup
-              </CardTitle>
-              <StatusLabel type={guildStatus.type} size="xs">
-                {guildStatus.label}
-              </StatusLabel>
-            </div>
-            <p className="text-sm text-secondary-wh40k">
-              Choose whether you&apos;re joining an existing guild or
-              registering a new one.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {progress.guild_status === 'failed' && (
-              <StepErrorBanner
-                title="Guild setup failed"
-                message={displayableStepError(progress.guild_error_message)}
-                fallback="Please check the details above and try again."
-              />
-            )}
-
-            <div className="flex gap-2">
-              <Button
-                variant={mode === 'existing_guild' ? 'default' : 'outline'}
-                className={cn('flex-1')}
-                onClick={() => handleModeChange('existing_guild')}
-                loading={pendingAction === 'mode' && mode === 'existing_guild'}
-                disabled={pendingAction !== null && pendingAction !== 'mode'}
-              >
-                Join Existing Guild
-              </Button>
-              <Button
-                variant={mode === 'new_guild' ? 'default' : 'outline'}
-                className={cn('flex-1')}
-                onClick={() => handleModeChange('new_guild')}
-                loading={pendingAction === 'mode' && mode === 'new_guild'}
-                disabled={pendingAction !== null && pendingAction !== 'mode'}
-              >
-                Register New Guild
-              </Button>
-            </div>
-
-            {mode === 'existing_guild' ? (
-              <form
-                className="space-y-4"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  submitExistingGuild()
-                }}
-              >
-                <div className="space-y-2">
-                  <Label htmlFor="existingGuildCode">Guild code</Label>
-                  <p className="text-xs text-secondary-wh40k">
-                    Enter the guild code shown on your guild&rsquo;s overview
-                    screen inside Tacticus.
-                  </p>
-                  <Input
-                    id="existingGuildCode"
-                    placeholder="Enter guild code (e.g. OVJUY)"
-                    value={existingGuildCode}
-                    onChange={(event) =>
-                      setExistingGuildCode(event.target.value.toUpperCase())
-                    }
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  className="w-full"
-                  loading={pendingAction === 'existing'}
-                >
-                  Save guild
-                </Button>
-              </form>
+    <div className="mx-auto max-w-5xl space-y-(--kit-gap) text-primary-wh40k">
+      <PageHeader
+        className="[&>div:first-child]:flex-1 [&>div:first-child]:basis-0 [&>div:last-child]:basis-auto"
+        title="Guild setup"
+        description={user.displayName || user.email}
+        meta={
+          <span role="status">
+            {allStepsComplete ? (
+              <Chip key="done" tone="good">
+                Onboarding complete
+              </Chip>
             ) : (
-              <form
-                method="post"
-                className="space-y-4"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  submitNewGuild()
-                }}
-              >
-                <div className="space-y-2">
-                  <Label htmlFor="newGuildCode">Guild code</Label>
-                  <p className="text-xs text-secondary-wh40k">
-                    Pick a unique 2-7 letter identifier players will use when
-                    joining onboarding.
-                  </p>
-                  <Input
-                    id="newGuildCode"
-                    placeholder="Unique code (2-7 letters)"
-                    value={newGuildCode}
-                    onChange={(event) =>
-                      setNewGuildCode(event.target.value.toUpperCase())
-                    }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="newGuildName">Guild name</Label>
-                  <p className="text-xs text-secondary-wh40k">
-                    This is the display name everyone will see in analytics. You
-                    can tweak it later in guild settings.
-                  </p>
-                  <Input
-                    id="newGuildName"
-                    placeholder="Displayed guild name"
-                    value={newGuildName}
-                    onChange={(event) => setNewGuildName(event.target.value)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="newGuildApiKey">Guild leader API key</Label>
-                  <ol className="text-xs text-secondary-wh40k list-decimal list-inside space-y-0.5 my-1">
-                    <li>
-                      Go to{' '}
-                      <a
-                        href="https://api.tacticusgame.com/"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-(--accent) underline hover:opacity-80"
-                      >
-                        api.tacticusgame.com
-                      </a>
-                    </li>
-                    {/* Player is listed so ONE key also satisfies the Step 3 seat claim (/guild AND /player). */}
-                    <li>
-                      Click &quot;Create New API Key&quot; with read access to:
-                      Guild, Guild Raid &amp; Player
-                    </li>
-                    <li>Copy and paste it below</li>
-                  </ol>
-                  <Input
-                    id="newGuildApiKey"
-                    placeholder="Paste the leader API key"
-                    value={newGuildApiKey}
-                    onChange={(event) => setNewGuildApiKey(event.target.value)}
-                    type="password"
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  className="w-full"
-                  loading={pendingAction === 'new'}
-                >
-                  Register guild
-                </Button>
-              </form>
+              <Chip key="active" tone="neutral">
+                In progress
+              </Chip>
             )}
-
-            {guildComplete && (
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200 flex items-start gap-2">
-                <CheckCircle2 className="h-4 w-4 mt-0.5" />
-                <div>
-                  <p className="font-medium text-emerald-100">
-                    Guild confirmed: {progressGuildLabel}
+          </span>
+        }
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pendingAction !== null}
+            onClick={() => void refreshProgress(true)}
+            className="min-h-11 min-w-11 gap-2 text-sm max-[380px]:w-11 max-[380px]:px-0"
+            aria-busy={pendingAction === 'refresh'}
+          >
+            <RefreshCw aria-hidden="true" className="size-4" />
+            <span className="max-[380px]:sr-only">Refresh</span>
+          </Button>
+        }
+      />
+      {refreshFailed && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-(--card-border) bg-(--warning-bg) p-3 text-sm"
+        >
+          <AlertTriangle
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0"
+          />
+          Could not refresh your setup. Use Refresh to check the latest
+          progress.
+        </div>
+      )}
+      <div className="grid items-start gap-(--kit-gap) lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <Panel as="div" className="lg:p-2">
+          <SetupProgress
+            progress={progress}
+            current={current}
+            guildLabel={progressGuildLabel}
+          />
+        </Panel>
+        <div
+          ref={task}
+          role="group"
+          aria-label="Current setup task"
+          tabIndex={-1}
+          className="min-w-0 scroll-mt-3 space-y-(--kit-gap) rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          {guildComplete && !editing && (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-(--card-border) bg-(--card-bg) px-3 py-2">
+              <div className="flex min-w-0 flex-1 basis-36 items-center gap-2">
+                <Shield
+                  className="size-5 shrink-0 text-(--accent)"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs text-secondary-wh40k">
+                    Guild confirmed
                   </p>
-                  <p className="text-emerald-200/80">
-                    Continue to the data sync step to populate analytics.
+                  <p className="font-semibold wrap-anywhere">
+                    {progressGuildLabel}
                   </p>
                 </div>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={
+                  pendingAction !== null || progress.sync_status === 'syncing'
+                }
+                className="min-h-11 text-sm"
+                onClick={() => setEditing(true)}
+              >
+                Change guild
+              </Button>
+            </div>
+          )}
+          {current === 0 ? (
+            <GuildSetupForm
+              state={progressState}
+              fields={guildSteps}
+              editing={editing && guildComplete}
+              onClose={() => setEditing(false)}
+            />
+          ) : current === 1 ? (
+            <SyncStatusCard
+              progress={progress}
+              status={{ label: syncLabels[progress.sync_status] }}
+              busy={pendingAction !== null}
+              job={job}
+              latestJobStatus={latestJobStatus}
+              jobRelative={jobRelative}
+              lastSyncRelative={lastSyncRelative}
+              syncMetaStatus={syncMeta?.status ?? null}
+              guildComplete={guildComplete}
+              syncComplete={syncComplete}
+              mode={mode}
+              pendingSync={pendingAction === 'sync'}
+              onStartSync={startSync}
+              apiKeyRequired={syncKeyRequired}
+              apiKeyValue={syncApiKey}
+              onApiKeyChange={handleSyncApiKeyChange}
+            />
+          ) : (
+            <ProfileClaimCard
+              progress={progress}
+              status={{ label: 'Verifying player' }}
+              profileComplete={profileComplete}
+              guildComplete={guildComplete}
+              syncComplete={syncComplete}
+              guildAwaitingFirstClaim={awaitingFirstClaim}
+              canSelfClaimSeat={selfClaimSeat}
+              seatClaimed={seatClaimed}
+              onSeatClaimed={markSeatClaimed}
+              pending={pendingAction !== null}
+              onClaimPending={(busy) => setPendingAction(busy ? 'claim' : null)}
+            />
+          )}
+          {current > 1 &&
+            (job || syncMeta || progress.sync_status === 'complete') && (
+              <details className="rounded-xl border border-(--card-border) bg-(--card-bg) px-3 text-sm">
+                <summary className="min-h-11 cursor-pointer rounded-md py-3 font-semibold">
+                  Sync details
+                </summary>
+                <div className="space-y-1 pb-3 wrap-anywhere text-secondary-wh40k">
+                  <p>
+                    {progress.sync_status === 'not_required'
+                      ? 'Your roster was already available.'
+                      : new Intl.NumberFormat('en-US').format(
+                          progress.sync_records_synced
+                        ) + ' records synced'}
+                  </p>
+                  {syncMeta?.last_sync && (
+                    <p>Last sync: {lastSyncRelative ?? '—'}</p>
+                  )}
+                  {job && (
+                    <p>
+                      Latest import · {latestJobStatus} · Attempts{' '}
+                      {job.attempts}/{job.max_attempts}
+                    </p>
+                  )}
+                  {jobRelative && <p>Updated {jobRelative}</p>}
+                </div>
+              </details>
             )}
-          </CardContent>
-        </Card>
-
-        <SyncStatusCard
-          progress={progress}
-          status={syncStatus}
-          job={job}
-          latestJobStatus={latestJobStatus}
-          jobRelative={jobRelative}
-          lastSyncRelative={lastSyncRelative}
-          syncMetaStatus={syncMeta?.status ?? null}
-          guildComplete={guildComplete}
-          syncComplete={syncComplete}
-          mode={mode}
-          pendingSync={pendingAction === 'sync'}
-          onStartSync={startSync}
-          apiKeyRequired={syncKeyRequired}
-          apiKeyValue={syncApiKey}
-          onApiKeyChange={handleSyncApiKeyChange}
-        />
-
-        <ProfileClaimCard
-          progress={progress}
-          status={profileStatus}
-          profileComplete={profileComplete}
-          guildComplete={guildComplete}
-          syncComplete={syncComplete}
-          guildAwaitingFirstClaim={awaitingFirstClaim}
-          canSelfClaimSeat={selfClaimSeat}
-          seatClaimed={seatClaimed}
-          onSeatClaimed={() => setSeatClaimed(true)}
-        />
-      </div>
-
-      {isLeader && (
-        <ClusterOnboardingCard
-          cluster={cluster}
-          clusterGuilds={clusterGuilds}
-          clusterForm={clusterForm}
-          setClusterForm={setClusterForm}
-          clusterGuildForm={clusterGuildForm}
-          setClusterGuildForm={setClusterGuildForm}
-          pendingAction={pendingAction}
-          clusterRequeueTarget={clusterRequeueTarget}
-          onRefresh={() => refreshProgress(true)}
-          onCreateCluster={handleCreateCluster}
-          onAddGuild={handleAddClusterGuild}
-          onRequeueGuild={handleRequeueClusterGuild}
-        />
-      )}
-
-      {allStepsComplete && (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-4 text-sm text-emerald-100 flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5" />
-            <p className="font-semibold text-emerald-50">Onboarding complete</p>
-          </div>
-          <p className="text-emerald-200/80">
-            You&apos;re ready to explore the analytics dashboard. Bookmark the
-            links below or invite fellow guildmates to onboard.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <a
-              href="/dashboard"
-              className="inline-flex items-center justify-center rounded-md bg-accent-wh40k px-3 py-2 text-sm font-medium text-on-accent-wh40k hover:bg-[color-mix(in_srgb,var(--accent)_90%,transparent)] transition-colors"
-            >
-              Go to analytics dashboard
-            </a>
-          </div>
         </div>
+      </div>
+      {isLeader && (
+        <details
+          onToggle={(event) => setClusterOpen(event.currentTarget.open)}
+          className="group rounded-xl border border-(--card-border) bg-(--card-bg)"
+        >
+          <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-2 rounded-xl px-3 py-2 hover:bg-(--hover-bg)">
+            <Network aria-hidden="true" className="size-5 text-(--accent)" />
+            <span className="min-w-0 flex-1 font-semibold wrap-anywhere">
+              {cluster?.display_name || 'Set up a cluster'}
+            </span>
+            <Chip>
+              {cluster
+                ? clusterGuilds.length +
+                  (clusterGuilds.length === 1 ? ' guild' : ' guilds')
+                : 'Optional'}
+            </Chip>
+            <span aria-hidden="true" className="text-lg group-open:hidden">
+              +
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden text-lg group-open:block"
+            >
+              −
+            </span>
+          </summary>
+          {clusterOpen && (
+            <ClusterOnboardingCard
+              cluster={cluster}
+              clusterGuilds={clusterGuilds}
+              clusterForm={clusterForm}
+              setClusterForm={setClusterForm}
+              clusterGuildForm={clusterGuildForm}
+              setClusterGuildForm={setClusterGuildForm}
+              pendingAction={pendingAction}
+              clusterRequeueTarget={clusterRequeueTarget}
+              onRefresh={() => refreshProgress(true)}
+              onCreateCluster={handleCreateCluster}
+              onAddGuild={handleAddClusterGuild}
+              onRequeueGuild={handleRequeueClusterGuild}
+            />
+          )}
+        </details>
       )}
     </div>
   )
