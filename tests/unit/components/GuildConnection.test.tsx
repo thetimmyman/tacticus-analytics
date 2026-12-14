@@ -153,9 +153,17 @@ describe('connection feedback', () => {
     expect(alert).not.toHaveTextContent('example input')
     expect(field().value).toBe('example input')
     expect(field().type).toBe('password')
+    const focusedAfterReset: boolean[] = []
+    const input = field()
+    input.addEventListener('focus', () => {
+      focusedAfterReset.push(
+        input.value === '' && input.type === 'password' && !alert.isConnected
+      )
+    })
     fireEvent.click(button('Clear field'))
     expect(field().value).toBe('')
     expect(field()).toHaveFocus()
+    expect(focusedAfterReset).toEqual([true])
   })
   it('only disconnects after confirmation and never sends a pending draft with removal', async () => {
     const fetcher = vi

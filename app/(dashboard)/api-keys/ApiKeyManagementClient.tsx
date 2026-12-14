@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   Check,
@@ -75,6 +75,7 @@ export default function ApiKeyManagementClient({
   const [result, setResult] = useState<ConnectionResult | null>(null)
   const [confirming, setConfirming] = useState(false)
   const field = useRef<HTMLInputElement>(null)
+  const focusAfterClear = useRef(false)
   const feedback = useRef<HTMLDivElement>(null)
   const guild = formatGuildDisplayLabel(
     { display_name: config.display_name, guild_code: config.guild_code },
@@ -97,6 +98,14 @@ export default function ApiKeyManagementClient({
   useEffect(() => {
     if (result) feedback.current?.focus()
   }, [result])
+
+  // Wait for the input to be empty and the old alert to leave the DOM.
+  // Focusing in the click handler races the previous result's focus effect.
+  useLayoutEffect(() => {
+    if (!focusAfterClear.current || value || result) return
+    focusAfterClear.current = false
+    field.current?.focus()
+  }, [value, result])
 
   function change(next: string) {
     if (lock.current) return
@@ -215,8 +224,8 @@ export default function ApiKeyManagementClient({
                   className="min-h-11 rounded-md px-2 text-sm font-semibold text-primary-wh40k underline underline-offset-4 disabled:opacity-50"
                   disabled={pending}
                   onClick={() => {
+                    focusAfterClear.current = true
                     change('')
-                    field.current?.focus()
                   }}
                 >
                   Clear field
