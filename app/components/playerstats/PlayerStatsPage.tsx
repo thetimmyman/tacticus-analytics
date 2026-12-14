@@ -13,6 +13,7 @@ import PlayerBattleLog from '@/app/components/PlayerBattleLog'
 import TokenAlertNudgeCard from '@/app/components/token-usage/TokenAlertNudgeCard'
 import { usePlayerStatsController } from '@/app/components/playerstats/hooks/usePlayerStatsController'
 import { PlayerStatsDisplay } from './PlayerStatsDisplay'
+import { clusterSeasonReport } from './season-standings'
 import { usePlayerSearchOptimized } from '@/app/lib/hooks/usePerformanceOptimized'
 import { useGuildDisplayLabel } from '@/app/lib/hooks/useGuildDisplayLabel'
 import { canManageHeraldRole } from '@/app/lib/auth/role-predicates'
@@ -79,7 +80,12 @@ export function PlayerStatsPage({
   const searchTerm = controllerState.searchTerm ?? ''
   const selectedPlayer = controllerState.selection.player ?? ''
   const selectedSeasonValue = controllerState.selection.season ?? selectedSeason
-  const playerStats = controllerState.stats
+  const playerStats = useMemo(
+    () =>
+      controllerState.stats &&
+      clusterSeasonReport(controllerState.stats, selectedSeasonValue),
+    [controllerState.stats, selectedSeasonValue]
+  )
   const tokenAvailability = controllerState.tokens
   const supabaseError = controllerState.supabaseError
   const status = controllerState.status
@@ -90,6 +96,14 @@ export function PlayerStatsPage({
     controllerState.context?.resolvedGuild ??
     controllerState.selection.guild ??
     userGuild
+  const pickerValue =
+    Object.entries(controllerState.playerChoices ?? {}).find(
+      ([, option]) =>
+        option.player === selectedPlayer &&
+        option.guild ===
+          (controllerState.selection.pickedGuild ?? resolvedGuild)
+    )?.[0] ?? selectedPlayer
+
   const fetchedResolvedGuildName = useGuildDisplayLabel(resolvedGuild)
   const fetchedUserGuildName = useGuildDisplayLabel(userGuild)
   const resolvedGuildName =
@@ -283,7 +297,7 @@ export function PlayerStatsPage({
                 onSubmit={handleSubmit}
                 className="flex flex-col gap-4 md:flex-row md:items-center"
               >
-                <div className="relative flex-1">
+                <div className="relative min-w-0 flex-1">
                   <Input
                     ref={inputRef}
                     type="text"
@@ -313,7 +327,7 @@ export function PlayerStatsPage({
                           }`}
                           style={{ color: 'var(--text-primary)', opacity: 1 }}
                         >
-                          <span className="block truncate">{player}</span>
+                          <span className="block wrap-anywhere">{player}</span>
                         </button>
                       ))}
                       {filteredPlayers.length === 0 && (
@@ -324,12 +338,13 @@ export function PlayerStatsPage({
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <select
                     aria-label="Select player"
-                    value={selectedPlayer}
+                    title={pickerValue || 'Select a player'}
+                    value={pickerValue}
                     onChange={(event) => handlePlayerSelect(event.target.value)}
-                    className="min-w-[200px] px-3 py-2 border border-(--card-border) rounded-md bg-(--card-bg) text-primary-wh40k"
+                    className="min-w-0 flex-1 appearance-none px-2 py-2 border border-(--card-border) rounded-md bg-(--card-bg) text-primary-wh40k md:w-[clamp(200px,32vw,340px)] md:flex-none"
                     disabled={availablePlayers.length === 0}
                   >
                     <option value="">Select a player</option>

@@ -19,12 +19,13 @@ const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const incompatible = () =>
   new Error('Incompatible local schema; activation refused')
 
-// An upgrade may finish with a shared SQL file. The receipt pins the
-// complete transaction body, including the separator and both files.
+// Older installations may need several shared patches. Pin the complete
+// transaction body, including the order of the files and their separators.
 export async function readMigrationSql(directory, migration) {
   const root = directory instanceof URL ? fileURLToPath(directory) : directory
   const files = [migration.file]
-  if (migration.append !== undefined) files.push(migration.append)
+  if (Array.isArray(migration.append)) files.push(...migration.append)
+  else if (migration.append !== undefined) files.push(migration.append)
   const parts = []
   for (const file of files) {
     if (typeof file !== 'string' || !/^[a-z0-9-]+\.sql$/.test(file))

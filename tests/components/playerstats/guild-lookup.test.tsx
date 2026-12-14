@@ -81,3 +81,25 @@ it('does not delay the viewer’s own report', async () => {
   await act(async () => {})
   expect(api.stats).toHaveBeenCalledExactlyOnceWith('SampleViewer', 'red', '42')
 })
+
+it('keeps a choice of guild separate from the player name sent to the report', async () => {
+  api.players.mockResolvedValue({
+    players: ['SampleGuest · South', 'SampleGuest · West', 'Solo'],
+    guildMap: { Solo: 'red' },
+    choices: {
+      'SampleGuest · South': { player: 'SampleGuest', guild: 'red' },
+      'SampleGuest · West': { player: 'SampleGuest', guild: 'blue' }
+    }
+  })
+  const view = renderHook(() =>
+    usePlayerStatsController({ ...search, hasExplicitGuild: true })
+  )
+  await act(async () => {})
+  await act(async () => view.result.current.selectPlayer('SampleGuest · West'))
+  expect(api.stats).toHaveBeenLastCalledWith('SampleGuest', 'blue', '42')
+  expect(view.result.current.state.selection.player).toBe('SampleGuest')
+  await act(async () => view.result.current.selectPlayer('SampleGuest · South'))
+  expect(api.stats).toHaveBeenLastCalledWith('SampleGuest', 'red', '42')
+  await act(async () => view.result.current.selectPlayer('Solo'))
+  expect(api.stats).toHaveBeenLastCalledWith('Solo', 'red', '42')
+})

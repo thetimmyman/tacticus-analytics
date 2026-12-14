@@ -34,7 +34,8 @@ export const playerStatsReducer = (
       return {
         ...state,
         availablePlayers: action.payload.players,
-        playerGuildMap: action.payload.guildMap
+        playerGuildMap: action.payload.guildMap,
+        playerChoices: action.payload.choices
       }
     case 'SELECT_PLAYER':
       return {
@@ -42,6 +43,7 @@ export const playerStatsReducer = (
         selection: {
           ...state.selection,
           player: action.payload.player,
+          pickedGuild: action.payload.pickedGuild,
           guild: state.selection.guild
         },
         searchTerm: action.payload.player,

@@ -79,10 +79,7 @@ export function useAvailablePlayers(
 
     if (currentRequest !== playersRequestRef.current) return
 
-    const nextPlayersFingerprint = JSON.stringify({
-      players: result.players,
-      guildMap: result.guildMap
-    })
+    const nextPlayersFingerprint = JSON.stringify(result)
 
     const previousPlayers = stateRef.current.availablePlayers
     const previousGuildMap = stateRef.current.playerGuildMap
@@ -104,7 +101,7 @@ export function useAvailablePlayers(
     lastPlayersFingerprintRef.current = nextPlayersFingerprint
     dispatch({
       type: 'SET_AVAILABLE_PLAYERS',
-      payload: { players: result.players, guildMap: result.guildMap }
+      payload: result
     })
   }, [
     clusterCode,

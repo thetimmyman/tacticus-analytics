@@ -23,6 +23,8 @@ export interface HistoricalPerformanceEntry {
   clusterRank?: number
   guildRank?: number
   guild?: string
+  /** This player contributed to multiple guilds during this season. */
+  spansGuilds?: boolean
   bossDetails?: BossDetail[]
   totalPlayersInCluster?: number
   totalPlayersInGuild?: number

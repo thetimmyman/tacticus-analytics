@@ -69,7 +69,11 @@ export function usePlayerSelection(
   )
 
   const selectPlayer = useCallback(
-    (player: string) => {
+    (label: string) => {
+      const choices = stateRef.current.playerChoices
+      const choice =
+        choices && Object.hasOwn(choices, label) ? choices[label] : undefined
+      const player = choice?.player ?? label
       pendingRankingRef.current = null
       bossRankingsFetchedRef.current = ''
       const normalizedPlayer = normalizeText(player)
@@ -79,7 +83,10 @@ export function usePlayerSelection(
       } else {
         dispatch({ type: 'RESET_FOR_PLAYER', payload: { player } })
       }
-      dispatch({ type: 'SELECT_PLAYER', payload: { player } })
+      dispatch({
+        type: 'SELECT_PLAYER',
+        payload: { player, pickedGuild: choice?.guild }
+      })
     },
     [userDisplayName, dispatch]
   )

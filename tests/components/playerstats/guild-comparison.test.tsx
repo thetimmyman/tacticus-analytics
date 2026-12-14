@@ -384,6 +384,33 @@ it('shows unscored cluster targets as unavailable and does not overwrite a measu
   expect(document.body).not.toHaveTextContent('-9999')
 })
 
+it('keeps a secondary guild score visible without displaying the primary guild’s rank', async () => {
+  rpc.mockResolvedValue({ data: [blueAverage] })
+  openReport({
+    ...player,
+    clusterRanking: 0,
+    totalPlayersInCluster: 0,
+    vsClusterAvg: 0,
+    hasClusterComparison: true,
+    historicalPerformance: {
+      '42': {
+        guild: 'blue',
+        vsGuild: 15,
+        vsCluster: 14,
+        clusterRank: 27,
+        totalPlayersInCluster: 130
+      }
+    }
+  })
+  await screen.findByRole('cell', { name: '-20%' })
+  const tile = screen.getByText('vs Cluster Avg').parentElement?.parentElement
+  expect(tile).toHaveTextContent('+0%')
+  expect(tile).not.toHaveTextContent('#27')
+  fireEvent.click(screen.getByRole('button', { name: 'Red' }))
+  expect(tile).toHaveTextContent('+0%')
+  expect(tile).not.toHaveTextContent('#27')
+})
+
 it('keeps a measured tie instead of substituting the home percentage', async () => {
   rpc.mockResolvedValue({
     data: [
