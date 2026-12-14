@@ -249,3 +249,19 @@ export function signInNotice(
       return base
   }
 }
+
+export const pageFailure: RecoveryNotice = {
+  kind: 'failure',
+  title: 'This page could not load',
+  message:
+    'Try opening the page again. If other pages are affected, check service status.',
+  primary: home,
+  help: service
+}
+export const assignmentFailure: RecoveryNotice = {
+  kind: 'failure',
+  title: 'Assignments unavailable',
+  message: 'Try loading the assignments again or return to your dashboard.',
+  primary: dashboard,
+  help: service
+}

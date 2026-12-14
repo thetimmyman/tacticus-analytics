@@ -32,11 +32,7 @@ describe('GlobalError (chunk-reload wiring)', () => {
 
     render(<GlobalError error={error} reset={reset} />)
 
-    expect(
-      screen.getByText(
-        '++ Machine Spirit displeased ++ A grave fault has occurred.'
-      )
-    ).toBeInTheDocument()
+    expect(screen.getByText('The app could not start')).toBeInTheDocument()
     expect(handleChunkLoadError).toHaveBeenCalledWith(error)
     expect(captureSentryException).toHaveBeenCalledWith(
       error,
@@ -74,11 +70,7 @@ describe('GlobalError (chunk-reload wiring)', () => {
 
     render(<GlobalError error={error} reset={reset} />)
 
-    expect(
-      screen.getByText(
-        '++ Machine Spirit displeased ++ A grave fault has occurred.'
-      )
-    ).toBeInTheDocument()
+    expect(screen.getByText('The app could not start')).toBeInTheDocument()
     expect(handleChunkLoadError).toHaveBeenCalledWith(error)
     expect(captureSentryException).not.toHaveBeenCalled()
   })
