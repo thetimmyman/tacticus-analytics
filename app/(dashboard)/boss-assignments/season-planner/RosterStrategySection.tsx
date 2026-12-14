@@ -9,7 +9,12 @@ import {
 import { ArrowRightLeft, Sparkles, Users, ChevronDown } from 'lucide-react'
 import { Panel, Stat } from '@tacticus/ui-kit'
 import { InlineAlert } from '@/app/components/ui/InlineAlert'
-import { fieldClass, quietClass, primaryClass } from './plan-controls'
+import {
+  fieldClass,
+  quietClass,
+  accentSecondaryClass,
+  primaryClass
+} from './plan-controls'
 import { compactSummaryMetric, parseBoundedIntInput } from './planner-format'
 import type {
   RosterStrategyMember,
@@ -191,7 +196,7 @@ export default function RosterStrategySection({
             {!strategy && (
               <button
                 type="button"
-                className={primaryClass}
+                className={accentSecondaryClass}
                 onClick={(event) => start('baseline', event.currentTarget)}
                 disabled={locked}
               >

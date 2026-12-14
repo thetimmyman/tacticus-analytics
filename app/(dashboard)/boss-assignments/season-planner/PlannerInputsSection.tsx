@@ -139,7 +139,7 @@ export default function PlannerInputsSection({
                   />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-secondary-wh40k">
+                  <p className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
                     Season {snapshot.season} · {snapshot.stageCode} ·{' '}
                     {passName(snapshot.loopIndex)}
                   </p>
@@ -147,7 +147,7 @@ export default function PlannerInputsSection({
                     <strong className="text-base leading-snug text-primary-wh40k wrap-anywhere">
                       {name}
                     </strong>
-                    <span className="text-xs text-secondary-wh40k tabular-nums">
+                    <span className="font-mono text-xs text-secondary-wh40k tabular-nums">
                       {hp === null
                         ? 'Health unavailable'
                         : formatNumber(boss.remainingHp) +
@@ -159,7 +159,7 @@ export default function PlannerInputsSection({
                   {hp !== null ? (
                     <div
                       aria-hidden="true"
-                      className="mt-1 h-1.5 overflow-hidden rounded-full bg-(--hover-bg)"
+                      className="mt-1 h-1.5 overflow-hidden rounded-full bg-(--surface-well)"
                     >
                       <div
                         className="h-full rounded-full bg-(--accent)"

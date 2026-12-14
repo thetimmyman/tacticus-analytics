@@ -137,16 +137,20 @@ export function ProfileHeader({ details }: { details: ProfileDetails }) {
               <dl className="flex min-w-0 flex-wrap gap-x-4 gap-y-0.5 pt-1 sm:absolute sm:top-1/2 sm:right-5 sm:-translate-y-1/2 sm:justify-end sm:gap-x-6 sm:pt-0">
                 {details.level != null && (
                   <div className="flex flex-wrap items-baseline gap-1 sm:block">
-                    <dt className="text-xs text-secondary-wh40k">Level</dt>
-                    <dd className="text-sm sm:text-xl font-semibold tabular-nums">
+                    <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+                      Level
+                    </dt>
+                    <dd className="font-mono text-sm font-bold tabular-nums sm:text-xl">
                       {number.format(details.level)}
                     </dd>
                   </div>
                 )}
                 {details.power != null && (
                   <div className="flex flex-wrap items-baseline gap-1 sm:block">
-                    <dt className="text-xs text-secondary-wh40k">Power</dt>
-                    <dd className="text-sm sm:text-xl font-semibold tabular-nums wrap-anywhere">
+                    <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+                      Power
+                    </dt>
+                    <dd className="font-mono text-sm font-bold tabular-nums wrap-anywhere sm:text-xl">
                       {number.format(details.power)}
                     </dd>
                   </div>
@@ -165,7 +169,9 @@ export function ProfileHeader({ details }: { details: ProfileDetails }) {
               {fields.map(({ label, value }) =>
                 value ? (
                   <div className="min-w-0 space-y-0.5" key={label}>
-                    <dt className="text-xs text-secondary-wh40k">{label}</dt>
+                    <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+                      {label}
+                    </dt>
                     <dd className="text-sm font-medium wrap-anywhere">
                       {value}
                     </dd>
@@ -174,7 +180,7 @@ export function ProfileHeader({ details }: { details: ProfileDetails }) {
               )}
               {details.discord && (
                 <div>
-                  <dt className="text-xs text-secondary-wh40k">
+                  <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
                     {local
                       ? 'Local Discord alias'
                       : details.discordLinked

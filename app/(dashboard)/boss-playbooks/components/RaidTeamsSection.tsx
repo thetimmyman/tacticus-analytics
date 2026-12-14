@@ -70,8 +70,10 @@ function Lineup({
         <dl className="grid grid-cols-3 gap-1 border-t border-(--card-border) pt-2 text-xs tabular-nums text-secondary-wh40k">
           {numbers.map(([label, value]) => (
             <div className="min-w-0 last:text-end even:text-center" key={label}>
-              <dt>{label}</dt>
-              <dd className="mt-0.5 font-semibold wrap-anywhere text-primary-wh40k @min-[17rem]/lineup:text-sm">
+              <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em]">
+                {label}
+              </dt>
+              <dd className="mt-0.5 font-mono font-semibold wrap-anywhere text-primary-wh40k @min-[17rem]/lineup:text-sm">
                 {value == null ? (
                   <>
                     <span aria-hidden>—</span>

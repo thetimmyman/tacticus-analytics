@@ -32,7 +32,7 @@ export function QuickStatsCard({ boss }: { boss: Boss }) {
           />
         </span>
         <div className="min-w-0 flex-[1_1_9rem]">
-          <p className="text-xs font-semibold text-secondary-wh40k">
+          <p className="font-mono text-micro font-semibold uppercase tracking-[0.09em] text-secondary-wh40k">
             {boss.faction}
           </p>
           <h2 className="text-lg leading-tight font-bold wrap-anywhere text-primary-wh40k sm:text-2xl">
@@ -54,11 +54,16 @@ export function QuickStatsCard({ boss }: { boss: Boss }) {
               key={label}
               className="flex min-w-0 items-center gap-1 @min-[43rem]/brief:flex-col @min-[43rem]/brief:items-start"
             >
-              <dt className="inline-flex shrink-0 items-center gap-1">
+              <dt className="inline-flex shrink-0 items-center gap-1 font-mono text-micro font-semibold uppercase tracking-[0.08em]">
                 <Icon aria-hidden className="size-3.5" />
                 {label}
               </dt>
-              <dd className="font-semibold wrap-anywhere text-primary-wh40k @min-[43rem]/brief:text-base">
+              <dd
+                className={
+                  'font-semibold wrap-anywhere text-primary-wh40k tabular-nums @min-[43rem]/brief:text-base' +
+                  (typeof value === 'number' ? ' font-mono' : '')
+                }
+              >
                 {value}
               </dd>
             </div>

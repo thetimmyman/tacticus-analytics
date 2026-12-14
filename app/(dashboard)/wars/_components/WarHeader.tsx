@@ -134,7 +134,7 @@ function Guild({
         />
       </div>
       <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 sm:grid-cols-1">
-        <div className="text-xs font-medium text-secondary-wh40k">
+        <div className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
           {opponent ? 'Opponent' : 'Your guild'}
           {known &&
             isRealGuildTag(side.guildTag) &&
@@ -146,7 +146,7 @@ function Guild({
           {name}
         </p>
         {showScore && (
-          <p className="col-start-2 row-span-2 row-start-1 text-xl font-bold sm:col-start-auto sm:row-span-1 sm:row-start-auto sm:mt-1 tracking-tight tabular-nums wrap-anywhere sm:text-3xl">
+          <p className="col-start-2 row-span-2 row-start-1 font-mono text-xl font-bold tracking-tight tabular-nums wrap-anywhere sm:col-start-auto sm:row-span-1 sm:row-start-auto sm:mt-1 sm:text-3xl">
             {side.score === null ? '—' : number.format(side.score)}
           </p>
         )}
@@ -244,7 +244,11 @@ export default function WarHeader({ war }: { war: WarInfo }) {
         <Guild side={war.guild} showScore={showScore} />
         <div className="order-first flex flex-wrap items-center gap-1.5 text-xs font-medium text-secondary-wh40k sm:order-none sm:max-w-40 sm:flex-col">
           <Swords aria-hidden="true" className="size-4 sm:size-5" />
-          {showScore && <span>Official score</span>}
+          {showScore && (
+            <span className="font-mono text-micro font-semibold uppercase tracking-[0.08em]">
+              Official score
+            </span>
+          )}
           <Chip
             className="max-w-full text-xs text-center whitespace-normal"
             tone={
