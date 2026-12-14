@@ -330,7 +330,7 @@ export function AssignedAttackersTable({
         <div>
           <div
             aria-hidden
-            className="hidden grid-cols-[minmax(0,1.45fr)_minmax(0,1.2fr)_4.5rem_5.5rem_6.5rem_minmax(6rem,0.9fr)_1rem] items-end gap-2 border-t border-(--card-border) bg-(--hover-bg) px-(--kit-pad) py-2 text-right text-xs font-semibold text-secondary-wh40k @min-[45rem]/lineup:grid"
+            className="hidden grid-cols-[minmax(0,1.45fr)_minmax(0,1.2fr)_4.5rem_5.5rem_6.5rem_minmax(6rem,0.9fr)_1rem] items-end gap-2 border-t border-(--card-border) bg-(--surface-well) px-(--kit-pad) py-2 text-right font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k @min-[45rem]/lineup:grid"
           >
             <span className="text-left">Player</span>
             <span className="text-left">Target</span>

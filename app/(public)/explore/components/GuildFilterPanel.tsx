@@ -270,10 +270,12 @@ export function GuildFilterPanel({
               ['Damage', comparable ? displayDamage(damage, approximate) : '—']
             ].map(([key, value]) => (
               <div key={key} className="min-w-0">
-                <dt className="text-xs">{key}</dt>
+                <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+                  {key}
+                </dt>
                 <dd
                   data-testid={key === 'Season' ? 'explore-season' : undefined}
-                  className="text-sm font-bold wrap-anywhere text-primary-wh40k tabular-nums sm:text-lg"
+                  className="mt-0.5 font-mono text-sm font-bold wrap-anywhere text-primary-wh40k tabular-nums sm:text-lg"
                 >
                   {loading ? '—' : value}
                 </dd>

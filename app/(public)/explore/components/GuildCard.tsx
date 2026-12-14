@@ -47,8 +47,10 @@ function Metric({
 }) {
   return (
     <div className="min-w-0 space-y-0.5 wrap-anywhere">
-      <dt className="text-xs text-secondary-wh40k">{label}</dt>
-      <dd className="text-sm font-bold text-primary-wh40k tabular-nums sm:text-base">
+      <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+        {label}
+      </dt>
+      <dd className="font-mono text-sm font-bold text-primary-wh40k tabular-nums sm:text-base">
         {value}
         {bar != null && (
           <BarMeter

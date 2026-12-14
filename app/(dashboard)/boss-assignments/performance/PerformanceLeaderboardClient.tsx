@@ -117,8 +117,10 @@ function Summary({
       <dl className="grid grid-cols-4 divide-x divide-(--card-border) py-(--kit-pad) text-center tabular-nums">
         {items.map(([label, value]) => (
           <div key={label} className="min-w-0 px-0.5">
-            <dt className="text-xs text-secondary-wh40k">{label}</dt>
-            <dd className="text-base font-bold wrap-anywhere sm:text-xl">
+            <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+              {label}
+            </dt>
+            <dd className="mt-0.5 font-mono text-base font-bold wrap-anywhere sm:text-xl">
               {value}
             </dd>
           </div>

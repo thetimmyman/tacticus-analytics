@@ -83,8 +83,10 @@ function SummaryStats({
             unoptimized
           />
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold">Tokens ready</h2>
-            <p className="flex flex-wrap items-baseline gap-x-2">
+            <h2 className="font-mono text-micro font-semibold uppercase tracking-[0.09em] text-secondary-wh40k">
+              Tokens ready
+            </h2>
+            <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
               <strong className="text-3xl leading-tight font-bold tracking-tight">
                 {known ? formatNumber(totalTokensAvailable) : '—'}
               </strong>
@@ -108,11 +110,11 @@ function SummaryStats({
                 <button
                   type="button"
                   key={n}
-                  className="no-transition flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) px-0.5 py-1 text-xs hover:inset-ring-1 aria-pressed:border-(--accent) aria-pressed:inset-ring-2 aria-pressed:inset-ring-(--accent)"
+                  className="no-transition flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-(--card-border) bg-(--surface-well) px-0.5 py-1 text-xs hover:bg-(--hover-bg) hover:inset-ring-1 aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
                   aria-pressed={balance === n}
                   onClick={() => onBalance(n === balance ? null : n)}
                 >
-                  <span className="text-xs text-secondary-wh40k">
+                  <span className="font-mono text-micro font-semibold uppercase tracking-[0.06em] text-secondary-wh40k">
                     {n} {n === 1 ? 'token' : 'tokens'}
                   </span>
                   <span aria-hidden className="flex gap-1">
@@ -155,8 +157,12 @@ function SummaryStats({
           ]
         ].map(([label, metric]) => (
           <div key={label} className="text-center">
-            <dt className="text-xs text-secondary-wh40k">{label}</dt>
-            <dd className="text-lg font-bold">{metric}</dd>
+            <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+              {label}
+            </dt>
+            <dd className="mt-0.5 font-mono text-lg font-bold tracking-tight">
+              {metric}
+            </dd>
           </div>
         ))}
       </dl>

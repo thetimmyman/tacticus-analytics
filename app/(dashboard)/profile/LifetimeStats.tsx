@@ -52,7 +52,7 @@ export function LifetimeStats() {
         ]
         return (
           <div className="grid min-w-0 items-stretch gap-3 sm:grid-cols-[minmax(12rem,1fr)_minmax(0,1.25fr)]">
-            <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-(--card-border) bg-linear-to-br from-(--accent)/10 to-(--hover-bg) p-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-(--card-border) bg-(--surface-well) p-3">
               {bestDamage?.bossName && (
                 <BossPortrait
                   bossName={bestDamage.bossName}
@@ -62,11 +62,11 @@ export function LifetimeStats() {
                 />
               )}
               <div className="min-w-0 flex-1 basis-32">
-                <h3 className="inline-flex items-center gap-1.5 text-xs font-medium text-secondary-wh40k">
-                  <Trophy className="size-4 text-accent-wh40k" aria-hidden />
+                <h3 className="inline-flex items-center gap-1.5 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+                  <Trophy className="size-3.5 text-accent-wh40k" aria-hidden />
                   Best raid hit
                 </h3>
-                <strong className="my-0.5 block text-2xl tabular-nums tracking-tight text-primary-wh40k wrap-anywhere">
+                <strong className="my-0.5 block font-mono text-2xl tabular-nums tracking-tight text-primary-wh40k wrap-anywhere">
                   {bestDamage ? number.format(bestDamage.damage) : '—'}
                 </strong>
                 <p className="text-sm text-secondary-wh40k wrap-anywhere">
@@ -81,8 +81,10 @@ export function LifetimeStats() {
             <dl className="grid min-w-0 grid-cols-2 content-evenly gap-x-3 gap-y-2">
               {totals.map((item) => (
                 <div key={item.label}>
-                  <dt className="text-xs text-secondary-wh40k">{item.label}</dt>
-                  <dd className="text-lg font-semibold tabular-nums text-primary-wh40k wrap-anywhere">
+                  <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+                    {item.label}
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-primary-wh40k wrap-anywhere">
                     {number.format(item.count)}
                   </dd>
                 </div>

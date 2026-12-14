@@ -227,8 +227,10 @@ export function CurrentBossAssignmentsPanel({
               field && current && !loading && !attacksMissing && value !== '—'
             const contents = (
               <>
-                <span className="block text-xs">{label}</span>
-                <span className="mt-0.5 block text-base font-bold wrap-anywhere capitalize tabular-nums sm:text-lg">
+                <span className="block font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+                  {label}
+                </span>
+                <span className="mt-0.5 block font-mono text-base font-bold wrap-anywhere capitalize tabular-nums text-primary-wh40k sm:text-lg">
                   {loading ? '—' : value}
                 </span>
               </>
@@ -239,7 +241,7 @@ export function CurrentBossAssignmentsPanel({
                 type="button"
                 aria-pressed={status === field}
                 onClick={() => filter(status === field ? 'all' : field)}
-                className="no-transition min-h-12 min-w-0 rounded-lg border border-(--card-border) bg-(--card-bg) px-0.5 py-1 font-medium hover:bg-(--hover-bg) aria-pressed:bg-accent-wh40k aria-pressed:text-on-accent-wh40k"
+                className="no-transition min-h-12 min-w-0 rounded-lg border border-(--card-border) bg-(--surface-well) px-1 py-1.5 font-medium hover:bg-(--hover-bg) aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
               >
                 {contents}
               </button>

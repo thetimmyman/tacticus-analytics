@@ -347,7 +347,7 @@ function Watch({ replay }: { replay: CommunityReplay }) {
       target="_blank"
       rel="noopener noreferrer"
       aria-label={'Watch ' + replay.title + ' on YouTube (new tab)'}
-      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-3 text-sm font-semibold text-on-cta-wh40k hover:filter-none hover:ring-2 hover:ring-(--accent)"
+      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--primary)_55%,var(--card-border))] bg-(--workspace-current-bg) px-3 text-sm font-semibold text-primary-wh40k transition-colors hover:border-(--primary) hover:bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] hover:filter-none"
     >
       <Play className="size-3.5 fill-current" aria-hidden />
       Watch
@@ -443,8 +443,10 @@ const ReplayCard = memo(function ReplayCard({
           <Encounter replay={replay} />
         </div>
         <div className="text-right">
-          <p className="text-xs text-secondary-wh40k">Damage</p>
-          <p className="text-lg leading-snug font-bold tracking-tight text-primary-wh40k tabular-nums">
+          <p className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+            Damage
+          </p>
+          <p className="font-mono text-lg leading-snug font-bold tracking-tight text-primary-wh40k tabular-nums">
             {replay.damage === null ? '—' : formatNumber(replay.damage)}
           </p>
         </div>

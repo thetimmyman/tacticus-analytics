@@ -249,7 +249,7 @@ function PlayerTokenChart({
             aria-hidden
             className={
               grid +
-              ' rounded-lg bg-(--hover-bg) px-1 py-1.5 text-xs font-medium text-secondary-wh40k'
+              ' rounded-lg border border-(--card-border) bg-(--surface-well) px-2 py-1.5 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k'
             }
           >
             <span>#</span>

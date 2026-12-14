@@ -81,7 +81,7 @@ export function OpeningBoss({
               aria-label={'Claim ' + name}
               onClick={onClaim}
               disabled={disabled}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-2 text-xs font-semibold text-on-cta-wh40k hover:filter-none hover:inset-ring-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--primary) disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--primary)_55%,var(--card-border))] bg-(--workspace-current-bg) px-2.5 text-xs font-semibold text-primary-wh40k transition-colors hover:border-(--primary) hover:bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--primary) disabled:cursor-not-allowed disabled:opacity-60"
             >
               Claim
             </button>

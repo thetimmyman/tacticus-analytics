@@ -101,7 +101,7 @@ function Zones({ zones }: { zones: ZoneCell[] }) {
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-[minmax(0,1.65fr)_1fr_1fr] gap-2 px-(--kit-pad) py-2 text-xs font-semibold text-secondary-wh40k">
+          <div className="grid grid-cols-[minmax(0,1.65fr)_1fr_1fr] gap-2 bg-(--surface-well) px-(--kit-pad) py-2 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
             <span>Zone</span>
             <span className="text-right">Our attacks</span>
             <span className="text-right">Their attacks</span>
@@ -128,7 +128,7 @@ function Zones({ zones }: { zones: ZoneCell[] }) {
                       <span className="min-w-8 sm:order-last">{format(n)}</span>
                       <span
                         aria-hidden="true"
-                        className="h-1 w-full overflow-hidden rounded-full bg-(--card-border) sm:h-1.5"
+                        className="h-1 w-full overflow-hidden rounded-full border border-(--card-border) bg-(--surface-well) sm:h-1.5"
                       >
                         <span
                           className={
