@@ -4,6 +4,7 @@
 
 import { Crosshair, Gauge } from 'lucide-react'
 import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { formatBossHp } from '@/app/lib/briefing/format-boss-hp'
 import type { PrimeTarget } from '@/app/lib/briefing/types'
 
 interface PrimeTargetsCardProps {
@@ -73,7 +74,7 @@ function PrimeTargetsCard({ targets }: PrimeTargetsCardProps) {
                 <div className="flex justify-between text-xs text-secondary-wh40k">
                   <span>HP remaining</span>
                   <span className="font-semibold text-secondary-wh40k">
-                    {Math.round(target.hpPercentage)}%
+                    {formatBossHp(target.hpPercentage, target.thresholdHpPct)}
                   </span>
                 </div>
                 <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--card-border)_60%,transparent)]">

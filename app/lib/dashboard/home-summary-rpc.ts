@@ -331,10 +331,10 @@ export async function getLandingPageRpcData(
       ? (row?.set as number)
       : 0
     const levelCode = deriveStageCodeFromSetAndRarity(setVal, rarity)
+    // Preserve live edges for the main and prime stop checks. Multiplying
+    // first also keeps an exact integer boundary (such as 7%) exact.
     const hpPct =
-      maxHp > 0
-        ? Math.max(0, Math.min(100, Math.round((remaining / maxHp) * 100)))
-        : 0
+      maxHp > 0 ? Math.max(0, Math.min(100, (remaining * 100) / maxHp)) : 0
     const loopIndex =
       typeof row?.loop_index === 'number' && Number.isFinite(row.loop_index)
         ? Math.max(0, Math.trunc(row.loop_index))

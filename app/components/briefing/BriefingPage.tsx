@@ -83,6 +83,18 @@ function isOfficerRole(role: UserRole): boolean {
   return r === 'officer' || r === 'leader' || r === 'admin'
 }
 
+// The home summary may prefix the stage on the display label. The
+// recommendation and prime rows already show it as a separate field.
+function withoutStage<T extends { displayName: string; levelCode: string }>(
+  boss: T
+): T {
+  const prefix = boss.levelCode + ' '
+  const name = boss.displayName.startsWith(prefix)
+    ? boss.displayName.slice(prefix.length).trim()
+    : ''
+  return name ? { ...boss, displayName: name } : boss
+}
+
 function formatTimeRemaining(seconds: number): string {
   if (seconds <= 0) return 'Season ended'
   const days = Math.floor(seconds / 86400)
@@ -103,7 +115,7 @@ export default function BriefingPage({
   forecast,
   nextMoveSignals,
   nextMoveEconomy,
-  primeTargets,
+  primeTargets: receivedPrimes,
   sinceLastVisit,
   canSeeOfficerView = false,
   bossPerformance,
@@ -112,6 +124,10 @@ export default function BriefingPage({
   standing
 }: BriefingPageProps) {
   const hasMounted = useHasMounted()
+  const primeTargets = useMemo(
+    () => receivedPrimes?.map(withoutStage),
+    [receivedPrimes]
+  )
   const season = seasonNumber ?? null
   const isOfficer = isOfficerRole(profile.role)
   const playerName = profile.display_name?.trim() || 'Commander'
@@ -171,7 +187,7 @@ export default function BriefingPage({
         mainBoss: currentBoss
           ? {
               name: currentBoss.name,
-              displayName: currentBoss.displayName,
+              displayName: withoutStage(currentBoss).displayName,
               levelCode: currentBoss.levelCode,
               encounterId: currentBoss.encounterId,
               hpPercentage: currentBoss.hpPercentage,
@@ -292,17 +308,33 @@ export default function BriefingPage({
       <PageHeader
         title={
           <>
-            {officerView ? 'Officer intelligence' : 'Daily briefing'}
+            <span>
+              {officerView ? 'Officer intelligence' : 'Daily briefing'}
+            </span>
             {guildName && <span className="sr-only">{` — ${guildName}`}</span>}
           </>
         }
         description={
-          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 [&>span+span]:border-l [&>span+span]:border-(--card-border) [&>span+span]:pl-2">
-            {guildName && <span>{guildName}</span>}
+          <span className="block wrap-anywhere">
+            {guildName && (
+              <>
+                <span>{guildName}</span>
+                <span aria-hidden="true" className="opacity-60">
+                  {'\u00A0· '}
+                </span>
+              </>
+            )}
             <span className="font-semibold text-primary-wh40k">
               {playerName}
             </span>
-            {rankLabel && <span>{rankLabel}</span>}
+            {rankLabel && (
+              <>
+                <span aria-hidden="true" className="opacity-60">
+                  {'\u00A0· '}
+                </span>
+                <span>{rankLabel}</span>
+              </>
+            )}
           </span>
         }
         meta={
@@ -321,7 +353,7 @@ export default function BriefingPage({
               label="Briefing view"
               semantics="tab"
               idPrefix="briefing-tab"
-              className="w-full sm:w-auto sm:min-w-60 [&>button]:text-sm"
+              className="w-full sm:w-auto sm:min-w-60 [&>button]:min-h-11 [&>button]:text-sm"
               options={[
                 {
                   value: 'member',

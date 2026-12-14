@@ -749,3 +749,93 @@ describe('isStale', () => {
     expect(isStale(old, FRESHNESS_LIMITS_MS.tokens, now)).toBe(true)
   })
 })
+
+describe('next move evidence', () => {
+  it('compares the actual hold candidate even if a different boss appears sooner', () => {
+    const m = deriveNextMove(
+      base({
+        alternatives: [
+          alt({ displayName: 'Other', value: 105000, etaSeconds: HOUR }),
+          alt({ etaSeconds: 5 * HOUR })
+        ]
+      })
+    )
+    expect(m.state).toBe('hold')
+    expect(m.economy?.comparison).toEqual({
+      displayName: 'Tervigon',
+      levelCode: 'M2',
+      value: 150000,
+      etaLabel: '~5h',
+      etaSource: 'history',
+      afterCap: false
+    })
+  })
+  it('distinguishes the earliest comparable boss from the biggest late hit', () => {
+    const m = deriveNextMove(
+      base({
+        alternatives: [
+          alt({ displayName: 'Later', value: 400000, etaSeconds: 25 * HOUR }),
+          alt({ displayName: 'Unknown', value: null, etaSeconds: 2 * HOUR }),
+          alt({ displayName: 'Past', value: 70000, etaSeconds: -HOUR }),
+          alt({
+            displayName: 'Measured',
+            value: 0,
+            etaSeconds: 20 * HOUR,
+            etaSource: 'estimate'
+          })
+        ]
+      })
+    )
+    expect(m.state).toBe('attack')
+    expect(m.economy?.comparison).toMatchObject({
+      displayName: 'Measured',
+      value: 0,
+      etaLabel: '~20h',
+      etaSource: 'estimate',
+      afterCap: true
+    })
+  })
+  it('allows a comparison without implying it arrives before an unknown cap', () => {
+    const m = deriveNextMove(
+      base({
+        tokens: { current: 1, max: 3, nextInSeconds: null },
+        alternatives: [alt()]
+      })
+    )
+    expect(m.state).toBe('attack')
+    expect(m.economy?.comparison?.afterCap).toBeNull()
+    expect(m.detail).not.toMatch(/strongest|before your token/)
+  })
+  it('keeps a small advantage in perspective without claiming the current target hits harder', () => {
+    const m = deriveNextMove(base({ alternatives: [alt({ value: 105000 })] }))
+    expect(m.state).toBe('attack')
+    expect(m.detail).not.toMatch(/strongest|no upcoming boss beats/)
+    expect(m.economy?.comparison?.value).toBe(105000)
+  })
+  it('does not compare missing, stale or unrelated values', () => {
+    for (const input of [
+      base({ currentBossValue: null, alternatives: [alt()] }),
+      base({ alternatives: [alt({ etaSeconds: null })] }),
+      base({ alternatives: [alt({ value: null })] }),
+      base({ alternatives: [alt({ etaSeconds: 0 })] }),
+      base({ alternatives: [alt({ encounterId: 1 })] }),
+      base({ alternatives: [alt({ value: Number.NaN })] }),
+      base({
+        alternatives: [alt()],
+        tokens: { current: 3, max: 3, nextInSeconds: null }
+      })
+    ])
+      expect(deriveNextMove(input).economy?.comparison).toBeUndefined()
+  })
+  it('never calls a live target in bomb range defeated', () => {
+    const m = deriveNextMove(
+      base({
+        mainBoss: { ...aliveBoss, hpPercentage: 0.08 },
+        bombRangeEncounterIds: [0],
+        bombs: { current: 1, max: 1, nextInSeconds: null }
+      })
+    )
+    expect(m.detail).toContain('down to <1%')
+    expect(m.state).toBe('attack')
+  })
+})

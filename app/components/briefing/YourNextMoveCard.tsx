@@ -8,6 +8,9 @@
 import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
 import {
   ArrowRight,
+  ChevronDown,
+  AlertTriangle,
+  Info,
   Crosshair,
   Gauge,
   Pause,
@@ -15,6 +18,12 @@ import {
   HelpCircle,
   Settings
 } from 'lucide-react'
+import {
+  MoveComparison,
+  ArrivalBasis,
+  hasMoveComparison
+} from './MoveComparison'
+import { formatBossHp } from '@/app/lib/briefing/format-boss-hp'
 import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import type {
   NextMove,
@@ -83,7 +92,7 @@ const REASON_CHECK: Partial<
   bomb_available: { tone: 'ok', label: 'Your bomb is ready' },
   no_bomb: { tone: 'warn', label: 'Your bomb is on cooldown' },
   bomb_unknown: { tone: 'info', label: 'Bomb status unavailable' },
-  best_target_now: { tone: 'ok', label: 'Strongest target you can reach' },
+  best_target_now: { tone: 'ok', label: 'A token can be spent now' },
   stronger_target_soon: { tone: 'info', label: 'Stronger target coming up' },
   value_unknown: { tone: 'info', label: 'Not enough history to rank' },
   pace_unknown: { tone: 'info', label: "Can't project upcoming targets" }
@@ -112,36 +121,51 @@ function PrimeBadge({ target }: { target: PrimeTarget }) {
   )
 }
 
-/** A second, textual reading keeps HP clear without colour or motion. */
+/** Ticks mark tenths of a full health bar. Only the text is rounded. */
 function TargetPortrait({
-  target
+  target,
+  stop
 }: {
   target: NonNullable<NextMove['target']>
+  stop?: number | null
 }) {
-  const hp = Math.max(0, Math.min(100, target.hpPercentage))
+  const hp = Number.isFinite(target.hpPercentage)
+    ? Math.max(0, Math.min(100, target.hpPercentage))
+    : 0
   return (
-    <div className="relative isolate grid size-[5.5rem] shrink-0 place-items-center sm:size-[7.5rem]">
+    <div className="relative isolate grid size-[5.5rem] shrink-0 place-items-center @sm/move:size-[7rem] @lg/move:size-[9.5rem]">
       <svg
         className="absolute inset-0 size-full -rotate-90"
-        viewBox="0 0 100 100"
+        viewBox="0 0 120 120"
         fill="none"
-        aria-hidden="true"
+        aria-hidden
       >
         <circle
-          cx="50"
-          cy="50"
-          r="47"
-          stroke="var(--card-border)"
-          strokeWidth="4"
+          cx="60"
+          cy="60"
+          r="53"
+          stroke="var(--text-secondary)"
+          strokeOpacity=".22"
+          strokeWidth="6"
         />
         <circle
-          cx="50"
-          cy="50"
-          r="47"
+          cx="60"
+          cy="60"
+          r="53"
           pathLength="100"
           stroke="var(--primary)"
-          strokeWidth="4"
-          strokeDasharray={`${hp} 100`}
+          strokeWidth="6"
+          strokeDasharray={hp + ' 100'}
+        />
+        <circle
+          cx="60"
+          cy="60"
+          r="58"
+          pathLength="100"
+          stroke="var(--text-primary)"
+          strokeOpacity=".55"
+          strokeWidth="3.5"
+          strokeDasharray="0.38 9.62"
         />
       </svg>
       <BossPortrait
@@ -149,8 +173,12 @@ function TargetPortrait({
         variant="portrait"
         size="large"
         lazy={false}
-        className="size-[82%]! rounded-full!"
+        className="size-[78%]! rounded-full!"
       />
+      <p className="absolute -bottom-1 z-10 whitespace-nowrap rounded-full border border-(--card-border) bg-(--dropdown-bg-solid) px-2 py-0.5 text-xs font-bold tabular-nums text-primary-wh40k shadow-sm @sm/move:px-2.5 @sm/move:text-sm">
+        <span>{formatBossHp(target.hpPercentage, stop) + ' HP'}</span>
+        <span className="sr-only"> remaining</span>
+      </p>
     </div>
   )
 }
@@ -167,9 +195,35 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
         Boolean(c)
     )
 
+  const { target, economy } = move
+  const context = target
+    ? [
+        economy?.waitFor ? 'Now' : null,
+        move.headline.includes(target.displayName) ? null : target.displayName,
+        target.levelCode,
+        target.encounterId === 0
+          ? economy?.waitFor
+            ? null
+            : 'Main boss'
+          : 'Prime ' + target.encounterId
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : null
+  const stop = move.primeTargets?.find(
+    (item) => item.encounterId === target?.encounterId
+  )?.thresholdHpPct
+  const showComparison = hasMoveComparison(target, economy)
+  const hasReasons =
+    checks.length > 0 || move.basis.length > 0 || showComparison
+  const confidence = (
+    <span className="text-xs font-medium text-secondary-wh40k">
+      {CONFIDENCE_LABEL[move.confidence]}
+    </span>
+  )
   return (
     <section
-      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-(--card-border) bg-card-bg"
+      className="@container/move flex min-w-0 flex-col overflow-hidden rounded-xl border border-(--card-border) bg-card-bg"
       data-testid="your-next-move-card"
       aria-label="Your next move"
     >
@@ -184,39 +238,61 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
             backgroundColor: `color-mix(in srgb,${style.color} 9%,transparent)`
           }}
         >
-          <span className="inline-flex shrink-0" aria-hidden="true">
+          <span className="inline-flex shrink-0" aria-hidden>
             {style.icon}
           </span>
           <span>{style.label}</span>
         </span>
       </header>
-
-      <div className="flex grow flex-col gap-2.5 p-(--kit-pad) sm:gap-3">
-        <div className="flex items-center gap-3 sm:gap-5">
-          {move.target && <TargetPortrait target={move.target} />}
-          <div className="min-w-0 space-y-1 wrap-anywhere">
-            {move.target && (
-              <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-secondary-wh40k sm:text-sm">
-                <span className="font-semibold text-primary-wh40k">
-                  {move.target.displayName}
-                </span>
-                <span>{`${move.target.levelCode} · ${move.target.encounterId === 0 ? 'Main' : `Prime ${move.target.encounterId}`}`}</span>
+      <div
+        className="flex grow flex-col justify-center gap-3 p-(--kit-pad) @lg/move:py-4"
+        style={
+          target
+            ? {
+                backgroundImage:
+                  'radial-gradient(ellipse 20rem 15rem at 0% 35%, color-mix(in srgb,var(--primary) 13%,transparent), transparent)'
+              }
+            : undefined
+        }
+      >
+        <div
+          className={
+            target
+              ? 'grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 @lg/move:gap-x-5'
+              : 'space-y-3'
+          }
+        >
+          {target && (
+            <div className="mb-1 @lg/move:row-span-3">
+              <TargetPortrait target={target} stop={stop} />
+            </div>
+          )}
+          <div className="min-w-0 space-y-1.5 wrap-anywhere">
+            {context && (
+              <p className="text-xs font-semibold text-secondary-wh40k @sm/move:text-sm">
+                {context}
               </p>
             )}
-            <h3 className="text-xl font-bold tracking-tight leading-tight text-primary-wh40k sm:text-2xl">
+            <h3 className="text-xl font-bold tracking-tight leading-tight text-primary-wh40k @sm/move:text-2xl @xl/move:text-[1.75rem]">
               {move.headline}
             </h3>
-            {move.target && (
-              <p className="text-xs tabular-nums text-secondary-wh40k sm:text-sm">
-                <span className="font-bold text-primary-wh40k">{`${Math.round(move.target.hpPercentage)}%`}</span>{' '}
-                HP remaining
-              </p>
+          </div>
+          <p className="col-span-full max-w-prose text-sm leading-5 text-secondary-wh40k wrap-anywhere @lg/move:col-start-2">
+            {move.detail}
+          </p>
+          <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1.5 @lg/move:col-start-2">
+            {move.primaryAction && (
+              <Link
+                href={move.primaryAction.href}
+                className="inline-flex min-h-11 items-center justify-between gap-3 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-4 py-2 text-sm font-semibold text-on-cta-wh40k hover:filter-none hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                <span>{move.primaryAction.label}</span>
+                <ArrowRight className="size-4 shrink-0" aria-hidden />
+              </Link>
             )}
+            {!hasReasons && confidence}
           </div>
         </div>
-        <p className="max-w-prose text-sm leading-5 text-secondary-wh40k sm:leading-relaxed">
-          {move.detail}
-        </p>
         {move.primeTargets && move.primeTargets.length > 0 && (
           <ul className="space-y-1.5" aria-label="Live primes to clear">
             {move.primeTargets.map((p) => (
@@ -233,64 +309,56 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
                 <span className="text-secondary-wh40k" aria-hidden>
                   ·
                 </span>
-                <span>{`HP ${Math.round(p.hpPercentage)}%`}</span>
+                <span>{`HP ${formatBossHp(p.hpPercentage, p.thresholdHpPct)}`}</span>
                 <PrimeBadge target={p} />
               </li>
             ))}
           </ul>
         )}
-
-        {move.economy?.waitFor && (
-          <div className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--warning)_5%,transparent)] px-3 py-1.5">
-            <span className="text-xs font-bold uppercase tracking-wide text-primary-wh40k">
-              Wait for
+      </div>
+      {target && showComparison && (
+        <MoveComparison target={target} economy={economy} />
+      )}
+      {hasReasons && (
+        <details className="group/reasons border-t border-(--card-border)">
+          <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-(--kit-pad) py-2 text-primary-wh40k hover:bg-(--hover-bg) focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+            <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+              <ChevronDown
+                className="size-4 group-open/reasons:rotate-180"
+                aria-hidden
+              />
+              <span>Why this move?</span>
             </span>
-            <span className="text-sm font-semibold text-primary-wh40k">
-              {move.economy.waitFor.displayName}
-            </span>
-            <span className="text-xs text-secondary-wh40k">
-              {`${move.economy.waitFor.levelCode} · +${Math.round(move.economy.waitFor.upliftPct)}% · ${move.economy.waitFor.etaLabel}`}
-            </span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          {move.primaryAction && (
-            <Link
-              href={move.primaryAction.href}
-              className="inline-flex min-h-11 items-center justify-between gap-3 rounded-lg bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) px-4 py-2 text-sm font-semibold text-on-cta-wh40k hover:filter-none hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              <span>{move.primaryAction.label}</span>
-              <span className="inline-flex shrink-0" aria-hidden="true">
-                <ArrowRight className="h-4 w-4" aria-hidden />
-              </span>
-            </Link>
-          )}
-          <span className="text-xs font-medium text-secondary-wh40k">
-            {CONFIDENCE_LABEL[move.confidence]}
-          </span>
-        </div>
-
-        {(checks.length > 0 || move.basis.length > 0) && (
-          <div className="mt-auto space-y-2 border-t border-(--card-border) pt-3">
+            {confidence}
+          </summary>
+          <div className="space-y-2.5 px-(--kit-pad) pb-(--kit-pad) pt-1">
+            {showComparison && <ArrivalBasis comparison={economy.comparison} />}
             {checks.length > 0 && (
               <ul
-                className="grid gap-x-3 gap-y-1.5 sm:grid-cols-2"
+                className="grid gap-x-3 gap-y-2 @sm/move:grid-cols-2"
                 aria-label="Decision check"
               >
-                {checks.map((check) => (
-                  <li
-                    key={check.code}
-                    className="flex items-baseline gap-2 text-xs text-secondary-wh40k"
-                  >
-                    <span
-                      className="inline-block size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: TONE_COLOR[check.tone] }}
-                      aria-hidden="true"
-                    />
-                    <span>{check.label}</span>
-                  </li>
-                ))}
+                {checks.map((check) => {
+                  const Icon =
+                    check.tone === 'ok'
+                      ? CheckCircle2
+                      : check.tone === 'warn'
+                        ? AlertTriangle
+                        : Info
+                  return (
+                    <li
+                      key={check.code}
+                      className="flex items-start gap-2 text-sm text-secondary-wh40k"
+                    >
+                      <Icon
+                        aria-hidden
+                        className="mt-0.5 size-4 shrink-0"
+                        style={{ color: TONE_COLOR[check.tone] }}
+                      />
+                      <span>{check.label}</span>
+                    </li>
+                  )
+                })}
               </ul>
             )}
             {move.basis.length > 0 && (
@@ -299,8 +367,8 @@ function YourNextMoveCard({ move }: YourNextMoveCardProps) {
               </p>
             )}
           </div>
-        )}
-      </div>
+        </details>
+      )}
     </section>
   )
 }

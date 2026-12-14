@@ -62,6 +62,15 @@ export interface NextMoveAlternative {
 
 export interface MoveEconomy {
   currentValue: number | null
+  /** A measured main-boss average and a separate arrival estimate. */
+  comparison?: {
+    displayName: string
+    levelCode: string
+    value: number
+    etaLabel: string
+    etaSource: NextMoveAlternative['etaSource']
+    afterCap: boolean | null
+  }
   waitFor?: {
     displayName: string
     levelCode: string

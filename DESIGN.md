@@ -280,7 +280,14 @@ field and its error together.
 
 The five linked figures lead into the personal recommendation and season
 outlook. Keep the action, confidence and underlying checks together. The ring
-around the target portrait repeats the numeric HP value. A short lap path marks
+around the target portrait marks tenths of its health. Keep the numeric
+reading visible with the portrait. Compare the player’s recorded damage per
+token on two aligned tracks with the same zero and maximum. When the timing
+rule selects a future boss, that boss is the comparison. Otherwise show the
+earliest comparable main with an estimated arrival. The explanation opens
+in place and names the evidence behind the timing estimate.
+
+A short lap path marks
 the guild's current lap and its projected destination. Keep stage boss damage
 separate from the token cost of a lap. Hide estimates overtaken by the live
 lap. Token details, announcements, recent changes and personal performance follow

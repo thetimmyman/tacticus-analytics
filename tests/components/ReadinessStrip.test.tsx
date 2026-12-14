@@ -81,6 +81,29 @@ describe('buildReadinessFigures', () => {
     expect(byId(input, 'your-rank').state).toBe('unavailable')
   })
 
+  it.each([
+    [0, '0%'],
+    [0.05, '<1%'],
+    [0.85, '<1%'],
+    [1, '1%'],
+    [99, '99%'],
+    [99.96, '>99%'],
+    [100, '100%']
+  ] as const)(
+    'reports %s percent boss health without rounding away a live edge',
+    (hpPercentage, expected) => {
+      expect(
+        byId(
+          {
+            ...BASE,
+            boss: { displayName: 'Example Boss', hpPercentage, loop: 2 }
+          },
+          'boss'
+        ).value
+      ).toBe(expected)
+    }
+  )
+
   it('formats boss, lap and ranks', () => {
     expect(byId(BASE, 'boss')).toMatchObject({
       value: '42%',

@@ -9,6 +9,13 @@ import { mergeLapProjection } from '@/app/lib/season-forecast/lap-projection-dis
 import SeasonOutlookCard from '@/app/components/briefing/SeasonOutlookCard'
 import SeasonFeasibilityCard from '@/app/components/token-usage/SeasonFeasibilityCard'
 import { LapProjectionOverlay } from '@/app/components/ui/LapProjectionOverlay'
+import { ToastProvider } from '@/app/providers/ToastProvider'
+import {
+  CornerDockProvider,
+  HostedStatusScope
+} from '@/app/providers/CornerDockContext'
+import MonitorTelemetryStrip from '@/app/(dashboard)/_components/MonitorTelemetryStrip'
+import { SyncStatusPanel } from './SyncStatusPanel'
 import BriefingPage from '@/app/components/briefing/BriefingPage'
 
 const meta: Meta = {
@@ -20,6 +27,8 @@ const meta: Meta = {
   beforeEach: ({ id }) => {
     const original = window.fetch
     const bulletin = id.endsWith('--bulletins')
+    const waiting = id.endsWith('--save-a-token')
+    const closing = id.endsWith('--last-hit-point')
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     if (bulletin)
       Object.defineProperty(navigator, 'clipboard', {
@@ -60,18 +69,31 @@ const meta: Meta = {
               }
             : { available: false }
         )
+      if (path === '/api/health/status')
+        return Response.json({ state: 'green', summary: 'Last sync 2m ago' })
+      if (path === '/api/health/telemetry')
+        return Response.json({
+          api_calls_24h: 220,
+          errors_24h: 0,
+          last_poll_at: '2026-10-16T13:28:06Z'
+        })
+      if (path === '/api/sync/freshness')
+        return Response.json({
+          guildCode: 'EXAMPLE',
+          feeds: [{ key: 'raid', cadenceSeconds: 3600, ageSeconds: 120 }]
+        })
       if (path === '/api/player-api-key/sync')
         return Response.json({
           tokenInfo: {
-            tokensAvailable: 2,
+            tokensAvailable: waiting ? 1 : 2,
             nextTokenSeconds: 7320,
             arenaTokens: 12,
             nextArenaTokenSeconds: 1380,
             onslaughtTokens: 3,
             salvageTokens: 1,
             nextSalvageTokenSeconds: 3600,
-            bombsAvailable: 0,
-            nextBombSeconds: 16200
+            bombsAvailable: closing ? 1 : 0,
+            nextBombSeconds: closing ? 0 : 16200
           }
         })
       if (path === '/api/briefing/seen') return Response.json({ ok: true })
@@ -154,112 +176,175 @@ const outlook: SeasonOutlookProjection = {
   }
 }
 
-export const Daily: Story = {
-  render: () => (
-    <ExampleShell role="officer">
-      <BriefingPage
-        profile={{
-          role: 'officer',
-          guild_code: 'EXAMPLE',
-          display_name: 'Example Vanguard',
-          player_id: 'example-member'
-        }}
-        guildName="Example Alliance"
-        seasonNumber="112"
-        canSeeOfficerView
-        hasPlayerApiKey
-        currentBoss={{
-          name: 'Magnus',
-          displayName: 'Magnus',
-          rarity: 'Legendary',
-          levelCode: 'L4',
-          loop: 4,
-          maxHp: 10000000,
-          remainingHp: 6100000,
-          hpPercentage: 61,
-          formattedMaxHp: '10M',
-          formattedRemainingHp: '6.1M',
-          encounterId: 0
-        }}
-        standing={{ guildRank: 28, playerRank: 4 }}
-        forecast={forecast}
-        seasonOutlook={outlook}
-        nextMoveSignals={{ mainWarded: false }}
-        nextMoveEconomy={{
-          currentBossValue: 440000,
-          alternatives: [
-            {
-              name: 'Mortarion',
-              displayName: 'Mortarion',
-              levelCode: 'L5',
-              encounterId: 0,
-              value: 350000,
-              etaSeconds: 14000,
-              etaSource: 'history'
+type DailyScene =
+  'daily' | 'hosted' | 'wait' | 'last' | 'primes' | 'history' | 'both'
+function DailyExample({ scene }: { scene: DailyScene }) {
+  const hosted = scene !== 'daily'
+  const waiting = scene === 'wait'
+  const better = waiting || scene === 'both'
+  const closing = scene === 'last'
+  const primes = scene === 'primes'
+  const hp = closing ? 1 : 6100000
+  const raidTokens = waiting ? 1 : 2
+  return (
+    <ToastProvider>
+      <CornerDockProvider>
+        <ExampleShell
+          role="officer"
+          afterMain={hosted ? <MonitorTelemetryStrip /> : null}
+        >
+          <BriefingPage
+            profile={{
+              role: 'officer',
+              guild_code: 'EXAMPLE',
+              display_name: 'Example Vanguard',
+              player_id: 'example-member'
+            }}
+            guildName="Example Alliance"
+            seasonNumber="112"
+            canSeeOfficerView
+            hasPlayerApiKey
+            currentBoss={{
+              name: 'Magnus',
+              displayName: hosted ? 'L4 Magnus' : 'Magnus',
+              rarity: 'Legendary',
+              levelCode: 'L4',
+              loop: 4,
+              maxHp: 10000000,
+              remainingHp: hp,
+              hpPercentage: hp / 100000,
+              formattedMaxHp: '10M',
+              formattedRemainingHp: closing ? '1' : '6.1M',
+              encounterId: 0
+            }}
+            standing={{ guildRank: 28, playerRank: 4 }}
+            forecast={forecast}
+            seasonOutlook={outlook}
+            nextMoveSignals={{
+              mainWarded: primes,
+              bombRangeEncounterIds: closing ? [0] : []
+            }}
+            nextMoveEconomy={{
+              currentBossValue: scene === 'history' ? null : 428000,
+              alternatives: [
+                {
+                  name: 'Mortarion',
+                  displayName: 'Mortarion',
+                  levelCode: 'L5',
+                  encounterId: 0,
+                  value: better ? 642000 : 350000,
+                  etaSeconds: better ? 4100 : 14000,
+                  etaSource: waiting ? 'estimate' : 'history'
+                }
+              ]
+            }}
+            sinceLastVisit={{
+              isFirstVisit: false,
+              snapshotAtIso: '2026-01-12T09:40:00Z',
+              deltas: [
+                {
+                  kind: 'raid_advanced',
+                  label: 'Your guild reached Magnus',
+                  href: '/boss?season=112'
+                }
+              ]
+            }}
+            primeTargets={
+              primes
+                ? [
+                    {
+                      name: 'Actus',
+                      displayName: 'L4 Actus',
+                      levelCode: 'L4',
+                      encounterId: 1,
+                      hpPercentage: 25.01,
+                      remainingHp: 2501,
+                      behaviour: 'threshold',
+                      thresholdHpPct: 25
+                    }
+                  ]
+                : []
             }
-          ]
-        }}
-        sinceLastVisit={{
-          isFirstVisit: false,
-          snapshotAtIso: '2026-01-12T09:40:00Z',
-          deltas: [
-            {
-              kind: 'raid_advanced',
-              label: 'Your guild reached Magnus',
-              href: '/boss?season=112'
+            tokenData={{
+              guildRaid: { current: raidTokens, max: 3, nextInSeconds: 7320 },
+              bombs: {
+                current: closing ? 1 : 0,
+                max: 1,
+                nextInSeconds: closing ? 0 : 16200
+              }
+            }}
+            bossPerformance={
+              better || scene === 'history' || primes || closing
+                ? undefined
+                : {
+                    overallVsGuildPct: 8,
+                    strongestAlternate: 'Mortarion',
+                    rows: [
+                      {
+                        bossName: 'Magnus',
+                        encounterId: 0,
+                        guildAvg: 358000,
+                        yourTarget: 400000,
+                        targetSource: 'playbook',
+                        yourAvg: 428000,
+                        vsTargetPct: 7,
+                        vsGuildPct: 19.55,
+                        battleCount: 11,
+                        isCurrentTarget: true
+                      },
+                      {
+                        bossName: 'Mortarion',
+                        encounterId: 0,
+                        guildAvg: 337000,
+                        yourTarget: 337000,
+                        targetSource: 'guild',
+                        yourAvg: 350000,
+                        vsTargetPct: 3.86,
+                        vsGuildPct: 3.86,
+                        battleCount: 9,
+                        isCurrentTarget: false
+                      },
+                      {
+                        bossName: 'Ghazghkull',
+                        encounterId: 0,
+                        guildAvg: 410000,
+                        yourTarget: 420000,
+                        targetSource: 'coaching',
+                        yourAvg: 398000,
+                        vsTargetPct: -5.24,
+                        vsGuildPct: -2.93,
+                        battleCount: 6,
+                        isCurrentTarget: false
+                      }
+                    ]
+                  }
             }
-          ]
-        }}
-        primeTargets={[]}
-        tokenData={{
-          guildRaid: { current: 2, max: 3, nextInSeconds: 7320 },
-          bombs: { current: 0, max: 1, nextInSeconds: 16200 }
-        }}
-        bossPerformance={{
-          overallVsGuildPct: 8,
-          strongestAlternate: 'Mortarion',
-          rows: [
-            {
-              bossName: 'Magnus',
-              encounterId: 0,
-              guildAvg: 358000,
-              yourTarget: 400000,
-              targetSource: 'playbook',
-              yourAvg: 428000,
-              vsTargetPct: 7,
-              vsGuildPct: 19.55,
-              battleCount: 11,
-              isCurrentTarget: true
-            },
-            {
-              bossName: 'Mortarion',
-              encounterId: 0,
-              guildAvg: 337000,
-              yourTarget: 337000,
-              targetSource: 'guild',
-              yourAvg: 350000,
-              vsTargetPct: 3.86,
-              vsGuildPct: 3.86,
-              battleCount: 9,
-              isCurrentTarget: false
-            },
-            {
-              bossName: 'Ghazghkull',
-              encounterId: 0,
-              guildAvg: 410000,
-              yourTarget: 420000,
-              targetSource: 'coaching',
-              yourAvg: 398000,
-              vsTargetPct: -5.24,
-              vsGuildPct: -2.93,
-              battleCount: 6,
-              isCurrentTarget: false
-            }
-          ]
-        }}
-      />
-    </ExampleShell>
+          />
+        </ExampleShell>
+        {hosted && (
+          <>
+            <HostedStatusScope />
+            <SyncStatusPanel />
+          </>
+        )}
+      </CornerDockProvider>
+    </ToastProvider>
   )
+}
+export const Daily: Story = { render: () => <DailyExample scene="daily" /> }
+export const Hosted: Story = { render: () => <DailyExample scene="hosted" /> }
+export const SaveAToken: Story = { render: () => <DailyExample scene="wait" /> }
+export const SpendAndRefill: Story = {
+  render: () => <DailyExample scene="both" />
+}
+export const LastHitPoint: Story = {
+  render: () => <DailyExample scene="last" />
+}
+export const PrimeStop: Story = {
+  render: () => <DailyExample scene="primes" />
+}
+export const MissingHistory: Story = {
+  render: () => <DailyExample scene="history" />
 }
 export const FirstVisit: Story = {
   render: () => (

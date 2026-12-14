@@ -125,6 +125,12 @@ that also works with Tab. Clear restores the list, and Escape restores focus.
   Switching tabs never grants access to the officer view.
 - Each readiness figure keeps its own destination and missing-data state.
   Full token balances, refill times and sync failures have text labels.
+- Preserve unrounded boss health through target selection. Zero means defeated.
+  Show a positive remainder below one percent and a prime just above its
+  stop threshold distinctly.
+- Keep the encounter link, confidence and advice visible. Use the player’s
+  recorded damage per token only for comparable main bosses. Identify
+  projected arrival separately and disclose the timing basis on request.
 - Show the current and projected laps together. Label the fraction of stage boss
   HP dealt separately from lap cost. Suppress a projection once the guild passes
   its predicted lap.
