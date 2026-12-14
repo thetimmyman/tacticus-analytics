@@ -85,6 +85,7 @@ export function useAvailablePlayers(
     const previousGuildMap = stateRef.current.playerGuildMap
 
     if (
+      previousGuildMap !== null &&
       Array.isArray(previousPlayers) &&
       Array.isArray(result.players) &&
       previousPlayers.length === result.players.length &&

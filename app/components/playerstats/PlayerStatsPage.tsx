@@ -286,7 +286,7 @@ export function PlayerStatsPage({
             tokenAvailability={tokenAvailability}
             assignments={assignments}
             playerMapping={playerMapping}
-            playerName={currentPlayerName}
+            playerName={controller.seasonPlayerName ?? currentPlayerName}
             guildName={resolvedGuildName}
             resolvedGuildCode={resolvedGuild}
             selectedSeason={selectedSeasonValue}
@@ -308,7 +308,7 @@ export function PlayerStatsPage({
           >
             <PlayerBattleLog
               key={playerComponentKey}
-              playerName={selectedPlayer}
+              playerName={controller.seasonPlayerName ?? selectedPlayer}
               selectedGuild={resolvedGuild}
               selectedSeason={selectedSeasonValue}
               showAllGuilds={false}

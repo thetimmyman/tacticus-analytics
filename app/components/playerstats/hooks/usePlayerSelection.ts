@@ -44,17 +44,21 @@ export function usePlayerSelection(
 
   const pendingRankingRef = useRef<RankingUpdatePayload | null>(null)
   const bossRankingsFetchedRef = useRef<string>('')
+  const previousSelectedGuildRef = useRef(selectedGuild)
 
   useEffect(() => {
-    if (
-      stateRef.current.selection.guild === selectedGuild &&
-      stateRef.current.selection.season === selectedSeason
-    ) {
+    const guildChanged = previousSelectedGuildRef.current !== selectedGuild
+    previousSelectedGuildRef.current = selectedGuild
+    if (!guildChanged && stateRef.current.selection.season === selectedSeason) {
       return
     }
     dispatch({
       type: 'SET_SELECTION',
-      payload: { guild: selectedGuild, season: selectedSeason }
+      payload: {
+        guild: selectedGuild,
+        season: selectedSeason,
+        keepPickedGuild: !guildChanged
+      }
     })
   }, [selectedGuild, selectedSeason, dispatch])
 
@@ -76,14 +80,20 @@ export function usePlayerSelection(
       const player = choice?.player ?? label
       // Never clear a loaded report if its request key would stay the same.
       // A namesake in a different guild is a distinct request.
-      const { selection, context } = stateRef.current
+      const previous = stateRef.current
       const activeGuild =
-        selection.pickedGuild ?? context?.resolvedGuild ?? selection.guild
+        previous.selection.pickedGuild ??
+        previous.context?.resolvedGuild ??
+        previous.selection.guild
       if (
-        player === selection.player &&
+        player === previous.selection.player &&
         (!choice || choice.guild === activeGuild)
-      )
+      ) {
+        if (previous.searchTerm !== player) {
+          dispatch({ type: 'SET_SEARCH_TERM', payload: player })
+        }
         return
+      }
       pendingRankingRef.current = null
       bossRankingsFetchedRef.current = ''
       const normalizedPlayer = normalizeText(player)

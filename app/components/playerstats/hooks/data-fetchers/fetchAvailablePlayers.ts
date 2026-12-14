@@ -21,6 +21,7 @@ export interface FetchAvailablePlayersResult {
   players: string[]
   guildMap: Record<string, string>
   choices?: Record<string, { player: string; guild: string }>
+  seasonNames?: Record<string, string>
 }
 
 type DirectoryPlayer = {
@@ -35,7 +36,18 @@ async function guildsForSeason(
   codes: string[]
 ) {
   const best = new Map<string, DirectoryPlayer>()
+  const byId = new Map<string, { name: string; guild: string }>()
   const counts = new Map<string, Map<string, number>>()
+  // Track every Battle row per (guild, displayName) across all rarities and
+  // zero-damage crashes so alias checks match server SQL identity resolution.
+  const nameOwners = new Map<string, string | null>()
+  const leads = (key: string, guild: string, previous?: string | null) => {
+    const totals = counts.get(key) ?? new Map<string, number>()
+    const hits = (totals.get(guild) ?? 0) + 1
+    totals.set(guild, hits)
+    counts.set(key, totals)
+    return !previous || hits >= (totals.get(previous) ?? 0)
+  }
   let start = 0
   let total: number | null = null
   const pageSize = 5000
@@ -46,14 +58,12 @@ async function guildsForSeason(
     const response = await client
       .from('EOT_GR_data')
       .select(
-        'Guild, displayName, userId',
+        'Guild, displayName, userId, rarity, damageDealt',
         start === 0 ? { count: 'exact' } : {}
       )
       .in('Guild', codes)
       .eq('Season', season)
       .eq('damageType', 'Battle')
-      .in('rarity', ['Legendary', 'Mythic'])
-      .gt('damageDealt', 0)
       .order('startedOn', { ascending: true })
       .order('id', { ascending: true })
       .range(start, end - 1)
@@ -62,55 +72,110 @@ async function guildsForSeason(
     if (total == null || (!response.data.length && total > start)) {
       throw new Error('Player list ended before the last attack')
     }
-    for (const { displayName, Guild, userId } of response.data) {
+    for (const {
+      displayName,
+      Guild,
+      userId,
+      rarity,
+      damageDealt
+    } of response.data) {
       const name = displayName?.trim()
-      if (!name || !Guild || !userId) continue
-      const account = JSON.stringify([userId, name])
-      const totals = counts.get(account) ?? new Map<string, number>()
-      const hits = (totals.get(Guild) ?? 0) + 1
-      totals.set(Guild, hits)
-      counts.set(account, totals)
-      const previous = best.get(account)?.guild_code
-      if (!previous || hits >= (totals.get(previous) ?? 0)) {
+      if (!name || !Guild) continue
+      const ownerKey = JSON.stringify([Guild, name])
+      const accountId =
+        typeof userId === 'string' && userId.trim() ? userId : null
+      if (!accountId) {
+        nameOwners.set(ownerKey, null)
+        continue
+      }
+      if (!nameOwners.has(ownerKey)) {
+        nameOwners.set(ownerKey, accountId)
+      } else if (nameOwners.get(ownerKey) !== accountId) {
+        nameOwners.set(ownerKey, null)
+      }
+      const isQualifying =
+        (rarity === 'Legendary' || rarity === 'Mythic') &&
+        Number(damageDealt ?? 0) > 0
+      if (!isQualifying) continue
+      // Keep each name searchable, and separately count all hits for the
+      // account so a rename cannot split its season across two rosters.
+      if (leads(JSON.stringify([accountId]), Guild, byId.get(accountId)?.guild))
+        byId.set(accountId, { name, guild: Guild })
+      const account = JSON.stringify([accountId, name])
+      if (leads(account, Guild, best.get(account)?.guild_code)) {
         best.set(account, {
           display_name: name,
-          player_id: userId,
+          player_id: accountId,
           guild_code: Guild
         })
       }
     }
     start += response.data.length
   }
-  return [...best.values()]
+  const soleOwner = (name: string, guild: string) =>
+    nameOwners.get(JSON.stringify([guild, name])) ?? null
+  return { entries: [...best.values()], byId, soleOwner }
 }
 
 function pickerResults(
   roster: DirectoryPlayer[],
-  activity: DirectoryPlayer[],
+  activity: Awaited<ReturnType<typeof guildsForSeason>> | undefined,
   guildNames: Map<string, string>
 ): FetchAvailablePlayersResult {
   // Later season rows replace a roster entry only for that same account.
   const groups = new Map<string, Map<string, string>>()
-  for (const info of [...roster, ...activity]) {
+  for (const info of [...roster, ...(activity?.entries ?? [])]) {
     const name = info.display_name?.trim()
     if (!name || !info.guild_code) continue
     const accounts = groups.get(name) ?? new Map<string, string>()
     accounts.set(info.player_id ?? info.guild_code, info.guild_code)
     groups.set(name, accounts)
   }
+  const seasonNames = new Map<string, string>()
+  const unique = new Map<string, DirectoryPlayer | null>()
+  for (const row of roster) {
+    const name = row.display_name?.trim()
+    if (name) unique.set(name, unique.has(name) ? null : row)
+  }
+  const resolve = (member?: DirectoryPlayer | null) => {
+    const id = member?.player_id
+    if (!id || !activity) return
+    const played = activity.byId.get(id)
+    if (!played) return
+    // Resolve the former name only inside its guild. A current member there
+    // takes precedence over historical names in the player report.
+    if (
+      roster.some(
+        (row) =>
+          row.display_name?.trim() === played.name &&
+          row.guild_code === played.guild &&
+          row.player_id !== id
+      )
+    )
+      return
+    if (activity.soleOwner(played.name, played.guild) !== id) return
+    return played
+  }
   const preferred = new Map<string, string>()
   const direct = new Map<string, string>()
   const choices = new Map<string, { player: string; guild: string }>()
   for (const [player, accounts] of groups) {
     const codes = new Set(accounts.values())
+    const member = unique.get(player)
     if (codes.size === 1) {
-      for (const code of codes) direct.set(player, code)
+      const played = resolve(member)
+      for (const code of codes) direct.set(player, played?.guild ?? code)
+      if (
+        played &&
+        played.guild !== member?.guild_code &&
+        played.name !== player
+      )
+        seasonNames.set(player, played.name)
       continue
     }
     // A name-only link may still identify a single current roster member.
-    const members = roster.filter((p) => p.display_name?.trim() === player)
-    const active = members[0]?.player_id
-    if (members.length === 1 && active) {
+    const active = member?.player_id
+    if (active) {
       const code = accounts.get(active)
       if (code) preferred.set(player, code)
     }
@@ -132,6 +197,9 @@ function pickerResults(
     guildMap: Object.fromEntries(
       [...direct, ...preferred].sort(([a], [b]) => a.localeCompare(b))
     ),
+    ...(seasonNames.size
+      ? { seasonNames: Object.fromEntries(seasonNames) }
+      : {}),
     ...(choices.size > 0 ? { choices: Object.fromEntries(choices) } : {})
   }
 }
@@ -224,7 +292,7 @@ export async function fetchAvailablePlayers(
     })
 
     const guildList = Array.from(guildAccumulator).filter(Boolean)
-    let activity: DirectoryPlayer[] = []
+    let activity: Awaited<ReturnType<typeof guildsForSeason>> | undefined
     if (guildList.length > 0) {
       try {
         activity = await guildsForSeason(supabase, season, guildList)
@@ -233,7 +301,7 @@ export async function fetchAvailablePlayers(
       }
     }
 
-    if (!players.length && !activity.length) {
+    if (!players.length && !activity?.entries.length) {
       if (userDisplayName) {
         return {
           players: [userDisplayName],

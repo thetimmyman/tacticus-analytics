@@ -149,8 +149,9 @@ export function useFetchPlayerStats({
   const season = state.selection.season || selectedSeason
 
   // A retry of the seasonal readings must not repeat the slower token lookup.
+  const statsReady = state.stats?.playerKey === playerStatsKey
   useEffect(() => {
-    if (!selectedPlayerName || !resolvedGuild) return
+    if (!selectedPlayerName || !resolvedGuild || !statsReady) return
     let cancelled = false
     // Token fetch is independent: it calls Tacticus (~30s) and must not block render.
     fetchTokenAvailabilityAsync({
@@ -177,6 +178,7 @@ export function useFetchPlayerStats({
   }, [
     selectedPlayerName,
     resolvedGuild,
+    statsReady,
     season,
     selectedGuild,
     userRole,
@@ -185,10 +187,11 @@ export function useFetchPlayerStats({
   ])
 
   useEffect(() => {
-    if (!selectedPlayerName) return
+    if (!selectedPlayerName || !statsReady) return
 
     const currentContext = stateRef.current.context
-    if (!currentContext) return // wait for useServerStats to set context
+    if (!currentContext || stateRef.current.stats?.playerKey !== playerStatsKey)
+      return // wait for useServerStats to set matching stats and context
 
     const resolvedGuild = currentContext.resolvedGuild
     const resolvedClusterCode = currentContext.resolvedClusterCode
@@ -430,6 +433,7 @@ export function useFetchPlayerStats({
   }, [
     playerStatsKey,
     historyKey,
+    statsReady,
     selectedPlayerName,
     season,
     dispatch,

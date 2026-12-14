@@ -21,6 +21,7 @@ export interface PlayerStatsController extends ReturnType<
   typeof useFetchPlayerStats
 > {
   state: PlayerStatsState
+  seasonPlayerName?: string
   supabase: SupabaseClient
   clusterCode: string
   selectPlayer: (player: string) => void
@@ -138,10 +139,30 @@ export function usePlayerStatsController(
     [clusterCode, state.context?.resolvedClusterCode]
   )
 
+  const allowSeasonName =
+    !isRestricted &&
+    !explicitSelection &&
+    !state.selection.pickedGuild &&
+    state.playerGuildMap?.[selectedPlayerName] === resolvedGuild
+  const seasonPlayerName =
+    allowSeasonName &&
+    state.seasonNames &&
+    Object.hasOwn(state.seasonNames, selectedPlayerName)
+      ? state.seasonNames[selectedPlayerName]
+      : undefined
+  // The user can still pick the current roster name. Data lookups use the
+  // former name for this guild and season only.
+  const lookup = seasonPlayerName || selectedPlayerName
   const playerStatsKey = useMemo(
     () =>
-      buildPlayerKey(selectedPlayerName, resolvedGuild, resolvedSeason || ''),
-    [resolvedGuild, resolvedSeason, selectedPlayerName]
+      buildPlayerKey(
+        seasonPlayerName
+          ? JSON.stringify([selectedPlayerName, seasonPlayerName])
+          : selectedPlayerName,
+        resolvedGuild,
+        resolvedSeason || ''
+      ),
+    [resolvedGuild, resolvedSeason, selectedPlayerName, seasonPlayerName]
   )
 
   const lastUpdatedKey = state.lastUpdatedKey
@@ -170,7 +191,7 @@ export function usePlayerStatsController(
     stateRef,
     dispatch,
     calculationsEnabled,
-    selectedPlayerName,
+    selectedPlayerName: lookup,
     resolvedGuild,
     resolvedSeason,
     playerStatsKey
@@ -183,7 +204,7 @@ export function usePlayerStatsController(
     supabaseRef,
     selectedGuild,
     selectedSeason,
-    selectedPlayerName,
+    selectedPlayerName: lookup,
     clusterCode,
     userRole: userRole?.toString() || 'member',
     playerStatsKey,
@@ -196,7 +217,7 @@ export function usePlayerStatsController(
     supabaseRef,
     dispatch,
     calculationsEnabled,
-    selectedPlayerName,
+    selectedPlayerName: lookup,
     resolvedGuild,
     resolvedSeason,
     resolvedClusterCode,
@@ -212,6 +233,7 @@ export function usePlayerStatsController(
 
   return {
     ...history,
+    seasonPlayerName,
     state: awaitingDirectory ? { ...state, status: 'loading' } : state,
     supabase: supabaseRef.current!,
     clusterCode: effectiveClusterCode,
