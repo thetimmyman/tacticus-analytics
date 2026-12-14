@@ -16,7 +16,7 @@ import {
 import { CopyableId } from '@tacticus/ui-kit'
 import type { NewsItem } from '@/app/lib/briefing/announcement'
 
-const kinds = {
+export const announcementKinds = {
   news: { label: 'News', icon: Newspaper },
   feature: { label: 'New feature', icon: Sparkles },
   promo: { label: 'Promo code', icon: Gift },
@@ -67,7 +67,7 @@ export function AnnouncementSlide({
   preview?: boolean
   onDismiss?: () => void
 }) {
-  const { icon: Icon, label } = kinds[item.type]
+  const { icon: Icon, label } = announcementKinds[item.type]
   const title = useRef<HTMLParagraphElement>(null)
   const description = useRef<HTMLParagraphElement>(null)
   const [expanded, setExpanded] = useState(false)

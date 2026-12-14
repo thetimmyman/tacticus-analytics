@@ -1,172 +1,357 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useCarouselManager } from '@/app/(dashboard)/admin/feature-releases/useCarouselManager'
-import { getCarouselTimeRemaining } from '@/app/(dashboard)/admin/feature-releases/carousel-model'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CarouselManager } from '@/app/(dashboard)/admin/feature-releases/CarouselManager'
+import {
+  getCarouselTimeRemaining,
+  localDateInput,
+  prepareUpdate,
+  toDraft,
+  publicationList,
+  type CarouselItem
+} from '@/app/(dashboard)/admin/feature-releases/carousel-model'
 
-const ITEM = {
+const ITEM: CarouselItem = {
   id: 'item-1',
   title: 'Launch',
-  description: null,
-  image_url: null,
+  description: 'A seasonal update',
   link_url: null,
-  link_text: 'Learn More',
-  item_type: 'news' as const,
+  item_type: 'news',
   promo_code: null,
-  background_color: '#000000',
-  text_color: '#ffffff',
-  accent_color: '#ff0000',
   is_active: true,
   priority: 2,
   starts_at: null,
   expires_at: null,
-  display_duration_seconds: 8,
-  created_at: '2026-08-01T00:00:00Z'
+  created_at: '2026-08-01T00:00:00Z',
+  updated_at: '2026-08-01T00:00:00.451832Z'
 }
-const SECOND_ITEM = {
+const second: CarouselItem = {
   ...ITEM,
   id: 'item-2',
   title: 'Second',
   priority: 1
 }
+const promo: CarouselItem = {
+  ...ITEM,
+  id: 'bonus',
+  title: 'Season reward',
+  item_type: 'promo',
+  promo_code: 'TESTCODE'
+}
 
-const response = (body: unknown, ok = true) =>
-  Promise.resolve({
-    ok,
-    json: () => Promise.resolve(body)
-  } as Response)
+function setup(
+  mode:
+    | 'ok'
+    | 'denied'
+    | 'failed'
+    | 'malformed'
+    | 'stale'
+    | 'unknown'
+    | 'slow' = 'ok',
+  initial = [ITEM]
+) {
+  let rows = initial
+  let reads = 0
+  const writes = vi.fn()
+  let finish!: (response: Response) => void
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!init?.method) {
+        reads++
+        if (reads === 1 && mode === 'failed')
+          return Response.json({}, { status: 503 })
+        if (reads === 1 && mode === 'malformed')
+          return Response.json({ items: [{ title: 'Broken' }] })
+        return Response.json({ items: rows })
+      }
+      const url = String(input)
+      const data = init.body ? JSON.parse(String(init.body)) : null
+      writes(url, init.method, new Headers(init.headers).get('if-match'), data)
+      if (mode === 'denied')
+        return Response.json(
+          { error: 'Unexpected service detail' },
+          { status: 400 }
+        )
+      if (mode === 'unknown') return Response.json({}, { status: 503 })
+      if (mode === 'stale') {
+        rows = [
+          {
+            ...ITEM,
+            title: 'A newer revision',
+            updated_at: '2026-08-01T00:44:00Z'
+          }
+        ]
+        return Response.json({}, { status: 409 })
+      }
+      if (mode === 'slow')
+        return new Promise<Response>((resolve) => {
+          finish = resolve
+        })
+      const updated = rows.find((item) => url.endsWith('/' + item.id))
+      if (init.method === 'DELETE' && updated) {
+        rows = rows.filter((item) => item.id !== updated.id)
+        return Response.json({ success: true, id: updated.id })
+      }
+      const item = {
+        ...(updated ?? { ...ITEM, id: 'fresh' }),
+        ...data,
+        updated_at: '2026-08-02T12:00:00Z'
+      }
+      rows = [...rows.filter((row) => row.id !== item.id), item]
+      return Response.json({ item })
+    })
+  )
+  render(<CarouselManager />)
+  return {
+    writes,
+    release: () =>
+      finish(
+        Response.json({
+          item: {
+            ...ITEM,
+            id: 'fresh',
+            title: 'Example',
+            description: null,
+            priority: 0
+          }
+        })
+      )
+  }
+}
+const find = (name: string) => screen.findByRole('button', { name })
+const click = async (name: string) => fireEvent.click(await find(name))
+const set = (name: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(name), { target: { value } })
+const accept = (name: string) =>
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name })
+  )
+afterEach(() => vi.unstubAllGlobals())
 
-describe('useCarouselManager', () => {
-  beforeEach(() => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        if (!init?.method || init.method === 'GET') {
-          return response({ items: [ITEM] })
-        }
-        return response({ item: ITEM })
+describe('Homepage publishing', () => {
+  it.each(['failed', 'malformed'] as const)(
+    'offers a retry on a %s read, without showing an empty list',
+    async (mode) => {
+      setup(mode)
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Could not load'
+      )
+      expect(screen.queryByText('No homepage updates yet')).toBeNull()
+      await click('Retry')
+      expect(await find('Edit Launch')).toBeEnabled()
+    }
+  )
+  it('reviews the real preview and creates a published item once', async () => {
+    const { writes } = setup()
+    await click('New update')
+    set('Headline', 'New item')
+    set('Update type', 'promo')
+    set('Promo code', 'EXAMPLE-CODE')
+    set('Message', 'Read this on home')
+    set('Destination', '/achievements')
+    const preview = within(
+      screen.getByRole('region', { name: 'Member preview' })
+    )
+    expect(preview.getByText('Read this on home')).toBeInTheDocument()
+    expect(preview.getByText('EXAMPLE-CODE')).toBeInTheDocument()
+    expect(preview.queryByRole('link')).toBeNull()
+    await click('Review changes')
+    expect(screen.getByRole('dialog')).toHaveTextContent('New item')
+    expect(writes).not.toHaveBeenCalled()
+    accept('Publish update')
+    await find('Edit New item')
+    expect(writes).toHaveBeenCalledExactlyOnceWith(
+      '/api/admin/carousel',
+      'POST',
+      null,
+      expect.objectContaining({
+        title: 'New item',
+        promo_code: 'EXAMPLE-CODE',
+        link_url: '/achievements',
+        item_type: 'promo',
+        is_active: true
       })
     )
-  })
-
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
-
-  it('loads items and isolates create/save state from the view', async () => {
-    const { result } = renderHook(() => useCarouselManager())
-    await waitFor(() => expect(result.current.loading).toBe(false))
-    expect(result.current.items).toEqual([ITEM])
-
-    act(() => result.current.startCreating())
-    expect(result.current.editingItem?.link_text).toBe('Learn More')
-
-    act(() =>
-      result.current.setEditingItem((current) => ({
-        ...current,
-        title: 'New item'
-      }))
+    expect(writes.mock.calls[0]?.[3]).not.toHaveProperty(
+      'display_duration_seconds'
     )
-    await act(async () => result.current.save())
-
-    expect(fetch).toHaveBeenCalledWith(
-      '/api/admin/carousel',
-      expect.objectContaining({ method: 'POST' })
-    )
-    expect(result.current.editingItem).toBeNull()
-    expect(result.current.success).toBe('Item created successfully')
   })
-
-  it('updates active state locally after a successful request', async () => {
-    const { result } = renderHook(() => useCarouselManager())
-    await waitFor(() => expect(result.current.items).toHaveLength(1))
-
-    await act(async () => result.current.toggleActive(ITEM))
-
-    expect(result.current.items[0]?.is_active).toBe(false)
-    expect(fetch).toHaveBeenCalledWith(
+  it('keeps the draft and explains invalid fields before sending anything', async () => {
+    const { writes } = setup()
+    await click('New update')
+    set('Headline', '  ')
+    await click('Review changes')
+    expect(screen.getByRole('alert')).toHaveTextContent(/headline/i)
+    set('Headline', 'Keep this')
+    set('Destination', 'not a destination')
+    await click('Review changes')
+    expect(screen.getByRole('alert')).toHaveTextContent(/link|destination/i)
+    set('Destination', '')
+    set('Starts', '2099-02-11T10:00')
+    set('Ends', '2099-02-11T09:59')
+    await click('Review changes')
+    expect(screen.getByRole('alert')).toHaveTextContent(/after/i)
+    await click('Cancel edit')
+    accept('Cancel')
+    expect(screen.getByLabelText('Headline')).toHaveValue('Keep this')
+    await click('Cancel edit')
+    accept('Discard draft')
+    expect(writes).not.toHaveBeenCalled()
+    expect(await find('New update')).toBeEnabled()
+  })
+  it('confirms and checks visibility changes against the exact revision', async () => {
+    const { writes } = setup()
+    await click('Hide Launch')
+    accept('Cancel')
+    expect(writes).not.toHaveBeenCalled()
+    await click('Hide Launch')
+    accept('Hide update')
+    expect(await find('Show Launch')).toBeVisible()
+    expect(writes).toHaveBeenCalledExactlyOnceWith(
       '/api/admin/carousel/item-1',
-      expect.objectContaining({ method: 'PUT' })
+      'PUT',
+      JSON.stringify(ITEM.updated_at),
+      { is_active: false }
     )
   })
-
-  it('reports non-OK and malformed load responses', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({ ok: false } as Response)
-    const failed = renderHook(() => useCarouselManager())
-    await waitFor(() => expect(failed.result.current.loading).toBe(false))
-    expect(failed.result.current.error).toBe('Failed to load carousel items')
-    failed.unmount()
-
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: () => Promise.reject(new SyntaxError('invalid json'))
-    } as Response)
-    const malformed = renderHook(() => useCarouselManager())
-    await waitFor(() => expect(malformed.result.current.loading).toBe(false))
-    expect(malformed.result.current.error).toBe('Failed to load carousel items')
+  it('requires a named deletion review and removes only the confirmed item', async () => {
+    const { writes } = setup('ok', [ITEM, second])
+    await click('Delete Launch')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Launch')
+    accept('Delete update')
+    await waitFor(() => expect(screen.queryByText('Launch')).toBeNull())
+    expect(await find('Edit Second')).toBeEnabled()
+    expect(writes).toHaveBeenCalledExactlyOnceWith(
+      '/api/admin/carousel/item-1',
+      'DELETE',
+      JSON.stringify(ITEM.updated_at),
+      null
+    )
   })
-
-  it('surfaces API save errors without closing the editor', async () => {
-    const { result } = renderHook(() => useCarouselManager())
-    await waitFor(() => expect(result.current.loading).toBe(false))
-    act(() => result.current.startCreating())
-    act(() =>
-      result.current.setEditingItem((current) => ({
-        ...current,
-        title: 'Rejected item'
-      }))
-    )
-    vi.mocked(fetch).mockResolvedValueOnce(
-      await response({ error: 'Policy rejected the item' }, false)
-    )
-
-    await act(async () => result.current.save())
-
-    expect(result.current.error).toBe('Policy rejected the item')
-    expect(result.current.editingItem?.title).toBe('Rejected item')
+  it('updates priority and restores the same order as the briefing', async () => {
+    setup('ok', [ITEM, second])
+    await click('Edit Second')
+    set('Priority', '20')
+    await click('Review changes')
+    accept('Save changes')
+    await find('Edit Second')
+    expect(
+      screen.getAllByRole('button', { name: /^Edit / })[0]
+    ).toHaveAccessibleName('Edit Second')
   })
-
-  it('deletes confirmed items locally', async () => {
-    vi.stubGlobal(
-      'confirm',
-      vi.fn(() => true)
-    )
-    const { result } = renderHook(() => useCarouselManager())
-    await waitFor(() => expect(result.current.items).toHaveLength(1))
-
-    await act(async () => result.current.remove(ITEM.id))
-
-    expect(result.current.items).toEqual([])
-    expect(fetch).toHaveBeenCalledWith('/api/admin/carousel/item-1', {
-      method: 'DELETE'
+  it('preserves a conflicting draft next to the current item without overwriting', async () => {
+    const { writes } = setup('stale')
+    await click('Edit Launch')
+    set('Headline', 'My draft')
+    await click('Review changes')
+    accept('Save changes')
+    expect(await screen.findByText('A newer revision')).toBeInTheDocument()
+    expect(screen.getByLabelText('Headline')).toHaveValue('My draft')
+    expect(
+      screen.getByRole('button', { name: 'Review changes' })
+    ).toBeDisabled()
+    await click('Keep as new draft')
+    expect(screen.getByLabelText('Headline')).toHaveValue('My draft')
+    expect(screen.getByLabelText('Show on homepage')).not.toBeChecked()
+    expect(writes).toHaveBeenCalledTimes(1)
+  })
+  it.each(['denied', 'unknown'] as const)(
+    'keeps a rejected or uncertain %s draft without reporting success',
+    async (mode) => {
+      setup(mode)
+      await click('New update')
+      set('Headline', 'Keep this')
+      await click('Review changes')
+      accept('Publish update')
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        mode === 'denied' ? /could not save/i : /could not confirm/i
+      )
+      expect(screen.getByLabelText('Headline')).toHaveValue('Keep this')
+      expect(screen.queryByText(/Unexpected service detail/)).toBeNull()
+    }
+  )
+  it('prevents duplicate posting during a pending confirmation', async () => {
+    const { writes, release } = setup('slow')
+    await click('New update')
+    set('Headline', 'Example')
+    await click('Review changes')
+    const send = within(screen.getByRole('dialog')).getByRole('button', {
+      name: 'Publish update'
     })
+    fireEvent.click(send)
+    fireEvent.click(send)
+    expect(writes).toHaveBeenCalledTimes(1)
+    await act(async () => release())
+    expect(await find('Edit Example')).toBeEnabled()
   })
-
-  it('re-sorts items after priority updates', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      await response({ items: [ITEM, SECOND_ITEM] })
-    )
-    const { result } = renderHook(() => useCarouselManager())
-    await waitFor(() => expect(result.current.items).toHaveLength(2))
-
-    await act(async () => result.current.updatePriority(SECOND_ITEM, 3))
-
-    expect(result.current.items.map((item) => item.id)).toEqual([
-      'item-2',
-      'item-1'
-    ])
-  })
-
-  it('reports clipboard rejection without claiming success', async () => {
+  it('offers manual copying if the clipboard rejects a promo code', async () => {
     vi.stubGlobal('navigator', {
       clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) }
     })
-    const { result } = renderHook(() => useCarouselManager())
-    await waitFor(() => expect(result.current.loading).toBe(false))
+    setup('ok', [promo])
+    await click('Copy promo code')
+    expect(await screen.findByText(/Could not copy/)).toBeInTheDocument()
+    expect(screen.queryByText('Copied')).toBeNull()
+  })
+})
 
-    await act(async () => result.current.copyPromoCode('PROMO'))
-
-    expect(result.current.copiedCode).toBeNull()
-    expect(result.current.error).toBe('Failed to copy promo code')
+describe('Briefing publication windows', () => {
+  const now = Date.parse('2026-11-07T13:10:00Z')
+  it('preserves an untouched timestamp including its time zone and fractional seconds', () => {
+    const scheduled = {
+      ...ITEM,
+      starts_at: '2026-11-09T16:37:50.78017+03:00',
+      expires_at: '2026-11-10T09:15:29.60472+01:00'
+    }
+    const draft = toDraft(scheduled)
+    expect(draft.starts_at).toBe(localDateInput(scheduled.starts_at))
+    expect(prepareUpdate(draft, scheduled, now)).toMatchObject({
+      data: { starts_at: scheduled.starts_at, expires_at: scheduled.expires_at }
+    })
+    const edited = prepareUpdate(
+      {
+        ...draft,
+        starts_at: '2026-11-08T17:30',
+        item_type: 'news',
+        promo_code: 'OLD'
+      },
+      scheduled,
+      now
+    )
+    expect(edited).toMatchObject({
+      data: {
+        starts_at: new Date(2026, 10, 8, 17, 30).toISOString(),
+        promo_code: null
+      }
+    })
+  })
+  it('classifies the first ten visible entries after excluding scheduled, expired and hidden records', () => {
+    const entries = [
+      { ...ITEM, id: 'future', starts_at: new Date(now + 1).toISOString() },
+      { ...ITEM, id: 'expired', expires_at: new Date(now).toISOString() },
+      { ...ITEM, id: 'hidden', is_active: false },
+      ...Array.from({ length: 11 }, (_, index) => ({
+        ...ITEM,
+        id: 'entry-' + index,
+        priority: index
+      }))
+    ]
+    const list = publicationList(entries, now)
+    const status = (id: string) =>
+      list.find((row) => row.item.id === id)?.status
+    expect(list.filter((row) => row.status === 'On home')).toHaveLength(10)
+    expect(status('future')).toBe('Scheduled')
+    expect(status('expired')).toBe('Expired')
+    expect(status('hidden')).toBe('Hidden')
+    expect(status('entry-0')).toBe('Waiting')
+    expect(list[0]?.item.id).toBe('entry-10')
   })
 })
 

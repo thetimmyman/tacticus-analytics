@@ -49,150 +49,99 @@ describe('/api/admin/carousel/[id]', () => {
     DELETE = routeModule.DELETE
   })
 
-  describe('PUT /api/admin/carousel/[id]', () => {
-    it('returns 403 when user is not admin', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: false }
-      })
-
-      const request = new NextRequest('http://localhost/api/admin/carousel/1', {
-        method: 'PUT',
-        body: JSON.stringify({ title: 'Updated' })
-      })
-
-      const response = await PUT(request, {
-        params: Promise.resolve({ id: '1' })
-      })
-      expect(response.status).toBe(403)
-    })
-
-    it('updates carousel item successfully', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: true }
-      })
-
-      const updateMock = vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          select: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({
-              data: { id: 1, title: 'Updated Title' },
-              error: null
+  const endpoint = 'http://localhost/api/admin/carousel/example'
+  const revision = '2026-02-19T17:40:31.831002+00:00'
+  const invoke = (method: 'PUT' | 'DELETE', version?: string) => {
+    const request = new NextRequest(endpoint, {
+      method,
+      headers: version ? { 'If-Match': version } : {},
+      body:
+        method === 'PUT'
+          ? JSON.stringify({
+              title: 'Updated Title',
+              description: 'New description',
+              is_active: true
             })
-          })
-        })
-      })
-
-      mockSupabase.from.mockReturnValue({
-        update: updateMock
-      })
-
-      const request = new NextRequest('http://localhost/api/admin/carousel/1', {
-        method: 'PUT',
-        body: JSON.stringify({
-          title: 'Updated Title',
-          description: 'New description',
-          is_active: true
-        })
-      })
-
-      const response = await PUT(request, {
-        params: Promise.resolve({ id: '1' })
-      })
-      const body = await response.json()
-
+          : undefined
+    })
+    return (method === 'PUT' ? PUT : DELETE)(request, {
+      params: Promise.resolve({ id: 'example' })
+    })
+  }
+  function client(
+    data: Record<string, unknown> | null,
+    error?: { message: string }
+  ) {
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      delete: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data, error: error ?? null })
+    }
+    mockSupabase.from.mockReturnValue(query)
+    mockRequireAuth.mockResolvedValue({ profile: { is_app_admin: true } })
+    return query
+  }
+  describe.each(['PUT', 'DELETE'] as const)('%s a homepage item', (method) => {
+    it('returns 403 to a non-admin', async () => {
+      mockRequireAuth.mockResolvedValue({ profile: { is_app_admin: false } })
+      expect((await invoke(method)).status).toBe(403)
+      expect(mockSupabase.from).not.toHaveBeenCalled()
+    })
+    it('accepts a current revision, preserving the precision of the condition', async () => {
+      const query = client({ id: 'example', title: 'Updated Title' })
+      const response = await invoke(method, JSON.stringify(revision))
       expect(response.status).toBe(200)
-      expect(body.item.title).toBe('Updated Title')
-    })
-
-    it('returns 500 on database error', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: true }
-      })
-
-      mockSupabase.from.mockReturnValue({
-        update: vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({
-                data: null,
-                error: { message: 'Update failed' }
-              })
-            })
-          })
-        })
-      })
-
-      const request = new NextRequest('http://localhost/api/admin/carousel/1', {
-        method: 'PUT',
-        body: JSON.stringify({ title: 'Updated' })
-      })
-
-      const response = await PUT(request, {
-        params: Promise.resolve({ id: '1' })
-      })
-      expect(response.status).toBe(500)
-    })
-  })
-
-  describe('DELETE /api/admin/carousel/[id]', () => {
-    it('returns 403 when user is not admin', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: false }
-      })
-
-      const request = new NextRequest('http://localhost/api/admin/carousel/1', {
-        method: 'DELETE'
-      })
-
-      const response = await DELETE(request, {
-        params: Promise.resolve({ id: '1' })
-      })
-      expect(response.status).toBe(403)
-    })
-
-    it('deletes carousel item successfully', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: true }
-      })
-
-      mockSupabase.from.mockReturnValue({
-        delete: vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({ error: null })
-        })
-      })
-
-      const request = new NextRequest('http://localhost/api/admin/carousel/1', {
-        method: 'DELETE'
-      })
-
-      const response = await DELETE(request, {
-        params: Promise.resolve({ id: '1' })
-      })
       const body = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(body.success).toBe(true)
+      if (method === 'PUT') {
+        expect(body.item.title).toBe('Updated Title')
+        expect(query.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: 'Updated Title',
+            description: 'New description',
+            is_active: true,
+            updated_at: expect.any(String)
+          })
+        )
+      } else {
+        expect(body.success).toBe(true)
+        expect(query.delete).toHaveBeenCalledTimes(1)
+      }
+      expect(query.eq).toHaveBeenCalledWith('id', 'example')
+      expect(query.eq).toHaveBeenCalledWith('updated_at', revision)
+      expect(query.maybeSingle).toHaveBeenCalledTimes(1)
     })
-
-    it('returns 500 on database error', async () => {
-      mockRequireAuth.mockResolvedValue({
-        profile: { is_app_admin: true }
+    it('keeps an older caller working with the version read on arrival', async () => {
+      const query = client({ id: 'example', title: 'Updated Title' })
+      query.maybeSingle.mockResolvedValueOnce({
+        data: { updated_at: revision },
+        error: null
       })
-
-      mockSupabase.from.mockReturnValue({
-        delete: vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({ error: { message: 'Delete failed' } })
-        })
-      })
-
-      const request = new NextRequest('http://localhost/api/admin/carousel/1', {
-        method: 'DELETE'
-      })
-
-      const response = await DELETE(request, {
-        params: Promise.resolve({ id: '1' })
-      })
+      expect((await invoke(method)).status).toBe(200)
+      expect(query.eq).toHaveBeenCalledWith('updated_at', revision)
+    })
+    it('checks null timestamps as null', async () => {
+      const query = client({ id: 'example' })
+      expect((await invoke(method, '"initial"')).status).toBe(200)
+      expect(query.is).toHaveBeenCalledWith('updated_at', null)
+    })
+    it('reports a conflict when the item was changed or removed', async () => {
+      client(null)
+      expect((await invoke(method, JSON.stringify(revision))).status).toBe(409)
+    })
+    it('does not write an invalid revision', async () => {
+      const query = client(null)
+      expect((await invoke(method, '"unknown"')).status).toBe(400)
+      expect(query.update).not.toHaveBeenCalled()
+      expect(query.delete).not.toHaveBeenCalled()
+    })
+    it('returns a generic 500 on database error', async () => {
+      client(null, { message: 'example database failure' })
+      const response = await invoke(method, JSON.stringify(revision))
       expect(response.status).toBe(500)
+      expect(await response.text()).not.toContain('example database failure')
     })
   })
 })
