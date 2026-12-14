@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO extensions, public, pg_catalog;
-SELECT plan(11);
+SELECT plan(16);
 
 INSERT INTO public.clusters (id, cluster_code, display_name)
 VALUES ('00000000-0000-0000-0000-00000000aabb', 'SYNQ', 'Synthetic group');
@@ -41,6 +41,45 @@ SELECT ok((SELECT sum(total_damage) = 320 AND sum(hit_count) = 2 AND sum(crash_c
           'both loops follow the roster ID and exclude a namesake');
 SELECT ok(NOT EXISTS (SELECT 1 FROM public.get_player_damage_by_boss_loop('SYNQ1','9900','Shared')),
           'ambiguous names produce no loop totals');
+
+-- The cluster counts a player once, on their largest qualifying guild sample.
+INSERT INTO public.guild_config (guild_code, display_name, cluster_code, cluster_id)
+VALUES ('SYNQ2', 'Visitor guild', 'SYNQ', '00000000-0000-0000-0000-00000000aabb');
+INSERT INTO public."EOT_GR_data"
+  ("Guild", "Season", "userId", "displayName", "Name", rarity, set,
+   "encounterId", "damageType", "damageDealt", "maxHp", "remainingHp", "loopIndex")
+VALUES
+  ('SYNQ1','9902','synthetic-moving','Earlier','Sample','Legendary',2,0,'Battle',100,500,400,0),
+  ('SYNQ1','9902','synthetic-moving','Later','Sample','Legendary',2,0,'Battle',100,500,400,1),
+  ('SYNQ1','9902','synthetic-moving','Later','Sample','Legendary',2,0,'Battle',0,500,400,1),
+  ('SYNQ2','9902','synthetic-moving','Later','Sample','Legendary',2,0,'Battle',340,500,160,1),
+  ('SYNQ2','9902','synthetic-moving','Later','Sample','Legendary',2,0,'Battle',10,500,0,1),
+  ('SYNQ2','9902','synthetic-moving','Later','Sample','Legendary',2,0,'Battle',20,500,0,1),
+  ('SYNQ1','9902','synthetic-peer','Later','Sample','Legendary',2,0,'Battle',200,500,300,0),
+  ('SYNQ2','9902','synthetic-other','Other','Sample','Legendary',2,0,'Battle',60,500,440,0);
+
+SET LOCAL ROLE service_role;
+CREATE TEMP TABLE positions ON COMMIT DROP AS
+SELECT r.* FROM (VALUES ('synthetic-moving','SYNQ1'), ('synthetic-moving','SYNQ2'),
+                       ('synthetic-peer','SYNQ1'), ('synthetic-other','SYNQ2')) AS sample(uid, code)
+CROSS JOIN LATERAL public.get_player_performance_in_cluster(sample.uid, sample.code, 'SYNQ', '9902') r;
+RESET ROLE;
+SELECT ok((SELECT cluster_rank = 2 AND total_players_in_cluster = 3 AND round(vs_cluster_pct, 1) = -37.5
+           FROM positions WHERE player_name = 'synthetic-moving' AND guild_code = 'SYNQ1'),
+          'the primary guild percentage and rank use the same attacks');
+SELECT ok((SELECT guild_rank = 2 AND total_players_in_guild = 2 AND total_damage = 200 AND battle_count = 3
+                  AND round(vs_guild_pct, 1) = -25
+           FROM positions WHERE player_name = 'synthetic-moving' AND guild_code = 'SYNQ1'),
+          'a renamed member keeps all local attempts without scoring the crash');
+SELECT ok((SELECT cluster_rank = 0 AND guild_rank = 1 AND round(vs_cluster_pct, 1) = 112.5
+           FROM positions WHERE player_name = 'synthetic-moving' AND guild_code = 'SYNQ2'),
+          'the other guild keeps its own score without borrowing a cluster place');
+SELECT ok((SELECT cluster_rank = 1 AND total_players_in_cluster = 3
+           FROM positions WHERE player_name = 'synthetic-peer'),
+          'a higher secondary score does not displace another member');
+SELECT ok((SELECT cluster_rank = 3 AND total_players_in_cluster = 3
+           FROM positions WHERE player_name = 'synthetic-other'),
+          'a transfer cannot inflate the size of the ranked field');
 
 SELECT * FROM finish();
 ROLLBACK;

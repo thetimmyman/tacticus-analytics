@@ -153,7 +153,7 @@ test('parityErrors flags a classification that names a missing file', () => {
 test('checkParity is green on the current tree', () => {
   const report = checkParity()
   assert.deepEqual(report.errors, [])
-  assert.equal(report.appliedCount, 8)
+  assert.equal(report.appliedCount, 9)
   assert.equal(report.classifiedCount, report.fileCount - report.appliedCount)
 })
 

@@ -139,12 +139,14 @@ test('a shared final step is pinned and rechecked before the upgrade runs', asyn
     join(f.schemaDirectory, 'migrations', step.file),
     'utf8'
   )
+  const middle = 'SELECT 1.5;'
   const last = 'SELECT 2;'
-  step.append = '002-shared.sql'
+  step.append = ['002-shared.sql', '003-shared.sql']
+  await writeFile(join(f.schemaDirectory, 'migrations', step.append[0]), middle)
   step.sha256 = createHash('sha256')
-    .update(first + '\n' + last)
+    .update([first, middle, last].join('\n'))
     .digest('hex')
-  const file = join(f.schemaDirectory, 'migrations', step.append)
+  const file = join(f.schemaDirectory, 'migrations', step.append[1])
   await writeFile(file, last)
   await writeFile(manifest, JSON.stringify([step]))
   const plan = await prepareSchema(f)
@@ -159,7 +161,7 @@ test('a shared final step is pinned and rechecked before the upgrade runs', asyn
   await writeFile(file, last)
   await completeSchema({ ...f, plan, psql })
   assert.equal(queries.length, 1)
-  assert.ok(queries[0].includes(first + '\n' + last))
+  assert.ok(queries[0].includes([first, middle, last].join('\n')))
   assert.ok(queries[0].includes(step.sha256))
 })
 test('a committed target receipt completes an interrupted marker without applying SQL twice', async () => {

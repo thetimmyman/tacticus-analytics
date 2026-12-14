@@ -94,17 +94,17 @@ export function PlayerOverview({
     Number.isFinite(playerStats.vsClusterAvg) &&
     (playerStats.hasClusterComparison != null || playerStats.vsClusterAvg !== 0)
       ? playerStats.vsClusterAvg
-      : (seasonEntry?.vsCluster ?? playerStats.vsClusterAvg ?? VS_GUILD_NA)
+      : (guildEntry?.vsCluster ?? playerStats.vsClusterAvg ?? VS_GUILD_NA)
 
   const effectiveClusterRank =
     playerStats.clusterRanking && playerStats.clusterRanking > 0
       ? playerStats.clusterRanking
-      : seasonEntry?.clusterRank
+      : guildEntry?.clusterRank
 
   const effectiveClusterTotal =
     playerStats.totalPlayersInCluster && playerStats.totalPlayersInCluster > 0
       ? playerStats.totalPlayersInCluster
-      : seasonEntry?.totalPlayersInCluster
+      : guildEntry?.totalPlayersInCluster
 
   const effectiveGuildRank =
     playerStats.guildRanking && playerStats.guildRanking > 0

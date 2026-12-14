@@ -58,6 +58,52 @@ function makeGuildAvg(overrides: Partial<GuildAvgRpcRow> = {}): GuildAvgRpcRow {
 }
 
 describe('aggregateSeasonPerformance', () => {
+  it('uses qualifying hits, then performance to choose a ranked guild', () => {
+    const other = makeRow({ Guild: 'GUILD2', damageDealt: 140000 })
+    const small = makeRow({
+      Guild: 'GUILD2',
+      damageDealt: 10000,
+      remainingHp: 0,
+      maxHp: 500000
+    })
+    const home = makeRow({ damageDealt: 100000 })
+    function result(playerData: HistoricalDataRow[]) {
+      return aggregateSeasonPerformance(
+        makeInput({
+          playerData,
+          playerTokenData: playerData,
+          guildAvgRpcData: [makeGuildAvg()],
+          transferHistory: [
+            {
+              guildCode: 'GUILD2',
+              guildAvgRpcData: [makeGuildAvg()],
+              guildPlayerScoresData: []
+            }
+          ],
+          clusterAvgData: [
+            {
+              Season: '25',
+              boss_name: 'Mortarion',
+              rarity: 'Legendary',
+              set: 1,
+              cluster_avg: 80000
+            }
+          ]
+        })
+      ).performanceData['25']
+    }
+    expect(result([other, small, small, home, home])).toMatchObject({
+      guild: 'GUILD1',
+      vsGuild: 25,
+      vsCluster: 25
+    })
+    expect(result([home, other])).toMatchObject({
+      guild: 'GUILD2',
+      vsGuild: 75,
+      vsCluster: 75
+    })
+  })
+
   it('keeps the ranked guild separate from other guilds played in the same season', () => {
     const playerData = [
       makeRow({ damageDealt: 120000 }),
@@ -99,11 +145,12 @@ describe('aggregateSeasonPerformance', () => {
       spansGuilds: true,
       vsGuild: 25,
       guildRank: 1,
-      vsCluster: 0,
+      vsCluster: 25,
       hasClusterComparison: true,
       bossDetails: [
         expect.objectContaining({
           vsGuild: 25,
+          vsCluster: 0,
           nonSweepDamage: 240000,
           nonSweepBattleCount: 3
         })

@@ -70,6 +70,58 @@ function compareAttempts(reference: number, attempts?: Attempts) {
   )
 }
 
+type ClusterReferences = ReadonlyMap<string, { avgDamage: number }>
+
+// Season standings use the largest qualifying guild sample. Per-target
+// standings pool attempts across guilds, and token totals include every attempt.
+function rankedSample(
+  attempts: Map<string, Attempts>,
+  references: ClusterReferences,
+  guild: string
+) {
+  let hits = 0
+  let weighted = 0
+  for (const [key, values] of attempts) {
+    const average = references.get(key)?.avgDamage
+    if (!average || average <= 0) continue
+    const { adjustedCount, adjustedDamage } = compareAttempts(average, values)
+    if (adjustedCount) {
+      hits += adjustedCount
+      weighted += (adjustedDamage / adjustedCount / average - 1) * adjustedCount
+    }
+  }
+  return { guild, attempts, hits, score: hits ? (weighted * 100) / hits : 0 }
+}
+
+function seasonSample(
+  rows: HistoricalDataRow[],
+  all: Map<string, Attempts>,
+  references: ClusterReferences,
+  fallback: string
+) {
+  const counts = new Map<string, number>()
+  for (const row of rows) {
+    const code = row.Guild?.trim()
+    if (code) counts.set(code, (counts.get(code) ?? 0) + 1)
+  }
+  const guilds = [...counts.keys()]
+  if (guilds.length < 2) {
+    return rankedSample(all, references, guilds[0] ?? fallback)
+  }
+  return guilds
+    .map((guild) =>
+      rankedSample(attemptsByBoss(rows, guild), references, guild)
+    )
+    .sort((a, b) => {
+      if (a.hits !== b.hits) return b.hits - a.hits
+      // With no cluster scores, retain the most played guild.
+      if (!a.hits)
+        return (counts.get(b.guild) ?? 0) - (counts.get(a.guild) ?? 0)
+      if (a.score !== b.score) return b.score - a.score
+      return a.guild < b.guild ? -1 : a.guild > b.guild ? 1 : 0
+    })[0]!
+}
+
 export function aggregateSeasonPerformance(
   input: AggregationInput
 ): AggregationResult {
@@ -124,20 +176,23 @@ export function aggregateSeasonPerformance(
       return
     }
 
-    // A player may have transferred: use the season's majority guild.
-    const seasonGuildCounts = new Map<string, number>()
-    seasonPlayerAll.forEach((row) => {
-      const guildValue = row.Guild ? String(row.Guild).trim() : ''
-      if (!guildValue) return
-      seasonGuildCounts.set(
-        guildValue,
-        (seasonGuildCounts.get(guildValue) ?? 0) + 1
-      )
+    const clusterBossAverages = new Map<string, { avgDamage: number }>()
+    const seasonClusterAvgs = clusterAvgData.filter(
+      (row) => row.Season === seasonKey
+    )
+    seasonClusterAvgs.forEach((row) => {
+      const clusterKey = `${row.boss_name}_${row.rarity}_${row.set ?? 0}`
+      clusterBossAverages.set(clusterKey, { avgDamage: row.cluster_avg || 0 })
     })
-    const seasonGuild =
-      [...seasonGuildCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ||
-      guildCode
 
+    const allAttempts = attemptsByBoss(seasonPlayerAll)
+    const primary = seasonSample(
+      seasonPlayerAll,
+      allAttempts,
+      clusterBossAverages,
+      guildCode
+    )
+    const seasonGuild = primary.guild
     const reference =
       seasonGuild === guildCode
         ? input
@@ -156,27 +211,8 @@ export function aggregateSeasonPerformance(
         })
       })
 
-    const clusterBossAverages = new Map<string, { avgDamage: number }>()
-    const seasonClusterAvgs = clusterAvgData.filter(
-      (row) => row.Season === seasonKey
-    )
-    seasonClusterAvgs.forEach((row) => {
-      const clusterKey = `${row.boss_name}_${row.rarity}_${row.set ?? 0}`
-      clusterBossAverages.set(clusterKey, { avgDamage: row.cluster_avg || 0 })
-    })
-
-    // The two leaderboards use different samples when a player moves midseason.
-    // Keep the complete attack history for cluster and custom comparisons.
-    const spansGuilds = seasonGuildCounts.size > 1
-    const allAttempts = attemptsByBoss(seasonPlayerAll)
-    const rankedAttempts = spansGuilds
-      ? attemptsByBoss(seasonPlayerAll, seasonGuild)
-      : allAttempts
-
     let totalGuildWeight = 0
-    let totalClusterWeight = 0
     let weightedGuildSum = 0
-    let weightedClusterSum = 0
     const bossDetails: HistoricalPerformanceEntry['bossDetails'] = []
 
     allAttempts.forEach((playerTotals, bossKey) => {
@@ -185,7 +221,7 @@ export function aggregateSeasonPerformance(
       const clusterAvg = clusterBossAverages.get(bossKey)
       const guildAdj = compareAttempts(
         guildAvg?.avgDamage ?? 0,
-        rankedAttempts.get(bossKey)
+        primary.attempts.get(bossKey)
       )
       const clusterAdj = compareAttempts(
         clusterAvg?.avgDamage ?? 0,
@@ -213,8 +249,6 @@ export function aggregateSeasonPerformance(
       }
       if (clusterAvg && clusterAvg.avgDamage > 0 && clusterEffectiveCount > 0) {
         vsCluster = (playerAvgForCluster / clusterAvg.avgDamage - 1) * 100
-        weightedClusterSum += vsCluster * clusterEffectiveCount
-        totalClusterWeight += clusterEffectiveCount
       }
 
       bossDetails.push({
@@ -233,16 +267,14 @@ export function aggregateSeasonPerformance(
 
     const seasonVsGuildAvg =
       totalGuildWeight > 0 ? weightedGuildSum / totalGuildWeight : 0
-    const seasonVsClusterAvg =
-      totalClusterWeight > 0 ? weightedClusterSum / totalClusterWeight : 0
 
     performanceData[seasonKey] = {
       vsGuild: seasonVsGuildAvg,
-      vsCluster: seasonVsClusterAvg,
+      vsCluster: primary.score,
       hasGuildComparison: totalGuildWeight > 0,
-      hasClusterComparison: totalClusterWeight > 0,
+      hasClusterComparison: primary.hits > 0,
       bossDetails,
-      spansGuilds,
+      spansGuilds: primary.attempts !== allAttempts,
       guild: seasonGuild
     }
 

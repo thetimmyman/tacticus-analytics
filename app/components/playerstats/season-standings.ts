@@ -38,7 +38,7 @@ export function playerPlacements(
           clusterRank: result.cluster_rank,
           totalPlayersInCluster: result.total_players_in_cluster ?? 0
         }
-      : entry
+      : local
   const summary = {
     guildRanking: group?.guildRank ?? 0,
     totalPlayersInGuild: group?.totalPlayersInGuild ?? 0,
@@ -56,7 +56,7 @@ export function playerPlacements(
             totalPlayersInGuild: summary.totalPlayersInGuild
           }
         : {}),
-      ...(summary.clusterRanking
+      ...(local && summary.clusterRanking
         ? {
             clusterRank: summary.clusterRanking,
             totalPlayersInCluster: summary.totalPlayersInCluster
@@ -71,9 +71,9 @@ export function clusterSeasonReport(
   season: string
 ): PlayerStats {
   const record = report.historicalPerformance?.[season]
-  if (!record?.spansGuilds || !record.hasClusterComparison) return report
-  // Rank is calculated across all guilds in the cluster. Keep the damage
-  // and guild comparison on this profile, including on shared targets.
+  if (!record?.spansGuilds) return report
+  // Only target ranks pool the player’s hits across guilds. The season
+  // percentage and placement belong to the guild selected in this report.
   const update = (source: Record<string, BossStatDetail>) => {
     const targets = { ...source }
     for (const row of record.bossDetails ?? []) {
@@ -86,8 +86,6 @@ export function clusterSeasonReport(
   }
   return {
     ...report,
-    vsClusterAvg: record.vsCluster,
-    hasClusterComparison: true,
     bossStats: update(report.bossStats),
     primeStats: update(report.primeStats)
   }

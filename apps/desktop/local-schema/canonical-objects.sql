@@ -735,8 +735,9 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.get_player_performance_in_cluster(p_user_id text, p_guild_code text, p_cluster_code text, p_season text) RETURNS TABLE(player_name text, guild_code text, total_damage bigint, battle_count integer, vs_guild_pct numeric, vs_cluster_pct numeric, guild_rank integer, total_players_in_guild integer, cluster_rank integer, total_players_in_cluster integer)
-    LANGUAGE plpgsql
+CREATE OR REPLACE FUNCTION public.get_player_performance_in_cluster(p_user_id text, p_guild_code text, p_cluster_code text, p_season text) RETURNS TABLE(player_name text, guild_code text, total_damage bigint, battle_count integer, vs_guild_pct numeric, vs_cluster_pct numeric, guild_rank integer, total_players_in_guild integer, cluster_rank integer, total_players_in_cluster integer)
+    LANGUAGE plpgsql SECURITY INVOKER
+    SET search_path = pg_catalog, public, pg_temp
     AS $$
 DECLARE
   v_target_cluster_code TEXT;
@@ -771,242 +772,72 @@ BEGIN
   LIMIT 1;
 
   RETURN QUERY
-  WITH cluster_guilds AS (
-    SELECT gc.guild_code
-    FROM guild_config gc
-    WHERE v_target_cluster_code IS NOT NULL
-      AND v_target_cluster_id IS NOT NULL
-      AND gc.cluster_code = v_target_cluster_code
-      AND gc.cluster_id = v_target_cluster_id
-  ),
-  guild_averages AS (
-    SELECT
-      e."Name" || '_' || e.rarity AS boss_key,
-      AVG(e."damageDealt") AS avg_damage
-    FROM "EOT_GR_data" e
-    WHERE e."Guild" = p_guild_code
-      AND e."Season" = p_season
-      AND e."damageType" = 'Battle'
-      AND e.rarity IN ('Legendary', 'Mythic')
-      AND e."damageDealt" > 0
-      AND NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-    GROUP BY e."Name", e.rarity
-  ),
-  cluster_averages AS (
-    SELECT
-      e."Name" || '_' || e.rarity AS boss_key,
-      AVG(e."damageDealt") AS avg_damage
-    FROM "EOT_GR_data" e
-    INNER JOIN cluster_guilds cg ON cg.guild_code = e."Guild"
-    WHERE e."Season" = p_season
-      AND e."damageType" = 'Battle'
-      AND e.rarity IN ('Legendary', 'Mythic')
-      AND e."damageDealt" > 0
-      AND NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-    GROUP BY e."Name", e.rarity
-  ),
-  player_boss_stats AS (
-    SELECT
-      e."Name" || '_' || e.rarity AS boss_key,
-      AVG(e."damageDealt") FILTER (
-        WHERE NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-      ) AS player_avg,
-      COUNT(*) FILTER (
-        WHERE NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-      ) AS battle_count,
-      SUM(e."damageDealt") FILTER (
-        WHERE NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-      ) AS non_sweep_damage,
-      array_agg(e."damageDealt"::numeric) FILTER (
-        WHERE e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp"
-      ) AS sweep_damages
-    FROM "EOT_GR_data" e
-    WHERE e."userId" = p_user_id
-      AND e."Guild" = p_guild_code
-      AND e."Season" = p_season
-      AND e."damageType" = 'Battle'
-      AND e.rarity IN ('Legendary', 'Mythic')
-      AND e."damageDealt" > 0
-    GROUP BY e."Name", e.rarity
-  ),
-  player_performance AS (
-    SELECT
-      SUM(
-        CASE WHEN ga.avg_damage > 0 THEN
-          ((
-            (coalesce(pbs.non_sweep_damage, 0) + coalesce(qualifying_sweep_sum(pbs.sweep_damages, GREATEST(pbs.player_avg, ga.avg_damage)::numeric), 0))
-            / nullif(coalesce(pbs.battle_count, 0) + coalesce(qualifying_sweep_count(pbs.sweep_damages, GREATEST(pbs.player_avg, ga.avg_damage)::numeric), 0), 0)
-            / ga.avg_damage
-          ) - 1) * 100
-          * (coalesce(pbs.battle_count, 0) + coalesce(qualifying_sweep_count(pbs.sweep_damages, GREATEST(pbs.player_avg, ga.avg_damage)::numeric), 0))
-        ELSE 0 END
-      ) / NULLIF(SUM(
-        CASE WHEN ga.avg_damage > 0
-          THEN coalesce(pbs.battle_count, 0) + coalesce(qualifying_sweep_count(pbs.sweep_damages, GREATEST(pbs.player_avg, ga.avg_damage)::numeric), 0)
-          ELSE 0 END
-      ), 0) AS vs_guild,
-      SUM(
-        CASE WHEN ca.avg_damage > 0 THEN
-          ((
-            (coalesce(pbs.non_sweep_damage, 0) + coalesce(qualifying_sweep_sum(pbs.sweep_damages, GREATEST(pbs.player_avg, ca.avg_damage)::numeric), 0))
-            / nullif(coalesce(pbs.battle_count, 0) + coalesce(qualifying_sweep_count(pbs.sweep_damages, GREATEST(pbs.player_avg, ca.avg_damage)::numeric), 0), 0)
-            / ca.avg_damage
-          ) - 1) * 100
-          * (coalesce(pbs.battle_count, 0) + coalesce(qualifying_sweep_count(pbs.sweep_damages, GREATEST(pbs.player_avg, ca.avg_damage)::numeric), 0))
-        ELSE 0 END
-      ) / NULLIF(SUM(
-        CASE WHEN ca.avg_damage > 0
-          THEN coalesce(pbs.battle_count, 0) + coalesce(qualifying_sweep_count(pbs.sweep_damages, GREATEST(pbs.player_avg, ca.avg_damage)::numeric), 0)
-          ELSE 0 END
-      ), 0) AS vs_cluster
-    FROM player_boss_stats pbs
-    LEFT JOIN guild_averages ga ON ga.boss_key = pbs.boss_key
-    LEFT JOIN cluster_averages ca ON ca.boss_key = pbs.boss_key
-  ),
-  all_guild_players_stats AS (
-    SELECT
-      e."userId",
-      e."Name" || '_' || e.rarity AS boss_key,
-      AVG(e."damageDealt") FILTER (
-        WHERE NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-      ) AS player_avg,
-      COUNT(*) FILTER (
-        WHERE NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-      ) AS battle_count,
-      SUM(e."damageDealt") FILTER (
-        WHERE NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-      ) AS non_sweep_damage,
-      array_agg(e."damageDealt"::numeric) FILTER (
-        WHERE e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp"
-      ) AS sweep_damages
-    FROM "EOT_GR_data" e
-    WHERE e."Guild" = p_guild_code
-      AND e."Season" = p_season
-      AND e."damageType" = 'Battle'
-      AND e.rarity IN ('Legendary', 'Mythic')
-      AND e."damageDealt" > 0
-    GROUP BY e."userId", e."Name", e.rarity
-  ),
-  all_guild_players_weighted AS (
-    SELECT
-      agps."userId",
-      SUM(
-        CASE WHEN ga.avg_damage > 0 THEN
-          ((
-            (coalesce(agps.non_sweep_damage, 0) + coalesce(qualifying_sweep_sum(agps.sweep_damages, GREATEST(agps.player_avg, ga.avg_damage)::numeric), 0))
-            / nullif(coalesce(agps.battle_count, 0) + coalesce(qualifying_sweep_count(agps.sweep_damages, GREATEST(agps.player_avg, ga.avg_damage)::numeric), 0), 0)
-            / ga.avg_damage
-          ) - 1) * 100
-          * (coalesce(agps.battle_count, 0) + coalesce(qualifying_sweep_count(agps.sweep_damages, GREATEST(agps.player_avg, ga.avg_damage)::numeric), 0))
-        ELSE 0 END
-      ) / NULLIF(SUM(
-        CASE WHEN ga.avg_damage > 0
-          THEN coalesce(agps.battle_count, 0) + coalesce(qualifying_sweep_count(agps.sweep_damages, GREATEST(agps.player_avg, ga.avg_damage)::numeric), 0)
-          ELSE 0 END
-      ), 0) AS weighted_vs_guild
-    FROM all_guild_players_stats agps
-    LEFT JOIN guild_averages ga ON ga.boss_key = agps.boss_key
-    GROUP BY agps."userId"
-  ),
-  guild_rankings AS (
-    SELECT
-      "userId",
-      weighted_vs_guild,
-      RANK() OVER (ORDER BY weighted_vs_guild DESC NULLS LAST) AS rank,
-      COUNT(*) OVER () AS total_players
-    FROM all_guild_players_weighted
-    WHERE weighted_vs_guild IS NOT NULL
-  ),
-  player_guild_rank AS (
-    SELECT
-      rank,
-      total_players
-    FROM guild_rankings
-    WHERE "userId" = p_user_id
-  ),
-  all_cluster_players_stats AS (
-    SELECT
-      e."userId",
-      e."Guild",
-      e."Name" || '_' || e.rarity AS boss_key,
-      AVG(e."damageDealt") FILTER (
-        WHERE NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-      ) AS player_avg,
-      COUNT(*) FILTER (
-        WHERE NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-      ) AS battle_count,
-      SUM(e."damageDealt") FILTER (
-        WHERE NOT (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp")
-      ) AS non_sweep_damage,
-      array_agg(e."damageDealt"::numeric) FILTER (
-        WHERE e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp"
-      ) AS sweep_damages
-    FROM "EOT_GR_data" e
-    INNER JOIN cluster_guilds cg ON cg.guild_code = e."Guild"
-    WHERE e."Season" = p_season
-      AND e."damageType" = 'Battle'
-      AND e.rarity IN ('Legendary', 'Mythic')
-      AND e."damageDealt" > 0
-    GROUP BY e."userId", e."Guild", e."Name", e.rarity
-  ),
-  all_cluster_players_weighted AS (
-    SELECT
-      acps."userId",
-      acps."Guild",
-      SUM(
-        CASE WHEN ca.avg_damage > 0 THEN
-          ((
-            (coalesce(acps.non_sweep_damage, 0) + coalesce(qualifying_sweep_sum(acps.sweep_damages, GREATEST(acps.player_avg, ca.avg_damage)::numeric), 0))
-            / nullif(coalesce(acps.battle_count, 0) + coalesce(qualifying_sweep_count(acps.sweep_damages, GREATEST(acps.player_avg, ca.avg_damage)::numeric), 0), 0)
-            / ca.avg_damage
-          ) - 1) * 100
-          * (coalesce(acps.battle_count, 0) + coalesce(qualifying_sweep_count(acps.sweep_damages, GREATEST(acps.player_avg, ca.avg_damage)::numeric), 0))
-        ELSE 0 END
-      ) / NULLIF(SUM(
-        CASE WHEN ca.avg_damage > 0
-          THEN coalesce(acps.battle_count, 0) + coalesce(qualifying_sweep_count(acps.sweep_damages, GREATEST(acps.player_avg, ca.avg_damage)::numeric), 0)
-          ELSE 0 END
-      ), 0) AS weighted_vs_cluster
-    FROM all_cluster_players_stats acps
-    LEFT JOIN cluster_averages ca ON ca.boss_key = acps.boss_key
-    GROUP BY acps."userId", acps."Guild"
-  ),
-  cluster_rankings AS (
-    SELECT
-      "userId",
-      "Guild",
-      weighted_vs_cluster,
-      RANK() OVER (ORDER BY weighted_vs_cluster DESC NULLS LAST) AS rank,
-      COUNT(*) OVER () AS total_players
-    FROM all_cluster_players_weighted
-    WHERE weighted_vs_cluster IS NOT NULL
-  ),
-  player_cluster_rank AS (
-    SELECT
-      rank,
-      total_players
-    FROM cluster_rankings
-    WHERE "userId" = p_user_id AND "Guild" = p_guild_code
+  WITH attempts AS (
+    SELECT e."userId" AS uid, e."Guild" AS team, e."Name" AS target,
+           e.rarity, e.set, e."damageDealt"::numeric AS dmg,
+           (e."remainingHp" = 0 AND e."maxHp" > 0 AND e."damageDealt" < e."maxHp") AS sweep
+    FROM public."EOT_GR_data" e
+    WHERE e."Season" = p_season AND e."damageType" = 'Battle'
+      AND e.rarity IN ('Legendary', 'Mythic') AND e."damageDealt" > 0
+      AND (e."Guild" = p_guild_code OR e."Guild" IN (
+        SELECT gc.guild_code FROM public.guild_config gc
+        WHERE gc.cluster_code = v_target_cluster_code AND gc.cluster_id = v_target_cluster_id
+      ))
+  ), targets AS (
+    SELECT team, uid, target, rarity, set,
+           sum(dmg) FILTER (WHERE NOT sweep) AS damage,
+           count(*) FILTER (WHERE NOT sweep) AS hits,
+           avg(dmg) FILTER (WHERE NOT sweep) AS own_avg,
+           array_agg(dmg) FILTER (WHERE sweep) AS finishes
+    FROM attempts
+    GROUP BY team, uid, target, rarity, set
+  ), benchmarks AS (
+    SELECT *,
+           sum(damage) OVER local_target / nullif(sum(hits) OVER local_target, 0) AS guild_avg,
+           CASE WHEN v_target_cluster_code IS NOT NULL AND v_target_cluster_id IS NOT NULL
+             THEN sum(damage) OVER whole_target / nullif(sum(hits) OVER whole_target, 0)
+           END AS cluster_avg
+    FROM targets
+    WINDOW local_target AS (PARTITION BY team, target, rarity, set),
+           whole_target AS (PARTITION BY target, rarity, set)
+  ), target_scores AS (
+    SELECT team, uid,
+           public.calc_boss_performance_pct(damage, hits, finishes, guild_avg, own_avg) AS local_pct,
+           public.calc_effective_battle_count(hits, finishes, guild_avg, own_avg) AS local_n,
+           public.calc_boss_performance_pct(damage, hits, finishes, cluster_avg, own_avg) AS cluster_pct,
+           public.calc_effective_battle_count(hits, finishes, cluster_avg, own_avg) AS cluster_n
+    FROM benchmarks
+  ), scores AS MATERIALIZED (
+    SELECT team, uid,
+           sum(local_pct * local_n) / nullif(sum(local_n), 0) AS vs_guild,
+           sum(cluster_pct * cluster_n) / nullif(sum(cluster_n), 0) AS vs_cluster,
+           sum(cluster_n) AS eligible
+    FROM target_scores
+    GROUP BY team, uid
+  ), guild_positions AS (
+    SELECT uid, rank() OVER (ORDER BY vs_guild DESC) AS place, count(*) OVER () AS participants
+    FROM scores WHERE team = p_guild_code AND vs_guild IS NOT NULL
+  ), primary_scores AS (
+    SELECT DISTINCT ON (uid) uid, team, vs_cluster
+    FROM scores WHERE vs_cluster IS NOT NULL
+    ORDER BY uid, eligible DESC, vs_cluster DESC, team
+  ), cluster_positions AS (
+    SELECT uid, team, rank() OVER (ORDER BY vs_cluster DESC) AS place, count(*) OVER () AS participants
+    FROM primary_scores
+  ), totals AS (
+    SELECT coalesce(sum(e."damageDealt"), 0)::bigint AS damage, count(*)::integer AS spent
+    FROM public."EOT_GR_data" e
+    WHERE e."userId" = p_user_id AND e."Guild" = p_guild_code
+      AND e."Season" = p_season AND e."damageType" = 'Battle'
   )
-  SELECT
-    p_user_id,
-    p_guild_code,
-    (SELECT COALESCE(SUM("damageDealt"), 0) FROM "EOT_GR_data"
-     WHERE "userId" = p_user_id
-       AND "Guild" = p_guild_code
-       AND "Season" = p_season
-       AND "damageType" = 'Battle')::BIGINT AS total_damage,
-    (SELECT COUNT(*) FROM "EOT_GR_data"
-     WHERE "userId" = p_user_id
-       AND "Guild" = p_guild_code
-       AND "Season" = p_season
-       AND "damageType" = 'Battle')::INTEGER AS battle_count,
-    COALESCE((SELECT vs_guild FROM player_performance), 0)::NUMERIC AS vs_guild_pct,
-    COALESCE((SELECT vs_cluster FROM player_performance), 0)::NUMERIC AS vs_cluster_pct,
-    COALESCE((SELECT rank FROM player_guild_rank), 0)::INTEGER AS guild_rank,
-    COALESCE((SELECT total_players FROM player_guild_rank), 0)::INTEGER AS total_players_in_guild,
-    COALESCE((SELECT rank FROM player_cluster_rank), 0)::INTEGER AS cluster_rank,
-    COALESCE((SELECT total_players FROM player_cluster_rank), 0)::INTEGER AS total_players_in_cluster;
+  SELECT p_user_id, p_guild_code, t.damage, t.spent,
+         coalesce(s.vs_guild, 0), coalesce(s.vs_cluster, 0),
+         coalesce(g.place, 0)::integer, coalesce(g.participants, 0)::integer,
+         coalesce(c.place, 0)::integer, coalesce(c.participants, 0)::integer
+  FROM totals t
+  LEFT JOIN scores s ON s.uid = p_user_id AND s.team = p_guild_code
+  LEFT JOIN guild_positions g ON g.uid = s.uid
+  LEFT JOIN cluster_positions c ON c.uid = s.uid AND c.team = s.team;
 END;
 $$;
 

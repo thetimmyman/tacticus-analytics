@@ -8,6 +8,8 @@ import {
 it('keeps guild rankings bound to the guild that supplied them', () => {
   const entry = {
     guild: 'First',
+    clusterRank: 13,
+    totalPlayersInCluster: 70,
     guildRank: 5,
     totalPlayersInGuild: 13,
     vsGuild: 11,
@@ -28,14 +30,21 @@ it('keeps guild rankings bound to the guild that supplied them', () => {
   expect(actual.season).toMatchObject({
     guildRank: 5,
     totalPlayersInGuild: 13,
-    clusterRank: 21
+    clusterRank: 13
   })
-  expect(playerPlacements(entry, 'Second', null).summary.guildRanking).toBe(0)
+  expect(playerPlacements(entry, 'Second', null).summary).toMatchObject({
+    guildRanking: 0,
+    clusterRanking: 0
+  })
+  expect(
+    playerPlacements(entry, 'Second', { ...read, cluster_rank: 0 }).summary
+      .clusterRanking
+  ).toBe(0)
   expect(playerPlacements(entry, 'First', read).season?.guildRank).toBe(1)
   expect(playerPlacements(undefined, 'First', read).season).toBeUndefined()
 })
 
-it('uses the season cluster values for a transfer without changing the report’s guild totals', () => {
+it('uses all guilds only for cluster targets and keeps the season score on its guild', () => {
   const history = {
     guild: 'One',
     spansGuilds: true,
@@ -61,7 +70,7 @@ it('uses the season cluster values for a transfer without changing the report’
   } as unknown as PlayerStats
   expect(clusterSeasonReport(row, '12')).toMatchObject({
     vsGuildAvg: 4,
-    vsClusterAvg: 6,
+    vsClusterAvg: -3,
     primeStats: { test: { damage: 160, vsGuildAvg: 8, vsClusterAvg: 0 } }
   })
   expect(row.primeStats.test?.vsClusterAvg).toBe(-17)
