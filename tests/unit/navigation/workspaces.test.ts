@@ -10,6 +10,35 @@ describe('workspace visibility', () => {
   const guildOps = workspaces.find((workspace) => workspace.id === 'guild-ops')
   const tools = workspaces.find((workspace) => workspace.id === 'tools')
 
+  it('places Roster Development in Guild Ops only for active officer and leader navigation', () => {
+    const href = '/roster-development'
+    expect(resolveActiveWorkspace(href).id).toBe('guild-ops')
+    for (const effectiveRole of [
+      'onboarding',
+      'member',
+      'officer',
+      'leader'
+    ] as const) {
+      const sections = getVisibleWorkspaceSections(guildOps!, {
+        effectiveRole,
+        isAlphaDeployment: false
+      })
+      const entry = sections.find((s) => s.href === href)
+      if (effectiveRole === 'officer' || effectiveRole === 'leader') {
+        expect(entry).toMatchObject({
+          label: 'Roster Development',
+          releaseStage: 'public'
+        })
+      } else expect(entry).toBeUndefined()
+      expect(
+        getVisibleWorkspaceSections(guildOps!, {
+          effectiveRole,
+          hasProfile: false,
+          hideAnalytics: true
+        }).some((s) => s.href === href)
+      ).toBe(false)
+    }
+  })
   it('surfaces Playbooks as the consolidated Herald entry point', () => {
     expect(raid).toBeDefined()
     expect(guildOps).toBeDefined()

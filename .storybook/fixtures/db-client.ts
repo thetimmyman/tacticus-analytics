@@ -64,6 +64,7 @@ function scene() {
     !id.startsWith('navigation-mobile-nav--') &&
     !id.startsWith('ui-guild-briefing--') &&
     !id.startsWith('ui-roster-collection--') &&
+    !id.startsWith('ui-roster-development--') &&
     !id.startsWith('ui-raid-command--') &&
     !bossScene() &&
     !warRoomScene() &&
@@ -94,6 +95,7 @@ function scene() {
     (settingsScene() && !id.endsWith('--officer'))
       ? 'leader'
       : id.startsWith('ui-guild-briefing--officer') ||
+          id.startsWith('ui-roster-development--') ||
           id.endsWith('--officer') ||
           (Boolean(standingsStory()) && !id.endsWith('--member')) ||
           (Boolean(configScene()) && !id.endsWith('--member')) ||

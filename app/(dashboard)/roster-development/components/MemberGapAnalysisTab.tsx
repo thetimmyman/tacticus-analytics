@@ -35,7 +35,9 @@ import {
 } from './member-gap-analysis-shared'
 import { MemberGapAnalysisScoringSettings } from './MemberGapAnalysisScoringSettings'
 
-export function MemberGapAnalysisTab() {
+export function MemberGapAnalysisTab({
+  season = ''
+}: { season?: string } = {}) {
   const [data, setData] = useState<MemberGapsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -88,6 +90,7 @@ export function MemberGapAnalysisTab() {
         setError(null)
         setLoading(true)
         const params = new URLSearchParams()
+        if (season) params.set('season', season)
         if (coachMode) params.set('coach_mode', 'true')
         const response = await fetch(
           `/api/roster-development/member-gaps?${params}`
@@ -117,7 +120,7 @@ export function MemberGapAnalysisTab() {
     return () => {
       cancelled = true
     }
-  }, [coachMode, refreshKey])
+  }, [coachMode, refreshKey, season])
 
   const handleSort = useCallback(
     (field: SortField) => {

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { completeRows } from '@/app/lib/analytics/complete-rows'
+import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import { db, serviceDb } from '@/app/lib/db'
 import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
 import { getPlayerApiKey } from '@tacticus/app-core/api-key-helper'
@@ -30,7 +32,52 @@ export const dynamic = 'force-dynamic'
 const MAX_META_TEAMS_PER_BOSS = 10
 const MIN_META_ATTACK_COUNT = 30
 const API_CONCURRENCY = 4
-const FALLBACK_SEASON = '83'
+async function readBenchmarks(
+  client: ReturnType<typeof serviceDb>,
+  season: string
+) {
+  const rows = await completeRows(
+    (from, to) =>
+      client
+        .from('meta_atlas_data')
+        .select(
+          'team_hash, boss_type, encounter_index, sub_boss_name, rarity, rarity_set, set_num, team_composition, damage_p90, damage_avg, attack_count',
+          { count: 'exact' }
+        )
+        .eq('season', season)
+        .gte('attack_count', MIN_META_ATTACK_COUNT)
+        .not('team_composition', 'is', null)
+        .order('damage_p90', { ascending: false, nullsFirst: false })
+        .order('team_hash')
+        .order('boss_type')
+        .order('encounter_index')
+        .order('rarity')
+        .order('set_num')
+        .range(from, to),
+    (row) =>
+      JSON.stringify([
+        row.team_hash,
+        row.boss_type,
+        row.encounter_index,
+        row.rarity,
+        row.set_num
+      ])
+  )
+  const selected: MetaAtlasTeam[] = []
+  const counts = new Map<string, number>()
+  for (const row of rows) {
+    const count = counts.get(row.boss_type) ?? 0
+    if (
+      count >= MAX_META_TEAMS_PER_BOSS ||
+      !row.team_composition ||
+      !parseTeamComposition(row.team_composition).heroes.length
+    )
+      continue
+    counts.set(row.boss_type, count + 1)
+    selected.push(row)
+  }
+  return selected
+}
 
 const chunkedMap = async <T, R>(
   items: T[],
@@ -52,8 +99,11 @@ const resolveDisplayName = (
   fallbackName: string | undefined,
   heroCatalog: HeroCatalog
 ) => {
-  const resolved = heroCatalog.getById(unitId)?.displayName
-  return resolved ?? fallbackName ?? unitId
+  const hero =
+    heroCatalog.getById(unitId) ??
+    heroCatalog.getByNativeId(unitId) ??
+    heroCatalog.getByName(fallbackName || unitId)
+  return hero?.displayName ?? fallbackName ?? unitId
 }
 
 const extractUnitsFromPlayer = (
@@ -133,14 +183,16 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     }
 
     const searchParams = request.nextUrl.searchParams
-    const requestedSeason = searchParams.get('season')
+    const requestedSeason = searchParams.get('season')?.trim()
 
     const serviceClient = serviceDb()
     const warnings: string[] = []
 
-    const { data: heroMappings } = await serviceClient
+    const { data: heroMappings, error: catalogError } = await serviceClient
       .from('hero_mappings')
       .select(HERO_MAPPINGS_SELECT)
+    if (catalogError || !heroMappings)
+      throw Errors.fromResponse(503, { error: 'Unit names are unavailable.' })
     const heroCatalog = buildHeroCatalog(heroMappings)
 
     // Keyed by normalizeUnitName; only display names come from the catalog.
@@ -180,36 +232,10 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
         member.tacticus_api_key_encrypted && member.api_key_is_valid !== false
     )
 
-    const rosterSet = new Set<string>()
-    let rosterMemberCount = 0
-
-    const apiRosterResults = await chunkedMap(
-      membersWithApiKey,
-      API_CONCURRENCY,
-      async (member) => {
-        const apiKey = await getPlayerApiKey(member)
-        if (!apiKey) return null
-        const player = await tacticusAPI.getPlayer(apiKey)
-        if (!player) return null
-        const units = extractUnitsFromPlayer(player, heroCatalog)
-        if (units.length === 0) return null
-        return { playerId: member.player_id, units }
-      }
-    )
-
-    apiRosterResults.forEach((result) => {
-      if (!result) return
-      rosterMemberCount += 1
-      result.units.forEach((unit) => {
-        const normalized = normalizeUnitName(unit)
-        if (normalized) rosterSet.add(normalized)
-      })
-    })
-
     if (membersTotal === 0) {
       return NextResponse.json({
         guild_code: guildCode,
-        season: requestedSeason ?? FALLBACK_SEASON,
+        season: requestedSeason || null,
         summary: {
           members_total: 0,
           members_with_roster: 0,
@@ -230,47 +256,69 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
       })
     }
 
-    const { data: seasonData } = requestedSeason
-      ? { data: requestedSeason }
-      : await serviceClient.rpc('get_latest_season')
+    const season =
+      requestedSeason || (await serviceClient.rpc('get_latest_season')).data
+    if (!season)
+      throw Errors.fromResponse(503, {
+        error: 'The latest benchmark season is unavailable.'
+      })
 
-    const season = seasonData || requestedSeason || FALLBACK_SEASON
-
-    const { data: metaData, error: metaError } = await serviceClient
-      .from('meta_atlas_data')
-      .select(
-        'boss_type, team_composition, damage_p90, damage_avg, attack_count, rarity, rarity_set'
-      )
-      .eq('season', season)
-      .gte('attack_count', MIN_META_ATTACK_COUNT)
-      .not('team_composition', 'is', null)
-      .order('damage_p90', { ascending: false })
-
-    if (metaError || !metaData) {
-      logger.error(
-        { error: metaError },
-        'Roster development: failed to load meta atlas data'
-      )
+    const rosterSet = new Set<string>()
+    const memberRosters: Set<string>[] = []
+    const results = await chunkedMap(
+      membersWithApiKey,
+      API_CONCURRENCY,
+      async (member) => {
+        if (request.signal?.aborted) return null
+        try {
+          const apiKey = await getPlayerApiKey(member)
+          if (!apiKey) return null
+          const player = await tacticusAPI.getPlayer(apiKey)
+          if (!player) return null
+          const units = extractUnitsFromPlayer(player, heroCatalog)
+            .map(normalizeUnitName)
+            .filter(Boolean)
+          return units.length ? new Set(units) : null
+        } catch {
+          // A single unavailable roster must not hide the remaining sample.
+          return null
+        }
+      }
+    )
+    for (const member of results) {
+      if (!member) continue
+      memberRosters.push(member)
+      for (const unit of member) rosterSet.add(unit)
+    }
+    const rosterMemberCount = memberRosters.length
+    let selectedTeams: MetaAtlasTeam[] = []
+    try {
+      selectedTeams = await readBenchmarks(serviceClient, season)
+    } catch {
+      logger.warn('Roster development: could not read complete benchmarks')
       warnings.push(
         'Meta Atlas data unavailable. Showing roster coverage only.'
       )
     }
-
-    const bossCounts = new Map<string, number>()
-    const selectedTeams: MetaAtlasTeam[] = []
-
-    if (metaData) {
-      metaData.forEach((team) => {
-        const count = bossCounts.get(team.boss_type) ?? 0
-        if (count >= MAX_META_TEAMS_PER_BOSS) return
-        bossCounts.set(team.boss_type, count + 1)
-        selectedTeams.push(team)
-      })
+    for (const team of selectedTeams) {
+      if (!team.team_composition) continue
+      for (const unit of parseTeamComposition(team.team_composition).units) {
+        const hero =
+          heroCatalog.getByName(unit) ??
+          heroCatalog.getById(unit) ??
+          heroCatalog.getByNativeId(unit)
+        if (hero)
+          canonicalNameByNormalized.set(
+            normalizeUnitName(unit),
+            hero.displayName
+          )
+      }
     }
 
     const analysis = analyzeRoster({
       teams: selectedTeams,
       roster: rosterSet,
+      memberRosters,
       canonicalNameByNormalized
     })
 

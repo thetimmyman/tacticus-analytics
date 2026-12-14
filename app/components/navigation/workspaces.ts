@@ -118,6 +118,7 @@ export const workspaces: Workspace[] = [
     match: [
       '/guild-management',
       '/guild-teams',
+      '/roster-development',
       '/guild-trends',
       '/player-performance',
       '/token-usage',
@@ -147,6 +148,12 @@ export const workspaces: Workspace[] = [
         href: '/guild-teams',
         label: 'Guild Meta Tracker',
         roles: ['officer', 'leader']
+      },
+      {
+        href: '/roster-development',
+        label: 'Roster Development',
+        roles: ['officer', 'leader'],
+        releaseStage: 'public'
       },
       // Must match the page gate (requireRole('officer')) or members bounce off /unauthorized.
       { href: '/token-usage', label: 'Tokens', roles: ['officer', 'leader'] },
