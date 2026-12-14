@@ -15,13 +15,7 @@ import { AccessReview, type AccessNotice } from './AccessReview'
 import type { DirectoryUser } from './useAdminDirectory'
 import type { Guild, UserResult } from './user-manager-shared'
 
-export function guildLabel(guild: Guild) {
-  return formatGuildDisplayLabel(
-    { display_name: guild.guild_name },
-    guild.guild_code
-  )
-}
-
+import { guildLabel } from './admin-guilds'
 function AccountFace({ user, name }: { user: DirectoryUser; name: string }) {
   const [missing, setMissing] = useState(false)
   return (

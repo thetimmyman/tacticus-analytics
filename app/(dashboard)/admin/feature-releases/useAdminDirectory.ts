@@ -1,8 +1,9 @@
 'use client'
 
+import { readGuilds } from './admin-guilds'
 import { useAdminRead } from './useAdminRead'
 import { isRecord } from '@/app/lib/utils/coerce'
-import type { Guild, RoleType, UserResult } from './user-manager-shared'
+import type { RoleType, UserResult } from './user-manager-shared'
 
 export type DirectoryUser = UserResult & {
   is_self?: boolean
@@ -46,16 +47,6 @@ function readPage(payload: unknown): Page {
     total: payload.total,
     matchedBy: payload.matchedBy === 'email' ? 'email' : undefined
   }
-}
-
-function readGuilds(payload: unknown): Guild[] {
-  if (
-    !isRecord(payload) ||
-    !Array.isArray(payload.guilds) ||
-    !payload.guilds.every((row) => typeof row?.guild_code === 'string')
-  )
-    throw new Error('Invalid guild list')
-  return payload.guilds
 }
 
 export function useAdminDirectory(filters: DirectoryFilters) {

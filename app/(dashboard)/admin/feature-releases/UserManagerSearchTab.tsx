@@ -19,7 +19,8 @@ import {
   useAdminDirectory,
   type DirectoryFilters
 } from './useAdminDirectory'
-import { DirectoryAccounts, guildLabel } from './DirectoryAccounts'
+import { guildLabel } from './admin-guilds'
+import { DirectoryAccounts } from './DirectoryAccounts'
 import type { AccessNotice } from './AccessReview'
 
 const field =

@@ -27,8 +27,8 @@ export interface Guild {
   guild_code: string
   guild_name: string
   cluster_code: string | null
-  member_count: number
-  accounts_count: number
+  member_count: number | null
+  accounts_count: number | null
 }
 
 export interface UserGrant {

@@ -1,3 +1,4 @@
+import { completeRows } from '@/app/lib/analytics/complete-rows'
 import { withAdminGuards } from '@/app/api/admin/_lib/with-admin-guards'
 import { NextResponse } from 'next/server'
 import { serviceDb } from '@/app/lib/db'
@@ -22,40 +23,50 @@ export const GET = withAdminGuards({ guard: 'app-admin' }, async () => {
 
   const guildCodes = (guilds || []).map((g) => g.guild_code)
 
-  const { data: memberCounts } = await supabase
-    .from('player_mapping')
-    .select('guild_code')
-    .in('guild_code', guildCodes)
-    .eq('is_current', true)
-
-  const countMap = new Map<string, number>()
-  for (const m of memberCounts || []) {
-    if (m.guild_code) {
-      countMap.set(m.guild_code, (countMap.get(m.guild_code) || 0) + 1)
+  if (!guildCodes.length) return NextResponse.json({ guilds: [] })
+  const counts = new Map<
+    string,
+    { member_count: number; accounts_count: number }
+  >()
+  try {
+    const members = await completeRows(
+      (from, to) =>
+        supabase
+          .from('player_mapping')
+          .select('id,guild_code,user_id', { count: 'exact' })
+          .in('guild_code', guildCodes)
+          .eq('is_current', true)
+          .order('id')
+          .range(from, to),
+      (row) => row.id
+    )
+    for (const member of members) {
+      if (!member.guild_code) continue
+      const row = counts.get(member.guild_code) ?? {
+        member_count: 0,
+        accounts_count: 0
+      }
+      row.member_count++
+      if (member.user_id) row.accounts_count++
+      counts.set(member.guild_code, row)
     }
+    for (const code of guildCodes)
+      if (!counts.has(code))
+        counts.set(code, { member_count: 0, accounts_count: 0 })
+  } catch {
+    // The directory can still use the guild names. Unknown counts must
+    // never be mistaken for a guild with no accounts.
+    logger.warn('Guild membership counts unavailable')
   }
 
-  const { data: accountCounts } = await supabase
-    .from('player_mapping')
-    .select('guild_code')
-    .in('guild_code', guildCodes)
-    .eq('is_current', true)
-    .not('user_id', 'is', null)
-
-  const accountMap = new Map<string, number>()
-  for (const m of accountCounts || []) {
-    if (m.guild_code) {
-      accountMap.set(m.guild_code, (accountMap.get(m.guild_code) || 0) + 1)
-    }
-  }
-
-  const result = (guilds || []).map((g) => ({
+  const result = (guilds ?? []).map((g) => ({
     guild_code: g.guild_code,
     guild_name: g.display_name,
     cluster_code: g.cluster_code,
-    member_count: countMap.get(g.guild_code) || 0,
-    accounts_count: accountMap.get(g.guild_code) || 0
+    ...(counts.get(g.guild_code) ?? {
+      member_count: null,
+      accounts_count: null
+    })
   }))
-
   return NextResponse.json({ guilds: result })
 })
