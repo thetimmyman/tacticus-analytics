@@ -20,7 +20,7 @@ function LatestAttacks({ attacks, onInspect }: RecordProps) {
       aria-label="Latest results, newest first"
       className="hidden @min-[54rem]/record:block"
     >
-      <p className="mb-1 text-xs font-semibold text-secondary-wh40k">
+      <p className="mb-1 font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
         Latest results · newest first
       </p>
       <div className="flex gap-1.5">
@@ -47,7 +47,7 @@ function LatestAttacks({ attacks, onInspect }: RecordProps) {
                 ·{' '}
               </span>
               <span>{outcome}</span>
-              <span>
+              <span className="font-mono">
                 {battleNumber(attack.score)}
                 <span className="sr-only">
                   {attack.score == null ? ' Score unavailable' : ' pts'}
@@ -87,7 +87,7 @@ export function AttackRecord({ attacks, onInspect }: RecordProps) {
       className="@container/record bg-linear-to-r from-[color-mix(in_srgb,var(--accent)_9%,transparent)] to-transparent"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-primary-wh40k sm:gap-x-5">
-        <div className="relative grid size-[4.25rem] shrink-0 place-items-center rounded-full text-sm font-bold tracking-tight tabular-nums sm:size-20 sm:text-base">
+        <div className="relative grid size-[4.25rem] shrink-0 place-items-center rounded-full font-mono text-sm font-bold tracking-tight tabular-nums sm:size-20 sm:text-base">
           <svg
             aria-hidden="true"
             viewBox="0 0 72 72"
@@ -124,10 +124,10 @@ export function AttackRecord({ attacks, onInspect }: RecordProps) {
         </div>
         <LatestAttacks attacks={attacks} onInspect={onInspect} />
         <div className="flex w-full flex-wrap items-baseline gap-x-2 border-t border-(--card-border) pt-2 sm:block sm:w-auto sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5 sm:text-right">
-          <p className="text-xs font-semibold text-secondary-wh40k">
+          <p className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
             Known points
           </p>
-          <p className="text-base font-bold tabular-nums sm:text-xl">
+          <p className="mt-0.5 font-mono text-base font-bold tabular-nums sm:text-xl">
             {scores.length
               ? battleNumber(scores.reduce((sum, n) => sum + n, 0))
               : '—'}

@@ -93,7 +93,7 @@ export function ConnectionSummary({
         </div>
         <dl className="grid grid-cols-2 gap-3 border-t border-(--card-border) pt-3 text-sm md:border-t-0 md:border-l md:pt-0 md:pl-4">
           <div>
-            <dt className="text-xs font-medium text-secondary-wh40k">
+            <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
               Recorded check
             </dt>
             <dd className="mt-1 font-semibold text-primary-wh40k">
@@ -111,7 +111,7 @@ export function ConnectionSummary({
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-secondary-wh40k">
+            <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
               Automatic sync
             </dt>
             <dd className="mt-1 font-semibold text-primary-wh40k">

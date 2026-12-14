@@ -88,14 +88,14 @@ export function LiveStatsSection({
               key={key}
               className="flex min-w-0 flex-col gap-1 sm:border-l sm:border-(--card-border) sm:pl-5 sm:first:border-0 sm:first:pl-0 lg:pl-10"
             >
-              <dt className="flex items-center gap-1.5 text-xs text-secondary-wh40k sm:text-sm">
+              <dt className="flex items-center gap-1.5 font-mono text-micro font-semibold uppercase tracking-[0.09em] text-secondary-wh40k">
                 <Icon
                   aria-hidden="true"
-                  className="size-4 shrink-0 text-(--primary)"
+                  className="size-3.5 shrink-0 text-(--primary)"
                 />
                 {label}
               </dt>
-              <dd className="text-2xl font-bold tracking-tight text-primary-wh40k tabular-nums lg:text-3xl">
+              <dd className="font-mono text-2xl font-bold tracking-tight text-primary-wh40k tabular-nums lg:text-3xl">
                 {stats ? (
                   empty ? (
                     '—'

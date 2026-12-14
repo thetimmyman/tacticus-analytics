@@ -41,7 +41,7 @@ export function LineupsSubnav({ choice }: { choice?: Choice }) {
     >
       <nav
         aria-label="Lineups sections"
-        className="grid grid-cols-3 gap-0.5 rounded-lg border border-(--card-border) bg-(--card-bg) p-0.5 sm:inline-grid"
+        className="grid grid-cols-3 gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5 sm:inline-grid"
       >
         {items.map(({ route, label, Icon, active }) => (
           <Link
@@ -49,10 +49,10 @@ export function LineupsSubnav({ choice }: { choice?: Choice }) {
             aria-current={active ? 'page' : undefined}
             href={getHrefWithSeason('/wars/lineups/' + route, season)}
             className={
-              'inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-md px-0.5 py-1 text-center text-xs leading-tight sm:px-4 sm:text-sm ' +
+              'inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-md border px-0.5 py-1 text-center text-xs leading-tight sm:px-4 sm:text-sm ' +
               (active
-                ? 'bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) font-semibold text-on-cta-wh40k'
-                : 'font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k')
+                ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] bg-(--card-bg) font-semibold text-primary-wh40k shadow-[inset_0_-2px_0_var(--accent)]'
+                : 'border-transparent font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k')
             }
           >
             <Icon aria-hidden className="hidden size-4 shrink-0 sm:block" />

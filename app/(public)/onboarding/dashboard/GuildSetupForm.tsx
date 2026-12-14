@@ -65,7 +65,7 @@ export function GuildSetupForm({
         <div
           role="group"
           aria-label="Guild setup options"
-          className="grid grid-cols-2 gap-1 rounded-xl border border-(--card-border) bg-(--bg-secondary) p-1"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-(--card-border) bg-(--surface-well) p-1"
         >
           {choices.map(([value, label]) => (
             <button
@@ -75,10 +75,10 @@ export function GuildSetupForm({
               disabled={pendingAction !== null}
               onClick={() => void fields.handleModeChange(value)}
               className={cn(
-                'no-transition flex min-h-11 items-center justify-center rounded-lg px-1 py-1.5 text-center text-sm leading-tight font-semibold disabled:cursor-wait',
+                'no-transition flex min-h-11 items-center justify-center rounded-lg border px-1 py-1.5 text-center text-sm leading-tight font-semibold disabled:cursor-wait',
                 value === mode
-                  ? 'bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) text-on-cta-wh40k'
-                  : 'text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k'
+                  ? 'border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] bg-(--card-bg) text-primary-wh40k shadow-[inset_0_-2px_0_var(--accent)]'
+                  : 'border-transparent text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k'
               )}
             >
               {label}
