@@ -72,7 +72,7 @@ export function UserManager() {
       <div
         role="group"
         aria-label="User management"
-        className="hidden grid-cols-6 gap-1 rounded-xl border border-(--card-border) bg-(--card-bg) p-1 sm:grid"
+        className="hidden grid-cols-6 gap-1 rounded-xl border border-(--card-border) bg-(--surface-well) p-1 sm:grid"
       >
         {views.map(({ key, label, short, icon }) => (
           <button
@@ -81,7 +81,7 @@ export function UserManager() {
             aria-label={label}
             aria-pressed={activeTab === key}
             onClick={() => choose(key)}
-            className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-1 py-1 text-sm font-medium text-secondary-wh40k hover:bg-(--hover-bg) aria-pressed:bg-(--accent) aria-pressed:font-semibold aria-pressed:text-(--on-accent)"
+            className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg border border-transparent px-1 py-1 text-sm font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:font-bold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
           >
             <span
               aria-hidden="true"

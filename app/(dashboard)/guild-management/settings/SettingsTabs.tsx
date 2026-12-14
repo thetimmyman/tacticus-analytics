@@ -30,7 +30,7 @@ export function SettingsTabs({
     <div
       role="tablist"
       aria-label="Settings sections"
-      className="grid grid-cols-5 rounded-xl border border-(--card-border) bg-(--card-bg) p-0.5 lg:p-1"
+      className="grid grid-cols-5 gap-0.5 rounded-xl border border-(--card-border) bg-(--surface-well) p-0.5 lg:p-1"
     >
       {sections.map(({ id, label, short, icon: Icon }, i) => {
         const pending = dirty.includes(id)
@@ -51,7 +51,7 @@ export function SettingsTabs({
             }
             aria-selected={active === id}
             tabIndex={active === id ? 0 : -1}
-            className="no-transition relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-semibold text-secondary-wh40k hover:bg-(--hover-bg) aria-selected:bg-accent-wh40k aria-selected:text-on-accent-wh40k sm:gap-1 sm:px-1 lg:flex-row lg:gap-2 lg:text-sm"
+            className="no-transition relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border border-transparent text-xs font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-selected:border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] aria-selected:bg-(--card-bg) aria-selected:font-bold aria-selected:text-primary-wh40k aria-selected:shadow-[inset_0_-2px_0_var(--accent)] sm:gap-1 sm:px-1 lg:flex-row lg:gap-2 lg:text-sm"
             onClick={() => change(id)}
             onKeyDown={(e) => {
               const n = sections.length

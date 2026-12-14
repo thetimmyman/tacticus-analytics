@@ -185,14 +185,14 @@ export function TargetFiltersBar({
         <div
           role="group"
           aria-label="Filter by target status"
-          className="grid grid-cols-4 gap-0.5 rounded-xl border border-(--card-border) bg-(--card-bg) p-1"
+          className="grid grid-cols-4 gap-0.5 rounded-xl border border-(--card-border) bg-(--surface-well) p-1"
         >
           {numbers.map(({ key, label, n }) => (
             <button
               key={key}
               type="button"
               aria-pressed={filters.status === key}
-              className="no-transition flex min-h-11 flex-col items-center justify-center gap-x-2 rounded-lg text-xs font-medium hover:bg-(--hover-bg) aria-pressed:bg-accent-wh40k aria-pressed:text-on-accent-wh40k sm:flex-row sm:text-sm"
+              className="no-transition flex min-h-11 flex-col items-center justify-center gap-x-2 rounded-lg border border-transparent text-xs font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:font-bold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)] sm:flex-row sm:text-sm"
               onClick={() =>
                 change({
                   ...filters,

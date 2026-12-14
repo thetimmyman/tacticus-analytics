@@ -61,8 +61,8 @@ export function BattleLogControls<T extends string>({
         aria-label="Battle type"
         className={
           filters
-            ? 'grid grid-cols-5 gap-1 rounded-lg border border-(--card-border) bg-(--card-bg) p-0.5 @xl/filters:flex'
-            : 'flex flex-wrap gap-1'
+            ? 'grid grid-cols-5 gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5 @xl/filters:flex'
+            : 'inline-flex flex-wrap gap-0.5 rounded-lg border border-(--card-border) bg-(--surface-well) p-0.5'
         }
       >
         {options.map((option) => {
@@ -74,7 +74,7 @@ export function BattleLogControls<T extends string>({
               aria-pressed={active}
               disabled={options.length === 1}
               onClick={() => onChange(option.value)}
-              className={`min-h-11 min-w-11 rounded-lg ${filters ? 'grow px-0.5 text-xs @xl/filters:px-3 @xl/filters:text-sm' : 'px-3 text-sm'} py-1 transition-colors ${active ? `${option.activeClassName} font-medium` : 'bg-(--card-bg) text-secondary-wh40k hover:inset-ring-1'}`}
+              className={`min-h-11 min-w-11 rounded-md border ${filters ? 'grow px-0.5 text-xs @xl/filters:px-3 @xl/filters:text-sm' : 'px-3 text-sm'} py-1 transition-colors ${active ? `${option.activeClassName} font-bold` : 'border-transparent text-secondary-wh40k hover:text-primary-wh40k hover:inset-ring-1'}`}
             >
               {option.label}
             </button>

@@ -146,7 +146,7 @@ export function IntegrationSettingsPanel({
         role="group"
         aria-label="Integration"
         className={
-          'hidden rounded-xl border border-(--card-border) bg-(--card-bg) p-1.5 text-sm lg:grid lg:gap-0.5 ' +
+          'hidden rounded-xl border border-(--card-border) bg-(--surface-well) p-1.5 text-sm lg:grid lg:gap-0.5 ' +
           (saveBarVisible
             ? ''
             : 'lg:sticky lg:top-[calc(7.5rem+env(safe-area-inset-top))] [@media(max-height:32rem)]:static')
@@ -159,7 +159,7 @@ export function IntegrationSettingsPanel({
             aria-pressed={id === current}
             aria-controls={'integration-' + id}
             onClick={() => choose(id)}
-            className="no-transition flex min-h-11 items-center gap-2 rounded-lg px-2 font-semibold text-primary-wh40k hover:bg-(--hover-bg) aria-pressed:bg-accent-wh40k aria-pressed:text-on-accent-wh40k"
+            className="no-transition flex min-h-11 items-center gap-2 rounded-lg px-2.5 font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:bg-(--card-bg) aria-pressed:font-bold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_2px_0_0_var(--accent),inset_0_0_0_1px_var(--card-border)]"
           >
             <Icon aria-hidden="true" className="size-4" />
             {label}

@@ -18,7 +18,7 @@ export function ThresholdPicker({
     <div
       role="group"
       aria-label="HP remaining"
-      className="grid grid-cols-5 gap-1"
+      className="grid grid-cols-5 gap-1 rounded-xl border border-(--card-border) bg-(--surface-well) p-1"
     >
       {THRESHOLD_SNAPS.map((choice) => (
         <button
@@ -30,7 +30,7 @@ export function ThresholdPicker({
             if (!busy && choice !== value) onChange(choice)
           }}
           aria-pressed={value === choice}
-          className="no-transition min-h-11 min-w-0 rounded-lg border border-(--card-border) bg-(--card-bg) text-xs font-semibold tabular-nums hover:bg-(--hover-bg) aria-pressed:bg-accent-wh40k aria-pressed:text-on-accent-wh40k sm:text-sm"
+          className="no-transition min-h-11 min-w-0 rounded-lg border border-transparent text-xs font-medium tabular-nums text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:font-bold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)] sm:text-sm"
         >
           {choice}%
         </button>

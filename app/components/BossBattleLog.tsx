@@ -25,31 +25,34 @@ import {
 
 type BossBattleType = 'all' | 'battles' | 'bosses' | 'primes' | 'bombs'
 
+const ACTIVE_FILTER_CLASS =
+  'border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] bg-(--card-bg) text-primary-wh40k shadow-[inset_0_-2px_0_var(--accent)]'
+
 const BOSS_BATTLE_FILTERS = [
   {
     value: 'all',
     label: 'All',
-    activeClassName: 'bg-accent-wh40k text-on-accent-wh40k'
+    activeClassName: ACTIVE_FILTER_CLASS
   },
   {
     value: 'battles',
     label: 'Battles',
-    activeClassName: 'bg-primary-wh40k text-on-primary-wh40k'
+    activeClassName: ACTIVE_FILTER_CLASS
   },
   {
     value: 'bosses',
     label: 'Bosses',
-    activeClassName: 'bg-primary-wh40k text-on-primary-wh40k'
+    activeClassName: ACTIVE_FILTER_CLASS
   },
   {
     value: 'primes',
     label: 'Primes',
-    activeClassName: 'bg-accent-wh40k text-on-accent-wh40k'
+    activeClassName: ACTIVE_FILTER_CLASS
   },
   {
     value: 'bombs',
     label: 'Bombs',
-    activeClassName: 'bg-accent-wh40k text-on-accent-wh40k'
+    activeClassName: ACTIVE_FILTER_CLASS
   }
 ] as const satisfies readonly {
   value: BossBattleType

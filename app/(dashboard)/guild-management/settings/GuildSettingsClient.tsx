@@ -379,10 +379,12 @@ export default function GuildSettingsClient({
         ].map(([label, value]) => (
           <div
             key={label}
-            className="min-w-0 bg-(--dropdown-bg-solid) px-(--kit-pad) py-2"
+            className="min-w-0 bg-(--card-bg) px-(--kit-pad) py-2"
           >
-            <dt className="text-xs text-secondary-wh40k">{label}</dt>
-            <dd className="text-sm font-semibold tabular-nums wrap-anywhere text-primary-wh40k">
+            <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em] text-secondary-wh40k">
+              {label}
+            </dt>
+            <dd className="mt-0.5 text-sm font-semibold tabular-nums wrap-anywhere text-primary-wh40k">
               {value}
             </dd>
           </div>

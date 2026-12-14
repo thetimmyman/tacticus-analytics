@@ -46,7 +46,7 @@ function LapTable({
       type="button"
       aria-pressed={active.loop === row.loop}
       onClick={() => select(row)}
-      className="min-h-11 rounded-lg px-2 font-semibold text-primary-wh40k hover:bg-(--hover-bg) aria-pressed:bg-(--accent) aria-pressed:text-on-accent-wh40k"
+      className="min-h-11 rounded-lg border border-transparent px-2.5 font-semibold text-primary-wh40k hover:bg-(--hover-bg) aria-pressed:border-[color-mix(in_srgb,var(--accent)_45%,var(--card-border))] aria-pressed:bg-(--workspace-current-bg) aria-pressed:font-bold aria-pressed:shadow-[inset_0_-2px_0_var(--accent)]"
     >
       Lap {row.label}
     </button>

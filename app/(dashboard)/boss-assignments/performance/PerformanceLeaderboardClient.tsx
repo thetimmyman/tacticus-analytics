@@ -136,7 +136,7 @@ function Summary({
       <div
         role="group"
         aria-label="Filter by score"
-        className="grid grid-cols-3 gap-0.5 p-0.5 sm:gap-1 sm:p-1"
+        className="grid grid-cols-3 gap-0.5 bg-(--surface-well) p-1 sm:gap-1"
       >
         {groups.map(({ key, label, color, n }) => (
           <button
@@ -144,7 +144,7 @@ function Summary({
             key={key}
             aria-pressed={band === key}
             onClick={() => filter(band === key ? 'all' : key)}
-            className="no-transition flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-x-1 rounded-lg px-0.5 text-xs font-medium hover:bg-(--hover-bg) aria-pressed:bg-accent-wh40k aria-pressed:text-on-accent-wh40k sm:gap-x-1.5 sm:text-sm"
+            className="no-transition flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-x-1 rounded-lg border border-transparent px-0.5 text-xs font-medium text-secondary-wh40k hover:bg-(--hover-bg) hover:text-primary-wh40k aria-pressed:border-[color-mix(in_srgb,var(--accent)_40%,var(--card-border))] aria-pressed:bg-(--card-bg) aria-pressed:font-bold aria-pressed:text-primary-wh40k aria-pressed:shadow-[inset_0_-2px_0_var(--accent)] sm:gap-x-1.5 sm:text-sm"
           >
             <span aria-hidden className={'size-2 rounded-sm ' + color} />
             <span>{label}</span>
