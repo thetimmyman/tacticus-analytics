@@ -106,7 +106,6 @@ export function BestTeamsTab(props: BestTeamsTabProps) {
           rosterEntries={[]}
           rosterRoiEntries={[]}
           rosterRoiLoading={false}
-          rosterError={null}
           hasRoster={false}
           abilityNotice={null}
           currentTeamsLoading={false}

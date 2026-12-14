@@ -42,7 +42,9 @@ export function useMetaAtlasPersonalization(options: {
     data: currentTeamsData,
     isLoading: currentTeamsLoading,
     isFetched: currentTeamsFetched,
-    isError: currentTeamsError
+    isError: currentTeamsError,
+    refetch: retryCurrentTeams,
+    isFetching: refreshingCurrentTeams
   } = usePlayerCurrentTeams(
     options.season,
     enabled && options.canPersonalize && !!options.season
@@ -82,7 +84,7 @@ export function useMetaAtlasPersonalization(options: {
     const teamKey = currentTeams
       .map(
         (team) =>
-          `${team.boss_type}:${team.current_team_hash || team.current_team}`
+          `${team.boss_type}:${team.rarity_set ?? team.rarity}:${team.encounter_index ?? 0}:${team.current_team_hash || team.current_team}`
       )
       .join('|')
     const rosterKey =
@@ -108,6 +110,9 @@ export function useMetaAtlasPersonalization(options: {
     currentTeams,
     currentTeamsLookup,
     currentTeamsLoading,
+    currentTeamsError,
+    retryCurrentTeams,
+    refreshingCurrentTeams,
     personalizedPayload,
     personalizedEnabled
   }

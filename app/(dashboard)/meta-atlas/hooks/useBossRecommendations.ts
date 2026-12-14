@@ -81,6 +81,7 @@ async function fetchBossRecommendationsBatch(
       boss_name: string
       recommendations: BossRecommendation[]
       error: string | null
+      unavailable_progressions?: string[]
       progressions?: Record<
         string,
         {
@@ -103,6 +104,7 @@ async function fetchBossRecommendationsBatch(
           total_damage_increase_from_history?: number
           total_damage_increase_from_roster?: number
           meta_team_progressions?: MetaTeamProgression[]
+          message?: string | null
           progression_message?: string | null
           progression_error?: string | null
         }
@@ -205,9 +207,24 @@ async function fetchBossRecommendationsBatch(
       const key = `${raritySet}|${bossType}|${encounterIndex}`
       const groupProgressionKey = `${raritySet}|${encounterIndex}`
       const groupProgression = result.progressions?.[groupProgressionKey]
+      // The top-level fields mirror just one plan. Never borrow it for a different encounter.
+      const failed =
+        result.unavailable_progressions?.includes(groupProgressionKey)
+      const singleLegacyPlan =
+        !result.progressions && recsByRaritySetAndEncounter.size === 1
       const upgradePayload = groupProgression
-        ? buildUpgradePayload(groupProgression as typeof result)
-        : buildUpgradePayload(result)
+        ? {
+            ...buildUpgradePayload(groupProgression as typeof result),
+            progression_message:
+              groupProgression.message ??
+              groupProgression.progression_message ??
+              null
+          }
+        : failed || (!singleLegacyPlan && result.progression_error)
+          ? { progression_error: 'Plan unavailable for this fight.' }
+          : singleLegacyPlan
+            ? buildUpgradePayload(result)
+            : {}
 
       let lookupName = bossType
       if (

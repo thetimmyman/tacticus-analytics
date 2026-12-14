@@ -30,6 +30,7 @@ const meta: Meta = {
           'overview'
         const attempt = (calls.get(url.pathname) ?? 0) + 1
         calls.set(url.pathname, attempt)
+        performance.mark('atlas-example:' + url.pathname)
         return atlasResponse(scene, url, init, attempt)
       }
       return original(input, init)
@@ -137,4 +138,44 @@ export const PartialTrends: Story = {
 }
 export const SlowTrends: Story = {
   render: () => <Example selection="tab=trends" />
+}
+
+export const TeamIdeas: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const NoRoster: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const RetryRoster: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const NoHistory: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const SlowHistory: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const RetryHistory: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const RetryPriorities: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const PartialPlan: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const NoAbilities: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const UpgradePlan: Story = {
+  render: () => <Example selection="tab=team-ideas&rarity=M3" />
+}
+export const NoPlan: Story = {
+  render: () => <Example selection="tab=team-ideas" />
+}
+export const MissingFloor: Story = {
+  render: () => <Example selection="tab=team-ideas&rarity=M3" />
+}
+export const RetryFloor: Story = {
+  render: () => <Example selection="tab=team-ideas&rarity=M3" />
 }

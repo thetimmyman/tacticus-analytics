@@ -225,7 +225,9 @@ export function PersonalPotentialContent({
   const prefetchedOverride = lookupKey
     ? (strengthOverridesLookup?.get(lookupKey) ?? null)
     : null
-  const useBatchData = Boolean(strengthOverridesLookup && lookupKey)
+  const useBatchData = Boolean(
+    lookupKey && strengthOverridesLookup?.has(lookupKey)
+  )
 
   const playbookOverrideQuery = usePlaybookStrengthOverrides({
     bossType: data.boss_type,

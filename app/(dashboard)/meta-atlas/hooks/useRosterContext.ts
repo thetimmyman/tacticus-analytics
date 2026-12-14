@@ -213,15 +213,15 @@ export function useRosterContext(options: { rosterEnabled?: boolean } = {}) {
       if (rosterUnits.length > 0) {
         if (abilitiesFromList === 0 && abilitiesFromLegacy === 0) {
           resolvedAbilityNotice =
-            'Ability levels are missing from the roster payload. The API response did not include abilities or active/passive levels, so strength tiers may be understated.'
+            'Ability levels are missing. Some heroes may look weaker than they are.'
         } else if (abilitiesFromList === 0 && abilitiesFromLegacy > 0) {
           resolvedAbilityNotice =
-            'Ability levels are missing from the roster payload. The API response only includes active/passive fields, so we map those values for strength checks.'
+            'Strength estimates use the active and passive levels from your last sync.'
         } else if (abilitiesMissing > 0) {
-          resolvedAbilityNotice = `Ability levels are missing for ${abilitiesMissing} of ${rosterUnits.length} roster units in the payload; those units will be treated as below minimums.`
+          resolvedAbilityNotice = `Ability levels are missing for ${abilitiesMissing} of ${rosterUnits.length} units. Plans count them as below the minimum.`
         } else if (abilitiesFromLegacy > 0) {
           resolvedAbilityNotice =
-            'Ability levels were derived from active/passive fields because the roster payload omitted abilities for some units.'
+            'Some strength estimates use the active and passive levels from your last sync.'
         }
       }
 

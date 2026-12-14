@@ -2,6 +2,7 @@ import type {
   MetaFilters,
   BossRecommendation
 } from '@/app/(dashboard)/meta-atlas/types'
+import { examplePlans, teamExamples } from './team-ideas'
 import { exampleTeam } from './officer-review'
 
 const encounters = [
@@ -188,9 +189,16 @@ export async function atlasResponse(
     return Response.json(filters)
   }
   if (path === '/api/meta/boss-recommendations-batch') {
-    const { season, boss_types } = JSON.parse(String(init?.body)) as {
+    const { season, boss_types, roster, current_teams } = JSON.parse(
+      String(init?.body)
+    ) as {
       season: string
       boss_types: string[]
+      roster?: unknown[]
+      current_teams?: Record<
+        string,
+        { rarity_set: string; encounter_index: number }
+      >
     }
     if (scene === 'retry-teams' && attempt === 1)
       return Response.json({ error: 'Unavailable' }, { status: 503 })
@@ -198,9 +206,17 @@ export async function atlasResponse(
       await new Promise((resolve) => setTimeout(resolve, 1700))
     return Response.json({
       results: Object.fromEntries(
-        boss_types.map((boss) => [boss, resultsFor(boss, season, scene)])
+        boss_types.map((boss) => {
+          const result = resultsFor(boss, season, scene)
+          return [
+            boss,
+            roster?.length
+              ? examplePlans(scene, attempt, result, current_teams)
+              : result
+          ]
+        })
       )
     })
   }
-  return Response.json({})
+  return teamExamples(scene, url, init, attempt)
 }

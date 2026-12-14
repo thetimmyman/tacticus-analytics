@@ -254,4 +254,34 @@ describe('Meta Atlas season evidence', () => {
     expect(result.current.groupedByRaritySet).toEqual([])
     expect(fetchBatch).toHaveBeenCalledTimes(2)
   })
+  it('keeps a failed prime separate from a successful main plan', async () => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        results: {
+          avatar: {
+            ...avatar,
+            boss_name: 'Avatar',
+            recommendations: [
+              rec,
+              { ...rec, sub_boss_name: 'Prime', encounter_index: 1 }
+            ],
+            current_team: 'Main only',
+            progressions: {
+              'L1|0': { current_team: 'Main only', message: 'Main note' }
+            },
+            unavailable_progressions: ['L1|1']
+          }
+        }
+      })
+    )
+    const { result } = setup()
+    await waitFor(() =>
+      expect(result.current.groupedByRaritySet).toHaveLength(1)
+    )
+    const group = result.current.groupedByRaritySet[0]!
+    expect(group.main?.current_team).toBe('Main only')
+    expect(group.prime1?.current_team).toBeFalsy()
+    expect(group.prime1?.progression_error).toBeTruthy()
+    expect(group.main?.progression_message).toBe('Main note')
+  })
 })

@@ -7,7 +7,8 @@ import type { BossData } from '../types'
 import type { HeroMapping } from '../utils/hero-mapping'
 import { AtlasBossPanel } from './AtlasBossPanel'
 import { EncounterColumn } from './EncounterColumn'
-import { PersonalPotentialView } from './PersonalPotentialView'
+import { TeamIdea } from './TeamIdea'
+import { matchesEncounter, type SeasonTeam } from '../utils/team-ideas'
 import type { RosterInputEntry } from '@/app/lib/meta/roster-input'
 import type { StrengthOverridesLookup } from '../hooks/usePlaybookStrengthOverridesBatch'
 
@@ -24,7 +25,10 @@ export function RaritySetRow({
   rosterEntries,
   viewMode,
   personalizationLoading,
-  hasBattleHistory,
+  historyTeam,
+  onPlanOpen,
+  onRetry,
+  refreshing,
   hasRoster,
   strengthOverridesLookup
 }: {
@@ -38,17 +42,14 @@ export function RaritySetRow({
   rosterEntries: RosterInputEntry[]
   viewMode: 'global' | 'personal'
   personalizationLoading: boolean
-  hasBattleHistory: boolean
+  historyTeam?: SeasonTeam
+  onPlanOpen?: () => void
+  onRetry?: () => unknown
+  refreshing?: boolean
   hasRoster: boolean
   strengthOverridesLookup?: StrengthOverridesLookup
 }) {
-  const headerData = main || prime1 || prime2
-  const topTeam = headerData?.recommendations?.[0]
-  const summary = topTeam
-    ? `${headerData?.encounter_index ? `Prime ${headerData.encounter_index}` : 'Main'} · ${topTeam.meta_team || 'Custom'} · P90 ${formatNumber(Math.round(topTeam.damage_p90))} · ${formatNumber(topTeam.attack_count)} atk`
-    : null
-
-  const [selected, setSelected] = useState('Main')
+  const [selected, setSelected] = useState<string | null>(null)
   const encounters = [
     { label: 'Main', data: main },
     { label: 'Prime 1', data: prime1 },
@@ -57,21 +58,28 @@ export function RaritySetRow({
     Boolean(entry.data)
   )
   const current =
-    encounters.find((entry) => entry.label === selected) ?? encounters[0]
+    encounters.find((entry) => entry.label === selected) ??
+    (viewMode === 'personal'
+      ? encounters.find((entry) => matchesEncounter(entry.data, historyTeam))
+      : null) ??
+    encounters[0]
+  const topTeam = current?.data.recommendations[0]
+  const summary = topTeam
+    ? `Top result · ${topTeam.meta_team || 'Custom'} · ${formatNumber(topTeam.damage_p90)} P90 · ${formatNumber(topTeam.attack_count)} attacks`
+    : null
 
+  const picker = encounters.length > 1 && current && (
+    <SegmentedToggle
+      label={`Encounter for ${raritySet} ${bossName}`}
+      className="w-full [&>button]:min-h-11 [&>button]:flex-1"
+      value={current.label}
+      onChange={setSelected}
+      options={encounters.map(({ label }) => ({ label, value: label }))}
+    />
+  )
   const globalContent = (
     <div className="space-y-2">
-      {encounters.length > 1 && current && (
-        <div className="xl:hidden">
-          <SegmentedToggle
-            label={`Encounter for ${raritySet} ${bossName}`}
-            className="w-full [&>button]:min-h-11 [&>button]:flex-1"
-            value={current.label}
-            onChange={setSelected}
-            options={encounters.map(({ label }) => ({ label, value: label }))}
-          />
-        </div>
-      )}
+      {picker && <div className="xl:hidden">{picker}</div>}
       <div
         className={`grid min-w-0 grid-cols-1 gap-(--kit-gap) ${encounters.length === 3 ? 'xl:grid-cols-3' : encounters.length === 2 ? 'xl:grid-cols-2' : ''}`}
       >
@@ -93,17 +101,23 @@ export function RaritySetRow({
     </div>
   )
 
-  const personalData = main || prime1 || prime2
-  const personalContent = (
-    <PersonalPotentialView
-      data={personalData}
-      loading={personalizationLoading}
-      heroMappings={heroMappings}
-      rosterEntries={rosterEntries}
-      hasBattleHistory={hasBattleHistory}
-      hasRoster={hasRoster}
-      strengthOverridesLookup={strengthOverridesLookup}
-    />
+  const personalContent = current && (
+    <div className="min-w-0 space-y-2">
+      <div className="max-w-md">{picker}</div>
+      <TeamIdea
+        key={current.label}
+        data={current.data}
+        loading={personalizationLoading}
+        heroMappings={heroMappings}
+        rosterEntries={rosterEntries}
+        hasBattleHistory={matchesEncounter(current.data, historyTeam)}
+        hasRoster={hasRoster}
+        onPlanOpen={onPlanOpen}
+        onRetry={onRetry}
+        refreshing={refreshing}
+        strengthOverridesLookup={strengthOverridesLookup}
+      />
+    </div>
   )
 
   return (

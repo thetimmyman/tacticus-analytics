@@ -130,6 +130,9 @@ export function MetaAtlasClient({
     currentTeams,
     currentTeamsLookup,
     currentTeamsLoading,
+    currentTeamsError,
+    retryCurrentTeams,
+    refreshingCurrentTeams,
     personalizedPayload
   } = useMetaAtlasPersonalization({
     season: currentSeason,
@@ -148,7 +151,12 @@ export function MetaAtlasClient({
     currentTeams,
     rosterSignatureKey,
     // The ROI widget renders only on Team Ideas, so its batch follows that tab.
-    enabled: isTeamIdeasTab && rosterNames.length > 0 && !!currentSeason
+    enabled:
+      isTeamIdeasTab &&
+      canPersonalize &&
+      !currentTeamsError &&
+      currentTeams.length > 0 &&
+      !!currentSeason
   })
   const rosterRoiEntries = rosterRoiQuery.data?.results || []
 
@@ -231,12 +239,37 @@ export function MetaAtlasClient({
 
   const potentialContent = (
     <MetaAtlasTeamsTab
+      key={currentSeason}
       {...teamProps}
       rosterEntries={rosterEntries}
       rosterRoiEntries={rosterRoiEntries}
-      rosterRoiLoading={rosterRoiQuery.isLoading}
-      rosterRoiMessage={rosterRoiQuery.data?.message}
-      rosterError={rosterQuery.error}
+      rosterRoiLoading={rosterRoiQuery.isLoading || currentTeamsLoading}
+      rosterRoiMessage={
+        currentTeams.length === 0
+          ? 'No recorded teams this season. You can still plan with your roster.'
+          : rosterRoiQuery.data?.message
+      }
+      rosterLoading={rosterQuery.isLoading}
+      rosterError={
+        rosterQuery.error
+          ? { retry: rosterQuery.refetch, refreshing: rosterQuery.isLoading }
+          : undefined
+      }
+      historyError={
+        currentTeamsError
+          ? { retry: retryCurrentTeams, refreshing: refreshingCurrentTeams }
+          : undefined
+      }
+      ideasError={
+        rosterRoiQuery.isError
+          ? {
+              retry: rosterRoiQuery.refetch,
+              refreshing: rosterRoiQuery.isFetching
+            }
+          : undefined
+      }
+      retryPlan={chosen.retryRecommendations}
+      refreshingPlan={chosen.refreshing}
       hasRoster={hasRoster}
       abilityNotice={abilityNotice}
       currentTeamsLoading={currentTeamsLoading}

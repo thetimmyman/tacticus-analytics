@@ -23,6 +23,8 @@ export function AtlasBossPanel({
       as="article"
       flush
       className="scroll-mt-20"
+      tabIndex={-1}
+      data-boss-stage={stage}
       data-boss-type={bossType}
       id={`boss-${normalizeBossKey(bossType) || bossType.toLowerCase()}-${stage.toLowerCase()}`}
     >
