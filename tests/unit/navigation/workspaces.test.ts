@@ -10,6 +10,16 @@ describe('workspace visibility', () => {
   const guildOps = workspaces.find((workspace) => workspace.id === 'guild-ops')
   const tools = workspaces.find((workspace) => workspace.id === 'tools')
 
+  it('opens the roadmap within Community from signed-in navigation', () => {
+    const workspace = resolveActiveWorkspace('/community/roadmap')
+    expect(workspace.id).toBe('community')
+    expect(
+      getVisibleWorkspaceSections(workspace, { effectiveRole: 'member' }).find(
+        (s) => s.href === '/community/roadmap'
+      )?.label
+    ).toBe('Roadmap')
+  })
+
   it('links War Explorer from active member navigation', () => {
     const war = resolveActiveWorkspace('/war-explorer')
     expect(war.id).toBe('war')

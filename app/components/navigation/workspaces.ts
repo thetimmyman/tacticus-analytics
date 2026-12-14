@@ -277,9 +277,15 @@ export const workspaces: Workspace[] = [
     label: 'Community',
     icon: Users,
     primaryHref: '/creators',
-    match: ['/creators', '/support-creator', '/acknowledgements'],
+    match: [
+      '/creators',
+      '/community/roadmap',
+      '/support-creator',
+      '/acknowledgements'
+    ],
     sections: [
       { href: '/creators', label: 'Creators' },
+      { href: '/community/roadmap', label: 'Roadmap' },
       { href: '/support-creator', label: 'Support' },
       { href: '/acknowledgements', label: 'Thanks' },
       {
