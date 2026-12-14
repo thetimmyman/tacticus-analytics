@@ -1,4 +1,5 @@
 import { bossScene, bossTable, bossRpc } from './boss-performance'
+import { guildResultsExample } from './guild-results'
 import { sampleHeroes } from './war-activity'
 import {
   profileGrants,
@@ -338,7 +339,18 @@ const client = {
     }
     if (atlasScene() && table === 'guild_config')
       return {
-        select: () => ({ eq: () => ({ maybeSingle: () => resolved(null) }) })
+        select: () => ({
+          eq: () => ({
+            maybeSingle: () => resolved(null),
+            single: () =>
+              resolved({
+                guild_code: 'EXAMPLE',
+                display_name: 'Example Vanguard',
+                guild_tag: 'Example',
+                cluster_code: null
+              })
+          })
+        })
       }
     if (table !== 'player_with_cluster') return unsupported()
     const chain = {
@@ -392,6 +404,9 @@ const client = {
   },
   rpc(name: string, args: Record<string, unknown>) {
     if (!scene()) return unsupported()
+    const atlas = atlasScene()
+    if (atlas && name === 'get_guild_meta_analysis')
+      return guildResultsExample(atlas, args)
     if (bossScene()) {
       const data = bossRpc(name, args)
       if (data) return data

@@ -175,6 +175,7 @@ export async function atlasResponse(
   attempt: number
 ) {
   const path = url.pathname
+  if (path === '/api/season/latest') return Response.json({ season: '112' })
   if (path === '/api/meta/performance-gaps') {
     const season = url.searchParams.get('season') ?? '112'
     return benchmarkExample(

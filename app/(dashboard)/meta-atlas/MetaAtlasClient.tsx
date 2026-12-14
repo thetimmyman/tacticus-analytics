@@ -328,6 +328,7 @@ export function MetaAtlasClient({
               <DataErrorBoundary fallbackMessage="Failed to load your guild's meta">
                 <MyGuildTab
                   key={currentSeason}
+                  heroMappings={heroMappings}
                   season={currentSeason}
                   guildCode={guildCode}
                 />

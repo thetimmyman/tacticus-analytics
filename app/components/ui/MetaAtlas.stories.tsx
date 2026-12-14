@@ -202,3 +202,22 @@ export const RestrictedBenchmarks: Story = {
 export const IndependentBenchmarks: Story = {
   render: () => <Example selection="tab=your-gaps" guild={false} />
 }
+
+export const GuildResults: Story = {
+  render: () => <Example selection="tab=my-guild" />
+}
+export const EmptyGuild: Story = {
+  render: () => <Example selection="tab=my-guild" />
+}
+export const RetryGuild: Story = {
+  render: () => <Example selection="tab=my-guild" />
+}
+export const SlowGuild: Story = {
+  render: () => <Example selection="tab=my-guild" />
+}
+export const RestrictedGuild: Story = {
+  render: () => <Example selection="tab=my-guild" />
+}
+export const PartialGuild: Story = {
+  render: () => <Example selection="tab=my-guild" />
+}
