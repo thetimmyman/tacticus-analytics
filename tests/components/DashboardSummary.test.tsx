@@ -177,6 +177,60 @@ describe('DashboardSummary', () => {
     vi.useRealTimers()
   })
 
+  it('limits live season forecasts to an active season in the preview environment', () => {
+    const forecast = {
+      season: {
+        number: 81,
+        starts_at: '',
+        ends_at: '',
+        seconds_remaining: 700
+      },
+      tokens: {
+        available_now: 30,
+        yet_to_regen: 40,
+        capacity: 70,
+        cap_bound_players: 0,
+        estimated_cap_waste: 0
+      },
+      bombs: { available_now: 10, yet_to_regen: 20, capacity: 30 },
+      per_player: [],
+      lap_projection: {
+        current_lap: 6,
+        tokens_into_current_lap: 10,
+        projected_lap_cost: 50,
+        projected_finish_lap: 6,
+        projected_finish_pct: 0.6,
+        basis: 'last_n_laps' as const,
+        n: 3,
+        confidence: 'medium' as const
+      }
+    }
+    const preview = (isAlpha = true, isLatestSeason = true, seconds = 700) => (
+      <DashboardSummary
+        selectedGuild="EXAMPLE"
+        selectedSeason="81"
+        isAlpha={isAlpha}
+        isLatestSeason={isLatestSeason}
+        initialForecast={{
+          ...forecast,
+          season: { ...forecast.season, seconds_remaining: seconds }
+        }}
+      />
+    )
+    const { rerender } = render(preview())
+    expect(screen.getByTestId('season-forecast-strip')).toBeVisible()
+    expect(screen.getByTestId('lap-projection-overlay')).toBeVisible()
+    for (const state of [
+      preview(false),
+      preview(true, false),
+      preview(true, true, 0)
+    ]) {
+      rerender(state)
+      expect(screen.queryByTestId('season-forecast-strip')).toBeNull()
+      expect(screen.queryByTestId('lap-projection-overlay')).toBeNull()
+    }
+  })
+
   it('renders with required props', async () => {
     render(
       <DashboardSummary

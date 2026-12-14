@@ -3,6 +3,7 @@
  * tokens_into_current_lap again).
  */
 
+import { Panel, Stat } from '@tacticus/ui-kit'
 import { formatNumber } from '@tacticus/app-core/formatters'
 import type {
   SeasonForecastLapProjection,
@@ -10,9 +11,9 @@ import type {
 } from '@/app/lib/season-forecast/forecast-service'
 import { computeForecastTokenContract } from '@/app/lib/season-forecast/forecast-math'
 import {
-  displayFinishLap,
   finishFromRotationSim,
-  finishIsStale
+  finishProgress,
+  lapSpend
 } from '@/app/lib/season-forecast/lap-projection-display'
 
 interface LapProjectionOverlayProps {
@@ -23,122 +24,80 @@ interface LapProjectionOverlayProps {
 
 const BASIS_LABEL: Record<SeasonForecastLapProjection['basis'], string> = {
   wi737_solver: 'Kill-time solver',
-  last_n_laps: 'Last N laps avg',
-  manual: 'Manual'
-}
-
-const CONFIDENCE_TONE: Record<
-  SeasonForecastLapProjection['confidence'],
-  string
-> = {
-  low: 'text-(--warning)',
-  medium: 'text-secondary-wh40k',
-  high: 'text-(--success)'
+  last_n_laps: 'Recent lap average',
+  manual: 'Manual estimate'
 }
 
 export function LapProjectionOverlay({
-  lapProjection,
+  lapProjection: lap,
   tokens,
   className
 }: LapProjectionOverlayProps) {
-  if (!lapProjection) return null
+  if (!lap) return null
 
-  const lapDisplay = lapProjection.current_lap + 1 // 0-based loopIndex → "Lap N"
-  // Shared clamp: the RPC's shortfall case reports current_lap − 1 while pct
-  // describes the current lap.
-  const finishLapDisplay = displayFinishLap(lapProjection) + 1
-  const finishIsRotationSim = finishFromRotationSim(lapProjection)
-  const basisLabel = finishIsRotationSim
-    ? 'Rotation sim'
-    : BASIS_LABEL[lapProjection.basis]
-  const currentPctOfLap =
-    lapProjection.projected_lap_cost > 0
-      ? lapProjection.tokens_into_current_lap / lapProjection.projected_lap_cost
-      : 0
+  const forecast = finishProgress(lap)
+  const rotation = finishFromRotationSim(lap)
   const tokenContract = computeForecastTokenContract({
     tokensAvailableNow: tokens.available_now,
     tokensExpectedToRegenerate: tokens.yet_to_regen,
-    tokensSpentCurrentLap: lapProjection.tokens_into_current_lap
+    tokensSpentCurrentLap: lap.tokens_into_current_lap
   })
-  const tokensLeftToSpend = tokenContract.tokens_remaining_from_now
-  const projectedLapCostRounded = formatNumber(
-    lapProjection.projected_lap_cost,
-    0
-  )
-  const finishPctLabel =
-    lapProjection.projected_finish_pct >= 0.999
-      ? 'complete'
-      : `+ ${formatNumber(lapProjection.projected_finish_pct * 100, 0)}%`
-  // Under cache skew the fill % can describe a passed lap; suppress it like SeasonOutlookCard.
-  const finishStale = finishIsStale(lapProjection)
-
-  const Cell = ({
-    label,
-    value
-  }: {
-    label: string
-    value: React.ReactNode
-  }) => (
-    <div className="rounded-md border border-(--card-border) bg-(--bg-primary) p-4 space-y-1">
-      <div className="text-xs font-semibold uppercase tracking-wide text-secondary-wh40k">
-        {label}
-      </div>
-      <div className="text-base text-primary-wh40k">{value}</div>
-    </div>
-  )
-
   return (
-    <section
-      className={'space-y-3 ' + (className ?? '')}
+    <Panel
+      className={className}
       data-testid="lap-projection-overlay"
       aria-label="Lap projection summary"
     >
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Cell
-          label="Current position"
-          value={
-            <>
-              Lap {lapDisplay} ·{' '}
-              {formatNumber(lapProjection.tokens_into_current_lap, 0)} / ~
-              {projectedLapCostRounded} (
-              {formatNumber(currentPctOfLap * 100, 0)}%)
-            </>
-          }
-        />
-        <Cell
-          label="Projected basis"
-          value={
-            <span className="inline-flex items-center gap-2">
-              <span className="rounded-full border border-(--card-border) px-2 py-0.5 text-xs uppercase tracking-wide text-secondary-wh40k">
-                {basisLabel}
-              </span>
-              <span className="text-xs text-(--text-tertiary)">
-                read-only · v1
-              </span>
-            </span>
-          }
-        />
-        <Cell
-          label="Tokens left to spend"
-          value={formatNumber(tokensLeftToSpend, 0)}
-        />
-        <Cell
-          label="Projected finish"
-          value={
-            <span className="text-(--accent) font-semibold">
-              Lap {finishLapDisplay}{' '}
-              {finishStale ? '· updating' : finishPctLabel}
-            </span>
-          }
-        />
+      <div className="grid min-w-0 gap-(--kit-gap) sm:grid-cols-2 lg:grid-cols-[1fr_auto_1.2fr]">
+        <div>
+          <Stat
+            label="Current position"
+            value={'Lap ' + (lap.current_lap + 1)}
+          />
+          <p className="mt-1 text-sm text-secondary-wh40k">{lapSpend(lap)}</p>
+        </div>
+        <div className="lg:border-x lg:border-(--card-border) lg:px-5">
+          <Stat
+            label="Tokens left to spend"
+            value={formatNumber(tokenContract.tokens_remaining_from_now, 0)}
+          />
+          <p className="mt-1 text-sm text-secondary-wh40k">
+            In bank and due to refill
+          </p>
+        </div>
+        <div className="sm:col-span-2 lg:col-span-1">
+          <Stat
+            label="Projected finish"
+            value={
+              forecast ? 'Lap ' + forecast.lapNumber : 'Projection updating'
+            }
+          />
+          {forecast && (
+            <p className="mt-1 text-sm text-secondary-wh40k">
+              {forecast.description}
+            </p>
+          )}
+        </div>
       </div>
-      <p className={'text-xs ' + CONFIDENCE_TONE[lapProjection.confidence]}>
-        Confidence:{' '}
-        <span className="font-semibold">{lapProjection.confidence}</span> —{' '}
-        {finishIsRotationSim
-          ? 'from the rotation-aware season sim'
-          : `based on ${lapProjection.n} completed lap${lapProjection.n === 1 ? '' : 's'} at current difficulty`}
-      </p>
-    </section>
+      {forecast && (
+        <p className="mt-3 border-t border-(--card-border) pt-2 text-xs text-secondary-wh40k">
+          <span className="inline-block font-semibold first-letter:uppercase">
+            {lap.confidence + ' confidence'}
+          </span>
+          <span>
+            {' · ' +
+              (rotation
+                ? 'Boss rotation simulation'
+                : BASIS_LABEL[lap.basis] +
+                  (lap.basis === 'last_n_laps'
+                    ? ' · ' +
+                      lap.n +
+                      (lap.n === 1 ? ' completed lap' : ' completed laps') +
+                      ' at this difficulty'
+                    : ''))}
+          </span>
+        </p>
+      )}
+    </Panel>
   )
 }

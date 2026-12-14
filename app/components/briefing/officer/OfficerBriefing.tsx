@@ -161,7 +161,13 @@ function RaidContextBanner({
             <Stat
               size="sm"
               label="Season outlook"
-              value={`Lap ${context.seasonOutlook.lap} + ${context.seasonOutlook.pctIntoLap}%`}
+              className="wrap-anywhere"
+              value={[
+                'Lap ' + context.seasonOutlook.lap,
+                context.seasonOutlook.bossName
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             />
           )}
           {context.capacityLeft != null && (

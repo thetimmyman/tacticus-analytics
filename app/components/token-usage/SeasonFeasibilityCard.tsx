@@ -15,11 +15,10 @@ import { formatShortDuration } from './utils'
 import type { SeasonForecastEnvelope } from '@/app/lib/season-forecast/forecast-service'
 import {
   spendableTokensByEnd,
-  lapFeasibilityTone,
   type FeasibilityTone
 } from '@/app/lib/season-forecast/boss-feasibility-math'
 import {
-  displayFinishLap,
+  finishProgress,
   finishIsStale,
   finishFromRotationSim
 } from '@/app/lib/season-forecast/lap-projection-display'
@@ -69,23 +68,8 @@ function SeasonFeasibilityCard({
   const countdown = formatShortDuration(season.seconds_remaining)
   const seasonEnded = season.seconds_remaining <= 0
 
-  // Shared clamp keeps header and pct on one lap; +1 makes the index 1-based.
-  const finishLapDisplay = lap ? displayFinishLap(lap) + 1 : null
-  const finishPct = lap
-    ? Math.round(Math.min(1, Math.max(0, lap.projected_finish_pct)) * 100)
-    : null
-  // Cache skew can push current_lap past a cached sim finish, so clamp for sim merges
-  // only; a genuine RPC shortfall must still tone at_risk.
-  const tone = lap
-    ? TONE_STYLE[
-        lapFeasibilityTone(
-          finishFromRotationSim(lap)
-            ? { ...lap, projected_finish_lap: displayFinishLap(lap) }
-            : lap
-        )
-      ]
-    : null
-
+  const finish = lap ? finishProgress(lap) : null
+  const tone = finish?.tone ? TONE_STYLE[finish.tone] : null
   const stale = lap && finishIsStale(lap)
   const stage = lap && finishFromRotationSim(lap) ? outlook?.finish : null
   const pace = figures.source === 'pace'
@@ -152,10 +136,7 @@ function SeasonFeasibilityCard({
         </div>
         {!seasonEnded && (
           <div className="min-w-0 rounded-lg border border-(--card-border) bg-(--dropdown-bg-solid) p-3">
-            {lap &&
-            !stale &&
-            finishLapDisplay !== null &&
-            finishPct !== null ? (
+            {lap && finish ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <p className="text-xs font-medium text-secondary-wh40k">
@@ -174,17 +155,20 @@ function SeasonFeasibilityCard({
                 </div>
                 <div className="mt-1 flex items-center gap-2">
                   {stage && (
-                    <span aria-hidden>
+                    <span
+                      aria-hidden
+                      className="pointer-events-none inline-flex shrink-0"
+                    >
                       <BossPortrait bossName={stage.bossName} size="small" />
                     </span>
                   )}
-                  <div className="flex flex-wrap items-baseline gap-x-2">
+                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                     <h3 className="text-xl font-bold tracking-tight">
-                      Lap {finishLapDisplay}
+                      Lap {finish.lapNumber}
                     </h3>
                     {stage && (
-                      <span className="text-sm font-semibold wrap-anywhere">
-                        {stage.stageCode} · {stage.bossName}
+                      <span className="text-sm font-medium wrap-anywhere">
+                        {'Stage ' + stage.stageCode + ' · ' + stage.bossName}
                       </span>
                     )}
                   </div>
@@ -195,13 +179,11 @@ function SeasonFeasibilityCard({
                 >
                   <div
                     className="h-full rounded-full bg-(--accent)"
-                    style={{ width: finishPct + '%' }}
+                    style={{ width: finish.fraction * 100 + '%' }}
                   />
                 </div>
                 <p className="flex flex-wrap justify-between gap-x-2 text-xs text-secondary-wh40k">
-                  <span>
-                    {finishPct}% of {stage ? 'stage' : 'lap'}
-                  </span>
+                  <span>{finish.description}</span>
                   <span className="first-letter:uppercase">
                     {lap.confidence} confidence
                   </span>

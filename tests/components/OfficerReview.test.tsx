@@ -53,6 +53,8 @@ describe('Officer review', () => {
       await screen.findByRole('group', { name: 'Filter members' })
     )
     expect(filters.getAllByRole('button')).toHaveLength(4)
+    expect(screen.getByText('Lap 5 · Mortarion')).toBeVisible()
+    expect(screen.queryByText(/Lap 5 \+ 40%/)).toBeNull()
     expect(
       filters.getByRole('button', { name: 'Needs support 3' })
     ).toHaveAttribute('aria-pressed', 'true')

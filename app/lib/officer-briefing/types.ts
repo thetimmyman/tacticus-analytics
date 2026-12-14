@@ -40,6 +40,7 @@ export interface MemberSignalRow {
 export interface SeasonOutlookSummary {
   /** 1-indexed, matching the member card. */
   lap: number
+  /** Legacy wire name for rounded damage to the projected stage boss. */
   pctIntoLap: number
   bossName: string | null
   confidence: Confidence

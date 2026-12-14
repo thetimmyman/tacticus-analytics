@@ -5,6 +5,10 @@ import type { SeasonForecastEnvelope } from '@/app/lib/season-forecast/forecast-
 import type { SeasonOutlookProjection } from '@/app/lib/season-forecast/season-outlook-reduce'
 import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import type { NewsItem } from '@/app/lib/briefing/announcement'
+import { mergeLapProjection } from '@/app/lib/season-forecast/lap-projection-display'
+import SeasonOutlookCard from '@/app/components/briefing/SeasonOutlookCard'
+import SeasonFeasibilityCard from '@/app/components/token-usage/SeasonFeasibilityCard'
+import { LapProjectionOverlay } from '@/app/components/ui/LapProjectionOverlay'
 import BriefingPage from '@/app/components/briefing/BriefingPage'
 
 const meta: Meta = {
@@ -169,7 +173,7 @@ export const Daily: Story = {
           displayName: 'Magnus',
           rarity: 'Legendary',
           levelCode: 'L4',
-          loop: 3,
+          loop: 4,
           maxHp: 10000000,
           remainingHp: 6100000,
           hpPercentage: 61,
@@ -348,4 +352,124 @@ export const Bulletins: Story = {
 }
 export const OneBulletin: Story = {
   render: () => <BulletinExample items={notices.slice(0, 1)} />
+}
+
+function ProjectionExample({
+  envelope = forecast,
+  sim = outlook,
+  officer = true
+}: {
+  envelope?: SeasonForecastEnvelope | null
+  sim?: SeasonOutlookProjection | null
+  officer?: boolean
+}) {
+  const lap = mergeLapProjection(envelope?.lap_projection ?? null, sim)
+  return (
+    <ExampleShell role={officer ? 'officer' : 'member'}>
+      <div className="space-y-(--kit-gap)">
+        <h1 className="text-xl font-semibold text-primary-wh40k">
+          Season forecast views
+        </h1>
+        <div className="max-w-lg">
+          <SeasonOutlookCard
+            forecast={envelope}
+            outlook={sim}
+            isOfficer={officer}
+            guildCode="EXAMPLE"
+          />
+        </div>
+        {envelope && officer && (
+          <>
+            <SeasonFeasibilityCard
+              forecast={{ ...envelope, lap_projection: lap ?? undefined }}
+              outlook={sim}
+            />
+            {lap && envelope.season.seconds_remaining > 0 && (
+              <LapProjectionOverlay
+                lapProjection={lap}
+                tokens={envelope.tokens}
+              />
+            )}
+          </>
+        )}
+      </div>
+    </ExampleShell>
+  )
+}
+export const SameLap: Story = {
+  render: () => (
+    <ProjectionExample
+      sim={{
+        ...outlook,
+        finish: { ...outlook.finish!, loopIndex: 3, pctIntoFinalStage: 0.999 },
+        budget: {
+          projectedSpendTokens: 78,
+          targetBudgetTokens: 72,
+          projectedSpendVsBudgetTokens: 6,
+          stagesWithTargets: 2
+        }
+      }}
+    />
+  )
+}
+export const DistantLap: Story = {
+  render: () => (
+    <ProjectionExample
+      sim={{
+        ...outlook,
+        finish: {
+          ...outlook.finish!,
+          bossName: 'Ghazghkull Thraka',
+          loopIndex: 12,
+          pctIntoFinalStage: 0.003
+        }
+      }}
+    />
+  )
+}
+export const Overtaken: Story = {
+  render: () => (
+    <ProjectionExample
+      envelope={{
+        ...forecast,
+        lap_projection: { ...forecast.lap_projection!, current_lap: 5 }
+      }}
+    />
+  )
+}
+export const NoSimulation: Story = {
+  render: () => (
+    <ProjectionExample
+      sim={null}
+      envelope={{
+        ...forecast,
+        lap_projection: { ...forecast.lap_projection!, projected_finish_lap: 2 }
+      }}
+    />
+  )
+}
+export const FirstLap: Story = {
+  render: () => (
+    <ProjectionExample
+      sim={{ ...outlook, finish: null, playersAtCapRisk: 0 }}
+      envelope={{ ...forecast, lap_projection: undefined }}
+      officer={false}
+    />
+  )
+}
+export const NoEnvelope: Story = {
+  render: () => <ProjectionExample envelope={null} officer={false} />
+}
+export const ForecastClosed: Story = {
+  render: () => (
+    <ProjectionExample
+      envelope={{
+        ...forecast,
+        season: { ...forecast.season, seconds_remaining: 0 }
+      }}
+    />
+  )
+}
+export const ForecastUnavailable: Story = {
+  render: () => <ProjectionExample envelope={null} sim={null} />
 }

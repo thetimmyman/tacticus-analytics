@@ -69,7 +69,17 @@ it('distinguishes a stage forecast from lap progress and hides superseded finish
     />
   )
   expect(screen.getByText('Lap 3')).toBeVisible()
-  expect(screen.getByText(/73% of stage/)).toBeVisible()
+  expect(screen.getByText('73% of stage boss HP dealt')).toBeVisible()
+  expect(screen.queryByText(/^(On track|Watch|At risk)$/)).toBeNull()
+  rerender(<SeasonFeasibilityCard forecast={{ ...raw, lap_projection: lap }} />)
+  expect(screen.getByText('73% of stage boss HP dealt')).toBeVisible()
+  expect(screen.queryByText(/of lap/)).toBeNull()
+  rerender(
+    <SeasonFeasibilityCard
+      forecast={{ ...raw, lap_projection: lap }}
+      outlook={outlook}
+    />
+  )
   expect(screen.getByText('43')).toBeVisible()
   rerender(
     <SeasonFeasibilityCard

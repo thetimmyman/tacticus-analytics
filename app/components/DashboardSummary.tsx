@@ -56,6 +56,11 @@ function DashboardSummary({
   isLatestSeason = true
 }: DashboardSummaryProps) {
   const guildDisplayLabel = useGuildDisplayLabel(selectedGuild)
+  const showForecast =
+    isAlpha &&
+    isLatestSeason &&
+    initialForecast != null &&
+    initialForecast.season.seconds_remaining > 0
 
   usePerformanceMonitor('DashboardSummary.render')
   const { start: startCalculations, end: endCalculations } =
@@ -366,7 +371,7 @@ function DashboardSummary({
       </div>
 
       {/* Season forecast strip (alpha-gated), above the per-lap chart. */}
-      {isAlpha && initialForecast && (
+      {showForecast && (
         <SeasonForecastStrip
           season={initialForecast.season}
           tokens={initialForecast.tokens}
@@ -383,7 +388,7 @@ function DashboardSummary({
       />
 
       {/* Lap projection summary panel (alpha-gated). */}
-      {isAlpha && initialForecast?.lap_projection && (
+      {showForecast && initialForecast.lap_projection && (
         <LapProjectionOverlay
           lapProjection={initialForecast.lap_projection}
           tokens={initialForecast.tokens}

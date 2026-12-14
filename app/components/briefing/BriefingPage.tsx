@@ -90,7 +90,7 @@ function formatTimeRemaining(seconds: number): string {
   if (days > 0) return `${days}d ${hours}h`
   const minutes = Math.floor((seconds % 3600) / 60)
   if (hours > 0) return `${hours}h ${minutes}m`
-  return `${minutes}m`
+  return minutes ? `${minutes}m` : '<1m'
 }
 
 export default function BriefingPage({
@@ -281,10 +281,11 @@ export default function BriefingPage({
     ]
   )
 
+  // The live envelope takes precedence over the cached rotation forecast.
+  const secondsLeft =
+    forecast?.season.seconds_remaining ?? seasonOutlook?.secondsRemaining
   const seasonEnds =
-    hasMounted && forecast?.season
-      ? formatTimeRemaining(forecast.season.seconds_remaining)
-      : null
+    hasMounted && secondsLeft != null ? formatTimeRemaining(secondsLeft) : null
 
   return (
     <div className="min-w-0 space-y-(--kit-gap)">
@@ -308,7 +309,7 @@ export default function BriefingPage({
           seasonEnds && (
             <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-secondary-wh40k">
               <Clock3 aria-hidden="true" size={14} />
-              {forecast && forecast.season.seconds_remaining > 0
+              {secondsLeft != null && secondsLeft > 0
                 ? `${seasonEnds} left`
                 : seasonEnds}
             </span>
@@ -363,7 +364,7 @@ export default function BriefingPage({
           <>
             <ReadinessStrip figures={readinessFigures} season={season} />
 
-            {/* minmax(0,1fr): WebKit sizes an auto track to the LapChart's max-content and overflows. */}
+            {/* Keep both columns shrinkable when a boss name wraps. */}
             <div className="grid grid-cols-1 gap-(--kit-gap) xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
               <YourNextMoveCard move={move} />
               <SeasonOutlookCard

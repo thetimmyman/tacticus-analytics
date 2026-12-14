@@ -1,394 +1,343 @@
 'use client'
 
-/**
- * "Season outlook" lap chart. Without `lap_projection` (before the first lap) it shows
- * a season-progress bar; per-lap costs are never invented.
- */
-
-import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
-import { getHrefWithSeason } from '@/app/lib/utils/navigation'
-import { TrendingUp, ChevronRight, AlertTriangle } from 'lucide-react'
-import { useHasMounted } from '@/app/lib/hooks/useHasMounted'
+import { AlertTriangle, Check, ChevronRight, TrendingUp } from 'lucide-react'
+import { Panel, Stat } from '@tacticus/ui-kit'
 import { formatNumber } from '@tacticus/app-core/formatters'
+import { ChromeLink as Link } from '@/app/components/navigation/ChromeLink'
+import { BossPortrait } from '@/app/components/ui/BossPortrait'
+import { getHrefWithSeason } from '@/app/lib/utils/navigation'
 import { SEASON_ACTIVE_SECONDS } from '@/app/lib/season-forecast/forecast-math'
 import type {
   SeasonForecastEnvelope,
   SeasonForecastLapProjection
 } from '@/app/lib/season-forecast/forecast-service'
 import type { SeasonOutlookProjection } from '@/app/lib/season-forecast/season-outlook-reduce'
-// Shared so every lap-projection surface numbers laps the same way.
 import {
   mergeLapProjection,
   displayFinishLap,
-  finishIsStale
+  finishProgress,
+  lapSpend
 } from '@/app/lib/season-forecast/lap-projection-display'
 
 interface SeasonOutlookCardProps {
   forecast: SeasonForecastEnvelope | null
-  /** Supersedes the envelope's snapshot numbers; absent → neutral progress view. */
   outlook: SeasonOutlookProjection | null
   isOfficer: boolean
   guildCode: string
 }
 
-function formatTimeRemaining(seconds: number): string {
-  if (seconds <= 0) return 'season ended'
-  const days = Math.floor(seconds / 86400)
-  const hours = Math.floor((seconds % 86400) / 3600)
-  if (days > 0) return `${days}d ${hours}h`
-  const minutes = Math.floor((seconds % 3600) / 60)
-  if (hours > 0) return `${hours}h ${minutes}m`
-  return `${minutes}m`
-}
+type LapMarker =
+  { lap: number; kind: 'past' | 'now' | 'next' | 'finish' } | { kind: 'gap' }
 
-function clamp01(n: number): number {
-  if (!Number.isFinite(n)) return 0
-  return Math.max(0, Math.min(1, n))
-}
-
-interface LapBar {
-  lap: number
-  /** Actually-done fraction, 0..1. */
-  solid: number
-  /** Projected fraction, 0..1. */
-  ghost: number
-  kind: 'done' | 'live' | 'projected' | 'finish'
-  /** Label above the bar (real numbers only). */
-  value: string
-}
-
-/** Rounds to a full lap (avoids a contradictory "+100%"). */
-export function finishIsComplete(lp: SeasonForecastLapProjection): boolean {
-  return Math.round(clamp01(lp.projected_finish_pct) * 100) >= 100
-}
-
-const MAX_PROJECTED_BARS = 5
-
-/**
- * Up to 4 recent laps, the live lap, capped intermediate laps and always the finish
- * bar: clipping the finish would contradict the headline.
- */
-export function buildLapBars(lp: SeasonForecastLapProjection): LapBar[] {
-  const cur = lp.current_lap
-  const cost = lp.projected_lap_cost > 0 ? lp.projected_lap_cost : 0
-  const finish = displayFinishLap(lp)
-  const pct = clamp01(lp.projected_finish_pct)
-  const liveSolid = cost > 0 ? clamp01(lp.tokens_into_current_lap / cost) : 0
-  const start = Math.max(0, cur - 4) // a few completed laps → a fuller, honest chart
-
-  const bars: LapBar[] = []
-
-  for (let L = start; L < cur; L++) {
-    bars.push({ lap: L, solid: 1, ghost: 1, kind: 'done', value: '✓' })
+/** At most five markers, even for a narrow card. Never truncate the destination. */
+export function buildLapPath(lp: SeasonForecastLapProjection): LapMarker[] {
+  const now = lp.current_lap + 1
+  const finish = displayFinishLap(lp) + 1
+  if (finish - now > 4) {
+    return [
+      { lap: now, kind: 'now' },
+      { lap: now + 1, kind: 'next' },
+      { kind: 'gap' },
+      { lap: finish - 1, kind: 'next' },
+      { lap: finish, kind: 'finish' }
+    ]
   }
-
-  // Live lap: ghost = projected fill when finishing this lap, else 1.
-  bars.push({
-    lap: cur,
-    solid: liveSolid,
-    ghost: finish === cur ? Math.max(liveSolid, pct) : Math.max(liveSolid, 1),
-    kind: 'live',
-    value:
-      cost > 0
-        ? `${lp.tokens_into_current_lap}/${Math.round(cost)}`
-        : `${lp.tokens_into_current_lap}`
-  })
-
-  if (finish > cur) {
-    const lastIntermediate = Math.min(finish - 1, cur + MAX_PROJECTED_BARS)
-    for (let L = cur + 1; L <= lastIntermediate; L++) {
-      bars.push({ lap: L, solid: 0, ghost: 1, kind: 'projected', value: '' })
-    }
-    bars.push({
-      lap: finish,
-      solid: 0,
-      ghost: pct,
-      kind: 'finish',
-      value: `${Math.round(pct * 100)}%`
-    })
+  const markers: LapMarker[] = []
+  for (let lap = Math.max(1, finish - 4); lap <= finish; lap++) {
+    const kind =
+      lap < now
+        ? 'past'
+        : lap === now
+          ? 'now'
+          : lap === finish
+            ? 'finish'
+            : 'next'
+    markers.push({ lap, kind })
   }
-
-  return bars
+  return markers
 }
 
-const GHOST_FILL =
-  'repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 28%, transparent), color-mix(in srgb, var(--accent) 28%, transparent) 5px, transparent 5px, transparent 10px)'
+const markerClass = {
+  past: 'border-transparent bg-(--card-bg) text-secondary-wh40k',
+  now: 'border-(--primary) bg-(--dropdown-bg-solid) text-primary-wh40k ring-3 ring-[color-mix(in_srgb,var(--primary)_18%,transparent)]',
+  next: 'border-(--card-border) bg-(--dropdown-bg-solid) text-secondary-wh40k',
+  finish:
+    'border-dashed border-(--primary) bg-(--dropdown-bg-solid) text-primary-wh40k'
+}
 
-function LapChart({
-  lp,
-  stale = false
-}: {
-  lp: SeasonForecastLapProjection
-  stale?: boolean
-}) {
-  const bars = buildLapBars(lp)
-  const tagFor = (kind: LapBar['kind']) =>
-    kind === 'live'
-      ? 'live'
-      : kind === 'finish'
-        ? 'finish'
-        : kind === 'projected'
-          ? 'proj'
-          : ''
-
-  // A stale finish drops "at N%" from the aria-label, matching the visual "updating".
-  const ariaLabel = stale
-    ? `Projected laps: currently lap ${lp.current_lap + 1}, finish projection updating`
-    : `Projected laps: currently lap ${lp.current_lap + 1}, projected to reach lap ${displayFinishLap(lp) + 1} at ${Math.round(clamp01(lp.projected_finish_pct) * 100)}%`
-
+function LapPath({ lap }: { lap: SeasonForecastLapProjection }) {
+  const now = lap.current_lap + 1
+  const destination = displayFinishLap(lap) + 1
+  const markers = buildLapPath(lap)
   return (
-    <div
-      className="mt-2 grid items-start gap-1 overflow-x-auto pb-1 sm:gap-2"
-      style={{
-        gridTemplateColumns: `repeat(${bars.length}, minmax(3rem, 1fr))`
-      }}
-      role="img"
-      aria-label={ariaLabel}
-    >
-      {bars.map((b) => (
-        <div key={b.lap} className="flex min-w-0 flex-col items-center">
-          <strong className="mb-1 whitespace-nowrap text-xs font-semibold tabular-nums text-secondary-wh40k">
-            {b.value || ' '}
-          </strong>
-          <div
-            className={`relative w-full max-w-[44px] overflow-hidden rounded-md border ${
-              b.kind === 'live'
-                ? 'border-accent-wh40k'
-                : 'border-(--card-border)'
-            }`}
-            style={{
-              height: '4rem',
-              background: 'rgba(var(--card-bg-rgb), 0.5)'
-            }}
-          >
-            {/* ghost = projected extent */}
+    <div className="space-y-1.5">
+      <div
+        role="img"
+        aria-label={
+          'Lap ' +
+          now +
+          ' now, projected finish on ' +
+          (now === destination ? 'this lap' : 'Lap ' + destination)
+        }
+        className="flex justify-center px-1 pt-1 text-center text-xs font-semibold tabular-nums"
+      >
+        {markers.map((point, index) => {
+          const past = point.kind === 'past'
+          const last = index === markers.length - 1
+          return (
             <div
-              className="absolute inset-x-0 bottom-0"
-              style={{ height: `${b.ghost * 100}%`, background: GHOST_FILL }}
-            />
-            {/* solid = actually done */}
-            <div
-              className="absolute inset-x-0 bottom-0 rounded-t-[3px]"
-              style={{
-                height: `${b.solid * 100}%`,
-                backgroundColor: 'var(--accent)'
-              }}
-            />
-          </div>
-          <span className="mt-1 max-w-full text-center text-xs font-medium leading-tight text-secondary-wh40k">
-            {`L${b.lap + 1}${tagFor(b.kind) ? ` · ${tagFor(b.kind)}` : ''}`}
-          </span>
-        </div>
-      ))}
+              key={point.kind === 'gap' ? 'gap' : point.lap}
+              className="relative flex min-w-0 flex-1 flex-col items-center gap-1"
+            >
+              {!last && (
+                <span
+                  className={
+                    'absolute top-3.5 left-1/2 w-full border-t-2 ' +
+                    (past
+                      ? 'border-(--card-border)'
+                      : 'border-dashed border-[color-mix(in_srgb,var(--primary)_52%,transparent)]')
+                  }
+                />
+              )}
+              {point.kind === 'gap' ? (
+                <span className="z-1 bg-(--card-bg) px-1 leading-7">…</span>
+              ) : (
+                <>
+                  <span
+                    className={
+                      'z-1 inline-flex h-7 min-w-7 items-center justify-center rounded-full border-2 px-0.5 ' +
+                      markerClass[point.kind]
+                    }
+                  >
+                    {past ? (
+                      <Check size={16} aria-hidden />
+                    ) : point.kind === 'next' ? (
+                      <span className="size-1.5 rounded-full bg-current" />
+                    ) : (
+                      point.lap
+                    )}
+                  </span>
+                  <span
+                    className={
+                      point.kind === 'now' || point.kind === 'finish'
+                        ? 'text-primary-wh40k'
+                        : 'text-secondary-wh40k'
+                    }
+                  >
+                    {point.kind === 'now'
+                      ? 'Now'
+                      : point.kind === 'finish'
+                        ? 'Finish'
+                        : 'Lap ' + point.lap}
+                  </span>
+                </>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <p className="text-center text-xs text-secondary-wh40k">
+        {'Lap ' + now + ' · ' + lapSpend(lap)}
+      </p>
     </div>
   )
 }
 
-function SeasonOutlookCard({
+function Meter({ fraction }: { fraction: number }) {
+  return (
+    <div
+      aria-hidden
+      className="h-1.5 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-secondary)_18%,transparent)]"
+    >
+      <div
+        className="h-full rounded-full bg-(--primary)"
+        style={{ width: fraction * 100 + '%' }}
+      />
+    </div>
+  )
+}
+
+function seasonElapsed(
+  forecast: SeasonForecastEnvelope | null,
+  remaining: number
+) {
+  const start = Date.parse(forecast?.season.starts_at ?? '')
+  const end = Date.parse(forecast?.season.ends_at ?? '')
+  const duration =
+    Number.isFinite(end - start) && end > start
+      ? (end - start) / 1000
+      : SEASON_ACTIVE_SECONDS
+  return Math.max(0, Math.min(1, 1 - remaining / duration))
+}
+
+function TokenPlan({ outlook }: { outlook: SeasonOutlookProjection }) {
+  const { budget, playersAtCapRisk: atRisk } = outlook
+  const delta = budget?.projectedSpendVsBudgetTokens ?? 0
+  return (
+    <>
+      <div className="grid grid-cols-3 gap-1 border-y border-(--card-border) py-2 tabular-nums [&>div+div]:border-l [&>div+div]:border-(--card-border) [&>div+div]:pl-2 sm:[&>div+div]:pl-3">
+        <Stat
+          label="Tokens used"
+          value={
+            formatNumber(
+              Math.min(outlook.tokensUsed, outlook.seasonBudget),
+              0
+            ) +
+            ' / ' +
+            formatNumber(outlook.seasonBudget, 0)
+          }
+        />
+        <Stat
+          label="Spendable"
+          value={formatNumber(outlook.tokensRemaining, 0)}
+        />
+        <Stat
+          label="Waste risk"
+          value={formatNumber(outlook.projectedWaste, 0)}
+        />
+      </div>
+      {budget && (
+        <p className="text-sm text-secondary-wh40k">
+          <span>
+            {'Planned spend ' +
+              formatNumber(budget.projectedSpendTokens, 0) +
+              ' · Officer budget ' +
+              formatNumber(budget.targetBudgetTokens, 0)}
+          </span>
+          <span>
+            {delta === 0
+              ? ' (on budget)'
+              : ' (' + (delta > 0 ? '+' : '') + formatNumber(delta, 0) + ')'}
+          </span>
+        </p>
+      )}
+      {atRisk > 0 && (
+        <p className="flex items-center gap-2 rounded-md border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--warning)_9%,transparent)] px-2 py-1.5 text-sm text-primary-wh40k">
+          <AlertTriangle size={16} className="shrink-0" aria-hidden />
+          <span>
+            {atRisk +
+              (atRisk === 1 ? ' player' : ' players') +
+              ' may cap tokens before season end'}
+          </span>
+        </p>
+      )}
+    </>
+  )
+}
+
+export default function SeasonOutlookCard({
   forecast,
   outlook,
   isOfficer,
   guildCode
 }: SeasonOutlookCardProps) {
-  const hasMounted = useHasMounted()
-  const lp = forecast?.lap_projection ?? null
-  const mergedLp = mergeLapProjection(lp, outlook)
-  // Prefer the sim's countdown so the card survives an envelope timeout; then envelope, then 0.
-  const secs =
-    outlook?.secondsRemaining ?? forecast?.season.seconds_remaining ?? 0
-  const startMs = Date.parse(forecast?.season.starts_at ?? '')
-  const endMs = Date.parse(forecast?.season.ends_at ?? '')
-  const windowSecs =
-    Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
-      ? (endMs - startMs) / 1000
-      : SEASON_ACTIVE_SECONDS
-  const progress = clamp01(1 - secs / windowSecs)
-
-  const finish = outlook?.finish ?? null
-  const finishPct = finish
-    ? Math.round(clamp01(finish.pctIntoFinalStage) * 100)
-    : 0
-  // Same clamped lap as the chart so headline and chart agree.
-  const headlineLap =
-    finish && mergedLp
-      ? displayFinishLap(mergedLp) + 1
-      : (finish?.loopIndex ?? 0) + 1
-  // A cached sim finish behind the envelope's current_lap describes a passed lap; hide its details.
-  const finishStale = !!(finish && mergedLp && finishIsStale(mergedLp))
-  const finishDetailed = !!(finish && mergedLp && !finishStale)
-  // Same pace model as the waste tile.
-  const capBoundPlayers = outlook?.playersAtCapRisk ?? 0
-
+  const lap = mergeLapProjection(forecast?.lap_projection ?? null, outlook)
+  const remaining =
+    forecast?.season.seconds_remaining ?? outlook?.secondsRemaining
+  const closed = remaining != null && remaining <= 0
+  const progress = seasonElapsed(forecast, remaining ?? 0)
+  // A rotation estimate needs the envelope to check for an overtaken finish.
+  // Hide snapshot-model projections here, even when the simulation is missing.
+  const finish = !closed && lap && outlook?.finish ? finishProgress(lap) : null
+  const boss = outlook?.finish
   return (
-    <section
-      className="rounded-xl border border-(--card-border) min-w-0 overflow-hidden bg-card-bg p-(--kit-pad)"
+    <Panel
       aria-label="Season outlook"
       data-testid="season-outlook-card"
+      flush
+      className="text-primary-wh40k"
     >
-      <div className="mb-3 flex items-center flex-wrap gap-2 justify-between">
-        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-primary-wh40k">
-          <TrendingUp className="h-4 w-4 text-primary-wh40k" aria-hidden />
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-(--card-border) px-(--kit-pad) py-2">
+        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+          <TrendingUp size={17} aria-hidden />
           Season outlook
         </h2>
-        <span className="text-xs font-medium text-secondary-wh40k">
-          Guild forecast
-        </span>
+        {finish && lap && (
+          <span className="text-xs font-medium text-secondary-wh40k first-letter:uppercase">
+            {lap.confidence + ' confidence'}
+          </span>
+        )}
       </div>
-
-      {!forecast && !outlook ? (
-        <p className="text-xs text-secondary-wh40k">
-          Season forecast becomes available once the guild has completed laps
-          this season.
+      {remaining == null ? (
+        <p className="p-(--kit-pad) text-sm text-secondary-wh40k">
+          Forecast unavailable. Check back after the guild’s next raid update.
         </p>
       ) : (
-        <>
-          {/* Projected finish (when known) and countdown. */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              {finish ? (
-                <>
-                  <p className="text-xl wrap-anywhere sm:text-2xl font-bold leading-tight text-primary-wh40k">
-                    {`Lap ${headlineLap}${finishDetailed ? ` · ${finish.bossName}` : ''}`}
+        <div className="bg-[radial-gradient(ellipse_at_top_left,color-mix(in_srgb,var(--primary)_9%,transparent),transparent_54%)] p-(--kit-pad)">
+          <div className="space-y-(--kit-gap)">
+            {closed ? (
+              <div>
+                <h3 className="font-semibold">Season closed</h3>
+                {outlook && (
+                  <p className="text-sm text-secondary-wh40k">
+                    {formatNumber(outlook.tokensUsed, 0) +
+                      ' tokens used this season'}
                   </p>
-                  <p className="text-xs text-secondary-wh40k">
-                    <span>
-                      {finishDetailed
-                        ? `projected finish · ${finishPct >= 100 ? 'lap cleared' : `+${finishPct}% into lap`} · `
-                        : 'projected finish · updating · '}
-                    </span>
-                    <span className="font-semibold text-primary-wh40k">
-                      {`${outlook!.confidence} confidence`}
-                    </span>
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm font-semibold text-primary-wh40k">
-                    Season underway
-                  </p>
-                  <p className="text-xs text-secondary-wh40k">
-                    full forecast builds after the guild completes a lap
-                  </p>
-                </>
-              )}
-            </div>
-            <div className="shrink-0 border-l border-[color-mix(in_srgb,var(--card-border)_60%,transparent)] pl-3 text-right">
-              <p className="text-xl font-bold tabular-nums text-primary-wh40k">
-                {hasMounted ? formatTimeRemaining(secs) : '—'}
-              </p>
-              <p className="text-xs font-medium text-secondary-wh40k">
-                Time left
-              </p>
-            </div>
+                )}
+              </div>
+            ) : finish && boss && lap ? (
+              <>
+                <div className="flex items-center gap-3">
+                  <div
+                    aria-hidden
+                    className="pointer-events-none inline-flex shrink-0 rounded-full bg-[color-mix(in_srgb,var(--primary)_20%,transparent)] p-1"
+                  >
+                    <BossPortrait
+                      key={boss.bossName}
+                      bossName={boss.bossName}
+                      size="medium"
+                      lazy={false}
+                      className="rounded-full!"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <p className="text-xs font-semibold text-secondary-wh40k">
+                      {'Projected finish · Stage ' + boss.stageCode}
+                    </p>
+                    <h3 className="text-xl leading-tight font-bold tracking-tight wrap-anywhere sm:text-2xl">
+                      {'Lap ' + finish.lapNumber + ' · ' + boss.bossName}
+                    </h3>
+                    <Meter fraction={finish.fraction} />
+                    <p className="text-xs text-secondary-wh40k">
+                      {finish.description}
+                    </p>
+                  </div>
+                </div>
+                <LapPath lap={lap} />
+              </>
+            ) : (
+              <div className="space-y-2 text-sm text-secondary-wh40k">
+                <h3 className="text-base font-semibold text-primary-wh40k">
+                  {lap
+                    ? 'Lap ' + (lap.current_lap + 1) + ' in progress'
+                    : 'Season underway'}
+                </h3>
+                <p>
+                  {lap
+                    ? 'The finish projection is updating.'
+                    : 'A finish estimate appears once the guild completes a lap and enough raid data is available.'}
+                </p>
+                <Meter fraction={progress} />
+                <p className="text-xs">
+                  {Math.floor(progress * 100) + '% of season elapsed'}
+                </p>
+              </div>
+            )}
+            {!closed && outlook && <TokenPlan outlook={outlook} />}
           </div>
-
-          {finish && mergedLp ? (
-            <LapChart lp={mergedLp} stale={finishStale} />
-          ) : (
-            /* No sim finish: neutral bar; the envelope's snapshot-model finish is deliberately hidden. */
-            <div className="mt-3">
-              <div className="h-2 w-full overflow-hidden rounded-full bg-[rgba(var(--card-bg-rgb),0.6)]">
-                <div
-                  className="h-full rounded-full bg-accent-wh40k"
-                  style={{ width: `${progress * 100}%` }}
-                />
-              </div>
-              <div className="mt-1 flex justify-between text-xs text-secondary-wh40k">
-                <span>Season start</span>
-                <span>{Math.round(progress * 100)}% elapsed</span>
-                <span>End</span>
-              </div>
-            </div>
-          )}
-
-          {/* Season-token economy: used / still spendable / waste. */}
-          {outlook && (
-            <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-lg bg-(--bg-secondary) py-2">
-              <div className="min-w-0 wrap-anywhere px-2">
-                <p className="text-xs font-medium text-secondary-wh40k">
-                  Tokens used
-                </p>
-                <p className="text-lg font-bold text-primary-wh40k">
-                  {formatNumber(
-                    Math.min(outlook.tokensUsed, outlook.seasonBudget),
-                    0
-                  )}
-                </p>
-                <p className="text-xs text-secondary-wh40k">
-                  of {formatNumber(outlook.seasonBudget, 0)} this season
-                </p>
-              </div>
-              <div className="min-w-0 wrap-anywhere px-2">
-                <p className="text-xs font-medium text-secondary-wh40k">
-                  Tokens left
-                </p>
-                <p className="text-lg font-bold text-primary-wh40k">
-                  {formatNumber(outlook.tokensRemaining, 0)}
-                </p>
-                <p className="text-xs text-secondary-wh40k">still spendable</p>
-              </div>
-              <div className="min-w-0 wrap-anywhere px-2">
-                <p className="text-xs font-medium text-secondary-wh40k">
-                  Waste risk
-                </p>
-                <p className="text-lg font-bold text-primary-wh40k">
-                  {formatNumber(outlook.projectedWaste, 0)}
-                </p>
-                <p className="text-xs text-secondary-wh40k">at current pace</p>
-              </div>
-            </div>
-          )}
-
-          {/* `budget` exists only when officers set targets inside the projected span. */}
-          {outlook?.budget && (
-            <p className="mt-2 text-xs text-secondary-wh40k">
-              Plan spends{' '}
-              <span className="font-semibold text-secondary-wh40k">
-                {formatNumber(outlook.budget.projectedSpendTokens, 0)}
-              </span>{' '}
-              vs officer budget{' '}
-              <span className="font-semibold text-secondary-wh40k">
-                {formatNumber(outlook.budget.targetBudgetTokens, 0)}
-              </span>
-              {outlook.budget.projectedSpendVsBudgetTokens !== 0
-                ? ` (${outlook.budget.projectedSpendVsBudgetTokens > 0 ? '+' : ''}${formatNumber(outlook.budget.projectedSpendVsBudgetTokens, 0)})`
-                : ' (on budget)'}
-            </p>
-          )}
-
-          {capBoundPlayers > 0 && (
-            <p className="mt-3 flex items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--warning)_30%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-2.5 py-1.5 text-xs text-secondary-wh40k">
-              <AlertTriangle
-                className="h-3.5 w-3.5 text-primary-wh40k"
-                aria-hidden
-              />
-              <span>
-                <span className="font-semibold text-primary-wh40k">
-                  {capBoundPlayers}
-                </span>
-                <span>
-                  {` ${capBoundPlayers === 1 ? 'player' : 'players'} may cap tokens before season end`}
-                </span>
-              </span>
-            </p>
-          )}
-
           {isOfficer && guildCode && (
             <Link
               href={getHrefWithSeason(
-                `/token-usage?guild=${encodeURIComponent(guildCode)}`,
+                '/token-usage?guild=' + encodeURIComponent(guildCode),
                 String(outlook?.season ?? forecast?.season.number ?? '') || null
               )}
-              className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary-wh40k hover:underline"
+              className="-mb-2 mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary-wh40k hover:underline"
             >
-              Open forecast detail
-              <ChevronRight className="h-3 w-3" aria-hidden />
+              Open forecast detail <ChevronRight size={15} aria-hidden />
             </Link>
           )}
-        </>
+        </div>
       )}
-    </section>
+    </Panel>
   )
 }
-
-export default SeasonOutlookCard
