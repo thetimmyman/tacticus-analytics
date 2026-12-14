@@ -1,6 +1,12 @@
 'use client'
 
-import { AlertCircle, CheckCircle2, HelpCircle, XCircle } from 'lucide-react'
+import {
+  CircleDashed,
+  CheckCircle2,
+  HelpCircle,
+  AlertCircle,
+  CircleDot
+} from 'lucide-react'
 import type { RosterStrengthScore } from '@/app/lib/services/strength-precedence'
 
 export type PrimarySource = 'playbook' | 'global_thresholds'
@@ -31,6 +37,8 @@ export interface MemberGapData {
   has_roster: boolean
   has_api_key: boolean
   roster_count: number
+  machine_count?: number
+  lookup_limited?: boolean
   overall_score: number | null
   performance_vs_guild_avg: number | null
   status: MemberStatus
@@ -45,6 +53,9 @@ export interface MemberGapsResponse {
   targets_label: string
   coach_mode: boolean
   active_source: PrimarySource | null
+  performance_unavailable?: boolean
+  benchmark_stage?: string | null
+  tiers?: { optimal: number; strong: number; suitable: number }
 }
 
 export interface ScoringConfig {
@@ -57,6 +68,8 @@ export interface ScoringConfig {
 
 export interface ScoringConfigResponse {
   guild_code: string
+  updated_at: string | null
+  configured_stage: string | null
   config: ScoringConfig
   available_rarity_sets: string[]
   default_rarity_set: string | null
@@ -70,180 +83,90 @@ export type SortDirection = 'asc' | 'desc'
 export type MemberGapColumnKey = SortField | 'targets'
 export type StatusFilter = 'all' | MemberStatus
 
-export const DEFAULT_TIERS = {
-  optimal: 100,
-  strong: 80,
-  suitable: 60
+export const SOURCE_LABELS: Record<PrimarySource, string> = {
+  playbook: 'Boss Playbooks',
+  global_thresholds: 'Global thresholds'
 }
-
-export const FALLBACK_ORDER: PrimarySource[] = ['playbook', 'global_thresholds']
-
-export const SOURCE_LABELS: Record<
-  PrimarySource,
-  { title: string; short: string; description: string; badgeClass: string }
-> = {
-  playbook: {
-    title: 'Boss Playbooks',
-    short: 'Playbook',
-    description: 'Minimum viable team requirements from boss playbooks.',
-    badgeClass: 'bg-blue-500/10 text-blue-300 border-blue-500/30'
-  },
-  global_thresholds: {
-    title: 'Global Strength Thresholds',
-    short: 'Global Thresholds',
-    description: 'Default global thresholds for roster strength.',
-    badgeClass: 'bg-gray-500/10 text-primary-wh40k border-card-border/30'
-  }
+export const SOURCE_BADGES: Record<ScoreSource, string> = {
+  playbook_guild: 'Guild playbook',
+  playbook_cluster: 'Cluster playbook',
+  playbook_global: 'Global playbook',
+  global_thresholds: 'Global thresholds'
 }
-
-export const SOURCE_BADGES: Record<
-  ScoreSource,
-  { label: string; title: string; className: string }
-> = {
-  playbook_guild: {
-    label: 'PG',
-    title: 'Playbook: Guild',
-    className: 'bg-blue-500/10 text-blue-300 border-blue-500/30'
-  },
-  playbook_cluster: {
-    label: 'PC',
-    title: 'Playbook: Cluster',
-    className: 'bg-sky-500/10 text-sky-300 border-sky-500/30'
-  },
-  playbook_global: {
-    label: 'P*',
-    title: 'Playbook: Global',
-    className: 'bg-slate-500/10 text-primary-wh40k border-card-border/30'
-  },
-  global_thresholds: {
-    label: 'GT',
-    title: 'Global Thresholds',
-    className: 'bg-gray-500/10 text-primary-wh40k border-card-border/30'
-  }
-}
-
-export const STATUS_CONFIG: Record<
-  MemberStatus,
-  {
-    label: string
-    badgeClass: string
-    className: string
-    icon: typeof CheckCircle2
-  }
-> = {
-  optimal: {
-    label: 'Optimal',
-    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
-    className: 'text-emerald-400 bg-emerald-400/10',
-    icon: CheckCircle2
-  },
-  strong: {
-    label: 'Strong',
-    badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
-    className: 'text-blue-400 bg-blue-400/10',
-    icon: CheckCircle2
-  },
+export const STATUS = {
+  weak: { label: 'Weak', icon: AlertCircle, tone: 'text-(--danger)' },
   suitable: {
     label: 'Suitable',
-    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
-    className: 'text-amber-400 bg-amber-400/10',
-    icon: AlertCircle
+    icon: CircleDashed,
+    tone: 'text-secondary-wh40k'
   },
-  weak: {
-    label: 'Weak',
-    badgeClass: 'bg-red-500/20 text-red-300 border-red-500/30',
-    className: 'text-red-400 bg-red-400/10',
-    icon: XCircle
-  },
+  strong: { label: 'Strong', icon: CircleDot, tone: 'text-(--accent)' },
+  optimal: { label: 'Optimal', icon: CheckCircle2, tone: 'text-(--success)' },
   'no-roster': {
-    label: 'No Roster',
-    badgeClass: 'bg-gray-500/20 text-secondary-wh40k border-card-border/30',
-    className: 'text-secondary-wh40k bg-gray-400/10',
-    icon: HelpCircle
+    label: 'No roster',
+    icon: HelpCircle,
+    tone: 'text-secondary-wh40k'
   },
   'no-requirements': {
-    label: 'No Requirements',
-    badgeClass: 'bg-gray-600/20 text-secondary-wh40k border-card-border/30',
-    className: 'text-secondary-wh40k bg-gray-500/10',
-    icon: HelpCircle
+    label: 'No targets',
+    icon: HelpCircle,
+    tone: 'text-secondary-wh40k'
   }
 }
-
-// Status sort rank, weakest first; shared with the column's sortValue.
-export const STATUS_SORT_ORDER: Record<MemberStatus, number> = {
-  weak: 0,
-  suitable: 1,
-  strong: 2,
-  optimal: 3,
-  'no-roster': 4,
-  'no-requirements': 5
-}
-
-export const formatPerformancePercent = (value: number) => {
-  const rounded = Math.round(value)
-  const sign = rounded > 0 ? '+' : ''
-  return `${sign}${rounded}%`
-}
-
-export const getPerformanceColor = (value: number) => {
-  if (value >= 10) return 'text-emerald-400'
-  if (value >= 0) return 'text-emerald-300'
-  if (value >= -10) return 'text-amber-400'
-  return 'text-red-400'
-}
-
-export const parsePercent = (value: string, fallback: number) => {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return fallback
-  return Math.max(0, Math.min(100, Math.round(parsed)))
-}
+export const statuses = Object.keys(STATUS) as MemberStatus[]
 
 export function StatusBadge({ status }: { status: MemberStatus }) {
-  const config = STATUS_CONFIG[status]
-  const Icon = config.icon
+  const { label, icon: Icon, tone } = STATUS[status]
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 px-2 py-1 text-xs rounded-full border ${config.badgeClass}`}
-    >
-      <Icon className="w-3 h-3" />
-      {config.label}
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-primary-wh40k">
+      <Icon aria-hidden className={'size-4 shrink-0 ' + tone} />
+      {label}
     </span>
   )
 }
-
-export function ScoreDisplay({
-  score,
-  status
-}: {
-  score: number | null
-  status: MemberStatus
-}) {
-  if (score === null) {
-    return <span className="text-secondary-wh40k">-</span>
-  }
-
-  const colorClass =
-    status === 'optimal'
-      ? 'text-emerald-400'
-      : status === 'strong'
-        ? 'text-blue-400'
-        : status === 'suitable'
-          ? 'text-amber-400'
-          : status === 'weak'
-            ? 'text-red-400'
-            : 'text-secondary-wh40k'
-
-  return <span className={`font-semibold ${colorClass}`}>{score}%</span>
-}
-
-export function SourceBadge({ source }: { source: ScoreSource }) {
-  const config = SOURCE_BADGES[source]
-  return (
-    <span
-      title={config.title}
-      className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[11px] uppercase tracking-wide ${config.className}`}
-    >
-      {config.label}
+export function ScoreDisplay({ score }: { score: number | null }) {
+  return score === null ? (
+    <span className="text-secondary-wh40k">—</span>
+  ) : (
+    <span className="inline-grid min-w-14 gap-1 text-left text-sm font-semibold tabular-nums text-primary-wh40k">
+      {score}%
+      <span
+        className="h-1.5 overflow-hidden rounded-full bg-(--card-border)"
+        aria-hidden
+      >
+        <span
+          className="block h-full rounded-full bg-(--accent)"
+          style={{ width: score + '%' }}
+        />
+      </span>
     </span>
   )
+}
+export function performanceLabel(value: number | null) {
+  return value === null ? '—' : (value > 0 ? '+' : '') + value + '%'
+}
+export function rosterLabel(member: MemberGapData) {
+  if (!member.has_roster)
+    return member.lookup_limited
+      ? 'Read limit'
+      : member.has_api_key
+        ? 'Unread'
+        : 'Unlinked'
+  return (
+    String(member.roster_count) +
+    ' heroes' +
+    (member.machine_count
+      ? ' · ' +
+        member.machine_count +
+        (member.machine_count === 1 ? ' machine' : ' machines')
+      : '')
+  )
+}
+export const reportKey = (guild: string) =>
+  ['roster-development', 'members', guild] as const
+export type FormFields = { [K in keyof ScoringConfig]: string }
+export type RuleDraft = {
+  guild: string
+  version: string | null
+  changes: Partial<FormFields>
 }

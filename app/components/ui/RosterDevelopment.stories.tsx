@@ -5,6 +5,7 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime.js'
 import { RosterDevelopmentClient } from '@/app/(dashboard)/roster-development/RosterDevelopmentClient'
 import { ExampleShell } from '../../../.storybook/fixtures/ExampleShell'
+import { createMemberExample } from '../../../.storybook/fixtures/member-analysis'
 import { developmentResponse } from '../../../.storybook/fixtures/roster-development'
 const meta: Meta = {
   title: 'UI/Roster Development',
@@ -15,6 +16,7 @@ const meta: Meta = {
   beforeEach: () => {
     const original = window.fetch
     const calls = new Map<string, number>()
+    const members = createMemberExample()
     window.fetch = async (input, init) => {
       const url = new URL(
         input instanceof Request ? input.url : String(input),
@@ -27,6 +29,11 @@ const meta: Meta = {
         const attempt = (calls.get(url.pathname) ?? 0) + 1
         calls.set(url.pathname, attempt)
         performance.mark('development-example:' + url.pathname)
+        if (
+          url.pathname === '/api/roster-development/member-gaps' ||
+          url.pathname === '/api/roster-development/scoring-config'
+        )
+          return members(scene, url, init, attempt)
         return developmentResponse(scene, url, init, attempt)
       }
       return original(input, init)
@@ -79,3 +86,30 @@ export const Restricted: Story = { render: () => <Example /> }
 export const Empty: Story = { render: () => <Example /> }
 export const Unlinked: Story = { render: () => <Example /> }
 export const Unread: Story = { render: () => <Example /> }
+export const Members: Story = {
+  render: () => <Example selection="season=112&tab=members" />
+}
+export const MemberConflict: Story = {
+  render: () => <Example selection="season=112&tab=members" />
+}
+export const MemberError: Story = {
+  render: () => <Example selection="season=112&tab=members" />
+}
+export const MemberConfigError: Story = {
+  render: () => <Example selection="season=112&tab=members" />
+}
+export const MemberSaveError: Story = {
+  render: () => <Example selection="season=112&tab=members" />
+}
+export const MemberNoTargets: Story = {
+  render: () => <Example selection="season=112&tab=members" />
+}
+export const MemberEmpty: Story = {
+  render: () => <Example selection="season=112&tab=members" />
+}
+export const MemberReadOnly: Story = {
+  render: () => <Example selection="season=112&tab=members" />
+}
+export const MemberDenied: Story = {
+  render: () => <Example selection="season=112&tab=members" />
+}

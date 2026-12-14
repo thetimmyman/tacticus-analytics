@@ -22,6 +22,46 @@ describe('Boss Performance Data Module', () => {
   })
 
   describe('getBossPerformance', () => {
+    it('keeps measured ties and excludes absent comparisons for member scoring', async () => {
+      const { db } = await import('@/app/lib/db')
+      vi.mocked(db).mockResolvedValue(mockSupabase as never)
+      mockRpc.mockResolvedValue({
+        data: [
+          {
+            display_name: 'Example',
+            boss_name: 'Tie',
+            battle_count: 2,
+            player_vs_guild_avg: 0
+          },
+          {
+            display_name: 'Example',
+            boss_name: 'Missing',
+            battle_count: 0,
+            player_vs_guild_avg: null
+          },
+          {
+            display_name: 'Example',
+            boss_name: 'No hits',
+            battle_count: 0,
+            player_vs_guild_avg: 0
+          },
+          {
+            display_name: 'Example',
+            boss_name: 'No average',
+            battle_count: 5,
+            player_vs_guild_avg: null
+          }
+        ],
+        error: null
+      })
+      const { getBossPerformance } =
+        await import('@/app/lib/data/boss-performance')
+      const result = await getBossPerformance('GUILD', 'S1', {
+        measuredOnly: true
+      })
+      expect(result.Example?.map((row) => row.boss_name)).toEqual(['Tie'])
+    })
+
     it('should return empty object when no data exists', async () => {
       const { db } = await import('@/app/lib/db')
       vi.mocked(db).mockResolvedValue(mockSupabase as never)
@@ -139,7 +179,7 @@ describe('Boss Performance Data Module', () => {
         await import('@/app/lib/data/boss-performance')
       const result = await getBossPerformance('GUILD', 'S1')
 
-      expect(result['Player1'][0].preference).toBe('neutral')
+      expect(result['Player1']?.[0]?.preference).toBe('neutral')
     })
 
     it('should handle null performance values as 0', async () => {
@@ -161,8 +201,8 @@ describe('Boss Performance Data Module', () => {
         await import('@/app/lib/data/boss-performance')
       const result = await getBossPerformance('GUILD', 'S1')
 
-      expect(result['Player1'][0].player_vs_guild_avg).toBe(0)
-      expect(result['Player1'][0].player_vs_cluster_avg).toBe(0)
+      expect(result['Player1']?.[0]?.player_vs_guild_avg).toBe(0)
+      expect(result['Player1']?.[0]?.player_vs_cluster_avg).toBe(0)
     })
 
     it('should throw error when RPC fails', async () => {
@@ -207,8 +247,8 @@ describe('Boss Performance Data Module', () => {
       const result = await getPlayerBossPerformance('GUILD', 'S1', 'Player1')
 
       expect(result).toHaveLength(1)
-      expect(result[0].boss_name).toBe('Magnus')
-      expect(result[0].player_vs_guild_avg).toBe(15)
+      expect(result[0]?.boss_name).toBe('Magnus')
+      expect(result[0]?.player_vs_guild_avg).toBe(15)
     })
 
     it('should throw error when player name is missing', async () => {
@@ -345,8 +385,8 @@ describe('Boss Performance Data Module', () => {
         await import('@/app/lib/data/boss-performance')
       const result = await getHistoricalBossPerformance('GUILD')
 
-      expect(result['Player1'][0].player_vs_guild_avg).toBe(0)
-      expect(result['Player1'][0].has_sufficient_data).toBe(false)
+      expect(result['Player1']?.[0]?.player_vs_guild_avg).toBe(0)
+      expect(result['Player1']?.[0]?.has_sufficient_data).toBe(false)
     })
 
     it('should include battle_count in results', async () => {
@@ -368,7 +408,7 @@ describe('Boss Performance Data Module', () => {
         await import('@/app/lib/data/boss-performance')
       const result = await getHistoricalBossPerformance('GUILD')
 
-      expect(result['Player1'][0].battle_count).toBe(50)
+      expect(result['Player1']?.[0]?.battle_count).toBe(50)
     })
 
     it('should preserve reserved player names in historical results', async () => {

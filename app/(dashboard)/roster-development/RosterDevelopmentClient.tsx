@@ -10,6 +10,7 @@ import {
   type ReleaseStage
 } from '@/app/components/release/ReleaseStageBadge'
 import { ArrowLeft, ChevronDown, RefreshCw } from 'lucide-react'
+import type { RuleDraft } from './components/member-gap-analysis-shared'
 import { MemberGapAnalysisTab } from './components/MemberGapAnalysisTab'
 import { RosterCoverage, RosterSample } from './components/RosterCoverage'
 import { LineupReadiness } from './components/LineupReadiness'
@@ -83,6 +84,7 @@ export function RosterDevelopmentClient({
   guildCode: string
   stage?: ReleaseStage | null
 }) {
+  const draftState = useState<RuleDraft | null>(null)
   const params = useSearchParams()
   const router = useRouter()
   const active = sections.find((s) => s.id === params.get('tab'))?.id ?? 'gaps'
@@ -166,7 +168,14 @@ export function RosterDevelopmentClient({
   function content() {
     if (!guildCode)
       return <EmptyState title="Choose a guild to see its roster" />
-    if (members) return <MemberGapAnalysisTab season={season} />
+    if (members)
+      return (
+        <MemberGapAnalysisTab
+          guildCode={guildCode}
+          season={season}
+          draftState={draftState}
+        />
+      )
     if (!report) {
       if (failedAccess)
         return (

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   cleanup,
   fireEvent,
@@ -111,13 +112,18 @@ function stubFetch() {
 
 const memberNames = () =>
   within(screen.getByRole('table'))
-    .getAllByRole('row')
-    .slice(1)
-    .map(
-      (row) =>
-        within(row).getAllByRole('cell')[0]?.querySelector('.font-semibold')
-          ?.textContent
-    )
+    .getAllByRole('rowheader')
+    .map((cell) => cell.textContent?.trim())
+function openMembers() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } }
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemberGapAnalysisTab season="103" guildCode="GLD1" />
+    </QueryClientProvider>
+  )
+}
 
 describe('MemberGapAnalysisTab', () => {
   afterEach(() => {
@@ -125,9 +131,42 @@ describe('MemberGapAnalysisTab', () => {
     vi.unstubAllGlobals()
   })
 
+  it('keeps unknown scores last on descending sorts and highlights locally', async () => {
+    const requests = stubFetch()
+    openMembers()
+    const table = await screen.findByRole('table')
+    fireEvent.click(
+      within(table).getByRole('button', { name: 'Sort Score descending' })
+    )
+    expect(memberNames()).toEqual(['Bravo', 'Alpha', 'Charlie'])
+    fireEvent.click(screen.getByRole('switch', { name: /Coach highlight/i }))
+    expect(
+      requests.mock.calls.filter(([url]) => String(url).includes('member-gaps'))
+    ).toHaveLength(1)
+    expect(requests.mock.calls[0]?.[0]).toBe(
+      '/api/roster-development/member-gaps?season=103'
+    )
+  })
+  it('links to the selected member in the same season and guild and preserves search when a status is cleared', async () => {
+    stubFetch()
+    openMembers()
+    const table = await screen.findByRole('table')
+    const link = within(table).getByRole('link', { name: 'Bravo' })
+    expect(link.getAttribute('href')).toContain('search=Bravo')
+    expect(link.getAttribute('href')).toContain('season=103')
+    expect(link.getAttribute('href')).toContain('guild=GLD1')
+    const search = screen.getByRole('searchbox', { name: 'Search members' })
+    fireEvent.change(search, { target: { value: 'brav' } })
+    expect(memberNames()).toEqual(['Bravo'])
+    const status = screen.getByRole('combobox', { name: 'Filter by status' })
+    fireEvent.change(status, { target: { value: 'weak' } })
+    expect(screen.getByText('No members match')).toBeTruthy()
+    fireEvent.change(status, { target: { value: 'all' } })
+    expect(memberNames()).toEqual(['Bravo'])
+  })
   it('renders headers in order and defaults to score-ascending (nulls last)', async () => {
     stubFetch()
-    render(<MemberGapAnalysisTab />)
+    openMembers()
 
     await screen.findByRole('table')
 
@@ -151,7 +190,7 @@ describe('MemberGapAnalysisTab', () => {
 
   it('re-sorts on a fresh column click starting at asc, and flips on re-click', async () => {
     stubFetch()
-    render(<MemberGapAnalysisTab />)
+    openMembers()
     await screen.findByRole('table')
 
     // Fresh sorts asc (the hook's rule, not DataTable's default desc).

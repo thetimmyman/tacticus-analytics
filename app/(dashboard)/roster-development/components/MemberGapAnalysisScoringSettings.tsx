@@ -1,327 +1,372 @@
-'use client'
-
-import type { Dispatch, SetStateAction } from 'react'
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle
-} from '@tacticus/ui-kit'
-import { LoadingSpinner } from '@tacticus/ui-kit/loading'
-import { Save, SlidersHorizontal, Users } from 'lucide-react'
+import { useId, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button, EmptyState } from '@tacticus/ui-kit'
+import { ModalShell } from '@/app/components/ui/ModalShell'
+import { configKey, RulesConflict, scoringRules } from './useMemberReport'
+import { RosterAccessError, field } from './roster-development-model'
 import {
   SOURCE_LABELS,
-  parsePercent,
-  type MemberGapsResponse,
-  type PrimarySource,
-  type ScoringConfig,
-  type ScoringConfigResponse
+  reportKey,
+  type ScoringConfigResponse,
+  type RuleDraft,
+  type FormFields
 } from './member-gap-analysis-shared'
 
-interface MemberGapAnalysisScoringSettingsProps {
-  data: MemberGapsResponse | null
-  settingsOpen: boolean
-  setSettingsOpen: Dispatch<SetStateAction<boolean>>
-  configLoading: boolean
-  configError: string | null
-  configDraft: ScoringConfig | null
-  setConfigDraft: Dispatch<SetStateAction<ScoringConfig | null>>
-  configState: ScoringConfigResponse | null
-  currentTiers: { optimal: number; strong: number; suitable: number }
-  fallbackChain: PrimarySource[]
-  tierInvalid: boolean
-  configMessage: string | null
-  configSaving: boolean
-  saveConfig: () => Promise<void>
+function fieldsFor(data: ScoringConfigResponse): FormFields {
+  const config = data.config
+  return {
+    primary_source: config.primary_source,
+    strength_target_rarity_set: data.configured_stage || '',
+    tier_optimal_pct: String(config.tier_optimal_pct),
+    tier_strong_pct: String(config.tier_strong_pct),
+    tier_suitable_pct: String(config.tier_suitable_pct)
+  }
+}
+const tiers = [
+  ['tier_optimal_pct', 'Optimal'],
+  ['tier_strong_pct', 'Strong'],
+  ['tier_suitable_pct', 'Suitable']
+] as const
+
+function SavedRules({ data }: { data: ScoringConfigResponse }) {
+  return (
+    <p className="mt-1 text-sm text-secondary-wh40k">
+      {SOURCE_LABELS[data.config.primary_source]} ·{' '}
+      {data.configured_stage || 'Default stage'} ·{' '}
+      {tiers
+        .map(([key, label]) => label + ' ' + data.config[key] + '%')
+        .join(' · ')}
+    </p>
+  )
 }
 
 export function MemberGapAnalysisScoringSettings({
-  data,
-  settingsOpen,
-  setSettingsOpen,
-  configLoading,
-  configError,
-  configDraft,
-  setConfigDraft,
-  configState,
-  currentTiers,
-  fallbackChain,
-  tierInvalid,
-  configMessage,
-  configSaving,
-  saveConfig
-}: MemberGapAnalysisScoringSettingsProps) {
-  const activeSource = data?.active_source
-  const activeLabel = activeSource
-    ? SOURCE_LABELS[activeSource].title
-    : 'No targets available'
-
+  guild,
+  draft,
+  onDraft,
+  onClose,
+  onSaved
+}: {
+  guild: string
+  draft: RuleDraft | null
+  onDraft: (value: RuleDraft | null) => void
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const title = useId()
+  const client = useQueryClient()
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: configKey(guild),
+    queryFn: ({ signal }) => scoringRules(guild, { signal }),
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: false
+  })
+  const [saving, setSaving] = useState(false)
+  const pending = useRef(false)
+  const [problem, setProblem] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const review = useRef<HTMLDivElement>(null)
+  const locked = saving || isFetching
+  const changed = !!(
+    draft &&
+    data &&
+    (conflict || draft.version !== data.updated_at)
+  )
+  const denied = error instanceof RosterAccessError
+  const base = data ? fieldsFor(data) : null
+  const values = base ? { ...base, ...draft?.changes } : null
+  const badNumber =
+    !!values &&
+    tiers.some(
+      ([key]) => !/^\d{1,3}$/.test(values[key]) || Number(values[key]) > 100
+    )
+  const wrongOrder =
+    !!values &&
+    (Number(values.tier_optimal_pct) < Number(values.tier_strong_pct) ||
+      Number(values.tier_strong_pct) < Number(values.tier_suitable_pct))
+  const badStage = !!(
+    values?.strength_target_rarity_set &&
+    !data?.available_rarity_sets.includes(values.strength_target_rarity_set)
+  )
+  const validation = badNumber
+    ? 'Enter a whole percentage from 0 to 100 in each field.'
+    : wrongOrder
+      ? 'Optimal must be at least Strong, and Strong at least Suitable.'
+      : badStage
+        ? 'Choose a stage that is still available.'
+        : ''
+  function update(changes: Partial<FormFields>) {
+    if (!data || !base) return
+    const edits = { ...changes }
+    for (const key of Object.keys(edits) as (keyof FormFields)[])
+      if (edits[key] === base[key]) delete edits[key]
+    setProblem('')
+    setConflict(false)
+    onDraft(
+      Object.keys(edits).length
+        ? { guild, version: data.updated_at, changes: edits }
+        : null
+    )
+  }
+  async function save() {
+    if (
+      !data?.can_edit ||
+      !draft ||
+      !values ||
+      validation ||
+      locked ||
+      pending.current ||
+      changed ||
+      error
+    )
+      return
+    pending.current = true
+    setSaving(true)
+    setProblem('')
+    try {
+      const next = await scoringRules(guild, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expected_updated_at: draft.version,
+          primary_source: values.primary_source,
+          strength_target_rarity_set: values.strength_target_rarity_set || null,
+          tier_optimal_pct: Number(values.tier_optimal_pct),
+          tier_strong_pct: Number(values.tier_strong_pct),
+          tier_suitable_pct: Number(values.tier_suitable_pct)
+        })
+      })
+      client.setQueryData(configKey(guild), next)
+      void client.invalidateQueries({ queryKey: reportKey(guild) })
+      onSaved()
+    } catch (reason) {
+      if (reason instanceof RulesConflict) {
+        setConflict(true)
+        await refetch()
+        requestAnimationFrame(() => review.current?.focus())
+      } else {
+        setProblem(
+          reason instanceof RosterAccessError
+            ? 'Officer access is required to save these rules.'
+            : 'Couldn’t confirm the save. Your draft is still here. Try again.'
+        )
+      }
+    } finally {
+      pending.current = false
+      setSaving(false)
+    }
+  }
   return (
-    <Card className="bg-(--card-bg) border-(--card-border)">
-      <CardHeader className="flex flex-row items-center justify-between gap-4">
-        <div className="space-y-1">
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <SlidersHorizontal className="w-4 h-4" />
-            Scoring Settings
-          </CardTitle>
-          <p className="text-xs text-secondary-wh40k">
-            Tune how roster development targets are scored.
-          </p>
-        </div>
-        <Button
-          variant="ghost"
+    <ModalShell
+      size="md"
+      titleId={title}
+      onClose={saving ? undefined : onClose}
+    >
+      <header>
+        <h2 id={title} className="text-lg font-bold">
+          Scoring rules
+        </h2>
+        <p className="mt-1 text-sm text-secondary-wh40k">
+          These settings apply to the whole guild.
+        </p>
+      </header>
+      {error ? (
+        <EmptyState
           size="sm"
-          onClick={() => setSettingsOpen((prev) => !prev)}
-          className="text-secondary-wh40k hover:text-primary-wh40k"
+          title={
+            denied ? 'Officer access required' : 'Couldn’t load scoring rules'
+          }
+          action={
+            <Button
+              variant="outline"
+              className="min-h-11"
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              Retry settings
+            </Button>
+          }
         >
-          {settingsOpen ? 'Hide' : 'Configure'}
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {configLoading && (
-          <div className="py-3">
-            <LoadingSpinner message="Loading scoring settings..." />
-          </div>
-        )}
-
-        {!configLoading && configError && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
-            {configError}
-          </div>
-        )}
-
-        {!configLoading && configDraft && configState && (
-          <>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-secondary-wh40k">
-              <span className="inline-flex items-center gap-1 rounded-full border border-(--card-border) px-2 py-1">
-                Active source:{' '}
-                <span className="text-primary-wh40k">{activeLabel}</span>
-              </span>
-              {data?.targets_label && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-(--card-border) px-2 py-1">
-                  {data.targets_label}:{' '}
-                  <span className="text-primary-wh40k">
-                    {data.targets_analyzed.length}
-                  </span>
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 rounded-full border border-(--card-border) px-2 py-1">
-                Tiers: {currentTiers.optimal}/{currentTiers.strong}/
-                {currentTiers.suitable}
-              </span>
-            </div>
-
-            {settingsOpen && (
-              <div className="space-y-5 border-t border-(--card-border) pt-4">
-                <div className="space-y-2">
-                  <div className="text-sm font-medium text-primary-wh40k">
-                    Based on
-                  </div>
-                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                    {Object.entries(SOURCE_LABELS).map(([key, meta]) => {
-                      const source = key as PrimarySource
-                      const selected = configDraft.primary_source === source
-                      return (
-                        <label
-                          key={source}
-                          className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${
-                            selected
-                              ? 'border-[color-mix(in_srgb,var(--primary)_60%,transparent)] bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]'
-                              : 'border-(--card-border) hover:border-[color-mix(in_srgb,var(--primary)_40%,transparent)]'
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="primary_source"
-                            value={source}
-                            checked={selected}
-                            onChange={() =>
-                              setConfigDraft({
-                                ...configDraft,
-                                primary_source: source
-                              })
-                            }
-                            className="mt-1"
-                          />
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`rounded-full border px-2 py-0.5 text-[11px] ${meta.badgeClass}`}
-                              >
-                                {meta.short}
-                              </span>
-                              <span className="text-sm font-semibold text-primary-wh40k">
-                                {meta.title}
-                              </span>
-                            </div>
-                            <p className="text-xs text-secondary-wh40k">
-                              {meta.description}
-                            </p>
-                          </div>
-                        </label>
-                      )
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-sm font-medium text-primary-wh40k">
-                    Strength target
-                  </div>
-                  <div className="grid grid-cols-1 gap-2 md:grid-cols-[260px_1fr] items-center">
-                    <select
-                      value={configDraft.strength_target_rarity_set ?? ''}
-                      onChange={(event) =>
-                        setConfigDraft({
-                          ...configDraft,
-                          strength_target_rarity_set: event.target.value || null
-                        })
-                      }
-                      className="w-full rounded-md border border-(--card-border) bg-(--bg-secondary) px-3 py-2 text-sm text-primary-wh40k"
-                    >
-                      <option value="">
-                        Default ({configState.default_rarity_set ?? 'Auto'})
-                      </option>
-                      {configState.available_rarity_sets.map((set) => (
-                        <option key={set} value={set}>
-                          {set}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-xs text-secondary-wh40k">
-                      Applied whenever global thresholds are used in the
-                      fallback chain.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-sm font-medium text-primary-wh40k">
-                    Tier thresholds (percent)
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <label className="space-y-1 text-xs text-secondary-wh40k">
-                      Optimal
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={configDraft.tier_optimal_pct}
-                        onChange={(event) =>
-                          setConfigDraft({
-                            ...configDraft,
-                            tier_optimal_pct: parsePercent(
-                              event.target.value,
-                              configDraft.tier_optimal_pct
-                            )
-                          })
-                        }
-                        className="w-full rounded-md border border-(--card-border) bg-(--bg-secondary) px-2 py-1 text-sm text-primary-wh40k"
-                      />
-                    </label>
-                    <label className="space-y-1 text-xs text-secondary-wh40k">
-                      Strong
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={configDraft.tier_strong_pct}
-                        onChange={(event) =>
-                          setConfigDraft({
-                            ...configDraft,
-                            tier_strong_pct: parsePercent(
-                              event.target.value,
-                              configDraft.tier_strong_pct
-                            )
-                          })
-                        }
-                        className="w-full rounded-md border border-(--card-border) bg-(--bg-secondary) px-2 py-1 text-sm text-primary-wh40k"
-                      />
-                    </label>
-                    <label className="space-y-1 text-xs text-secondary-wh40k">
-                      Suitable
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={configDraft.tier_suitable_pct}
-                        onChange={(event) =>
-                          setConfigDraft({
-                            ...configDraft,
-                            tier_suitable_pct: parsePercent(
-                              event.target.value,
-                              configDraft.tier_suitable_pct
-                            )
-                          })
-                        }
-                        className="w-full rounded-md border border-(--card-border) bg-(--bg-secondary) px-2 py-1 text-sm text-primary-wh40k"
-                      />
-                    </label>
-                  </div>
-                  <p className="text-xs text-secondary-wh40k">
-                    Weak is anything below the Suitable threshold.
-                  </p>
-                  {tierInvalid && (
-                    <div className="text-xs text-red-300">
-                      Tier thresholds must be descending.
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-sm font-medium text-primary-wh40k">
-                    Fallback chain
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {fallbackChain.map((source) => {
-                      const meta = SOURCE_LABELS[source]
-                      const isActive = data?.active_source === source
-                      return (
-                        <span
-                          key={source}
-                          className={`inline-flex items-center gap-2 rounded-full border px-2 py-1 text-[11px] ${meta.badgeClass} ${isActive ? 'ring-1 ring-white/30' : 'opacity-70'}`}
-                        >
-                          {isActive && <Users className="w-3 h-3" />}
-                          {meta.short}
-                        </span>
-                      )
-                    })}
-                  </div>
-                  <p className="text-xs text-secondary-wh40k">
-                    The first source with available targets is used
-                    automatically.
-                  </p>
-                </div>
-
-                {configMessage && (
-                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2 text-xs text-emerald-200">
-                    {configMessage}
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between">
-                  <div className="text-xs text-secondary-wh40k">
-                    {configState.can_edit
-                      ? 'Changes apply immediately.'
-                      : 'Leader access required to edit.'}
-                  </div>
-                  {configState.can_edit && (
-                    <Button
-                      onClick={saveConfig}
-                      disabled={configSaving || tierInvalid}
-                      className="flex items-center gap-2"
-                    >
-                      <Save className="w-4 h-4" />
-                      {configSaving ? 'Saving...' : 'Save settings'}
-                    </Button>
-                  )}
-                </div>
+          {draft
+            ? 'Your draft is still here.'
+            : 'Close to return to member scores.'}
+        </EmptyState>
+      ) : !data || !values ? (
+        <p role="status">Loading scoring rules…</p>
+      ) : !data.can_edit ? (
+        <div className="text-sm">
+          <strong>View only</strong>
+          <SavedRules data={data} />
+        </div>
+      ) : (
+        <>
+          {changed && (
+            <div
+              role="alert"
+              ref={review}
+              tabIndex={-1}
+              className="rounded-lg border border-(--accent) bg-(--bg-secondary) p-3 text-sm"
+            >
+              <strong>Another officer changed these settings</strong>
+              <p>
+                Review the saved rules below. Keep your edits to apply only the
+                fields you changed, or use the saved version.
+              </p>
+              <SavedRules data={data} />
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  className="min-h-11 text-sm"
+                  disabled={locked}
+                  onClick={() => update(draft?.changes ?? {})}
+                >
+                  Keep my edits
+                </Button>
+                <Button
+                  variant="outline"
+                  className="min-h-11 text-sm"
+                  disabled={locked}
+                  onClick={() => update({})}
+                >
+                  Use saved settings
+                </Button>
               </div>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+            </div>
+          )}
+          <fieldset
+            disabled={locked || changed}
+            className="grid min-w-0 gap-3 text-sm"
+          >
+            <label className="grid min-w-0 gap-1 font-semibold">
+              Preferred source
+              <select
+                className={field + ' w-full font-normal'}
+                value={values.primary_source}
+                onChange={(event) =>
+                  update({
+                    ...draft?.changes,
+                    primary_source: event.target.value
+                  })
+                }
+              >
+                <option value="playbook">Boss Playbooks</option>
+                <option value="global_thresholds">Global thresholds</option>
+              </select>
+            </label>
+            <p className="text-xs text-secondary-wh40k">
+              {values.primary_source === 'playbook'
+                ? 'Use playbook requirements first. If none are available, use global thresholds.'
+                : 'Use global thresholds first. If no qualifying targets are available, use playbooks.'}
+            </p>
+            <label className="grid min-w-0 gap-1 font-semibold">
+              Stage for global thresholds
+              <select
+                className={field + ' w-full font-normal'}
+                value={values.strength_target_rarity_set}
+                onChange={(event) =>
+                  update({
+                    ...draft?.changes,
+                    strength_target_rarity_set: event.target.value
+                  })
+                }
+              >
+                <option value="">
+                  Default
+                  {data.default_rarity_set
+                    ? ' (' + data.default_rarity_set + ')'
+                    : ''}
+                </option>
+                {badStage && (
+                  <option disabled value={values.strength_target_rarity_set}>
+                    Unavailable stage
+                  </option>
+                )}
+                {data.available_rarity_sets.map((stage) => (
+                  <option key={stage} value={stage}>
+                    {stage}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid gap-2 border-t border-(--card-border) pt-3">
+              <h3 className="font-semibold">Minimum score (%)</h3>
+              <div className="grid min-w-0 grid-cols-3 gap-2">
+                {tiers.map(([key, label]) => (
+                  <label
+                    className="grid min-w-0 gap-1 text-xs font-medium"
+                    key={key}
+                  >
+                    {label}
+                    <input
+                      className={field + ' w-full tabular-nums'}
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      value={values[key]}
+                      aria-invalid={badNumber || wrongOrder}
+                      onChange={(event) =>
+                        update({ ...draft?.changes, [key]: event.target.value })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+              {validation ? (
+                <p role="alert" className="text-sm text-(--danger)">
+                  {validation}
+                </p>
+              ) : (
+                <p className="text-xs text-secondary-wh40k">
+                  Scores below {Number(values.tier_suitable_pct)}% are Weak.
+                  Coach highlight marks Strong targets.
+                </p>
+              )}
+            </div>
+          </fieldset>
+          {problem && (
+            <p role="alert" className="text-sm">
+              {problem}
+            </p>
+          )}
+          {!changed && (
+            <div className="grid gap-2 border-t border-(--card-border) pt-3 text-sm">
+              {draft && (
+                <p className="text-xs text-secondary-wh40k">
+                  Unsaved changes stay here if you close this dialog.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {draft && (
+                  <Button
+                    variant="ghost"
+                    className="mr-auto min-h-11 text-sm"
+                    disabled={locked}
+                    onClick={() => update({})}
+                  >
+                    Discard edits
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  className="min-h-11 text-sm"
+                  disabled={saving}
+                  onClick={onClose}
+                >
+                  Close
+                </Button>
+                <Button
+                  className="min-h-11 text-sm"
+                  disabled={!draft || locked || !!validation}
+                  onClick={() => void save()}
+                >
+                  {saving ? 'Saving…' : 'Save settings'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </ModalShell>
   )
 }
