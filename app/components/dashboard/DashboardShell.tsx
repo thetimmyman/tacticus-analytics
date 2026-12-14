@@ -9,7 +9,7 @@ import DashboardThemeWrapper from '@/app/(dashboard)/DashboardThemeWrapper'
 import { RadixTooltipProvider } from '@tacticus/ui-kit/radix-tooltip'
 import { ActivityTracker } from '@/app/components/ActivityTracker'
 import MonitorTelemetryStrip from '@/app/(dashboard)/_components/MonitorTelemetryStrip'
-import OperationalStatusPill from '@/app/(dashboard)/_components/OperationalStatusPill'
+import { HostedStatusScope } from '@/app/providers/CornerDockContext'
 import { DesktopWorkspaceBar } from '@/app/components/navigation/DesktopWorkspaceBar'
 
 interface DashboardShellProps {
@@ -58,7 +58,7 @@ export default function DashboardShell({
             </main>
             {hosted && <MonitorTelemetryStrip />}
             <Footer />
-            {hosted && <OperationalStatusPill />}
+            {hosted && <HostedStatusScope />}
           </div>
         </RadixTooltipProvider>
       </DashboardThemeWrapper>

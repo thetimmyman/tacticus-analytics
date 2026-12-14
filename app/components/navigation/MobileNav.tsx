@@ -21,6 +21,7 @@ import {
   type AccountNavigationUser
 } from './account-navigation'
 import { WorkspaceSectionMenuLink } from './WorkspaceSectionMenuLink'
+import { StatusSlot } from '@/app/providers/CornerDockContext'
 import { PageFinder } from './PageFinder'
 import { MobileTabBar } from './MobileTabBar'
 import { AccountIdentity, AccountMenuLogout } from './AccountMenuChrome'
@@ -108,6 +109,7 @@ export function MobileNav({
               </div>
             )}
 
+            <StatusSlot layout="mobile" />
             <RadixDropdownMenu
               modal={false}
               open={overlay.open}
@@ -115,6 +117,7 @@ export function MobileNav({
             >
               <RadixDropdownMenuTrigger asChild>
                 <button
+                  ref={overlay.menuTrigger}
                   type="button"
                   className="flex min-h-[44px] min-w-[44px] max-w-56 items-center justify-center gap-1.5 overflow-hidden rounded-lg px-2 py-1 transition-colors hover:bg-(--workspace-current-bg)"
                 >
@@ -151,7 +154,7 @@ export function MobileNav({
                     />
                   </div>
                   <Menu
-                    className="h-4 w-4 shrink-0 text-secondary-wh40k"
+                    className="hidden h-4 w-4 shrink-0 text-secondary-wh40k min-[358px]:block"
                     aria-hidden="true"
                   />
                 </button>
@@ -160,6 +163,7 @@ export function MobileNav({
               <RadixDropdownMenuContent
                 onClickCapture={overlay.onClickCapture}
                 onCloseAutoFocus={overlay.onCloseAutoFocus}
+                onEscapeKeyDown={overlay.onEscapeKeyDown}
                 align="end"
                 sideOffset={4}
                 className="w-[min(23rem,calc(100vw-1rem))] max-h-[min(85dvh,calc(100dvh_-_env(safe-area-inset-top)_-_env(safe-area-inset-bottom)_-_3.5rem_-_var(--mobile-navigation-height)))] overflow-y-auto bg-(--dropdown-bg-solid) border border-(--card-border)"

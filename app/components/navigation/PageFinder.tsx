@@ -97,16 +97,16 @@ export function PageFinder({
         className="page-finder"
         onClickCapture={onClickCapture}
         onCloseAutoFocus={(event) => {
-          const previous = previousFocus.current
+          const previous =
+            previousFocus.current?.isConnected &&
+            previousFocus.current !== document.body
+              ? previousFocus.current
+              : trigger.current
           previousFocus.current = null
           onCloseAutoFocus(event)
-          if (
-            !event.defaultPrevented &&
-            previous?.isConnected &&
-            previous !== document.body
-          ) {
+          if (!event.defaultPrevented && previous?.isConnected) {
             event.preventDefault()
-            previous.focus()
+            previous.focus({ preventScroll: true })
           }
         }}
       >

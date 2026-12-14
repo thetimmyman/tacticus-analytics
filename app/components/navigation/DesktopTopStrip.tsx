@@ -5,6 +5,7 @@ import { ChevronRight } from 'lucide-react'
 import SeasonSelector from '@/app/components/SeasonSelector'
 import { resolveActiveSection } from './section-active'
 import { PageFinder } from './PageFinder'
+import { StatusSlot } from '@/app/providers/CornerDockContext'
 import { UserMenu } from './UserMenu'
 import type { AccountNavigationPolicyInput } from './account-navigation'
 import { resolveActiveWorkspace, type Workspace } from './workspaces'
@@ -76,6 +77,7 @@ export function DesktopTopStrip({
         {!inactiveNavigation && (
           <SeasonSelector currentSeason={currentSeason} compact />
         )}
+        <StatusSlot layout="desktop" />
         <UserMenu
           {...account}
           currentSeason={currentSeason}

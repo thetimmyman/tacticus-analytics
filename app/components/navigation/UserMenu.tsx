@@ -63,6 +63,7 @@ export function UserMenu({
     >
       <RadixDropdownMenuTrigger asChild>
         <button
+          ref={overlay.menuTrigger}
           type="button"
           className="flex h-11 min-w-11 items-center gap-2 px-2 rounded-lg focus-visible:outline-2 hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] transition-colors relative"
         >
@@ -92,6 +93,7 @@ export function UserMenu({
       <RadixDropdownMenuContent
         onClickCapture={overlay.onClickCapture}
         onCloseAutoFocus={overlay.onCloseAutoFocus}
+        onEscapeKeyDown={overlay.onEscapeKeyDown}
         align="end"
         sideOffset={4}
         className="w-96 max-w-[calc(100vw-1rem)] max-h-[85vh] overflow-y-auto bg-(--dropdown-bg-solid) border border-(--card-border)"

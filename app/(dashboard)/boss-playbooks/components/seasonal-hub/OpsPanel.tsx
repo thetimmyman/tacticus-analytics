@@ -3,11 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Link from 'next/link'
-import {
-  CORNER_STACK_MOBILE_CLEARANCE_CLASS,
-  CORNER_STACK_INLINE_CLEARANCE_CLASS,
-  CORNER_STACK_RIGHT_GUTTER_CLASS
-} from '@/app/components/ui/corner-stack'
+import { STICKY_ACTION_CLEARANCE_CLASS } from '@/app/components/ui/corner-stack'
 import { Activity, ArrowUpRight, Loader2, Save } from 'lucide-react'
 import {
   clampThreshold,
@@ -800,10 +796,10 @@ export function OpsPanel({
         )
       })}
 
-      {/* Sticky save bar, kept clear of the bottom-right widget stack (corner-stack.ts). */}
+      {/* Keep the save bar above the safe area and bottom navigation. */}
       {saveFooter && (
         <div
-          className={`sticky ${CORNER_STACK_MOBILE_CLEARANCE_CLASS} z-30 mt-2 flex ${CORNER_STACK_INLINE_CLEARANCE_CLASS} ${CORNER_STACK_RIGHT_GUTTER_CLASS}`}
+          className={'sticky z-30 mt-2 flex ' + STICKY_ACTION_CLEARANCE_CLASS}
         >
           <div className="w-full rounded-lg shadow-lg shadow-black/40">
             {saveFooter}

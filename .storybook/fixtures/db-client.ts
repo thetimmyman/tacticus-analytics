@@ -65,6 +65,7 @@ function scene() {
   if (
     !id.startsWith('navigation-mobile-nav--') &&
     !id.startsWith('ui-guild-briefing--') &&
+    !id.startsWith('ui-sync-status--') &&
     !id.startsWith('ui-roster-collection--') &&
     !id.startsWith('ui-roster-development--') &&
     !id.startsWith('ui-raid-command--') &&

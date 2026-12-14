@@ -8,6 +8,11 @@ import { useRef, useState, type MouseEvent } from 'react'
 export function useNavigationOverlay() {
   const [open, setOpen] = useState(false)
   const destination = useRef('')
+  const menuTrigger = useRef<HTMLButtonElement>(null)
+  const escape = useRef(false)
+  function onEscapeKeyDown() {
+    escape.current = true
+  }
   function onClickCapture(event: MouseEvent<HTMLElement>) {
     if (!(event.target instanceof Element)) return
     const link = event.target.closest('a[href]')
@@ -26,6 +31,16 @@ export function useNavigationOverlay() {
     setOpen(false)
   }
   function onCloseAutoFocus(event: Event) {
+    // Returning focus to a sticky header can otherwise discard a long
+    // report's scroll position. Leave outside clicks to the nonmodal menu.
+    const returning = escape.current
+    escape.current = false
+    if (returning && menuTrigger.current) {
+      event.preventDefault()
+      menuTrigger.current.focus({ preventScroll: true })
+      destination.current = ''
+      return
+    }
     const id = destination.current
     destination.current = ''
     const target = id ? document.getElementById(id) : null
@@ -36,5 +51,12 @@ export function useNavigationOverlay() {
       target.scrollIntoView?.({ block: 'nearest' })
     }
   }
-  return { open, setOpen, onClickCapture, onCloseAutoFocus }
+  return {
+    open,
+    setOpen,
+    onClickCapture,
+    onCloseAutoFocus,
+    menuTrigger,
+    onEscapeKeyDown
+  }
 }

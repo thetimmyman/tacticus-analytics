@@ -95,9 +95,21 @@ describe('keyboard travel from account navigation', () => {
     await waitFor(() => expect(items[0]).toHaveFocus())
     await user.keyboard('{End}')
     await waitFor(() => expect(items.at(-1)).toHaveFocus())
+    const focus = vi.spyOn(trigger, 'focus')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(trigger).toHaveFocus())
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
     expect(onLogout).not.toHaveBeenCalled()
+  })
+  it('returns to the search control without scrolling a long report on Escape', async () => {
+    const { user } = setup()
+    const trigger = screen.getByRole('button', { name: /Find a page/ })
+    await user.click(trigger)
+    await screen.findByRole('dialog')
+    const focus = vi.spyOn(trigger, 'focus')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
   })
   it.each(['menu', 'search'])(
     'leaves focus at the requested panel after closing the %s',

@@ -7,6 +7,7 @@ import { MobileNav } from '@/app/components/navigation/MobileNav'
 export function ExampleShell({
   role,
   children,
+  afterMain,
   seed,
   appAdmin = false,
   inactive = false
@@ -16,6 +17,7 @@ export function ExampleShell({
   inactive?: boolean
   appAdmin?: boolean
   children?: React.ReactNode
+  afterMain?: React.ReactNode
 }) {
   const [client] = useState(() => {
     const store = new QueryClient({
@@ -83,6 +85,7 @@ export function ExampleShell({
             )}
           </PlayerLinkScope>
         </main>
+        {afterMain}
       </div>
     </QueryClientProvider>
   )
