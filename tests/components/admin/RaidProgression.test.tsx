@@ -15,6 +15,7 @@ vi.mock('@/app/lib/loki/season-configs', () => ({
   getSeasonLoopPolicy: app.policy
 }))
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   redirect: (path: string) => {
     throw Error('Redirect to ' + path)
   }

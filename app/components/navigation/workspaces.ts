@@ -332,7 +332,12 @@ export const workspaces: Workspace[] = [
     sections: [
       {
         href: '/admin/feature-releases',
-        label: 'Feature Releases',
+        label: 'Admin dashboard',
+        appAdminOnly: true
+      },
+      {
+        href: '/admin/raid-config',
+        label: 'Raid overrides',
         appAdminOnly: true
       }
     ]

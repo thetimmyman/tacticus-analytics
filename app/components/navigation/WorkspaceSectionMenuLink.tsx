@@ -32,7 +32,6 @@ export const WorkspaceSectionMenuLink = forwardRef<
     ? section.href
     : getHrefWithSeason(section.href, currentSeason)
   const isActive = isSectionActive(pathname, section)
-  const isAdminLink = section.href === '/admin/feature-releases'
   const isDiscord = section.label === 'Discord'
   const spacingClass = variant === 'mobile' ? 'space-x-1.5' : 'gap-2'
   const labelClass =
@@ -80,12 +79,8 @@ export const WorkspaceSectionMenuLink = forwardRef<
     'focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-(--text-primary)'
 
   const stateClass = isActive
-    ? isAdminLink
-      ? `bg-linear-to-r from-red-500 to-red-600 text-white ${activeFocusClass}`
-      : `bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) hover:filter-none text-on-cta-wh40k ${activeFocusClass}`
-    : isAdminLink
-      ? 'hover:bg-red-500/10 bg-(--card-bg) border border-red-500/30'
-      : 'hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] bg-(--card-bg)'
+    ? `bg-linear-to-r/srgb from-(--cta-from) to-(--cta-to) hover:filter-none text-on-cta-wh40k ${activeFocusClass}`
+    : 'hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] bg-(--card-bg)'
 
   // The mobile menu's item wrapper hands this link its own text colour, which
   // would beat the anchor's label on the active gradient; the label span states it again.
@@ -97,11 +92,7 @@ export const WorkspaceSectionMenuLink = forwardRef<
       className={mergeClass(`${baseClass} ${spacingClass} ${stateClass}`)}
     >
       <span
-        className={
-          isActive && !isAdminLink
-            ? `${labelClass} text-on-cta-wh40k`
-            : labelClass
-        }
+        className={isActive ? `${labelClass} text-on-cta-wh40k` : labelClass}
       >
         {section.label}
       </span>

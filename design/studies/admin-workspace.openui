@@ -1,0 +1,7 @@
+root = Stack([title, scroll, chosen])
+title = StudyHeading("Admin workspace","Move between account, content and reporting work","Keep the existing role checks and make each area reachable with a short link.")
+scroll = StudyPanel("Long horizontal tabs","Use a row of full labels and icons with another scrolling row underneath for account work.","Alternative",[cost])
+cost = StudyNote("At phone widths later sections are out of sight. Moving to another area loses edits, and browser history does not return to the previous section.")
+chosen = StudyPanel("Four compact sections","Fit Users, Homepage, Activity and Thresholds into a single row. Preserve the selected season and open a named section from a bookmark.","Chosen",[cases, checks])
+cases = StudyTable(["Task","Response"],[["Find","Use accurate admin dashboard and raid override labels in the admin-only workspace. Surface release information on self-hosted installations."],["Open","Load the section requested and keep unrelated account requests out of a direct report visit."],["Switch","Use arrow keys for focus and Enter or Space to open a section. Keep drafts local when changing sections."],["Return","Back and Forward restore the selected area. The page address contains only the section name and existing context."]])
+checks = StudyNote("Compare touch and keyboard navigation in light, dark and faction themes. Check deep links, a direct visit without a section, responsive tabs, permission-aware navigation and preserved drafts.")

@@ -5,7 +5,8 @@ import { AdminDashboard } from './AdminDashboard'
 
 export const metadata: Metadata = {
   title: 'Admin Dashboard | Tacticus Analytics',
-  description: 'Manage users, features, carousel items, and subscriptions'
+  description:
+    'Manage user access, homepage announcements, activity reports and assignment thresholds'
 }
 
 export default async function AdminPage() {
@@ -15,5 +16,8 @@ export default async function AdminPage() {
     redirect('/home')
   }
 
-  return <AdminDashboard />
+  const selfHosted =
+    process.env.DEPLOYMENT_MODE === 'self-hosted' ||
+    process.env.NEXT_PUBLIC_DEPLOYMENT === 'self-hosted'
+  return <AdminDashboard selfHosted={selfHosted} />
 }

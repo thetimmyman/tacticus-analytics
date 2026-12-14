@@ -29,54 +29,64 @@ describe('mobile account-menu active workspace focus indicator', () => {
   beforeEach(() => root().removeAttribute('style'))
   afterEach(cleanup)
 
-  it('overrides the Radix menu-item outline suppression on :focus-visible without altering the CTA label', async () => {
-    render(
-      <RadixDropdownMenu open>
-        <RadixDropdownMenuTrigger asChild>
-          <button type="button">Open menu</button>
-        </RadixDropdownMenuTrigger>
-        <RadixDropdownMenuContent>
-          <RadixDropdownMenuItem asChild>
-            <WorkspaceSectionMenuLink
-              currentSeason="90"
-              pathname="/home"
-              section={{ href: '/home', label: 'Home' }}
-              variant="mobile"
-            />
-          </RadixDropdownMenuItem>
-          <RadixDropdownMenuItem asChild>
-            <WorkspaceSectionMenuLink
-              currentSeason="90"
-              pathname="/home"
-              section={{ href: '/explore', label: 'Explore' }}
-              variant="mobile"
-            />
-          </RadixDropdownMenuItem>
-        </RadixDropdownMenuContent>
-      </RadixDropdownMenu>
-    )
+  it.each([
+    { label: 'Home', href: '/home' },
+    { label: 'Admin dashboard', href: '/admin/feature-releases' },
+    { label: 'Raid overrides', href: '/admin/raid-config' }
+  ])(
+    '$label keeps the focus outline and legible active text inside the menu',
+    async ({ label, href }) => {
+      const view = render(
+        <RadixDropdownMenu open>
+          <RadixDropdownMenuTrigger asChild>
+            <button type="button">Open menu</button>
+          </RadixDropdownMenuTrigger>
+          <RadixDropdownMenuContent>
+            <RadixDropdownMenuItem asChild>
+              <WorkspaceSectionMenuLink
+                currentSeason="90"
+                pathname={href}
+                section={{ href, label }}
+                variant="mobile"
+              />
+            </RadixDropdownMenuItem>
+            <RadixDropdownMenuItem asChild>
+              <WorkspaceSectionMenuLink
+                currentSeason="90"
+                pathname={href}
+                section={{ href: '/explore', label: 'Explore' }}
+                variant="mobile"
+              />
+            </RadixDropdownMenuItem>
+          </RadixDropdownMenuContent>
+        </RadixDropdownMenu>
+      )
 
-    const activeLink = screen.getByRole('menuitem', { name: 'Home' })
-    const labelSpan = activeLink.querySelector('span')
-    expect(labelSpan).not.toBeNull()
-    expect(labelSpan?.className).toContain('text-on-cta-wh40k')
+      const activeLink = screen.getByRole('menuitem', { name: label })
+      expect(activeLink.getAttribute('href')).toBe(href + '?season=90')
+      const labelSpan = activeLink.querySelector('span')
+      expect(labelSpan).not.toBeNull()
+      expect(labelSpan?.className).toContain('text-on-cta-wh40k')
 
-    const { rest, hover, states } = await paint(activeLink.className)
-    expect(only(rest, '--tw-outline-style')).toBe('none')
-    expect(only(rest, 'outline-style')).toBe('none')
-    expect(only(hover, 'filter')).toBe('none')
+      const classes = activeLink.className
+      view.unmount()
+      const { rest, hover, states } = await paint(classes)
+      expect(only(rest, '--tw-outline-style')).toBe('none')
+      expect(only(rest, 'outline-style')).toBe('none')
+      expect(only(hover, 'filter')).toBe('none')
 
-    const focusVisible = states[':focus-visible']
-    expect(focusVisible).toBeDefined()
-    expect(only(focusVisible!, '--tw-outline-style')).toBe('solid')
-    expect(only(focusVisible!, 'outline-width')).toBe('2px')
-    expect(only(focusVisible!, 'outline-offset')).toBe('2px')
-    expect(only(focusVisible!, 'outline-color')).toBe('var(--text-primary)')
-    expect(focusVisible!['outline-style']?.map((e) => e.value)).toEqual(
-      expect.arrayContaining(['solid'])
-    )
-    expect(only(focusVisible!, 'z-index')).toBe('10')
-  })
+      const focusVisible = states[':focus-visible']
+      expect(focusVisible).toBeDefined()
+      expect(only(focusVisible!, '--tw-outline-style')).toBe('solid')
+      expect(only(focusVisible!, 'outline-width')).toBe('2px')
+      expect(only(focusVisible!, 'outline-offset')).toBe('2px')
+      expect(only(focusVisible!, 'outline-color')).toBe('var(--text-primary)')
+      expect(focusVisible!['outline-style']?.map((e) => e.value)).toEqual(
+        expect.arrayContaining(['solid'])
+      )
+      expect(only(focusVisible!, 'z-index')).toBe('10')
+    }
+  )
 
   it.each(Object.entries(allThemes))(
     '%s: active focus outline clears >= 4.5:1 against --dropdown-bg-solid and preserves --on-cta along the gradient',

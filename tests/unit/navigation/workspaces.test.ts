@@ -151,8 +151,14 @@ describe('workspace visibility', () => {
       isAppAdmin: true
     })
     expect(sectionsForAdmin.map((s) => s.href)).toEqual([
-      '/admin/feature-releases'
+      '/admin/feature-releases',
+      '/admin/raid-config'
     ])
+    expect(sectionsForAdmin.map((s) => s.label)).toEqual([
+      'Admin dashboard',
+      'Raid overrides'
+    ])
+    expect(sectionsForAdmin.every((s) => s.appAdminOnly)).toBe(true)
     expect(
       sectionsForAdmin.find(
         (section) => section.href === '/guild-management/exports'
