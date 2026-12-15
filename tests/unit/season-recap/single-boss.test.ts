@@ -177,3 +177,56 @@ it('counts zero-damage battles as tokens without lowering the scored averages', 
     '—'
   )
 })
+
+it('shows only the five highest boss sets while every battle stays in the token totals', () => {
+  const ladder: [string, number][] = [
+    ['Epic', 4],
+    ['Legendary', 2],
+    ['Legendary', 3],
+    ['Legendary', 4],
+    ['Mythic', 0],
+    ['Mythic', 1],
+    ['Mythic', 2]
+  ]
+  const rows = ladder.map(([rarity, set]) =>
+    attack('Quill', 100, {
+      rarity,
+      set,
+      heroDetails: JSON.stringify([{ unitId: 'heroA' }, { unitId: 'heroB' }])
+    })
+  )
+  rows.push(
+    attack('Reef', 0, { rarity: 'Legendary', set: 2 }),
+    attack('Dusk', 30, { rarity: 'Mythic', set: 2, remainingHp: 0 }),
+    attack('Spire', 50, {
+      rarity: 'Mythic',
+      set: 2,
+      encounterId: 1,
+      Name: 'Actus'
+    })
+  )
+  const raid = raidReport(rows, ['L4', 'L5', 'M1', 'M2', 'M3'])
+  const page = raidPages(seasonBoard('Starforge', '42', raid), raid, 'bosses')
+  expect(page).toHaveLength(1)
+  const overall = page[0]!
+  if (overall.kind !== 'overall') throw Error('Missing overview')
+  expect(overall.sets.map((s) => s.level)).toEqual([
+    'M3',
+    'M2',
+    'M1',
+    'L5',
+    'L4'
+  ])
+  expect(overall.board.period).toBe('Season 42 · L4–M3')
+  expect(overall.board.stats[0]).toEqual({ label: 'Tokens used', value: '10' })
+  expect(overall.board.note).toContain('3 tokens were on sets below L4')
+  expect(overall.sets[0]).toMatchObject({
+    main: 2,
+    side: 1,
+    sides: [{ name: 'Actus', tokens: 1, median: 50 }],
+    squad: ['heroA', 'heroB'],
+    usage: 50
+  })
+  expect(discordText(overall)).not.toMatch(/E5|L3 /)
+  expect(discordText(overall)).toContain('Actus × 1')
+})

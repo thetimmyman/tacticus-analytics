@@ -4,7 +4,7 @@ import { bodyY, label, fill, white, muted, fade, type Paint } from './canvas'
 import { portrait, type Art } from './art'
 import type { BossPage } from './pages'
 
-const rowHeight = (sides: number) => 257 + Math.ceil(sides / 2) * 76
+export const rowHeight = (sides: number) => 257 + Math.ceil(sides / 2) * 76
 
 export function bossesHeight(page: BossPage) {
   return (

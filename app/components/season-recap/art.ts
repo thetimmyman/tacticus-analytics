@@ -48,9 +48,17 @@ export async function portraits(page: RecapPage, style: GuildStyle) {
       )
       heroes(clear.squad)
     }
+  } else if (page.kind === 'overall') {
+    for (const set of page.sets) {
+      encounter(set.level, set.assetName, 'portrait')
+      set.sides.forEach(({ name }, i) =>
+        encounter(set.level + ':' + i, name, 'icon')
+      )
+      heroes(set.squad)
+    }
   } else {
-    const stages = page.kind === 'loops' ? page.raid.stages : page.sets
-    for (const stage of stages) encounter(stage.level, stage.assetName, 'icon')
+    for (const stage of page.raid.stages)
+      encounter(stage.level, stage.assetName, 'icon')
   }
   // Missing portraits, a failed CORS check or an offline store must never
   // prevent sharing the report. Load independent artwork concurrently.
