@@ -551,6 +551,75 @@ describe('GET /api/onboarding/progress', () => {
     expect(json.clusterIssue).toBe('cluster')
   })
 
+  it('treats an active player_mapping in progress.guild_code as profile_status complete', async () => {
+    mockResolveOnboardingMembershipState.mockResolvedValue('active')
+    mockGetOrCreateOnboardingProgress.mockResolvedValue({
+      user_id: mockUser.id,
+      guild_code: 'NEW1',
+      role_intent: 'leader',
+      guild_status: 'complete',
+      sync_status: 'complete',
+      profile_status: 'not_started',
+      player_id: null,
+      player_name: null
+    })
+    mockSupabase.from.mockReturnValue(
+      createChainedMock({
+        player_id: 'player-1',
+        display_name: 'Synthetic Player One',
+        guild_code: 'NEW1',
+        role: 'leader',
+        user_id: mockUser.id,
+        is_current: true
+      })
+    )
+    mockServiceSupabase.from.mockReturnValue(createChainedMock(null))
+    mockFetchLatestJobForGuild.mockResolvedValue(null)
+
+    const { GET } = await import('@/app/api/onboarding/progress/route')
+    const response = await GET()
+    const json = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(json.progress.profile_status).toBe('complete')
+    expect(json.progress.player_id).toBe('player-1')
+    expect(json.progress.player_name).toBe('Synthetic Player One')
+  })
+
+  it('does not mark profile_status complete when the active player_mapping belongs to a different guild', async () => {
+    mockResolveOnboardingMembershipState.mockResolvedValue('active')
+    mockGetOrCreateOnboardingProgress.mockResolvedValue({
+      user_id: mockUser.id,
+      guild_code: 'NEW1',
+      role_intent: 'leader',
+      guild_status: 'complete',
+      sync_status: 'complete',
+      profile_status: 'not_started',
+      player_id: null,
+      player_name: null
+    })
+    mockSupabase.from.mockReturnValue(
+      createChainedMock({
+        player_id: 'player-1',
+        display_name: 'Synthetic Player One',
+        guild_code: 'OLD1',
+        role: 'leader',
+        user_id: mockUser.id,
+        is_current: true
+      })
+    )
+    mockServiceSupabase.from.mockReturnValue(createChainedMock(null))
+    mockFetchLatestJobForGuild.mockResolvedValue(null)
+
+    const { GET } = await import('@/app/api/onboarding/progress/route')
+    const response = await GET()
+    const json = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(json.progress.profile_status).toBe('not_started')
+    expect(json.progress.player_id).toBeNull()
+  })
+
   it('returns 500 on unexpected errors', async () => {
     mockGetOrCreateOnboardingProgress.mockRejectedValue(
       new Error('Unexpected error')

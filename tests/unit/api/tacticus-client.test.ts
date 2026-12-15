@@ -577,6 +577,69 @@ describe('TacticusAPIClient', () => {
     })
   })
 
+  describe('getGuildResult', () => {
+    it('returns guild data and HTTP status on success', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: vi.fn().mockResolvedValue(mockGuildData)
+      })
+
+      const { TacticusAPIClient } =
+        await import('@/app/lib/api/tacticus-client')
+      const client = new TacticusAPIClient()
+      const result = await client.getGuildResult(validApiKey)
+
+      expect(result).toEqual({
+        guild: mockGuildData.guild,
+        status: 200
+      })
+    })
+
+    it('preserves 404/401/403 status without tripping the circuit', async () => {
+      for (const status of [401, 403, 404]) {
+        const cancel = vi.fn().mockResolvedValue(undefined)
+        mockFetch.mockResolvedValueOnce({
+          ok: false,
+          status,
+          statusText: 'Client Error',
+          body: { cancel }
+        })
+
+        const { TacticusAPIClient } =
+          await import('@/app/lib/api/tacticus-client')
+        const client = new TacticusAPIClient()
+        const result = await client.getGuildResult(validApiKey)
+
+        expect(result).toEqual({ guild: null, status })
+        expect(cancel).toHaveBeenCalledTimes(1)
+      }
+    })
+
+    it('returns HTTP 5xx status on server errors and null status on network failure', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: 'Service Unavailable',
+        body: { cancel: vi.fn().mockResolvedValue(undefined) }
+      })
+      mockFetch.mockRejectedValueOnce(new Error('Connection refused'))
+
+      const { TacticusAPIClient } =
+        await import('@/app/lib/api/tacticus-client')
+      const client = new TacticusAPIClient()
+
+      await expect(client.getGuildResult(validApiKey)).resolves.toEqual({
+        guild: null,
+        status: 503
+      })
+      await expect(client.getGuildResult(validApiKey)).resolves.toEqual({
+        guild: null,
+        status: null
+      })
+    })
+  })
+
   describe('getCurrentGuildRaid', () => {
     it('returns guild raid data when successful', async () => {
       mockFetch.mockResolvedValue({

@@ -155,6 +155,133 @@ async function recordBootstrapClaimAuthority({
   }
 }
 
+/**
+ * Best-effort completion after membership reconciliation: the caller already
+ * holds a current player_mapping in guildCode, so mark profile_status complete
+ * (which also fires finalize_onboarding_profile) and mark guild onboarding done.
+ */
+async function finalizeReconciledProfileProgress({
+  authedSupabase,
+  serviceSupabase,
+  userId,
+  guildCode,
+  attemptGeneration,
+  fallbackPlayerId,
+  progress
+}: {
+  authedSupabase: Awaited<ReturnType<typeof db>>
+  serviceSupabase: ReturnType<typeof serviceDb>
+  userId: string
+  guildCode: string
+  attemptGeneration: number
+  fallbackPlayerId: string
+  progress: OnboardingProgress
+}): Promise<OnboardingProgress> {
+  let playerId = fallbackPlayerId
+  let playerName: string | null = progress.player_name ?? null
+  let targetRole = 'leader'
+
+  try {
+    const mappingLookup = serviceSupabase.from('player_mapping')
+    if (mappingLookup && typeof mappingLookup.select === 'function') {
+      const { data: mappingRow } = await mappingLookup
+        .select('player_id, display_name, role')
+        .eq('user_id', userId)
+        .eq('is_current', true)
+        .eq('guild_code', guildCode)
+        .maybeSingle()
+
+      const mapping = mappingRow as {
+        player_id?: string | null
+        display_name?: string | null
+        role?: string | null
+      } | null
+      if (mapping?.player_id) playerId = mapping.player_id
+      if (mapping?.display_name) playerName = mapping.display_name
+      if (mapping?.role) targetRole = mapping.role
+    }
+  } catch (error) {
+    logger.warn(
+      { err: error, guildCode },
+      'Could not read reconciled player_mapping metadata'
+    )
+  }
+
+  let finalProgress: OnboardingProgress = progress
+
+  try {
+    const progressTable = authedSupabase.from('onboarding_progress')
+    if (progressTable && typeof progressTable.update === 'function') {
+      const { data: updatedProgress, error: progressError } =
+        await progressTable
+          .update({
+            profile_status: 'complete',
+            player_id: playerId,
+            player_name: playerName,
+            profile_error_message: null,
+            profile_can_retry: true
+          })
+          .eq('user_id', userId)
+          .eq('guild_attempt_generation', attemptGeneration)
+          .eq('guild_code', guildCode)
+          .select('*')
+          .maybeSingle()
+
+      if (progressError) {
+        logger.warn(
+          { err: progressError, guildCode },
+          'Could not persist reconciled profile_status on onboarding_progress'
+        )
+      } else if (updatedProgress) {
+        finalProgress = {
+          ...progress,
+          ...(updatedProgress as OnboardingProgress)
+        }
+      }
+    }
+  } catch (error) {
+    logger.warn(
+      { err: error, guildCode },
+      'Failed persisting reconciled profile_status on onboarding_progress'
+    )
+  }
+
+  try {
+    const guildTable = serviceSupabase.from('guild_config')
+    if (guildTable && typeof guildTable.update === 'function') {
+      const now = new Date().toISOString()
+      await guildTable
+        .update({
+          onboarding_completed: true,
+          onboarding_completed_at: now,
+          updated_at: now
+        })
+        .eq('guild_code', guildCode)
+        .eq('onboarding_completed', false)
+    }
+  } catch (error) {
+    logger.warn(
+      { err: error, guildCode },
+      'Could not mark guild_config onboarding_completed after reconciliation'
+    )
+  }
+
+  try {
+    if (serviceSupabase.auth?.admin?.updateUserById) {
+      await serviceSupabase.auth.admin.updateUserById(userId, {
+        user_metadata: { role: targetRole }
+      })
+    }
+  } catch (error) {
+    logger.warn(
+      { err: error, guildCode },
+      'Could not update user_metadata.role after reconciliation'
+    )
+  }
+
+  return finalProgress
+}
+
 type StoredGuildKeyState = {
   guild_id?: string | null
   api_key_is_valid?: boolean | null
@@ -491,7 +618,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     const completeNewGuild = async (
       completedGuildCode: string,
       completedGuildName: string,
-      completedSyncStatus: 'not_required' | 'pending' | 'complete'
+      completedSyncStatus: 'not_required' | 'pending' | 'complete',
+      reconciledPlayerId: string | null = null
     ): Promise<OnboardingProgress> => {
       const settlement = await settleGuildAttempt({
         serviceSupabase,
@@ -509,6 +637,19 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           guildCode: completedGuildCode,
           attemptGeneration
         })
+
+        if (reconciledPlayerId) {
+          return finalizeReconciledProfileProgress({
+            authedSupabase,
+            serviceSupabase,
+            userId: user.id,
+            guildCode: completedGuildCode,
+            attemptGeneration,
+            fallbackPlayerId: reconciledPlayerId,
+            progress: settlement.progress
+          })
+        }
+
         return settlement.progress
       }
       if (settlement.error_code === 'ATTEMPT_SUPERSEDED') {
@@ -584,6 +725,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         if (resumedGuildId) {
           // A prior attempt may have committed the guild but failed reconciling the former guild.
           let membershipReconciled = false
+          let reconciledPlayerId: string | null = null
           try {
             const candidate = await captureGuildConflict({
               service: serviceSupabase,
@@ -600,6 +742,9 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
               candidate
             })
             membershipReconciled = resolution.reconciled
+            if (membershipReconciled && candidate?.playerId) {
+              reconciledPlayerId = candidate.playerId
+            }
           } catch (error) {
             if (error instanceof AppError) {
               throw await failNewGuild(error.statusCode, error.message)
@@ -610,7 +755,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           const updated = await completeNewGuild(
             existingGuild.guild_code,
             existingGuild.display_name ?? existingGuild.guild_code,
-            'not_required'
+            'not_required',
+            reconciledPlayerId
           )
 
           logger.info(
@@ -746,7 +892,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       configData?.autoDiscovered?.guildName ||
         retryGuild?.display_name ||
         guildName,
-      syncStatus
+      syncStatus,
+      membershipReconciled ? (membershipConflict?.playerId ?? null) : null
     )
 
     return NextResponse.json({

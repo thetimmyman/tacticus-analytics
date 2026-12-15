@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
 import { TACTICUS_API } from '@tacticus/app-core/app-config'
+import { invalidateClusterCache } from '@tacticus/app-core/cluster-cache'
 import { normalizeTacticusGuildRole } from '@tacticus/app-core/role-utils'
 
 import { createComponentLogger } from '@/app/lib/logging'
@@ -106,7 +107,9 @@ async function reconcileGuildRoles({
       .filter((id): id is string => Boolean(id))
     const { data: existingRows, error: existingError } = await supabase
       .from('player_mapping')
-      .select('player_id, guild_code, protected, is_app_admin, is_current')
+      .select(
+        'player_id, user_id, guild_code, protected, is_app_admin, is_current'
+      )
       .in('player_id', playerIds)
     if (existingError) {
       logger.warn(
@@ -118,6 +121,7 @@ async function reconcileGuildRoles({
     // Same-guild rows still need their role or mint_bootstrap_seat_invite locks out the first leader.
     type ExistingRow = {
       player_id: string
+      user_id: string | null
       guild_code: string
       protected: boolean | null
       is_app_admin: boolean | null
@@ -126,6 +130,64 @@ async function reconcileGuildRoles({
     const existingById = new Map(
       ((existingRows ?? []) as ExistingRow[]).map((row) => [row.player_id, row])
     )
+    const memberCounts = new Map<string, number>()
+    for (const member of members) {
+      if (member.userId) {
+        memberCounts.set(
+          member.userId,
+          (memberCounts.get(member.userId) ?? 0) + 1
+        )
+      }
+    }
+
+    // `protected` and `is_app_admin` rows are hand-curated and excluded (sameGuildRows below also skips them).
+    const transferCandidateIds = [...memberCounts.entries()]
+      .filter(([, count]) => count === 1)
+      .map(([id]) => id)
+      .filter((id) => {
+        const row = existingById.get(id)
+        return (
+          row !== undefined &&
+          row.guild_code !== guildCode &&
+          row.protected !== true &&
+          row.is_app_admin !== true
+        )
+      })
+
+    let wrote = false
+    if (transferCandidateIds.length > 0) {
+      const { data: movedRows, error: transferError } = await supabase.rpc(
+        'transfer_roster_confirmed_players',
+        {
+          p_target_guild_code: guildCode,
+          p_player_ids: transferCandidateIds
+        }
+      )
+      if (transferError) {
+        logger.warn(
+          { guildCode, err: transferError },
+          'Failed to transfer roster-confirmed players during fallback sync'
+        )
+      } else {
+        const movedUserIds = new Set<string>()
+        for (const moved of (movedRows ?? []) as Array<{ player_id: string }>) {
+          const existing = existingById.get(moved.player_id)
+          if (existing) {
+            existing.guild_code = guildCode
+            wrote = true
+            if (existing.user_id) {
+              movedUserIds.add(existing.user_id)
+            }
+          }
+        }
+        if (movedUserIds.size > 0) {
+          await Promise.allSettled(
+            [...movedUserIds].map((userId) => invalidateClusterCache(userId))
+          )
+        }
+      }
+    }
+
     const records = members
       .filter((member) => member.userId && !existingById.has(member.userId))
       .map((member) => ({
@@ -138,7 +200,6 @@ async function reconcileGuildRoles({
         is_active: true,
         updated_at: timestamp
       }))
-    let wrote = false
     if (records.length > 0) {
       const { error } = await supabase
         .from('player_mapping')

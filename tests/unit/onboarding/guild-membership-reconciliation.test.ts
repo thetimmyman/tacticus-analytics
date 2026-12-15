@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   decryptApiKey: vi.fn(),
-  getGuild: vi.fn(),
+  getGuildResult: vi.fn(),
   invalidateClusterCache: vi.fn()
 }))
 
@@ -15,7 +15,7 @@ vi.mock('@tacticus/app-core/encryption', () => ({
 }))
 
 vi.mock('@/app/lib/api/tacticus-client', () => ({
-  tacticusAPI: { getGuild: mocks.getGuild }
+  tacticusAPI: { getGuildResult: mocks.getGuildResult }
 }))
 
 vi.mock('@/app/lib/logging', () => ({
@@ -96,9 +96,9 @@ describe('guild membership reconciliation', () => {
         error: null
       })
     }
-    mocks.getGuild
-      .mockResolvedValueOnce(targetGuild)
-      .mockResolvedValueOnce(oldGuildWithoutPlayer)
+    mocks.getGuildResult
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
+      .mockResolvedValueOnce({ guild: oldGuildWithoutPlayer, status: 200 })
 
     await reconcileGuildConflict({
       service: service as never,
@@ -129,9 +129,12 @@ describe('guild membership reconciliation', () => {
         ),
       rpc: vi.fn()
     }
-    mocks.getGuild
-      .mockResolvedValueOnce({ ...targetGuild, members: null })
-      .mockResolvedValueOnce(oldGuildWithoutPlayer)
+    mocks.getGuildResult
+      .mockResolvedValueOnce({
+        guild: { ...targetGuild, members: null },
+        status: 200
+      })
+      .mockResolvedValueOnce({ guild: oldGuildWithoutPlayer, status: 200 })
 
     await expect(
       reconcileGuildConflict({
@@ -205,9 +208,9 @@ describe('guild membership reconciliation', () => {
         error: null
       })
     }
-    mocks.getGuild
-      .mockResolvedValueOnce(targetGuild)
-      .mockResolvedValueOnce(oldGuildWithoutPlayer)
+    mocks.getGuildResult
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
+      .mockResolvedValueOnce({ guild: oldGuildWithoutPlayer, status: 200 })
 
     const result = await reconcileGuildConflict({
       service: service as never,
@@ -261,9 +264,9 @@ describe('guild membership reconciliation', () => {
         error: null
       })
     }
-    mocks.getGuild
-      .mockResolvedValueOnce(targetGuild)
-      .mockResolvedValueOnce(targetGuild)
+    mocks.getGuildResult
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
 
     await expect(
       reconcileGuildConflict({
@@ -299,9 +302,9 @@ describe('guild membership reconciliation', () => {
         error: null
       })
     }
-    mocks.getGuild
-      .mockResolvedValueOnce(targetGuild)
-      .mockResolvedValueOnce(oldGuildWithoutPlayer)
+    mocks.getGuildResult
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
+      .mockResolvedValueOnce({ guild: oldGuildWithoutPlayer, status: 200 })
 
     await expect(
       reconcileGuildConflict({
@@ -337,10 +340,15 @@ describe('guild membership reconciliation', () => {
         ),
       rpc: vi.fn()
     }
-    mocks.getGuild.mockResolvedValueOnce(targetGuild).mockResolvedValueOnce({
-      ...oldGuildWithoutPlayer,
-      members: [{ userId: 'player-1', role: 'CO_LEADER', level: 50 }]
-    })
+    mocks.getGuildResult
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
+      .mockResolvedValueOnce({
+        guild: {
+          ...oldGuildWithoutPlayer,
+          members: [{ userId: 'player-1', role: 'CO_LEADER', level: 50 }]
+        },
+        status: 200
+      })
 
     await expect(
       reconcileGuildConflict({
@@ -374,8 +382,8 @@ describe('guild membership reconciliation', () => {
         ),
       rpc: vi.fn()
     }
-    mocks.getGuild
-      .mockResolvedValueOnce(targetGuild)
+    mocks.getGuildResult
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
       .mockRejectedValueOnce(new Error('upstream unavailable'))
 
     await expect(
@@ -392,7 +400,207 @@ describe('guild membership reconciliation', () => {
     expect(service.rpc).not.toHaveBeenCalled()
   })
 
-  it('fails closed on a third-guild credential or ambiguous target roster', async () => {
+  it('succeeds when the former guild has no stored API key and the new roster confirms the player', async () => {
+    const service = {
+      from: vi
+        .fn()
+        .mockReturnValueOnce(
+          query({ data: { guild_id: 'target-guild-id' }, error: null })
+        )
+        .mockReturnValueOnce(
+          query({
+            data: { guild_id: 'old-guild-id', api_key_encrypted: null },
+            error: null
+          })
+        ),
+      rpc: vi.fn().mockResolvedValue({
+        data: { success: true, guild_code: 'NEW1' },
+        error: null
+      })
+    }
+    mocks.getGuildResult.mockResolvedValueOnce({
+      guild: targetGuild,
+      status: 200
+    })
+
+    const result = await reconcileGuildConflict({
+      service: service as never,
+      userId: 'user-1',
+      apiKey: 'new-key',
+      attemptGeneration: 7,
+      targetGuildCode: 'NEW1',
+      targetGuildId: 'target-guild-id',
+      candidate
+    })
+
+    expect(result).toEqual({
+      reconciled: true,
+      sourceGuildCode: 'OLD1',
+      targetGuildCode: 'NEW1'
+    })
+    expect(mocks.decryptApiKey).not.toHaveBeenCalled()
+    expect(mocks.getGuildResult).toHaveBeenCalledTimes(1)
+    expect(service.rpc).toHaveBeenCalledWith(
+      'reconcile_own_guild_membership',
+      expect.objectContaining({
+        p_target_guild: 'NEW1',
+        p_target_role: 'leader'
+      })
+    )
+  })
+
+  it.each([401, 403, 404])(
+    'succeeds when the former guild credential returns HTTP %i and the new roster confirms the player',
+    async (deadStatus) => {
+      const service = {
+        from: vi
+          .fn()
+          .mockReturnValueOnce(
+            query({ data: { guild_id: 'target-guild-id' }, error: null })
+          )
+          .mockReturnValueOnce(
+            query({
+              data: {
+                guild_id: 'old-guild-id',
+                api_key_encrypted: 'ciphertext'
+              },
+              error: null
+            })
+          ),
+        rpc: vi.fn().mockResolvedValue({
+          data: { success: true, guild_code: 'NEW1' },
+          error: null
+        })
+      }
+      mocks.getGuildResult
+        .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
+        .mockResolvedValueOnce({ guild: null, status: deadStatus })
+
+      await expect(
+        reconcileGuildConflict({
+          service: service as never,
+          userId: 'user-1',
+          apiKey: 'new-key',
+          attemptGeneration: 7,
+          targetGuildCode: 'NEW1',
+          targetGuildId: 'target-guild-id',
+          candidate
+        })
+      ).resolves.toEqual({
+        reconciled: true,
+        sourceGuildCode: 'OLD1',
+        targetGuildCode: 'NEW1'
+      })
+    }
+  )
+
+  it('returns 503 when the former guild check hits a transient 5xx outage', async () => {
+    const service = {
+      from: vi
+        .fn()
+        .mockReturnValueOnce(
+          query({ data: { guild_id: 'target-guild-id' }, error: null })
+        )
+        .mockReturnValueOnce(
+          query({
+            data: { guild_id: 'old-guild-id', api_key_encrypted: 'ciphertext' },
+            error: null
+          })
+        ),
+      rpc: vi.fn()
+    }
+    mocks.getGuildResult
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
+      .mockResolvedValueOnce({ guild: null, status: 503 })
+
+    await expect(
+      reconcileGuildConflict({
+        service: service as never,
+        userId: 'user-1',
+        apiKey: 'new-key',
+        attemptGeneration: 7,
+        targetGuildCode: 'NEW1',
+        targetGuildId: 'target-guild-id',
+        candidate
+      })
+    ).rejects.toMatchObject({ statusCode: 503 })
+    expect(service.rpc).not.toHaveBeenCalled()
+  })
+
+  it('fails closed when the target guild roster check returns 404 even if the former guild has no key', async () => {
+    const service = {
+      from: vi
+        .fn()
+        .mockReturnValueOnce(
+          query({ data: { guild_id: 'target-guild-id' }, error: null })
+        )
+        .mockReturnValueOnce(
+          query({
+            data: { guild_id: 'old-guild-id', api_key_encrypted: null },
+            error: null
+          })
+        ),
+      rpc: vi.fn()
+    }
+    mocks.getGuildResult.mockResolvedValueOnce({ guild: null, status: 404 })
+
+    await expect(
+      reconcileGuildConflict({
+        service: service as never,
+        userId: 'user-1',
+        apiKey: 'new-key',
+        attemptGeneration: 7,
+        targetGuildCode: 'NEW1',
+        targetGuildId: 'target-guild-id',
+        candidate
+      })
+    ).rejects.toMatchObject({ statusCode: 503 })
+    expect(service.rpc).not.toHaveBeenCalled()
+  })
+
+  it('succeeds when the former guild key moved to a third guild that does not list the player', async () => {
+    const service = {
+      from: vi
+        .fn()
+        .mockReturnValueOnce(
+          query({ data: { guild_id: 'target-guild-id' }, error: null })
+        )
+        .mockReturnValueOnce(
+          query({
+            data: { guild_id: 'old-guild-id', api_key_encrypted: 'ciphertext' },
+            error: null
+          })
+        ),
+      rpc: vi.fn().mockResolvedValue({
+        data: { success: true, guild_code: 'NEW1' },
+        error: null
+      })
+    }
+    mocks.getGuildResult
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
+      .mockResolvedValueOnce({
+        guild: { ...oldGuildWithoutPlayer, guildId: 'third-guild-id' },
+        status: 200
+      })
+
+    await expect(
+      reconcileGuildConflict({
+        service: service as never,
+        userId: 'user-1',
+        apiKey: 'new-key',
+        attemptGeneration: 7,
+        targetGuildCode: 'NEW1',
+        targetGuildId: 'target-guild-id',
+        candidate
+      })
+    ).resolves.toEqual({
+      reconciled: true,
+      sourceGuildCode: 'OLD1',
+      targetGuildCode: 'NEW1'
+    })
+  })
+
+  it('fails closed on dual membership in a third guild or an ambiguous target roster', async () => {
     const makeService = () => ({
       from: vi
         .fn()
@@ -411,10 +619,16 @@ describe('guild membership reconciliation', () => {
       rpc: vi.fn()
     })
 
-    mocks.getGuild.mockResolvedValueOnce(targetGuild).mockResolvedValueOnce({
-      ...oldGuildWithoutPlayer,
-      guildId: 'third-guild-id'
-    })
+    mocks.getGuildResult
+      .mockResolvedValueOnce({ guild: targetGuild, status: 200 })
+      .mockResolvedValueOnce({
+        guild: {
+          ...oldGuildWithoutPlayer,
+          guildId: 'third-guild-id',
+          members: [{ userId: 'player-1', role: 'MEMBER', level: 50 }]
+        },
+        status: 200
+      })
     await expect(
       reconcileGuildConflict({
         service: makeService() as never,
@@ -427,13 +641,16 @@ describe('guild membership reconciliation', () => {
       })
     ).rejects.toMatchObject({ statusCode: 409 })
 
-    mocks.getGuild.mockReset()
-    mocks.getGuild
+    mocks.getGuildResult.mockReset()
+    mocks.getGuildResult
       .mockResolvedValueOnce({
-        ...targetGuild,
-        members: [...targetGuild.members, ...targetGuild.members]
+        guild: {
+          ...targetGuild,
+          members: [...targetGuild.members, ...targetGuild.members]
+        },
+        status: 200
       })
-      .mockResolvedValueOnce(oldGuildWithoutPlayer)
+      .mockResolvedValueOnce({ guild: oldGuildWithoutPlayer, status: 200 })
     await expect(
       reconcileGuildConflict({
         service: makeService() as never,
