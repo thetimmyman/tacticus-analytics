@@ -1,5 +1,4 @@
 import type { RaidReport } from './raid'
-import { ladderOrdinal } from '@/app/lib/boss-assignments/loop-window'
 import { amount, duration, type Board } from './board'
 
 interface TablePage {
@@ -35,10 +34,12 @@ export type RecapPage = TablePage | LoopPage | BossPage | OverallPage
 // follows the live loop as new sets arrive (L4–M3, then L5–M4, then M1–M5).
 // Headline token totals still count every battle in the season.
 export const OVERALL_SETS = 5
+// Sets arrive highest first; drop any whose rarity is not on the ladder.
+const ladderLevel = /^[CURELM]\d+$/
 
 function seasonBossPages(board: Board, raid: RaidReport): OverallPage[] {
   const sets = raid.sets
-    .filter((s) => ladderOrdinal(s.level) != null)
+    .filter((s) => ladderLevel.test(s.level))
     .slice(0, OVERALL_SETS)
   if (!sets.length) return []
   const shown = sets.reduce((n, s) => n + s.main + s.side, 0)
