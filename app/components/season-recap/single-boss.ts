@@ -119,13 +119,14 @@ export function seasonEncounters(
       ...new Set(hits.filter((h) => !main(h)).map((h) => h.encounterId))
     ]
       .sort((a, b) => a - b)
-      .map(
-        (id) =>
-          identity(
-            hits.filter((h) => h.encounterId === id),
-            id
-          ).name
-      )
+      .map((id) => {
+        const rows = hits.filter((h) => h.encounterId === id)
+        return {
+          name: identity(rows, id).name,
+          tokens: rows.length,
+          median: median(rows)
+        }
+      })
     return {
       level,
       ...identity(bosses, 0),
@@ -134,7 +135,8 @@ export function seasonEncounters(
       damage: damage(hits),
       median: median(bosses),
       best: best(bosses),
-      sides
+      sides,
+      ...topSquad(bosses)
     }
   })
   const bosses = ordered.flatMap(([level, hits]) => {

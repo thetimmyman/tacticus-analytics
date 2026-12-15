@@ -1,4 +1,5 @@
 import type { RaidReport } from './raid'
+import { ladderOrdinal } from '@/app/lib/boss-assignments/loop-window'
 import { amount, duration, type Board } from './board'
 
 interface TablePage {
@@ -30,34 +31,42 @@ export type OverallPage = {
 
 export type RecapPage = TablePage | LoopPage | BossPage | OverallPage
 
+// The overview shows the season's five highest boss sets, so the image
+// follows the live loop as new sets arrive (L4–M3, then L5–M4, then M1–M5).
+// Headline token totals still count every battle in the season.
+export const OVERALL_SETS = 5
+
 function seasonBossPages(board: Board, raid: RaidReport): OverallPage[] {
-  if (!raid.sets.length) return []
-  const missing =
-    raid.tokens - raid.sets.reduce((n, s) => n + s.main + s.side, 0)
+  const sets = raid.sets
+    .filter((s) => ladderOrdinal(s.level) != null)
+    .slice(0, OVERALL_SETS)
+  if (!sets.length) return []
+  const shown = sets.reduce((n, s) => n + s.main + s.side, 0)
+  const earlier = raid.tokens - shown
+  const span =
+    sets.length > 1 ? sets.at(-1)!.level + '–' + sets[0]!.level : sets[0]!.level
   const summary: Board = {
     ...board,
     title: 'Overall season',
-    period: board.period.split(' · ')[0] + ' · Bosses',
+    period: board.period.split(' · ')[0] + ' · ' + span,
     rows: [],
     stats: [
       { label: 'Tokens used', value: amount(raid.tokens) },
       { label: 'Boss tokens', value: amount(raid.tokens - raid.primes) },
       { label: 'Side tokens', value: amount(raid.primes) },
-      { label: 'Set damage', value: amount(raid.damage) }
+      { label: 'Battle damage', value: amount(raid.damage) }
     ],
     note:
-      'Set totals include sides and finishes. Median and best hits use main bosses only. ' +
-      (missing
-        ? missing + ' unassigned tokens in totals.'
-        : 'All passes included. No bombs.')
+      'Token totals count every battle this season, including sides and finishes. ' +
+      (earlier
+        ? amount(earlier) +
+          ' tokens were on sets below ' +
+          sets.at(-1)!.level +
+          '. '
+        : '') +
+      'Median and best hits use main bosses only. No bombs.'
   }
-  const count = Math.ceil(raid.sets.length / 30)
-  const size = Math.ceil(raid.sets.length / count)
-  return Array.from({ length: count }, (_, i) => ({
-    kind: 'overall',
-    board: summary,
-    sets: raid.sets.slice(size * i, size * (i + 1))
-  }))
+  return [{ kind: 'overall', board: summary, sets }]
 }
 
 export function raidPages(
@@ -92,15 +101,13 @@ export function raidPages(
       title: 'Tokens by loop',
       rows: [],
       stats: [
-        {
-          label: 'Loop tokens',
-          value: amount(raid.loops.reduce((n, l) => n + l.tokens, 0))
-        },
+        // Every battle this season, including first-pass sets outside the loop.
+        { label: 'Tokens used', value: amount(raid.tokens) },
         { label: 'Loops cleared', value: amount(complete.length) },
         average,
         avgTime
       ],
-      note: 'Includes side bosses and finishing hits. + marks a partial loop. Only complete loops count toward averages.'
+      note: 'Tokens used counts every battle this season. Loop columns cover the repeated sets, including side bosses and finishing hits. + marks a partial loop. Only complete loops count toward averages.'
     }
     const count = Math.ceil(raid.loops.length / 8)
     const size = Math.ceil(raid.loops.length / count)

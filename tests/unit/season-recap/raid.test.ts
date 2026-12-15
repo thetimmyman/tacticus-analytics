@@ -224,7 +224,7 @@ it('labels the repeated sets separately and changes the headline metrics with th
   const board = seasonBoard('Starforge', '42', raid)
   const heatmap = raidPages(board, raid, 'loops')[0]!
   expect(heatmap.board.period).toBe('Season 42 · L4')
-  expect(heatmap.board.stats[0]).toEqual({ label: 'Loop tokens', value: '3' })
+  expect(heatmap.board.stats[0]).toEqual({ label: 'Tokens used', value: '3' })
   expect(heatmap.board.stats[2]).toEqual({ label: 'Avg tokens', value: '2.0' })
   const boss = raidPages(board, raid, 'bosses', 2)[0]!
   expect(boss.board.stats.map((s) => s.value)).toEqual(['1+', '2.0', '—', '—'])

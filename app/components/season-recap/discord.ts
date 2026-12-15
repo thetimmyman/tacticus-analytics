@@ -70,7 +70,13 @@ export function discordText(page: RecapPage, emblem?: string) {
     )
     const detail = lines.map((line, i) => {
       const sides = page.sets[i]!.sides
-      return sides.length ? line + '\n  ' + sides.map(plain).join(' · ') : line
+      return sides.length
+        ? line +
+            '\n  ' +
+            sides
+              .map((side) => plain(side.name) + ' × ' + side.tokens)
+              .join(' · ')
+        : line
     })
     return message(
       intro,
