@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { readSetupCluster } from '@/app/lib/onboarding/cluster-progress'
 import { serviceDb } from '@/app/lib/db'
 import { getOrCreateOnboardingProgress } from '@/app/lib/onboarding/progress'
+import { applyLinkedProfileToProgress } from '@/app/lib/onboarding/linked-profile-progress'
 import { fetchLatestJobForGuild } from '@/app/lib/onboarding/jobs'
 import { resolveOnboardingMembershipState } from '@/app/lib/onboarding/membership-state'
 import {
@@ -79,26 +80,30 @@ export default async function OnboardingDashboardPage() {
     redirect('/auth/error?error=onboarding_progress_missing')
   }
 
-  const onboardingComplete =
-    progress.guild_status === 'complete' &&
-    (progress.sync_status === 'complete' ||
-      progress.sync_status === 'not_required') &&
-    progress.profile_status === 'complete'
-
   let profile: OnboardingProfile | null = null
   try {
     const { data: playerRow } = await serviceSupabase
       .from('player_mapping')
-      .select('role, guild_code, display_name, cluster_code')
+      .select('player_id, role, guild_code, display_name, cluster_code')
       .eq('user_id', user.id)
       .eq('is_current', true)
       .maybeSingle()
 
     if (playerRow) {
       const pr = playerRow as Record<string, unknown>
+      progress = applyLinkedProfileToProgress(progress, {
+        guild_code: (pr.guild_code as string) ?? null,
+        player_id: (pr.player_id as string) ?? null,
+        display_name: (pr.display_name as string) ?? null
+      })
+      const effectiveOnboardingComplete =
+        progress.guild_status === 'complete' &&
+        (progress.sync_status === 'complete' ||
+          progress.sync_status === 'not_required') &&
+        progress.profile_status === 'complete'
       profile = {
         role: (pr.role as string) ?? null,
-        onboarding_complete: onboardingComplete ? true : null,
+        onboarding_complete: effectiveOnboardingComplete ? true : null,
         onboarding_role_intent: progress.role_intent ?? null,
         guild_code: (pr.guild_code as string) ?? null,
         cluster_code: (pr.cluster_code as string) ?? null,

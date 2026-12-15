@@ -12,6 +12,7 @@ import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import { sanitizeInactiveOnboardingProgress } from '@/app/lib/onboarding/inactive-progress'
+import { applyLinkedProfileToProgress } from '@/app/lib/onboarding/linked-profile-progress'
 import { resolveOnboardingMembershipState } from '@/app/lib/onboarding/membership-state'
 import {
   hasGuildRegistrationReceipt,
@@ -47,7 +48,7 @@ export const GET = withErrorHandler(async () => {
       })
     }
 
-    const progress = sanitizeInactiveOnboardingProgress(
+    const sanitizedProgress = sanitizeInactiveOnboardingProgress(
       persistedProgress,
       membershipState
     )
@@ -58,6 +59,11 @@ export const GET = withErrorHandler(async () => {
       .eq('user_id', user.id)
       .eq('is_current', true)
       .maybeSingle()
+
+    const progress = applyLinkedProfileToProgress(
+      sanitizedProgress,
+      playerMapping
+    )
 
     let clusterCode: string | null = null
     if (playerMapping?.guild_code) {

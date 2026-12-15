@@ -3,7 +3,11 @@ import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { decryptApiKey } from '@tacticus/app-core/encryption'
 import { normalizeTacticusGuildRole } from '@tacticus/app-core/role-utils'
 import { Errors } from '@/app/lib/errors/AppError'
-import { tacticusAPI, type TacticusGuild } from '@/app/lib/api/tacticus-client'
+import {
+  tacticusAPI,
+  type GuildFetchResult,
+  type TacticusGuild
+} from '@/app/lib/api/tacticus-client'
 import { invalidateClusterCache } from '@tacticus/app-core/cluster-cache'
 import { createComponentLogger } from '@/app/lib/logging'
 
@@ -98,9 +102,22 @@ export async function captureGuildConflict({
   }
 }
 
-/** Moves the mapping only when Tacticus shows the new key resolves to the target guild, the player is
- * on it exactly once as leader/officer, and the old credential no longer lists them or followed.
- * Any outage, third guild, duplicate or dual membership fails closed. */
+const DEFINITIVE_DEAD_KEY_STATUSES = new Set([401, 403, 404])
+
+type SourceVerificationOutcome =
+  | 'source_roster_absent'
+  | 'source_key_followed_target'
+  | 'source_key_moved_elsewhere'
+  | 'source_key_absent'
+  | 'source_key_rejected'
+
+/**
+ * Moves the mapping when Tacticus shows the new key resolves to the target guild
+ * and the player is on it exactly once as leader/officer. Because a Tacticus player
+ * belongs to one guild at a time, a missing, rejected/404, or moved former-guild
+ * credential does not block the move; a live former or third guild that still lists
+ * the player, or any upstream outage, fails closed.
+ */
 export async function reconcileGuildConflict({
   service,
   userId,
@@ -143,35 +160,43 @@ export async function reconcileGuildConflict({
   if (
     sourceConfigError ||
     !sourceConfig?.guild_id ||
-    sourceConfig.guild_id !== candidate.sourceGuildId ||
-    !sourceConfig.api_key_encrypted
+    sourceConfig.guild_id !== candidate.sourceGuildId
   ) {
     throw Errors.conflict(
       'We could not verify your former guild credentials. Contact support to reconcile your membership.'
     )
   }
 
-  let sourceApiKey: string
-  try {
-    sourceApiKey = (await decryptApiKey(sourceConfig.api_key_encrypted)).trim()
-  } catch (error) {
-    logger.error(
-      { err: error, sourceGuildCode: candidate.sourceGuildCode },
-      'Could not decrypt the former guild credential during reconciliation'
-    )
-    throw Errors.fromResponse(503, {
-      error:
-        'We could not verify your former guild credentials. Please retry or contact support.'
-    })
+  let sourceApiKey: string | null = null
+  if (sourceConfig.api_key_encrypted) {
+    try {
+      const decrypted = (
+        await decryptApiKey(sourceConfig.api_key_encrypted)
+      ).trim()
+      sourceApiKey = decrypted.length > 0 ? decrypted : null
+    } catch (error) {
+      logger.error(
+        { err: error, sourceGuildCode: candidate.sourceGuildCode },
+        'Could not decrypt the former guild credential during reconciliation'
+      )
+      throw Errors.fromResponse(503, {
+        error:
+          'We could not verify your former guild credentials. Please retry or contact support.'
+      })
+    }
   }
 
-  let targetGuild: TacticusGuild | null
-  let sourceCredentialGuild: TacticusGuild | null
+  let targetResult: GuildFetchResult
+  let sourceResult: GuildFetchResult | null = null
   try {
-    ;[targetGuild, sourceCredentialGuild] = await Promise.all([
-      tacticusAPI.getGuild(apiKey),
-      tacticusAPI.getGuild(sourceApiKey)
-    ])
+    if (sourceApiKey) {
+      ;[targetResult, sourceResult] = await Promise.all([
+        tacticusAPI.getGuildResult(apiKey),
+        tacticusAPI.getGuildResult(sourceApiKey)
+      ])
+    } else {
+      targetResult = await tacticusAPI.getGuildResult(apiKey)
+    }
   } catch (error) {
     logger.warn(
       { err: error, sourceGuildCode: candidate.sourceGuildCode },
@@ -182,10 +207,12 @@ export async function reconcileGuildConflict({
         'Tacticus could not verify both guild rosters. Please retry in a few minutes.'
     })
   }
-  if (!targetGuild?.guildId || !sourceCredentialGuild?.guildId) {
+
+  const targetGuild = targetResult.guild
+  if (!targetGuild?.guildId) {
     throw Errors.fromResponse(503, {
       error:
-        'Tacticus did not return both guild rosters needed to resolve your membership. Please retry.'
+        'Tacticus did not return the new guild roster needed to resolve your membership. Please retry.'
     })
   }
   if (targetGuild.guildId !== targetGuildId) {
@@ -208,22 +235,68 @@ export async function reconcileGuildConflict({
     )
   }
 
-  const sourceCredentialStayedWithSource =
-    sourceCredentialGuild.guildId === candidate.sourceGuildId
-  const sourceCredentialFollowedToTarget =
-    sourceCredentialGuild.guildId === targetGuildId
-  if (!sourceCredentialStayedWithSource && !sourceCredentialFollowedToTarget) {
-    throw Errors.conflict(
-      'The former guild credential now resolves to a third guild, so membership is ambiguous. Contact support.'
+  let sourceCredentialGuildId: string | null = null
+  let sourceVerification: SourceVerificationOutcome
+
+  if (!sourceApiKey || !sourceResult) {
+    sourceVerification = 'source_key_absent'
+    logger.info(
+      { sourceGuildCode: candidate.sourceGuildCode, targetGuildCode },
+      'Former guild has no stored API key; proceeding on live target roster proof'
     )
-  }
-  if (
-    sourceCredentialStayedWithSource &&
-    exactlyOnceOnRoster(sourceCredentialGuild, candidate.playerId).length !== 0
+  } else if (sourceResult.guild?.guildId) {
+    const sourceCredentialGuild = sourceResult.guild
+    sourceCredentialGuildId = sourceCredentialGuild.guildId
+
+    if (sourceCredentialGuild.guildId === candidate.sourceGuildId) {
+      if (
+        exactlyOnceOnRoster(sourceCredentialGuild, candidate.playerId)
+          .length !== 0
+      ) {
+        throw Errors.conflict(
+          'Tacticus still lists your player in the former guild. Wait for the roster change to finish, then retry.'
+        )
+      }
+      sourceVerification = 'source_roster_absent'
+    } else if (sourceCredentialGuild.guildId === targetGuildId) {
+      sourceVerification = 'source_key_followed_target'
+    } else {
+      if (
+        exactlyOnceOnRoster(sourceCredentialGuild, candidate.playerId)
+          .length !== 0
+      ) {
+        throw Errors.conflict(
+          'Tacticus lists your player in another guild, so membership is ambiguous. Contact support.'
+        )
+      }
+      sourceVerification = 'source_key_moved_elsewhere'
+      logger.info(
+        {
+          sourceGuildCode: candidate.sourceGuildCode,
+          targetGuildCode,
+          sourceCredentialGuildId
+        },
+        'Former guild key resolved to another guild without this player; proceeding on live target roster proof'
+      )
+    }
+  } else if (
+    sourceResult.status !== null &&
+    DEFINITIVE_DEAD_KEY_STATUSES.has(sourceResult.status)
   ) {
-    throw Errors.conflict(
-      'Tacticus still lists your player in the former guild. Wait for the roster change to finish, then retry.'
+    sourceVerification = 'source_key_rejected'
+    logger.info(
+      {
+        sourceGuildCode: candidate.sourceGuildCode,
+        targetGuildCode,
+        status: sourceResult.status
+      },
+      'Former guild credential was rejected or guild no longer exists; proceeding on live target roster proof'
     )
+  } else {
+    throw Errors.fromResponse(503, {
+      error:
+        'Tacticus did not return both guild rosters needed to resolve your membership. Please retry.'
+    })
   }
 
   const evidenceDigest = createHash('sha256')
@@ -236,7 +309,8 @@ export async function reconcileGuildConflict({
         playerId: candidate.playerId,
         sourceGuildCode: candidate.sourceGuildCode,
         sourceGuildId: candidate.sourceGuildId,
-        sourceCredentialGuildId: sourceCredentialGuild.guildId,
+        sourceCredentialGuildId,
+        sourceVerification,
         targetGuildCode,
         targetGuildId,
         targetRole

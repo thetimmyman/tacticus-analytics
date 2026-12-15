@@ -126,6 +126,53 @@ async function reconcileGuildRoles({
     const existingById = new Map(
       ((existingRows ?? []) as ExistingRow[]).map((row) => [row.player_id, row])
     )
+    const memberCounts = new Map<string, number>()
+    for (const member of members) {
+      if (member.userId) {
+        memberCounts.set(
+          member.userId,
+          (memberCounts.get(member.userId) ?? 0) + 1
+        )
+      }
+    }
+
+    const transferCandidateIds = [...memberCounts.entries()]
+      .filter(([, count]) => count === 1)
+      .map(([id]) => id)
+      .filter((id) => {
+        const row = existingById.get(id)
+        return (
+          row !== undefined &&
+          row.guild_code !== guildCode &&
+          row.protected !== true
+        )
+      })
+
+    let wrote = false
+    if (transferCandidateIds.length > 0) {
+      const { data: movedRows, error: transferError } = await supabase.rpc(
+        'transfer_roster_confirmed_players',
+        {
+          p_target_guild_code: guildCode,
+          p_player_ids: transferCandidateIds
+        }
+      )
+      if (transferError) {
+        logger.warn(
+          { guildCode, err: transferError },
+          'Failed to transfer roster-confirmed players during fallback sync'
+        )
+      } else {
+        for (const moved of (movedRows ?? []) as Array<{ player_id: string }>) {
+          const existing = existingById.get(moved.player_id)
+          if (existing) {
+            existing.guild_code = guildCode
+            wrote = true
+          }
+        }
+      }
+    }
+
     const records = members
       .filter((member) => member.userId && !existingById.has(member.userId))
       .map((member) => ({
@@ -138,7 +185,6 @@ async function reconcileGuildRoles({
         is_active: true,
         updated_at: timestamp
       }))
-    let wrote = false
     if (records.length > 0) {
       const { error } = await supabase
         .from('player_mapping')

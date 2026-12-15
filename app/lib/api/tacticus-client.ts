@@ -324,6 +324,11 @@ export interface PlayerFetchResult {
   status: number | null
 }
 
+export interface GuildFetchResult {
+  guild: TacticusGuild | null
+  status: number | null
+}
+
 export class TacticusAPIClient {
   private baseUrl = TACTICUS_API.BASE_URL
 
@@ -599,6 +604,15 @@ export class TacticusAPIClient {
   }
 
   async getGuild(apiKey: string): Promise<TacticusGuild | null> {
+    return (await this.getGuildResult(apiKey)).guild
+  }
+
+  /**
+   * getGuild plus the HTTP status, so callers can tell a rejected/missing
+   * guild credential (401/403/404) from an upstream outage. `status` is null
+   * when no response arrived.
+   */
+  async getGuildResult(apiKey: string): Promise<GuildFetchResult> {
     try {
       return await tacticusCircuit.execute(async () => {
         const response = await providerFetch(
@@ -619,9 +633,12 @@ export class TacticusAPIClient {
           }
         )
 
+        const status =
+          typeof response.status === 'number' ? response.status : null
+
         if (!response.ok) {
-          const status = response.status
-          if (shouldTripCircuit(status)) {
+          await response.body?.cancel().catch(() => undefined)
+          if (status !== null && shouldTripCircuit(status)) {
             logger.error(
               { status, statusText: response.statusText },
               'Guild fetch failed - service error'
@@ -635,14 +652,14 @@ export class TacticusAPIClient {
             { status, statusText: response.statusText },
             'Guild fetch failed - client error (not tripping circuit)'
           )
-          return null
+          return { guild: null, status }
         }
 
         const data = await response.json()
         if (data && data.guild) {
-          return data.guild as TacticusGuild
+          return { guild: data.guild as TacticusGuild, status }
         }
-        return null
+        return { guild: null, status }
       })
     } catch (error) {
       if (error instanceof ProviderAdmissionError) throw error
@@ -653,20 +670,21 @@ export class TacticusAPIClient {
           },
           'Tacticus API circuit is open, skipping guild request'
         )
-        return null
+        return { guild: null, status: null }
       }
       const details = extractErrorDetails(error)
+      const status = error instanceof ServiceError ? error.status : null
       logger.error(
         {
           err: error,
           errMessage: details?.message,
           errName: error instanceof Error ? error.name : undefined,
-          status: (error as { status?: number })?.status,
+          status: status ?? (error as { status?: number })?.status,
           endpoint: `${this.baseUrl}/guild`
         },
         'Error fetching guild'
       )
-      return null
+      return { guild: null, status }
     }
   }
 
