@@ -1199,6 +1199,7 @@ describe('/api/onboarding/guild/start', () => {
         })
 
         const progressUpdates: Array<Record<string, unknown>> = []
+        const progressEqCalls: Array<[string, unknown]> = []
         mockAuthedSupabase.from.mockImplementation((table: string) => {
           if (table !== 'onboarding_progress') {
             throw new Error(`Unexpected authed table: ${table}`)
@@ -1206,10 +1207,13 @@ describe('/api/onboarding/guild/start', () => {
           return {
             update: vi.fn((payload: Record<string, unknown>) => {
               progressUpdates.push(payload)
-              return {
-                eq: vi.fn().mockReturnThis(),
+              const chain = {
+                eq: vi.fn((col: string, value: unknown) => {
+                  progressEqCalls.push([col, value])
+                  return chain
+                }),
                 select: vi.fn().mockReturnThis(),
-                single: vi.fn().mockResolvedValue({
+                maybeSingle: vi.fn().mockResolvedValue({
                   data: {
                     ...progress,
                     guild_code: 'NEW1',
@@ -1221,6 +1225,7 @@ describe('/api/onboarding/guild/start', () => {
                   error: null
                 })
               }
+              return chain
             })
           }
         })
@@ -1254,11 +1259,107 @@ describe('/api/onboarding/guild/start', () => {
             player_name: 'Synthetic Player One'
           })
         )
+        expect(progressEqCalls).toEqual([
+          ['user_id', 'user-123'],
+          ['guild_attempt_generation', 1],
+          ['guild_code', 'NEW1']
+        ])
         expect(guildConfigUpdates).toContainEqual(
           expect.objectContaining({
             onboarding_completed: true
           })
         )
+      })
+
+      it('treats a superseded profile finalization update as a no-op without synthetic completion', async () => {
+        mockAuthedSupabase.auth.getUser.mockResolvedValue({
+          data: { user: { id: 'user-123' } }
+        })
+        const progress = {
+          guild_mode: 'new_guild',
+          user_id: 'user-123',
+          profile_status: 'not_started'
+        }
+        mockGetOrCreateOnboardingProgress.mockResolvedValue(progress)
+
+        mockGuildConfigService.exists.mockResolvedValue(false)
+        mockValidateApiKeyWithTacticus.mockResolvedValue({
+          isValid: true,
+          guildInfo: { guildId: 'target-guild-id' }
+        })
+        const conflict = {
+          mappingId: 17,
+          playerId: 'player-1',
+          sourceGuildCode: 'OLD1',
+          sourceGuildId: 'old-guild-id'
+        }
+        mockCaptureGuildConflict.mockResolvedValue(conflict)
+        mockReconcileGuildConflict.mockResolvedValue({
+          reconciled: true,
+          sourceGuildCode: 'OLD1',
+          targetGuildCode: 'NEW1'
+        })
+
+        mockFetch.mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: vi.fn().mockResolvedValue({
+            success: true,
+            data: {
+              guild_code: 'NEW1',
+              playerMappingsCreated: true,
+              autoDiscovered: { guildName: 'New Guild' }
+            }
+          })
+        })
+
+        mockServiceSupabase.from.mockImplementation((table: string) => {
+          if (table === 'player_mapping') {
+            return {
+              select: vi.fn().mockReturnThis(),
+              eq: vi.fn().mockReturnThis(),
+              maybeSingle: vi.fn().mockResolvedValue({
+                data: {
+                  player_id: 'player-1',
+                  display_name: 'Synthetic Player One',
+                  role: 'leader'
+                },
+                error: null
+              })
+            }
+          }
+          return {
+            update: vi.fn(() => ({ eq: vi.fn().mockReturnThis() }))
+          }
+        })
+
+        mockAuthedSupabase.from.mockReturnValue({
+          update: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          select: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null })
+        })
+
+        const request = new NextRequest(
+          'http://localhost/api/onboarding/guild/start',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              guildMode: 'new_guild',
+              guildCode: 'NEW1',
+              guildName: 'New Guild',
+              apiKey: 'valid-api-key'
+            })
+          }
+        )
+
+        const response = await POST(request)
+        const body = await response.json()
+
+        expect(response.status).toBe(200)
+        expect(body.membershipReconciled).toBe(true)
+        expect(body.progress.profile_status).not.toBe('complete')
       })
 
       it('returns a retryable failure when onboarding completion cannot be saved after reconciliation', async () => {

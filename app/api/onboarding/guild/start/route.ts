@@ -165,6 +165,7 @@ async function finalizeReconciledProfileProgress({
   serviceSupabase,
   userId,
   guildCode,
+  attemptGeneration,
   fallbackPlayerId,
   progress
 }: {
@@ -172,6 +173,7 @@ async function finalizeReconciledProfileProgress({
   serviceSupabase: ReturnType<typeof serviceDb>
   userId: string
   guildCode: string
+  attemptGeneration: number
   fallbackPlayerId: string
   progress: OnboardingProgress
 }): Promise<OnboardingProgress> {
@@ -205,12 +207,7 @@ async function finalizeReconciledProfileProgress({
     )
   }
 
-  let finalProgress: OnboardingProgress = {
-    ...progress,
-    profile_status: 'complete',
-    player_id: playerId,
-    player_name: playerName
-  }
+  let finalProgress: OnboardingProgress = progress
 
   try {
     const progressTable = authedSupabase.from('onboarding_progress')
@@ -225,8 +222,10 @@ async function finalizeReconciledProfileProgress({
             profile_can_retry: true
           })
           .eq('user_id', userId)
+          .eq('guild_attempt_generation', attemptGeneration)
+          .eq('guild_code', guildCode)
           .select('*')
-          .single()
+          .maybeSingle()
 
       if (progressError) {
         logger.warn(
@@ -236,12 +235,7 @@ async function finalizeReconciledProfileProgress({
       } else if (updatedProgress) {
         finalProgress = {
           ...progress,
-          ...(updatedProgress as OnboardingProgress),
-          profile_status: 'complete',
-          player_id:
-            (updatedProgress as OnboardingProgress).player_id ?? playerId,
-          player_name:
-            (updatedProgress as OnboardingProgress).player_name ?? playerName
+          ...(updatedProgress as OnboardingProgress)
         }
       }
     }
@@ -650,6 +644,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
             serviceSupabase,
             userId: user.id,
             guildCode: completedGuildCode,
+            attemptGeneration,
             fallbackPlayerId: reconciledPlayerId,
             progress: settlement.progress
           })

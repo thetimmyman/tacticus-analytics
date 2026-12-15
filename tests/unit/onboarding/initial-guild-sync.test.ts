@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  fetchWithAbortTimeout: vi.fn()
+  fetchWithAbortTimeout: vi.fn(),
+  invalidateClusterCache: vi.fn()
+}))
+
+vi.mock('@tacticus/app-core/cluster-cache', () => ({
+  invalidateClusterCache: mocks.invalidateClusterCache
 }))
 
 vi.mock('@/app/lib/sync/api-client', () => ({
@@ -32,10 +37,11 @@ describe('runInitialGuildSync fallback roster transfer (lokiMappings === 0)', ()
     vi.clearAllMocks()
   })
 
-  it('transfers roster-confirmed non-protected other-guild players and reconciles their roles when LOKI returns 0 members', async () => {
+  it('transfers roster-confirmed non-protected non-admin other-guild players, invalidates their caches, and reconciles their roles when LOKI returns 0 members', async () => {
     const existingRows = [
       {
         player_id: 'moved-coleader',
+        user_id: 'user-coleader',
         guild_code: 'OLD1',
         protected: false,
         is_app_admin: false,
@@ -43,20 +49,39 @@ describe('runInitialGuildSync fallback roster transfer (lokiMappings === 0)', ()
       },
       {
         player_id: 'moved-officer-inactive',
+        user_id: 'user-officer',
         guild_code: 'OLD1',
         protected: false,
         is_app_admin: false,
         is_current: false
       },
       {
+        player_id: 'moved-unclaimed',
+        user_id: null,
+        guild_code: 'OLD1',
+        protected: false,
+        is_app_admin: false,
+        is_current: true
+      },
+      {
         player_id: 'protected-player',
+        user_id: 'user-protected',
         guild_code: 'OLD1',
         protected: true,
         is_app_admin: false,
         is_current: true
       },
       {
+        player_id: 'app-admin-player',
+        user_id: 'user-admin',
+        guild_code: 'OLD1',
+        protected: false,
+        is_app_admin: true,
+        is_current: true
+      },
+      {
         player_id: 'duplicate-id',
+        user_id: 'user-duplicate',
         guild_code: 'OLD1',
         protected: false,
         is_app_admin: false,
@@ -90,6 +115,12 @@ describe('runInitialGuildSync fallback roster transfer (lokiMappings === 0)', ()
               },
               {
                 player_id: 'moved-officer-inactive',
+                from_guild_code: 'OLD1',
+                cluster_code: null,
+                cluster_id: null
+              },
+              {
+                player_id: 'moved-unclaimed',
                 from_guild_code: 'OLD1',
                 cluster_code: null,
                 cluster_id: null
@@ -138,7 +169,9 @@ describe('runInitialGuildSync fallback roster transfer (lokiMappings === 0)', ()
           members: [
             { userId: 'moved-coleader', role: 'CO_LEADER' },
             { userId: 'moved-officer-inactive', role: 'OFFICER' },
+            { userId: 'moved-unclaimed', role: 'MEMBER' },
             { userId: 'protected-player', role: 'LEADER' },
+            { userId: 'app-admin-player', role: 'LEADER' },
             { userId: 'duplicate-id', role: 'OFFICER' },
             { userId: 'duplicate-id', role: 'OFFICER' },
             { userId: 'brand-new-member', role: 'MEMBER' }
@@ -162,8 +195,19 @@ describe('runInitialGuildSync fallback roster transfer (lokiMappings === 0)', ()
       'transfer_roster_confirmed_players',
       {
         p_target_guild_code: 'NEW1',
-        p_player_ids: ['moved-coleader', 'moved-officer-inactive']
+        p_player_ids: [
+          'moved-coleader',
+          'moved-officer-inactive',
+          'moved-unclaimed'
+        ]
       }
+    )
+    expect(mocks.invalidateClusterCache).toHaveBeenCalledTimes(2)
+    expect(mocks.invalidateClusterCache).toHaveBeenCalledWith('user-coleader')
+    expect(mocks.invalidateClusterCache).toHaveBeenCalledWith('user-officer')
+    expect(mocks.invalidateClusterCache).not.toHaveBeenCalledWith('user-admin')
+    expect(mocks.invalidateClusterCache).not.toHaveBeenCalledWith(
+      'user-protected'
     )
     expect(upsertedFallbacks).toEqual([
       expect.objectContaining({
