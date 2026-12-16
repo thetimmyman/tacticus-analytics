@@ -698,7 +698,12 @@ async function handleProxyRequest(request: NextRequest) {
         return NextResponse.redirect(new URL('/onboarding', request.url))
       }
 
-      if (!requiresOnboarding && isOnboardingRoute) {
+      // Linked leaders change guild from the dashboard; the page enforces membership itself.
+      if (
+        !requiresOnboarding &&
+        isOnboardingRoute &&
+        pathname !== '/onboarding/dashboard'
+      ) {
         return NextResponse.redirect(new URL('/', request.url))
       }
 
