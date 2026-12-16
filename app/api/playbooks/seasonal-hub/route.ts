@@ -68,6 +68,6 @@ export const GET = withErrorHandler(async (request: Request) => {
     rethrowIfAppError(error)
     rethrowIfAuthError(error)
     logger.error({ err: error }, 'Seasonal boss playbook load failed')
-    throw Errors.internal('Failed to load seasonal boss playbooks', {})
+    throw Errors.internal('Failed to load seasonal boss playbooks')
   }
 })

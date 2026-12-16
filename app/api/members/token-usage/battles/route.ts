@@ -59,7 +59,7 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
 
   if (error) {
     logger.error({ err: error }, 'Token usage battle history query failed')
-    throw Errors.database('Failed to load token usage battle history', {})
+    throw Errors.database('Failed to load token usage battle history')
   }
 
   return NextResponse.json(data ?? [])
