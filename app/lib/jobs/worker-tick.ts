@@ -333,7 +333,12 @@ function reportJobFailure(job: WorkQueueJob, err: unknown): void {
     return
   }
   logger.error(fields, 'job failed permanently')
-  captureSentryException(err, failureContext(job))
+  // Wrapped so the reporter's transient-error filter, which reads the original
+  // message, cannot drop a failure that retries did not clear.
+  captureSentryException(
+    new Error('Worker job failed permanently', { cause: err }),
+    failureContext(job)
+  )
 }
 
 async function finishJobWithError(

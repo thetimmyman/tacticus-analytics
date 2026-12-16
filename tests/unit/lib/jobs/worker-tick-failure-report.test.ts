@@ -26,6 +26,10 @@ vi.mock('@/app/lib/monitoring/sentry', () => ({
 
 import { runWorkerTick } from '@/app/lib/jobs/worker-tick'
 import { registerJobHandler } from '@/app/lib/jobs/dispatcher'
+import {
+  hasTransientCause,
+  isTransientUpstreamError
+} from '@/app/lib/monitoring/transient-error'
 
 const now = new Date().toISOString()
 
@@ -62,7 +66,7 @@ function claimOnce(job: {
   })
 }
 
-const boom = new Error('handler exploded')
+const boom = new Error('fetch failed: ECONNRESET')
 registerJobHandler('always-throws', async () => {
   throw boom
 })
@@ -103,7 +107,16 @@ describe('runWorkerTick failure reporting', () => {
       expect.objectContaining({ err: boom, jobId: 7, attempts: 3 }),
       'job failed permanently'
     )
-    expect(captureMock).toHaveBeenCalledWith(boom, {
+    expect(captureMock).toHaveBeenCalledTimes(1)
+    const [reported, context] = captureMock.mock.calls[0] ?? []
+    // Not the original: its message could match the transient-error filter.
+    expect(reported).toMatchObject({
+      message: 'Worker job failed permanently',
+      cause: boom
+    })
+    expect(isTransientUpstreamError(reported)).toBe(false)
+    expect(hasTransientCause(reported)).toBe(false)
+    expect(context).toEqual({
       tags: { component: 'worker-tick', job_type: 'always-throws' },
       extra: { jobId: 7, attempts: 3, maxAttempts: 3 }
     })
