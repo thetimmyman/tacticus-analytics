@@ -118,7 +118,7 @@ describe('POST /api/onboarding/jobs/process', () => {
 
     expect(response.status).toBe(500)
     expect(json.error.message).toBe('Unable to fetch jobs')
-    expect(json.error.metadata?.details).toBe('Database error')
+    expect(json.error.metadata?.details).toBeUndefined()
   })
 
   it('returns empty result when no queued jobs exist', async () => {

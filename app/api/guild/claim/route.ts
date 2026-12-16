@@ -125,11 +125,22 @@ export const POST = withErrorHandler(
       })
     }
 
-    const { data: claimTarget } = await supabase
+    const { data: claimTarget, error: claimTargetError } = await supabase
       .from('guild_config')
       .select('guild_id')
       .eq('guild_code', normalizedGuildCode)
       .single()
+
+    // A failed read must not skip the ownership comparison below.
+    if (claimTargetError) {
+      logger.error(
+        { err: claimTargetError },
+        '[claim] Guild identity lookup failed:'
+      )
+      throw Errors.database('Database error verifying guild identity', {
+        endpoint: '/api/guild/claim'
+      })
+    }
 
     if (
       claimTarget?.guild_id &&
@@ -286,8 +297,7 @@ export const POST = withErrorHandler(
     if (updateError) {
       logger.error({ err: updateError }, '[claim] Guild update failed:')
       throw Errors.internal('Failed to update guild configuration', {
-        endpoint: '/api/guild/claim',
-        details: updateError.message
+        endpoint: '/api/guild/claim'
       })
     }
 

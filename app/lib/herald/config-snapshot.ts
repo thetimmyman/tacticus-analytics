@@ -1,5 +1,6 @@
 import type { db } from '@/app/lib/db'
 import { Errors } from '@/app/lib/errors/AppError'
+import { logger } from '@/app/lib/logging'
 
 export interface GuildConfigSnapshot {
   notifications_enabled: boolean
@@ -271,9 +272,9 @@ export async function loadHeraldConfigVersionSnapshot(
 
   const { data, error } = await query.maybeSingle()
   if (error) {
+    logger.error({ err: error }, 'Herald config snapshot query failed')
     throw Errors.fetchFailed('Failed to load Herald config snapshot', {
-      endpoint,
-      details: error.message
+      endpoint
     })
   }
   if (!data) return null
@@ -316,9 +317,9 @@ export async function listHeraldConfigVersions(
     .order('season', { ascending: false, nullsFirst: false })
 
   if (error) {
+    logger.error({ err: error }, 'Herald config snapshot listing failed')
     throw Errors.fetchFailed('Failed to list Herald config snapshots', {
-      endpoint,
-      details: error.message
+      endpoint
     })
   }
 

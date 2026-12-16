@@ -241,7 +241,7 @@ describe('GET /api/health/external-apis', () => {
 
       expect(response.status).toBe(500)
       expect(body.error.metadata.status).toBe('error')
-      expect(body.error.message).toBe('Network failure')
+      expect(body.error.message).toBe('Health check failed')
       expect(body.error.metadata.timestamp).toBeDefined()
     })
 

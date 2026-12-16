@@ -436,7 +436,7 @@ export const GET = withErrorHandler(
       rethrowIfAppError(error)
       logger.error('Error in war recent activity endpoint', { error })
       throw Errors.fromResponse(500, {
-        error: error instanceof Error ? error.message : 'Internal server error'
+        error: 'Internal server error'
       })
     }
   }

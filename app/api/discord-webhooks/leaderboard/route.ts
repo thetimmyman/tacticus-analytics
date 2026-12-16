@@ -277,8 +277,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     throw Errors.notificationSendFailed(
       'Failed to post leaderboard to Discord.',
       {
-        endpoint: '/api/discord-webhooks/leaderboard',
-        details: error instanceof Error ? error.message : 'Unknown error'
+        endpoint: '/api/discord-webhooks/leaderboard'
       }
     )
   }

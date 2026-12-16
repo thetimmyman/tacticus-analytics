@@ -243,11 +243,11 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       )
     }
 
+    logger.error({ err: error }, 'Availability post failed')
     throw Errors.internal(
       'Internal server error. Please try again or contact support if the issue persists.',
       {
-        endpoint: '/api/discord-webhooks/post-availability',
-        details: error instanceof Error ? error.message : 'Unknown error'
+        endpoint: '/api/discord-webhooks/post-availability'
       }
     )
   }

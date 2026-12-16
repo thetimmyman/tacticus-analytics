@@ -3,6 +3,7 @@ import { Errors } from '@/app/lib/errors/AppError'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { requireTokenUsageGuildAccess } from '../access'
 import { requireTokenSeason } from '../parameters'
+import { logger } from '@/app/lib/logging'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,9 +58,8 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
   const { data, error } = await query.order('startedOn', { ascending: false })
 
   if (error) {
-    throw Errors.database('Failed to load token usage battle history', {
-      details: error.message
-    })
+    logger.error({ err: error }, 'Token usage battle history query failed')
+    throw Errors.database('Failed to load token usage battle history')
   }
 
   return NextResponse.json(data ?? [])

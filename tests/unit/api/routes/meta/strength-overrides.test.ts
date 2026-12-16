@@ -221,7 +221,7 @@ describe('GET /api/meta/strength-overrides', () => {
     const body = await response.json()
 
     expect(response.status).toBe(500)
-    expect(body.error.message).toBe('DB error')
+    expect(body.error.message).toBe('Database error')
   })
 
   it('returns 500 for unexpected errors', async () => {

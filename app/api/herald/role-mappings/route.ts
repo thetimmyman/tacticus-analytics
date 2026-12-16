@@ -245,8 +245,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
   if (error) {
     logger.error({ err: error }, 'Error fetching herald role mappings')
     throw Errors.fetchFailed('Failed to fetch Herald role mappings', {
-      endpoint: '/api/herald/role-mappings',
-      details: error.message
+      endpoint: '/api/herald/role-mappings'
     })
   }
 
@@ -299,8 +298,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     if (error) {
       logger.error({ err: error }, 'Error saving herald role mapping')
       throw Errors.updateFailed('Failed to save Herald role mapping', {
-        endpoint: '/api/herald/role-mappings',
-        details: error.message
+        endpoint: '/api/herald/role-mappings'
       })
     }
 
@@ -360,8 +358,7 @@ export const DELETE = withErrorHandler(async (req: NextRequest) => {
   if (error) {
     logger.error({ err: error }, 'Error deleting herald role mapping')
     throw Errors.updateFailed('Failed to delete Herald role mapping', {
-      endpoint: '/api/herald/role-mappings',
-      details: error.message
+      endpoint: '/api/herald/role-mappings'
     })
   }
 

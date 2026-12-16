@@ -150,8 +150,7 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     rethrowIfAppError(error)
     logger.error({ err: error }, 'Error in season planner snapshot API:')
     throw Errors.fromResponse(500, {
-      error: 'Internal server error',
-      details: error instanceof Error ? error.message : 'Unknown error'
+      error: 'Internal server error'
     })
   }
 })

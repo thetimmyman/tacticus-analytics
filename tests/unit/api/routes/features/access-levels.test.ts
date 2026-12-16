@@ -89,7 +89,7 @@ describe('GET /api/features/access-levels', () => {
     const json = await response.json()
 
     expect(response.status).toBe(500)
-    expect(json.error.message).toBe('Service error')
+    expect(json.error.message).toBe('Internal server error')
   })
 
   it('returns generic error message for non-Error exceptions', async () => {
@@ -101,7 +101,7 @@ describe('GET /api/features/access-levels', () => {
     const json = await response.json()
 
     expect(response.status).toBe(500)
-    expect(json.error.message).toBe('Internal error')
+    expect(json.error.message).toBe('Internal server error')
   })
 
   it('returns 500 when the auth boundary throws unexpectedly', async () => {
@@ -112,6 +112,6 @@ describe('GET /api/features/access-levels', () => {
     const json = await response.json()
 
     expect(response.status).toBe(500)
-    expect(json.error.message).toBe('Auth error')
+    expect(json.error.message).toBe('Internal server error')
   })
 })

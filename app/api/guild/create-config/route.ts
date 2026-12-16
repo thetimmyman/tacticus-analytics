@@ -133,8 +133,7 @@ export const POST = withErrorHandler(
             '[create-config] Cluster ownership lookup failed'
           )
           throw Errors.fromResponse(500, {
-            error: 'Unable to verify cluster ownership.',
-            details: clusterError.message
+            error: 'Unable to verify cluster ownership.'
           })
         }
 
@@ -238,8 +237,7 @@ export const POST = withErrorHandler(
         )
         throw Errors.internal('Database error checking guild existence', {
           endpoint: '/api/guild/create-config',
-          guild_code: normalizedGuildCode,
-          details: checkError.message
+          guild_code: normalizedGuildCode
         })
       }
 

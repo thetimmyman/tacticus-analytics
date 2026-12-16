@@ -248,7 +248,7 @@ describe('Playbook requirements routes', () => {
       const body = await response.json()
 
       expect(response.status).toBe(500)
-      expect(body.error.message).toBe('boom')
+      expect(body.error.message).toBe('Database error')
     })
   })
 
@@ -385,7 +385,7 @@ describe('Playbook requirements routes', () => {
       const body = await response.json()
 
       expect(response.status).toBe(500)
-      expect(body.error.message).toBe('save failed')
+      expect(body.error.message).toBe('Database error')
     })
   })
 })

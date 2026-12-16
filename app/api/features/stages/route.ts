@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/app/lib/db'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { logger } from '@/app/lib/logging'
 import { OUTBOUND_KILL_SWITCH_KEY } from '@/supabase/functions/_shared/outbound-kill-switch-core'
 
 export const GET = withErrorHandler(async () => {
@@ -13,7 +14,8 @@ export const GET = withErrorHandler(async () => {
       .select('feature_key, release_stage')
 
     if (error) {
-      throw Errors.fromResponse(500, { error: error.message })
+      logger.error({ err: error }, 'Feature stage query failed')
+      throw Errors.database()
     }
 
     const stages: Record<string, string> = {}
@@ -30,8 +32,7 @@ export const GET = withErrorHandler(async () => {
     })
   } catch (err) {
     rethrowIfAppError(err)
-    throw Errors.fromResponse(500, {
-      error: err instanceof Error ? err.message : 'Internal error'
-    })
+    logger.error({ err }, 'Feature stage lookup failed')
+    throw Errors.internal()
   }
 })

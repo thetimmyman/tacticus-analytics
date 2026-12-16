@@ -300,7 +300,7 @@ describe('GET /api/health/sync-status', () => {
 
       expect(response.status).toBe(500)
       expect(body.error.metadata.status).toBe('error')
-      expect(body.error.message).toBe('Database connection failed')
+      expect(body.error.message).toBe('Health check failed')
       expect(body.error.metadata.timestamp).toBeDefined()
       expect(body.error.metadata.responseTimeMs).toBeGreaterThanOrEqual(0)
     })
@@ -322,7 +322,7 @@ describe('GET /api/health/sync-status', () => {
 
       expect(response.status).toBe(500)
       expect(body.error.metadata.status).toBe('error')
-      expect(body.error.message).toBe('Query timeout')
+      expect(body.error.message).toBe('Health check failed')
     })
 
     it('returns generic error for non-Error exceptions', async () => {

@@ -5,6 +5,7 @@ import {
 } from '@/app/lib/health'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { logger } from '@/app/lib/logging'
 import { requireBearerSecret } from '@/app/lib/auth/require-header-secret'
 
 export const dynamic = 'force-dynamic'
@@ -48,11 +49,12 @@ export const GET = withErrorHandler(
       )
     } catch (error) {
       rethrowIfAppError(error)
+      logger.error({ err: error }, 'Health check failed')
       throw Errors.fromResponse(500, {
         status: 'error',
         timestamp: new Date().toISOString(),
         responseTimeMs: Date.now() - startTime,
-        error: error instanceof Error ? error.message : 'Health check failed'
+        error: 'Health check failed'
       })
     }
   }

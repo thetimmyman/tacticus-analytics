@@ -68,7 +68,7 @@ export const POST = withAdminGuards(
 
       if (groupError) {
         logger.error({ error: groupError, ban_group_id }, 'Ban lookup failed')
-        throw Errors.fromResponse(500, { error: groupError.message })
+        throw Errors.database()
       }
       const authUserIds = [
         ...new Set((groupRows ?? []).map((row) => row.auth_user_id))
@@ -99,7 +99,7 @@ export const POST = withAdminGuards(
             { error: lockedGroupError, ban_group_id },
             'Locked ban lookup failed'
           )
-          throw Errors.fromResponse(500, { error: lockedGroupError.message })
+          throw Errors.database()
         }
         if (
           !lockedGroupRows?.length ||
@@ -128,7 +128,7 @@ export const POST = withAdminGuards(
             { error: otherActiveError, ban_group_id },
             'Remaining ban lookup failed'
           )
-          throw Errors.fromResponse(500, { error: otherActiveError.message })
+          throw Errors.database()
         }
 
         // GoTrue holds one duration: recompute it from every remaining group.
@@ -169,7 +169,7 @@ export const POST = withAdminGuards(
             { error, ban_group_id },
             'Ban ledger close failed after credential reconciliation'
           )
-          throw Errors.fromResponse(500, { error: error.message })
+          throw Errors.database()
         }
 
         const liftedCount = data?.length ?? 0
@@ -228,7 +228,7 @@ export const POST = withAdminGuards(
       rethrowIfAuthError(err)
       logger.error({ error: err }, 'Ban lift exception')
       throw Errors.fromResponse(500, {
-        error: err instanceof Error ? err.message : 'Internal error'
+        error: 'Internal error'
       })
     }
   }

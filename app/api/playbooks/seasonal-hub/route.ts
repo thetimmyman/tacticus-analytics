@@ -10,6 +10,7 @@ import { checkFeatureAccess } from '@/app/lib/services/feature-release-service'
 import { loadSeasonalBossHubData } from '@/app/(dashboard)/boss-playbooks/seasonal-hub-data'
 import type { PlaybooksData } from '@/app/(dashboard)/boss-playbooks/types'
 import playbooks from '@/data/boss-playbooks/playbooks.json'
+import { logger } from '@/app/lib/logging'
 
 export const dynamic = 'force-dynamic'
 
@@ -66,8 +67,7 @@ export const GET = withErrorHandler(async (request: Request) => {
   } catch (error) {
     rethrowIfAppError(error)
     rethrowIfAuthError(error)
-    throw Errors.internal('Failed to load seasonal boss playbooks', {
-      details: error instanceof Error ? error.message : 'Unknown error'
-    })
+    logger.error({ err: error }, 'Seasonal boss playbook load failed')
+    throw Errors.internal('Failed to load seasonal boss playbooks')
   }
 })

@@ -63,8 +63,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     rethrowIfAppError(error)
     logger.error({ err: error }, 'manual_resync.error')
     throw Errors.fromResponse(500, {
-      error: 'Internal server error',
-      details: error instanceof Error ? error.message : 'Unknown error'
+      error: 'Internal server error'
     })
   }
 })

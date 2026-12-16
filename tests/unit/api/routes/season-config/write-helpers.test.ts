@@ -397,10 +397,7 @@ describe('season config write helpers', () => {
       })
     ).rejects.toMatchObject({
       message: 'update failed',
-      metadata: expect.objectContaining({
-        endpoint: '/api/season-config/skip-prime',
-        details: 'permission denied'
-      })
+      metadata: { endpoint: '/api/season-config/skip-prime' }
     })
   })
 })

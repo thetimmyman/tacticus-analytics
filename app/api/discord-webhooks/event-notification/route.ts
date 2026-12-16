@@ -246,7 +246,6 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       'Failed to send event notification to Discord',
       {
         endpoint: '/api/discord-webhooks/event-notification',
-        details: error instanceof Error ? error.message : 'Unknown error',
         retryable: true
       }
     )

@@ -31,8 +31,7 @@ export const GET = withErrorHandler(async () => {
   if (error) {
     logger.error({ err: error }, 'Error fetching meta teams')
     throw Errors.fetchFailed('Failed to fetch meta teams', {
-      endpoint: '/api/herald/available-meta-teams',
-      details: error.message
+      endpoint: '/api/herald/available-meta-teams'
     })
   }
 

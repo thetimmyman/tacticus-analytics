@@ -114,8 +114,7 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
         guildCode: scopedGuildCode,
         clusterCode: scopedClusterCode,
         seasons: seasonList,
-        code: error.code,
-        details: error.message
+        code: error.code
       })
     }
 

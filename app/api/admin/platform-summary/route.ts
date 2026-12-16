@@ -52,7 +52,7 @@ export const GET = withAdminGuards(
 
       if (error) {
         console.error('Platform summary RPC error:', error)
-        throw Errors.fromResponse(500, { error: error.message })
+        throw Errors.database()
       }
 
       const row = (Array.isArray(data) ? data[0] : data) as

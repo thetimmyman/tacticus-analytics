@@ -434,7 +434,7 @@ describe('GET /api/health/infrastructure', () => {
 
       expect(response.status).toBe(500)
       expect(body.error.metadata.status).toBe('error')
-      expect(body.error.message).toBe('Database unreachable')
+      expect(body.error.message).toBe('Health check failed')
       expect(body.error.metadata.timestamp).toBeDefined()
     })
 

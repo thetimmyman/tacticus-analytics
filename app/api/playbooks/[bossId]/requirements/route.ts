@@ -79,7 +79,7 @@ export const GET = withErrorHandler(
           { error, bossId, difficulty, metaTeamId },
           'Database query error'
         )
-        throw Errors.fromResponse(500, { error: error.message })
+        throw Errors.database()
       }
 
       const requirements = data || []
@@ -212,7 +212,8 @@ export const POST = withErrorHandler(
         .single()
 
       if (error) {
-        throw Errors.fromResponse(500, { error: error.message })
+        logger.error({ err: error, bossId }, 'Requirement upsert failed')
+        throw Errors.database()
       }
 
       return NextResponse.json({ requirement: data })

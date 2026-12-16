@@ -246,9 +246,9 @@ export async function mergeSeasonConfigSubBossPatch({
     .limit(1)
 
   if (lookupErr) {
+    logger.error({ err: lookupErr }, 'Season config lookup failed')
     throw Errors.updateFailed(lookupFailureMessage, {
-      endpoint,
-      details: lookupErr.message
+      endpoint
     })
   }
 
@@ -272,9 +272,9 @@ export async function mergeSeasonConfigSubBossPatch({
           updateErr.message
         )
       }
+      logger.error({ err: updateErr }, 'Season config update failed')
       throw Errors.updateFailed(updateFailureMessage, {
-        endpoint,
-        details: updateErr.message
+        endpoint
       })
     }
     // The row was just read, so zero updated rows means RLS denial.
@@ -306,9 +306,9 @@ export async function mergeSeasonConfigSubBossPatch({
         insertErr.message
       )
     }
+    logger.error({ err: insertErr }, 'Season config insert failed')
     throw Errors.updateFailed(insertFailureMessage, {
-      endpoint,
-      details: insertErr.message
+      endpoint
     })
   }
 }
