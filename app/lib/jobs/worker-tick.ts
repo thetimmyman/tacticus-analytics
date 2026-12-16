@@ -4,6 +4,7 @@ import type { Json } from '@tacticus/app-core/types'
 
 import { serviceDb } from '@/app/lib/db'
 import { createComponentLogger } from '@/app/lib/logging'
+import { captureSentryException } from '@/app/lib/monitoring/sentry'
 import { callRpc } from '@/app/lib/sync/worker-utils'
 import { getJobHandler } from './dispatcher'
 import { buildWorkerId } from './worker-identity'
@@ -155,6 +156,15 @@ async function processClaimedJob(
 ): Promise<void> {
   const handler = getJobHandler(job.job_type)
   if (!handler) {
+    // A queued type with no handler is a deploy or registration fault, not a retryable one.
+    logger.error(
+      { jobId: job.id, jobType: job.job_type },
+      'no handler registered for job type'
+    )
+    captureSentryException(
+      new Error('No handler registered for job type'),
+      failureContext(job)
+    )
     const settled = await finishJobWithError(
       supabase,
       job,
@@ -277,6 +287,7 @@ async function processClaimedJob(
       return
     }
     const message = err instanceof Error ? err.message : String(err)
+    reportJobFailure(job, err)
     const backoff = computeBackoffSeconds(job.attempts)
     const settled = await finishJobWithError(
       supabase,
@@ -294,6 +305,35 @@ async function processClaimedJob(
       error: settled ? message : `${message}; fail_work_job did not settle`
     })
   }
+}
+
+function failureContext(job: WorkQueueJob) {
+  return {
+    tags: { component: 'worker-tick', job_type: job.job_type },
+    extra: {
+      jobId: job.id,
+      attempts: job.attempts,
+      maxAttempts: job.max_attempts
+    }
+  }
+}
+
+// fail_work_job retires a job once attempts reach max_attempts; only that last
+// failure is reported, so a transient error that a retry clears stays quiet.
+function reportJobFailure(job: WorkQueueJob, err: unknown): void {
+  const fields = {
+    err,
+    jobId: job.id,
+    jobType: job.job_type,
+    attempts: job.attempts,
+    maxAttempts: job.max_attempts
+  }
+  if (job.attempts < job.max_attempts) {
+    logger.warn(fields, 'job attempt failed; will retry')
+    return
+  }
+  logger.error(fields, 'job failed permanently')
+  captureSentryException(err, failureContext(job))
 }
 
 async function finishJobWithError(
