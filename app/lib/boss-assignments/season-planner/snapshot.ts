@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { normalizeRarity } from '@tacticus/app-core/rarity-utils'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import type { SeasonRotationSnapshot } from '@/app/lib/loki/rotation-cache'
 import {
@@ -246,26 +247,34 @@ export async function buildPlanFromNowSnapshot(args: {
   if (!firstStage) {
     throw new Error(`Progression sequence is empty for loop ${baseLoopIndex}`)
   }
+  const hasFiniteObservedSet =
+    typeof mainRow?.set === 'number' && Number.isFinite(mainRow.set)
   const observedStageCode =
-    mainRow?.rarity && typeof mainRow.set === 'number'
-      ? deriveStageCode(mainRow.set, mainRow.rarity)
+    mainRow?.rarity && hasFiniteObservedSet
+      ? deriveStageCode(mainRow.set as number, mainRow.rarity)
       : null
   if (
     mainRow !== null &&
     baseLoopIndex === 0 &&
-    observedStageCode !== null &&
     isPreLadderRarity(mainRow.rarity) &&
-    !baseSequence.includes(observedStageCode)
+    (observedStageCode === null || !baseSequence.includes(observedStageCode))
   ) {
     // Guilds still in Common..Epic have not reached the Legendary/Mythic ladder yet;
     // seed the forward plan from the first ladder stage at full HP rather than rejecting.
+    const observedLabel =
+      observedStageCode ??
+      normalizeRarity(mainRow.rarity) ??
+      mainRow.rarity ??
+      'pre-ladder'
     warnings.push(
-      `Guild is on pre-ladder stage ${observedStageCode}; seeding planner snapshot from ${firstStage}`
+      `Guild is on pre-ladder stage ${observedLabel}; seeding planner snapshot from ${firstStage}`
     )
     mainRow = null
   }
   const baseStageCode =
-    mainRow?.rarity && typeof mainRow.set === 'number'
+    mainRow?.rarity &&
+    typeof mainRow.set === 'number' &&
+    Number.isFinite(mainRow.set)
       ? deriveStageCode(mainRow.set, mainRow.rarity)
       : firstStage
   const baseStageIdentity = deriveRarityAndSet(baseStageCode)

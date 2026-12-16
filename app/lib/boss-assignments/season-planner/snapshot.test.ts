@@ -240,6 +240,54 @@ describe('buildPlanFromNowSnapshot pre-ladder and fail-closed stage handling', (
     )
   })
 
+  it.each([
+    ['null set', null],
+    ['NaN set', Number.NaN],
+    ['Infinite set', Number.POSITIVE_INFINITY]
+  ])(
+    'seeds from the first ladder stage at full HP when a pre-ladder row has %s',
+    async (_label, badSet) => {
+      const { client, fromSpy } = makeRpcSupabase([
+        {
+          boss_name: 'PreLadderBoss',
+          rarity: 'Epic',
+          set: badSet,
+          encounter_id: 0,
+          max_hp: 150_000,
+          remaining_hp: 40_000,
+          loop_index: 0,
+          completed_on: '2026-01-01T12:00:00Z'
+        }
+      ])
+
+      const snapshot = await buildPlanFromNowSnapshot({
+        supabase: client,
+        guildCode: 'TEST_GUILD',
+        season: '99',
+        seasonId: 'test_config_1',
+        snapshotAt: '2026-01-01T12:05:00Z',
+        bossHpData: BOSS_HP_DATA,
+        rotationSnapshot: ROTATION_SNAPSHOT,
+        progressionConfig: PROGRESSION_CONFIG
+      })
+
+      expect(snapshot.stageCode).toBe('L1')
+      expect(snapshot.loopIndex).toBe(0)
+      expect(snapshot.advancedStage).toBe(false)
+      expect(snapshot.encounters.main.bossName).toBe('ScreamerKiller')
+      expect(snapshot.encounters.main.remainingHp).toBe(2_000_000)
+      expect(snapshot.encounters.main.seededFromMax).toBe(true)
+      expect(snapshot.encounters.main.confidence).toBe('low')
+      expect(snapshot.warnings).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('Epic'),
+          expect.stringContaining('L1')
+        ])
+      )
+      expect(fromSpy).not.toHaveBeenCalled()
+    }
+  )
+
   it('advances normally when a Legendary ladder boss is fully cleared', async () => {
     const { client } = makeRpcSupabase(
       [

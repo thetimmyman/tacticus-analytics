@@ -87,7 +87,7 @@ export function computeStageFromMainEncounter(
   }
 
   let stageCode =
-    main?.rarity && typeof main.set === 'number'
+    main?.rarity && typeof main.set === 'number' && Number.isFinite(main.set)
       ? deriveStageCodeFromSetAndRarity(main.set, main.rarity)
       : firstStage
 
