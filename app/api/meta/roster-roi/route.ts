@@ -198,9 +198,7 @@ export const POST = withErrorHandler(async (request: Request) => {
 
       if (playerError) {
         logger.error({ error: playerError }, 'Player teams error')
-        throw Errors.internal('Failed to fetch player team usage', {
-          details: playerError.message
-        })
+        throw Errors.internal('Failed to fetch player team usage', {})
       }
 
       const bossMap = new Map<

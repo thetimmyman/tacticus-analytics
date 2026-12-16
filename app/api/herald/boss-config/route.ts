@@ -390,8 +390,7 @@ const resolveDiscordRoleIds = async (
   if (error) {
     logger.error({ err: error, guild_code: guildCode }, 'role lookup failed')
     throw Errors.fetchFailed('Failed to resolve Discord role names', {
-      endpoint: '/api/herald/boss-config',
-      details: error.message
+      endpoint: '/api/herald/boss-config'
     })
   }
 
@@ -593,8 +592,7 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
   if (error) {
     logger.error({ err: error }, 'Error fetching herald boss config')
     throw Errors.fetchFailed('Failed to fetch Herald boss config', {
-      endpoint: '/api/herald/boss-config',
-      details: error.message
+      endpoint: '/api/herald/boss-config'
     })
   }
 
@@ -684,8 +682,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     if (error) {
       logger.error({ err: error }, 'Error saving herald boss config')
       throw Errors.updateFailed('Failed to save Herald boss config', {
-        endpoint: '/api/herald/boss-config',
-        details: error.message
+        endpoint: '/api/herald/boss-config'
       })
     }
 
@@ -758,8 +755,7 @@ export const DELETE = withErrorHandler(async (req: NextRequest) => {
   if (error) {
     logger.error({ err: error }, 'Error deleting herald boss config')
     throw Errors.updateFailed('Failed to delete Herald boss config', {
-      endpoint: '/api/herald/boss-config',
-      details: error.message
+      endpoint: '/api/herald/boss-config'
     })
   }
 

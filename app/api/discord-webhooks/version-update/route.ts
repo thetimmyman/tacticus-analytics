@@ -317,8 +317,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     throw Errors.notificationSendFailed(
       'Failed to send version update notification',
       {
-        endpoint: '/api/discord-webhooks/version-update',
-        details: error instanceof Error ? error.message : 'Unknown error'
+        endpoint: '/api/discord-webhooks/version-update'
       }
     )
   }

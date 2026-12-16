@@ -96,8 +96,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       'herald.seed.existing_fetch_error'
     )
     throw Errors.fetchFailed('Failed to read existing Herald mappings', {
-      endpoint: '/api/herald/role-mappings/seed-from-meta-atlas',
-      details: existingError.message
+      endpoint: '/api/herald/role-mappings/seed-from-meta-atlas'
     })
   }
   const existingSlugs = new Set<string>(
@@ -155,8 +154,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   if (insertError) {
     logger.error({ error: insertError.message }, 'herald.seed.insert_error')
     throw Errors.updateFailed('Failed to seed Herald mappings', {
-      endpoint: '/api/herald/role-mappings/seed-from-meta-atlas',
-      details: insertError.message
+      endpoint: '/api/herald/role-mappings/seed-from-meta-atlas'
     })
   }
 

@@ -128,7 +128,8 @@ export const POST = withErrorHandler(async (request: Request) => {
       .order('updated_at', { ascending: false })
 
     if (error) {
-      throw Errors.fromResponse(500, { error: error.message })
+      logger.error({ err: error }, 'Strength override batch query failed')
+      throw Errors.database()
     }
 
     const rows = (data ?? []) as StrengthOverrideRow[]

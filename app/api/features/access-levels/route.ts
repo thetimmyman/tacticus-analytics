@@ -6,6 +6,7 @@ import {
   rethrowIfAuthError
 } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { logger } from '@/app/lib/logging'
 
 export const GET = withErrorHandler(async (_request: NextRequest) => {
   try {
@@ -21,8 +22,7 @@ export const GET = withErrorHandler(async (_request: NextRequest) => {
   } catch (err) {
     rethrowIfAppError(err)
     rethrowIfAuthError(err)
-    throw Errors.fromResponse(500, {
-      error: err instanceof Error ? err.message : 'Internal error'
-    })
+    logger.error({ err }, 'Feature access level lookup failed')
+    throw Errors.internal()
   }
 })

@@ -507,7 +507,7 @@ describe('/api/guild-raid/season-plan/snapshot', () => {
 
       expect(response.status).toBe(500)
       const body = await response.json()
-      expect(body.error.metadata?.details).toContain('Snapshot build failed')
+      expect(JSON.stringify(body)).not.toContain('Snapshot build failed')
     })
 
     it('handles admin role as officer-level permissions', async () => {

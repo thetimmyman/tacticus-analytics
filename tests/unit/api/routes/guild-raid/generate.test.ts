@@ -386,7 +386,7 @@ describe('/api/guild-raid/season-plan/generate', () => {
 
       expect(response.status).toBe(500)
       const body = await response.json()
-      expect(body.error.metadata?.details).toContain('Generator failed')
+      expect(JSON.stringify(body)).not.toContain('Generator failed')
     })
 
     it('handles admin role as officer-level permissions', async () => {

@@ -53,8 +53,7 @@ export const GET = withErrorHandler(async () => {
   if (error) {
     logger.error({ err: sanitizeErrorForLog(error) }, 'Player API key error:')
     throw Errors.internal('Failed to fetch API key status', {
-      endpoint: '/api/player-api-key',
-      details: error.message
+      endpoint: '/api/player-api-key'
     })
   }
 
@@ -142,8 +141,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       'Failed to check existing mapping:'
     )
     throw Errors.internal('Database error while checking player mapping', {
-      code: 'DB_CHECK_ERROR',
-      details: checkError.message
+      code: 'DB_CHECK_ERROR'
     })
   }
 
@@ -344,8 +342,7 @@ export const DELETE = withErrorHandler(async () => {
     throw Errors.internal('Failed to remove API key from database', {
       action: 'delete_player_api_key',
       component: 'player-api-key-route',
-      userId: user.id,
-      details: updateError.message
+      userId: user.id
     })
   }
 

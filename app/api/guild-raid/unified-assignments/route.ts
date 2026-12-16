@@ -160,7 +160,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         'Officer skip query failed'
       )
       throw Errors.fromResponse(500, {
-        error: `Failed to load boss skip flags: ${skipQueryError instanceof Error ? skipQueryError.message : 'unknown error'}`
+        error: 'Failed to load boss skip flags'
       })
     }
     // Key by stage_code ("L4"), not boss_name, which repeats across stages. "None Available" seed

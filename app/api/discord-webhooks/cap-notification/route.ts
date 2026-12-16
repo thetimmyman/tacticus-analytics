@@ -318,7 +318,6 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       'Failed to send token cap notification',
       {
         endpoint: '/api/discord-webhooks/cap-notification',
-        details: error instanceof Error ? error.message : 'Unknown error',
         retryable: true
       }
     )

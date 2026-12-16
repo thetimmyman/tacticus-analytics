@@ -4,6 +4,7 @@ import { db, serviceDb } from '@/app/lib/db'
 import { withAdminGuards } from '@/app/api/admin/_lib/with-admin-guards'
 import { rethrowIfAuthError } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { logger } from '@/app/lib/logging'
 import { listActivePlayerInviteCodes } from '@/app/lib/auth/player-authority-lifecycle'
 import { throwInviteRpcFailure } from '@/app/lib/auth/invite-code-errors'
 
@@ -34,7 +35,8 @@ export const GET = withAdminGuards(
         .order('display_name', { ascending: true })
 
       if (error) {
-        throw Errors.fromResponse(500, { error: error.message })
+        logger.error({ err: error }, 'Guild member lookup failed')
+        throw Errors.database()
       }
 
       const authedSupabase = await db()
@@ -93,9 +95,8 @@ export const GET = withAdminGuards(
     } catch (err) {
       rethrowIfAppError(err)
       rethrowIfAuthError(err)
-      throw Errors.fromResponse(500, {
-        error: err instanceof Error ? err.message : 'Internal error'
-      })
+      logger.error({ err }, 'Guild member listing failed')
+      throw Errors.internal()
     }
   }
 )

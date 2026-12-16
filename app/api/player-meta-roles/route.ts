@@ -68,9 +68,9 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     'user_id'
   )
   if (membersErr) {
+    logger.error({ err: membersErr }, 'Guild member lookup failed')
     throw Errors.fetchFailed('Failed to load guild members', {
-      endpoint: '/api/player-meta-roles',
-      details: membersErr.message
+      endpoint: '/api/player-meta-roles'
     })
   }
   const memberUserIds = (members ?? [])
@@ -86,9 +86,9 @@ export const GET = withErrorHandler(async (req: NextRequest) => {
     .select('id, user_id, meta_team_id, source, set_by, created_at, updated_at')
     .in('user_id', memberUserIds)
   if (error) {
+    logger.error({ err: error }, 'Player meta role query failed')
     throw Errors.fetchFailed('Failed to load player meta roles', {
-      endpoint: '/api/player-meta-roles',
-      details: error.message
+      endpoint: '/api/player-meta-roles'
     })
   }
 
@@ -131,9 +131,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       .eq('is_current', true)
       .maybeSingle()
     if (callerErr) {
+      logger.error({ err: callerErr }, 'Caller profile lookup failed')
       throw Errors.internal('Failed to verify caller permissions', {
-        endpoint: '/api/player-meta-roles',
-        details: callerErr.message
+        endpoint: '/api/player-meta-roles'
       })
     }
     if (!callerProfile || !canManageHeraldRole(callerProfile.role)) {
@@ -151,9 +151,9 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       .eq('is_current', true)
       .maybeSingle()
     if (targetErr) {
+      logger.error({ err: targetErr }, 'Target profile lookup failed')
       throw Errors.internal('Failed to look up target user guild', {
-        endpoint: '/api/player-meta-roles',
-        details: targetErr.message
+        endpoint: '/api/player-meta-roles'
       })
     }
     if (
@@ -182,8 +182,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
     if (error) {
       logger.error({ err: error }, 'Error saving player meta role')
       throw Errors.updateFailed('Failed to save player meta role', {
-        endpoint: '/api/player-meta-roles',
-        details: error.message
+        endpoint: '/api/player-meta-roles'
       })
     }
     return NextResponse.json({ success: true, row: data })
@@ -270,9 +269,9 @@ export const DELETE = withErrorHandler(async (req: NextRequest) => {
     .eq('source', source)
 
   if (error) {
+    logger.error({ err: error }, 'Player meta role delete failed')
     throw Errors.updateFailed('Failed to delete player meta role', {
-      endpoint: '/api/player-meta-roles',
-      details: error.message
+      endpoint: '/api/player-meta-roles'
     })
   }
 

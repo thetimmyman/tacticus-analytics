@@ -29,6 +29,7 @@ describe('POST /api/guild/claim', () => {
     } as Record<string, unknown> | null,
     guildLookupError = null as unknown,
     claimTargetGuildId = 'guild-uuid-AAAA' as string | null,
+    claimTargetError = null as unknown,
     cluster = { id: 'cluster-uuid', created_by: 'user-123' } as Record<
       string,
       unknown
@@ -74,10 +75,11 @@ describe('POST /api/guild/claim', () => {
               select: vi.fn().mockReturnThis(),
               eq: vi.fn().mockReturnThis(),
               single: vi.fn().mockResolvedValue({
-                data: claimTargetGuildId
-                  ? { guild_id: claimTargetGuildId }
-                  : null,
-                error: null
+                data:
+                  claimTargetGuildId && !claimTargetError
+                    ? { guild_id: claimTargetGuildId }
+                    : null,
+                error: claimTargetError
               })
             }
           }
@@ -312,6 +314,26 @@ describe('POST /api/guild/claim', () => {
       // A 200 with no write would claim nothing.
       expect(guildUpdateSpy).toHaveBeenCalled()
       expect(mockValidateApiKeyWithTacticus).toHaveBeenCalled()
+    })
+
+    it('REFUSES when the stored guild identity cannot be read', async () => {
+      clusterAdminNotGuildOfficer()
+      keyResolvesTo('guild-uuid-SOMEONE-ELSE', 'Beta')
+      mockServiceDb.mockReturnValue(
+        buildServiceClient({
+          claimTargetGuildId: 'guild-uuid-AAAA',
+          claimTargetError: { message: 'statement timeout' }
+        })
+      )
+
+      const res = await POST(makeRequest(validBody))
+
+      // A failed read used to skip the ownership comparison and store the key.
+      expect(res.status).toBe(500)
+      expect(guildUpdateSpy).not.toHaveBeenCalled()
+      expect(JSON.stringify(await res.json())).not.toContain(
+        'statement timeout'
+      )
     })
 
     it('REFUSES when the key is valid but belongs to a DIFFERENT guild', async () => {

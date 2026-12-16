@@ -97,7 +97,8 @@ export const GET = withErrorHandler(async (request: Request) => {
     const { data, error } = await query.maybeSingle()
 
     if (error) {
-      throw Errors.fromResponse(500, { error: error.message })
+      logger.error({ err: error }, 'Strength override query failed')
+      throw Errors.database()
     }
 
     return NextResponse.json({ overrides: data || null })

@@ -103,8 +103,7 @@ export const POST = withErrorHandler(async () => {
       }
       throw Errors.fromResponse(500, {
         error: 'Database error while fetching player profile',
-        code: 'DB_ERROR',
-        details: fetchError.message
+        code: 'DB_ERROR'
       })
     }
 

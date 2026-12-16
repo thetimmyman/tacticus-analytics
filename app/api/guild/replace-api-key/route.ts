@@ -161,7 +161,6 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       )
       throw Errors.fromResponse(500, {
         error: 'Failed to persist replacement key',
-        details: updateError.message,
         code: 'DB_UPDATE_FAILED'
       })
     }

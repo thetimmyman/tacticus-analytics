@@ -108,8 +108,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       'Herald preview-message failed'
     )
     throw Errors.internal('Herald preview-message failed', {
-      endpoint: '/api/herald/preview-message',
-      details: error instanceof Error ? error.message : String(error)
+      endpoint: '/api/herald/preview-message'
     })
   }
 })

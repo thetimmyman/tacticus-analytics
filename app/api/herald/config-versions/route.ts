@@ -198,8 +198,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
   if (error) {
     logger.error({ err: error }, 'Failed to upsert herald_config_versions row')
     throw Errors.fetchFailed('Failed to save Herald config snapshot', {
-      endpoint: ENDPOINT,
-      details: error.message
+      endpoint: ENDPOINT
     })
   }
 

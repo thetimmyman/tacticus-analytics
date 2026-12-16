@@ -50,8 +50,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         '[OnboardingJobsWorker] Failed to fetch job'
       )
       throw Errors.fromResponse(500, {
-        error: 'Unable to fetch jobs',
-        details: fetchError.message
+        error: 'Unable to fetch jobs'
       })
     }
 

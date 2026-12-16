@@ -251,8 +251,7 @@ export const GET = withErrorHandler(async (request: Request) => {
         'Player teams error'
       )
       throw Errors.fromResponse(500, {
-        error: 'Failed to fetch player team usage',
-        details: playerError.message
+        error: 'Failed to fetch player team usage'
       })
     }
 

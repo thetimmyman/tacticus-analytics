@@ -79,8 +79,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     if (clusterError) {
       logger.error({ err: clusterError }, '[create-cluster] Database error:')
       throw Errors.fromResponse(500, {
-        error: 'Failed to create cluster',
-        details: clusterError.message
+        error: 'Failed to create cluster'
       })
     }
 

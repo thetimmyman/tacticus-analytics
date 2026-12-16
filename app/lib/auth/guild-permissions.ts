@@ -6,6 +6,7 @@ import {
   canManageHeraldRole,
   isClusterLeaderRole
 } from '@/app/lib/auth/role-predicates'
+import { logger } from '@/app/lib/logging'
 
 type SupabaseDb = Awaited<ReturnType<typeof db>>
 
@@ -29,9 +30,9 @@ export const fetchCurrentProfile = async (
     .maybeSingle()
 
   if (error) {
+    logger.error({ err: error }, 'Current profile lookup failed')
     throw Errors.internal('Failed to verify permissions', {
-      endpoint,
-      details: error.message
+      endpoint
     })
   }
   return (data as ProfileRow | null) ?? null

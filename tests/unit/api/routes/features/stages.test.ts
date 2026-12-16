@@ -137,7 +137,7 @@ describe('GET /api/features/stages', () => {
     const json = await response.json()
 
     expect(response.status).toBe(500)
-    expect(json.error.message).toBe('Failed to connect to database')
+    expect(json.error.message).toBe('Internal server error')
   })
 
   it('returns generic error for non-Error exceptions', async () => {
@@ -149,6 +149,6 @@ describe('GET /api/features/stages', () => {
     const json = await response.json()
 
     expect(response.status).toBe(500)
-    expect(json.error.message).toBe('Failed to connect to database')
+    expect(json.error.message).toBe('Internal server error')
   })
 })

@@ -216,7 +216,7 @@ describe('GET /api/guild/check-availability', () => {
 
       expect(response.status).toBe(500)
       expect(body.error.message).toBe('Internal server error')
-      expect(body.error.metadata?.details).toBe('Unexpected error')
+      expect(JSON.stringify(body)).not.toContain('Unexpected error')
     })
   })
 })

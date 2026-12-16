@@ -63,8 +63,7 @@ export const GET = withErrorHandler(async (request: Request) => {
         'Player history query error'
       )
       throw Errors.fromResponse(500, {
-        error: 'Failed to fetch player history',
-        details: queryError.message
+        error: 'Failed to fetch player history'
       })
     }
 
