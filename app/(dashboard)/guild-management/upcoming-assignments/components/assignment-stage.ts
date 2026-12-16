@@ -1,5 +1,6 @@
 import { getBossDisplayName } from '@/app/lib/utils/bossNames'
 import { bossNamesMatch } from '@/app/lib/utils/normalize'
+import { deriveRarityAndSetFromStageCode } from '@/app/lib/boss-assignments/season-planner/snapshot-logic'
 import type {
   CurrentBossAssignmentRow,
   LiveStage
@@ -38,9 +39,11 @@ export function orderedStages(
   const details = new Map(plans.map((p) => [stageKey(p), p]))
   const result: Stage[] = []
   const seen = new Set<string>()
+  let liveMatchedSequence = false
   if (live) {
     const key = stageKey(live)
     const matching = sequence.find((s) => stageKey(s) === key)
+    liveMatchedSequence = matching !== undefined
     result.push({
       stageCode: live.stageCode,
       loopIndex: live.loopIndex,
@@ -51,9 +54,15 @@ export function orderedStages(
     })
     seen.add(key)
   }
+  // Pre-ladder live stages are outside the Legendary/Mythic progression ladder;
+  // keep the planner's seeded first ladder stage (`isCurrentStage`) visible after them.
+  const skipStaleCurrent =
+    live !== null &&
+    (deriveRarityAndSetFromStageCode(live.stageCode) !== null ||
+      liveMatchedSequence)
   for (const stage of sequence) {
     const key = stageKey(stage)
-    if (seen.has(key) || (stage.isCurrentStage && live)) continue
+    if (seen.has(key) || (stage.isCurrentStage && skipStaleCurrent)) continue
     seen.add(key)
     result.push({
       stageCode: stage.stageCode,
