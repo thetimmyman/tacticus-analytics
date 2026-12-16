@@ -12,15 +12,12 @@ function makeQueueStage(
   return {
     stageCode,
     loopIndex,
+    difficulty: 'easy',
+    estimatedTokensNeeded: 10,
+    isCurrentStage,
     mainBoss,
     prime1Boss: null,
-    prime2Boss: null,
-    mainHp: 2_000_000,
-    prime1Hp: 0,
-    prime2Hp: 0,
-    totalHp: 2_000_000,
-    estimatedTokens: 10,
-    isCurrentStage
+    prime2Boss: null
   }
 }
 
@@ -35,7 +32,12 @@ function makePlan(stageCode: string, loopIndex: number): StageAssignmentEntry {
         tokens: 2,
         score: 500_000
       }
-    ]
+    ],
+    coverage: {
+      required: 10,
+      assigned: 2,
+      percentage: 20
+    }
   }
 }
 
@@ -51,7 +53,7 @@ function makeLiveStage(
     rows: [],
     remainingHp: 150_000,
     maxHp: 300_000,
-    encounters: []
+    snapshotAt: '2026-01-01T12:00:00Z'
   }
 }
 
