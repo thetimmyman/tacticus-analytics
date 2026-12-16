@@ -20,7 +20,8 @@ import type {
 import {
   computeStageFromMainEncounter,
   deriveRarityAndSetFromStageCode as deriveRarityAndSet,
-  deriveStageCodeFromSetAndRarity as deriveStageCode
+  deriveStageCodeFromSetAndRarity as deriveStageCode,
+  isPreLadderRarity
 } from '@/app/lib/boss-assignments/season-planner/snapshot-logic'
 import {
   getStageSequence,
@@ -244,6 +245,24 @@ export async function buildPlanFromNowSnapshot(args: {
   const firstStage = baseSequence[0]
   if (!firstStage) {
     throw new Error(`Progression sequence is empty for loop ${baseLoopIndex}`)
+  }
+  const observedStageCode =
+    mainRow?.rarity && typeof mainRow.set === 'number'
+      ? deriveStageCode(mainRow.set, mainRow.rarity)
+      : null
+  if (
+    mainRow !== null &&
+    baseLoopIndex === 0 &&
+    observedStageCode !== null &&
+    isPreLadderRarity(mainRow.rarity) &&
+    !baseSequence.includes(observedStageCode)
+  ) {
+    // Guilds still in Common..Epic have not reached the Legendary/Mythic ladder yet;
+    // seed the forward plan from the first ladder stage at full HP rather than rejecting.
+    warnings.push(
+      `Guild is on pre-ladder stage ${observedStageCode}; seeding planner snapshot from ${firstStage}`
+    )
+    mainRow = null
   }
   const baseStageCode =
     mainRow?.rarity && typeof mainRow.set === 'number'

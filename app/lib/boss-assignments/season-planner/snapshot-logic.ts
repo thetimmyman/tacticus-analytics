@@ -29,6 +29,18 @@ const toNonNegativeHp = (value: unknown, fallback: number): number => {
   return value
 }
 
+const PRE_LADDER_RARITIES: ReadonlySet<string> = new Set([
+  'Common',
+  'Uncommon',
+  'Rare',
+  'Epic'
+])
+
+export function isPreLadderRarity(rarity: string | null | undefined): boolean {
+  const normalized = normalizeRarity(rarity)
+  return normalized !== null && PRE_LADDER_RARITIES.has(normalized)
+}
+
 export function deriveStageCodeFromSetAndRarity(
   set: number,
   rarity: string
