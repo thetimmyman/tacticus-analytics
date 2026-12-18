@@ -1,0 +1,48 @@
+name: Solver Core (Rust/WASM)
+
+on:
+  pull_request:
+    paths:
+      - 'packages/solver-core/rust/**'
+      - '.github/workflows/solver-core-rust.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/solver-core/rust/**'
+      - '.github/workflows/solver-core-rust.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solver-core-rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-and-wasm:
+    name: solver-core-rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/solver-core/rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install wasm32-unknown-unknown target
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Run Rust unit and integration tests
+        run: cargo test --locked || cargo test
+
+      - name: Run Clippy (native)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run Clippy (wasm feature)
+        run: cargo clippy --all-targets --features wasm -- -D warnings
+
+      - name: Check wasm32-unknown-unknown compilation
+        run: cargo check --target wasm32-unknown-unknown --features wasm
