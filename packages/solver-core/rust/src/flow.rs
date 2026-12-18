@@ -85,10 +85,7 @@ impl MinCostFlow {
     ) -> MinCostFlowResult {
         let node_count = self.graph.len();
         if node_count == 0 || max_flow <= 0 || source >= node_count || sink >= node_count {
-            return MinCostFlowResult {
-                flow: 0,
-                cost: 0.0,
-            };
+            return MinCostFlowResult { flow: 0, cost: 0.0 };
         }
 
         let mut flow: i64 = 0;

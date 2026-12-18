@@ -33,10 +33,7 @@ fn main() {
     }
 
     if args.get(1).map(String::as_str) == Some("--bench") {
-        let iterations: usize = args
-            .get(2)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(100);
+        let iterations: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(100);
         let parsed: SolverInputs =
             serde_json::from_str(&input).expect("failed to parse SolverInputs JSON");
 

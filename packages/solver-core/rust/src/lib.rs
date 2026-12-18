@@ -6,11 +6,96 @@
 
 pub mod flow;
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 pub use flow::{Edge, MinCostFlow, MinCostFlowResult};
+
+const MAX_SAFE_INT_F64: f64 = 9_007_199_254_740_991.0;
+
+fn serialize_js_number<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    if value.is_finite()
+        && value.fract() == 0.0
+        && *value >= -MAX_SAFE_INT_F64
+        && *value <= MAX_SAFE_INT_F64
+    {
+        serializer.serialize_i64(*value as i64)
+    } else {
+        serializer.serialize_f64(*value)
+    }
+}
+
+fn serialize_opt_js_number<S>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    match value {
+        Some(v) => serialize_js_number(v, serializer),
+        None => serializer.serialize_none(),
+    }
+}
+
+/// Normalize a numeric capacity using the TypeScript rule `Math.max(0, Math.trunc(value))`,
+/// clamping NaN and negative values to `0` and saturating large values at `i64::MAX`.
+fn trunc_non_negative_cap(value: f64) -> i64 {
+    if value.is_nan() || value <= 0.0 {
+        0
+    } else if value >= i64::MAX as f64 {
+        i64::MAX
+    } else {
+        value.trunc() as i64
+    }
+}
+
+fn normalize_non_negative_f64(value: f64) -> f64 {
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        0.0
+    }
+}
+
+/// Total-order key for boss `priority_rank` matching JavaScript `Map` + numeric sort:
+/// non-finite values default to `0.0` (`Number.isFinite(rank) ? rank : 0`) and `-0.0`
+/// collapses to `+0.0`.
+#[derive(Debug, Clone, Copy)]
+struct PriorityRankKey(f64);
+
+impl PriorityRankKey {
+    fn from_rank(rank: f64) -> Self {
+        let normalized = if rank.is_finite() && rank != 0.0 {
+            rank
+        } else {
+            0.0
+        };
+        Self(normalized)
+    }
+}
+
+impl PartialEq for PriorityRankKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.to_bits() == other.0.to_bits()
+    }
+}
+
+impl Eq for PriorityRankKey {}
+
+impl PartialOrd for PriorityRankKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PriorityRankKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
 
 /// Score matrix: `scores[player_id][boss_id]`.
 ///
@@ -25,7 +110,8 @@ pub type ScoreMatrix = BTreeMap<String, BTreeMap<String, Option<f64>>>;
 pub struct SolverPlayer {
     pub id: String,
     pub name: String,
-    pub max_tokens: i64,
+    #[serde(serialize_with = "serialize_js_number")]
+    pub max_tokens: f64,
 }
 
 /// Boss input to the raid assignment solver.
@@ -36,14 +122,22 @@ pub struct SolverBoss {
     pub name: String,
     pub level: String,
     pub is_prime: bool,
-    pub required_tokens: i64,
-    pub min_tokens: i64,
-    pub max_tokens: i64,
-    pub priority_rank: i64,
+    #[serde(serialize_with = "serialize_js_number")]
+    pub required_tokens: f64,
+    #[serde(serialize_with = "serialize_js_number")]
+    pub min_tokens: f64,
+    #[serde(serialize_with = "serialize_js_number")]
+    pub max_tokens: f64,
+    #[serde(serialize_with = "serialize_js_number")]
+    pub priority_rank: f64,
     /// Optional per-(player, boss) token cap. Without it, min-cost max-flow can
     /// route one player's entire budget onto a single boss.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_tokens_per_player: Option<i64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_opt_js_number"
+    )]
+    pub max_tokens_per_player: Option<f64>,
 }
 
 /// Full input payload for [`solve_raid_assignments`].
@@ -75,9 +169,11 @@ pub type Assignment = SolverAssignment;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SolverCoverage {
-    pub required: i64,
+    #[serde(serialize_with = "serialize_js_number")]
+    pub required: f64,
     pub assigned: i64,
-    pub gap: i64,
+    #[serde(serialize_with = "serialize_js_number")]
+    pub gap: f64,
     pub percentage: f64,
 }
 
@@ -117,7 +213,34 @@ fn lookup_score(scores: &ScoreMatrix, player_id: &str, boss_id: &str) -> Option<
 
 /// Run a single min-cost max-flow pass for `players` and `bosses` using the
 /// provided per-player and per-boss token capacities.
+///
+/// Capacities and token limits are normalized with `Math.max(0, Math.trunc(x))`
+/// to match the TypeScript solver semantics.
 pub fn run_flow(
+    players: &[SolverPlayer],
+    bosses: &[SolverBoss],
+    scores: &ScoreMatrix,
+    player_caps: &[f64],
+    boss_caps: &[f64],
+) -> FlowRunResult {
+    let normalized_player_caps: Vec<i64> = player_caps
+        .iter()
+        .map(|&cap| trunc_non_negative_cap(cap))
+        .collect();
+    let normalized_boss_caps: Vec<i64> = boss_caps
+        .iter()
+        .map(|&cap| trunc_non_negative_cap(cap))
+        .collect();
+    run_flow_normalized(
+        players,
+        bosses,
+        scores,
+        &normalized_player_caps,
+        &normalized_boss_caps,
+    )
+}
+
+fn run_flow_normalized(
     players: &[SolverPlayer],
     bosses: &[SolverBoss],
     scores: &ScoreMatrix,
@@ -132,11 +255,14 @@ pub fn run_flow(
 
     let mut flow = MinCostFlow::new(node_count);
     let mut edge_refs: Vec<EdgeRef> = Vec::new();
+    let mut total_supply: i64 = 0;
+    let mut total_demand: i64 = 0;
 
     for player_index in 0..players.len() {
         let cap = player_caps.get(player_index).copied().unwrap_or(0).max(0);
         if cap > 0 {
             flow.add_edge(source, player_offset + player_index, cap, 0.0);
+            total_supply = total_supply.saturating_add(cap);
         }
     }
 
@@ -144,6 +270,7 @@ pub fn run_flow(
         let cap = boss_caps.get(boss_index).copied().unwrap_or(0).max(0);
         if cap > 0 {
             flow.add_edge(boss_offset + boss_index, sink, cap, 0.0);
+            total_demand = total_demand.saturating_add(cap);
         }
     }
 
@@ -157,18 +284,23 @@ pub fn run_flow(
             let Some(raw_score) = player_scores.get(&boss.id).and_then(|opt| *opt) else {
                 continue;
             };
-            let score = raw_score.max(0.0);
-            let mut raw_cap = player.max_tokens.min(boss.max_tokens);
+            let score = normalize_non_negative_f64(raw_score);
+            let mut raw_cap = if player.max_tokens.is_nan() || boss.max_tokens.is_nan() {
+                0.0
+            } else {
+                player.max_tokens.min(boss.max_tokens)
+            };
             if let Some(per_player_cap) = boss.max_tokens_per_player {
-                if per_player_cap > 0 {
+                if per_player_cap > 0.0 {
                     raw_cap = raw_cap.min(per_player_cap);
                 }
             }
-            let capacity = raw_cap.max(0);
+            let capacity = trunc_non_negative_cap(raw_cap);
             if capacity <= 0 {
                 continue;
             }
-            let edge_index = flow.add_edge(player_node, boss_node, capacity, -score);
+            let edge_cost = if score == 0.0 { 0.0 } else { -score };
+            let edge_index = flow.add_edge(player_node, boss_node, capacity, edge_cost);
             edge_refs.push(EdgeRef {
                 player_index,
                 boss_index,
@@ -177,8 +309,6 @@ pub fn run_flow(
         }
     }
 
-    let total_demand: i64 = boss_caps.iter().map(|&c| c.max(0)).sum();
-    let total_supply: i64 = player_caps.iter().map(|&c| c.max(0)).sum();
     let target_flow = total_demand.min(total_supply);
 
     let result = flow.min_cost_max_flow(source, sink, target_flow);
@@ -201,7 +331,7 @@ pub fn run_flow(
             let player = &players[edge_ref.player_index];
             let boss = &bosses[edge_ref.boss_index];
             let score = lookup_score(scores, &player.id, &boss.id)
-                .map(|raw| raw.max(0.0))
+                .map(normalize_non_negative_f64)
                 .unwrap_or(0.0);
             assignments.push(SolverAssignment {
                 player_id: player.id.clone(),
@@ -210,8 +340,9 @@ pub fn run_flow(
                 score,
                 reasoning: None,
             });
-            player_usage[edge_ref.player_index] += used;
-            boss_usage[edge_ref.boss_index] += used;
+            player_usage[edge_ref.player_index] =
+                player_usage[edge_ref.player_index].saturating_add(used);
+            boss_usage[edge_ref.boss_index] = boss_usage[edge_ref.boss_index].saturating_add(used);
         }
     }
 
@@ -233,7 +364,7 @@ pub fn merge_assignments(assignments: &[SolverAssignment]) -> Vec<SolverAssignme
     for entry in assignments {
         let key = (entry.player_id.as_str(), entry.boss_id.as_str());
         if let Some(&idx) = index_by_key.get(&key) {
-            merged[idx].tokens += entry.tokens;
+            merged[idx].tokens = merged[idx].tokens.saturating_add(entry.tokens);
         } else {
             let idx = merged.len();
             index_by_key.insert(key, idx);
@@ -259,13 +390,13 @@ pub fn solve_raid_assignments(inputs: &SolverInputs) -> SolverResult {
     let mut remaining_player_caps: Vec<i64> = inputs
         .players
         .iter()
-        .map(|player| player.max_tokens.max(0))
+        .map(|player| trunc_non_negative_cap(player.max_tokens))
         .collect();
 
-    let mut bosses_by_priority: BTreeMap<i64, Vec<SolverBoss>> = BTreeMap::new();
+    let mut bosses_by_priority: BTreeMap<PriorityRankKey, Vec<SolverBoss>> = BTreeMap::new();
     for boss in &inputs.bosses {
         bosses_by_priority
-            .entry(boss.priority_rank)
+            .entry(PriorityRankKey::from_rank(boss.priority_rank))
             .or_default()
             .push(boss.clone());
     }
@@ -279,16 +410,27 @@ pub fn solve_raid_assignments(inputs: &SolverInputs) -> SolverResult {
 
         let tier_target_caps: Vec<i64> = tier_bosses
             .iter()
-            .map(|boss| boss.required_tokens.max(boss.min_tokens).max(0))
+            .map(|boss| {
+                let desired = if boss.required_tokens.is_nan() || boss.min_tokens.is_nan() {
+                    0.0
+                } else {
+                    boss.required_tokens.max(boss.min_tokens)
+                };
+                trunc_non_negative_cap(desired)
+            })
             .collect();
 
-        let tier_demand: i64 = tier_target_caps.iter().map(|&c| c.max(0)).sum();
-        let tier_supply: i64 = remaining_player_caps.iter().map(|&c| c.max(0)).sum();
+        let tier_demand: i64 = tier_target_caps
+            .iter()
+            .fold(0i64, |acc, &c| acc.saturating_add(c.max(0)));
+        let tier_supply: i64 = remaining_player_caps
+            .iter()
+            .fold(0i64, |acc, &c| acc.saturating_add(c.max(0)));
         if tier_demand <= 0 || tier_supply <= 0 {
             continue;
         }
 
-        let first_run = run_flow(
+        let first_run = run_flow_normalized(
             &inputs.players,
             tier_bosses,
             &inputs.scores,
@@ -300,7 +442,7 @@ pub fn solve_raid_assignments(inputs: &SolverInputs) -> SolverResult {
             .iter_mut()
             .zip(first_run.player_usage.iter())
         {
-            *cap = (*cap - used).max(0);
+            *cap = cap.saturating_sub(used).max(0);
         }
     }
 
@@ -308,22 +450,25 @@ pub fn solve_raid_assignments(inputs: &SolverInputs) -> SolverResult {
 
     let total_score: f64 = merged_assignments
         .iter()
-        .map(|entry| entry.score * (entry.tokens as f64))
-        .sum();
-    let total_tokens_assigned: i64 = merged_assignments.iter().map(|entry| entry.tokens).sum();
+        .fold(0.0, |sum, entry| sum + entry.score * (entry.tokens as f64));
+    let total_tokens_assigned: i64 = merged_assignments
+        .iter()
+        .fold(0i64, |acc, entry| acc.saturating_add(entry.tokens));
 
     let mut assigned_by_boss: HashMap<&str, i64> = HashMap::new();
     for entry in &merged_assignments {
-        *assigned_by_boss.entry(entry.boss_id.as_str()).or_insert(0) += entry.tokens;
+        let total = assigned_by_boss.entry(entry.boss_id.as_str()).or_insert(0);
+        *total = total.saturating_add(entry.tokens);
     }
 
     let mut coverage: BTreeMap<String, SolverCoverage> = BTreeMap::new();
     for boss in &inputs.bosses {
         let assigned = assigned_by_boss.get(boss.id.as_str()).copied().unwrap_or(0);
-        let required = boss.required_tokens.max(0);
-        let gap = (required - assigned).max(0);
-        let percentage = if required > 0 {
-            (assigned as f64 / required as f64) * 100.0
+        let required = normalize_non_negative_f64(boss.required_tokens);
+        let raw_gap = required - (assigned as f64);
+        let gap = if raw_gap > 0.0 { raw_gap } else { 0.0 };
+        let percentage = if required > 0.0 {
+            ((assigned as f64) / required) * 100.0
         } else {
             0.0
         };
