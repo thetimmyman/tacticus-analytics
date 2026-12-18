@@ -25,25 +25,12 @@ function extractWasmModule(candidate: unknown): SolverWasmModule | null {
   return null
 }
 
-function getEnvWasmPath(): string | undefined {
-  if (typeof process === 'undefined' || !process.env) return undefined
-  const value = process.env.SOLVER_CORE_WASM_PATH
-  return typeof value === 'string' && value.trim().length > 0
-    ? value.trim()
-    : undefined
-}
-
 function getCandidateSpecifiers(explicitPath?: string): string[] {
   if (explicitPath && explicitPath.trim().length > 0) {
     return [explicitPath.trim()]
   }
 
   const candidates: string[] = []
-  const envPath = getEnvWasmPath()
-  if (envPath) {
-    candidates.push(envPath)
-  }
-
   try {
     if (typeof import.meta !== 'undefined' && import.meta.url) {
       candidates.push(
