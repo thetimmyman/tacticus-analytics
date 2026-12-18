@@ -3,12 +3,12 @@ name: Solver Core (Rust/WASM)
 on:
   pull_request:
     paths:
-      - 'packages/solver-core/rust/**'
+      - 'packages/solver-core/**'
       - '.github/workflows/solver-core-rust.yml'
   push:
     branches: [main]
     paths:
-      - 'packages/solver-core/rust/**'
+      - 'packages/solver-core/**'
       - '.github/workflows/solver-core-rust.yml'
   workflow_dispatch:
 
@@ -32,6 +32,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
       - name: Install wasm32-unknown-unknown target
         run: rustup target add wasm32-unknown-unknown
 
@@ -44,5 +49,26 @@ jobs:
       - name: Run Clippy (wasm feature)
         run: cargo clippy --all-targets --features wasm -- -D warnings
 
-      - name: Check wasm32-unknown-unknown compilation
-        run: cargo check --target wasm32-unknown-unknown --features wasm
+      - name: Build wasm32-unknown-unknown release binary
+        run: cargo build --target wasm32-unknown-unknown --features wasm --release
+
+      - name: Generate Node.js WASM bundle with wasm-bindgen
+        run: |
+          set -euo pipefail
+          WB_VER="$(cargo metadata --format-version 1 --features wasm | node -e '
+            const fs = require("node:fs");
+            const meta = JSON.parse(fs.readFileSync(0, "utf8"));
+            const pkg = meta.packages.find((p) => p.name === "wasm-bindgen");
+            if (!pkg) { process.exit(1); }
+            process.stdout.write(pkg.version);
+          ')"
+          echo "Installing wasm-bindgen-cli ${WB_VER}"
+          cargo install --locked wasm-bindgen-cli --version "${WB_VER}"
+          wasm-bindgen \
+            --target nodejs \
+            --out-dir pkg \
+            target/wasm32-unknown-unknown/release/solver_core.wasm
+
+      - name: Run Node.js WASM parity test through TS loader
+        working-directory: .
+        run: node packages/solver-core/scripts/wasm-parity.mjs

@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { dirname, resolve } from 'node:path'
+
+import {
+  initWasmSolver,
+  isWasmSolverLoaded,
+  registerWasmSolver,
+  solveAssignments
+} from '../src/index.ts'
+import { solveAssignments as solveAssignmentsTs } from '../src/solver.ts'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const defaultWasmPath = resolve(here, '../rust/pkg/solver_core.js')
+const wasmSpecifier = process.argv[2]
+  ? pathToFileURL(resolve(process.argv[2])).href
+  : pathToFileURL(defaultWasmPath).href
+
+/** @type {Array<{ name: string; inputs: import('../src/solver.ts').SolverInputs }>} */
+const cases = [
+  {
+    name: 'empty inputs',
+    inputs: { players: [], bosses: [], scores: {} }
+  },
+  {
+    name: 'basic single-tier with per-player cap',
+    inputs: {
+      players: [
+        { id: 'p1', name: 'Alpha', maxTokens: 5 },
+        { id: 'p2', name: 'Beta', maxTokens: 4 }
+      ],
+      bosses: [
+        {
+          id: 'b1',
+          name: 'Boss 1',
+          level: 'L1',
+          isPrime: true,
+          requiredTokens: 5,
+          minTokens: 3,
+          maxTokens: 6,
+          priorityRank: 1,
+          maxTokensPerPlayer: 3
+        }
+      ],
+      scores: {
+        p1: { b1: 100 },
+        p2: { b1: 75 }
+      }
+    }
+  },
+  {
+    name: 'multi-tier priority ordering and zero vs null scores',
+    inputs: {
+      players: [
+        { id: 'p1', name: 'Alpha', maxTokens: 3 },
+        { id: 'p2', name: 'Beta', maxTokens: 3 },
+        { id: 'p3', name: 'Gamma', maxTokens: 3 }
+      ],
+      bosses: [
+        {
+          id: 'b-high',
+          name: 'High Priority',
+          level: 'L5',
+          isPrime: false,
+          requiredTokens: 4,
+          minTokens: 4,
+          maxTokens: 6,
+          priorityRank: 1,
+          maxTokensPerPlayer: 2
+        },
+        {
+          id: 'b-low',
+          name: 'Low Priority',
+          level: 'L4',
+          isPrime: true,
+          requiredTokens: 4,
+          minTokens: 2,
+          maxTokens: 5,
+          priorityRank: 2,
+          maxTokensPerPlayer: 3
+        }
+      ],
+      scores: {
+        p1: { 'b-high': 250, 'b-low': 100 },
+        p2: { 'b-high': null, 'b-low': 180 },
+        p3: { 'b-high': 0, 'b-low': 90 }
+      }
+    }
+  },
+  {
+    name: 'fractional token caps and tie-breaking',
+    inputs: {
+      players: [
+        { id: 'p1', name: 'One', maxTokens: 3.9 },
+        { id: 'p2', name: 'Two', maxTokens: 2.7 },
+        { id: 'p3', name: 'Three', maxTokens: 4.1 }
+      ],
+      bosses: [
+        {
+          id: 'b1',
+          name: 'First',
+          level: 'L3',
+          isPrime: true,
+          requiredTokens: 4,
+          minTokens: 1,
+          maxTokens: 4,
+          priorityRank: 1,
+          maxTokensPerPlayer: 2
+        },
+        {
+          id: 'b2',
+          name: 'Second',
+          level: 'L3',
+          isPrime: false,
+          requiredTokens: 4,
+          minTokens: 1,
+          maxTokens: 4,
+          priorityRank: 1,
+          maxTokensPerPlayer: 2
+        }
+      ],
+      scores: {
+        p1: { b1: 50, b2: 50 },
+        p2: { b1: 50, b2: 50 },
+        p3: { b1: 50, b2: 50 }
+      }
+    }
+  }
+]
+
+// 1. Verify fallback before WASM is loaded
+registerWasmSolver(null)
+assert.equal(isWasmSolverLoaded(), false, 'WASM should not be loaded initially')
+for (const testCase of cases) {
+  const fallbackResult = solveAssignments(testCase.inputs)
+  const tsResult = solveAssignmentsTs(testCase.inputs)
+  assert.deepEqual(
+    fallbackResult,
+    tsResult,
+    `Fallback mismatch for case: ${testCase.name}`
+  )
+}
+
+// 2. Load compiled WASM bundle via loader and verify exact parity
+const loaded = await initWasmSolver(wasmSpecifier)
+assert.equal(
+  loaded,
+  true,
+  `Expected initWasmSolver(${wasmSpecifier}) to load compiled WASM bundle`
+)
+assert.equal(
+  isWasmSolverLoaded(),
+  true,
+  'isWasmSolverLoaded() must be true after initWasmSolver'
+)
+
+for (const testCase of cases) {
+  const wasmResult = solveAssignments(testCase.inputs)
+  const tsResult = solveAssignmentsTs(testCase.inputs)
+  assert.deepEqual(
+    wasmResult,
+    tsResult,
+    `WASM vs TS parity mismatch for case: ${testCase.name}`
+  )
+}
+
+console.log(
+  `solver-core WASM parity verified across ${cases.length} cases via TS loader (${wasmSpecifier})`
+)

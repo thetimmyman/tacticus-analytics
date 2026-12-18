@@ -1,4 +1,18 @@
-export { solveAssignments } from './solver'
+import {
+  solveAssignments as solveAssignmentsTs,
+  type SolverInputs,
+  type SolverResult
+} from './solver.ts'
+import { solveAssignmentsWithWasm } from './wasmLoader.ts'
+
+export function solveAssignments(inputs: SolverInputs): SolverResult {
+  const wasmResult = solveAssignmentsWithWasm(inputs)
+  if (wasmResult !== null) {
+    return wasmResult
+  }
+  return solveAssignmentsTs(inputs)
+}
+
 export type {
   SolverPlayer,
   SolverBoss,
@@ -6,8 +20,15 @@ export type {
   Assignment,
   SolverCoverage,
   SolverResult
-} from './solver'
+} from './solver.ts'
+
+export {
+  initWasmSolver,
+  isWasmSolverLoaded,
+  registerWasmSolver
+} from './wasmLoader.ts'
+export type { SolverWasmModule } from './wasmLoader.ts'
 
 // white-box test surface (tests/unit/edge-functions/solver.test.ts)
-export { MinCostFlow, runFlow, mergeAssignments } from './solver'
-export type { FlowRunResult } from './solver'
+export { MinCostFlow, runFlow, mergeAssignments } from './solver.ts'
+export type { FlowRunResult } from './solver.ts'
