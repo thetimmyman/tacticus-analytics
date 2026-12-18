@@ -25,7 +25,8 @@ export type {
 export {
   initWasmSolver,
   isWasmSolverLoaded,
-  registerWasmSolver
+  registerWasmSolver,
+  solveAssignmentsWithWasm
 } from './wasmLoader.ts'
 export type { SolverWasmModule } from './wasmLoader.ts'
 

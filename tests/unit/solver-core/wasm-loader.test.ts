@@ -1,12 +1,40 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import {
   initWasmSolver,
   isWasmSolverLoaded,
   registerWasmSolver,
   solveAssignments,
+  solveAssignmentsWithWasm,
   type SolverInputs
 } from '@tacticus/solver-core'
 import { solveAssignments as solveAssignmentsTs } from '@/packages/solver-core/src/solver'
+
+const parityScriptPath = resolve(
+  __dirname,
+  '../../../packages/solver-core/scripts/wasm-parity.mjs'
+)
+const tsSolverUrl = pathToFileURL(
+  resolve(__dirname, '../../../packages/solver-core/src/solver.ts')
+).href
+
+const tempDir = mkdtempSync(join(tmpdir(), 'solver-core-wasm-loader-test-'))
+let fixtureCounter = 0
+
+afterAll(() => {
+  rmSync(tempDir, { recursive: true, force: true })
+})
+
+function writeFixtureModule(ext: 'mjs' | 'cjs', source: string): string {
+  fixtureCounter += 1
+  const filePath = join(tempDir, `fixture-${fixtureCounter}.${ext}`)
+  writeFileSync(filePath, source, 'utf8')
+  return filePath
+}
 
 const sampleInputs: SolverInputs = {
   players: [
@@ -35,6 +63,7 @@ const sampleInputs: SolverInputs = {
 describe('solver-core WASM loader', () => {
   afterEach(() => {
     registerWasmSolver(null)
+    vi.resetModules()
   })
 
   it('falls back transparently to the pure-TS solver when WASM is not loaded', () => {
@@ -86,5 +115,363 @@ describe('solver-core WASM loader', () => {
     expect(solveAssignments(sampleInputs)).toEqual(
       solveAssignmentsTs(sampleInputs)
     )
+  })
+
+  it('awaits the default async initializer for web-target WASM modules before marking loaded', async () => {
+    const expected = solveAssignmentsTs(sampleInputs)
+    const expectedWithMarker = {
+      ...expected,
+      assignments: expected.assignments.map((entry) => ({
+        ...entry,
+        reasoning: 'web-wasm'
+      }))
+    }
+
+    let initialized = false
+    let loadedDuringInit: boolean | null = null
+    const rawAbiSpy = vi.fn(() => {
+      throw new Error('raw WASM ABI export must not replace JS wrapper')
+    })
+    const initSpy = vi.fn(async () => {
+      loadedDuringInit = isWasmSolverLoaded()
+      await Promise.resolve()
+      initialized = true
+      return { solve_raid_assignments_json: rawAbiSpy }
+    })
+    const solveSpy = vi.fn(() => {
+      if (!initialized) {
+        throw new Error('WASM module not initialized')
+      }
+      return JSON.stringify(expectedWithMarker)
+    })
+
+    const spec = 'virtual:wasm-web-target-ok'
+    vi.doMock(spec, () => ({
+      default: initSpy,
+      solve_raid_assignments_json: solveSpy
+    }))
+
+    const loaded = await initWasmSolver(spec)
+    expect(loaded).toBe(true)
+    expect(loadedDuringInit).toBe(false)
+    expect(initSpy).toHaveBeenCalledTimes(1)
+    expect(isWasmSolverLoaded()).toBe(true)
+    expect(solveAssignmentsWithWasm(sampleInputs)).toEqual(expectedWithMarker)
+    expect(solveAssignments(sampleInputs)).toEqual(expectedWithMarker)
+    expect(solveSpy).toHaveBeenCalledTimes(2)
+    expect(rawAbiSpy).not.toHaveBeenCalled()
+  })
+
+  it('deduplicates concurrent initWasmSolver calls for the same web-target specifier', async () => {
+    const expected = solveAssignmentsTs(sampleInputs)
+    let resolveInit!: () => void
+    let ready = false
+    const initSpy = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveInit = () => {
+            ready = true
+            resolve()
+          }
+        })
+    )
+    const spec = 'virtual:wasm-concurrent-web-init'
+    vi.doMock(spec, () => ({
+      default: initSpy,
+      solve_raid_assignments_json: () => {
+        if (!ready) throw new Error('not initialized')
+        return JSON.stringify(expected)
+      }
+    }))
+
+    const first = initWasmSolver(spec)
+    const second = initWasmSolver(spec)
+
+    await vi.waitFor(() => {
+      expect(resolveInit).toBeDefined()
+    })
+    expect(isWasmSolverLoaded()).toBe(false)
+    resolveInit()
+
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true])
+    expect(initSpy).toHaveBeenCalledTimes(1)
+    expect(isWasmSolverLoaded()).toBe(true)
+    expect(solveAssignmentsWithWasm(sampleInputs)).toEqual(expected)
+  })
+
+  it('calls only default when a module exports both default and named init functions', async () => {
+    const expected = solveAssignmentsTs(sampleInputs)
+    let ready = false
+    const defaultInit = vi.fn(async () => {
+      await Promise.resolve()
+      ready = true
+    })
+    const namedInit = vi.fn(async () => {
+      throw new Error('named init must not run when default initializer exists')
+    })
+    const spec = 'virtual:wasm-both-default-and-init'
+    vi.doMock(spec, () => ({
+      default: defaultInit,
+      init: namedInit,
+      solve_raid_assignments_json: () => {
+        if (!ready) throw new Error('not initialized')
+        return JSON.stringify(expected)
+      }
+    }))
+
+    expect(await initWasmSolver(spec)).toBe(true)
+    expect(defaultInit).toHaveBeenCalledTimes(1)
+    expect(namedInit).not.toHaveBeenCalled()
+    expect(solveAssignmentsWithWasm(sampleInputs)).toEqual(expected)
+  })
+
+  it('returns false and stays unloaded when a web-target default initializer rejects', async () => {
+    const initSpy = vi.fn(async () => {
+      await Promise.resolve()
+      throw new Error('simulated wasm fetch failure')
+    })
+    const spec = 'virtual:wasm-web-target-reject'
+    vi.doMock(spec, () => ({
+      default: initSpy,
+      solve_raid_assignments_json: () => {
+        throw new Error('WASM module not initialized')
+      }
+    }))
+
+    const loaded = await initWasmSolver(spec)
+    expect(initSpy).toHaveBeenCalledTimes(1)
+    expect(loaded).toBe(false)
+    expect(isWasmSolverLoaded()).toBe(false)
+    expect(solveAssignmentsWithWasm(sampleInputs)).toBeNull()
+    expect(solveAssignments(sampleInputs)).toEqual(
+      solveAssignmentsTs(sampleInputs)
+    )
+  })
+
+  it('returns false and stays unloaded when a web-target default initializer throws synchronously', async () => {
+    const initSpy = vi.fn(() => {
+      throw new Error('simulated synchronous init failure')
+    })
+    const spec = 'virtual:wasm-web-target-sync-throw'
+    vi.doMock(spec, () => ({
+      default: initSpy,
+      solve_raid_assignments_json: () => {
+        throw new Error('WASM module not initialized')
+      }
+    }))
+
+    const loaded = await initWasmSolver(spec)
+    expect(initSpy).toHaveBeenCalledTimes(1)
+    expect(loaded).toBe(false)
+    expect(isWasmSolverLoaded()).toBe(false)
+    expect(solveAssignmentsWithWasm(sampleInputs)).toBeNull()
+  })
+
+  it('supports synchronous default initializers and named init initializers', async () => {
+    const expected = solveAssignmentsTs(sampleInputs)
+
+    let syncReady = false
+    const syncSpec = 'virtual:wasm-sync-default-init'
+    vi.doMock(syncSpec, () => ({
+      default: () => {
+        syncReady = true
+      },
+      solve_raid_assignments_json: () => {
+        if (!syncReady) throw new Error('not initialized')
+        return JSON.stringify(expected)
+      }
+    }))
+
+    expect(await initWasmSolver(syncSpec)).toBe(true)
+    expect(isWasmSolverLoaded()).toBe(true)
+    expect(solveAssignmentsWithWasm(sampleInputs)).toEqual(expected)
+
+    registerWasmSolver(null)
+
+    let namedReady = false
+    const namedSpec = 'virtual:wasm-named-init'
+    vi.doMock(namedSpec, () => ({
+      init: async () => {
+        await Promise.resolve()
+        namedReady = true
+      },
+      solve_raid_assignments_json: () => {
+        if (!namedReady) throw new Error('not initialized')
+        return JSON.stringify(expected)
+      }
+    }))
+
+    expect(await initWasmSolver(namedSpec)).toBe(true)
+    expect(isWasmSolverLoaded()).toBe(true)
+    expect(solveAssignmentsWithWasm(sampleInputs)).toEqual(expected)
+  })
+
+  it('preserves support for self-initializing Node.js CJS namespace bundles', async () => {
+    const expected = solveAssignmentsTs(sampleInputs)
+    const solveSpy = vi.fn(() => JSON.stringify(expected))
+    const defaultOnlySpec = 'virtual:wasm-cjs-namespace'
+    vi.doMock(defaultOnlySpec, () => ({
+      default: {
+        solve_raid_assignments_json: solveSpy
+      }
+    }))
+
+    const loaded = await initWasmSolver(defaultOnlySpec)
+    expect(loaded).toBe(true)
+    expect(isWasmSolverLoaded()).toBe(true)
+    expect(solveAssignmentsWithWasm(sampleInputs)).toEqual(expected)
+    expect(solveSpy).toHaveBeenCalledTimes(1)
+
+    registerWasmSolver(null)
+
+    const dualExportSpec = 'virtual:wasm-cjs-dual-export'
+    const dualSpy = vi.fn(() => JSON.stringify(expected))
+    vi.doMock(dualExportSpec, () => ({
+      default: {
+        solve_raid_assignments_json: dualSpy
+      },
+      solve_raid_assignments_json: dualSpy
+    }))
+
+    expect(await initWasmSolver(dualExportSpec)).toBe(true)
+    expect(isWasmSolverLoaded()).toBe(true)
+    expect(solveAssignmentsWithWasm(sampleInputs)).toEqual(expected)
+    expect(dualSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not register a stale module if registerWasmSolver(null) clears during async init', async () => {
+    const expected = solveAssignmentsTs(sampleInputs)
+    let resolveInit!: () => void
+    let ready = false
+    const spec = 'virtual:wasm-slow-web-init'
+    vi.doMock(spec, () => ({
+      default: () =>
+        new Promise<void>((resolve) => {
+          resolveInit = () => {
+            ready = true
+            resolve()
+          }
+        }),
+      solve_raid_assignments_json: () => {
+        if (!ready) throw new Error('not initialized')
+        return JSON.stringify(expected)
+      }
+    }))
+
+    const pendingInit = initWasmSolver(spec)
+    // Wait until dynamic import has resolved and default() has been invoked
+    await vi.waitFor(() => {
+      expect(resolveInit).toBeDefined()
+    })
+    registerWasmSolver(null)
+    resolveInit()
+
+    const loaded = await pendingInit
+    expect(loaded).toBe(false)
+    expect(isWasmSolverLoaded()).toBe(false)
+    expect(solveAssignmentsWithWasm(sampleInputs)).toBeNull()
+  })
+})
+
+describe('solver-core WASM parity script', () => {
+  it('fails with non-zero exit code when the WASM solver throws on invocation', () => {
+    const throwingModulePath = writeFixtureModule(
+      'mjs',
+      `
+export function solve_raid_assignments_json() {
+  throw new Error('simulated wasm trap')
+}
+`
+    )
+
+    const run = spawnSync(
+      process.execPath,
+      [parityScriptPath, throwingModulePath],
+      { encoding: 'utf8' }
+    )
+    expect(run.status).not.toBe(0)
+  })
+
+  it('fails with non-zero exit code when the WASM solver returns invalid JSON', () => {
+    const invalidModulePath = writeFixtureModule(
+      'mjs',
+      `
+export function solve_raid_assignments_json() {
+  return '{"invalid":true}'
+}
+`
+    )
+
+    const run = spawnSync(
+      process.execPath,
+      [parityScriptPath, invalidModulePath],
+      { encoding: 'utf8' }
+    )
+    expect(run.status).not.toBe(0)
+  })
+
+  it('fails with non-zero exit code when a web-target initializer rejects', () => {
+    const rejectingWebPath = writeFixtureModule(
+      'mjs',
+      `
+export default async function __wbg_init() {
+  throw new Error('simulated wasm init failure')
+}
+export function solve_raid_assignments_json() {
+  throw new Error('WASM module not initialized')
+}
+`
+    )
+
+    const run = spawnSync(
+      process.execPath,
+      [parityScriptPath, rejectingWebPath],
+      { encoding: 'utf8' }
+    )
+    expect(run.status).not.toBe(0)
+  })
+
+  it('passes when given a web-target WASM module that requires awaiting default init', () => {
+    const webTargetModulePath = writeFixtureModule(
+      'mjs',
+      `
+import { solveAssignments } from ${JSON.stringify(tsSolverUrl)}
+let initialized = false
+export default async function __wbg_init() {
+  await Promise.resolve()
+  initialized = true
+}
+export function solve_raid_assignments_json(inputJson) {
+  if (!initialized) {
+    throw new Error('WASM module not initialized')
+  }
+  return JSON.stringify(solveAssignments(JSON.parse(inputJson)))
+}
+`
+    )
+
+    const run = spawnSync(
+      process.execPath,
+      [parityScriptPath, webTargetModulePath],
+      { encoding: 'utf8' }
+    )
+    expect(run.status, run.stderr).toBe(0)
+  })
+
+  it('passes when given a self-initializing Node.js CJS module', () => {
+    const cjsModulePath = writeFixtureModule(
+      'cjs',
+      `
+const { solveAssignments } = require(${JSON.stringify(resolve(__dirname, '../../../packages/solver-core/src/solver.ts'))})
+exports.solve_raid_assignments_json = function (inputJson) {
+  return JSON.stringify(solveAssignments(JSON.parse(inputJson)))
+}
+`
+    )
+
+    const run = spawnSync(process.execPath, [parityScriptPath, cjsModulePath], {
+      encoding: 'utf8'
+    })
+    expect(run.status, run.stderr).toBe(0)
   })
 })

@@ -6,7 +6,8 @@ import {
   initWasmSolver,
   isWasmSolverLoaded,
   registerWasmSolver,
-  solveAssignments
+  solveAssignments,
+  solveAssignmentsWithWasm
 } from '../src/index.ts'
 import { solveAssignments as solveAssignmentsTs } from '../src/solver.ts'
 
@@ -125,6 +126,43 @@ const cases = [
         p3: { b1: 50, b2: 50 }
       }
     }
+  },
+  {
+    name: 'fractional boss demand, edge caps, and priority ranks',
+    inputs: {
+      players: [
+        { id: 'p1', name: 'One', maxTokens: 4.9 },
+        { id: 'p2', name: 'Two', maxTokens: 3.6 }
+      ],
+      bosses: [
+        {
+          id: 'b-early',
+          name: 'Early Fractional Tier',
+          level: 'L2',
+          isPrime: true,
+          requiredTokens: 2.5,
+          minTokens: 1.9,
+          maxTokens: 5.8,
+          priorityRank: 0.5,
+          maxTokensPerPlayer: 2.7
+        },
+        {
+          id: 'b-late',
+          name: 'Later Fractional Tier',
+          level: 'L3',
+          isPrime: false,
+          requiredTokens: 3.5,
+          minTokens: 2.1,
+          maxTokens: 4.9,
+          priorityRank: 1.5,
+          maxTokensPerPlayer: 2.9
+        }
+      ],
+      scores: {
+        p1: { 'b-early': 120.5, 'b-late': 80 },
+        p2: { 'b-early': -10, 'b-late': 95.25 }
+      }
+    }
   }
 ]
 
@@ -132,6 +170,11 @@ const cases = [
 registerWasmSolver(null)
 assert.equal(isWasmSolverLoaded(), false, 'WASM should not be loaded initially')
 for (const testCase of cases) {
+  assert.equal(
+    solveAssignmentsWithWasm(testCase.inputs),
+    null,
+    `Direct WASM call must return null before loading for case: ${testCase.name}`
+  )
   const fallbackResult = solveAssignments(testCase.inputs)
   const tsResult = solveAssignmentsTs(testCase.inputs)
   assert.deepEqual(
@@ -141,7 +184,7 @@ for (const testCase of cases) {
   )
 }
 
-// 2. Load compiled WASM bundle via loader and verify exact parity
+// 2. Load compiled WASM bundle via loader and verify exact parity without fallback
 const loaded = await initWasmSolver(wasmSpecifier)
 assert.equal(
   loaded,
@@ -155,12 +198,23 @@ assert.equal(
 )
 
 for (const testCase of cases) {
-  const wasmResult = solveAssignments(testCase.inputs)
+  const directWasmResult = solveAssignmentsWithWasm(testCase.inputs)
+  assert.notEqual(
+    directWasmResult,
+    null,
+    `Direct WASM invocation failed or returned invalid output for case: ${testCase.name}`
+  )
   const tsResult = solveAssignmentsTs(testCase.inputs)
   assert.deepEqual(
-    wasmResult,
+    directWasmResult,
     tsResult,
-    `WASM vs TS parity mismatch for case: ${testCase.name}`
+    `Direct WASM vs TS parity mismatch for case: ${testCase.name}`
+  )
+  const publicResult = solveAssignments(testCase.inputs)
+  assert.deepEqual(
+    publicResult,
+    directWasmResult,
+    `Public solveAssignments vs direct WASM mismatch for case: ${testCase.name}`
   )
 }
 
