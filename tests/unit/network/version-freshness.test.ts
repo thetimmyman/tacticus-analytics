@@ -451,9 +451,9 @@ describe('uncounted provider paths', () => {
   it('are all exposed by name with their contract', async () => {
     await load()
     const exposed = await samples('tacticus_app_provider_unobserved_path')
-    expect(exposed.map((sample) => sample.path).sort()).toEqual(
-      Object.values(UNCOUNTED).flat().sort()
-    )
+    expect(
+      exposed.map((sample) => 'path' in sample && sample.path).sort()
+    ).toEqual(Object.values(UNCOUNTED).flat().sort())
     // The rank job reads a documented endpoint; only its send count is unknown.
     expect(exposed).toContainEqual({
       path: 'guild-rank-job',
