@@ -29,10 +29,12 @@ export async function getTokenUsageOverlay(
     .select('userId, displayName, damageType, startedOn')
     .eq('Guild', normalizedGuild)
     .in('damageType', ['Battle', 'Bomb'])
-    .not('displayName', 'is', null)
+    .not('userId', 'is', null)
     .order('startedOn', { ascending: false })
 
-  // Names are not unique, so battles are grouped by player ID only.
+  // Use the stable player ID; retain the erasure boundary for tombstoned history.
+  const battleKey = (id: string, name: string | null) =>
+    JSON.stringify([id, name?.startsWith('[DELETED_USER_') ? name : null])
   const battlesByPlayerId = new Map<
     string,
     {
@@ -43,20 +45,21 @@ export async function getTokenUsageOverlay(
   >()
   if (Array.isArray(rawBattles)) {
     rawBattles.forEach((row) => {
-      if (!row.userId || !row.displayName) return
-      const arr = battlesByPlayerId.get(row.userId) || []
+      if (!row.userId) return
+      const key = battleKey(row.userId, row.displayName)
+      const arr = battlesByPlayerId.get(key) || []
       arr.push({
-        displayName: row.displayName,
+        displayName: row.displayName ?? '',
         damageType: row.damageType as 'Battle' | 'Bomb',
         startedOn: row.startedOn
       })
-      battlesByPlayerId.set(row.userId, arr)
+      battlesByPlayerId.set(key, arr)
     })
   }
 
   return usage.map((row) => {
     const avail = calculateTokenAvailability(
-      battlesByPlayerId.get(row.player_id) || []
+      battlesByPlayerId.get(battleKey(row.player_id, row.display_name)) || []
     )
 
     return {

@@ -208,4 +208,56 @@ describe('getTokenUsageOverlay', () => {
       ['p-idler', MAX_TOKENS]
     ])
   })
+  it('counts an identified battle without a name but does not relink erased history', async () => {
+    const battle = (userId: string | null, displayName: string | null) => ({
+      userId,
+      displayName,
+      damageType: 'Battle',
+      startedOn: isoMinusHours(3)
+    })
+    const not = vi.fn().mockReturnThis()
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      not,
+      order: vi.fn().mockResolvedValue({
+        data: [
+          battle('identified', null),
+          battle('identified', ''),
+          battle('identified', ' '),
+          battle(null, 'Current'),
+          battle('erased', '[DELETED_USER_1770000000000]')
+        ]
+      })
+    }
+    const { db } = await import('@/app/lib/db')
+    vi.mocked(db).mockResolvedValue({
+      from: vi.fn().mockReturnValue(query)
+    } as never)
+    const { getTokenUsage } = await import('@/app/lib/data/token-usage')
+    vi.mocked(getTokenUsage).mockResolvedValue(
+      [
+        ['identified', 'Current'],
+        ['erased', 'Current'],
+        ['erased', '[DELETED_USER_1770000000000]'],
+        ['other', 'Current']
+      ].map(([player_id, display_name]) => ({
+        player_id,
+        display_name,
+        tokens_used: 0,
+        max_possible: 18,
+        tokens_below_offender: false,
+        tokens_below_abuser: false
+      }))
+    )
+    const { getTokenUsageOverlay } =
+      await import('@/app/lib/data/token-usage-overlay')
+    const rows = await getTokenUsageOverlay('guild-x', '100')
+    expect(rows[0]?.tokens_available).toBe(0)
+    expect(rows[1]?.tokens_available).toBe(MAX_TOKENS)
+    expect(rows[2]?.tokens_available).toBeLessThan(MAX_TOKENS)
+    expect(rows[3]?.tokens_available).toBe(MAX_TOKENS)
+    expect(not).not.toHaveBeenCalledWith('displayName', 'is', null)
+  })
 })
