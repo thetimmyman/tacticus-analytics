@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { SERVICE_TIMEOUTS } from '@/app/lib/utils/async-timeout'
+import { providerHoldResponse } from '@/supabase/functions/_shared/response-helpers'
 
 let mockCreateServiceClient: ReturnType<typeof vi.fn>
 let mockRequireRole: ReturnType<typeof vi.fn>
@@ -459,6 +460,30 @@ describe('POST /api/guild/trigger-sync', () => {
       expect(response.status).toBe(500)
       expect(body.error.message).toBe('Failed to sync guild data')
       expect(body.error.metadata.details).toBe('Some other error')
+    })
+
+    it('does not repeat a sync the provider is rate limiting', async () => {
+      mockSupabase.functions.invoke.mockImplementation(async () => ({
+        data: null,
+        error: {
+          message: 'Edge Function returned a non-2xx status code',
+          context: providerHoldResponse(900)
+        }
+      }))
+
+      const response = await POST(
+        new NextRequest('http://localhost/api/guild/trigger-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ guild_code: 'TEST' })
+        })
+      )
+      const body = await response.json()
+
+      expect(mockSupabase.functions.invoke).toHaveBeenCalledTimes(1)
+      expect(body.error.metadata.details).toBe(
+        'Tacticus is limiting requests right now. Try again later.'
+      )
     })
 
     it('returns 500 when edge function throws exception', async () => {

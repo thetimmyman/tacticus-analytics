@@ -3,11 +3,53 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   assessSeasonRetention,
   buildSyncCompletion,
+  classifyRaidFailure,
   computeSeasonWindow,
   disambiguateDuplicateDisplayNames
 } from '@/supabase/functions/sync-modular-workflow/workflow-helpers'
 
 describe('sync workflow helpers', () => {
+  it.each([
+    ['a rate limit', true, {}, { retryAfterSeconds: 900 }, false, false, 900],
+    ['a lockout', true, {}, {}, false, true, undefined],
+    ['an outage', false, {}, {}, false, false, undefined],
+    [
+      'a rejected raid key',
+      true,
+      {},
+      { isApiKeyError: true },
+      true,
+      false,
+      undefined
+    ],
+    [
+      'a rejected guild key during a rate limit',
+      false,
+      { isApiKeyError: true },
+      { retryAfterSeconds: 900 },
+      true,
+      false,
+      900
+    ]
+  ])(
+    'reads a failed raid fetch as %s',
+    (
+      _name,
+      guildReadable,
+      guild,
+      raid,
+      isApiKeyError,
+      isLockoutPeriod,
+      providerHold
+    ) => {
+      expect(classifyRaidFailure(guildReadable, guild, raid)).toEqual({
+        isApiKeyError,
+        isLockoutPeriod,
+        providerHold
+      })
+    }
+  )
+
   it('computes the active window using the in-game season offset', () => {
     expect(
       computeSeasonWindow(1, {

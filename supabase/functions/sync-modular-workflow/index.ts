@@ -4,7 +4,11 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 
 import { EdgeFunctionTimeouts, timeoutFetch } from '../_shared/timeout-utils.ts'
 import { corsHeaders } from '../_shared/cors-headers.ts'
-import { jsonResponse } from '../_shared/response-helpers.ts'
+import { ProviderAdmissionError } from '../_shared/provider-admission.ts'
+import {
+  jsonResponse,
+  providerHoldResponse
+} from '../_shared/response-helpers.ts'
 import { createLogger } from '../_shared/logger.ts'
 import { createServiceClient } from '../_shared/supabase-client.ts'
 import { decryptApiKey } from '../_shared/sync-modules/decryption.ts'
@@ -53,11 +57,13 @@ import {
   isHistoricalSeason,
   normalizeRaidPayload,
   parseLiveRaidSeason,
-  parseSyncRequestContext
+  parseSyncRequestContext,
+  settledLiveSeason
 } from './request-context.ts'
 import {
   assessSeasonRetention,
   buildSyncCompletion,
+  classifyRaidFailure,
   computeSeasonWindow,
   disambiguateDuplicateDisplayNames,
   type LokiMember
@@ -191,17 +197,20 @@ serve(async (req) => {
     }
 
     // Stored MAX season lags at rollover: explicit-season requests use the live API, live syncs the feed.
-    let currentSeasonNum: number | null = null
-    if (requestedSeason !== null) {
-      if (!Number.isSafeInteger(requestedSeason) || requestedSeason <= 0) {
-        return jsonResponse(
-          {
-            success: false,
-            error: 'Requested season cannot be safely resolved'
-          },
-          { status: 400 }
-        )
-      }
+    let currentSeasonNum = settledLiveSeason(context)
+    if (
+      requestedSeason !== null &&
+      (!Number.isSafeInteger(requestedSeason) || requestedSeason <= 0)
+    ) {
+      return jsonResponse(
+        {
+          success: false,
+          error: 'Requested season cannot be safely resolved'
+        },
+        { status: 400 }
+      )
+    }
+    if (requestedSeason !== null && currentSeasonNum === null) {
       const liveSeasonResult = await callTacticusApi(
         '/guildRaid',
         apiKey,
@@ -210,6 +219,11 @@ serve(async (req) => {
         { baseUrl: CONFIG.api.baseUrl, maxRetries: 1 },
         logger
       )
+      if (liveSeasonResult.retryAfterSeconds !== undefined) {
+        return providerHoldResponse(liveSeasonResult.retryAfterSeconds, {
+          correlation_id: correlationId
+        })
+      }
       if (!liveSeasonResult.success) {
         return jsonResponse(
           {
@@ -384,12 +398,12 @@ serve(async (req) => {
         validation.error = raidResult.error || 'Failed to fetch raid data'
         validation.statusCode = raidResult.isApiKeyError ? 401 : 502
 
-        const isLockoutPeriod =
-          validation.canAccessGuild && !raidResult.isApiKeyError
-        // Only an explicit 401/403 is an API key error; treating 5xx/timeout as
-        // auth caused mass key invalidation during upstream outages.
-        const isApiKeyError =
-          raidResult.isApiKeyError || guildResult.isApiKeyError === true
+        const { isApiKeyError, isLockoutPeriod, providerHold } =
+          classifyRaidFailure(
+            validation.canAccessGuild,
+            guildResult,
+            raidResult
+          )
 
         if (isLockoutPeriod) {
           logger.info(
@@ -448,6 +462,13 @@ serve(async (req) => {
               updated_at: new Date().toISOString()
             })
             .eq('guild_code', guildCode)
+        }
+
+        if (providerHold !== undefined) {
+          return providerHoldResponse(providerHold, {
+            path: 'modular',
+            correlation_id: correlationId
+          })
         }
 
         return jsonResponse(
@@ -1230,6 +1251,12 @@ serve(async (req) => {
       `Modular workflow exception: ${getErrorMessage(error)}`,
       error
     )
+    if (error instanceof ProviderAdmissionError) {
+      return providerHoldResponse(error.retryAfterSeconds, {
+        path: 'modular',
+        correlation_id: correlationId
+      })
+    }
     return jsonResponse(
       {
         success: false,

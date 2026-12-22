@@ -122,6 +122,7 @@ function buildFromMock(
     const chainable: Record<string, unknown> = {
       select: () => chainable,
       eq: () => chainable,
+      gt: () => chainable,
       gte: () => chainable,
       lte: () => chainable,
       in: () => chainable,

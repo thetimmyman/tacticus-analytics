@@ -1,5 +1,8 @@
-import { ProviderAdmissionError } from '@/supabase/functions/_shared/provider-admission'
-import { deferSyncJob } from './sync-job-defer'
+import {
+  ProviderAdmissionError,
+  ProviderRateLimitError
+} from '@/supabase/functions/_shared/provider-admission'
+import { carriedProviderHold, deferSyncJob } from './sync-job-defer'
 import { createComponentLogger } from '@/app/lib/logging'
 import { rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { captureSentryException } from '@/app/lib/monitoring/sentry'
@@ -503,6 +506,13 @@ export async function failSyncJob(
         records_processed: result.recordsProcessed,
         players_updated: result.playersUpdated,
         ...(result.phaseMs !== undefined && { phase_ms: result.phaseMs }),
+        // Saved with the failure itself, so no crash can separate the two.
+        ...carriedProviderHold(job),
+        ...(error instanceof ProviderRateLimitError && {
+          provider_hold_until: new Date(
+            Date.now() + error.queueDelaySeconds() * 1000
+          ).toISOString()
+        }),
         ...(currentProviderMetrics() ?? {})
       }
     }

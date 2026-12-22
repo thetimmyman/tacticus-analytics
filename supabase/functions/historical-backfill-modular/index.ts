@@ -1,17 +1,24 @@
-import { isCompleteHistoricalSync } from '../_shared/sync-completeness.ts'
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { corsHeaders } from '../_shared/cors-headers.ts'
-import { jsonResponse } from '../_shared/response-helpers.ts'
+import {
+  jsonResponse,
+  providerHoldResponse
+} from '../_shared/response-helpers.ts'
 import { createLogger } from '../_shared/logger.ts'
 import { createServiceClient } from '../_shared/supabase-client.ts'
 import { requireServiceRole } from '../_shared/auth-guard.ts'
 import { normalizeGuildCode } from '../_shared/guild-code.ts'
+import { ProviderAdmissionError } from '../_shared/provider-admission.ts'
 import { readGuildSeasons } from '../_shared/guild-seasons.ts'
 import { decryptApiKey } from '../_shared/sync-modules/decryption.ts'
 import { callTacticusApi } from '../_shared/sync-modules/tacticus-api.ts'
 import { EdgeFunctionTimeouts } from '../_shared/timeout-utils.ts'
 import { planHistoricalSeasons } from './planning.ts'
-import { parseLiveRaidSeason } from '../sync-modular-workflow/request-context.ts'
+import { runSeasons } from './season-runner.ts'
+import {
+  historicalSyncRequest,
+  parseLiveRaidSeason
+} from '../sync-modular-workflow/request-context.ts'
 
 const CONFIG = {
   minRequiredSeasons: 5,
@@ -28,14 +35,6 @@ interface BackfillRequest {
   guild_code: string
   force_seasons?: number[]
   max_seasons?: number
-}
-
-interface SeasonResult {
-  season: number
-  success: boolean
-  entries?: number
-  error?: string
-  executionTimeMs?: number
 }
 
 serve(async (req) => {
@@ -159,6 +158,9 @@ serve(async (req) => {
       { baseUrl: 'https://api.tacticusgame.com/api/v1', maxRetries: 1 },
       logger
     )
+    if (liveSeasonResult.retryAfterSeconds !== undefined) {
+      return providerHoldResponse(liveSeasonResult.retryAfterSeconds)
+    }
     const currentSeason = liveSeasonResult.success
       ? parseLiveRaidSeason(liveSeasonResult.data)
       : null
@@ -226,84 +228,15 @@ serve(async (req) => {
       )}`
     )
 
-    const results: SeasonResult[] = []
-    let totalInserted = 0
-    let authError = false
-
-    for (const season of seasonsToFetch) {
-      if (authError) {
-        results.push({
-          season,
-          success: false,
-          error: 'Skipped due to auth error on previous season'
-        })
-        continue
-      }
-
-      const seasonStart = Date.now()
-      logger.info(`Fetching season ${season}...`)
-
-      try {
-        const { data, error } = await supabase.functions.invoke(
-          'sync-modular-workflow',
-          {
-            body: { guild_code: guildCode, season, skip_notifications: true }
-          }
-        )
-
-        if (error) {
-          logger.error(`Season ${season} invocation failed: ${error.message}`)
-          results.push({
-            season,
-            success: false,
-            error: error.message,
-            executionTimeMs: Date.now() - seasonStart
-          })
-          continue
-        }
-
-        if (isCompleteHistoricalSync(data, season)) {
-          const entries = data.stats?.finalValidEntries || 0
-          totalInserted += entries
-          results.push({
-            season,
-            success: true,
-            entries,
-            executionTimeMs: Date.now() - seasonStart
-          })
-          logger.info(
-            `Season ${season}: ${entries} entries in ${
-              Date.now() - seasonStart
-            }ms`
-          )
-        } else {
-          const errorMsg =
-            data?.error || 'Historical season did not complete; retry required'
-          if (
-            errorMsg.includes('401') ||
-            errorMsg.includes('403') ||
-            data?.validation?.isValid === false
-          ) {
-            authError = true
-            logger.error(`Auth error on season ${season}, stopping`)
-          }
-          results.push({
-            season,
-            success: false,
-            error: errorMsg,
-            executionTimeMs: Date.now() - seasonStart
-          })
-        }
-      } catch (err) {
-        logger.error(`Season ${season} exception: ${err}`)
-        results.push({
-          season,
-          success: false,
-          error: String(err),
-          executionTimeMs: Date.now() - seasonStart
-        })
-      }
-    }
+    const { results, totalInserted, authError, retryAfterSeconds } =
+      await runSeasons(
+        seasonsToFetch,
+        (season) =>
+          supabase.functions.invoke('sync-modular-workflow', {
+            body: historicalSyncRequest(guildCode, season, currentSeason)
+          }),
+        logger
+      )
 
     const successful = results.filter((r) => r.success).length
     const failed = results.filter((r) => !r.success).length
@@ -331,13 +264,19 @@ serve(async (req) => {
           executionTimeMs: executionTime,
           authError
         },
-        results
+        results,
+        ...(retryAfterSeconds !== undefined && {
+          retry_after_seconds: retryAfterSeconds
+        })
       },
       { status: 200 }
     )
   } catch (error) {
     // `logger` is out of scope here; using it would throw and hide the error.
     console.error('[historical-backfill] Backfill exception:', error)
+    if (error instanceof ProviderAdmissionError) {
+      return providerHoldResponse(error.retryAfterSeconds)
+    }
     return jsonResponse(
       { success: false, error: 'Internal server error' },
       { status: 500 }

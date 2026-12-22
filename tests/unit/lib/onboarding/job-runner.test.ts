@@ -21,6 +21,10 @@ vi.mock('@/app/lib/logging', () => ({
 }))
 
 import { processGuildInitialSyncJob } from '@/app/lib/onboarding/job-runner'
+import {
+  errorResponse,
+  providerHoldResponse
+} from '@/supabase/functions/_shared/response-helpers'
 
 const originalEnv = { ...process.env }
 
@@ -224,6 +228,39 @@ describe('processGuildInitialSyncJob', () => {
         body: expect.objectContaining({ guild_code: 'AUTHORIZED' })
       })
     )
+  })
+
+  it.each([
+    {
+      name: 'says to try later when the provider is limiting requests',
+      context: () => providerHoldResponse(900),
+      message: 'Tacticus is limiting requests right now. Try again later.'
+    },
+    {
+      name: 'keeps other edge error text out of the message',
+      context: () => errorResponse('synthetic internal detail', 400),
+      message: 'Edge Function returned a non-2xx status code'
+    },
+    {
+      name: 'copes with an answer that is not JSON',
+      context: () => new Response('<html>', { status: 502 }),
+      message: 'Edge Function returned a non-2xx status code'
+    }
+  ])('$name', async ({ context, message }) => {
+    const { client } = createAuthedClient()
+    const result = await processJob({
+      serviceClient: createServiceClient(
+        vi.fn(async () => ({
+          data: null,
+          error: {
+            message: 'Edge Function returned a non-2xx status code',
+            context: context()
+          }
+        }))
+      ),
+      authedClient: client
+    })
+    expect(result).toMatchObject({ success: false, error: message })
   })
 
   it('refuses to run a job that carries no authorized guild', async () => {

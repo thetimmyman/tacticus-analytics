@@ -263,15 +263,28 @@ describe('fetchTacticusApi', () => {
     expect(fetchFn).toHaveBeenCalledTimes(2)
   })
 
-  it('retries on 429 rate-limit (transient 4xx, NOT permanent — must not kill the sync job)', async () => {
+  it('sends once on a 429 and reports the wait the provider asked for', async () => {
+    const fetchFn = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: new Headers({ 'retry-after': '120' })
+    })
+    vi.stubGlobal('fetch', fetchFn)
+
+    vi.resetModules()
+    const { fetchTacticusApi } =
+      await import('@/app/lib/sync/tacticus-api-client')
+    await expect(
+      fetchTacticusApi('/guildRaid', 'key', 'G1')
+    ).rejects.toMatchObject({ statusCode: 429, retryAfterSeconds: 120 })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([408, 425])('still retries a transient %i', async (status) => {
     const fetchFn = vi
       .fn()
-      .mockResolvedValueOnce({ ok: false, status: 429 })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        headers: { get: () => null }
-      })
+      .mockResolvedValueOnce({ ok: false, status })
+      .mockResolvedValueOnce({ ok: true, status: 200 })
     vi.stubGlobal('fetch', fetchFn)
 
     vi.resetModules()
@@ -285,7 +298,9 @@ describe('fetchTacticusApi', () => {
   it('a persistent 429 never opens the shared breaker (per-key throttle is non-counting)', async () => {
     vi.useFakeTimers()
     try {
-      const fetchFn = vi.fn().mockResolvedValue({ ok: false, status: 429 })
+      const fetchFn = vi
+        .fn()
+        .mockResolvedValue({ ok: false, status: 429, headers: new Headers() })
       vi.stubGlobal('fetch', fetchFn)
       vi.resetModules()
       const { fetchTacticusApi } =

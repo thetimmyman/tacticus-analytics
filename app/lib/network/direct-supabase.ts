@@ -87,7 +87,12 @@ export function createDirectClient() {
     async invoke<T = unknown>(
       functionName: string,
       body: Record<string, unknown> = {}
-    ): Promise<{ data: T | null; error: string | null }> {
+    ): Promise<{
+      data: T | null
+      error: string | null
+      /** The function's Retry-After, when it asked callers to wait. */
+      retryAfterSeconds?: number
+    }> {
       try {
         const resp = await fetch(
           `${config.baseUrl}/functions/v1/${functionName}`,
@@ -99,7 +104,12 @@ export function createDirectClient() {
         )
         if (!resp.ok) {
           const errText = await resp.text()
-          return { data: null, error: `HTTP ${resp.status}: ${errText}` }
+          const wait = Number(resp.headers.get('retry-after'))
+          return {
+            data: null,
+            error: `HTTP ${resp.status}: ${errText}`,
+            ...(wait > 0 && { retryAfterSeconds: wait })
+          }
         }
         const data = (await resp.json()) as T
         return { data, error: null }

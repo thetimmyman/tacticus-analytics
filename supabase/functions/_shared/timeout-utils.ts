@@ -109,7 +109,8 @@ export async function retryWithTimeout<T>(
   operation: () => Promise<T>,
   operationType: Exclude<TimeoutOperation, 'batch_operation'>,
   timeouts: EdgeFunctionTimeouts,
-  maxRetries: number = 3
+  maxRetries: number = 3,
+  shouldRetry: (error: Error) => boolean = () => true
 ): Promise<T> {
   let lastError: Error
 
@@ -126,7 +127,7 @@ export async function retryWithTimeout<T>(
       if (error instanceof ProviderAdmissionError) throw error
       lastError = error instanceof Error ? error : new Error(String(error))
 
-      if (attempt === maxRetries) {
+      if (attempt === maxRetries || !shouldRetry(lastError)) {
         break
       }
 

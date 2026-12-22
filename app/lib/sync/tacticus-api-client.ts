@@ -1,4 +1,8 @@
-import { ProviderAdmissionError } from '@/supabase/functions/_shared/provider-admission'
+import {
+  ProviderAdmissionError,
+  ProviderRateLimitError,
+  providerRateLimit
+} from '@/supabase/functions/_shared/provider-admission'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('lib.sync.tacticus-api-client')
 import { TACTICUS_API } from '@tacticus/app-core/app-config'
@@ -57,7 +61,7 @@ export class CircuitBreaker {
   private static shouldCount(error: unknown): boolean {
     if (error instanceof ProviderAdmissionError) return false
     if (error instanceof TacticusApiError && error.isPermanent) return false
-    // Transient 4xx (408/425/429) after retries: one throttled guild must not open the shared breaker.
+    // Transient 4xx (408/425/429): one throttled guild must not open the shared breaker.
     if (error instanceof Error) {
       const m = /API returned (\d{3})/.exec(error.message)
       if (m && TRANSIENT_NONCOUNTING_HTTP_STATUSES.has(Number(m[1])))
@@ -77,7 +81,8 @@ export class CircuitBreaker {
 
 const apiCircuitBreaker = new CircuitBreaker(2, 30000)
 
-// Permanent 4xx fail immediately; 5xx, timeouts and 408/425/429 retry with backoff.
+// Permanent 4xx and 429 fail immediately; 5xx, timeouts and 408/425 retry with backoff.
+// The caller's queue waits out a 429, so no retry is sent during the hold.
 export async function fetchTacticusApi(
   endpoint: string,
   apiKey: string,
@@ -108,12 +113,15 @@ export async function fetchTacticusApi(
           controller.abort()
         }
 
+        const rateLimit = providerRateLimit(response)
+        if (rateLimit) throw rateLimit
+
         if (PERMANENT_HTTP_STATUSES.has(response.status)) {
           throw new TacticusApiError(response.status, guildCode)
         }
 
         if (!response.ok) {
-          // Transient upstream status (5xx / 408 / 425 / 429): carry it so
+          // Transient upstream status (5xx / 408 / 425): carry it so
           // lifecycle classification treats it as transient without re-parsing.
           throw Object.assign(new Error(`API returned ${response.status}`), {
             statusCode: response.status
@@ -134,7 +142,11 @@ export async function fetchTacticusApi(
 
         return response
       } catch (error) {
-        if (error instanceof ProviderAdmissionError) throw error
+        if (
+          error instanceof ProviderAdmissionError ||
+          error instanceof ProviderRateLimitError
+        )
+          throw error
         lastError = error instanceof Error ? error : new Error(String(error))
 
         if (error instanceof TacticusApiError && error.isPermanent) {

@@ -181,6 +181,43 @@ export class ProviderAdmissionError extends Error {
   }
 }
 
+const holdJitterSeconds = 30
+// Only a storage limit, about 68 years: queues keep the delay as a 32-bit integer.
+const maxHoldSeconds = 2 ** 31 - 1 - holdJitterSeconds
+
+/** Whole seconds that fit a header, a timestamp and an integer column. */
+export function providerHoldSeconds(retryAfterSeconds?: number): number {
+  return retryAfterSeconds !== undefined && retryAfterSeconds > 0
+    ? Math.ceil(Math.min(maxHoldSeconds, retryAfterSeconds))
+    : 60
+}
+
+/** The provider answered 429: the request was sent, unlike a local refusal. */
+export class ProviderRateLimitError extends Error {
+  readonly statusCode = 429
+
+  constructor(readonly retryAfterSeconds: number) {
+    super('API returned 429')
+    this.name = 'ProviderRateLimitError'
+  }
+
+  /** The full hold, spread out so held jobs do not all resume together. */
+  queueDelaySeconds(): number {
+    return (
+      providerHoldSeconds(this.retryAfterSeconds) +
+      Math.floor(Math.random() * holdJitterSeconds)
+    )
+  }
+}
+
+/** Set only for a 429; a missing or unusable Retry-After counts as 60 seconds. */
+export function providerRateLimit(
+  response: Response
+): ProviderRateLimitError | undefined {
+  const seconds = retryAfter(response)
+  return seconds === undefined ? undefined : new ProviderRateLimitError(seconds)
+}
+
 /** Stable protocol subjects allow independent runtimes to share an account budget. */
 export function createProviderAccountLabeler(key: string) {
   if (typeof key !== 'string' || new TextEncoder().encode(key).byteLength < 32)

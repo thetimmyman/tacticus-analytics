@@ -3,8 +3,8 @@ import { ProviderAdmissionError } from '../provider-admission.ts'
  * Module-scoped (shared across guilds in a warm isolate), so one guild's revoked key must not open it
  * for everyone: only 5xx and network errors count. Status is parsed from the Error message.
  */
-const PERMANENT_HTTP_STATUSES = new Set([400, 401, 403, 404])
-// Throttled-key 4xx are retried but do not count: one key's throttling is not
+export const PERMANENT_HTTP_STATUSES = new Set([400, 401, 403, 404])
+// Throttled-key 4xx do not count: one key's throttling is not
 // upstream sickness (parity with app/lib/sync/worker-types.ts).
 const TRANSIENT_NONCOUNTING_HTTP_STATUSES = new Set([408, 425, 429])
 

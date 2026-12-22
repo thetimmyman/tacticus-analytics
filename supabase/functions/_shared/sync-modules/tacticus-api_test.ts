@@ -15,6 +15,10 @@ const timeouts = {
   getTimeout: () => 1000,
   canStartOperation: () => true
 }
+const retryingTimeouts = {
+  ...timeouts,
+  getMetrics: () => ({ remaining: 60000 })
+}
 
 Deno.test(
   'unconfigured member endpoint makes no provider request',
@@ -104,6 +108,68 @@ Deno.test(
     }
   }
 )
+
+for (const status of [429, 401, 403, 404]) {
+  Deno.test(`a ${status} from the provider is never retried`, async () => {
+    const originalFetch = globalThis.fetch
+    let calls = 0
+    globalThis.fetch = () => {
+      calls++
+      return Promise.resolve(
+        new Response('synthetic error body', {
+          status,
+          headers: { 'retry-after': '120' }
+        })
+      )
+    }
+    try {
+      const result = await callTacticusApi(
+        '/guildRaid',
+        'synthetic-key',
+        'TEST',
+        retryingTimeouts,
+        { ...config, maxRetries: 2 },
+        logger
+      )
+      assertEquals(calls, 1)
+      assertEquals(result.success, false)
+      assertEquals(result.retryAfterSeconds, status === 429 ? 120 : undefined)
+      assertEquals(
+        result.isApiKeyError ?? false,
+        status === 401 || status === 403
+      )
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+}
+
+Deno.test('a brief provider outage is still retried', async () => {
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = () => {
+    calls++
+    return Promise.resolve(
+      calls === 1
+        ? new Response(null, { status: 500 })
+        : Response.json({ entries: [] })
+    )
+  }
+  try {
+    const result = await callTacticusApi(
+      '/guildRaid',
+      'synthetic-key',
+      'TEST',
+      retryingTimeouts,
+      { ...config, maxRetries: 2 },
+      logger
+    )
+    assertEquals(result.success, true)
+    assertEquals(calls, 2)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
 
 Deno.test(
   'repeated raid failures still stop dispatching essential requests',

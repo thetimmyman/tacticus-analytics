@@ -37,6 +37,35 @@ export function computeSeasonWindow(
   }
 }
 
+interface FetchFailure {
+  isApiKeyError?: boolean
+  retryAfterSeconds?: number
+}
+
+/**
+ * What a failed raid read proves. Only an explicit 401/403 speaks against the
+ * key; treating outages as auth errors once invalidated keys in bulk. A rate
+ * limit says nothing about the season, so it is not a lockout period either.
+ */
+export function classifyRaidFailure(
+  guildReadable: boolean,
+  guild: FetchFailure,
+  raid: FetchFailure
+): {
+  isApiKeyError: boolean
+  isLockoutPeriod: boolean
+  providerHold: number | undefined
+} {
+  return {
+    isApiKeyError: raid.isApiKeyError === true || guild.isApiKeyError === true,
+    isLockoutPeriod:
+      guildReadable &&
+      raid.isApiKeyError !== true &&
+      raid.retryAfterSeconds === undefined,
+    providerHold: raid.retryAfterSeconds
+  }
+}
+
 export function assessSeasonRetention(
   seasons: number[],
   currentSeason: number,
