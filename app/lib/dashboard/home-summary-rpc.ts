@@ -142,12 +142,10 @@ export async function getLandingPageRpcData(
     avgDamagePerHour: guildSummary.avg_damage_per_hour ?? null
   }
 
-  // Mapping id differs from the auth user_id for claimed players; the name fallback keeps their data.
-  const personalEntry = tokenUsage.find(
-    (t) =>
-      t.player_id === profile.user_id ||
-      (!!profile.display_name && t.display_name === profile.display_name)
-  )
+  // Token rows carry the Tacticus player ID, not the auth user_id. Names are not unique.
+  const personalEntry = profile.player_id
+    ? tokenUsage.find((t) => t.player_id === profile.player_id)
+    : undefined
   const playerDisplayName = profile.display_name || personalEntry?.display_name
   const maxTokensInGuild =
     tokenUsage.length > 0
@@ -291,9 +289,9 @@ export async function getLandingPageRpcData(
   const overlay = await measure('home-rpc.getTokenUsageOverlay', () =>
     getTokenUsageOverlay(profile.guild_code!, season)
   )
-  const personalOverlay = overlay.find(
-    (row) => row.display_name === personalEntry?.display_name
-  )
+  const personalOverlay = personalEntry?.player_id
+    ? overlay.find((row) => row.player_id === personalEntry.player_id)
+    : undefined
   const tokenData: LandingPageData['tokenData'] =
     personalEntry && personalOverlay
       ? {

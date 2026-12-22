@@ -166,6 +166,69 @@ describe('getLandingPageRpcData progression degradation', () => {
     })
   })
 
+  describe('personal tokens', () => {
+    const usage = (player_id: string, tokens_used: number) => ({
+      player_id,
+      display_name: 'SameName',
+      tokens_used,
+      max_possible: 6
+    })
+    const balance = (player_id: string, tokens_available: number) => ({
+      player_id,
+      display_name: 'SameName',
+      tokens_available,
+      bombs_available_live: 0
+    })
+    const load = (player_id: string) =>
+      getLandingPageRpcData(
+        {
+          guild_code: 'TEST',
+          user_id: 'auth-user',
+          player_id,
+          display_name: 'SameName',
+          cluster_code: null,
+          api_key_last_verified: null
+        } as never,
+        '104'
+      )
+
+    it('come from the caller’s player ID, not from a namesake listed first', async () => {
+      mocks.getTokenUsage.mockResolvedValue([
+        usage('player-other', 9),
+        usage('player-own', 4)
+      ])
+      mocks.getTokenUsageOverlay.mockResolvedValue([
+        balance('player-other', 3),
+        balance('player-own', 1)
+      ])
+
+      const result = await load('player-own')
+
+      expect(result.personalStats.tokensUsed).toBe(4)
+      expect(result.tokenData?.guildRaid.current).toBe(1)
+    })
+
+    it('does not match rows for a profile with no player ID', async () => {
+      mocks.getTokenUsage.mockResolvedValue([usage('', 9)])
+      mocks.getTokenUsageOverlay.mockResolvedValue([balance('', 3)])
+
+      const result = await load('')
+
+      expect(result.personalStats.tokensUsed).toBeNull()
+      expect(result.tokenData).toBeUndefined()
+    })
+
+    it('stay empty when only a namesake has token data', async () => {
+      mocks.getTokenUsage.mockResolvedValue([usage('player-other', 9)])
+      mocks.getTokenUsageOverlay.mockResolvedValue([balance('player-other', 3)])
+
+      const result = await load('player-own')
+
+      expect(result.personalStats.tokensUsed).toBeNull()
+      expect(result.tokenData).toBeUndefined()
+    })
+  })
+
   it('keeps unrelated home data and observed boss state when config is missing', async () => {
     const result = await getLandingPageRpcData(
       {

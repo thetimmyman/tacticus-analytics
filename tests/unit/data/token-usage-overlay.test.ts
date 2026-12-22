@@ -73,16 +73,19 @@ describe('getTokenUsageOverlay', () => {
   it('overlays the REAL calculated availability per player from live battle rows', async () => {
     const rawBattles = [
       {
+        userId: 'p-spender',
         displayName: 'Spender',
         damageType: 'Battle',
         startedOn: isoMinusHours(5)
       },
       {
+        userId: 'p-spender',
         displayName: 'Spender',
         damageType: 'Battle',
         startedOn: isoMinusHours(4)
       },
       {
+        userId: 'p-spender',
         displayName: 'Spender',
         damageType: 'Battle',
         startedOn: isoMinusHours(3)
@@ -157,5 +160,52 @@ describe('getTokenUsageOverlay', () => {
     const idlerRow = rows.find((r) => r.display_name === 'Idler')
     expect(idlerRow?.tokens_available).toBe(MAX_TOKENS)
     expect(idlerRow?.token_next_in_seconds).toBeNull()
+  })
+
+  it('charges battles to the player ID that fought them, not to a namesake', async () => {
+    const battle = (userId: string | null, displayName: string) => ({
+      userId,
+      displayName,
+      damageType: 'Battle',
+      startedOn: isoMinusHours(3)
+    })
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      order: vi.fn().mockResolvedValue({
+        data: [
+          battle('p-spender', 'SameName'),
+          battle('p-spender', 'Name before a rename'),
+          battle('p-spender', 'SameName'),
+          battle(null, 'SameName')
+        ]
+      })
+    }
+    const { db } = await import('@/app/lib/db')
+    vi.mocked(db).mockResolvedValue({
+      from: vi.fn().mockReturnValue(query)
+    } as never)
+    const { getTokenUsage } = await import('@/app/lib/data/token-usage')
+    vi.mocked(getTokenUsage).mockResolvedValue(
+      ['p-spender', 'p-idler'].map((player_id) => ({
+        player_id,
+        display_name: 'SameName',
+        tokens_used: 0,
+        max_possible: 18,
+        tokens_below_offender: false,
+        tokens_below_abuser: false
+      }))
+    )
+
+    const { getTokenUsageOverlay } =
+      await import('@/app/lib/data/token-usage-overlay')
+    const rows = await getTokenUsageOverlay('guild-x', '100')
+
+    expect(rows.map((row) => [row.player_id, row.tokens_available])).toEqual([
+      ['p-spender', 0],
+      ['p-idler', MAX_TOKENS]
+    ])
   })
 })

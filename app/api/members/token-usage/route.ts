@@ -104,31 +104,17 @@ async function computeTokenUsagePayload(
   }
   const { players: availabilityPlayers } = statusResult.value
 
-  // Separate namespaces so a display name cannot shadow another player's stable id.
+  // Names are not unique, so usage is matched by player ID or not at all.
   const usageByPlayerId = new Map<string, TokenUsageData>()
-  const usageByDisplayName = new Map<string, TokenUsageData>()
-  const usageByNormalizedName = new Map<string, TokenUsageData>()
-  const normalize = (value?: string | null) =>
-    (value ?? '').trim().toLowerCase()
-  usage.forEach((row) => {
-    if (row.display_name) usageByDisplayName.set(row.display_name, row)
+  for (const row of usage) {
     if (row.player_id) usageByPlayerId.set(row.player_id, row)
-    const userId =
-      'user_id' in row && typeof row.user_id === 'string' ? row.user_id : null
-    if (userId) usageByPlayerId.set(userId, row)
-    const norm = normalize(row.display_name)
-    if (norm) usageByNormalizedName.set(norm, row)
-  })
+  }
 
   const payload: TokenUsagePayloadRow[] = availabilityPlayers.map((player) => {
-    const name = player.display_name || ''
-    const usageRow =
-      (player.player_id ? usageByPlayerId.get(player.player_id) : undefined) ||
-      usageByDisplayName.get(name) ||
-      usageByNormalizedName.get(normalize(name))
+    const usageRow = usageByPlayerId.get(player.player_id)
 
     return {
-      display_name: name,
+      display_name: player.display_name || '',
       player_id: player.player_id || null,
       tokens_used: usageRow?.tokens_used ?? player.tokens_used ?? 0,
       max_possible: usageRow?.max_possible ?? player.max_possible ?? 0,

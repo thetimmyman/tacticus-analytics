@@ -3,6 +3,7 @@ import { calculateTokenAvailability } from '@/app/lib/calculations/token-calcula
 import { normalizeGuildIdentifier } from '@/app/lib/format/guild'
 
 export interface TokenAvailabilityRow {
+  player_id: string
   display_name: string
   tokens_used: number
   max_possible: number
@@ -25,13 +26,14 @@ export async function getTokenUsageOverlay(
   const supabase = await db()
   const { data: rawBattles } = await supabase
     .from('EOT_GR_data')
-    .select('displayName, damageType, startedOn')
+    .select('userId, displayName, damageType, startedOn')
     .eq('Guild', normalizedGuild)
     .in('damageType', ['Battle', 'Bomb'])
     .not('displayName', 'is', null)
     .order('startedOn', { ascending: false })
 
-  const battlesByPlayer = new Map<
+  // Names are not unique, so battles are grouped by player ID only.
+  const battlesByPlayerId = new Map<
     string,
     {
       displayName: string
@@ -41,33 +43,24 @@ export async function getTokenUsageOverlay(
   >()
   if (Array.isArray(rawBattles)) {
     rawBattles.forEach((row) => {
-      const name = row.displayName
-      if (!name) return
-      const arr = battlesByPlayer.get(name) || []
+      if (!row.userId || !row.displayName) return
+      const arr = battlesByPlayerId.get(row.userId) || []
       arr.push({
-        displayName: name,
+        displayName: row.displayName,
         damageType: row.damageType as 'Battle' | 'Bomb',
         startedOn: row.startedOn
       })
-      battlesByPlayer.set(name, arr)
+      battlesByPlayerId.set(row.userId, arr)
     })
   }
 
-  const availabilityCache = new Map<
-    string,
-    ReturnType<typeof calculateTokenAvailability>
-  >()
-
   return usage.map((row) => {
-    const name = row.display_name || ''
-    let avail = availabilityCache.get(name)
-    if (!avail) {
-      const battles = battlesByPlayer.get(name) || []
-      avail = calculateTokenAvailability(battles)
-      availabilityCache.set(name, avail)
-    }
+    const avail = calculateTokenAvailability(
+      battlesByPlayerId.get(row.player_id) || []
+    )
 
     return {
+      player_id: row.player_id,
       display_name: row.display_name,
       tokens_used: row.tokens_used,
       max_possible: row.max_possible,
