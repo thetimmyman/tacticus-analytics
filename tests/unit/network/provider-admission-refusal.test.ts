@@ -103,7 +103,6 @@ it('attributes public API methods and propagates refusal without reporting an in
   const { TacticusAPIClient } = await import('@/app/lib/api/tacticus-client')
   const client = new TacticusAPIClient()
   const reads = [
-    () => client.validateApiKey('synthetic-key'),
     () => client.getPlayerResult('synthetic-key'),
     () => client.getPlayerWithRetry('synthetic-key'),
     () => client.getGuild('synthetic-key'),
@@ -113,7 +112,6 @@ it('attributes public API methods and propagates refusal without reporting an in
   for (const read of reads)
     await expect(read()).rejects.toBeInstanceOf(ProviderAdmissionError)
   expect(purposes).toEqual([
-    'credential-check',
     'roster-fetch',
     'roster-fetch',
     'guild-sync',
@@ -146,24 +144,31 @@ it('stops Loki retries and session repair on a local refusal', async () => {
   expect(fetchImpl).toHaveBeenCalledTimes(2)
 })
 
-it('releases the unused provider body after credential validation at headers', async () => {
-  let cancelled = 0
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(
+it.each([
+  'getPlayerResult',
+  'getPlayerWithRetry',
+  'getGuildResult',
+  'getCurrentGuildRaid',
+  'getGuildRaidBySeason'
+] as const)(
+  'sends a rate-limited %s once and never downloads its body',
+  async (read) => {
+    let cancelled = 0
+    const wire = vi.fn(
       async () =>
         new Response(
           new ReadableStream({
             cancel() {
               cancelled++
             }
-          })
+          }),
+          { status: 429, headers: { 'Retry-After': '900' } }
         )
     )
-  )
-  const { TacticusAPIClient } = await import('@/app/lib/api/tacticus-client')
-  expect(await new TacticusAPIClient().validateApiKey('synthetic-key')).toBe(
-    true
-  )
-  expect(cancelled).toBe(1)
-})
+    vi.stubGlobal('fetch', wire)
+    const { TacticusAPIClient } = await import('@/app/lib/api/tacticus-client')
+    await new TacticusAPIClient()[read]('synthetic-key', 1 as never)
+    expect(wire).toHaveBeenCalledTimes(1)
+    expect(cancelled).toBe(1)
+  }
+)

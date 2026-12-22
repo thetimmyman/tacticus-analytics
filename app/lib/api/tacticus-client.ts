@@ -25,7 +25,6 @@ const PLAYER_API_RETRY_DELAY = 1000
 
 // Per-call timeouts: a Promise.all over untimed fetches blocks on its slowest
 // member and blows past the caller's soft timeout.
-const VALIDATE_API_KEY_TIMEOUT_MS = 10_000
 const GET_PLAYER_TIMEOUT_MS = 20_000
 const GET_GUILD_TIMEOUT_MS = 15_000
 const GET_GUILD_RAID_TIMEOUT_MS = 20_000
@@ -333,46 +332,6 @@ export interface GuildFetchResult {
 export class TacticusAPIClient {
   private baseUrl = TACTICUS_API.BASE_URL
 
-  async validateApiKey(apiKey: string): Promise<boolean> {
-    try {
-      const response = await providerFetch(
-        `${this.baseUrl}/player`,
-        {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            'X-API-KEY': apiKey
-          },
-          signal: AbortSignal.timeout(VALIDATE_API_KEY_TIMEOUT_MS)
-        },
-        false,
-        {
-          purpose: 'credential-check',
-          trigger: 'user',
-          timeoutMs: VALIDATE_API_KEY_TIMEOUT_MS
-        }
-      )
-
-      cancelResponseBody(response)
-      return response.ok
-    } catch (error: unknown) {
-      if (error instanceof ProviderAdmissionError) throw error
-      // pino drops err passed as a format arg; the object goes first.
-      const details = extractErrorDetails(error)
-      logger.error(
-        {
-          err: error,
-          errMessage: details?.message,
-          errName: error instanceof Error ? error.name : undefined,
-          status: (error as { status?: number })?.status,
-          endpoint: `${this.baseUrl}/player`
-        },
-        'API key validation failed'
-      )
-      return false
-    }
-  }
-
   async getPlayer(apiKey: string): Promise<TacticusPlayer | null> {
     return (await this.getPlayerResult(apiKey)).player
   }
@@ -540,6 +499,7 @@ export class TacticusAPIClient {
 
           if (!response.ok) {
             const status = response.status
+            await response.body?.cancel().catch(() => undefined)
 
             if (shouldTripCircuit(status)) {
               logger.error(
@@ -570,7 +530,10 @@ export class TacticusAPIClient {
             return data as TacticusPlayer
           }
 
-          logger.warn({ data }, 'Unexpected player API response format')
+          logger.warn(
+            { status: response.status },
+            'Unexpected player API response format'
+          )
           return null
         },
         {
@@ -719,16 +682,11 @@ export class TacticusAPIClient {
         if (!response.ok) {
           const status = response.status
 
-          let errorBody = ''
-          try {
-            errorBody = await response.text()
-          } catch {
-            // ignore
-          }
+          await response.body?.cancel().catch(() => undefined)
 
           if (shouldTripCircuit(status)) {
             logger.error(
-              { status, statusText: response.statusText, errorBody },
+              { status, statusText: response.statusText },
               'Guild raid fetch failed - service error'
             )
             throw new ServiceError(
@@ -738,7 +696,7 @@ export class TacticusAPIClient {
           }
 
           logger.warn(
-            { status, statusText: response.statusText, errorBody },
+            { status, statusText: response.statusText },
             'Guild raid fetch failed - client error (not tripping circuit)'
           )
           return null
@@ -809,6 +767,7 @@ export class TacticusAPIClient {
 
         if (!response.ok) {
           const status = response.status
+          await response.body?.cancel().catch(() => undefined)
           if (shouldTripCircuit(status)) {
             logger.error(
               { status, statusText: response.statusText, season },

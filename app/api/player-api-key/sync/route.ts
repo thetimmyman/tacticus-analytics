@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { ProviderAdmissionError } from '@/supabase/functions/_shared/provider-admission'
 import { db, serviceDb } from '@/app/lib/db'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import { tacticusAPI } from '@/app/lib/api/tacticus-client'
@@ -140,8 +141,10 @@ export const POST = withErrorHandler(async () => {
       }
     }
 
-    const isValidKey = await tacticusAPI.validateApiKey(apiKey)
-    if (!isValidKey) {
+    const { player: playerData, status } =
+      await tacticusAPI.getPlayerResult(apiKey)
+    // Only a rejection proves the key is bad; an outage or a limit does not.
+    if (status === 401 || status === 403) {
       const { error: invalidationError } = await privilegedSupabase
         .from('player_mapping')
         .update({
@@ -159,17 +162,21 @@ export const POST = withErrorHandler(async () => {
       })
     }
 
-    const playerData = await tacticusAPI.getPlayer(apiKey)
+    if (status === 429) throw rateLimited()
     if (!playerData) {
       throw Errors.fromResponse(503, {
-        error: 'Failed to fetch player data from Tacticus API',
+        error:
+          'Tacticus did not return your player data. Your saved API key has not changed. Try again later.',
         code: 'PLAYER_DATA_FAILED'
       })
     }
 
-    const guildRaidData = (await tacticusAPI.getCurrentGuildRaid(
-      apiKey
-    )) as TacticusGuildRaidData | null
+    const guildRaidData = (await tacticusAPI
+      .getCurrentGuildRaid(apiKey)
+      .catch((error: unknown) => {
+        if (error instanceof ProviderAdmissionError) return null
+        throw error
+      })) as TacticusGuildRaidData | null
 
     // Token status still updates without guild raid data.
     let syncMessage = ''
@@ -338,6 +345,7 @@ export const POST = withErrorHandler(async () => {
     })
   } catch (error: unknown) {
     rethrowIfAppError(error)
+    if (error instanceof ProviderAdmissionError) throw rateLimited()
     logger.error({ err: error }, 'Sync error:')
     const errorMessage = extractSyncErrorMessage(error)
     throw Errors.fromResponse(500, {
@@ -347,6 +355,14 @@ export const POST = withErrorHandler(async () => {
     })
   }
 })
+
+function rateLimited() {
+  return Errors.fromResponse(503, {
+    error:
+      'Tacticus is limiting requests right now. Your saved API key has not changed. Try again later.',
+    code: 'PLAYER_DATA_FAILED'
+  })
+}
 
 function extractSyncErrorMessage(error: unknown): string {
   if (typeof error === 'string') {
