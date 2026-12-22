@@ -67,6 +67,25 @@ it.each([
   }
 )
 
+it('scrapes the config copy as unknown when this process loaded none', async () => {
+  const response = await GET(
+    createMockGetRequest('/api/metrics', undefined, {
+      authorization: `Bearer ${secret}`
+    })
+  )
+  const text = await response.text()
+  for (const consumer of ['season-configs', 'global-config'])
+    expect(text).toMatch(
+      new RegExp(
+        `^tacticus_app_config_copy_info\\{consumer="${consumer}",source="not-loaded",retrieval="unknown",upstream_version="unknown"[^}]*\\} 1$`,
+        'm'
+      )
+    )
+  expect(text).toMatch(
+    /^tacticus_app_provider_unobserved_path\{path="config-version-discovery"[^}]*\} 1$/m
+  )
+})
+
 it('keeps the endpoint disabled when no metrics secret is configured', async () => {
   vi.resetModules()
   delete process.env.METRICS_SECRET

@@ -5,6 +5,7 @@ import {
   providerRequestTarget,
   type ProviderPhysicalContext
 } from './provider-admission.ts'
+import { providerContractCoverage } from './version-freshness.ts'
 
 type Runtime = 'node' | 'edge'
 type Fields = {
@@ -18,7 +19,7 @@ type Fields = {
   account_label: string | null
   attribution: 'resolved' | 'unavailable'
   retry: boolean | null
-}
+} & ReturnType<typeof providerContractCoverage>
 
 export type ProviderObservationRecord = Readonly<
   Fields & {
@@ -86,7 +87,8 @@ export function prepareProviderObservation(
         : 'unknown',
     account_label: null,
     attribution: 'unavailable',
-    retry: options.retry
+    retry: options.retry,
+    ...providerContractCoverage(domain, endpoint)
   }
   const emit = (record: ProviderObservationRecord) => {
     try {

@@ -40,6 +40,24 @@ const BORROWED_IDENTITY_FILES = new Map([
   ]
 ])
 
+// Client versions written into source go stale without any signal. Each file
+// here feeds an undocumented path and has no publisher source to verify it
+// against. The list may only shrink; see docs/version-freshness.md.
+const PINNED_CLIENT_VERSION_FILES = new Set([
+  'app/lib/loki/build-string.ts',
+  'app/lib/loki/client.ts',
+  'app/lib/loki/global-config-refresh.ts',
+  'app/lib/loki/session-refresh.ts',
+  'app/lib/sync/loki-guild-api.ts',
+  'supabase/functions/_shared/loki-build-version.ts',
+  'supabase/functions/_shared/sync-modules/loki-api.ts',
+  'supabase/functions/_shared/sync-modules/loki-session.ts'
+])
+const PINNED_CLIENT_VERSION =
+  /\b(?:buildString|appVersion|gameConfigVersion|multiConfigVersion|builtInMultiConfigVersion|[A-Z_]*(?:BUILD_STRING|GAME_CONFIG))\s*[:=]\s*(['"`])(?:\d+(?:\.\d+){3}|[0-9a-f]{32})\1/u
+const BACKEND_SOURCE = /^(?:app|packages|supabase\/functions)\//u
+const TEST_SOURCE = /[._](?:test|spec)\.[cm]?[jt]sx?$/u
+
 const GAME_HOST_MARKERS = ['snowprintstudios.com', 'api.tacticusgame.com']
 
 // The published device metadata is this application's deliberate, public
@@ -128,6 +146,22 @@ export function inspectSource(file, source) {
   return problems
 }
 
+/** Judge one file against the pinned-version inventory. Pure, for the self-test. */
+export function inspectPinnedClientVersion(file, source) {
+  if (!BACKEND_SOURCE.test(file) || TEST_SOURCE.test(file)) return []
+  const pinned = PINNED_CLIENT_VERSION.test(source)
+  const listed = PINNED_CLIENT_VERSION_FILES.has(file)
+  if (pinned && !listed)
+    return [
+      `${file}: new hard-coded client version — it would go stale unseen; use a documented contract instead`
+    ]
+  if (listed && !pinned)
+    return [
+      `${file}: no longer hard-codes a client version — remove it from the inventory`
+    ]
+  return []
+}
+
 /** Judge the application's own identity declarations. Pure, for the self-test. */
 export function inspectAppIdentity(file, source, expected) {
   const problems = []
@@ -149,8 +183,15 @@ export function inspectAppIdentity(file, source, expected) {
 function scan(root) {
   const problems = []
 
-  for (const file of trackedSourceFiles(root)) {
-    problems.push(...inspectSource(file, readSource(root, file)))
+  const files = trackedSourceFiles(root)
+  for (const file of files) {
+    const source = readSource(root, file)
+    problems.push(...inspectSource(file, source))
+    problems.push(...inspectPinnedClientVersion(file, source))
+  }
+  for (const file of PINNED_CLIENT_VERSION_FILES) {
+    if (!files.includes(file))
+      problems.push(`${file}: listed in the client version inventory but gone`)
   }
 
   for (const entry of APP_IDENTITY) {
@@ -261,6 +302,43 @@ function selfTest() {
     1
   )
 
+  const pinnedBuild = "const DEFAULT_BUILD_STRING = '0.0.0.1'"
+  const pinnedHash = `gameConfigVersion: '${'0'.repeat(32)}'`
+  expectProblems(
+    'rejects a new hard-coded build string',
+    inspectPinnedClientVersion('app/lib/example.ts', pinnedBuild),
+    1
+  )
+  expectProblems(
+    'rejects a new hard-coded config hash',
+    inspectPinnedClientVersion('supabase/functions/example.ts', pinnedHash),
+    1
+  )
+  expectProblems(
+    'accepts an inventoried client version',
+    inspectPinnedClientVersion('app/lib/loki/client.ts', pinnedBuild),
+    0
+  )
+  expectProblems(
+    'rejects an inventory entry that no longer applies',
+    inspectPinnedClientVersion(
+      'app/lib/loki/client.ts',
+      'const buildString = await resolveBuildString()'
+    ),
+    1
+  )
+  expectProblems(
+    'ignores passed-through versions and test data',
+    [
+      ...inspectPinnedClientVersion(
+        'app/lib/example.ts',
+        "buildString: device.buildString, multiConfigVersion: ''"
+      ),
+      ...inspectPinnedClientVersion('app/lib/example.test.ts', pinnedBuild)
+    ],
+    0
+  )
+
   if (failed > 0) {
     console.error(`upstream identity self-test failed (${failed})`)
     process.exit(1)
@@ -281,7 +359,7 @@ if (mode === '--selftest') {
     process.exit(1)
   }
   console.log(
-    `Upstream identity: no borrowed game-client identity across ${trackedSourceFiles(ROOT).length} tracked source files; application identity pinned`
+    `Upstream identity: no borrowed game-client identity across ${trackedSourceFiles(ROOT).length} tracked source files; application identity pinned; ${PINNED_CLIENT_VERSION_FILES.size} files still hard-code an unverified client version`
   )
 } else {
   console.error('usage: check-upstream-identity.mjs [--selftest|--scan]')

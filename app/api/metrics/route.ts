@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Errors } from '@/app/lib/errors/AppError'
 import { Gauge, Counter, collectDefaultMetrics } from 'prom-client'
 import { register } from '@/app/lib/metrics/registry'
+// Registers the freshness series even when nothing in this process has loaded.
+import '@/app/lib/metrics/version-freshness'
 import { serviceDb } from '@/app/lib/db'
 import {
   checkCloudflaredTunnel,

@@ -1,5 +1,9 @@
 import { edgeProviderFetch } from './provider-fetch.ts'
 import {
+  describeConfigCopy,
+  readConfigProvenance
+} from './version-freshness.ts'
+import {
   decodeBase64,
   OVERRIDE_BYTES_ENV,
   OVERRIDE_DIR_ENV,
@@ -67,15 +71,11 @@ const readOverrideGlobalConfig = async (): Promise<unknown | null> => {
       .pipeThrough(new DecompressionStream('gzip'))
     const text = await new Response(decompressed).text()
     const parsed = JSON.parse(text) as unknown
-    const configVersion =
-      parsed &&
-      typeof parsed === 'object' &&
-      typeof (parsed as Record<string, unknown>).configVersion === 'string'
-        ? (parsed as Record<string, unknown>).configVersion
-        : null
+    const provenance = readConfigProvenance(parsed)
     console.info('[loki-build-version] override loaded', {
       source,
-      configVersion
+      configVersion: provenance.configVersion,
+      ...describeConfigCopy(provenance, now)
     })
     cachedOverride = { value: parsed, expiresAt: now + BUILD_CACHE_TTL_MS }
     return parsed
@@ -143,7 +143,13 @@ export async function getRecommendedLokiBuildString(
     }
 
     const data = await response.json()
-    const value = extractBuildString(data, platform) ?? DEFAULT_BUILD_STRING
+    const listed = extractBuildString(data, platform)
+    if (!listed)
+      console.warn(
+        '[loki-build-version] upstream lists no build string — using pinned default',
+        { platform }
+      )
+    const value = listed ?? DEFAULT_BUILD_STRING
     cachedBuild = { value, expiresAt: now + BUILD_CACHE_TTL_MS, platform }
     return value
   } catch (error) {
