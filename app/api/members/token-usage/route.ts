@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server'
 import { getTokenUsage, type TokenUsageData } from '@/app/lib/data/token-usage'
+import {
+  tokenIdentityKey,
+  uniqueTokenRows
+} from '@/app/lib/data/token-identity'
 import { serviceDb } from '@/app/lib/db'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('api.members.token-usage')
@@ -104,14 +108,13 @@ async function computeTokenUsagePayload(
   }
   const { players: availabilityPlayers } = statusResult.value
 
-  // Names are not unique, so usage is matched by player ID or not at all.
-  const usageByPlayerId = new Map<string, TokenUsageData>()
-  for (const row of usage) {
-    if (row.player_id) usageByPlayerId.set(row.player_id, row)
-  }
+  // Split or erased rows must not override a verified status by arbitrary order.
+  const usageByPlayerId = uniqueTokenRows(usage)
 
   const payload: TokenUsagePayloadRow[] = availabilityPlayers.map((player) => {
-    const usageRow = usageByPlayerId.get(player.player_id)
+    const usageRow = usageByPlayerId.get(
+      tokenIdentityKey(player.player_id, player.display_name) ?? ''
+    )
 
     return {
       display_name: player.display_name || '',

@@ -1,6 +1,7 @@
 import { db } from '@/app/lib/db'
 import { calculateTokenAvailability } from '@/app/lib/calculations/token-calculation'
 import { normalizeGuildIdentifier } from '@/app/lib/format/guild'
+import { tokenIdentityKey } from './token-identity'
 
 export interface TokenAvailabilityRow {
   player_id: string
@@ -33,8 +34,6 @@ export async function getTokenUsageOverlay(
     .order('startedOn', { ascending: false })
 
   // Use the stable player ID; retain the erasure boundary for tombstoned history.
-  const battleKey = (id: string, name: string | null) =>
-    JSON.stringify([id, name?.startsWith('[DELETED_USER_') ? name : null])
   const battlesByPlayerId = new Map<
     string,
     {
@@ -45,8 +44,8 @@ export async function getTokenUsageOverlay(
   >()
   if (Array.isArray(rawBattles)) {
     rawBattles.forEach((row) => {
-      if (!row.userId) return
-      const key = battleKey(row.userId, row.displayName)
+      const key = tokenIdentityKey(row.userId, row.displayName)
+      if (key === null) return
       const arr = battlesByPlayerId.get(key) || []
       arr.push({
         displayName: row.displayName ?? '',
@@ -59,7 +58,9 @@ export async function getTokenUsageOverlay(
 
   return usage.map((row) => {
     const avail = calculateTokenAvailability(
-      battlesByPlayerId.get(battleKey(row.player_id, row.display_name)) || []
+      battlesByPlayerId.get(
+        tokenIdentityKey(row.player_id, row.display_name) ?? ''
+      ) || []
     )
 
     return {

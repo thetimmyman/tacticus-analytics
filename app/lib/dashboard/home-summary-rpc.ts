@@ -1,5 +1,9 @@
 import { getTokenUsage } from '@/app/lib/data/token-usage'
 import { getTokenUsageOverlay } from '@/app/lib/data/token-usage-overlay'
+import {
+  tokenIdentityKey,
+  uniqueTokenRows
+} from '@/app/lib/data/token-identity'
 import { getPlayerPerformanceSummaryRPC } from '@/app/lib/calculations/experimental/player-performance-summary'
 import { db, serviceDb } from '@/app/lib/db'
 import { recordCalculationMetric } from '@/app/lib/calculations/metrics'
@@ -143,9 +147,8 @@ export async function getLandingPageRpcData(
   }
 
   // Token rows carry the Tacticus player ID, not the auth user_id. Names are not unique.
-  const personalEntry = profile.player_id
-    ? tokenUsage.find((t) => t.player_id === profile.player_id)
-    : undefined
+  const personalKey = tokenIdentityKey(profile.player_id, profile.display_name)
+  const personalEntry = uniqueTokenRows(tokenUsage).get(personalKey ?? '')
   const playerDisplayName = profile.display_name || personalEntry?.display_name
   const maxTokensInGuild =
     tokenUsage.length > 0
@@ -289,9 +292,7 @@ export async function getLandingPageRpcData(
   const overlay = await measure('home-rpc.getTokenUsageOverlay', () =>
     getTokenUsageOverlay(profile.guild_code!, season)
   )
-  const personalOverlay = personalEntry?.player_id
-    ? overlay.find((row) => row.player_id === personalEntry.player_id)
-    : undefined
+  const personalOverlay = uniqueTokenRows(overlay).get(personalKey ?? '')
   const tokenData: LandingPageData['tokenData'] =
     personalEntry && personalOverlay
       ? {

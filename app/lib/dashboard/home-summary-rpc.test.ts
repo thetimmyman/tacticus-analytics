@@ -208,6 +208,31 @@ describe('getLandingPageRpcData progression degradation', () => {
       expect(result.tokenData?.guildRaid.current).toBe(1)
     })
 
+    it('does not attach erased history or ambiguous split rows to a current identity', async () => {
+      const own = 'player-own'
+      const erased = '[DELETED_USER_1770000000000]'
+      mocks.getTokenUsage.mockResolvedValue([
+        { ...usage(own, 9), display_name: erased },
+        usage(own, 4)
+      ])
+      mocks.getTokenUsageOverlay.mockResolvedValue([
+        { ...balance(own, 3), display_name: erased },
+        balance(own, 1)
+      ])
+      const current = await load(own)
+      expect(current.personalStats.tokensUsed).toBe(4)
+      expect(current.tokenData?.guildRaid.current).toBe(1)
+
+      mocks.getTokenUsage.mockResolvedValue([
+        usage(own, 4),
+        { ...usage(own, 9), display_name: 'Earlier name' }
+      ])
+      mocks.getTokenUsageOverlay.mockResolvedValue([balance(own, 1)])
+      const ambiguous = await load(own)
+      expect(ambiguous.personalStats.tokensUsed).toBeNull()
+      expect(ambiguous.tokenData).toBeUndefined()
+    })
+
     it('does not match rows for a profile with no player ID', async () => {
       mocks.getTokenUsage.mockResolvedValue([usage('', 9)])
       mocks.getTokenUsageOverlay.mockResolvedValue([balance('', 3)])
