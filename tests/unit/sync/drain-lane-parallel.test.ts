@@ -244,7 +244,11 @@ describe('parallel drain lanes', () => {
   })
 
   it('releases the claim through fail_job when a deferral cannot be written', async () => {
-    const rows = [job('a', 'TESTGUILD'), job('b', 'TESTGUILD')]
+    const provider_hold_until = '2026-01-01T01:00:00.000Z'
+    const rows = [
+      job('a', 'TESTGUILD'),
+      { ...job('b', 'TESTGUILD'), progress: { provider_hold_until } }
+    ]
     const rpc = vi.fn(async (name: string, _args?: unknown) =>
       name === 'claim_next_job'
         ? { data: rows.shift() ?? null, error: null }
@@ -276,7 +280,10 @@ describe('parallel drain lanes', () => {
 
     const failCalls = rpc.mock.calls.filter(([name]) => name === 'fail_job')
     expect(failCalls).toHaveLength(1)
-    expect(failCalls[0][1]).toMatchObject({ p_job_id: 'b' })
+    expect(failCalls[0][1]).toMatchObject({
+      p_job_id: 'b',
+      p_progress: { provider_hold_until }
+    })
     expect(results.map((result) => result.stoppedReason)).toContain(
       'claim_error'
     )

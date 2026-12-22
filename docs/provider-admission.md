@@ -72,11 +72,15 @@ fails, it sends nothing. A held job is parked until the hold ends and gets its
 attempt back. This covers a crash or reset, another job type, and a new job queued
 after the last attempt failed.
 
+Every later write to that job carries the hold along, so putting it back for another
+reason, or a failed read, does not lose it.
+
 What it does not cover:
 
 - Edge functions and a user's own sync neither read nor save this hold. `enforce`
   covers them once enrolled.
 - General work queue jobs wait on their own row only.
+- A 429 on `/guild` alone, when the raid read next to it succeeds, is not passed on.
 - Two jobs already sending when the 429 arrives both finish their requests.
 - The hold belongs to the guild, so replacing the key does not clear it early.
 - Failed rows are deleted after three days. A longer hold survives only if another

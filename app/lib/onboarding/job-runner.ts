@@ -52,9 +52,25 @@ type OnboardingProgressClient = {
       options: { body: Record<string, unknown> }
     ) => Promise<{
       data: SyncEdgeResponse | null
-      error: { message: string } | null
+      /** A function error carries its HTTP response as `context`. */
+      error: { message: string; context?: unknown } | null
     }>
   }
+}
+
+/** What the edge says when the provider is limiting requests; nothing else is shown. */
+async function providerHoldMessage(
+  context: unknown
+): Promise<string | undefined> {
+  if (!(context instanceof Response)) return undefined
+  const body = (await context.json().catch(() => null)) as {
+    error?: unknown
+    retry_after_seconds?: unknown
+  } | null
+  return typeof body?.retry_after_seconds === 'number' &&
+    typeof body.error === 'string'
+    ? body.error
+    : undefined
 }
 
 export async function processGuildInitialSyncJob({
@@ -112,7 +128,9 @@ export async function processGuildInitialSyncJob({
 
       if (functionError) {
         failureMessage =
-          functionError.message || 'Edge function invocation failed'
+          (await providerHoldMessage(functionError.context)) ||
+          functionError.message ||
+          'Edge function invocation failed'
         logger.error(
           {
             jobId: job.id,

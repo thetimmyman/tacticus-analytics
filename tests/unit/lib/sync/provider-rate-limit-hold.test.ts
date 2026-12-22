@@ -13,9 +13,12 @@ vi.mock('@/app/lib/sync/tacticus-api-client', () => ({
   fetchTacticusApi: send
 }))
 
+import { deferSyncJob } from '@/app/lib/sync/sync-job-defer'
 import { processJob } from '@/app/lib/sync/sync-worker-service'
+import { parseSyncJob } from '@/app/lib/sync/worker-utils'
 import type {
   ServiceSupabaseClient,
+  SyncJob,
   SyncJobType
 } from '@/app/lib/sync/worker-types'
 
@@ -37,6 +40,7 @@ interface QueueRow {
 function queue() {
   const rows: QueueRow[] = []
   let holdReadError: { message: string } | null = null
+  let guildReadError: { message: string } | null = null
   const updates: Partial<QueueRow>[] = []
 
   const from = (table: string) => {
@@ -89,12 +93,14 @@ function queue() {
       single: async () =>
         table === 'guild_config'
           ? {
-              data: {
-                guild_code: guild,
-                guild_id: guildId(guild),
-                api_key_encrypted: `key-${guild}`
-              },
-              error: null
+              data: guildReadError
+                ? null
+                : {
+                    guild_code: guild,
+                    guild_id: guildId(guild),
+                    api_key_encrypted: `key-${guild}`
+                  },
+              error: guildReadError
             }
           : {
               data: rows.find((row) => checks.every((check) => check(row))),
@@ -128,7 +134,10 @@ function queue() {
   return {
     rows,
     updates,
+    client,
     breakHoldReads: () => (holdReadError = { message: 'synthetic' }),
+    breakGuildReads: () => (guildReadError = { message: 'synthetic' }),
+    repairReads: () => (holdReadError = guildReadError = null),
     enqueue(guild: string, job_type: SyncJobType, attempts = 0) {
       const row: QueueRow = {
         id: `job-${rows.length}`,
@@ -143,18 +152,19 @@ function queue() {
       rows.push(row)
       return row
     },
-    /** Claims the row as claim_next_job does, then runs it. */
-    async work(row: QueueRow) {
+    /** Claims the row as claim_next_job does. */
+    claim(row: QueueRow): SyncJob {
       Object.assign(row, {
         status: 'processing',
         worker_id: 'worker',
         attempts: row.attempts + 1
       })
-      return processJob(
-        { id: row.id, guild_code: row.guild_code, job_type: row.job_type },
-        client,
-        'worker'
-      )
+      const job = parseSyncJob(row)
+      if (!job) throw new Error('synthetic row was not claimable')
+      return job
+    },
+    async work(row: QueueRow) {
+      return processJob(this.claim(row), client, 'worker')
     }
   }
 }
@@ -253,6 +263,50 @@ describe('a sync job the provider rate limited', () => {
     await db.work(row)
     expect(send).not.toHaveBeenCalled()
     expect(row).toMatchObject({ status: 'pending', attempts: 1 })
+  })
+
+  it('keeps the hold when the job is put back for another reason', async () => {
+    const { db, row } = await limited(3600)
+    vi.setSystemTime(START + 60_000)
+    await deferSyncJob(db.claim(row), db.client, 'worker', {
+      delayMs: 30_000,
+      reason: 'guild_in_flight'
+    })
+    expect(row.progress).toMatchObject({ reason: 'guild_in_flight' })
+
+    vi.setSystemTime(START + 90_000)
+    const other = db.enqueue('GUILD_A', 'realtime_sync')
+    await db.work(other)
+    await db.work(row)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(secondsAfterStart(other.scheduled_for)).toBe(3600 + 15)
+    expect(secondsAfterStart(row.scheduled_for)).toBe(3600 + 15)
+  })
+
+  it.each(['breakGuildReads', 'breakHoldReads'] as const)(
+    'keeps the hold when the next claim fails before the check (%s)',
+    async (breakReads) => {
+      const { db, row } = await limited(3600)
+      vi.setSystemTime(START + 60_000)
+      db[breakReads]()
+      await db.work(row)
+      db.repairReads()
+
+      vi.setSystemTime(START + 300_000)
+      await db.work(row)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(secondsAfterStart(row.scheduled_for)).toBe(3600 + 15)
+    }
+  )
+
+  it('replaces an ended hold with the next one', async () => {
+    const { db, row } = await limited(3600)
+    vi.setSystemTime(START + 3_616_000)
+    send.mockRejectedValueOnce(new ProviderRateLimitError(600))
+    await db.work(row)
+    expect(secondsAfterStart(row.progress.provider_hold_until)).toBe(
+      3616 + 600 + 15
+    )
   })
 
   it('keeps a hold of many months whole', async () => {

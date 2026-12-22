@@ -2,7 +2,7 @@
 // its own worker_id: complete_job()/fail_job() match on (job_id, worker_id).
 import { createComponentLogger } from '@/app/lib/logging'
 import { processJob } from './sync-worker-service'
-import { deferSyncJob } from './sync-job-defer'
+import { carriedProviderHold, deferSyncJob } from './sync-job-defer'
 import { callRpc, parseSyncJob } from './worker-utils'
 import type {
   ServiceSupabaseClient,
@@ -147,7 +147,7 @@ export async function runDrainLane(
           p_job_id: typedJob.id,
           p_worker_id: workerIdForLane,
           p_error: 'guild_in_flight deferral failed',
-          p_progress: {}
+          p_progress: carriedProviderHold(typedJob)
         }).catch(() => undefined)
         stoppedReason = 'claim_error'
         break

@@ -26,7 +26,8 @@ export function parseSyncJob(
     payload,
     started_at,
     attempts,
-    max_attempts
+    max_attempts,
+    progress
   } = claimedJob
   if (!id || !guild_code || !job_type) {
     return null
@@ -50,6 +51,9 @@ export function parseSyncJob(
     max_attempts >= 1
       ? max_attempts
       : undefined
+  const providerHoldUntil = (
+    progress as { provider_hold_until?: unknown } | null | undefined
+  )?.provider_hold_until
   const hasClaimGeneration =
     claimStartedAt !== undefined && claimAttempts !== undefined
 
@@ -58,6 +62,7 @@ export function parseSyncJob(
     guild_code,
     job_type,
     payload: payload ?? null,
+    ...(typeof providerHoldUntil === 'string' && { providerHoldUntil }),
     ...(hasClaimGeneration && {
       claimStartedAt,
       claimAttempts,

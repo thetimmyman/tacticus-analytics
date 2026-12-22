@@ -84,6 +84,8 @@ export interface SyncJob {
   claimAttempts?: number
   /** max_attempts value from that same claim when valid. */
   claimMaxAttempts?: number
+  /** The provider hold this row carried when claimed; it may have ended. */
+  providerHoldUntil?: string
   /** Epoch ms by which a completion-reconciliation read must finish. */
   reconciliationDeadlineMs?: number
 }
@@ -101,6 +103,7 @@ export interface SyncQueueClaimRow {
   started_at?: unknown
   attempts?: unknown
   max_attempts?: unknown
+  progress?: unknown
 }
 
 export interface RpcError {

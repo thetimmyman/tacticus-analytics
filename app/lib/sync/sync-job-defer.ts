@@ -9,6 +9,17 @@ interface DeferOptions {
   progress?: Record<string, unknown>
 }
 
+/**
+ * Every write to a job replaces its whole progress, and this row may be the only
+ * record of the guild's hold. Spread it first, so a newer hold wins; one that
+ * has ended is ignored by the check below.
+ */
+export function carriedProviderHold(job: SyncJob): Record<string, unknown> {
+  return job.providerHoldUntil === undefined
+    ? {}
+    : { provider_hold_until: job.providerHoldUntil }
+}
+
 export async function deferSyncJob(
   job: SyncJob,
   supabase: ServiceSupabaseClient,
@@ -44,6 +55,7 @@ export async function deferSyncJob(
       progress: {
         deferred: true,
         reason: options.reason,
+        ...carriedProviderHold(job),
         ...options.progress,
         deferred_by: workerId,
         deferred_at: deferredAt.toISOString()
