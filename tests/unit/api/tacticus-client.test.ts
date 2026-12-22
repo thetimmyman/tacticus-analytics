@@ -153,56 +153,6 @@ describe('TacticusAPIClient', () => {
     vi.restoreAllMocks()
   })
 
-  describe('validateApiKey', () => {
-    it('returns true when API key is valid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: true
-      })
-
-      const { TacticusAPIClient } =
-        await import('@/app/lib/api/tacticus-client')
-      const client = new TacticusAPIClient()
-      const result = await client.validateApiKey(validApiKey)
-
-      expect(result).toBe(true)
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://api.tacticus.test/player',
-        expect.objectContaining({
-          method: 'GET',
-          headers: expect.objectContaining({
-            Accept: 'application/json',
-            'X-API-KEY': validApiKey
-          })
-        })
-      )
-    })
-
-    it('returns false when API key is invalid', async () => {
-      mockFetch.mockResolvedValue({
-        ok: false,
-        status: 401
-      })
-
-      const { TacticusAPIClient } =
-        await import('@/app/lib/api/tacticus-client')
-      const client = new TacticusAPIClient()
-      const result = await client.validateApiKey('invalid-key')
-
-      expect(result).toBe(false)
-    })
-
-    it('returns false when fetch throws error', async () => {
-      mockFetch.mockRejectedValue(new Error('Network error'))
-
-      const { TacticusAPIClient } =
-        await import('@/app/lib/api/tacticus-client')
-      const client = new TacticusAPIClient()
-      const result = await client.validateApiKey(validApiKey)
-
-      expect(result).toBe(false)
-    })
-  })
-
   describe('getPlayer', () => {
     it('returns player data when response contains nested player object', async () => {
       mockFetch.mockResolvedValue({
@@ -505,7 +455,8 @@ describe('TacticusAPIClient', () => {
     it('returns null for unexpected response format', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
-        json: vi.fn().mockResolvedValue({ unexpected: 'data' })
+        status: 200,
+        json: vi.fn().mockResolvedValue({ unexpected: 'private-payload' })
       })
       mockWithRetry.mockImplementation(async (fn: () => Promise<unknown>) =>
         fn()
@@ -517,6 +468,9 @@ describe('TacticusAPIClient', () => {
       const result = await client.getPlayerWithRetry(validApiKey)
 
       expect(result).toBeNull()
+      expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain(
+        'private-payload'
+      )
     })
   })
 
@@ -681,14 +635,10 @@ describe('TacticusAPIClient', () => {
       expect(result?.entries[0]?.completedOn).toBe(1704067500)
     })
 
-    it('returns null when response is not ok', async () => {
-      mockFetch.mockResolvedValue({
-        ok: false,
-        status: 403,
-        statusText: 'Forbidden',
-        url: 'https://api.tacticus.test/guildRaid',
-        text: vi.fn().mockResolvedValue('Access denied')
-      })
+    it.each([403, 500])('returns null without logging a %s body', async (s) => {
+      mockFetch.mockResolvedValue(
+        new Response('private-error-body', { status: s })
+      )
 
       const { TacticusAPIClient } =
         await import('@/app/lib/api/tacticus-client')
@@ -696,23 +646,12 @@ describe('TacticusAPIClient', () => {
       const result = await client.getCurrentGuildRaid(validApiKey)
 
       expect(result).toBeNull()
-    })
-
-    it('handles error reading response body gracefully', async () => {
-      mockFetch.mockResolvedValue({
-        ok: false,
-        status: 500,
-        statusText: 'Server Error',
-        url: 'https://api.tacticus.test/guildRaid',
-        text: vi.fn().mockRejectedValue(new Error('Cannot read'))
-      })
-
-      const { TacticusAPIClient } =
-        await import('@/app/lib/api/tacticus-client')
-      const client = new TacticusAPIClient()
-      const result = await client.getCurrentGuildRaid(validApiKey)
-
-      expect(result).toBeNull()
+      expect(
+        JSON.stringify([
+          mockLogger.error.mock.calls,
+          mockLogger.warn.mock.calls
+        ])
+      ).not.toContain('private-error-body')
     })
 
     it('returns null and logs details when fetch throws Error', async () => {

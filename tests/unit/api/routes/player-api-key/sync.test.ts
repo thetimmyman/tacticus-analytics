@@ -3,13 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 let mockCreateClient: ReturnType<typeof vi.fn>
 let mockGetPlayerApiKey: ReturnType<typeof vi.fn>
 let mockTacticusAPI: {
-  getPlayer: ReturnType<typeof vi.fn>
-  validateApiKey: ReturnType<typeof vi.fn>
+  getPlayerResult: ReturnType<typeof vi.fn>
   getCurrentGuildRaid: ReturnType<typeof vi.fn>
 }
 
 describe('POST /api/player-api-key/sync', () => {
   let POST: () => Promise<Response>
+  let ProviderAdmissionError: typeof import('@/supabase/functions/_shared/provider-admission').ProviderAdmissionError
   let mockSupabase: {
     auth: { getUser: ReturnType<typeof vi.fn> }
     from: ReturnType<typeof vi.fn>
@@ -23,8 +23,7 @@ describe('POST /api/player-api-key/sync', () => {
     mockCreateClient = vi.fn()
     mockGetPlayerApiKey = vi.fn()
     mockTacticusAPI = {
-      getPlayer: vi.fn(),
-      validateApiKey: vi.fn(),
+      getPlayerResult: vi.fn(),
       getCurrentGuildRaid: vi.fn()
     }
 
@@ -68,6 +67,9 @@ describe('POST /api/player-api-key/sync', () => {
 
     mockCreateClient.mockResolvedValue(mockSupabase)
 
+    // Imported after the module reset so it is the class the route checks against.
+    ;({ ProviderAdmissionError } =
+      await import('@/supabase/functions/_shared/provider-admission'))
     const routeModule = await import('@/app/api/player-api-key/sync/route')
     POST = routeModule.POST
   })
@@ -189,7 +191,7 @@ describe('POST /api/player-api-key/sync', () => {
       expect(body.error.code).toBe(2001) // VALIDATION
     })
 
-    it('returns 401 when API key is invalid', async () => {
+    it.each([401, 403])('marks the key invalid on a %s', async (status) => {
       const playerMappingData = {
         tacticus_api_key_encrypted: 'encrypted',
         player_id: 'player-123',
@@ -209,15 +211,24 @@ describe('POST /api/player-api-key/sync', () => {
         return chain
       }
 
-      mockSupabase.from.mockReturnValue(createFromChain())
+      const mapping = createFromChain()
+      mockSupabase.from.mockReturnValue(mapping)
       mockGetPlayerApiKey.mockResolvedValue('decrypted-key')
-      mockTacticusAPI.validateApiKey.mockResolvedValue(false)
+      mockTacticusAPI.getPlayerResult.mockResolvedValue({
+        player: null,
+        status
+      })
 
       const response = await POST()
       const body = await response.json()
 
       expect(response.status).toBe(401)
       expect(body.error.code).toBe(1001) // UNAUTHORIZED
+      expect(mapping.update).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ api_key_is_valid: false })
+      )
+      expect(mockTacticusAPI.getPlayerResult).toHaveBeenCalledTimes(1)
+      expect(mockTacticusAPI.getCurrentGuildRaid).not.toHaveBeenCalled()
     })
   })
 
@@ -228,40 +239,83 @@ describe('POST /api/player-api-key/sync', () => {
       })
     })
 
-    it('returns 503 when player data fetch fails', async () => {
-      let callCount = 0
-      mockSupabase.from.mockImplementation(() => {
-        callCount++
-        if (callCount === 1) {
-          return {
-            select: vi.fn().mockReturnThis(),
-            eq: vi.fn().mockReturnThis(),
-            single: vi.fn().mockResolvedValue({
-              data: {
-                tacticus_api_key_encrypted: 'encrypted',
-                player_id: 'player-123',
-                display_name: 'TestPlayer',
-                guild_code: 'TEST'
-              },
-              error: null
-            })
-          }
-        }
-        return {
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockReturnThis(),
-          single: vi.fn().mockResolvedValue({ data: null, error: null })
-        }
-      })
+    const mappingRow = {
+      tacticus_api_key_encrypted: 'encrypted',
+      player_id: 'player-123',
+      display_name: 'TestPlayer',
+      guild_code: null
+    }
+
+    function mappingTable() {
+      const chain: any = {
+        error: null,
+        select: vi.fn(() => chain),
+        eq: vi.fn(() => chain),
+        single: vi.fn().mockResolvedValue({ data: mappingRow, error: null }),
+        update: vi.fn(() => chain)
+      }
+      mockSupabase.from.mockReturnValue(chain)
       mockGetPlayerApiKey.mockResolvedValue('decrypted-key')
-      mockTacticusAPI.validateApiKey.mockResolvedValue(true)
-      mockTacticusAPI.getPlayer.mockResolvedValue(null)
+      return chain
+    }
+
+    it.each([
+      ['a rate limit', 429, 'Tacticus is limiting requests right now'],
+      ['an outage', 502, 'Tacticus did not return your player data'],
+      ['no response', null, 'Tacticus did not return your player data'],
+      ['an unreadable reply', 200, 'Tacticus did not return your player data']
+    ])(
+      'keeps the key and asks to retry later after %s',
+      async (_name, status, message) => {
+        const mapping = mappingTable()
+        mockTacticusAPI.getPlayerResult.mockResolvedValue({
+          player: null,
+          status
+        })
+
+        const response = await POST()
+        const body = await response.json()
+
+        expect(response.status).toBe(503)
+        expect(body.error.code).toBe(4001) // EXTERNAL_API_ERROR
+        expect(body.error.message).toContain(message)
+        expect(mapping.update).not.toHaveBeenCalled()
+        expect(mockTacticusAPI.getPlayerResult).toHaveBeenCalledTimes(1)
+        expect(mockTacticusAPI.getCurrentGuildRaid).not.toHaveBeenCalled()
+      }
+    )
+
+    it('keeps the key when local admission refuses the player read', async () => {
+      const mapping = mappingTable()
+      mockTacticusAPI.getPlayerResult.mockRejectedValue(
+        new ProviderAdmissionError(900)
+      )
 
       const response = await POST()
       const body = await response.json()
 
       expect(response.status).toBe(503)
-      expect(body.error.code).toBe(4001) // EXTERNAL_API_ERROR
+      expect(body.error.message).toContain(
+        'Tacticus is limiting requests right now'
+      )
+      expect(mapping.update).not.toHaveBeenCalled()
+    })
+
+    it('keeps the token status when admission refuses only the raid read', async () => {
+      mappingTable()
+      mockTacticusAPI.getPlayerResult.mockResolvedValue({
+        player: { progress: { guildRaid: { tokens: { current: 2 } } } },
+        status: 200
+      })
+      mockTacticusAPI.getCurrentGuildRaid.mockRejectedValue(
+        new ProviderAdmissionError(900)
+      )
+
+      const response = await POST()
+      const body = await response.json()
+
+      expect(response.status).toBe(200)
+      expect(body.tokenInfo.tokensAvailable).toBe(2)
     })
   })
 
@@ -287,8 +341,10 @@ describe('POST /api/player-api-key/sync', () => {
         data: { user: { id: 'user-123' } }
       })
       mockGetPlayerApiKey.mockResolvedValue('decrypted-key')
-      mockTacticusAPI.validateApiKey.mockResolvedValue(true)
-      mockTacticusAPI.getPlayer.mockResolvedValue(mockPlayerData)
+      mockTacticusAPI.getPlayerResult.mockResolvedValue({
+        player: mockPlayerData,
+        status: 200
+      })
     })
 
     it('syncs token status successfully without guild raid data', async () => {
@@ -582,7 +638,10 @@ describe('POST /api/player-api-key/sync', () => {
           expedition: { tokens: { current: 2, nextTokenInSeconds: 2400 } }
         }
       }
-      mockTacticusAPI.getPlayer.mockResolvedValue(fullPlayerData)
+      mockTacticusAPI.getPlayerResult.mockResolvedValue({
+        player: fullPlayerData,
+        status: 200
+      })
 
       mockSupabase.from.mockImplementation((table: string) => {
         if (table === 'player_mapping') {
@@ -640,12 +699,14 @@ describe('POST /api/player-api-key/sync', () => {
         data: { user: { id: 'user-123' } }
       })
       mockGetPlayerApiKey.mockResolvedValue('decrypted-key')
-      mockTacticusAPI.validateApiKey.mockResolvedValue(true)
-      mockTacticusAPI.getPlayer.mockResolvedValue({
-        progress: {
-          guildRaid: {
-            tokens: { current: 2 },
-            bombTokens: { current: 1 }
+      mockTacticusAPI.getPlayerResult.mockResolvedValue({
+        status: 200,
+        player: {
+          progress: {
+            guildRaid: {
+              tokens: { current: 2 },
+              bombTokens: { current: 1 }
+            }
           }
         }
       })
@@ -720,12 +781,14 @@ describe('POST /api/player-api-key/sync', () => {
         data: { user: { id: 'user-123' } }
       })
       mockGetPlayerApiKey.mockResolvedValue('decrypted-key')
-      mockTacticusAPI.validateApiKey.mockResolvedValue(true)
-      mockTacticusAPI.getPlayer.mockResolvedValue({
-        progress: {
-          guildRaid: {
-            tokens: { current: 2 },
-            bombTokens: { current: 1 }
+      mockTacticusAPI.getPlayerResult.mockResolvedValue({
+        status: 200,
+        player: {
+          progress: {
+            guildRaid: {
+              tokens: { current: 2 },
+              bombTokens: { current: 1 }
+            }
           }
         }
       })
@@ -784,12 +847,14 @@ describe('POST /api/player-api-key/sync', () => {
         data: { user: { id: 'user-123' } }
       })
       mockGetPlayerApiKey.mockResolvedValue('decrypted-key')
-      mockTacticusAPI.validateApiKey.mockResolvedValue(true)
-      mockTacticusAPI.getPlayer.mockResolvedValue({
-        progress: {
-          guildRaid: {
-            tokens: { current: 3 },
-            bombTokens: { current: 1 }
+      mockTacticusAPI.getPlayerResult.mockResolvedValue({
+        status: 200,
+        player: {
+          progress: {
+            guildRaid: {
+              tokens: { current: 3 },
+              bombTokens: { current: 1 }
+            }
           }
         }
       })
