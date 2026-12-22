@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server'
 import { getTokenUsage, type TokenUsageData } from '@/app/lib/data/token-usage'
+import {
+  tokenIdentityKey,
+  uniqueTokenRows
+} from '@/app/lib/data/token-identity'
 import { serviceDb } from '@/app/lib/db'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('api.members.token-usage')
@@ -104,31 +108,16 @@ async function computeTokenUsagePayload(
   }
   const { players: availabilityPlayers } = statusResult.value
 
-  // Separate namespaces so a display name cannot shadow another player's stable id.
-  const usageByPlayerId = new Map<string, TokenUsageData>()
-  const usageByDisplayName = new Map<string, TokenUsageData>()
-  const usageByNormalizedName = new Map<string, TokenUsageData>()
-  const normalize = (value?: string | null) =>
-    (value ?? '').trim().toLowerCase()
-  usage.forEach((row) => {
-    if (row.display_name) usageByDisplayName.set(row.display_name, row)
-    if (row.player_id) usageByPlayerId.set(row.player_id, row)
-    const userId =
-      'user_id' in row && typeof row.user_id === 'string' ? row.user_id : null
-    if (userId) usageByPlayerId.set(userId, row)
-    const norm = normalize(row.display_name)
-    if (norm) usageByNormalizedName.set(norm, row)
-  })
+  // Split or erased rows must not override a verified status by arbitrary order.
+  const usageByPlayerId = uniqueTokenRows(usage)
 
   const payload: TokenUsagePayloadRow[] = availabilityPlayers.map((player) => {
-    const name = player.display_name || ''
-    const usageRow =
-      (player.player_id ? usageByPlayerId.get(player.player_id) : undefined) ||
-      usageByDisplayName.get(name) ||
-      usageByNormalizedName.get(normalize(name))
+    const usageRow = usageByPlayerId.get(
+      tokenIdentityKey(player.player_id, player.display_name) ?? ''
+    )
 
     return {
-      display_name: name,
+      display_name: player.display_name || '',
       player_id: player.player_id || null,
       tokens_used: usageRow?.tokens_used ?? player.tokens_used ?? 0,
       max_possible: usageRow?.max_possible ?? player.max_possible ?? 0,

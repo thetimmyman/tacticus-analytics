@@ -623,6 +623,129 @@ describe('GET /api/members/token-usage', () => {
       )
     })
 
+    it('never gives a player the usage of someone else with the same name', async () => {
+      const usage = (
+        player_id: string,
+        display_name: string,
+        used: number
+      ) => ({
+        display_name,
+        player_id,
+        tokens_used: used,
+        max_possible: 21,
+        bombs_used: used,
+        bombs_available: 0,
+        boss_tokens: used,
+        prime_tokens: 0
+      })
+      const player = (player_id: string | null, display_name: string) => ({
+        player_id,
+        display_name,
+        tokens_available: 2,
+        token_next_in_seconds: null,
+        bombs_available: 1,
+        next_bomb_seconds: null,
+        data_source: 'live',
+        tokens_used: 0,
+        max_possible: 21
+      })
+      mockGetTokenUsage.mockResolvedValue([
+        usage('player-same-name', 'Twin', 10),
+        usage('player-other-case', 'SOLO', 7),
+        usage('', 'Usage without ID', 6),
+        usage('player-known', 'Status without ID', 5),
+        usage('player-exact', 'Renamed', 4)
+      ])
+      mockLoadGuildTokenStatuses.mockResolvedValue({
+        players: [
+          player('player-no-battles', 'Twin'),
+          player('player-also-none', 'solo'),
+          player('player-has-id', 'Usage without ID'),
+          player(null, 'Status without ID'),
+          player('', 'Usage without ID'),
+          player('player-exact', 'Old Name')
+        ],
+        debug: {}
+      })
+
+      const response = await GET(
+        new Request(
+          'http://localhost/api/members/token-usage?guild=TEST&season=147'
+        )
+      )
+      const body = await response.json()
+
+      expect(
+        body.map((row: Record<string, unknown>) => [
+          row.player_id,
+          row.tokens_used,
+          row.bombs_used,
+          row.boss_tokens
+        ])
+      ).toEqual([
+        ['player-no-battles', 0, 0, 0],
+        ['player-also-none', 0, 0, 0],
+        ['player-has-id', 0, 0, 0],
+        [null, 0, 0, 0],
+        [null, 0, 0, 0],
+        ['player-exact', 4, 4, 4]
+      ])
+    })
+
+    it('uses only unique stable identity rows and keeps erased history separate', async () => {
+      const usage = (
+        player_id: string,
+        display_name: string,
+        tokens_used: number
+      ) => ({
+        player_id,
+        display_name,
+        tokens_used,
+        max_possible: 21,
+        bombs_used: tokens_used,
+        bombs_available: 0
+      })
+      const erased = '[DELETED_USER_1770000000000]'
+      mockGetTokenUsage.mockResolvedValue([
+        usage('current', 'Name', 4),
+        usage('current', erased, 9),
+        usage('old', erased, 7),
+        usage('split', 'Name', 3),
+        usage('split', 'Earlier name', 8)
+      ])
+      mockLoadGuildTokenStatuses.mockResolvedValue({
+        players: ['current', 'old', 'split'].map((player_id) => ({
+          player_id,
+          display_name: 'Name',
+          tokens_available: 2,
+          token_next_in_seconds: null,
+          bombs_available: 1,
+          next_bomb_seconds: null,
+          data_source: 'live',
+          tokens_used: 2,
+          max_possible: 21
+        })),
+        debug: {}
+      })
+      const response = await GET(
+        new Request(
+          'http://localhost/api/members/token-usage?guild=TEST&season=148'
+        )
+      )
+      const rows = await response.json()
+      expect(
+        rows.map((row: Record<string, unknown>) => [
+          row.player_id,
+          row.tokens_used,
+          row.bombs_used
+        ])
+      ).toEqual([
+        ['current', 4, 4],
+        ['old', 2, 0],
+        ['split', 2, 0]
+      ])
+    })
+
     it('includes token availability calculations', async () => {
       mockLoadGuildTokenStatuses.mockResolvedValue({
         players: [

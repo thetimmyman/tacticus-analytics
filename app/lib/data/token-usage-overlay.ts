@@ -1,8 +1,10 @@
 import { db } from '@/app/lib/db'
 import { calculateTokenAvailability } from '@/app/lib/calculations/token-calculation'
 import { normalizeGuildIdentifier } from '@/app/lib/format/guild'
+import { tokenIdentityKey } from './token-identity'
 
 export interface TokenAvailabilityRow {
+  player_id: string
   display_name: string
   tokens_used: number
   max_possible: number
@@ -25,13 +27,14 @@ export async function getTokenUsageOverlay(
   const supabase = await db()
   const { data: rawBattles } = await supabase
     .from('EOT_GR_data')
-    .select('displayName, damageType, startedOn')
+    .select('userId, displayName, damageType, startedOn')
     .eq('Guild', normalizedGuild)
     .in('damageType', ['Battle', 'Bomb'])
-    .not('displayName', 'is', null)
+    .not('userId', 'is', null)
     .order('startedOn', { ascending: false })
 
-  const battlesByPlayer = new Map<
+  // Use the stable player ID; retain the erasure boundary for tombstoned history.
+  const battlesByPlayerId = new Map<
     string,
     {
       displayName: string
@@ -41,33 +44,27 @@ export async function getTokenUsageOverlay(
   >()
   if (Array.isArray(rawBattles)) {
     rawBattles.forEach((row) => {
-      const name = row.displayName
-      if (!name) return
-      const arr = battlesByPlayer.get(name) || []
+      const key = tokenIdentityKey(row.userId, row.displayName)
+      if (key === null) return
+      const arr = battlesByPlayerId.get(key) || []
       arr.push({
-        displayName: name,
+        displayName: row.displayName ?? '',
         damageType: row.damageType as 'Battle' | 'Bomb',
         startedOn: row.startedOn
       })
-      battlesByPlayer.set(name, arr)
+      battlesByPlayerId.set(key, arr)
     })
   }
 
-  const availabilityCache = new Map<
-    string,
-    ReturnType<typeof calculateTokenAvailability>
-  >()
-
   return usage.map((row) => {
-    const name = row.display_name || ''
-    let avail = availabilityCache.get(name)
-    if (!avail) {
-      const battles = battlesByPlayer.get(name) || []
-      avail = calculateTokenAvailability(battles)
-      availabilityCache.set(name, avail)
-    }
+    const avail = calculateTokenAvailability(
+      battlesByPlayerId.get(
+        tokenIdentityKey(row.player_id, row.display_name) ?? ''
+      ) || []
+    )
 
     return {
+      player_id: row.player_id,
       display_name: row.display_name,
       tokens_used: row.tokens_used,
       max_possible: row.max_possible,

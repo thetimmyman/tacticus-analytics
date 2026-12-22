@@ -166,6 +166,94 @@ describe('getLandingPageRpcData progression degradation', () => {
     })
   })
 
+  describe('personal tokens', () => {
+    const usage = (player_id: string, tokens_used: number) => ({
+      player_id,
+      display_name: 'SameName',
+      tokens_used,
+      max_possible: 6
+    })
+    const balance = (player_id: string, tokens_available: number) => ({
+      player_id,
+      display_name: 'SameName',
+      tokens_available,
+      bombs_available_live: 0
+    })
+    const load = (player_id: string) =>
+      getLandingPageRpcData(
+        {
+          guild_code: 'TEST',
+          user_id: 'auth-user',
+          player_id,
+          display_name: 'SameName',
+          cluster_code: null,
+          api_key_last_verified: null
+        } as never,
+        '104'
+      )
+
+    it('come from the caller’s player ID, not from a namesake listed first', async () => {
+      mocks.getTokenUsage.mockResolvedValue([
+        usage('player-other', 9),
+        usage('player-own', 4)
+      ])
+      mocks.getTokenUsageOverlay.mockResolvedValue([
+        balance('player-other', 3),
+        balance('player-own', 1)
+      ])
+
+      const result = await load('player-own')
+
+      expect(result.personalStats.tokensUsed).toBe(4)
+      expect(result.tokenData?.guildRaid.current).toBe(1)
+    })
+
+    it('does not attach erased history or ambiguous split rows to a current identity', async () => {
+      const own = 'player-own'
+      const erased = '[DELETED_USER_1770000000000]'
+      mocks.getTokenUsage.mockResolvedValue([
+        { ...usage(own, 9), display_name: erased },
+        usage(own, 4)
+      ])
+      mocks.getTokenUsageOverlay.mockResolvedValue([
+        { ...balance(own, 3), display_name: erased },
+        balance(own, 1)
+      ])
+      const current = await load(own)
+      expect(current.personalStats.tokensUsed).toBe(4)
+      expect(current.tokenData?.guildRaid.current).toBe(1)
+
+      mocks.getTokenUsage.mockResolvedValue([
+        usage(own, 4),
+        { ...usage(own, 9), display_name: 'Earlier name' }
+      ])
+      mocks.getTokenUsageOverlay.mockResolvedValue([balance(own, 1)])
+      const ambiguous = await load(own)
+      expect(ambiguous.personalStats.tokensUsed).toBeNull()
+      expect(ambiguous.tokenData).toBeUndefined()
+    })
+
+    it('does not match rows for a profile with no player ID', async () => {
+      mocks.getTokenUsage.mockResolvedValue([usage('', 9)])
+      mocks.getTokenUsageOverlay.mockResolvedValue([balance('', 3)])
+
+      const result = await load('')
+
+      expect(result.personalStats.tokensUsed).toBeNull()
+      expect(result.tokenData).toBeUndefined()
+    })
+
+    it('stay empty when only a namesake has token data', async () => {
+      mocks.getTokenUsage.mockResolvedValue([usage('player-other', 9)])
+      mocks.getTokenUsageOverlay.mockResolvedValue([balance('player-other', 3)])
+
+      const result = await load('player-own')
+
+      expect(result.personalStats.tokensUsed).toBeNull()
+      expect(result.tokenData).toBeUndefined()
+    })
+  })
+
   it('keeps unrelated home data and observed boss state when config is missing', async () => {
     const result = await getLandingPageRpcData(
       {
