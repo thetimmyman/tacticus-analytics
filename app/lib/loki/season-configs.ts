@@ -1,6 +1,11 @@
 import 'server-only'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import {
+  configCopy,
+  recordConfigLoad
+} from '@/app/lib/metrics/version-freshness'
+import { readConfigProvenance } from '@/supabase/functions/_shared/version-freshness'
 import { resolveEffectiveGlobalConfig } from './effective-global-config'
 
 export interface SeasonBoss {
@@ -68,19 +73,25 @@ const loadGlobalConfig = (): GlobalConfig => {
       dataDir: DATA_DIR
     })
     if (!effective) {
+      recordConfigLoad('season-configs', null)
       console.warn('[season-configs] GlobalConfig JSON missing', {
         dataDir: DATA_DIR
       })
       return DEFAULT_GLOBAL_CONFIG
     }
-    console.info('[season-configs] GlobalConfig source', {
+    recordConfigLoad('season-configs', {
       source: effective.source,
+      provenance: readConfigProvenance(effective.raw)
+    })
+    console.info('[season-configs] GlobalConfig source', {
       configVersion: effective.configVersion,
-      overrideActive
+      overrideActive,
+      ...configCopy('season-configs')
     })
     GLOBAL_CONFIG_META = { overrideActive, extractedAt: effective.extractedAt }
     return effective.raw as unknown as GlobalConfig
   } catch (error) {
+    recordConfigLoad('season-configs', null)
     console.warn('[season-configs] Failed to load GlobalConfig JSON', {
       error: error instanceof Error ? error.message : String(error)
     })

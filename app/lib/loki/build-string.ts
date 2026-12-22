@@ -4,6 +4,7 @@ import { providerFetch } from '@/app/lib/network/provider-metrics'
 
 import { API_REQUEST_CONFIG, API_URLS } from '@tacticus/app-core/api-constants'
 import { createComponentLogger } from '@/app/lib/logging'
+import { recordBuildStringSource } from '@/app/lib/metrics/version-freshness'
 import { withResponseBodyTimeout } from '@/app/lib/utils/async-timeout'
 const logger = createComponentLogger('lib.loki.build-string')
 
@@ -126,6 +127,7 @@ export const resolveLokiBuildString = async (
       forceRefresh
     )
     const value = recommended ?? DEFAULT_LOKI_BUILD_STRING
+    recordBuildStringSource(recommended ? 'unverified' : 'pinned-fallback')
     cachedBuild = {
       value,
       expiresAt: now + BUILD_STRING_TTL_MS,
@@ -138,6 +140,7 @@ export const resolveLokiBuildString = async (
       'Failed to resolve recommended buildString'
     )
     const fallback = DEFAULT_LOKI_BUILD_STRING
+    recordBuildStringSource('pinned-fallback')
     cachedBuild = {
       value: fallback,
       expiresAt: now + BUILD_STRING_TTL_MS,

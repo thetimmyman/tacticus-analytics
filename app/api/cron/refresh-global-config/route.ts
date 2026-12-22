@@ -17,6 +17,7 @@ import {
   readEffectiveGlobalConfig
 } from '@/app/lib/loki/global-config-refresh'
 import { isSafeContentsRoll } from '@/app/lib/loki/config-safety'
+import { recordAdvertisedConfigVersion } from '@/app/lib/metrics/version-freshness'
 import { serviceDb } from '@/app/lib/db'
 import {
   claimGlobalConfigAlert,
@@ -64,6 +65,7 @@ async function handle(
   )
 
   const latestHash = await discoverLatestHash(userId, effective.configVersion)
+  recordAdvertisedConfigVersion(latestHash)
   const changed = latestHash !== effective.configVersion
 
   if (!changed && !force) {

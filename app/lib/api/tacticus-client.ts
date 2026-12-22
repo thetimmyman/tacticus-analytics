@@ -5,6 +5,7 @@ import {
 } from '@/app/lib/network/provider-metrics'
 /** Client for the official Tacticus API (based on Homina's implementation). */
 import { createComponentLogger } from '@/app/lib/logging'
+import { recordPlayerSnapshot } from '@/app/lib/metrics/version-freshness'
 import { cancelResponseBody } from '@/app/lib/utils/async-timeout'
 
 const logger = createComponentLogger('tacticus-api')
@@ -425,6 +426,7 @@ export class TacticusAPIClient {
       }
 
       const data = await response.json()
+      recordPlayerSnapshot(data)
       logger.debug(
         {
           hasData: !!data,
@@ -558,6 +560,7 @@ export class TacticusAPIClient {
           }
 
           const data = await response.json()
+          recordPlayerSnapshot(data)
 
           if (data && data.player) {
             return data.player as TacticusPlayer

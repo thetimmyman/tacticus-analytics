@@ -287,6 +287,28 @@ Deno.test(
   }
 )
 
+Deno.test(
+  'a platform the upstream does not list uses the pinned default visibly',
+  async () => {
+    const h = await harness({ overrideBytes: null, upstream: 'ok' })
+    try {
+      assertEquals(
+        await h.mod.getRecommendedLokiBuildString('Synthetic'),
+        STALE_DEFAULT
+      )
+      assertEquals(h.fetchCalls.length, 1)
+      assert(
+        h.warnings.some((args) =>
+          String(args[0]).includes('using pinned default')
+        ),
+        `expected a pinned default warning; saw ${JSON.stringify(h.warnings)}`
+      )
+    } finally {
+      h.restore()
+    }
+  }
+)
+
 Deno.test('platform key resolution is case-tolerant', async () => {
   const h = await harness({
     overrideBytes: await gzipJson(globalConfigFixture(OVERRIDE_BUILD)),

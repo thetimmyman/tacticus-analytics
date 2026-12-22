@@ -57,6 +57,9 @@ Events use closed domain, endpoint and purpose labels. Unregistered paths and
 missing operation metadata are `unknown`. Account labels use the existing keyed
 resolver; unavailable attribution is `null` with `attribution: unavailable`.
 Raw URLs, credentials, accounts and response bodies are never event fields.
+`contract` and `client_metadata` state whether the publisher documents the path
+and whether its client metadata can be verified; see
+[version and data freshness](version-freshness.md).
 Node retry state comes from the existing metric scope; edge retry state is
 `null` until the caller supplies observable retry context.
 

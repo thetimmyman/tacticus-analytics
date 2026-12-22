@@ -7,6 +7,8 @@ import { promises as fs } from 'node:fs'
 import { API_REQUEST_CONFIG, API_URLS } from '@tacticus/app-core/api-constants'
 import { createComponentLogger } from '@/app/lib/logging'
 import { resolveEffectiveGlobalConfig } from '@/app/lib/loki/effective-global-config'
+import { recordConfigLoad } from '@/app/lib/metrics/version-freshness'
+import { readConfigProvenance } from '@/supabase/functions/_shared/version-freshness'
 const logger = createComponentLogger('lib.loki.global-config')
 
 import type {
@@ -34,6 +36,10 @@ const readLocalGlobalConfig =
       // versions; the 15-min TTL cache picks up heals between restarts.
       const { effective, overrideActive } = resolveEffectiveGlobalConfig()
       if (overrideActive && effective) {
+        recordConfigLoad('global-config', {
+          source: 'override',
+          provenance: readConfigProvenance(effective.raw)
+        })
         return {
           config: effective.raw as unknown as LokiGlobalConfig,
           source: 'disk',
@@ -78,6 +84,10 @@ const readLocalGlobalConfig =
       const filePath = `${DATA_DIR}/${resolved}`
       const contents = await fs.readFile(filePath, 'utf8')
       const config = JSON.parse(contents) as LokiGlobalConfig
+      recordConfigLoad('global-config', {
+        source: 'baked',
+        provenance: readConfigProvenance(config)
+      })
       return {
         config,
         source: 'disk',
@@ -152,6 +162,13 @@ export const getGlobalConfigSnapshot = async (
   const remote = await fetchRemoteGlobalConfig()
 
   if (remote) {
+    recordConfigLoad('global-config', {
+      source: 'network',
+      provenance: {
+        ...readConfigProvenance(remote.config),
+        retrievedAt: remote.fetchedAt
+      }
+    })
     cachedSnapshot = remote
     cacheExpiry = now + CACHE_TTL_MS
     return remote
@@ -163,6 +180,8 @@ export const getGlobalConfigSnapshot = async (
     cacheExpiry = now + CACHE_TTL_MS
     return local
   }
+
+  recordConfigLoad('global-config', null)
 
   throw new Error(
     'Unable to load LOKI global config from network or local cache'
