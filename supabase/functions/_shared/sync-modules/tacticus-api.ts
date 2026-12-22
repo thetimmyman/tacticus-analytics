@@ -1,6 +1,10 @@
-import { ProviderAdmissionError } from '../provider-admission.ts'
+import {
+  ProviderAdmissionError,
+  ProviderRateLimitError,
+  providerRateLimit
+} from '../provider-admission.ts'
 import { timeoutFetch, retryWithTimeout } from '../timeout-utils.ts'
-import { CircuitBreaker } from './circuit-breaker.ts'
+import { CircuitBreaker, PERMANENT_HTTP_STATUSES } from './circuit-breaker.ts'
 import { getErrorMessage } from './helpers.ts'
 
 export interface TacticusApiLogger {
@@ -22,6 +26,16 @@ export interface ApiCallResult<T> {
   data: T | null
   error?: string
   isApiKeyError?: boolean
+  /** Set only when the provider answered 429: how long it asked us to wait. */
+  retryAfterSeconds?: number
+}
+
+/** A rejected key or a rate limit gets the same answer again, so it is not resent. */
+function isWorthRetrying(error: Error): boolean {
+  return !(
+    error instanceof ProviderRateLimitError ||
+    PERMANENT_HTTP_STATUSES.has((error as { status?: number }).status ?? 0)
+  )
 }
 
 export interface TacticusMember {
@@ -87,8 +101,15 @@ export async function callTacticusApi<T = unknown>(
           )
 
           if (!response.ok) {
-            throw new Error(
-              `API returned ${response.status}: ${response.statusText}`
+            void response.body?.cancel().catch(() => undefined)
+            throw (
+              providerRateLimit(response) ??
+              Object.assign(
+                new Error(
+                  `API returned ${response.status}: ${response.statusText}`
+                ),
+                { status: response.status }
+              )
             )
           }
 
@@ -96,7 +117,8 @@ export async function callTacticusApi<T = unknown>(
         },
         'api_request',
         timeouts,
-        config.maxRetries
+        config.maxRetries,
+        isWorthRetrying
       )
     )
 
@@ -105,6 +127,15 @@ export async function callTacticusApi<T = unknown>(
     if (error instanceof ProviderAdmissionError) throw error
     const message = getErrorMessage(error)
     logger.warn(guildCode, `API call failed: ${message}`)
+
+    if (error instanceof ProviderRateLimitError) {
+      return {
+        success: false,
+        data: null,
+        error: message,
+        retryAfterSeconds: error.retryAfterSeconds
+      }
+    }
 
     if (message.includes('401') || message.includes('403')) {
       return {

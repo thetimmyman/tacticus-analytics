@@ -1,9 +1,11 @@
 import {
+  historicalSyncRequest,
   isHistoricalSeason,
   normalizeRaidPayload,
   parseLatestSeason,
   parseLiveRaidSeason,
-  parseSyncRequestContext
+  parseSyncRequestContext,
+  settledLiveSeason
 } from '../../../supabase/functions/sync-modular-workflow/request-context.ts'
 
 describe('sync request context', () => {
@@ -26,6 +28,7 @@ describe('sync request context', () => {
       guildCode: 'ABC',
       correlationId: 'trace-1',
       requestedSeason: 91,
+      observedLiveSeason: null,
       skipNotifications: true,
       preserveSyncSettings: true,
       freshSession: { userId: 'minting-user', sessionId: 'session' },
@@ -38,6 +41,7 @@ describe('sync request context', () => {
       guildCode: '',
       correlationId: 'generated',
       requestedSeason: null,
+      observedLiveSeason: null,
       skipNotifications: false,
       preserveSyncSettings: false,
       freshSession: null,
@@ -64,6 +68,32 @@ describe('sync request context', () => {
       ).toBeNaN()
     }
   )
+
+  it('lets a backfill season reuse the live season its caller just read', () => {
+    const context = parseSyncRequestContext(
+      historicalSyncRequest('ABC', 110, 111),
+      () => 'id'
+    )
+    expect(context).toMatchObject({
+      guildCode: 'ABC',
+      requestedSeason: 110,
+      skipNotifications: true
+    })
+    expect(settledLiveSeason(context)).toBe(111)
+  })
+
+  it.each([
+    ['the live season itself', { season: 111, observed_live_season: 111 }],
+    ['a later season', { season: 112, observed_live_season: 111 }],
+    ['no observed season', { season: 110 }],
+    ['a malformed one', { season: 110, observed_live_season: '111x' }],
+    ['a live sync', { observed_live_season: 111 }],
+    ['an invalid request', { season: '110', observed_live_season: 111 }]
+  ])('still reads the live season for %s', (_name, body) => {
+    expect(
+      settledLiveSeason(parseSyncRequestContext(body, () => 'id'))
+    ).toBeNull()
+  })
 
   it.each(['92suffix', '', ' ', 0, -1, 2.5, true, [], {}])(
     'rejects malformed canonical season %j',

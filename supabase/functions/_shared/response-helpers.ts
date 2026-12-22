@@ -1,4 +1,5 @@
 import { corsHeaders } from './cors-headers.ts'
+import { providerHoldSeconds } from './provider-admission.ts'
 
 export interface JsonResponseOptions {
   status?: number
@@ -40,6 +41,24 @@ export function errorResponse(
     body.details = details
   }
   return jsonResponse(body, { status })
+}
+
+/** The provider is limiting requests: callers must wait, not resend. */
+export function providerHoldResponse(
+  retryAfterSeconds: number | undefined,
+  details: Record<string, unknown> = {}
+): Response {
+  const seconds = providerHoldSeconds(retryAfterSeconds)
+  return jsonResponse(
+    {
+      success: false,
+      // No number here: retry rules match on digits in error text.
+      error: 'Tacticus is limiting requests right now. Try again later.',
+      retry_after_seconds: seconds,
+      ...details
+    },
+    { status: 503, headers: { 'Retry-After': String(seconds) } }
+  )
 }
 
 export function badRequestResponse(

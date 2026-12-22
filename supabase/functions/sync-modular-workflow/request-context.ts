@@ -5,6 +5,8 @@ export interface SyncRequestContext {
   guildCode: string
   correlationId: string
   requestedSeason: number | null
+  /** The live season the caller has just read itself, if any. */
+  observedLiveSeason: number | null
   skipNotifications: boolean
   preserveSyncSettings: boolean
   freshSession: LokiSessionPair | null
@@ -32,6 +34,7 @@ export function parseSyncRequestContext(
         : typeof input.season === 'number'
           ? input.season
           : Number.NaN,
+    observedLiveSeason: parseLatestSeason(input.observed_live_season),
     skipNotifications:
       input.skip_notifications === true || input.dr_mode === true,
     preserveSyncSettings: input.preserve_sync_settings === true,
@@ -128,4 +131,31 @@ export function isHistoricalSeason(
     currentSeason !== null &&
     requestedSeason < currentSeason
   )
+}
+
+/** The request for one past season, carrying the live season just read. */
+export function historicalSyncRequest(
+  guildCode: string,
+  season: number,
+  liveSeason: number
+) {
+  return {
+    guild_code: guildCode,
+    season,
+    observed_live_season: liveSeason,
+    skip_notifications: true
+  }
+}
+
+/**
+ * The live season when the caller's own reading settles the request. Seasons
+ * only move forward, so one below it is past and needs no second reading.
+ */
+export function settledLiveSeason(
+  context: Pick<SyncRequestContext, 'requestedSeason' | 'observedLiveSeason'>
+): number | null {
+  const { requestedSeason, observedLiveSeason } = context
+  return isHistoricalSeason(requestedSeason, observedLiveSeason)
+    ? observedLiveSeason
+    : null
 }

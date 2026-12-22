@@ -100,6 +100,7 @@ function buildFromMock(
     const chainable: Record<string, unknown> = {
       select: () => chainable,
       eq: () => chainable,
+      gt: () => chainable,
       gte: () => chainable,
       lte: () => chainable,
       like: () => chainable,
@@ -173,6 +174,10 @@ function buildRecordingFromMock(
       },
       eq: (...args: readonly unknown[]) => {
         calls.push({ table, operation: 'eq', args })
+        return chainable
+      },
+      gt: (...args: readonly unknown[]) => {
+        calls.push({ table, operation: 'gt', args })
         return chainable
       },
       gte: (...args: readonly unknown[]) => {

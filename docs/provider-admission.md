@@ -41,6 +41,49 @@ positive `Retry-After` hold; callers must not convert huge holds into JavaScript
 sleep timers. Local admission refusals bypass provider retry ladders and provider
 circuit strikes. They must not be recorded as rejected API credentials.
 
+## When the provider answers 429
+
+These rules cover the documented API (`/player`, `/guild` and `/guildRaid`) and
+hold whether or not admission is enforced:
+
+- The request is not repeated in place. One job attempt sends a rate-limited
+  request once, on Node and on the edge.
+- The next queued attempt waits the full `Retry-After`, or 60 seconds when the
+  header is missing or unusable, plus up to 30 seconds of jitter. No wait is cut
+  short; the only ceiling is the 68 years a queue delay can store. The wait can
+  postpone a retry but never bring one forward.
+- The attempt stays spent, because a request was sent. A local admission refusal
+  sent nothing, so that job gets its attempt back.
+- Edge functions answer 503 with `Retry-After`. A historical backfill stops asking
+  for its remaining seasons.
+- A rate limit, an outage or a local refusal never marks an API key invalid.
+
+Who remembers the wait depends on the mode:
+
+| Mode      | Remembered by        | What it covers                                                   |
+| --------- | -------------------- | ---------------------------------------------------------------- |
+| `off`     | The queue row's hold | Every guild sync job for that guild. See the gaps below.         |
+| `enforce` | The authority        | Every enrolled runtime using that account, from the 429 headers. |
+
+With admission off, a guild sync job that gets a 429 saves `provider_hold_until` in
+its `progress`, in the same `fail_job` call that records the failure. Before sending,
+each guild sync job checks for a hold on its guild. If there is one, or the check
+fails, it sends nothing. A held job is parked until the hold ends and gets its
+attempt back. This covers a crash or reset, another job type, and a new job queued
+after the last attempt failed.
+
+What it does not cover:
+
+- Edge functions and a user's own sync neither read nor save this hold. `enforce`
+  covers them once enrolled.
+- General work queue jobs wait on their own row only.
+- Two jobs already sending when the 429 arrives both finish their requests.
+- The hold belongs to the guild, so replacing the key does not clear it early.
+- Failed rows are deleted after three days. A longer hold survives only if another
+  job for the guild was parked in that time.
+
+## Request ownership
+
 The client polls the authority while awaiting headers and consuming a body. EOF or
 fulfilled reader cancellation proves completion. Cancellation is requested before
 aborting the transport so a native abort does not erase that proof. An unsettled

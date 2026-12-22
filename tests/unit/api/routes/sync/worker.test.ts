@@ -16,6 +16,13 @@ describe('/api/sync/worker', () => {
 
   const CRON_SECRET = 'test-cron-secret'
 
+  const noProviderHold = () => ({
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    gt: vi.fn().mockReturnThis(),
+    in: vi.fn().mockResolvedValue({ data: [], error: null })
+  })
+
   beforeEach(async () => {
     vi.resetModules()
 
@@ -363,8 +370,7 @@ describe('/api/sync/worker', () => {
           .mockResolvedValueOnce({ data: null, error: null })
 
         mockSupabase.from.mockReturnValue({
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockReturnThis(),
+          ...noProviderHold(),
           single: vi.fn().mockResolvedValue({
             data: {
               guild_code: 'GUILD1',
@@ -396,6 +402,7 @@ describe('/api/sync/worker', () => {
         const response = await POST(request)
 
         expect(response.status).toBe(200)
+        expect(mockFetch).toHaveBeenCalled()
       })
 
       it('handles incremental_sync job type', async () => {
@@ -409,6 +416,7 @@ describe('/api/sync/worker', () => {
         const response = await POST(request)
 
         expect(response.status).toBe(200)
+        expect(mockFetch).toHaveBeenCalled()
       })
 
       it('handles validation_sync job type', async () => {
@@ -485,9 +493,7 @@ describe('/api/sync/worker', () => {
             }
           }
           if (table === 'sync_queue') {
-            return {
-              update: syncQueueUpdate
-            }
+            return { ...noProviderHold(), update: syncQueueUpdate }
           }
           return {
             select: vi.fn().mockReturnThis(),
@@ -527,8 +533,7 @@ describe('/api/sync/worker', () => {
           .mockResolvedValueOnce({ data: null, error: null })
 
         mockSupabase.from.mockReturnValue({
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockReturnThis(),
+          ...noProviderHold(),
           single: vi.fn().mockResolvedValue({
             data: { guild_code: 'GUILD1', api_key_encrypted: 'bad-key' },
             error: null
@@ -600,9 +605,7 @@ describe('/api/sync/worker', () => {
             }
           }
           if (table === 'sync_queue') {
-            return {
-              update: syncQueueUpdate
-            }
+            return { ...noProviderHold(), update: syncQueueUpdate }
           }
           return {
             select: vi.fn().mockReturnThis(),
@@ -686,7 +689,7 @@ describe('/api/sync/worker', () => {
             }
           }
           if (table === 'sync_queue') {
-            return { update: syncQueueUpdate }
+            return { ...noProviderHold(), update: syncQueueUpdate }
           }
           return {
             select: vi.fn().mockReturnThis(),
@@ -787,6 +790,7 @@ describe('/api/sync/worker', () => {
           return obj
         })
         obj.eq = vi.fn().mockImplementation(self)
+        obj.gt = vi.fn().mockImplementation(self)
         obj.gte = vi.fn().mockImplementation(self)
         // Erasure-tombstone reads call `.like()` before `.in()`.
         obj.like = vi.fn().mockImplementation(self)
@@ -1111,6 +1115,7 @@ describe('/api/sync/worker', () => {
         mockFetch.mockResolvedValue({
           ok: true,
           json: vi.fn().mockResolvedValue({
+            guild: { members: [{ userId: 'u1' }] },
             members: [{ userId: 'u1', displayName: 'Player1' }]
           })
         })

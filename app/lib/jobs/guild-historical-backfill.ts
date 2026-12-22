@@ -1,5 +1,6 @@
 // Idempotent: the edge function only fills holes and upserts.
 
+import { ProviderRateLimitError } from '@/supabase/functions/_shared/provider-admission'
 import { createDirectClient } from '@/app/lib/network/direct-supabase'
 import { registerJobHandler } from './dispatcher'
 import type { JobHandler } from './types'
@@ -15,6 +16,8 @@ interface BackfillResponse {
   }
   results?: Array<{ season: number; success: boolean }>
   error?: string
+  /** Set when the provider's rate limit ended the run early. */
+  retry_after_seconds?: number
 }
 
 const handler: JobHandler = async (payload, ctx) => {
@@ -61,7 +64,7 @@ const handler: JobHandler = async (payload, ctx) => {
   }
 
   const db = createDirectClient()
-  const { data, error } = await db.invoke<BackfillResponse>(
+  const { data, error, retryAfterSeconds } = await db.invoke<BackfillResponse>(
     'historical-backfill-modular',
     request
   )
@@ -74,6 +77,10 @@ const handler: JobHandler = async (payload, ctx) => {
     )
     return { guild_code, skipped: true, reason: 'invalid_api_key' }
   }
+
+  // The queue waits out the provider's hold before it runs this job again.
+  const holdSeconds = retryAfterSeconds ?? data?.retry_after_seconds
+  if (holdSeconds !== undefined) throw new ProviderRateLimitError(holdSeconds)
 
   if (error) {
     throw new Error(`historical-backfill-modular invoke failed: ${error}`)

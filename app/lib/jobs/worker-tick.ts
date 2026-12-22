@@ -1,4 +1,7 @@
-import { ProviderAdmissionError } from '@/supabase/functions/_shared/provider-admission'
+import {
+  ProviderAdmissionError,
+  ProviderRateLimitError
+} from '@/supabase/functions/_shared/provider-admission'
 import type { Json } from '@tacticus/app-core/types'
 // Claims and dispatches jobs until `deadlineMs` minus a margin, so the response beats the CronJob deadline.
 
@@ -288,7 +291,11 @@ async function processClaimedJob(
     }
     const message = err instanceof Error ? err.message : String(err)
     reportJobFailure(job, err)
-    const backoff = computeBackoffSeconds(job.attempts)
+    const ownBackoff = computeBackoffSeconds(job.attempts)
+    const backoff =
+      err instanceof ProviderRateLimitError
+        ? Math.max(ownBackoff, err.queueDelaySeconds())
+        : ownBackoff
     const settled = await finishJobWithError(
       supabase,
       job,

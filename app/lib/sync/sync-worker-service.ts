@@ -5,6 +5,7 @@ import {
   type WorkerResult,
   type SyncJob
 } from './worker-types'
+import { deferForProviderHold } from './sync-job-defer'
 import {
   completeSyncJob,
   failMissingGuildConfig,
@@ -75,6 +76,12 @@ async function processMeasuredJob(
     if (job.job_type === 'validation_sync') {
       await processValidationSync(job, guildConfig, supabase, result)
     } else {
+      if (await deferForProviderHold(job, supabase, workerId)) {
+        result.errors.push('Provider traffic deferred')
+        result.duration = Date.now() - jobStart
+        return result
+      }
+
       let apiKey: string | null = null
       if (guildConfig.api_key_encrypted) {
         apiKey = await decryptApiKey(guildConfig.api_key_encrypted)
