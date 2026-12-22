@@ -174,14 +174,16 @@ export const POST = withErrorHandler(async () => {
     // Token status still updates without guild raid data.
     let syncMessage = ''
     let battlesUpdated = 0
+    let entriesWithoutPlayerId = 0
 
     if (guildRaidData?.entries && playerMapping.guild_code) {
-      // Names are not unique: match by userId, falling back to display name for id-less entries.
-      const playerEntries = guildRaidData.entries.filter((entry) =>
-        entry.userId
-          ? entry.userId === playerMapping.player_id
-          : entry.username === playerMapping.display_name
+      // A name does not establish the identity of a raid entry.
+      const playerEntries = guildRaidData.entries.filter(
+        (entry) => !!entry.userId && entry.userId === playerMapping.player_id
       )
+      entriesWithoutPlayerId = guildRaidData.entries.filter(
+        (entry) => !entry.userId
+      ).length
 
       if (playerEntries.length > 0) {
         const { data: seasonData } = await supabase.rpc('get_current_season')
@@ -195,7 +197,7 @@ export const POST = withErrorHandler(async () => {
         const dbEntries = playerEntries.flatMap((entry) => {
           const startedOn = toWholeSecondIsoFromEpoch(entry.startedOn)
           const completedOn = toWholeSecondIsoFromEpoch(entry.completedOn)
-          const userId = entry.userId || playerMapping.player_id
+          const userId = entry.userId
           if (!startedOn || !completedOn || !userId) return []
 
           const encounterIndex =
@@ -227,7 +229,7 @@ export const POST = withErrorHandler(async () => {
 
         if (dbEntries.length > 0) {
           // `authenticated` has no INSERT on EOT_GR_data (cross-tenant risk). Safe here because Guild, Season
-          // and displayName come from the caller's own mapping and userId is pinned to the caller's player_id.
+          // and displayName come from the caller's own mapping and each entry carries the caller's player_id.
           const { error: upsertError } = await serviceDb()
             .from('EOT_GR_data')
             .upsert(dbEntries, {
@@ -322,10 +324,15 @@ export const POST = withErrorHandler(async () => {
       if (verificationUpdateError) throw verificationUpdateError
     }
 
+    if (entriesWithoutPlayerId > 0) {
+      syncMessage += ` Skipped ${entriesWithoutPlayerId} raid entries without verified player IDs.`
+    }
+
     return NextResponse.json({
       success: true,
       message: syncMessage || 'Sync completed',
       battlesUpdated,
+      entriesWithoutPlayerId,
       tokenInfo,
       playerName: playerMapping.display_name
     })

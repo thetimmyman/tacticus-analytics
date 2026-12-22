@@ -425,12 +425,24 @@ describe('POST /api/player-api-key/sync', () => {
         entries: [
           {
             username: 'TestPlayer',
+            userId: 'player-123',
             damageType: 'Battle',
             damageDealt: 50000,
             tier: 6,
             set: 1,
             startedOn: 1700000000.827,
             completedOn: 1700000100.993,
+            encounterType: 'Boss',
+            encounterIndex: 0
+          },
+          {
+            username: 'TestPlayer',
+            damageType: 'Battle',
+            damageDealt: 999999,
+            tier: 6,
+            set: 1,
+            startedOn: 1700000200,
+            completedOn: 1700000300,
             encounterType: 'Boss',
             encounterIndex: 0
           }
@@ -444,6 +456,7 @@ describe('POST /api/player-api-key/sync', () => {
       expect(response.status).toBe(200)
       expect(body.success).toBe(true)
       expect(body.battlesUpdated).toBe(1)
+      expect(body.entriesWithoutPlayerId).toBe(1)
       expect(Object.keys(upsert.mock.calls[0]?.[0]?.[0] ?? {})).not.toContain(
         'timestamp'
       )
@@ -677,6 +690,7 @@ describe('POST /api/player-api-key/sync', () => {
         entries: [
           {
             username: 'TestPlayer',
+            userId: 'player-123',
             damageType: 'Battle',
             damageDealt: 50000,
             startedOn: 1700000000,
@@ -739,7 +753,12 @@ describe('POST /api/player-api-key/sync', () => {
       mockSupabase.rpc.mockResolvedValue({ data: '45' })
       mockTacticusAPI.getCurrentGuildRaid.mockResolvedValue({
         entries: [
-          { username: 'TestPlayer', damageType: 'Battle', damageDealt: 50000 }
+          {
+            username: 'TestPlayer',
+            userId: 'player-123',
+            damageType: 'Battle',
+            damageDealt: 50000
+          }
         ],
         season: 45
       })
