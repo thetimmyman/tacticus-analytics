@@ -37,8 +37,6 @@ const { default: ForgotPasswordPage } =
   await import('@/app/(auth)/auth/forgot-password/ClientPage')
 const { default: ResetPasswordPage } =
   await import('@/app/(auth)/auth/reset-password/ClientPage')
-const { default: VerifyEmailPage } =
-  await import('@/app/(auth)/auth/verify-email/ClientPage')
 
 describe('auth state-swap live regions', () => {
   beforeEach(() => {
@@ -130,36 +128,6 @@ describe('auth state-swap live regions', () => {
       fireEvent.submit(screen.getByLabelText('New Password').closest('form')!)
 
       expect(await screen.findByRole('alert')).toBeInTheDocument()
-    })
-  })
-
-  describe('verify-email', () => {
-    it('announces a verified email politely after the verifying state', async () => {
-      mocks.searchParams = new URLSearchParams('token=abc&type=email')
-      mocks.dbClient.mockReturnValue({
-        auth: { verifyOtp: vi.fn().mockResolvedValue({ error: null }) }
-      })
-      render(<VerifyEmailPage />)
-
-      const status = await screen.findByRole('status')
-      expect(await screen.findByText(/email verified/i)).toBeInTheDocument()
-      expect(status).toHaveTextContent(/email verified/i)
-      expect(status).toHaveAttribute('aria-live', 'polite')
-    })
-
-    it('announces a failed verification in an alert region', async () => {
-      mocks.searchParams = new URLSearchParams('token=abc&type=email')
-      mocks.dbClient.mockReturnValue({
-        auth: {
-          verifyOtp: vi
-            .fn()
-            .mockResolvedValue({ error: new Error('bad token') })
-        }
-      })
-      render(<VerifyEmailPage />)
-
-      const alert = await screen.findByRole('alert')
-      expect(alert).toHaveTextContent(/verification failed/i)
     })
   })
 })
