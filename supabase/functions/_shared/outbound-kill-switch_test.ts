@@ -5,7 +5,9 @@ import {
   resetOutboundKillSwitchCache,
   useOutboundKillSwitchReader
 } from './outbound-kill-switch.ts'
-import { distantResetWindow } from './provider-reset-window-fixture.ts'
+import { startClockAt } from './provider-reset-window-fixture.ts'
+
+startClockAt('12:00')
 
 // Switch semantics, caching, timeout and fail-open behaviour are covered by
 // outbound-kill-switch-core_test.ts. This file proves the edge adapter obeys it.
@@ -17,8 +19,7 @@ const admissionNames = [
   'PROVIDER_ADMISSION_MODE',
   'PROVIDER_ADMISSION_ORIGIN',
   'PROVIDER_ADMISSION_TOKEN',
-  'PROVIDER_ACCOUNT_LABEL_KEY',
-  'PROVIDER_RESET_WINDOW_UTC'
+  'PROVIDER_ACCOUNT_LABEL_KEY'
 ]
 
 async function withSwitchedProvider(
@@ -30,7 +31,6 @@ async function withSwitchedProvider(
   const requested: string[] = []
   try {
     admissionNames.forEach((name) => Deno.env.delete(name))
-    Deno.env.set('PROVIDER_RESET_WINDOW_UTC', distantResetWindow())
     globalThis.fetch = (input) => {
       const raw = input instanceof Request ? input.url : String(input)
       requested.push(new URL(raw).hostname)

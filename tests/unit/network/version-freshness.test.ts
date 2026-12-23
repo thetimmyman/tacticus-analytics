@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { distantResetWindow } from '@/supabase/functions/_shared/provider-reset-window-fixture'
 import {
   CONFIG_REVIEW_LIMIT_SECONDS,
   describeConfigCopy,
@@ -529,8 +528,7 @@ describe('synthetic loopback cases', () => {
           NODE_ENV: 'production',
           LOG_LEVEL: 'info',
           NEXT_PUBLIC_RUNTIME_PROFILE: 'hosted',
-          PROVIDER_ADMISSION_MODE: 'off',
-          PROVIDER_RESET_WINDOW_UTC: distantResetWindow()
+          PROVIDER_ADMISSION_MODE: 'off'
         }
       }
     )

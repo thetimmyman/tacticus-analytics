@@ -7,6 +7,9 @@ import {
 } from '../../../app/lib/network/provider-metrics.ts'
 import { getSharedFetch } from '../../../app/lib/network/undici-agent.ts'
 import { logger } from '../../../app/lib/logging/logger.ts'
+import { startClockAt } from '../../../supabase/functions/_shared/provider-reset-window-fixture.ts'
+
+startClockAt('12:00')
 
 let physicalRequests = 0
 let controls = 0

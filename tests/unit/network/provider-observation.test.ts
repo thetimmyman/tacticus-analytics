@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { createHmac } from 'node:crypto'
 import { expect, it } from 'vitest'
-import { distantResetWindow } from '@/supabase/functions/_shared/provider-reset-window-fixture'
 
 const run = promisify(execFile)
 
@@ -34,8 +33,7 @@ async function observe(scenario = 'unavailable', key = '') {
           : 'off',
         PROVIDER_ADMISSION_ORIGIN: 'https://synthetic-control.invalid',
         PROVIDER_ADMISSION_TOKEN: 'synthetic-control-token',
-        PROVIDER_ACCOUNT_LABEL_KEY: key,
-        PROVIDER_RESET_WINDOW_UTC: distantResetWindow()
+        PROVIDER_ACCOUNT_LABEL_KEY: key
       }
     }
   )

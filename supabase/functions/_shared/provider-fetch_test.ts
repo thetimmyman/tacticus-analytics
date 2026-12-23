@@ -1,12 +1,14 @@
 import { strictEqual, rejects } from 'node:assert'
 import { ProviderAdmissionError } from './provider-admission.ts'
 import { edgeProviderFetch } from './provider-fetch.ts'
-import { distantResetWindow } from './provider-reset-window-fixture.ts'
+import { startClockAt } from './provider-reset-window-fixture.ts'
 import {
   timeoutFetch,
   retryWithTimeout,
   type EdgeFunctionTimeouts
 } from './timeout-utils.ts'
+
+startClockAt('12:00')
 
 Deno.test(
   'edge enrollment refuses locally without retrying or losing caller cancellation',
@@ -15,8 +17,7 @@ Deno.test(
       'PROVIDER_ADMISSION_MODE',
       'PROVIDER_ADMISSION_ORIGIN',
       'PROVIDER_ADMISSION_TOKEN',
-      'PROVIDER_ACCOUNT_LABEL_KEY',
-      'PROVIDER_RESET_WINDOW_UTC'
+      'PROVIDER_ACCOUNT_LABEL_KEY'
     ]
     const previous = names.map((name) => Deno.env.get(name))
     const original = globalThis.fetch
@@ -29,8 +30,7 @@ Deno.test(
             'enforce',
             'http://authority.example.invalid',
             'synthetic-token',
-            'K'.repeat(32),
-            distantResetWindow()
+            'K'.repeat(32)
           ][i]
         )
       )

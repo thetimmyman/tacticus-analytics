@@ -17,7 +17,7 @@ Server-only configuration:
 | `PROVIDER_ADMISSION_ORIGIN`  | Exact HTTP(S) authority origin, without path, credentials or query.                                                                                           |
 | `PROVIDER_ADMISSION_TOKEN`   | Admission-only caller credential; the authority binds its application scope.                                                                                  |
 | `PROVIDER_ACCOUNT_LABEL_KEY` | Common private HMAC key, at least 32 UTF-8 bytes, shared only by enrolled runtimes.                                                                           |
-| `PROVIDER_RESET_WINDOW_UTC`  | Optional. The daily reset pause as `HH:MM-HH:MM` in UTC, at most 60 minutes. Absent or unusable means `23:55-00:05`. Applies in every mode.                   |
+| `PROVIDER_RESET_WINDOW_UTC`  | Optional. A wider daily reset pause, as `HH:MM-HH:MM` in UTC, at most 60 minutes. Ignored unless it includes all of `23:55-00:05`. Applies in every mode.     |
 
 Never expose these values to a browser or a public build variable. The account
 label key is separate from application encryption keys. Labels derive from the
@@ -114,6 +114,8 @@ daylight saving changes do not move it. The policy is in
   sync, skips its run instead of queueing it.
 - Routes and edge functions answer 503 with `Retry-After`. Where a route shows the
   reason, it names the time to try again.
+- If the host clock gives no valid time, nothing is sent. That refusal is a plain
+  `ProviderAdmissionError`, because there is no time to name.
 
 Which requests have a real limit:
 
@@ -153,8 +155,24 @@ With nothing else wrong, `allHealthy` and `externalApisHealthy` are `null`, neve
 `true`. A deferred check alone sends no daily alert email. When another alert does,
 the email says which services were not checked and why.
 
-There is no switch that turns the pause off. Node and the edge functions read
-`PROVIDER_RESET_WINDOW_UTC` separately, so set the same value for both.
+There is no switch that turns the pause off or moves it away from midnight.
+`PROVIDER_RESET_WINDOW_UTC` can only widen it. A value counts when it includes all of
+23:55 to 00:05 and lasts at most 60 minutes. Any other value is ignored, and the pause
+stays 23:55 to 00:05:
+
+| Setting       | Pause in force | Why                           |
+| ------------- | -------------- | ----------------------------- |
+| not set       | 23:55 to 00:05 | The default                   |
+| `23:30-00:30` | 23:30 to 00:30 | Includes the whole default    |
+| `23:55-00:00` | 23:55 to 00:05 | Stops at the reset itself     |
+| `23:56-00:30` | 23:55 to 00:05 | Opens a minute late           |
+| `11:58-12:03` | 23:55 to 00:05 | Misses the reset              |
+| `23:00-00:05` | 23:55 to 00:05 | Lasts 65 minutes              |
+| `off`         | 23:55 to 00:05 | Not a window in `HH:MM-HH:MM` |
+
+An ignored value raises no warning. The refusals and `deferred.until` name the end of
+the pause in force. Node and the edge functions read the setting separately, so set
+the same value for both.
 
 What it does not cover: desktop and mobile apps, which send from the user's own
 device, WebSocket connections, and any service outside this repository.

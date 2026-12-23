@@ -1,8 +1,12 @@
 import { deepStrictEqual, rejects, strictEqual } from 'node:assert'
 import { useOutboundKillSwitchReader } from './outbound-kill-switch.ts'
-import { ProviderResetWindowError } from './provider-admission.ts'
+import {
+  ProviderAdmissionError,
+  ProviderResetWindowError
+} from './provider-admission.ts'
 import { edgeProviderFetch } from './provider-fetch.ts'
 import { providerResetPause } from './provider-reset-window.ts'
+import { RESET_WINDOW_CASES } from './provider-reset-window-fixture.ts'
 import {
   type EdgeFunctionTimeouts,
   retryWithTimeout,
@@ -11,6 +15,7 @@ import {
 
 const MINUTE = 60_000
 const OPENS = Date.parse('2026-12-22T23:55:00Z')
+const MIDNIGHT = Date.parse('2026-12-23T00:00:00Z')
 const ENDS = Date.parse('2026-12-23T00:05:00Z')
 const GUILD_URL = 'https://api.tacticusgame.com/api/v1/guild'
 const URLS = [
@@ -85,6 +90,42 @@ Deno.test('edge functions send nothing during the window', async () => {
     strictEqual(sends(), URLS.length * 2)
   })
 })
+
+for (const [name, setting, before, after] of RESET_WINDOW_CASES)
+  Deno.test(`edge functions send nothing at midnight, set to ${name}`, () =>
+    withFakes(async ({ setTime, sends }) => {
+      Deno.env.set('PROVIDER_RESET_WINDOW_UTC', setting)
+      const opens = MIDNIGHT - before * MINUTE
+      const ends = MIDNIGHT + after * MINUTE
+      for (const now of [opens, OPENS, MIDNIGHT, ENDS - 1, ends - 1]) {
+        setTime(now)
+        await rejects(
+          () => edgeProviderFetch(GUILD_URL),
+          ProviderResetWindowError
+        )
+      }
+      strictEqual(sends(), 0)
+
+      for (const now of [opens - 1, ends, MIDNIGHT + 720 * MINUTE]) {
+        setTime(now)
+        await edgeProviderFetch(GUILD_URL)
+      }
+      strictEqual(sends(), 3)
+    })
+  )
+
+Deno.test('edge functions send nothing while the clock gives no time', () =>
+  withFakes(async ({ setTime, sends }) => {
+    setTime(Number.NaN)
+    await rejects(
+      () => edgeProviderFetch(GUILD_URL),
+      (error) =>
+        error instanceof ProviderAdmissionError &&
+        !(error instanceof ProviderResetWindowError)
+    )
+    strictEqual(sends(), 0)
+  })
+)
 
 Deno.test(
   'a timed request starts only if its limit ends before the window',

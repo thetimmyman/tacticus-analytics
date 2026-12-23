@@ -20,7 +20,10 @@ function minuteOfDay(hours: string, minutes: string): number {
   return (Number(hours) * 60 + Number(minutes)) * MINUTE_MS
 }
 
-/** Reads `HH:MM-HH:MM` in UTC. Anything unusable keeps the default window. */
+/**
+ * Reads `HH:MM-HH:MM` in UTC. A setting can only widen the default window: one
+ * that leaves out any part of it, is too long or is unreadable changes nothing.
+ */
 function resetWindow(setting: string | undefined) {
   const match = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/.exec(
     setting?.trim() ?? ''
@@ -31,7 +34,10 @@ function resetWindow(setting: string | undefined) {
   const startMs = minuteOfDay(startHours, startMinutes)
   const lengthMs =
     (minuteOfDay(endHours, endMinutes) - startMs + DAY_MS) % DAY_MS
-  return lengthMs > 0 && lengthMs <= LONGEST_WINDOW_MS
+  // How long before the default window this one opens, across midnight too.
+  const leadMs = (DEFAULT_WINDOW.startMs - startMs + DAY_MS) % DAY_MS
+  return lengthMs <= LONGEST_WINDOW_MS &&
+    leadMs + DEFAULT_WINDOW.lengthMs <= lengthMs
     ? { startMs, lengthMs }
     : DEFAULT_WINDOW
 }
@@ -40,7 +46,7 @@ function resetWindow(setting: string | undefined) {
  * Null when a request may start now. The first instant of the window is inside
  * it, the last is not. A request with a real time limit must also be certain to
  * end before the window. Without a limit its end is unknown, and it may start
- * until the window opens.
+ * until the window opens. A clock that gives no time refuses.
  */
 export function providerResetPause(options: {
   now: number
@@ -49,6 +55,8 @@ export function providerResetPause(options: {
   endsWithinMs?: number
 }): ProviderResetPause | null {
   const { startMs, lengthMs } = resetWindow(options.setting)
+  if (!Number.isFinite(options.now))
+    return { waitMs: lengthMs, windowMs: lengthMs }
   const sinceStart = (((options.now - startMs) % DAY_MS) + DAY_MS) % DAY_MS
   if (sinceStart < lengthMs)
     return { waitMs: lengthMs - sinceStart, windowMs: lengthMs }

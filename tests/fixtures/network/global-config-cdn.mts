@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { registerHooks } from 'node:module'
+import { startClockAt } from '../../../supabase/functions/_shared/provider-reset-window-fixture.ts'
+
+startClockAt('12:00')
 
 // Use the same empty server-only marker as the Vitest alias. All application
 // transport, admission, observation and logger modules remain real. Register

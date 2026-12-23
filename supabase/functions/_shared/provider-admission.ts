@@ -231,10 +231,13 @@ export function refuseDuringResetWindow(
   const now = Date.now()
   const pause = providerResetPause({ now, setting, endsWithinMs })
   if (!pause) return
+  const reopensAt = new Date(now + pause.waitMs)
+  // Without a valid clock there is no time to name, so refuse without one.
+  if (Number.isNaN(reopensAt.getTime())) throw new ProviderAdmissionError()
   // A random part as long as the window keeps held work from resuming at once.
   const spreadMs = Math.random() * pause.windowMs
   throw new ProviderResetWindowError(
-    new Date(now + pause.waitMs),
+    reopensAt,
     Math.ceil(pause.waitMs / 1000) + Math.floor(spreadMs / 1000)
   )
 }

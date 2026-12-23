@@ -4,7 +4,9 @@ import {
   createProviderRuntime,
   ProviderAdmissionError
 } from './provider-admission.ts'
-import { distantResetWindow } from './provider-reset-window-fixture.ts'
+import { startClockAt } from './provider-reset-window-fixture.ts'
+
+startClockAt('12:00')
 
 const dispatch = {
   domain: 'official' as const,
@@ -90,7 +92,6 @@ Deno.test(
         token: 'synthetic-control',
         accountLabelKey: 'K'.repeat(32)
       }),
-      resetWindow: distantResetWindow,
       physicalFetch: () => {
         sends++
         return Promise.resolve(new Response('unexpected'))
@@ -145,7 +146,6 @@ Deno.test(
         accountLabelKey: 'K'.repeat(32)
       }),
       outboundStopped: () => Promise.resolve(stopped),
-      resetWindow: distantResetWindow,
       physicalFetch: () => Promise.resolve(new Response('unexpected')),
       controlFetch: () => {
         controls++
