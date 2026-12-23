@@ -145,7 +145,9 @@ it('carries a refusal from an edge function to the app unchanged', async () => {
     new Date('2026-12-23T00:05:00Z'),
     642
   )
-  const text = await providerRefusalResponse(refusal, { path: 'modular' }).text()
+  const text = await providerRefusalResponse(refusal, {
+    path: 'modular'
+  }).text()
   for (const answer of [text, JSON.parse(text)]) {
     const received = edgeResetRefusal(answer)
     expect(received).toBeInstanceOf(ProviderResetWindowError)
