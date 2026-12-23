@@ -69,12 +69,6 @@
       "reason": "Native behavior and installed parity evidence pending; no approved exclusion."
     },
     {
-      "source": "app/(auth)/auth/verify-email/page.tsx",
-      "kind": "UI",
-      "status": "blocked",
-      "reason": "Native behavior and installed parity evidence pending; no approved exclusion."
-    },
-    {
       "source": "app/(auth)/profile/claim/page.tsx",
       "kind": "UI",
       "status": "blocked",

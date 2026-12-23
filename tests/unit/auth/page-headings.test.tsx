@@ -12,7 +12,6 @@ let params = new URLSearchParams()
 const getSession = vi.fn()
 const exchangeCodeForSession = vi.fn()
 const updateUser = vi.fn()
-const verifyOtp = vi.fn()
 const resetPasswordForEmail = vi.fn()
 
 vi.mock('next/navigation', () => ({
@@ -25,7 +24,6 @@ vi.mock('@/app/lib/db/client', () => ({
       getSession,
       exchangeCodeForSession,
       updateUser,
-      verifyOtp,
       resetPasswordForEmail
     }
   })
@@ -39,8 +37,6 @@ const { default: LoginForm } = await import('@/app/components/auth/LoginForm')
 const { default: AuthPage } = await import('@/app/(auth)/auth/ClientPage')
 const { default: ForgotPasswordPage } =
   await import('@/app/(auth)/auth/forgot-password/ClientPage')
-const { default: VerifyEmailPage } =
-  await import('@/app/(auth)/auth/verify-email/ClientPage')
 const { default: ResetPasswordPage } =
   await import('@/app/(auth)/auth/reset-password/ClientPage')
 const { default: ConfirmEmailPage } =
@@ -84,7 +80,6 @@ describe('auth screens expose one h1 and a gap-free heading outline', () => {
     params = new URLSearchParams()
     getSession.mockResolvedValue({ data: { session: null } })
     exchangeCodeForSession.mockResolvedValue({ error: null })
-    verifyOtp.mockResolvedValue({ error: null })
     resetPasswordForEmail.mockResolvedValue({ error: null })
     updateUser.mockResolvedValue({ error: null })
   })
@@ -142,39 +137,6 @@ describe('auth screens expose one h1 and a gap-free heading outline', () => {
       await screen.findByRole('heading', { level: 2, name: 'Check Your Email' })
     ).toBeInTheDocument()
     expectSingleTitleAndNoSkippedLevels(container)
-  })
-
-  it('verify email: verifying, verified and failed', async () => {
-    params = new URLSearchParams('token=synthetic-token&type=email')
-    let finishVerification: (value: { error: null }) => void = () => {}
-    verifyOtp.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finishVerification = resolve
-      })
-    )
-    const verifying = render(<VerifyEmailPage />)
-
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Email Verification' })
-    ).toBeInTheDocument()
-    expectSingleTitleAndNoSkippedLevels(verifying.container)
-
-    finishVerification({ error: null })
-    expect(
-      await screen.findByRole('heading', { level: 2, name: 'Email Verified!' })
-    ).toBeInTheDocument()
-    expectSingleTitleAndNoSkippedLevels(verifying.container)
-    verifying.unmount()
-
-    params = new URLSearchParams()
-    const failed = render(<VerifyEmailPage />)
-    expect(
-      await screen.findByRole('heading', {
-        level: 2,
-        name: 'Verification Failed'
-      })
-    ).toBeInTheDocument()
-    expectSingleTitleAndNoSkippedLevels(failed.container)
   })
 
   it('confirm email: names the page with an h1', () => {
