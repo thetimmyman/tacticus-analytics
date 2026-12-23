@@ -4,6 +4,9 @@ import { createServer } from 'node:http'
 import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { startClockAt } from '../../../supabase/functions/_shared/provider-reset-window-fixture.ts'
+
+startClockAt('12:00')
 
 // Real application modules against a loopback server. Every address is
 // synthetic, and a request to any unlisted host fails the run.

@@ -1,6 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createDirectClient } from '@/app/lib/network/direct-supabase'
-import { edgeResetRefusal } from '@/app/lib/network/reset-window'
+import {
+  edgeResetRefusal,
+  pausedForReset
+} from '@/app/lib/network/reset-window'
 import {
   ProviderAdmissionError,
   ProviderResetWindowError
@@ -71,27 +74,55 @@ it.each([undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
   }
 )
 
-it('covers every midnight through leap days, month ends and year ends', () => {
-  const wrong: string[] = []
-  const days = new Set<string>()
-  for (
-    let midnight = Date.UTC(2026, 0, 1);
-    midnight < Date.UTC(2033, 0, 1);
-    midnight += DAY
-  ) {
-    const paused = (offset: number) =>
-      providerResetPause({ now: midnight + offset, endsWithinMs: 1 }) !== null
-    const day = new Date(midnight).toISOString().slice(0, 10)
-    days.add(day)
-    const closed = [-5 * MINUTE, -1, 0, 5 * MINUTE - 1].every(paused)
-    const open = ![-5 * MINUTE - 2, 5 * MINUTE, 12 * 60 * MINUTE].some(paused)
-    if (!closed || !open) wrong.push(day)
+it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+  'refuses when the clock reads %s',
+  (now) => {
+    const pause = { waitMs: WINDOW, windowMs: WINDOW }
+    expect(providerResetPause({ now })).toEqual(pause)
+    expect(providerResetPause({ now, endsWithinMs: 1 })).toEqual(pause)
   }
-  expect(wrong).toEqual([])
-  expect([...days]).toEqual(
-    expect.arrayContaining(['2028-02-29', '2032-02-29', '2027-01-01'])
-  )
+)
+
+it('skips repeated work while the clock gives no time', () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Number.NaN)
+  const paused = pausedForReset()
+  clock.mockRestore()
+  expect(paused).toBe(true)
 })
+
+it.each([
+  ['by default', undefined, 5],
+  ['with a wider setting', '23:30-00:30', 30],
+  ['with a setting that misses them', '11:58-12:03', 5]
+])(
+  'covers every midnight through leap days, month ends and year ends %s',
+  (_name, setting, minutes) => {
+    const reach = minutes * MINUTE
+    const wrong: string[] = []
+    const days = new Set<string>()
+    for (
+      let midnight = Date.UTC(2026, 0, 1);
+      midnight < Date.UTC(2033, 0, 1);
+      midnight += DAY
+    ) {
+      const paused = (offset: number) =>
+        providerResetPause({
+          now: midnight + offset,
+          setting,
+          endsWithinMs: 1
+        }) !== null
+      const day = new Date(midnight).toISOString().slice(0, 10)
+      days.add(day)
+      const closed = [-reach, -1, 0, reach - 1].every(paused)
+      const open = ![-reach - 2, reach, 12 * 60 * MINUTE].some(paused)
+      if (!closed || !open) wrong.push(day)
+    }
+    expect(wrong).toEqual([])
+    expect([...days]).toEqual(
+      expect.arrayContaining(['2028-02-29', '2032-02-29', '2027-01-01'])
+    )
+  }
+)
 
 // The same UTC minute has a different local time after each clock change.
 it.each([
@@ -105,22 +136,55 @@ it.each([
   ['Kiritimati', '2026-06-15T13:55:00+14:00']
 ])('keeps to UTC for local times: %s', (_place, opens) => {
   const start = Date.parse(opens)
-  const paused = (now: number) =>
-    providerResetPause({ now, endsWithinMs: 1 }) !== null
+  const paused = (now: number, setting?: string) =>
+    providerResetPause({ now, setting, endsWithinMs: 1 }) !== null
   expect(paused(start - 2)).toBe(false)
   expect(paused(start)).toBe(true)
   expect(paused(start + WINDOW - 1)).toBe(true)
   expect(paused(start + WINDOW)).toBe(false)
+
+  const wider = '23:30-00:30'
+  expect(paused(start - 25 * MINUTE - 2, wider)).toBe(false)
+  expect(paused(start - 25 * MINUTE, wider)).toBe(true)
+  expect(paused(start + 35 * MINUTE - 1, wider)).toBe(true)
+  expect(paused(start + 35 * MINUTE, wider)).toBe(false)
 })
 
-it('moves the window when another one is set', () => {
-  const setting = ' 11:58-12:03 '
-  expect(pauseAt('2026-12-22T11:58:00Z', { setting })).toEqual({
-    waitMs: 5 * MINUTE,
-    windowMs: 5 * MINUTE
+it('waits out a wider window and keeps timed requests clear of it', () => {
+  const setting = '23:30-00:30'
+  const windowMs = 60 * MINUTE
+  const time = '2026-12-22T23:29:59.000Z'
+  expect(pauseAt(time, { setting, endsWithinMs: 999 })).toBeNull()
+  expect(pauseAt(time, { setting, endsWithinMs: 1000 })).toEqual({
+    waitMs: SECOND + windowMs,
+    windowMs
   })
-  expect(pauseAt('2026-12-22T12:03:00Z', { setting })).toBeNull()
-  expect(pauseAt('2026-12-23T00:00:00Z', { setting })).toBeNull()
+  expect(pauseAt('2026-12-23T00:00:00Z', { setting })).toEqual({
+    waitMs: 30 * MINUTE,
+    windowMs
+  })
+})
+
+it('lets no setting uncover the agreed window or pause for over an hour', () => {
+  const agreed = [
+    '2026-12-22T23:55:00.000Z',
+    '2026-12-22T23:59:59.999Z',
+    '2026-12-23T00:00:00.000Z',
+    '2026-12-23T00:04:59.999Z'
+  ].map((time) => Date.parse(time))
+  const clock = (minute: number) =>
+    new Date(minute * MINUTE).toISOString().slice(11, 16)
+  const wrong: string[] = []
+  for (let start = 0; start < 24 * 60; start++)
+    for (let length = 0; length <= 61; length++) {
+      const setting = `${clock(start)}-${clock(start + length)}`
+      const held = agreed.every((now) => {
+        const pause = providerResetPause({ now, setting })
+        return pause !== null && pause.windowMs <= 60 * MINUTE
+      })
+      if (!held) wrong.push(setting)
+    }
+  expect(wrong.slice(0, 5)).toEqual([])
 })
 
 it.each([

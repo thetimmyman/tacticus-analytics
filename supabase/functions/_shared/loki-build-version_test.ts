@@ -4,12 +4,8 @@ import {
   assert,
   assertEquals
 } from 'https://deno.land/std@0.168.0/testing/asserts.ts'
-import {
-  distantResetWindow,
-  openResetWindow
-} from './provider-reset-window-fixture.ts'
+import { startClockAt } from './provider-reset-window-fixture.ts'
 
-const RESET_WINDOW_ENV = 'PROVIDER_RESET_WINDOW_UTC'
 const OVERRIDE_ENV = 'LOKI_CONFIG_OVERRIDE_DIR'
 const OVERRIDE_BYTES_ENV = 'LOKI_CONFIG_OVERRIDE_GZ_BASE64'
 const OVERRIDE_FILENAME = 'GlobalConfig.json.gz'
@@ -80,8 +76,7 @@ const harness = async (opts: {
   const realInfo = console.info
   const previousDir = Deno.env.get(OVERRIDE_ENV)
   const previousPayload = Deno.env.get(OVERRIDE_BYTES_ENV)
-  const previousWindow = Deno.env.get(RESET_WINDOW_ENV)
-  Deno.env.set(RESET_WINDOW_ENV, distantResetWindow())
+  startClockAt('12:00')
 
   if (opts.overrideBytes) {
     const dir = await Deno.makeTempDir()
@@ -128,8 +123,6 @@ const harness = async (opts: {
       else Deno.env.set(OVERRIDE_ENV, previousDir)
       if (previousPayload === undefined) Deno.env.delete(OVERRIDE_BYTES_ENV)
       else Deno.env.set(OVERRIDE_BYTES_ENV, previousPayload)
-      if (previousWindow === undefined) Deno.env.delete(RESET_WINDOW_ENV)
-      else Deno.env.set(RESET_WINDOW_ENV, previousWindow)
     }
   }
 }
@@ -323,7 +316,7 @@ Deno.test(
   async () => {
     const h = await harness({ overrideBytes: null, upstream: 'ok' })
     try {
-      Deno.env.set(RESET_WINDOW_ENV, openResetWindow())
+      startClockAt('00:00')
       assertEquals(await h.mod.getRecommendedLokiBuildString(), STALE_DEFAULT)
       assertEquals(
         (await h.mod.getLokiSeasonTimingConstants()).source,
@@ -331,7 +324,7 @@ Deno.test(
       )
       assertEquals(h.fetchCalls, [])
 
-      Deno.env.set(RESET_WINDOW_ENV, distantResetWindow())
+      startClockAt('00:05')
       assertEquals(await h.mod.getRecommendedLokiBuildString(), UPSTREAM_BUILD)
       assertEquals(
         (await h.mod.getLokiSeasonTimingConstants()).source,

@@ -21,9 +21,11 @@ import { fetchGuildMembersViaTacticus } from '@/app/lib/sync/tacticus-api'
 import { fetchTacticusApi } from '@/app/lib/sync/tacticus-api-client'
 import { WORKER_CONFIG } from '@/app/lib/sync/worker-types'
 import {
+  ProviderAdmissionError,
   ProviderResetWindowError,
   type ProviderOperation
 } from '@/supabase/functions/_shared/provider-admission'
+import { RESET_WINDOW_CASES } from '@/supabase/functions/_shared/provider-reset-window-fixture'
 
 vi.unmock('@/supabase/functions/_shared/provider-reset-window')
 vi.mock('@tacticus/app-core/daily-alert-summary', () => ({
@@ -40,7 +42,9 @@ const PROVIDER_URLS = [
   'https://cdn.loki.snowprintstudios.com/synthetic',
   'https://websocket-live.loki.snowprintstudios.com/synthetic'
 ]
+const MINUTE = 60_000
 const OPENS = Date.parse('2026-12-22T23:55:00Z')
+const MIDNIGHT = Date.parse('2026-12-23T00:00:00Z')
 const ENDS = Date.parse('2026-12-23T00:05:00Z')
 
 let sends: string[]
@@ -271,15 +275,35 @@ describe('the shared transport', () => {
     }
   )
 
-  it('follows PROVIDER_RESET_WINDOW_UTC', async () => {
-    vi.stubEnv('PROVIDER_RESET_WINDOW_UTC', '11:58-12:03')
-    vi.setSystemTime('2026-12-22T12:00:00Z')
-    await expect(providerFetch(PLAYER_URL)).rejects.toBeInstanceOf(
-      ProviderResetWindowError
-    )
-    vi.setSystemTime('2026-12-23T00:00:00Z')
-    await providerFetch(PLAYER_URL)
-    expect(sends).toHaveLength(1)
+  it.each(RESET_WINDOW_CASES)(
+    'sends nothing at midnight when PROVIDER_RESET_WINDOW_UTC is %s',
+    async (_name, setting, before, after) => {
+      vi.stubEnv('PROVIDER_RESET_WINDOW_UTC', setting)
+      const opens = MIDNIGHT - before * MINUTE
+      const ends = MIDNIGHT + after * MINUTE
+      for (const now of [opens, OPENS, MIDNIGHT, ENDS - 1, ends - 1]) {
+        vi.setSystemTime(now)
+        await expect(providerFetch(PLAYER_URL)).rejects.toBeInstanceOf(
+          ProviderResetWindowError
+        )
+      }
+      expect(sends).toEqual([])
+
+      for (const now of [opens - 1, ends, MIDNIGHT + 720 * MINUTE]) {
+        vi.setSystemTime(now)
+        await providerFetch(PLAYER_URL)
+      }
+      expect(sends).toHaveLength(3)
+    }
+  )
+
+  it('sends nothing while the clock gives no time', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Number.NaN)
+    const refusal = await providerFetch(PLAYER_URL).catch((error) => error)
+    clock.mockRestore()
+    expect(refusal).toBeInstanceOf(ProviderAdmissionError)
+    expect(refusal).not.toBeInstanceOf(ProviderResetWindowError)
+    expect(sends).toEqual([])
   })
 })
 

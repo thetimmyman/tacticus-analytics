@@ -6,7 +6,9 @@ import {
   doesNotMatch
 } from 'node:assert'
 import { edgeProviderFetch } from './provider-fetch.ts'
-import { distantResetWindow } from './provider-reset-window-fixture.ts'
+import { startClockAt } from './provider-reset-window-fixture.ts'
+
+startClockAt('12:00')
 
 const url = 'https://api.tacticusgame.com/api/v1/player'
 const operation = {
@@ -16,11 +18,7 @@ const operation = {
 }
 
 async function fixture(run: (lines: string[]) => Promise<void>) {
-  const names = [
-    'PROVIDER_ADMISSION_MODE',
-    'PROVIDER_ACCOUNT_LABEL_KEY',
-    'PROVIDER_RESET_WINDOW_UTC'
-  ]
+  const names = ['PROVIDER_ADMISSION_MODE', 'PROVIDER_ACCOUNT_LABEL_KEY']
   const previous = names.map((name) => Deno.env.get(name))
   const fetch = globalThis.fetch
   const log = console.log
@@ -28,7 +26,6 @@ async function fixture(run: (lines: string[]) => Promise<void>) {
   try {
     Deno.env.set(names[0], 'off')
     Deno.env.delete(names[1])
-    Deno.env.set(names[2], distantResetWindow())
     console.log = (line) => {
       lines.push(String(line))
     }
