@@ -193,7 +193,9 @@ export async function runPostSyncHooks(
   }
 
   // The database owns the throttle; an app-side window would double the interval.
-  await requestClusterRankingsRefresh(supabase)
+  // Not awaited: the refresh can take minutes, which would hold this drain lane
+  // past the cron deadline. It logs its own failures and never rejects.
+  void requestClusterRankingsRefresh(supabase)
 
   const functionName = `update-discord-leaderboards?guild=${encodeURIComponent(guildCode)}`
   supabase.functions
