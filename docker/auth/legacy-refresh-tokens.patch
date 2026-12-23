@@ -1,0 +1,78 @@
+diff --git a/internal/api/token_refresh.go b/internal/api/token_refresh.go
+index 3178b9ec9205..abc13b1fe909 100644
+--- a/internal/api/token_refresh.go
++++ b/internal/api/token_refresh.go
+@@ -17,6 +17,9 @@ type RefreshTokenGrantParams struct {
+ 
+ var legacyRefreshTokenPattern = regexp.MustCompile("^[a-z0-9]{12}$")
+ 
++// Refresh tokens issued before v2.175.0: 16 random bytes, base64url.
++var longLegacyRefreshTokenPattern = regexp.MustCompile("^[A-Za-z0-9_-]{22}$")
++
+ func (p *RefreshTokenGrantParams) Validate() error {
+ 	if len(p.RefreshToken) < 12 {
+ 		return apierrors.NewBadRequestError(apierrors.ErrorCodeValidationFailed, "Refresh token is not valid")
+@@ -30,6 +33,10 @@ func (p *RefreshTokenGrantParams) Validate() error {
+ 		return nil
+ 	}
+ 
++	if longLegacyRefreshTokenPattern.MatchString(p.RefreshToken) {
++		return nil
++	}
++
+ 	_, err := crypto.ParseRefreshToken(p.RefreshToken)
+ 	if err != nil {
+ 		return apierrors.NewBadRequestError(apierrors.ErrorCodeValidationFailed, "Refresh token is not valid").WithInternalError(err)
+diff --git a/internal/api/token_refresh_legacy_test.go b/internal/api/token_refresh_legacy_test.go
+new file mode 100644
+index 000000000000..2758e584d4dd
+--- /dev/null
++++ b/internal/api/token_refresh_legacy_test.go
+@@ -0,0 +1,33 @@
++package api
++
++import (
++	"testing"
++
++	"github.com/stretchr/testify/require"
++)
++
++// Refresh tokens issued before v2.175.0 are 16 random bytes in unpadded
++// base64url, which is 22 characters. They stay valid until they are rotated.
++func TestRefreshTokenGrantParamsAcceptsLongLegacyTokens(t *testing.T) {
++	for _, token := range []string{
++		"abcdefghijkl",           // 12 characters, v2.175.0 and later
++		"AAAAAAAAAAAAAAAAAAAAAA", // 22 characters, before v2.175.0
++		"Zz09_-Zz09_-Zz09_-Zz09",
++	} {
++		require.NoError(t, (&RefreshTokenGrantParams{RefreshToken: token}).Validate(), token)
++	}
++
++	for _, token := range []string{
++		"",
++		"short",
++		"ABCDEFGHIJKL",
++		"AAAAAAAAAAAAAAAAAAAAA",   // 21
++		"AAAAAAAAAAAAAAAAAAAAAAA", // 23
++		"AAAAAAAAAAAAAAAAAAAAA=",
++		"AAAAAAAAAAAAAAAAAAAAA+",
++		"AAAAAAAAAAAAAAAAAAAA' ",
++		"AAAAAAAAAAAAAAAAAAAAAA\n",
++	} {
++		require.Error(t, (&RefreshTokenGrantParams{RefreshToken: token}).Validate(), "%q", token)
++	}
++}
+diff --git a/internal/models/user.go b/internal/models/user.go
+index 661c206670d4..fe92ca2540ae 100644
+--- a/internal/models/user.go
++++ b/internal/models/user.go
+@@ -785,7 +785,8 @@ func FindUserWithRefreshToken(tx *storage.Connection, dbEncryption conf.Database
+ 		return nil, nil, nil, SessionNotFoundError{}
+ 	}
+ 
+-	if len(token) == 12 {
++	// 22 characters: issued before v2.175.0, see internal/api/token_refresh.go.
++	if len(token) == 12 || len(token) == 22 {
+ 		return findUserWithLegacyRefreshToken(tx, token, forUpdate)
+ 	}
+ 
