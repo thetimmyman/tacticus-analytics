@@ -4,6 +4,7 @@ import {
   providerFetch,
   withProviderRetry
 } from '@/app/lib/network/provider-metrics'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
 
 import { API_REQUEST_CONFIG, API_URLS } from '@tacticus/app-core/api-constants'
 import { createComponentLogger } from '@/app/lib/logging'
@@ -279,6 +280,8 @@ export class LokiClient {
     const timer = setTimeout(() => controller.abort(), effectiveTimeout)
 
     try {
+      // The timer above runs until the body is read, so this limit is real.
+      refuseDuringReset(effectiveTimeout)
       const response = await this.fetchImpl(url, {
         method: 'POST',
         headers: {

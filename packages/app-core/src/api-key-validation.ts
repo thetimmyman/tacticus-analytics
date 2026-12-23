@@ -1,6 +1,10 @@
 import { decryptApiKey } from './encryption'
 import { legacyConsoleLogger as logger } from './logger'
 import { API_URLS } from './api-constants'
+import {
+  ProviderResetWindowError,
+  refuseDuringResetWindow
+} from '../../../supabase/functions/_shared/provider-admission'
 
 const TACTICUS_API = API_URLS.TACTICUS.BASE
 
@@ -44,6 +48,8 @@ export function classifyEncryptedKey(
 
 const TACTICUS_RETRY_DELAY_MS = 2000
 const TACTICUS_MAX_RETRIES = 2
+/** Covers the response body too, so it bounds the whole request. */
+const REQUEST_TIMEOUT_MS = 30000
 
 /** GET with retry on 5xx only; explicit GET because a POST returns 500 from Tacticus. */
 async function fetchTacticusWithRetry(
@@ -62,13 +68,17 @@ async function fetchTacticusWithRetry(
       )
     }
 
+    refuseDuringResetWindow(
+      process.env.PROVIDER_RESET_WINDOW_UTC,
+      REQUEST_TIMEOUT_MS
+    )
     const response = await fetch(url, {
       method: 'GET',
       headers: {
         'X-API-KEY': apiKey,
         Accept: 'application/json'
       },
-      signal: AbortSignal.timeout(30000)
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     })
 
     if (response.status < 500) {
@@ -95,6 +105,8 @@ export interface ApiKeyValidationResult {
   }
   error?: string
   statusCode?: number
+  /** Set when the daily reset stopped the check: the key must not be blamed. */
+  notChecked?: ProviderResetWindowError
 }
 
 /** Player keys need guild access; guild management keys need guild and raid access. */
@@ -303,6 +315,18 @@ export async function validateApiKeyWithTacticus(
 
     return result
   } catch (error: any) {
+    if (error instanceof ProviderResetWindowError) {
+      logger.info('[API-KEY-VALIDATION] Not checked around the daily reset')
+      // Discards what an earlier request of this check may have found.
+      return {
+        isValid: false,
+        canAccessGuild: false,
+        canAccessRaidData: false,
+        error: error.notice,
+        statusCode: error.status,
+        notChecked: error
+      }
+    }
     logger.error('[API-KEY-VALIDATION] Validation failed with error:', error)
 
     if (error.name === 'AbortError') {

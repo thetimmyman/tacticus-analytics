@@ -7,6 +7,10 @@ const logger = createComponentLogger('api.onboarding.guild.start')
 import { apiSecurityMiddleware } from '@/app/lib/middleware/api-security-middleware'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { AppError, Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import {
+  refuseDuringReset,
+  rethrowIfResetWindow
+} from '@/app/lib/network/reset-window'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import {
   getOrCreateOnboardingProgress,
@@ -399,6 +403,7 @@ async function resumeOwnedGuildRegistration({
   } catch (error) {
     // A failed key restore must surface, not read as "not the owner".
     if (error instanceof AppError) throw error
+    rethrowIfResetWindow(error)
     logger.warn(
       { err: error, guildCode },
       'Could not verify guild key custody for an already-registered guild'
@@ -606,6 +611,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     }
 
+    // Every path below reads from Tacticus, so refuse before an attempt begins.
+    refuseDuringReset()
     const attemptGeneration = await beginGuildAttempt(serviceSupabase, user.id)
     const failNewGuild = (status: number, message: string) =>
       recordGuildFailure({
@@ -786,6 +793,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     }
 
     const validation = await validateApiKeyWithTacticus(apiKey)
+    if (validation.notChecked) throw validation.notChecked
     if (!validation.isValid) {
       // Only the raw-exception catch-all is suppressed.
       const rawValidationError = validation.error ?? ''
@@ -904,6 +912,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     })
   } catch (error) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     logger.error({ err: error }, 'Onboarding guild start failed')
     throw Errors.fromResponse(500, { error: 'Internal server error' })
   }

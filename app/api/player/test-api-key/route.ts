@@ -5,6 +5,7 @@ const logger = createComponentLogger('api.player.test-api-key')
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { apiSecurityMiddleware } from '@/app/lib/middleware/api-security-middleware'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 
 interface ValidationRequestBody {
   api_key?: string
@@ -38,6 +39,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     }
 
     const validation = await validateApiKeyWithTacticus(apiKey, true)
+    if (validation.notChecked) throw validation.notChecked
     const processingTimeMs = Date.now() - start
 
     if (!validation.isValid) {
@@ -78,6 +80,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     })
   } catch (error) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     const processingTimeMs = Date.now() - start
     const message =
       error instanceof Error ? error.message : 'Unknown validation error'

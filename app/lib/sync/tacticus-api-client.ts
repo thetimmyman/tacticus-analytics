@@ -7,6 +7,7 @@ import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('lib.sync.tacticus-api-client')
 import { TACTICUS_API } from '@tacticus/app-core/app-config'
 import { providerFetch } from '@/app/lib/network/provider-metrics'
+import { limitBeforeReset } from '@/app/lib/network/reset-window'
 import { cancelResponseBody } from '@/app/lib/utils/async-timeout'
 import {
   PERMANENT_HTTP_STATUSES,
@@ -102,7 +103,7 @@ export async function fetchTacticusApi(
             headers: { 'X-API-KEY': apiKey, Accept: 'application/json' },
             signal: AbortSignal.any([
               controller.signal,
-              AbortSignal.timeout(WORKER_CONFIG.apiTimeout)
+              limitBeforeReset(WORKER_CONFIG.apiTimeout)
             ])
           },
           attempt > 0

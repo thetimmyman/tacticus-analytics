@@ -264,7 +264,8 @@ export function addCoverageAlert(
 
 function buildSummaryEmailHtml(
   alerts: DailyAlert[],
-  stats: ReturnType<typeof alertAccumulator.getSummaryStats>
+  stats: ReturnType<typeof alertAccumulator.getSummaryStats>,
+  note?: string
 ): string {
   const date = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -378,6 +379,7 @@ function buildSummaryEmailHtml(
                   </tr>
                 </table>
               </div>
+              ${note ? `<p style="margin: 0 0 25px 0; color: #555; font-size: 14px; line-height: 1.5;">${note}</p>` : ''}
 
               <!-- Category Breakdown -->
               <h3 style="margin: 25px 0 15px 0; color: #333; border-bottom: 1px solid #eee; padding-bottom: 10px;">Issues by Category</h3>
@@ -440,8 +442,11 @@ function buildSummaryEmailHtml(
 </html>`
 }
 
-/** Send the daily summary email if there are alerts (called from a cron job). */
-export async function sendDailySummary(): Promise<{
+/**
+ * Send the daily summary email if there are alerts (called from a cron job).
+ * `note` is plain text shown above the issues and is not counted as one.
+ */
+export async function sendDailySummary(note?: string): Promise<{
   sent: boolean
   alertCount: number
   error?: string
@@ -485,7 +490,7 @@ export async function sendDailySummary(): Promise<{
         from: fromEmail,
         to: alertRecipient,
         subject: `📊 Daily Summary: ${stats.total} issue(s) - ${stats.bySeverity.critical} critical, ${stats.bySeverity.error} errors`,
-        html: buildSummaryEmailHtml(alerts, stats)
+        html: buildSummaryEmailHtml(alerts, stats, note)
       }),
       'send daily summary email'
     )

@@ -112,6 +112,8 @@ export const POST = withErrorHandler(
     }
 
     const validationResult = await validateApiKeyWithTacticus(keyToValidate)
+    // Not a 200: callers mark the saved key invalid on `valid: false`.
+    if (validationResult.notChecked) throw validationResult.notChecked
 
     if (validationResult.isValid) {
       return NextResponse.json({

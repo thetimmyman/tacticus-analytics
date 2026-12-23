@@ -3,6 +3,7 @@ import { API_URLS } from '@tacticus/app-core/api-constants'
 import { createProviderRuntime } from '@/supabase/functions/_shared/provider-admission'
 import { ProviderAdmissionError } from '@/supabase/functions/_shared/provider-admission'
 import { outboundHalted } from '@/app/lib/network/outbound-kill-switch'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
 import type { ProviderOperation } from '@/supabase/functions/_shared/provider-admission'
 import type { ProviderPhysicalContext } from '@/supabase/functions/_shared/provider-admission'
 import { prepareProviderObservation } from '@/supabase/functions/_shared/provider-observation'
@@ -119,6 +120,7 @@ const officialOrigin = (() => {
 const providerRuntime = createProviderRuntime({
   officialOrigin,
   outboundStopped: () => outboundHalted(),
+  resetWindow: () => process.env.PROVIDER_RESET_WINDOW_UTC,
   settings: () => ({
     mode: process.env.PROVIDER_ADMISSION_MODE,
     authorityOrigin: process.env.PROVIDER_ADMISSION_ORIGIN,
@@ -273,6 +275,8 @@ async function physicalProviderFetch(
   // cancellation, so the signal is checked again before anything is counted.
   if (await outboundHalted()) throw new ProviderAdmissionError()
   signal?.throwIfAborted()
+  // Last, because everything above can wait across the start of the window.
+  refuseDuringReset(physicalContext?.dispatch?.timeoutMs)
   // Bounded labels only: the reviewed route inventory, never the caller path.
   let callLabels = {
     domain: 'unregistered',

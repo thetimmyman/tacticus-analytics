@@ -1,6 +1,7 @@
 import { strictEqual, rejects } from 'node:assert'
 import { ProviderAdmissionError } from './provider-admission.ts'
 import { edgeProviderFetch } from './provider-fetch.ts'
+import { distantResetWindow } from './provider-reset-window-fixture.ts'
 import {
   timeoutFetch,
   retryWithTimeout,
@@ -14,7 +15,8 @@ Deno.test(
       'PROVIDER_ADMISSION_MODE',
       'PROVIDER_ADMISSION_ORIGIN',
       'PROVIDER_ADMISSION_TOKEN',
-      'PROVIDER_ACCOUNT_LABEL_KEY'
+      'PROVIDER_ACCOUNT_LABEL_KEY',
+      'PROVIDER_RESET_WINDOW_UTC'
     ]
     const previous = names.map((name) => Deno.env.get(name))
     const original = globalThis.fetch
@@ -27,7 +29,8 @@ Deno.test(
             'enforce',
             'http://authority.example.invalid',
             'synthetic-token',
-            'K'.repeat(32)
+            'K'.repeat(32),
+            distantResetWindow()
           ][i]
         )
       )

@@ -2,6 +2,7 @@
 
 import { ProviderRateLimitError } from '@/supabase/functions/_shared/provider-admission'
 import { createDirectClient } from '@/app/lib/network/direct-supabase'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
 import { registerJobHandler } from './dispatcher'
 import type { JobHandler } from './types'
 import { createComponentLogger } from '@/app/lib/logging'
@@ -63,11 +64,12 @@ const handler: JobHandler = async (payload, ctx) => {
     request.max_seasons = maxSeasons as number
   }
 
+  refuseDuringReset()
   const db = createDirectClient()
-  const { data, error, retryAfterSeconds } = await db.invoke<BackfillResponse>(
-    'historical-backfill-modular',
-    request
-  )
+  const { data, error, retryAfterSeconds, resetRefusal } =
+    await db.invoke<BackfillResponse>('historical-backfill-modular', request)
+  // The pause began during the run: the job waits it out and keeps its attempt.
+  if (resetRefusal) throw resetRefusal
 
   // Invalid API key is permanent: succeed with a skip rather than burn retries.
   if (error && error.includes('API key is invalid')) {

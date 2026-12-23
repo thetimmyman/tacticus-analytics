@@ -28,6 +28,10 @@ import { resolveStoredSecret } from '@tacticus/app-core/encryption'
 import { API_URLS } from '@tacticus/app-core/api-constants'
 import { normalizeTacticusGuildRole } from '@tacticus/app-core/role-utils'
 import { withRetry, TACTICUS_API_POLICY } from '@/app/lib/resilience'
+import {
+  refuseDuringReset,
+  rethrowIfResetWindow
+} from '@/app/lib/network/reset-window'
 import { registerJobHandler } from './dispatcher'
 import { softDeadlineFor } from './deadline'
 import type { JobHandler } from './types'
@@ -143,6 +147,7 @@ async function fetchGuildRolesViaTacticus(
   try {
     const response = await withRetry(
       async () => {
+        refuseDuringReset(TACTICUS_GUILD_TIMEOUT_MS)
         const res = await fetch(url, {
           method: 'GET',
           headers: { 'X-API-KEY': apiKey, Accept: 'application/json' },
@@ -190,6 +195,8 @@ async function fetchGuildRolesViaTacticus(
         }
       : null
   } catch (error) {
+    // Not this guild's fault: the whole job waits instead of skipping guilds.
+    rethrowIfResetWindow(error)
     logger.warn(
       { guildCode, err: getErrorMessage(error) },
       '[ReconcileGuildRanks] /guild fetch failed'
@@ -465,6 +472,7 @@ const reconcileGuildRanksHandler: JobHandler = async (payload, ctx) => {
     }
   } catch (error) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     const message = getErrorMessage(error)
     captureSentryException(error, {
       tags: { handler: 'reconcile-guild-ranks', jobId: String(ctx.jobId) },

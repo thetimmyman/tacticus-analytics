@@ -84,7 +84,8 @@ async function reconcileGuildRoles({
     `${TACTICUS_API.BASE_URL}/guild`,
     { headers: { 'X-API-KEY': apiKey, Accept: 'application/json' } },
     SERVICE_TIMEOUTS.EXTERNAL_API,
-    'create-config external response'
+    'create-config external response',
+    { limitCoversBody: true }
   )
   if (!response.ok) {
     logger.warn(

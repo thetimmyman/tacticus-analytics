@@ -5,6 +5,7 @@ const logger = createComponentLogger('api.guild.create-config')
 import { encryptApiKey } from '@tacticus/app-core/encryption'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import { resolveVerifiedPlayers } from '@/app/lib/auth/verified-player-authority'
 import { isClusterLeaderRole } from '@/app/lib/auth/role-predicates'
@@ -277,6 +278,7 @@ export const POST = withErrorHandler(
 
       logger.info('[create-config] Validating API key with Tacticus API...')
       const apiKeyValidation = await validateApiKeyWithTacticus(api_key, false)
+      if (apiKeyValidation.notChecked) throw apiKeyValidation.notChecked
 
       if (!apiKeyValidation.isValid) {
         logger.error(
@@ -598,6 +600,7 @@ export const POST = withErrorHandler(
       })
     } catch (error) {
       rethrowIfAppError(error)
+      rethrowIfResetWindow(error)
       throw Errors.internal(
         'An unexpected error occurred during guild creation',
         {

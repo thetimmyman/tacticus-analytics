@@ -26,6 +26,7 @@ interface ToastApi {
   success: (title: string, description?: string) => void
   error: (title: string, description?: string) => void
   warning: (title: string, description?: string) => void
+  info: (title: string, description?: string) => void
 }
 
 interface UseAvailabilityDataOptions {
@@ -200,9 +201,16 @@ export function useAvailabilityData({
       })
       const data = await response.json()
       if (!response.ok) {
-        const message = `Guild sync failed: ${getErrorMessage(data, 'Unable to sync guild data')}`
-        setSyncStatus({ type: 'error', message })
-        toast.error('Sync Failed', message)
+        const notice = data?.error?.message
+        // Nothing failed: the server says when requests resume.
+        if (data?.error?.metadata?.resetPause === true && notice) {
+          setSyncStatus({ type: 'info', message: notice })
+          toast.info('Sync paused', notice)
+        } else {
+          const message = `Guild sync failed: ${getErrorMessage(data, 'Unable to sync guild data')}`
+          setSyncStatus({ type: 'error', message })
+          toast.error('Sync Failed', message)
+        }
         statusTimer.current = setTimeout(
           () => setSyncStatus(createEmptyStatus()),
           8000

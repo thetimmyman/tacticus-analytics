@@ -1,6 +1,7 @@
 import {
   createProviderRuntime,
   ProviderAdmissionError,
+  refuseDuringResetWindow,
   type ProviderOperation
 } from './provider-admission.ts'
 import { prepareProviderObservation } from './provider-observation.ts'
@@ -11,8 +12,11 @@ import { logger } from './logger.ts'
 // Deno supplies the runtime value; its full implementation is checked by Deno.
 declare const Deno: { env: { get(name: string): string | undefined } }
 
+const resetWindow = () => Deno.env.get('PROVIDER_RESET_WINDOW_UTC')
+
 const runtime = createProviderRuntime({
   outboundStopped: () => outboundHalted(),
+  resetWindow,
   settings: () => ({
     mode: Deno.env.get('PROVIDER_ADMISSION_MODE'),
     authorityOrigin: Deno.env.get('PROVIDER_ADMISSION_ORIGIN'),
@@ -37,12 +41,23 @@ const runtime = createProviderRuntime({
     // Operator stop, checked after the caller snapshot so a refusal cannot
     // delay or alter what this dispatch would have observed. Nothing is sent.
     if (await outboundHalted()) throw new ProviderAdmissionError()
+    // Last, because everything above can wait across the start of the window.
+    refuseDuringResetWindow(resetWindow(), context?.dispatch?.timeoutMs)
     return observed
       ? observed.run(() => globalThis.fetch(observed.input, observed.init))
       : globalThis.fetch(input, init)
   },
   controlFetch: (input, init) => globalThis.fetch(input, init)
 })
+
+/**
+ * For a sender whose own time limit really ends the whole request: refuses
+ * when that limit could run into the daily reset window. Call it right before
+ * the limit starts.
+ */
+export function refuseBeforeReset(endsWithinMs: number): void {
+  refuseDuringResetWindow(resetWindow(), endsWithinMs)
+}
 
 export function edgeProviderFetch(
   input: RequestInfo | URL,

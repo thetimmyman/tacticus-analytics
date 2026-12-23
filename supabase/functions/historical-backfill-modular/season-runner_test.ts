@@ -1,5 +1,9 @@
 import { deepStrictEqual as assertEquals } from 'node:assert'
-import { providerHoldResponse } from '../_shared/response-helpers.ts'
+import { ProviderResetWindowError } from '../_shared/provider-admission.ts'
+import {
+  providerHoldResponse,
+  providerRefusalResponse
+} from '../_shared/response-helpers.ts'
 import { runSeasons } from './season-runner.ts'
 
 const logger = { info: () => {}, error: () => {} }
@@ -41,11 +45,42 @@ Deno.test(
     )
     assertEquals(asked, [99, 98])
     assertEquals(run.retryAfterSeconds, 900)
+    assertEquals(run.resetPauseUntil, undefined)
     assertEquals(run.authError, false)
     assertEquals(run.totalInserted, 2)
     assertEquals(
       run.results.map((result) => result.success),
       [true, false, false, false]
+    )
+  }
+)
+
+Deno.test(
+  'the daily reset pause ends the run and is named as the reason',
+  async () => {
+    const asked: number[] = []
+    const refusal = new ProviderResetWindowError(
+      new Date('2026-12-23T00:05:00Z'),
+      330
+    )
+    const run = await runSeasons(
+      [99, 98],
+      (season) => {
+        asked.push(season)
+        return Promise.resolve({
+          data: null,
+          error: httpError(providerRefusalResponse(refusal))
+        })
+      },
+      logger
+    )
+    assertEquals(asked, [99])
+    assertEquals(run.retryAfterSeconds, 330)
+    assertEquals(run.resetPauseUntil, '2026-12-23T00:05:00.000Z')
+    assertEquals(run.authError, false)
+    assertEquals(
+      run.results[1]?.error,
+      'Skipped: requests are paused around the daily server reset'
     )
   }
 )

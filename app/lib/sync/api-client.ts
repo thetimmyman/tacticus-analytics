@@ -10,6 +10,7 @@ import {
   providerFetch,
   withProviderRetry
 } from '@/app/lib/network/provider-metrics'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
 
 export const logger = createComponentLogger('lib.sync.api-operations')
 
@@ -26,15 +27,26 @@ export function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/**
+ * By default the headers and the body each get `timeoutMs`, so a request can take
+ * twice that. With `limitCoversBody` the whole request gets it once, and is
+ * refused when that could run into the daily reset window.
+ */
 export async function fetchWithAbortTimeout(
   url: string,
   options: RequestInit,
   timeoutMs: number,
   responseLabel: string,
-  behavior: { convertAbortToTimeoutError?: boolean } = {}
+  behavior: {
+    convertAbortToTimeoutError?: boolean
+    limitCoversBody?: boolean
+  } = {}
 ): Promise<Response> {
+  if (behavior.limitCoversBody) refuseDuringReset(timeoutMs)
+  const startedAt = performance.now()
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+  let bodyLimitMs = timeoutMs
 
   try {
     const response = await providerFetch(url, {
@@ -43,10 +55,18 @@ export async function fetchWithAbortTimeout(
         ? AbortSignal.any([options.signal, controller.signal])
         : controller.signal
     })
-    return withResponseBodyTimeout(response, timeoutMs, responseLabel, {
+    if (behavior.limitCoversBody) {
+      // The timer keeps running, so it also ends a body that nobody reads.
+      bodyLimitMs = Math.max(0, timeoutMs - (performance.now() - startedAt))
+      timeoutId.unref?.()
+    } else {
+      clearTimeout(timeoutId)
+    }
+    return withResponseBodyTimeout(response, bodyLimitMs, responseLabel, {
       onTimeout: () => controller.abort()
     })
   } catch (error) {
+    clearTimeout(timeoutId)
     if (
       behavior.convertAbortToTimeoutError &&
       error instanceof Error &&
@@ -55,8 +75,6 @@ export async function fetchWithAbortTimeout(
       throw new Error(`Request timed out after ${timeoutMs}ms`)
     }
     throw error
-  } finally {
-    clearTimeout(timeoutId)
   }
 }
 

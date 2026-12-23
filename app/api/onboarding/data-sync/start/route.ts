@@ -7,12 +7,17 @@ import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import {
+  refuseDuringReset,
+  rethrowIfResetWindow
+} from '@/app/lib/network/reset-window'
+import {
   getOrCreateOnboardingProgress,
   resetStatusFields
 } from '@/app/lib/onboarding/progress'
 import {
   enqueueOnboardingJob,
-  fetchOnboardingJobById
+  fetchOnboardingJobById,
+  updateOnboardingJobStatus
 } from '@/app/lib/onboarding/jobs'
 import { processGuildInitialSyncJob } from '@/app/lib/onboarding/job-runner'
 import { resolveAuthorizedGuildCode } from '@/app/lib/onboarding/guild-authority'
@@ -59,6 +64,9 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         message: 'Sync not required for existing guild onboarding path'
       })
     }
+
+    // Before anything is queued, so the user can simply start it again later.
+    refuseDuringReset()
 
     // The guild comes from Tacticus or a server-written roster seat, never from `progress`, which
     // users can rewrite; trusting it would let any account spend another guild's credential.
@@ -182,6 +190,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         progress: progressInFlight
       })
 
+      if (fallbackResult.refusal) throw fallbackResult.refusal
       if (!fallbackResult.success) {
         throw Errors.fromResponse(500, {
           error: fallbackResult.error || 'Sync failed. Please try again.',
@@ -248,6 +257,14 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       progress: progressInFlight
     })
 
+    if (result.refusal) {
+      // They are told to start it again, so the queue must not run it as well.
+      await updateOnboardingJobStatus(serviceSupabase, job.id, 'failed', {
+        error_message: result.refusal.notice
+      })
+      throw result.refusal
+    }
+
     if (!result.success) {
       throw Errors.fromResponse(500, {
         error: result.error || 'Initial sync job failed. Please try again.'
@@ -267,6 +284,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     })
   } catch (error) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     logger.error({ err: error }, 'Onboarding data sync failed')
     throw Errors.fromResponse(500, { error: 'Internal server error' })
   }

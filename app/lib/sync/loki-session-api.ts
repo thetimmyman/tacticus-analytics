@@ -4,6 +4,7 @@ import {
   findLokiSessionId
 } from '@/app/lib/loki/session-refresh'
 import { lokiSessionOwnerFilter } from '@/supabase/functions/_shared/loki-session-account'
+import { ProviderAdmissionError } from '@/supabase/functions/_shared/provider-admission'
 import type { GuildRaidApiResponse } from './transformers'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import {
@@ -104,6 +105,8 @@ export async function refreshSessionId(
       return null
     }
   } catch (error: unknown) {
+    // Null means the credentials failed; here they were never sent.
+    if (error instanceof ProviderAdmissionError) throw error
     logger.error(
       { guildCode },
       `Exception refreshing sessionId: ${getErrorMessage(error)}`

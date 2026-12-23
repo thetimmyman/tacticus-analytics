@@ -68,6 +68,9 @@ const warn = vi.fn()
 const sendOpsAlert = vi.fn()
 const sendIncidentNotifications = vi.fn()
 const sendDailySummary = vi.fn()
+let alerts: Array<{ title: string }> = []
+let deferredExternalApis: Array<{ api: string; name: string; until: string }> =
+  []
 
 function rowsFor(select: string): QueryResult {
   if (select.includes('api_key_is_valid')) {
@@ -127,7 +130,9 @@ async function loadHandler(dbModule: Record<string, unknown>) {
     })
   }))
   vi.doMock('@/app/lib/health', () => ({
-    runAllHealthChecks: vi.fn(async () => ({ summary: {} }))
+    runAllHealthChecks: vi.fn(async () => ({
+      summary: { deferredExternalApis }
+    }))
   }))
   vi.doMock('@/app/lib/services/api-key-incident-notifications', () => ({
     sendApiKeyIncidentNotifications: sendIncidentNotifications
@@ -140,7 +145,7 @@ async function loadHandler(dbModule: Record<string, unknown>) {
     addApiKeyAlert,
     addDatabaseAlert,
     addInfrastructureAlert: vi.fn(),
-    getAlertSummary: () => ({ alerts: [], stats: {} }),
+    getAlertSummary: () => ({ alerts, stats: {} }),
     sendDailySummary
   }))
   vi.doMock('@/app/lib/db', () => dbModule)
@@ -153,7 +158,50 @@ async function loadHandler(dbModule: Record<string, unknown>) {
 describe('daily alert summary job reads guild_config with the service client', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    alerts = []
+    deferredExternalApis = []
   })
+
+  it.each([
+    ['names them in the email', [{ title: 'Synthetic alert' }]],
+    ['sends no email about them alone', []]
+  ])(
+    'treats checks deferred for the reset as unknown: %s',
+    async (_name, found) => {
+      alerts = found
+      deferredExternalApis = [
+        {
+          api: 'tacticus',
+          name: 'Tacticus API',
+          until: '2026-12-23T00:05:00.000Z'
+        },
+        { api: 'loki', name: 'Loki API', until: '2026-12-23T00:05:00.000Z' }
+      ]
+      const handler = await loadHandler({
+        serviceDb: vi.fn(() =>
+          clientReturning(() => ({ data: [], error: null }))
+        )
+      })
+      sendDailySummary.mockResolvedValue({ sent: true, alertCount: 1 })
+      const result = await handler(
+        {},
+        { jobId: 5, workerId: 'test-worker', attempts: 1 }
+      )
+      expect(result).toMatchObject({
+        status: found.length > 0 ? 'sent' : 'no-alerts',
+        healthSummary: { deferredExternalApis }
+      })
+      expect(sendDailySummary.mock.calls).toEqual(
+        found.length > 0
+          ? [
+              [
+                'Not checked: Tacticus API and Loki API. We pause requests to them around the daily server reset, until 00:05 UTC, so their state is unknown.'
+              ]
+            ]
+          : []
+      )
+    }
+  )
 
   it('raises sync and API-key alerts from service-role rows, never touching the cookie client', async () => {
     const cookieClient = clientReturning(() => ANON_DENIED)

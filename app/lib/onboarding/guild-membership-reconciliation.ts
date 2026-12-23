@@ -10,6 +10,7 @@ import {
 } from '@/app/lib/api/tacticus-client'
 import { invalidateClusterCache } from '@tacticus/app-core/cluster-cache'
 import { createComponentLogger } from '@/app/lib/logging'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 
 const logger = createComponentLogger(
   'onboarding.guild-membership-reconciliation'
@@ -198,6 +199,7 @@ export async function reconcileGuildConflict({
       targetResult = await tacticusAPI.getGuildResult(apiKey)
     }
   } catch (error) {
+    rethrowIfResetWindow(error)
     logger.warn(
       { err: error, sourceGuildCode: candidate.sourceGuildCode },
       'Tacticus roster verification failed during guild reconciliation'

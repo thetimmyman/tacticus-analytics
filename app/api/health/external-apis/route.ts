@@ -25,15 +25,19 @@ export const GET = withErrorHandler(
       const results = await runExternalApiHealthChecks({ emitAlerts: false })
       const summary = getExternalApiHealthSummary(results)
       const responseTime = Date.now() - startTime
+      let status: 'healthy' | 'degraded' | 'unknown' = 'healthy'
+      if (summary.allHealthy === null) status = 'unknown'
+      else if (!summary.allHealthy) status = 'degraded'
 
       return NextResponse.json(
         {
-          status: summary.allHealthy ? 'healthy' : 'degraded',
+          status,
           timestamp: new Date().toISOString(),
           responseTimeMs: responseTime,
           summary: {
             allHealthy: summary.allHealthy,
             unhealthyApis: summary.unhealthyApis,
+            deferredApis: summary.deferredApis,
             totalResponseTimeMs: summary.totalResponseTimeMs
           },
           apis: {
@@ -43,9 +47,7 @@ export const GET = withErrorHandler(
             loki: results.loki
           }
         },
-        {
-          status: summary.allHealthy ? 200 : 200 // Don't return 503 for external API issues
-        }
+        { status: 200 } // Never 503: an outside service being down is not ours.
       )
     } catch (error) {
       rethrowIfAppError(error)

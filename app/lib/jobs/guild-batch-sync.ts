@@ -4,6 +4,11 @@
 import { createComponentLogger } from '@/app/lib/logging'
 import { rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { captureSentryException } from '@/app/lib/monitoring/sentry'
+import {
+  edgeResetRefusal,
+  pausedForReset,
+  refuseDuringReset
+} from '@/app/lib/network/reset-window'
 import { getSharedFetch } from '@/app/lib/network/undici-agent'
 import {
   createRestSharedSessionStore,
@@ -65,6 +70,11 @@ const guildBatchSyncHandler: JobHandler = async (payload, ctx) => {
     (payload as { realtimeOnly?: boolean } | null | undefined)?.realtimeOnly ===
     true
   const softDeadline = softDeadlineFor(startTime, Number.POSITIVE_INFINITY, ctx)
+  // The realtime run repeats within minutes, so it skips; the hourly run waits in the queue.
+  if (!realtimeOnly) refuseDuringReset()
+  else if (pausedForReset()) {
+    return { message: 'Skipped: paused around the daily server reset' }
+  }
   try {
     const directFetch = getSharedFetch()
     const internalUrl =
@@ -235,15 +245,19 @@ const guildBatchSyncHandler: JobHandler = async (payload, ctx) => {
     )
 
     const results: SyncResult[] = []
+    let resetPause = false
     for (let i = 0; i < guildsToSync.length; i += BATCH_SIZE) {
-      if (Date.now() >= softDeadline) {
+      resetPause ||= pausedForReset()
+      if (resetPause || Date.now() >= softDeadline) {
         logger.warn(
           {
             jobId: ctx.jobId,
             processed: results.length,
             remaining: guildsToSync.length - i
           },
-          '[GuildBatchSync] soft deadline reached — partial run'
+          resetPause
+            ? '[GuildBatchSync] paused around the daily server reset — partial run'
+            : '[GuildBatchSync] soft deadline reached — partial run'
         )
         break
       }
@@ -281,6 +295,7 @@ const guildBatchSyncHandler: JobHandler = async (payload, ctx) => {
           )
           if (!fnResp.ok) {
             const errText = await fnResp.text()
+            if (edgeResetRefusal(errText)) return null
             throw new Error(`HTTP ${fnResp.status}: ${errText}`)
           }
           const data: SyncFunctionResponse = await fnResp.json()
@@ -303,8 +318,11 @@ const guildBatchSyncHandler: JobHandler = async (payload, ctx) => {
         }
       })
 
-      const batchResults = await Promise.all(batchPromises)
-      results.push(...batchResults)
+      // Null: held back by the daily reset pause, so neither synced nor failed.
+      for (const result of await Promise.all(batchPromises)) {
+        if (result) results.push(result)
+        else resetPause = true
+      }
 
       if (i + BATCH_SIZE < guildsToSync.length) {
         const jitteredDelay =
@@ -333,6 +351,9 @@ const guildBatchSyncHandler: JobHandler = async (payload, ctx) => {
       guildsChecked: guilds.length,
       guildsPendingSync: needsSync.length,
       guildsProcessed: results.length,
+      ...(resetPause && {
+        guildsDeferred: guildsToSync.length - results.length
+      }),
       successful,
       failed,
       totalEntries,

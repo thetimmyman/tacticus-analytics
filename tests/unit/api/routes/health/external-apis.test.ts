@@ -189,6 +189,31 @@ describe('GET /api/health/external-apis', () => {
     })
   })
 
+  it('returns unknown, not healthy, when some checks were deferred', async () => {
+    const deferredApis = [
+      {
+        api: 'loki',
+        name: 'Loki API',
+        reason: 'daily_server_reset',
+        until: '2026-12-23T00:05:00.000Z'
+      }
+    ]
+    mockRunExternalApiHealthChecks.mockResolvedValue({})
+    mockGetExternalApiHealthSummary.mockReturnValue({
+      allHealthy: null,
+      unhealthyApis: [],
+      deferredApis,
+      totalResponseTimeMs: 0
+    })
+
+    const response = await GET()
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.status).toBe('unknown')
+    expect(body.summary).toMatchObject({ allHealthy: null, deferredApis })
+  })
+
   describe('response structure', () => {
     it('includes total response time in summary', async () => {
       mockRunExternalApiHealthChecks.mockResolvedValue({

@@ -1,5 +1,6 @@
 import type { Json } from '@tacticus/app-core/database.generated'
 import type { ServiceSupabaseClient } from '@/app/lib/db'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
 
 export interface RosterObservation {
   playerMappingId: number
@@ -140,6 +141,9 @@ export async function tryBeginPlayerRosterRefresh(
   windows: RosterFreshnessWindow,
   supabase: ServiceSupabaseClient
 ): Promise<RosterObservation | null> {
+  // An attempt starts the player's retry wait, so do not record one that the
+  // daily reset would stop from being sent.
+  refuseDuringReset()
   try {
     const { data, error } = await supabase
       .rpc('try_begin_player_roster_refresh', {

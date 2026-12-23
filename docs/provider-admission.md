@@ -17,6 +17,7 @@ Server-only configuration:
 | `PROVIDER_ADMISSION_ORIGIN`  | Exact HTTP(S) authority origin, without path, credentials or query.                                                                                           |
 | `PROVIDER_ADMISSION_TOKEN`   | Admission-only caller credential; the authority binds its application scope.                                                                                  |
 | `PROVIDER_ACCOUNT_LABEL_KEY` | Common private HMAC key, at least 32 UTF-8 bytes, shared only by enrolled runtimes.                                                                           |
+| `PROVIDER_RESET_WINDOW_UTC`  | Optional. The daily reset pause as `HH:MM-HH:MM` in UTC, at most 60 minutes. Absent or unusable means `23:55-00:05`. Applies in every mode.                   |
 
 Never expose these values to a browser or a public build variable. The account
 label key is separate from application encryption keys. Labels derive from the
@@ -85,6 +86,78 @@ What it does not cover:
 - The hold belongs to the guild, so replacing the key does not clear it early.
 - Failed rows are deleted after three days. A longer hold survives only if another
   job for the guild was parked in that time.
+
+## The daily reset pause
+
+The game resets every day at 00:00 UTC. From 23:55:00 up to, but not including,
+00:05:00 UTC the guarded server-side HTTP dispatch paths refuse new requests
+to the game's servers, including retries in every admission mode. This is not
+a guarantee for uninstrumented callers, active connections, or other clients. It is computed from UTC epoch time, so leap days, year ends and
+daylight saving changes do not move it. The policy is in
+`supabase/functions/_shared/provider-reset-window.ts`.
+
+- A request that has a real time limit, one that ends the whole request with its
+  response body, starts only if that limit ends before 23:55:00. A 20-second read
+  therefore starts no later than just before 23:54:40.
+- A request without such a limit may start until 23:55:00 and can still be running
+  after that. The table below lists which requests these are.
+- The check runs again right before each send, after every step that can wait. Under
+  `enforce`, the first check comes before the authority is asked, so a refusal takes
+  nothing from the shared budget.
+- A refusal is `ProviderResetWindowError`, a local admission refusal. Nothing was
+  sent, so a queued job gets its attempt back, no circuit breaker counts it and no
+  API key is marked invalid.
+- A refused job waits until the pause ends plus a random part as long as the pause, so
+  jobs held back resume between 00:05 and 00:15. A longer `Retry-After` hold still
+  applies.
+- Work that repeats within minutes, such as the guild sync and the realtime batch
+  sync, skips its run instead of queueing it.
+- Routes and edge functions answer 503 with `Retry-After`. Where a route shows the
+  reason, it names the time to try again.
+
+Which requests have a real limit:
+
+| Request                                                           | Real limit                  |
+| ----------------------------------------------------------------- | --------------------------- |
+| Player, guild and raid reads by the app, sync worker and rank job | Yes, its own timeout        |
+| Guild key test, guild setup, guild role and guild roster lookups  | Yes, its own timeout        |
+| API key check, health checks, Loki client and game config read    | Yes, its own timeout        |
+| Edge requests sent through `timeoutFetch`                         | Yes, its own timeout        |
+| Any request under `enforce`                                       | Yes, the authority ends it  |
+| App lookups of the Loki build, a Loki session or a Loki guild     | No, up to twice its timeout |
+| Game config refresh, edge Loki session, build and season reads    | No, its end is unknown      |
+
+`fetchWithAbortTimeout` gives the headers and the body a timeout each, which is where
+"twice" comes from. Its guild lookups pass `limitCoversBody`, so that one timeout
+covers both and the pause is checked against it.
+
+A request already under way when the pause begins is not aborted, because that would
+only cause another send later. Its retry is refused. The five minutes on each side of
+the reset also absorb small clock differences between hosts, so hosts need normal
+time synchronisation.
+
+When an edge function is the one to refuse, its answer carries `reset_pause_until`.
+The app turns that back into the same refusal, so a backfill, a season backfill or
+an onboarding sync stopped partway keeps its attempt and is not reported as failed
+or finished. A batch counts those guilds as deferred.
+
+Health checks of the game's servers are not sent either. They report
+`reachable: null` with `deferred: { reason, until }`, which means unknown:
+
+| Report                      | Nothing else wrong | Another service down |
+| --------------------------- | ------------------ | -------------------- |
+| `/api/health/external-apis` | `unknown`, 200     | `degraded`, 200      |
+| `/api/health/detailed`      | `unknown`, 200     | `unhealthy`, 503     |
+
+With nothing else wrong, `allHealthy` and `externalApisHealthy` are `null`, never
+`true`. A deferred check alone sends no daily alert email. When another alert does,
+the email says which services were not checked and why.
+
+There is no switch that turns the pause off. Node and the edge functions read
+`PROVIDER_RESET_WINDOW_UTC` separately, so set the same value for both.
+
+What it does not cover: desktop and mobile apps, which send from the user's own
+device, WebSocket connections, and any service outside this repository.
 
 ## Request ownership
 

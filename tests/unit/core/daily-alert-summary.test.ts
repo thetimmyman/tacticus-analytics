@@ -289,6 +289,28 @@ describe('Daily Alert Summary Core', () => {
       expect(alertAccumulator.getAlerts()).toHaveLength(0)
     })
 
+    it('shows a note above the issues without counting it as one', async () => {
+      process.env.RESEND_API_KEY = 'test-key'
+      addSyncAlert('Test', 'Msg')
+      mockSend.mockResolvedValueOnce({ id: '123', error: null })
+
+      const result = await sendDailySummary('Not checked: synthetic service.')
+      expect(result).toMatchObject({ sent: true, alertCount: 1 })
+      const { html, subject } = mockSend.mock.calls[0][0]
+      expect(subject).toContain('1 issue(s)')
+      expect(html.indexOf('Not checked: synthetic service.')).toBeGreaterThan(0)
+      expect(html.indexOf('Not checked: synthetic service.')).toBeLessThan(
+        html.indexOf('Issues by Category')
+      )
+    })
+
+    it('sends nothing for a note on its own', async () => {
+      process.env.RESEND_API_KEY = 'test-key'
+      const result = await sendDailySummary('Not checked: synthetic service.')
+      expect(result).toEqual({ sent: false, alertCount: 0 })
+      expect(mockSend).not.toHaveBeenCalled()
+    })
+
     it('should handle Resend errors', async () => {
       process.env.RESEND_API_KEY = 'test-key'
       addSyncAlert('Test', 'Msg')

@@ -10,6 +10,11 @@ import {
   withErrorHandler
 } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import {
+  edgeResetRefusal,
+  refuseDuringReset,
+  rethrowIfResetWindow
+} from '@/app/lib/network/reset-window'
 import { RetryTimeoutError, withRetry } from '@/app/lib/resilience/with-retry'
 import { RetryConditions } from '@/app/lib/resilience/retry-policy'
 import { GuildConfigService } from '@/app/lib/services/guild-config-service'
@@ -70,6 +75,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       throw Errors.fromResponse(403, { error: 'Access denied for this guild' })
     }
 
+    // Before the rate limit, so a refused sync does not use the guild's turn.
+    refuseDuringReset()
     const rateLimit = await checkRateLimit(normalizedGuildCode)
     if (!rateLimit.allowed) {
       const retryAfter = rateLimit.remainingTime ?? RATE_LIMIT_WINDOW_SECONDS
@@ -114,12 +121,14 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           if (result.error) {
             // FunctionsHttpError.message is generic; details are in the context body.
             let detailedMessage = result.error.message || 'Edge function error'
+            let refusal: Error | undefined
             try {
               if (
                 result.error.context &&
                 typeof result.error.context.json === 'function'
               ) {
                 const body = await result.error.context.json()
+                refusal = edgeResetRefusal(body)
                 detailedMessage =
                   body?.error || body?.message || detailedMessage
               } else if (
@@ -135,6 +144,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
             } catch {
               // Unparseable context: keep the generic message.
             }
+            if (refusal) throw refusal
             const err = new Error(detailedMessage)
             ;(err as Error & { edgeFunctionError: unknown }).edgeFunctionError =
               result.error
@@ -203,6 +213,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     } catch (err: unknown) {
       rethrowIfAppError(err)
+      rethrowIfResetWindow(err)
       const errorMessage =
         err instanceof Error ? err.message : 'Unknown error occurred'
       // Expected upstream conditions: warn rather than report to Sentry.
@@ -250,6 +261,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
   } catch (error: unknown) {
     rethrowIfAppError(error)
     rethrowIfAuthError(error)
+    rethrowIfResetWindow(error)
     const errorMessage =
       error instanceof Error ? error.message : 'Unknown error'
     logger.error({ error, message: errorMessage }, 'Trigger sync error:')

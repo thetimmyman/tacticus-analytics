@@ -3,6 +3,7 @@ import {
   providerFetch,
   withProviderRetry
 } from '@/app/lib/network/provider-metrics'
+import { limitBeforeReset } from '@/app/lib/network/reset-window'
 /** Client for the official Tacticus API (based on Homina's implementation). */
 import { createComponentLogger } from '@/app/lib/logging'
 import { recordPlayerSnapshot } from '@/app/lib/metrics/version-freshness'
@@ -358,7 +359,7 @@ export class TacticusAPIClient {
             Accept: 'application/json',
             'X-API-KEY': apiKey
           },
-          signal: AbortSignal.timeout(GET_PLAYER_TIMEOUT_MS)
+          signal: limitBeforeReset(GET_PLAYER_TIMEOUT_MS)
         },
         false,
         {
@@ -470,7 +471,7 @@ export class TacticusAPIClient {
                       Accept: 'application/json',
                       'X-API-KEY': apiKey
                     },
-                    signal: AbortSignal.timeout(timeoutMs)
+                    signal: limitBeforeReset(timeoutMs)
                   },
                   false,
                   {
@@ -589,7 +590,7 @@ export class TacticusAPIClient {
               Accept: 'application/json',
               'X-API-KEY': apiKey
             },
-            signal: AbortSignal.timeout(GET_GUILD_TIMEOUT_MS)
+            signal: limitBeforeReset(GET_GUILD_TIMEOUT_MS)
           },
           false,
           {
@@ -669,7 +670,7 @@ export class TacticusAPIClient {
               Accept: 'application/json',
               'X-API-KEY': apiKey
             },
-            signal: AbortSignal.timeout(GET_GUILD_RAID_TIMEOUT_MS)
+            signal: limitBeforeReset(GET_GUILD_RAID_TIMEOUT_MS)
           },
           false,
           {
@@ -755,7 +756,7 @@ export class TacticusAPIClient {
               Accept: 'application/json',
               'X-API-KEY': apiKey
             },
-            signal: AbortSignal.timeout(GET_GUILD_RAID_TIMEOUT_MS)
+            signal: limitBeforeReset(GET_GUILD_RAID_TIMEOUT_MS)
           },
           false,
           {

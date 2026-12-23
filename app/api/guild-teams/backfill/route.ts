@@ -21,6 +21,8 @@ import {
   type AnyUnit
 } from '@/app/lib/player/roster-sync'
 import { checkActionRateLimit } from '@/app/lib/middleware/rate-limit'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
+import { ProviderResetWindowError } from '@/supabase/functions/_shared/provider-admission'
 
 /** Every member with a valid Tacticus key, claimed or not. Skips players synced in 6h. */
 
@@ -62,6 +64,8 @@ export const POST = withErrorHandler(async () => {
     )
   }
 
+  // Before the rate limit, so a refused refresh does not use the guild's turn.
+  refuseDuringReset()
   const rateLimit = await checkActionRateLimit(
     `guild-teams:backfill:${guildCode}`,
     BACKFILL_RATE_LIMIT_SECONDS
@@ -193,6 +197,11 @@ export const POST = withErrorHandler(async () => {
           else if (!receipt.complete) failed++
           else processed++
         } catch (err) {
+          // The pause began during the run: nothing was sent, so nothing failed.
+          if (err instanceof ProviderResetWindowError) {
+            skipped++
+            return
+          }
           const msg = err instanceof Error ? err.message : String(err)
           logger.warn(
             {

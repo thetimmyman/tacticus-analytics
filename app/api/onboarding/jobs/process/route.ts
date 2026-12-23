@@ -9,6 +9,7 @@ import type { OnboardingProgress } from '@/app/lib/onboarding/progress'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors } from '@/app/lib/errors/AppError'
 import { requireBearerSecret } from '@/app/lib/auth/require-header-secret'
+import { pausedForReset } from '@/app/lib/network/reset-window'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,6 +37,9 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
   const skipped: Array<{ id: string; reason: string }> = []
 
   for (let index = 0; index < batchSize; index += 1) {
+    // Unclaimed jobs stay queued, with their attempts, for a run after the pause.
+    if (pausedForReset()) break
+
     const { data: jobCandidate, error: fetchError } = await serviceSupabase
       .from('onboarding_jobs')
       .select('*')
@@ -146,6 +150,12 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       serviceSupabase,
       progress: onboardingProgress
     })
+
+    // Queued again as the oldest job, so another round would only pick it up again.
+    if (result.refusal) {
+      skipped.push({ id: job.id, reason: 'daily_server_reset' })
+      break
+    }
 
     if (!result.success) {
       const nextAttempts = job.attempts + 1

@@ -1,3 +1,4 @@
+import { ProviderResetWindowError } from './provider-admission.ts'
 import { edgeProviderFetch } from './provider-fetch.ts'
 import {
   describeConfigCopy,
@@ -157,6 +158,8 @@ export async function getRecommendedLokiBuildString(
       '[loki-build-version] Falling back to default build string:',
       error
     )
+    // Not read because of the daily pause: do not keep the default beyond it.
+    if (error instanceof ProviderResetWindowError) return DEFAULT_BUILD_STRING
     cachedBuild = {
       value: DEFAULT_BUILD_STRING,
       expiresAt: now + BUILD_CACHE_TTL_MS,
@@ -219,6 +222,12 @@ export async function getLokiSeasonTimingConstants(): Promise<LokiSeasonTimingCo
     return fromOverride
   }
 
+  const fallback: LokiSeasonTimingConstants = {
+    firstSeasonStartMs: DEFAULT_FIRST_SEASON_START_MS,
+    seasonCycleSeconds: DEFAULT_SEASON_CYCLE_SECONDS,
+    seasonGapSeconds: DEFAULT_SEASON_GAP_SECONDS,
+    source: 'fallback'
+  }
   try {
     const response = await edgeProviderFetch(
       GLOBAL_CONFIG_URL,
@@ -249,14 +258,9 @@ export async function getLokiSeasonTimingConstants(): Promise<LokiSeasonTimingCo
       '[loki-build-version] Falling back to default season timing constants:',
       error
     )
+    if (error instanceof ProviderResetWindowError) return fallback
   }
 
-  const fallback: LokiSeasonTimingConstants = {
-    firstSeasonStartMs: DEFAULT_FIRST_SEASON_START_MS,
-    seasonCycleSeconds: DEFAULT_SEASON_CYCLE_SECONDS,
-    seasonGapSeconds: DEFAULT_SEASON_GAP_SECONDS,
-    source: 'fallback'
-  }
   cachedSeasonTiming = { value: fallback, expiresAt: now + BUILD_CACHE_TTL_MS }
   return fallback
 }

@@ -474,14 +474,9 @@ export async function failSyncJob(
 ) {
   if (error instanceof ProviderAdmissionError) {
     const hold = error.retryAfterSeconds
-    // The authority retains the full provider hold. This is only a queue
-    // recheck interval, never a provider retry or a JavaScript sleep timer.
-    const recheckSeconds =
-      hold !== undefined && Number.isFinite(hold) && hold > 0
-        ? Math.min(300, Math.max(1, hold))
-        : 60
+    // Only when the queue looks again, never a provider retry or a sleep timer.
     await deferSyncJob(job, supabase, workerId, {
-      delayMs: recheckSeconds * 1000,
+      delayMs: error.queueDelaySeconds() * 1000,
       reason: 'provider_admission',
       progress: {
         ...(hold !== undefined && { provider_retry_after_seconds: hold }),

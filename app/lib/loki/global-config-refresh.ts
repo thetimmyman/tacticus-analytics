@@ -10,6 +10,7 @@ import {
 } from '@/app/lib/loki/global-config-diff'
 import { resolveEffectiveGlobalConfig } from './effective-global-config'
 import { providerFetch } from '@/app/lib/network/provider-metrics'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
 
 // GlobalConfig drift detection (IO side): compares the served config with live LOKI
 // (APP_START -> hash -> CDN). Reports drift only; never writes GlobalConfig.json.
@@ -154,15 +155,24 @@ export async function discoverLatestHash(
     installId: 'tacticus-analytics-installid'
   }
 
-  const resp = await fetchWithRetry(APP_START_ENDPOINT(userId), {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': 'tacticus-analytics/refresh-global-config'
+  const resp = await fetchWithRetry(
+    APP_START_ENDPOINT(userId),
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'tacticus-analytics/refresh-global-config'
+      },
+      body: JSON.stringify(payload),
+      cache: 'no-store'
     },
-    body: JSON.stringify(payload),
-    cache: 'no-store'
-  })
+    3,
+    (url, init) => {
+      // No limit passed: the retry timer stops at the headers, not the body.
+      refuseDuringReset()
+      return fetch(url, init)
+    }
+  )
   const text = await resp.text()
   // Never echo the upstream body: APP_START responses carry userId/sessionId.
   if (!resp.ok) {

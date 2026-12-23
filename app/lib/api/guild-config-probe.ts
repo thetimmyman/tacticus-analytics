@@ -2,6 +2,7 @@ import { TACTICUS_API } from '@tacticus/app-core/app-config'
 import { createComponentLogger } from '@/app/lib/logging'
 import { rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { resolveLokiBuildString } from '@/app/lib/loki/build-string'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import {
   buildLokiConnectPayload,
   findLokiSessionId
@@ -97,7 +98,8 @@ export async function discoverGuildData(apiKey: string) {
       `${TACTICUS_API.BASE_URL}/guild`,
       { headers: { 'X-API-KEY': apiKey, Accept: 'application/json' } },
       SERVICE_TIMEOUTS.EXTERNAL_API,
-      'create-config external response'
+      'create-config external response',
+      { limitCoversBody: true }
     )
     if (!response.ok) {
       logger.warn(
@@ -177,6 +179,8 @@ export async function discoverGuildData(apiKey: string) {
     }
   } catch (error) {
     rethrowIfAppError(error)
+    // Null would let the caller create a guild without its game ID.
+    rethrowIfResetWindow(error)
     logger.error({ err: error }, 'Exception during guild auto-discovery')
     return null
   }
@@ -190,7 +194,8 @@ export async function detectCurrentGuildRaidSeason(
       `${TACTICUS_API.BASE_URL}/guildRaid`,
       { headers: { 'X-API-KEY': apiKey, Accept: 'application/json' } },
       SERVICE_TIMEOUTS.EXTERNAL_API,
-      'create-config external response'
+      'create-config external response',
+      { limitCoversBody: true }
     )
     if (!response.ok) return null
     const dataRecord = toRecord(await response.json())

@@ -15,6 +15,7 @@ import {
   withErrorHandler
 } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 
 const logger = createComponentLogger('api.guild.validate-api-key')
 
@@ -196,6 +197,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     }
 
+    if (validationResult.notChecked) throw validationResult.notChecked
+
     if (isResolvedValidationTimeout(validationResult)) {
       logger.warn(
         {
@@ -285,6 +288,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
   } catch (error: unknown) {
     rethrowIfAppError(error)
     rethrowIfAuthError(error)
+    rethrowIfResetWindow(error)
     logger.error({ err: safeError(error) }, 'API key validation error:')
     throw Errors.internal('Failed to validate API key')
   }

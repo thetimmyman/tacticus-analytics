@@ -2,7 +2,7 @@ import {
   ProviderAdmissionError,
   type ProviderOperation
 } from './provider-admission.ts'
-import { edgeProviderFetch } from './provider-fetch.ts'
+import { edgeProviderFetch, refuseBeforeReset } from './provider-fetch.ts'
 // Every edge operation is capped by the time left before the runtime limit.
 import {
   getSyncTimeouts,
@@ -88,6 +88,8 @@ export async function timeoutFetch(
   timeouts: EdgeFunctionTimeouts,
   providerOperation?: ProviderOperation
 ): Promise<Response> {
+  // This signal is never cleared, so it also ends a slow response body.
+  refuseBeforeReset(timeouts.getTimeout(operationType))
   const signal = timeouts.createSignal(operationType)
   const fetchOptions = {
     ...options,

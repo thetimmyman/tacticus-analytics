@@ -175,6 +175,44 @@ describe('POST /api/guild-teams/backfill', () => {
     )
   })
 
+  it('counts a member held back by the daily reset pause as skipped, not failed', async () => {
+    mockServiceDb.mockReturnValue(
+      buildSupabase({
+        players: [101, 102].map((id) => ({
+          id,
+          user_id: null,
+          player_id: `player-${id}`,
+          display_name: `Synthetic ${id}`,
+          tacticus_api_key_encrypted: 'encrypted-key',
+          api_key_is_valid: true
+        }))
+      })
+    )
+    mockGetPlayerApiKey.mockImplementation(
+      async (player: { player_id: string }) => player.player_id
+    )
+    await loadRoute()
+    const { ProviderResetWindowError } =
+      await import('@/supabase/functions/_shared/provider-admission')
+    mockTacticusGetPlayer.mockImplementation(async (key: string) => {
+      if (key === 'player-102')
+        throw new ProviderResetWindowError(
+          new Date('2026-12-23T00:05:00Z'),
+          330
+        )
+      return { units: [{ id: 'hero_a' }] }
+    })
+
+    const response = await POST()
+
+    expect(await response.json()).toMatchObject({
+      processed: 1,
+      failed: 0,
+      skipped: 1
+    })
+    expect(mockPersistRosterSnapshot).toHaveBeenCalledTimes(1)
+  })
+
   it('skips members without a valid key and claims no refresh slot for them', async () => {
     const supabase = buildSupabase({
       players: [
