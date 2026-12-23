@@ -120,6 +120,33 @@ describe('runPostSyncHooks', () => {
     expect(supabase.rpc).toHaveBeenCalledWith('refresh_cluster_rankings')
   })
 
+  it('finishes without waiting for a slow rankings refresh', async () => {
+    const supabase = buildMockSupabase()
+    let finishRefresh!: () => void
+    const slowRefresh = new Promise((resolve) => {
+      finishRefresh = () => resolve({ data: null, error: null })
+    })
+    supabase.rpc.mockImplementation((fn: string) =>
+      fn === 'refresh_cluster_rankings'
+        ? slowRefresh
+        : Promise.resolve({ data: null, error: null })
+    )
+
+    try {
+      const outcome = await Promise.race([
+        runPostSyncHooks('GUILD01', '5', baseConfig, supabase).then(
+          () => 'finished'
+        ),
+        new Promise((resolve) => setTimeout(() => resolve('blocked'), 1000))
+      ])
+
+      expect(outcome).toBe('finished')
+      expect(supabase.rpc).toHaveBeenCalledWith('refresh_cluster_rankings')
+    } finally {
+      finishRefresh()
+    }
+  })
+
   it('fires Discord leaderboard edge function', async () => {
     const supabase = buildMockSupabase()
     await runPostSyncHooks('GUILD01', '5', baseConfig, supabase)
