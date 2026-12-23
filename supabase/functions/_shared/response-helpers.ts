@@ -1,5 +1,9 @@
 import { corsHeaders } from './cors-headers.ts'
-import { providerHoldSeconds } from './provider-admission.ts'
+import {
+  type ProviderAdmissionError,
+  providerHoldSeconds,
+  ProviderResetWindowError
+} from './provider-admission.ts'
 
 export interface JsonResponseOptions {
   status?: number
@@ -59,6 +63,23 @@ export function providerHoldResponse(
     },
     { status: 503, headers: { 'Retry-After': String(seconds) } }
   )
+}
+
+/**
+ * We held the request back ourselves. `reset_pause_until` marks the daily reset
+ * pause, so callers do not count it as a failure of the guild or the provider.
+ */
+export function providerRefusalResponse(
+  refusal: ProviderAdmissionError,
+  details: Record<string, unknown> = {}
+): Response {
+  return providerHoldResponse(refusal.retryAfterSeconds, {
+    ...details,
+    ...(refusal instanceof ProviderResetWindowError && {
+      error: refusal.message,
+      reset_pause_until: refusal.reopensAt.toISOString()
+    })
+  })
 }
 
 export function badRequestResponse(

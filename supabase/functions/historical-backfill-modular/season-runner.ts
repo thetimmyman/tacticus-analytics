@@ -22,19 +22,39 @@ export interface SeasonRun {
   results: SeasonResult[]
   totalInserted: number
   authError: boolean
-  /** Set when the provider's rate limit ended the run early. */
+  /** Set when a rate limit or our daily reset pause ended the run early. */
   retryAfterSeconds?: number
+  /** Set when the daily reset pause ended the run, so nothing failed. */
+  resetPauseUntil?: string
 }
 
-function askedToWait(context: unknown): number | undefined {
-  if (!(context instanceof Response)) return undefined
+async function askedToWait(
+  context: unknown
+): Promise<Pick<SeasonRun, 'retryAfterSeconds' | 'resetPauseUntil'>> {
+  if (!(context instanceof Response)) return {}
   const seconds = Number(context.headers.get('retry-after'))
-  return seconds > 0 ? seconds : undefined
+  if (!(seconds > 0)) return {}
+  const body = (await context.json().catch(() => null)) as {
+    reset_pause_until?: unknown
+  } | null
+  const until = body?.reset_pause_until
+  return {
+    retryAfterSeconds: seconds,
+    ...(typeof until === 'string' && { resetPauseUntil: until })
+  }
+}
+
+function skipReason(run: SeasonRun): string {
+  if (run.authError) return 'Skipped due to auth error on previous season'
+  return run.resetPauseUntil
+    ? 'Skipped: requests are paused around the daily server reset'
+    : 'Skipped: the provider is limiting requests'
 }
 
 /**
- * Syncs seasons one at a time. A rejected key or a provider rate limit would
- * meet every later season too, so either one ends the run without more requests.
+ * Syncs seasons one at a time. A rejected key, a provider rate limit or the
+ * daily reset pause would meet every later season too, so each of them ends the
+ * run without more requests.
  */
 export async function runSeasons(
   seasons: readonly number[],
@@ -45,13 +65,7 @@ export async function runSeasons(
 
   for (const season of seasons) {
     if (run.authError || run.retryAfterSeconds !== undefined) {
-      run.results.push({
-        season,
-        success: false,
-        error: run.authError
-          ? 'Skipped due to auth error on previous season'
-          : 'Skipped: the provider is limiting requests'
-      })
+      run.results.push({ season, success: false, error: skipReason(run) })
       continue
     }
 
@@ -70,7 +84,7 @@ export async function runSeasons(
 
       if (error) {
         logger.error(`Season ${season} invocation failed: ${error.message}`)
-        run.retryAfterSeconds = askedToWait(error.context)
+        Object.assign(run, await askedToWait(error.context))
         fail(error.message)
         continue
       }

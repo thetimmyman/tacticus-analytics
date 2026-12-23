@@ -166,8 +166,20 @@ function savedOperationsDelivery(payload: Record<string, unknown>) {
   return null
 }
 
+/** A deferred check is neither an alert nor a pass, so the email names it. */
+function notCheckedNote(
+  deferred: Array<{ name: string; until: string }>
+): string | undefined {
+  const [first] = deferred
+  if (!first) return undefined
+  const names = deferred.map(({ name }) => name).join(' and ')
+  const until = first.until.slice(11, 16)
+  return `Not checked: ${names}. We pause requests to them around the daily server reset, until ${until} UTC, so their state is unknown.`
+}
+
 const dailyAlertSummaryHandler: JobHandler = async (payload, ctx) => {
   const healthResults = await runAllHealthChecks({ emitAlerts: true })
+  const { deferredExternalApis } = healthResults.summary
   await collectSyncHealthAlerts()
 
   const apiKeyIncidentNotifications = await sendApiKeyIncidentNotifications({
@@ -203,7 +215,13 @@ const dailyAlertSummaryHandler: JobHandler = async (payload, ctx) => {
   const { alerts, stats } = getAlertSummary()
 
   if (alerts.length === 0) {
-    logger.info({ jobId: ctx.jobId }, 'No alerts to send')
+    logger.info(
+      {
+        jobId: ctx.jobId,
+        notChecked: deferredExternalApis.map(({ api }) => api)
+      },
+      'No alerts to send'
+    )
     return {
       status: 'no-alerts',
       alertCount: 0,
@@ -213,7 +231,7 @@ const dailyAlertSummaryHandler: JobHandler = async (payload, ctx) => {
     }
   }
 
-  const result = await sendDailySummary()
+  const result = await sendDailySummary(notCheckedNote(deferredExternalApis))
 
   return {
     status: result.sent ? 'sent' : 'send-failed',

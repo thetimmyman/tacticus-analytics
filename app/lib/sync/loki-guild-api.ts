@@ -3,6 +3,7 @@ import { PUBLIC_LOKI_INSTALL_ID } from '@/app/lib/loki/public-device'
 import type { LokiMember } from './transformers'
 import type { PlayerRole, TypedSupabaseClient } from '@tacticus/app-core/types'
 import { withProviderRetry } from '@/app/lib/network/provider-metrics'
+import { ProviderAdmissionError } from '@/supabase/functions/_shared/provider-admission'
 import {
   CONFIG,
   fetchWithAbortTimeout,
@@ -54,13 +55,19 @@ export async function fetchGuildMembersViaLoki(
   clientSecret: string,
   supabase: StrictSupabaseClient
 ): Promise<LokiFetchResult> {
-  sessionId = await validateAndRefreshSession(
-    guildCode,
-    userId,
-    sessionId,
-    clientSecret,
-    supabase
-  )
+  try {
+    sessionId = await validateAndRefreshSession(
+      guildCode,
+      userId,
+      sessionId,
+      clientSecret,
+      supabase
+    )
+  } catch (error: unknown) {
+    if (!(error instanceof ProviderAdmissionError)) throw error
+    logger.warn({ guildCode }, 'Loki session refresh was not sent')
+    return { members: [], authFailed: false }
+  }
 
   if (!sessionId) {
     logger.warn(

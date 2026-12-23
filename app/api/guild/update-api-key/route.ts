@@ -24,6 +24,7 @@ import {
   sanitizeErrorForLog
 } from '@tacticus/app-core/logging-sanitizer'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import { SERVICE_TIMEOUTS } from '@/app/lib/utils/async-timeout'
 import { assertUnbannedAuthUser } from '@/app/lib/api/session-user'
 import { serverEnv } from '@tacticus/app-core/server-env'
@@ -181,6 +182,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
 
     logger.info('Validating API key with Tacticus API before saving...')
     const validationResult = await validateApiKeyWithTacticus(api_key.trim())
+    if (validationResult.notChecked) throw validationResult.notChecked
 
     logApiKeyOperation('update', guild_code, validationResult, user.id)
 
@@ -460,6 +462,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     })
   } catch (error: unknown) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     const enhancedError = createError(
       'API_KEY_SAVE_FAILED',
       'An unexpected error occurred while updating guild API key',

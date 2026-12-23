@@ -96,6 +96,7 @@ export async function runAllHealthChecks(
         dependenciesHealthy,
       externalApisHealthy: externalApiSummary.allHealthy,
       unhealthyExternalApis: externalApiSummary.unhealthyApis,
+      deferredExternalApis: externalApiSummary.deferredApis,
       totalExternalApiResponseTimeMs: externalApiSummary.totalResponseTimeMs,
       databaseResponseTimeMs: infrastructure.database.responseTimeMs,
       // Monitoring endpoints pass emitAlerts:false, so this verdict is their only view of excluded guilds.

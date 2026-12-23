@@ -9,6 +9,7 @@ import { TACTICUS_API } from '@tacticus/app-core/app-config'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { apiSecurityMiddleware } from '@/app/lib/middleware/api-security-middleware'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import {
   detectSeason,
   extractGuildInfo,
@@ -206,6 +207,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         }
       }
     } catch (error: unknown) {
+      rethrowIfResetWindow(error)
       const errorMessage = getErrorMessage(error)
       const lowerMessage = errorMessage.toLowerCase()
       if (isTimeoutError(error)) {
@@ -301,6 +303,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           }
         }
       } catch (error: unknown) {
+        rethrowIfResetWindow(error)
         const errorMessage = getErrorMessage(error)
         const lowerMessage = errorMessage.toLowerCase()
         if (isTimeoutError(error)) {
@@ -402,6 +405,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           }
         }
       } catch (error: unknown) {
+        rethrowIfResetWindow(error)
         const errorMessage = getErrorMessage(error)
         const lowerMessage = errorMessage.toLowerCase()
         if (isTimeoutError(error)) {
@@ -495,6 +499,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     })
   } catch (error: unknown) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     logger.error(
       { err: sanitizeErrorForLog(error) },
       '[TEST-API-KEY] Unexpected error:'

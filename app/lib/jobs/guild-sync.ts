@@ -10,6 +10,7 @@ import {
   createRestSharedSessionStore,
   ensureSharedLokiSession
 } from '@/app/lib/loki/batch-session-refresh'
+import { pausedForReset } from '@/app/lib/network/reset-window'
 import { getSharedFetch } from '@/app/lib/network/undici-agent'
 import { registerJobHandler } from './dispatcher'
 import { softDeadlineFor } from './deadline'
@@ -41,6 +42,10 @@ interface SyncResult {
 
 const guildSyncHandler: JobHandler = async (_payload, ctx) => {
   const startTime = Date.now()
+  // Enqueued about every minute, so the next run after the pause covers this one.
+  if (pausedForReset()) {
+    return { message: 'Skipped: paused around the daily server reset' }
+  }
 
   try {
     const db = createDirectClient()
@@ -170,8 +175,9 @@ const guildSyncHandler: JobHandler = async (_payload, ctx) => {
       )
     }
 
-    const results: SyncResult[] = await Promise.all(
-      guildsToSync.map(async (guild, index) => {
+    // Null: held back by the daily reset pause, so neither synced nor failed.
+    const outcomes = await Promise.all(
+      guildsToSync.map(async (guild, index): Promise<SyncResult | null> => {
         if (index > 0) {
           await new Promise((resolve) =>
             setTimeout(resolve, Math.random() * GUILD_STAGGER_MAX_MS)
@@ -180,9 +186,8 @@ const guildSyncHandler: JobHandler = async (_payload, ctx) => {
         const guildStart = Date.now()
 
         try {
-          const { data, error } = await db.invoke<SyncFunctionResponse>(
-            'sync-modular-workflow',
-            {
+          const { data, error, resetRefusal } =
+            await db.invoke<SyncFunctionResponse>('sync-modular-workflow', {
               guild_code: guild.guild_code,
               // Without it each guild refreshes a rejected session on its own.
               // The edge sends the session only as the account that minted it.
@@ -192,9 +197,9 @@ const guildSyncHandler: JobHandler = async (_payload, ctx) => {
                     fresh_session_user_id: sharedLokiSessionUserId
                   }
                 : {})
-            }
-          )
+            })
 
+          if (resetRefusal) return null
           if (error) throw new Error(error)
           if (!data?.success)
             throw new Error(data?.error || 'Sync reported failure')
@@ -268,6 +273,8 @@ const guildSyncHandler: JobHandler = async (_payload, ctx) => {
       })
     )
 
+    const results = outcomes.filter((outcome) => outcome !== null)
+    const deferred = outcomes.length - results.length
     const successful = results.filter((r) => r.success).length
     const totalEntries = results.reduce((sum, r) => sum + (r.entries || 0), 0)
     const totalDuration = Date.now() - startTime
@@ -289,6 +296,7 @@ const guildSyncHandler: JobHandler = async (_payload, ctx) => {
       synced: results.length,
       successful,
       failed: results.length - successful,
+      ...(deferred > 0 && { deferred }),
       totalEntries,
       durationMs: totalDuration,
       lokiSharedSession: sharedLokiSession

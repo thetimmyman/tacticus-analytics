@@ -1,3 +1,5 @@
+import { providerResetPause } from './provider-reset-window.ts'
+
 export type ProviderDomain = 'official' | 'loki' | 'cdn' | 'websocket'
 
 export interface ProviderDispatch {
@@ -176,9 +178,65 @@ export class ProviderAdmissionError extends Error {
   readonly status = 503
   readonly localBackPressure = true
 
-  constructor(readonly retryAfterSeconds?: number) {
-    super('Provider traffic unavailable')
+  constructor(
+    readonly retryAfterSeconds?: number,
+    message = 'Provider traffic unavailable'
+  ) {
+    super(message)
   }
+
+  /** A recheck interval for queues; the authority retains the full hold. */
+  queueDelaySeconds(): number {
+    const hold = this.retryAfterSeconds
+    return hold !== undefined && Number.isFinite(hold) && hold > 0
+      ? Math.min(300, Math.max(1, hold))
+      : 60
+  }
+}
+
+/** Refused around the daily server reset: the request was not sent. */
+export class ProviderResetWindowError extends ProviderAdmissionError {
+  constructor(
+    readonly reopensAt: Date,
+    retryAfterSeconds?: number
+  ) {
+    // No digits in the message: retry rules match on digits in error text.
+    super(
+      retryAfterSeconds,
+      'Tacticus requests are paused around the daily server reset. Try again in a few minutes.'
+    )
+  }
+
+  /** For people: says when to come back. */
+  get notice(): string {
+    const time = this.reopensAt.toISOString().slice(11, 16)
+    return `We pause Tacticus requests around the daily server reset. Try again after ${time} UTC.`
+  }
+
+  /** The whole wait: a recheck before the pause ends would be refused again. */
+  override queueDelaySeconds(): number {
+    return providerHoldSeconds(this.retryAfterSeconds)
+  }
+}
+
+/**
+ * Throws when a request may not start now. Pass `endsWithinMs` only for a limit
+ * that really ends the whole request. Call it with no await between it and the
+ * send, or between it and the start of that limit.
+ */
+export function refuseDuringResetWindow(
+  setting: string | undefined,
+  endsWithinMs?: number
+): void {
+  const now = Date.now()
+  const pause = providerResetPause({ now, setting, endsWithinMs })
+  if (!pause) return
+  // A random part as long as the window keeps held work from resuming at once.
+  const spreadMs = Math.random() * pause.windowMs
+  throw new ProviderResetWindowError(
+    new Date(now + pause.waitMs),
+    Math.ceil(pause.waitMs / 1000) + Math.floor(spreadMs / 1000)
+  )
 }
 
 const holdJitterSeconds = 30
@@ -807,6 +865,8 @@ export function createProviderRuntime(options: {
   controlFetch?: typeof fetch
   /** True when an operator stop is engaged; checked before any admission exchange. */
   outboundStopped?: () => Promise<boolean>
+  /** The daily reset window setting; the default window applies without one. */
+  resetWindow?: () => string | undefined
 }) {
   const officialOrigin =
     options.officialOrigin ?? 'https://api.tacticusgame.com'
@@ -832,6 +892,12 @@ export function createProviderRuntime(options: {
       } catch {
         throw new ProviderAdmissionError()
       }
+      // Before any admission exchange, so a refusal reserves nothing. Only
+      // enforced admission ends a request at its declared time.
+      refuseDuringResetWindow(
+        options.resetWindow?.(),
+        settings.mode === 'enforce' ? operation?.timeoutMs : undefined
+      )
       if (settings.mode === undefined || settings.mode === 'off') {
         const physicalInit = { ...init, redirect: 'error' as const }
         return operation

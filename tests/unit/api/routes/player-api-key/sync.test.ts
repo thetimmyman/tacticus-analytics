@@ -10,6 +10,7 @@ let mockTacticusAPI: {
 describe('POST /api/player-api-key/sync', () => {
   let POST: () => Promise<Response>
   let ProviderAdmissionError: typeof import('@/supabase/functions/_shared/provider-admission').ProviderAdmissionError
+  let ProviderResetWindowError: typeof import('@/supabase/functions/_shared/provider-admission').ProviderResetWindowError
   let mockSupabase: {
     auth: { getUser: ReturnType<typeof vi.fn> }
     from: ReturnType<typeof vi.fn>
@@ -67,8 +68,8 @@ describe('POST /api/player-api-key/sync', () => {
 
     mockCreateClient.mockResolvedValue(mockSupabase)
 
-    // Imported after the module reset so it is the class the route checks against.
-    ;({ ProviderAdmissionError } =
+    // Imported after the module reset so they are the classes the route checks.
+    ;({ ProviderAdmissionError, ProviderResetWindowError } =
       await import('@/supabase/functions/_shared/provider-admission'))
     const routeModule = await import('@/app/api/player-api-key/sync/route')
     POST = routeModule.POST
@@ -316,6 +317,53 @@ describe('POST /api/player-api-key/sync', () => {
 
       expect(response.status).toBe(200)
       expect(body.tokenInfo.tokensAvailable).toBe(2)
+    })
+
+    describe('around the daily server reset', () => {
+      const NOTICE =
+        'We pause Tacticus requests around the daily server reset. Try again after 00:05 UTC.'
+      const paused = () =>
+        new ProviderResetWindowError(new Date('2026-12-23T00:05:00Z'), 300)
+
+      it('keeps the key and says when to come back', async () => {
+        const mapping = mappingTable()
+        mockTacticusAPI.getPlayerResult.mockRejectedValue(paused())
+
+        const response = await POST()
+        const body = await response.json()
+
+        expect(response.status).toBe(503)
+        expect(body.error).toMatchObject({
+          message: NOTICE,
+          metadata: { resetPause: true }
+        })
+        expect(mapping.update).not.toHaveBeenCalled()
+        expect(mockTacticusAPI.getCurrentGuildRaid).not.toHaveBeenCalled()
+      })
+
+      it('saves the token status but does not claim the battles synced', async () => {
+        const mapping = mappingTable()
+        mockTacticusAPI.getPlayerResult.mockResolvedValue({
+          player: { progress: { guildRaid: { tokens: { current: 2 } } } },
+          status: 200
+        })
+        mockTacticusAPI.getCurrentGuildRaid.mockRejectedValue(paused())
+
+        const response = await POST()
+        const body = await response.json()
+
+        expect(response.status).toBe(200)
+        expect(body).toMatchObject({
+          battlesUpdated: 0,
+          message: `Token status updated successfully. Your battles were not synced. ${NOTICE}`
+        })
+        expect(mapping.update).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            api_key_is_valid: true,
+            last_sync_tokens: 2
+          })
+        )
+      })
     })
   })
 

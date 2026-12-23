@@ -26,9 +26,13 @@ export const GET = withErrorHandler(
       const responseTime = Date.now() - startTime
 
       const { summary } = healthResults
-      let overallStatus: 'healthy' | 'degraded' | 'unhealthy' = 'healthy'
+      let overallStatus: 'healthy' | 'degraded' | 'unhealthy' | 'unknown' =
+        'healthy'
 
-      if (!summary.infrastructureHealthy || !summary.externalApisHealthy) {
+      if (
+        !summary.infrastructureHealthy ||
+        summary.externalApisHealthy === false
+      ) {
         overallStatus = 'unhealthy'
       } else if (
         summary.dataIntegrityIssues ||
@@ -39,6 +43,9 @@ export const GET = withErrorHandler(
         summary.securityAlerts
       ) {
         overallStatus = 'degraded'
+      } else if (summary.externalApisHealthy === null) {
+        // Nothing is known to be wrong, but some checks were deferred.
+        overallStatus = 'unknown'
       }
 
       return NextResponse.json(

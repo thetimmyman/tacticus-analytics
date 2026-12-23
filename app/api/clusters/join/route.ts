@@ -10,6 +10,7 @@ import {
   withErrorHandler
 } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import { isClusterLeaderRole } from '@/app/lib/auth/role-predicates'
 import {
   validateApiKeyWithTacticus,
@@ -228,6 +229,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       const validationResult =
         preValidatedApiKey ??
         (await validateApiKeyWithTacticus(guildData.apiKey.trim(), false))
+      if (validationResult.notChecked) throw validationResult.notChecked
       if (!validationResult.isValid) {
         throw Errors.fromResponse(400, {
           error: 'API key validation failed',
@@ -489,6 +491,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
             false
           )
         }
+        if (validationResult.notChecked) throw validationResult.notChecked
         if (!validationResult.isValid) {
           throw Errors.fromResponse(400, {
             error: 'API key validation failed',
@@ -730,6 +733,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
   } catch (error) {
     rethrowIfAppError(error)
     rethrowIfAuthError(error)
+    rethrowIfResetWindow(error)
     logger.error(
       { failure: 'unhandled_cluster_join_error' },
       'Error in cluster join endpoint'

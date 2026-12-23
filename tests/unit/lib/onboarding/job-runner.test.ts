@@ -21,9 +21,11 @@ vi.mock('@/app/lib/logging', () => ({
 }))
 
 import { processGuildInitialSyncJob } from '@/app/lib/onboarding/job-runner'
+import { ProviderResetWindowError } from '@/supabase/functions/_shared/provider-admission'
 import {
   errorResponse,
-  providerHoldResponse
+  providerHoldResponse,
+  providerRefusalResponse
 } from '@/supabase/functions/_shared/response-helpers'
 
 const originalEnv = { ...process.env }
@@ -261,6 +263,45 @@ describe('processGuildInitialSyncJob', () => {
       authedClient: client
     })
     expect(result).toMatchObject({ success: false, error: message })
+  })
+
+  it('puts the job back unspent when the daily reset pause stopped the edge', async () => {
+    const { client, progressUpdate } = createAuthedClient()
+    const result = await processJob({
+      serviceClient: createServiceClient(
+        vi.fn(async () => ({
+          data: null,
+          error: {
+            message: 'Edge Function returned a non-2xx status code',
+            context: providerRefusalResponse(
+              new ProviderResetWindowError(
+                new Date('2026-12-23T00:05:00Z'),
+                690
+              )
+            )
+          }
+        }))
+      ),
+      authedClient: client
+    })
+    const notice =
+      'We pause Tacticus requests around the daily server reset. Try again after 00:05 UTC.'
+    expect(result).toMatchObject({ success: false, error: notice })
+    expect(result.refusal?.queueDelaySeconds()).toBe(690)
+    expect(mockUpdateOnboardingJobStatus).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'job-1',
+      'queued',
+      { attempts: 0, started_at: null, error_message: notice }
+    )
+    expect(progressUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sync_status: 'pending',
+        sync_error_message: notice,
+        sync_can_retry: true
+      })
+    )
+    expect(mockLogger.error).not.toHaveBeenCalled()
   })
 
   it('refuses to run a job that carries no authorized guild', async () => {

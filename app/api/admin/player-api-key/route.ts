@@ -10,6 +10,7 @@ import {
   logApiKeyOperation
 } from '@tacticus/app-core/api-key-validation'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import { canManageHeraldRole } from '@/app/lib/auth/role-predicates'
 
@@ -108,6 +109,7 @@ function throwUnexpectedPlayerApiKeyError(
   error: unknown
 ): never {
   rethrowIfAppError(error)
+  rethrowIfResetWindow(error)
   logger.error(
     { err: error },
     `Unexpected error in ${method} /api/admin/player-api-key:`
@@ -163,6 +165,7 @@ export const POST = withAdminGuards(
         apiKey.trim(),
         true
       )
+      if (validationResult.notChecked) throw validationResult.notChecked
 
       logApiKeyOperation(
         'update',

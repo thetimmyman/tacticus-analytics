@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { providerFetch } from '@/app/lib/network/provider-metrics'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
 
 import { promises as fs } from 'node:fs'
 
@@ -112,6 +113,8 @@ const fetchRemoteGlobalConfig =
     )
 
     try {
+      // The timer above runs until the body is read, so this limit is real.
+      refuseDuringReset(GLOBAL_CONFIG_FETCH_TIMEOUT_MS)
       const response = await providerFetch(url, {
         method: 'GET',
         headers: {

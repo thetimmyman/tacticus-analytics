@@ -109,6 +109,7 @@ export const POST = withErrorHandler(
       '[claim] Validating API key for guild'
     )
     const validation = await validateApiKeyWithTacticus(api_key, false)
+    if (validation.notChecked) throw validation.notChecked
 
     if (!validation.isValid) {
       throw Errors.fromResponse(400, {

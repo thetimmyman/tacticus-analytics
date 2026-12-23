@@ -485,6 +485,49 @@ describe('POST /api/guild/test-api-key', () => {
       )
     })
 
+    it('ends a guild response whose body never finishes and leaves the key unjudged', async () => {
+      vi.useFakeTimers()
+      let sentAt = 0
+      const abortedAt: number[] = []
+      mockFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
+        const signal = init?.signal
+        if (!signal) throw new Error('Expected a request with a time limit')
+        sentAt = Date.now()
+        return new Response(
+          new ReadableStream({
+            start(stream) {
+              signal.addEventListener('abort', () => {
+                abortedAt.push(Date.now())
+                stream.error(signal.reason)
+              })
+            }
+          })
+        )
+      })
+
+      const responsePromise = POST(
+        new NextRequest('http://localhost/api/guild/test-api-key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: validApiKey })
+        })
+      )
+      await advancePastFirstRetryTimeout()
+
+      expect(abortedAt).toEqual([sentAt + SERVICE_TIMEOUTS.EXTERNAL_API])
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      const response = await responsePromise
+      const body = await response.json()
+
+      expect(response.status).toBe(200)
+      expect(body.success).toBe(false)
+      expect(body.tests.guild.error).toContain('timed out')
+      expect(body.tests.guildRaid.error).toContain('Skipped')
+      expect(body.summary.recommendation).toBe(
+        'Tacticus API timed out while validating guild access. Please try again.'
+      )
+    })
+
     it('handles rate limit (429) response', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,

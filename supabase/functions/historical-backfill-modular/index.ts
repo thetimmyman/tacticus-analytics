@@ -2,7 +2,8 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { corsHeaders } from '../_shared/cors-headers.ts'
 import {
   jsonResponse,
-  providerHoldResponse
+  providerHoldResponse,
+  providerRefusalResponse
 } from '../_shared/response-helpers.ts'
 import { createLogger } from '../_shared/logger.ts'
 import { createServiceClient } from '../_shared/supabase-client.ts'
@@ -228,15 +229,20 @@ serve(async (req) => {
       )}`
     )
 
-    const { results, totalInserted, authError, retryAfterSeconds } =
-      await runSeasons(
-        seasonsToFetch,
-        (season) =>
-          supabase.functions.invoke('sync-modular-workflow', {
-            body: historicalSyncRequest(guildCode, season, currentSeason)
-          }),
-        logger
-      )
+    const {
+      results,
+      totalInserted,
+      authError,
+      retryAfterSeconds,
+      resetPauseUntil
+    } = await runSeasons(
+      seasonsToFetch,
+      (season) =>
+        supabase.functions.invoke('sync-modular-workflow', {
+          body: historicalSyncRequest(guildCode, season, currentSeason)
+        }),
+      logger
+    )
 
     const successful = results.filter((r) => r.success).length
     const failed = results.filter((r) => !r.success).length
@@ -267,7 +273,8 @@ serve(async (req) => {
         results,
         ...(retryAfterSeconds !== undefined && {
           retry_after_seconds: retryAfterSeconds
-        })
+        }),
+        ...(resetPauseUntil && { reset_pause_until: resetPauseUntil })
       },
       { status: 200 }
     )
@@ -275,7 +282,7 @@ serve(async (req) => {
     // `logger` is out of scope here; using it would throw and hide the error.
     console.error('[historical-backfill] Backfill exception:', error)
     if (error instanceof ProviderAdmissionError) {
-      return providerHoldResponse(error.retryAfterSeconds)
+      return providerRefusalResponse(error)
     }
     return jsonResponse(
       { success: false, error: 'Internal server error' },

@@ -1,12 +1,17 @@
 import { addInfrastructureAlert } from '@tacticus/app-core/daily-alert-summary'
 import { API_URLS } from '@tacticus/app-core/api-constants'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
+import { ProviderResetWindowError } from '@/supabase/functions/_shared/provider-admission'
 
 interface ExternalApiHealthResult {
   name: string
-  reachable: boolean
+  /** Null when the check was deferred: neither up nor down is known. */
+  reachable: boolean | null
   responseTimeMs: number
   statusCode?: number
   error?: string
+  /** A planned pause of our own checks. Nothing was sent. */
+  deferred?: { reason: 'daily_server_reset'; until: string }
 }
 
 interface AllApiHealthResults {
@@ -16,7 +21,29 @@ interface AllApiHealthResults {
   loki: ExternalApiHealthResult
 }
 
+interface DeferredApi {
+  api: string
+  name: string
+  reason: 'daily_server_reset'
+  until: string
+}
+
+// Bounds the whole game probe: a HEAD response has no body.
 const API_TIMEOUT = 10000
+
+function deferredForReset(
+  result: ExternalApiHealthResult,
+  error: ProviderResetWindowError
+): ExternalApiHealthResult {
+  return {
+    ...result,
+    reachable: null,
+    deferred: {
+      reason: 'daily_server_reset',
+      until: error.reopensAt.toISOString()
+    }
+  }
+}
 
 async function checkTacticusApi(
   emitAlerts = true
@@ -29,6 +56,7 @@ async function checkTacticusApi(
   }
 
   try {
+    refuseDuringReset(API_TIMEOUT)
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT)
 
@@ -57,6 +85,8 @@ async function checkTacticusApi(
       )
     }
   } catch (error) {
+    if (error instanceof ProviderResetWindowError)
+      return deferredForReset(result, error)
     result.responseTimeMs = Date.now() - startTime
     result.error = error instanceof Error ? error.message : 'Unknown error'
 
@@ -223,6 +253,7 @@ async function checkLokiApi(
   }
 
   try {
+    refuseDuringReset(API_TIMEOUT)
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT)
 
@@ -250,6 +281,8 @@ async function checkLokiApi(
       )
     }
   } catch (error) {
+    if (error instanceof ProviderResetWindowError)
+      return deferredForReset(result, error)
     result.responseTimeMs = Date.now() - startTime
     result.error = error instanceof Error ? error.message : 'Unknown error'
 
@@ -289,24 +322,37 @@ export async function runExternalApiHealthChecks(
   }
 }
 
+/**
+ * `allHealthy` is false when a checked API is down, whatever else was deferred.
+ * It is null when none is down but some were not checked.
+ */
 export function getExternalApiHealthSummary(results: AllApiHealthResults): {
-  allHealthy: boolean
+  allHealthy: boolean | null
   unhealthyApis: string[]
+  deferredApis: DeferredApi[]
   totalResponseTimeMs: number
 } {
   const unhealthyApis: string[] = []
+  const deferredApis: DeferredApi[] = []
   let totalResponseTimeMs = 0
 
   for (const [key, result] of Object.entries(results)) {
     totalResponseTimeMs += result.responseTimeMs
-    if (!result.reachable && !result.error?.includes('Not configured')) {
+    if (result.deferred) {
+      deferredApis.push({ api: key, name: result.name, ...result.deferred })
+    } else if (!result.reachable && !result.error?.includes('Not configured')) {
       unhealthyApis.push(key)
     }
   }
 
+  let allHealthy: boolean | null = true
+  if (deferredApis.length > 0) allHealthy = null
+  if (unhealthyApis.length > 0) allHealthy = false
+
   return {
-    allHealthy: unhealthyApis.length === 0,
+    allHealthy,
     unhealthyApis,
+    deferredApis,
     totalResponseTimeMs
   }
 }

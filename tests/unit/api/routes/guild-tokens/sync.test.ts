@@ -592,6 +592,79 @@ describe('/api/guild-tokens/sync', () => {
       }
     )
 
+    it('names the daily reset pause for a member it held back', async () => {
+      const { ProviderResetWindowError } =
+        await import('@/supabase/functions/_shared/provider-admission')
+      mockSupabase.auth.getUser.mockResolvedValue({
+        data: { user: { id: 'user-123' } },
+        error: null
+      })
+      mockGuildConfigGetBasic.mockResolvedValue({ cluster_code: 'TEST' })
+      mockSupabase.from.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        single: vi.fn().mockResolvedValue({
+          data: { guild_code: 'TEST', cluster_code: 'TEST' },
+          error: null
+        })
+      })
+      const update = vi.fn().mockReturnThis()
+      mockServiceSupabase.from.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        not: vi.fn().mockReturnThis(),
+        neq: vi.fn().mockResolvedValue({
+          data: ['p1', 'p2'].map((player_id) => ({
+            player_id,
+            display_name: `Synthetic ${player_id}`,
+            tacticus_api_key_encrypted: 'encrypted-key',
+            user_id: null
+          })),
+          error: null
+        }),
+        update
+      })
+      mockGetPlayerApiKey.mockImplementation(
+        async (member: { player_id: string }) => member.player_id
+      )
+      mockTacticusAPI.getPlayerResult.mockImplementation(
+        async (key: string) => {
+          if (key === 'p2')
+            throw new ProviderResetWindowError(
+              new Date('2026-12-23T00:05:00Z'),
+              330
+            )
+          return {
+            player: { progress: { guildRaid: { tokens: { current: 3 } } } },
+            status: 200
+          }
+        }
+      )
+
+      const response = await POST(
+        new NextRequest('http://localhost/api/guild-tokens/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ guild: 'TEST' })
+        })
+      )
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        syncedCount: 1,
+        failedCount: 1,
+        failedMemberDetails: [
+          {
+            player: 'Synthetic p2',
+            reason: 'Paused around the daily server reset'
+          }
+        ]
+      })
+      expect(update).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ api_key_is_valid: true })
+      )
+    })
+
     it('handles decryption failure gracefully', async () => {
       mockSupabase.auth.getUser.mockResolvedValue({
         data: { user: { id: 'user-123' } },

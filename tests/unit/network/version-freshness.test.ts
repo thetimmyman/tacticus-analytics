@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { distantResetWindow } from '@/supabase/functions/_shared/provider-reset-window-fixture'
 import {
   CONFIG_REVIEW_LIMIT_SECONDS,
   describeConfigCopy,
@@ -448,6 +449,17 @@ describe('uncounted provider paths', () => {
     ).toEqual(Object.keys(UNCOUNTED).sort())
   })
 
+  it('all check the daily reset window themselves', () => {
+    // The guild key test sends through this client.
+    const senders: Record<string, string> = {
+      'app/api/guild/test-api-key/route.ts': 'app/lib/api/guild-probe-client.ts'
+    }
+    for (const file of Object.keys(UNCOUNTED))
+      expect(readFileSync(senders[file] ?? file, 'utf8'), file).toMatch(
+        /\brefuseDuringReset(?:Window)?\(/u
+      )
+  })
+
   it('are all exposed by name with their contract', async () => {
     await load()
     const exposed = await samples('tacticus_app_provider_unobserved_path')
@@ -517,7 +529,8 @@ describe('synthetic loopback cases', () => {
           NODE_ENV: 'production',
           LOG_LEVEL: 'info',
           NEXT_PUBLIC_RUNTIME_PROFILE: 'hosted',
-          PROVIDER_ADMISSION_MODE: 'off'
+          PROVIDER_ADMISSION_MODE: 'off',
+          PROVIDER_RESET_WINDOW_UTC: distantResetWindow()
         }
       }
     )

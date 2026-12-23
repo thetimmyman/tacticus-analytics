@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
+import { distantResetWindow } from '@/supabase/functions/_shared/provider-reset-window-fixture'
 
 const run = promisify(execFile)
 
@@ -36,7 +37,8 @@ async function observe(scenario: string) {
           : 'off',
         PROVIDER_ADMISSION_ORIGIN: 'https://synthetic-control.invalid',
         PROVIDER_ADMISSION_TOKEN: 'synthetic-control-token',
-        PROVIDER_ACCOUNT_LABEL_KEY: 'K'.repeat(32)
+        PROVIDER_ACCOUNT_LABEL_KEY: 'K'.repeat(32),
+        PROVIDER_RESET_WINDOW_UTC: distantResetWindow()
       }
     }
   )

@@ -8,6 +8,7 @@ const logger = createComponentLogger('api.player-api-key')
 import { persistPlayerApiKey } from '@/app/lib/profile/persist-player-api-key'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import {
   validateApiKeyWithTacticus,
   logApiKeyOperation
@@ -98,6 +99,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
 
   logger.info({ userId: user.id }, 'Validating player API key before saving')
   const validationResult = await validateApiKeyWithTacticus(apiKey.trim(), true)
+  if (validationResult.notChecked) throw validationResult.notChecked
 
   logApiKeyOperation('update', 'PLAYER_API_KEY', validationResult, user.id)
 
@@ -120,6 +122,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       apiKey.trim()
     )) as TacticusPlayerInfo | null
   } catch (error) {
+    rethrowIfResetWindow(error)
     logger.error(
       { err: sanitizeErrorForLog(error) },
       'Failed to fetch player info:'
@@ -214,7 +217,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         const raid = await (async () => {
           try {
             return await tacticusAPI.getCurrentGuildRaid(apiKey.trim())
-          } catch {
+          } catch (error) {
+            rethrowIfResetWindow(error)
             return null
           }
         })()

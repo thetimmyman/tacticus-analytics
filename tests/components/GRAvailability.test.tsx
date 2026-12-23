@@ -289,6 +289,37 @@ describe('GRAvailability', () => {
     ).toBe(false)
   })
 
+  it('says when a sync paused for the daily reset can be tried again', async () => {
+    global.fetch = vi.fn(async (input: RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.url
+      if (url === '/api/player-api-key')
+        return createJsonResponse({ hasApiKey: false })
+      if (url === '/api/guild-tokens/sync')
+        return createJsonResponse(
+          {
+            error: {
+              message: 'Synthetic reset notice.',
+              metadata: { resetPause: true }
+            }
+          },
+          false,
+          503
+        )
+      return createJsonResponse({ players: [], summary: {} })
+    }) as any
+
+    render(<GRAvailability guildCode="ABCD" season="12" />)
+    const sync = await screen.findByRole('button', { name: 'Sync guild data' })
+    await waitFor(() => expect(sync).toBeEnabled())
+    fireEvent.click(sync)
+
+    expect(await screen.findByText('Synthetic reset notice.')).toHaveAttribute(
+      'role',
+      'status'
+    )
+    expect(screen.queryByText(/Guild sync failed/)).not.toBeInTheDocument()
+  })
+
   it('warns about a rejected key and leaves auto-refresh off', async () => {
     global.fetch = vi.fn(async (input: RequestInfo) => {
       const url = typeof input === 'string' ? input : input.url

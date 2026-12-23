@@ -73,6 +73,11 @@ vi.mock(
   }
 )
 
+// Neutral so no result depends on the time of day; reset-window suites `vi.unmock()` this.
+vi.mock('@/supabase/functions/_shared/provider-reset-window', () => ({
+  providerResetPause: () => null
+}))
+
 /** Map-backed so write assertions can fail; keys mirror as own properties for `Object.keys()`. */
 const createTestLocalStorage = (): Storage => {
   const entries = new Map<string, string>()

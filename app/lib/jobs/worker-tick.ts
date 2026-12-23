@@ -232,10 +232,7 @@ async function processClaimedJob(
   } catch (err) {
     if (err instanceof ProviderAdmissionError) {
       const hold = err.retryAfterSeconds
-      const recheckSeconds =
-        hold !== undefined && Number.isFinite(hold) && hold > 0
-          ? Math.min(300, Math.max(1, hold))
-          : 60
+      const recheckSeconds = err.queueDelaySeconds()
       const now = new Date()
       const { data: deferred, error } = await callSettlementRpc<{ id: number }>(
         supabase,

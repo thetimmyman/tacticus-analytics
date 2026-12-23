@@ -5,6 +5,8 @@ import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('lib.onboarding.job-runner')
 import { resetStatusFields } from '@/app/lib/onboarding/progress'
 import { updateOnboardingJobStatus } from '@/app/lib/onboarding/jobs'
+import { edgeResetRefusal } from '@/app/lib/network/reset-window'
+import type { ProviderResetWindowError } from '@/supabase/functions/_shared/provider-admission'
 import { SERVICE_TIMEOUTS, withTimeout } from '@/app/lib/utils/async-timeout'
 
 interface ProcessJobArgs {
@@ -59,11 +61,8 @@ type OnboardingProgressClient = {
 }
 
 /** What the edge says when the provider is limiting requests; nothing else is shown. */
-async function providerHoldMessage(
-  context: unknown
-): Promise<string | undefined> {
-  if (!(context instanceof Response)) return undefined
-  const body = (await context.json().catch(() => null)) as {
+function providerHoldMessage(answer: unknown): string | undefined {
+  const body = answer as {
     error?: unknown
     retry_after_seconds?: unknown
   } | null
@@ -78,7 +77,12 @@ export async function processGuildInitialSyncJob({
   authedSupabase,
   serviceSupabase,
   progress
-}: ProcessJobArgs): Promise<{ success: boolean; error?: string | null }> {
+}: ProcessJobArgs): Promise<{
+  success: boolean
+  error?: string | null
+  /** Set when the daily reset pause stopped the job: it is queued again, attempt unspent. */
+  refusal?: ProviderResetWindowError
+}> {
   const startedAt = new Date().toISOString()
   const authedClient = authedSupabase as unknown as OnboardingProgressClient
   const serviceClient = serviceSupabase as unknown as OnboardingProgressClient
@@ -127,8 +131,32 @@ export async function processGuildInitialSyncJob({
       )
 
       if (functionError) {
+        const { context } = functionError
+        const answer: unknown =
+          context instanceof Response
+            ? await context.json().catch(() => null)
+            : null
+        const refusal = edgeResetRefusal(answer)
+        if (refusal) {
+          await updateOnboardingJobStatus(serviceSupabase, job.id, 'queued', {
+            attempts: job.attempts,
+            started_at: null,
+            error_message: refusal.notice
+          })
+          await authedClient
+            .from('onboarding_progress')
+            .update(
+              resetStatusFields(progress, {
+                sync_status: 'pending',
+                sync_error_message: refusal.notice,
+                sync_can_retry: true
+              })
+            )
+            .eq('user_id', progress.user_id)
+          return { success: false, error: refusal.notice, refusal }
+        }
         failureMessage =
-          (await providerHoldMessage(functionError.context)) ||
+          providerHoldMessage(answer) ||
           functionError.message ||
           'Edge function invocation failed'
         logger.error(

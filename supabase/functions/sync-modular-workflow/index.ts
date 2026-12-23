@@ -4,10 +4,14 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 
 import { EdgeFunctionTimeouts, timeoutFetch } from '../_shared/timeout-utils.ts'
 import { corsHeaders } from '../_shared/cors-headers.ts'
-import { ProviderAdmissionError } from '../_shared/provider-admission.ts'
+import {
+  ProviderAdmissionError,
+  ProviderResetWindowError
+} from '../_shared/provider-admission.ts'
 import {
   jsonResponse,
-  providerHoldResponse
+  providerHoldResponse,
+  providerRefusalResponse
 } from '../_shared/response-helpers.ts'
 import { createLogger } from '../_shared/logger.ts'
 import { createServiceClient } from '../_shared/supabase-client.ts'
@@ -645,6 +649,8 @@ serve(async (req) => {
 
       let lokiMembers: LokiMember[] = []
       let lokiFailed = false
+      // Held back by our own daily reset pause: LOKI did nothing wrong.
+      let lokiPaused = false
       // A failed LOKI name backfill sets a partial-success flag; the raid upsert uses existing names.
       let partialLokiFailure = false
 
@@ -698,6 +704,7 @@ serve(async (req) => {
           }
         } catch (err) {
           lokiFailed = true
+          lokiPaused = err instanceof ProviderResetWindowError
           logger.error(`LOKI fetch failed: ${getErrorMessage(err)}`)
         }
 
@@ -715,8 +722,10 @@ serve(async (req) => {
             .from(CONFIG.tables.guildConfig)
             .update({
               // Separate counter: a LOKI outage never evicts a working guild.
-              consecutive_loki_failures:
-                (guildConfig.consecutive_loki_failures || 0) + 1,
+              ...(!lokiPaused && {
+                consecutive_loki_failures:
+                  (guildConfig.consecutive_loki_failures || 0) + 1
+              }),
               last_sync_attempt: new Date().toISOString(),
               updated_at: new Date().toISOString()
             })
@@ -1252,7 +1261,7 @@ serve(async (req) => {
       error
     )
     if (error instanceof ProviderAdmissionError) {
-      return providerHoldResponse(error.retryAfterSeconds, {
+      return providerRefusalResponse(error, {
         path: 'modular',
         correlation_id: correlationId
       })

@@ -1033,6 +1033,62 @@ describe('/api/onboarding/guild/start', () => {
         expect(body.error.message).toContain('Invalid API key')
       })
 
+      it.each([
+        ['before an attempt begins', true],
+        ['while the key was being checked', false]
+      ])(
+        'records no failure when the daily reset pause starts %s',
+        async (_name, upFront) => {
+          mockAuthedSupabase.auth.getUser.mockResolvedValue({
+            data: { user: { id: 'user-123' } }
+          })
+          mockGetOrCreateOnboardingProgress.mockResolvedValue({
+            guild_mode: 'new_guild'
+          })
+          mockGuildConfigService.exists.mockResolvedValue(false)
+          // The same module copies the route got after the reset above.
+          const { ProviderResetWindowError } =
+            await import('@/supabase/functions/_shared/provider-admission')
+          const refusal = new ProviderResetWindowError(
+            new Date('2026-12-23T00:05:00Z'),
+            300
+          )
+          if (upFront)
+            vi.spyOn(
+              await import('@/app/lib/network/reset-window'),
+              'refuseDuringReset'
+            ).mockImplementation(() => {
+              throw refusal
+            })
+          mockValidateApiKeyWithTacticus.mockResolvedValue({
+            isValid: false,
+            error: refusal.notice,
+            notChecked: refusal
+          })
+
+          const response = await POST(
+            new NextRequest('http://localhost/api/onboarding/guild/start', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                guildMode: 'new_guild',
+                guildCode: 'NEW1',
+                guildName: 'New Guild',
+                apiKey: 'synthetic-key'
+              })
+            })
+          )
+
+          expect(response.status).toBe(503)
+          expect((await response.json()).error.message).toBe(refusal.notice)
+          expect(mockValidateApiKeyWithTacticus).toHaveBeenCalledTimes(
+            upFront ? 0 : 1
+          )
+          expect(mockServiceSupabase.rpc).toHaveBeenCalledTimes(upFront ? 0 : 1)
+          expect(latestGuildSettlementArgs()).toBeUndefined()
+        }
+      )
+
       it('registers a new guild and reconciles a conflicting former membership', async () => {
         mockAuthedSupabase.auth.getUser.mockResolvedValue({
           data: { user: { id: 'user-123' } }

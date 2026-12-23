@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server'
-import { ProviderAdmissionError } from '@/supabase/functions/_shared/provider-admission'
+import {
+  ProviderAdmissionError,
+  ProviderResetWindowError
+} from '@/supabase/functions/_shared/provider-admission'
 import { db, serviceDb } from '@/app/lib/db'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import { tacticusAPI } from '@/app/lib/api/tacticus-client'
@@ -8,6 +11,7 @@ import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('api.player-api-key.sync')
 import { getPlayerApiKey } from '@tacticus/app-core/api-key-helper'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { GuildConfigService } from '@/app/lib/services/guild-config-service'
 import { truncateIsoToWholeSecond } from '@/app/lib/sync/transformers'
@@ -171,9 +175,12 @@ export const POST = withErrorHandler(async () => {
       })
     }
 
+    let battlesPaused = ''
     const guildRaidData = (await tacticusAPI
       .getCurrentGuildRaid(apiKey)
       .catch((error: unknown) => {
+        if (error instanceof ProviderResetWindowError)
+          battlesPaused = ` Your battles were not synced. ${error.notice}`
         if (error instanceof ProviderAdmissionError) return null
         throw error
       })) as TacticusGuildRaidData | null
@@ -334,6 +341,7 @@ export const POST = withErrorHandler(async () => {
     if (entriesWithoutPlayerId > 0) {
       syncMessage += ` Skipped ${entriesWithoutPlayerId} raid entries without verified player IDs.`
     }
+    if (battlesPaused) syncMessage = `${syncMessage}.${battlesPaused}`
 
     return NextResponse.json({
       success: true,
@@ -345,6 +353,7 @@ export const POST = withErrorHandler(async () => {
     })
   } catch (error: unknown) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     if (error instanceof ProviderAdmissionError) throw rateLimited()
     logger.error({ err: error }, 'Sync error:')
     const errorMessage = extractSyncErrorMessage(error)

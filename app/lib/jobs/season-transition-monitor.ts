@@ -1,6 +1,10 @@
 // Backfills each ended season for every active guild, then advances season_tracking (idempotent).
 
 import { createDirectClient } from '@/app/lib/network/direct-supabase'
+import {
+  refuseDuringReset,
+  rethrowIfResetWindow
+} from '@/app/lib/network/reset-window'
 import { getSeasonTiming } from '@/app/lib/services/season-timing-service'
 import { rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { createComponentLogger } from '@/app/lib/logging'
@@ -220,13 +224,16 @@ const seasonTransitionMonitorHandler: JobHandler = async (_payload, ctx) => {
         break
       }
 
+      // The job waits out the pause and starts over; the cursor has not moved.
+      refuseDuringReset()
       const batch = guildCodes.slice(i, i + BACKFILL_CONCURRENCY)
       const batchResults = await Promise.allSettled(
         batch.map(async (guild_code) => {
-          const { data, error } = await db.invoke(
+          const { data, error, resetRefusal } = await db.invoke(
             'historical-backfill-modular',
             { guild_code, force_seasons: [season] }
           )
+          if (resetRefusal) throw resetRefusal
           if (error) throw new Error(error)
           const responseData = data as {
             success?: boolean
@@ -271,6 +278,7 @@ const seasonTransitionMonitorHandler: JobHandler = async (_payload, ctx) => {
         if (settled.status === 'fulfilled') {
           guildResults.push(settled.value)
         } else {
+          rethrowIfResetWindow(settled.reason)
           guildResults.push({
             guild_code,
             success: false,

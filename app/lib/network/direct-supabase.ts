@@ -1,5 +1,7 @@
 // For cron jobs and long-running routes: the SDK's PostgREST .then() hangs under Sentry/OTel.
 
+import type { ProviderResetWindowError } from '@/supabase/functions/_shared/provider-admission'
+import { edgeResetRefusal } from './reset-window'
 import { getSharedFetch } from './undici-agent'
 
 interface DirectSupabaseConfig {
@@ -92,6 +94,8 @@ export function createDirectClient() {
       error: string | null
       /** The function's Retry-After, when it asked callers to wait. */
       retryAfterSeconds?: number
+      /** Set when our daily reset pause stopped the function: nothing failed. */
+      resetRefusal?: ProviderResetWindowError
     }> {
       try {
         const resp = await fetch(
@@ -108,11 +112,13 @@ export function createDirectClient() {
           return {
             data: null,
             error: `HTTP ${resp.status}: ${errText}`,
-            ...(wait > 0 && { retryAfterSeconds: wait })
+            ...(wait > 0 && { retryAfterSeconds: wait }),
+            resetRefusal: edgeResetRefusal(errText)
           }
         }
         const data = (await resp.json()) as T
-        return { data, error: null }
+        // A run stopped halfway answers with what it did and the same marker.
+        return { data, error: null, resetRefusal: edgeResetRefusal(data) }
       } catch (err) {
         return {
           data: null,

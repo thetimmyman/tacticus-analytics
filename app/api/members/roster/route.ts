@@ -10,6 +10,7 @@ import { CLUSTER_LOOKUP_SELECT } from '@/app/lib/guild-config-selects'
 const logger = createComponentLogger('api.members.roster')
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import { canManageHeraldRole } from '@/app/lib/auth/role-predicates'
 import {
   requireSessionUser,
@@ -155,6 +156,7 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     })
   } catch (error) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     logger.error({ error }, 'Member roster fetch error')
     throw Errors.fromResponse(500, { error: 'An unexpected error occurred' })
   }

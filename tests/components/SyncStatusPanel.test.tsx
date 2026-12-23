@@ -244,6 +244,16 @@ describe('SyncStatusPanel', () => {
       500,
       { error: { metadata: { requiresNewKey: true } } },
       'Ask a guild leader to check the saved API key.'
+    ],
+    [
+      503,
+      {
+        error: {
+          message: 'Synthetic reset notice.',
+          metadata: { resetPause: true }
+        }
+      },
+      'Synthetic reset notice.'
     ]
   ] as const)(
     'never reports completion for a non-final response %s',

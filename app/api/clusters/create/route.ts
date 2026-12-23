@@ -290,7 +290,9 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           )
           if (!validationResult.isValid) {
             errors.push(
-              `Guild ${guildLabel}: API key validation failed. (CLUSTER_CREATE_API_KEY_INVALID)`
+              validationResult.notChecked
+                ? `Guild ${guildLabel} was not added. ${validationResult.notChecked.notice} (CLUSTER_CREATE_API_KEY_NOT_CHECKED)`
+                : `Guild ${guildLabel}: API key validation failed. (CLUSTER_CREATE_API_KEY_INVALID)`
             )
             continue
           }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { gzipSync } from 'node:zlib'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import { requireCronSecret } from '@/app/lib/scheduler/require-cron-secret'
 import { logger } from '@/app/lib/logging/logger'
 import { prettyBossName } from '@/app/lib/loki/season-configs'
@@ -198,6 +199,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     return await handle(force, payloadMode)
   } catch (error) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     // Upstream LOKI error text can carry request identifiers.
     log.error(
       { err: error instanceof Error ? error.message : String(error) },
@@ -217,6 +219,7 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     return await handle(force)
   } catch (error) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     log.error(
       { err: error instanceof Error ? error.message : String(error) },
       'LOKI GlobalConfig refresh failed'

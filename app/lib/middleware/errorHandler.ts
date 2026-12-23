@@ -9,6 +9,7 @@ import {
   isSafeRequestId
 } from '@/app/lib/logging/correlation-id'
 import { enforceJsonBodyLimit } from '@/app/lib/middleware/request-body-limit'
+import { ProviderResetWindowError } from '@/supabase/functions/_shared/provider-admission'
 
 function requestPathname(req?: { url?: string }): string {
   if (!req?.url) return '/unknown'
@@ -135,6 +136,17 @@ export function handleError(
     setSentryTag('request_id', reqId)
   } catch {
     // Sentry might not be initialized
+  }
+
+  if (error instanceof ProviderResetWindowError) {
+    const response = expectedErrorResponse(
+      new AppError(ErrorCode.EXTERNAL_API_ERROR, error.notice, 503, true, {
+        resetPause: true
+      }),
+      req
+    )
+    response.headers.set('Retry-After', String(error.queueDelaySeconds()))
+    return response
   }
 
   if (error instanceof AppError) {

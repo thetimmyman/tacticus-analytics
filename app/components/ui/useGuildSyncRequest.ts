@@ -6,6 +6,7 @@ import { useToast } from '@/app/hooks/useToast'
 type Result = {
   kind: 'success' | 'error' | 'info' | 'warning'
   message: string
+  title?: string
   wait?: number
 }
 
@@ -17,7 +18,12 @@ function record(value: unknown): Record<string, unknown> {
 
 function syncResult(response: Response, payload: unknown): Result {
   const data = record(payload)
-  const meta = record(record(data.error).metadata)
+  const error = record(data.error)
+  const meta = record(error.metadata)
+  // Nothing is wrong with the key: the server says when requests resume.
+  if (meta.resetPause === true && typeof error.message === 'string') {
+    return { kind: 'info', message: error.message, title: 'Sync paused' }
+  }
   if (response.status === 429) {
     const retry = meta.retryAfter ?? data.retryAfter
     const wait =
@@ -142,7 +148,7 @@ export function useGuildSyncRequest(
     request.current = null
     setPending(false)
     setResult(outcome)
-    toast[outcome.kind](titles[outcome.kind], outcome.message)
+    toast[outcome.kind](outcome.title ?? titles[outcome.kind], outcome.message)
     if (outcome.kind === 'success') refresh()
     if (outcome.wait) {
       setCooldown(true)

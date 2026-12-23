@@ -1,5 +1,6 @@
 import { createComponentLogger } from '@/app/lib/logging'
 import { rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { refuseDuringReset } from '@/app/lib/network/reset-window'
 import { SERVICE_TIMEOUTS } from '@/app/lib/utils/async-timeout'
 import {
   getFirstStringValue,
@@ -59,20 +60,22 @@ export async function fetchGuildProbeWithRetry(
   let lastError: unknown
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    refuseDuringReset(SERVICE_TIMEOUTS.EXTERNAL_API)
     const controller = new AbortController()
     const timeoutId = setTimeout(
       () => controller.abort(),
       SERVICE_TIMEOUTS.EXTERNAL_API
     )
+    timeoutId.unref?.()
 
     try {
+      // The timer keeps running after the headers, so it also ends a slow body.
       return await fetch(url, { ...options, signal: controller.signal })
     } catch (error) {
+      clearTimeout(timeoutId)
       rethrowIfAppError(error)
       lastError = error
       if (isTimeoutError(error)) throw error
-    } finally {
-      clearTimeout(timeoutId)
     }
 
     if (attempt < maxRetries) {

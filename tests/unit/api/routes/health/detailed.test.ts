@@ -404,6 +404,35 @@ describe('GET /api/health/detailed', () => {
       expect(response.status).toBe(200)
       expect(body.status).toBe('degraded')
     })
+
+    it.each([
+      ['unknown', 200, {}],
+      ['degraded', 200, { backupHealthy: false }],
+      ['unhealthy', 503, { infrastructureHealthy: false }]
+    ])(
+      'returns %s status when external checks were deferred, by what else is wrong',
+      async (status, code, wrong) => {
+        mockRunAllHealthChecks.mockResolvedValue({
+          summary: {
+            infrastructureHealthy: true,
+            externalApisHealthy: null,
+            dataIntegrityIssues: false,
+            syncFailureRate: 0,
+            sslCertificateValid: true,
+            dockerUnhealthyContainers: 0,
+            backupHealthy: true,
+            securityAlerts: false,
+            ...wrong
+          }
+        })
+
+        const response = await GET(makeRequest())
+        const body = await response.json()
+
+        expect(response.status).toBe(code)
+        expect((body.error?.metadata ?? body).status).toBe(status)
+      }
+    )
   })
 
   describe('response structure', () => {

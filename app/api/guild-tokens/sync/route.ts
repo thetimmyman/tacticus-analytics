@@ -17,6 +17,11 @@ import { getPlayerApiKey } from '@tacticus/app-core/api-key-helper'
 import { CLUSTER_LOOKUP_SELECT } from '@/app/lib/guild-config-selects'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import {
+  refuseDuringReset,
+  rethrowIfResetWindow
+} from '@/app/lib/network/reset-window'
+import { ProviderResetWindowError } from '@/supabase/functions/_shared/provider-admission'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import { GuildConfigService } from '@/app/lib/services/guild-config-service'
 
@@ -163,6 +168,9 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     }
 
+    // Below the cache, which needs no request, and before any member is claimed.
+    refuseDuringReset()
+
     const { data: members, error: membersError } = await guildRosterQuery(
       serviceSupabase,
       normalizedGuild,
@@ -210,6 +218,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         'Member sync fan-out truncated to per-invocation cap'
       )
     }
+    const refusals: ProviderResetWindowError[] = []
     const syncResults = await settledMapWithConcurrency(
       membersToSync,
       MEMBER_SYNC_FANOUT_CONCURRENCY,
@@ -380,6 +389,14 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           }
         } catch (error) {
           rethrowIfAppError(error)
+          if (error instanceof ProviderResetWindowError) {
+            refusals.push(error)
+            return {
+              success: false,
+              player: member.display_name,
+              reason: 'Paused around the daily server reset'
+            }
+          }
           logger.error({ err: error }, 'Error syncing member token state')
           return {
             success: false,
@@ -393,6 +410,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     const successful = syncResults.filter(
       (r) => r.status === 'fulfilled' && r.value.success
     ).length
+    // Nothing was synced, so do not answer, or cache, a completed sync.
+    if (successful === 0 && refusals[0]) throw refusals[0]
     const failed = syncResults.filter(
       (r) =>
         r.status === 'rejected' ||
@@ -522,6 +541,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     return NextResponse.json(result)
   } catch (error) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     const errorMessage =
       error instanceof Error ? error.message : 'Unknown error'
     logger.error({ error: errorMessage }, 'Guild sync error:')

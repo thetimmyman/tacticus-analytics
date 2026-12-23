@@ -8,6 +8,7 @@ import { encryptApiKey } from '@tacticus/app-core/encryption'
 import { validateApiKeyWithTacticus } from '@tacticus/app-core/api-key-validation'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
+import { rethrowIfResetWindow } from '@/app/lib/network/reset-window'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 
 const logger = createComponentLogger('api.guild.replace-api-key')
@@ -65,6 +66,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     )
 
     const validation = await validateApiKeyWithTacticus(apiKey)
+    if (validation.notChecked) throw validation.notChecked
 
     if (!validation.isValid) {
       throw Errors.fromResponse(400, {
@@ -178,6 +180,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     })
   } catch (error) {
     rethrowIfAppError(error)
+    rethrowIfResetWindow(error)
     logger.error({ err: error }, 'unexpected error in replace-api-key')
     throw Errors.fromResponse(500, {
       error: 'Unexpected error during key replacement',

@@ -41,7 +41,8 @@ export async function fetchGuildMembersViaTacticus(
               }
             },
             CONFIG.api.requestTimeout,
-            'Tacticus guild roster response'
+            'Tacticus guild roster response',
+            { limitCoversBody: true }
           )
           if (!res.ok) {
             try {
