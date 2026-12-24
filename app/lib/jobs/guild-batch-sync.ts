@@ -14,6 +14,7 @@ import {
   createRestSharedSessionStore,
   ensureSharedLokiSession
 } from '@/app/lib/loki/batch-session-refresh'
+import { resolveRaidCadenceSeconds } from '@/app/lib/sync/cadence-policy'
 import { registerJobHandler } from './dispatcher'
 import { softDeadlineFor } from './deadline'
 import type { JobHandler } from './types'
@@ -46,12 +47,6 @@ interface GuildConfigRow {
   sync_tier?: string | null
 }
 
-const TIER_STALE_THRESHOLDS: Record<string, number> = {
-  active: 1 * 60 * 60 * 1000,
-  warm: 4 * 60 * 60 * 1000,
-  dormant: 12 * 60 * 60 * 1000
-}
-
 const MAX_GUILDS_PER_RUN = 100
 const HEAL_HOUR_UTC = 6
 const MAX_HEAL_GUILDS_PER_RUN = 100
@@ -61,8 +56,6 @@ const BATCH_SIZE = 8
 const BATCH_DELAY_BASE = 1500
 const BATCH_DELAY_JITTER = 500
 const GUILD_STAGGER_MAX = 300
-
-const REALTIME_STALE_THRESHOLD_MS = 90 * 1000
 
 const guildBatchSyncHandler: JobHandler = async (payload, ctx) => {
   const startTime = Date.now()
@@ -120,13 +113,12 @@ const guildBatchSyncHandler: JobHandler = async (payload, ctx) => {
       if (!guild.last_successful_sync) return true
       const ageMs =
         now.getTime() - new Date(guild.last_successful_sync).getTime()
-      if (realtimeOnly) return ageMs >= REALTIME_STALE_THRESHOLD_MS
-      const tier = guild.sync_tier ?? 'active'
-      const threshold =
-        TIER_STALE_THRESHOLDS[tier] ??
-        TIER_STALE_THRESHOLDS.active ??
-        60 * 60 * 1000
-      return ageMs >= threshold
+      // The hourly run keeps a realtime guild's tier: the realtime run serves it.
+      const cadenceSeconds = resolveRaidCadenceSeconds({
+        realtimeSync: realtimeOnly,
+        syncTier: guild.sync_tier
+      })
+      return ageMs >= cadenceSeconds * 1000
     })
 
     // Healing lane: daily re-probe of excluded guilds; a successful sync is the only automated path
@@ -385,7 +377,5 @@ export function registerGuildBatchSyncHandler(): void {
 }
 
 export const __internal = {
-  guildBatchSyncHandler,
-  TIER_STALE_THRESHOLDS,
-  REALTIME_STALE_THRESHOLD_MS
+  guildBatchSyncHandler
 }

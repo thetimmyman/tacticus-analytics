@@ -1,13 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import {
-  REALTIME_CADENCE_SECONDS,
+  RAID_CADENCE_SECONDS,
+  REALTIME_CADENCE_SECONDS
+} from '@/app/lib/sync/cadence-policy'
+import {
   SYNC_FEEDS,
-  SYNC_TIER_CADENCE_SECONDS,
   feedStatus,
   formatAge,
   formatCadence,
-  readFeed,
-  resolveRaidCadenceSeconds
+  readFeed
 } from '@/app/lib/sync/feed-freshness'
 
 const MIN = 60
@@ -76,8 +77,8 @@ describe('formatAge', () => {
 describe('formatCadence', () => {
   it('matches the real production schedules', () => {
     expect(formatCadence(REALTIME_CADENCE_SECONDS)).toBe('every 2 min')
-    expect(formatCadence(SYNC_TIER_CADENCE_SECONDS.active!)).toBe('every 1h')
-    expect(formatCadence(SYNC_TIER_CADENCE_SECONDS.dormant!)).toBe('every 12h')
+    expect(formatCadence(RAID_CADENCE_SECONDS.active)).toBe('every 1h')
+    expect(formatCadence(RAID_CADENCE_SECONDS.dormant)).toBe('every 12h')
   })
 
   it('handles day-scale and invalid cadences', () => {
@@ -136,45 +137,10 @@ describe('readFeed', () => {
   })
 })
 
-describe('resolveRaidCadenceSeconds', () => {
-  it('gives realtime-flagged guilds the fast cadence', () => {
-    expect(resolveRaidCadenceSeconds({ realtimeSync: true })).toBe(
-      REALTIME_CADENCE_SECONDS
-    )
-    expect(
-      resolveRaidCadenceSeconds({ realtimeSync: true, syncTier: 'dormant' })
-    ).toBe(REALTIME_CADENCE_SECONDS)
-  })
-
-  it('falls back to the active tier for unknown or missing tiers', () => {
-    expect(resolveRaidCadenceSeconds({})).toBe(HOUR)
-    expect(resolveRaidCadenceSeconds({ syncTier: null })).toBe(HOUR)
-    expect(resolveRaidCadenceSeconds({ syncTier: 'nonsense' })).toBe(HOUR)
-    expect(resolveRaidCadenceSeconds({ syncTier: 'warm' })).toBe(4 * HOUR)
-  })
-})
-
 describe('SYNC_FEEDS', () => {
-  it('keeps the cadence constants in step with the lane that sets the pace', async () => {
-    // The real cadence is guild-batch-sync's staleness thresholds, not the cron.
-    const { __internal } = await import('@/app/lib/jobs/guild-batch-sync')
-
-    for (const [tier, seconds] of Object.entries(SYNC_TIER_CADENCE_SECONDS)) {
-      expect(__internal.TIER_STALE_THRESHOLDS[tier]).toBe(seconds * 1000)
-    }
-    expect(Object.keys(SYNC_TIER_CADENCE_SECONDS).sort()).toEqual(
-      Object.keys(__internal.TIER_STALE_THRESHOLDS).sort()
-    )
-    expect(__internal.REALTIME_STALE_THRESHOLD_MS).toBe(
-      REALTIME_CADENCE_SECONDS * 1000
-    )
-  })
-
   it('keeps a fallback cadence that is a real tier, not the cron interval', () => {
     for (const feed of SYNC_FEEDS) {
-      expect(Object.values(SYNC_TIER_CADENCE_SECONDS)).toContain(
-        feed.cadenceSeconds
-      )
+      expect(Object.values(RAID_CADENCE_SECONDS)).toContain(feed.cadenceSeconds)
     }
   })
 })

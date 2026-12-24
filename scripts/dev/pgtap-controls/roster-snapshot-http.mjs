@@ -99,6 +99,20 @@ export async function rosterSnapshotHttp({
       [1],
       'the SDK receives the scalar-set candidate array over real HTTP'
     )
+    const tiered = await service.rpc('get_player_roster_refresh_candidates', {
+      p_mapping_ids: [1],
+      p_fresh_seconds: 1200,
+      p_retry_seconds: 300,
+      p_require_enabled_guild: true,
+      p_warm_fresh_seconds: 14400,
+      p_dormant_fresh_seconds: 43200
+    })
+    assert.equal(tiered.error, null)
+    assert.deepEqual(
+      tiered.data,
+      [1],
+      'calls with and without the quiet waits both resolve over HTTP'
+    )
     const observation = await service.rpc('begin_player_roster_refresh', {
       p_player_mapping_id: 1,
       p_user_id: owner

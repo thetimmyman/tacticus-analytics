@@ -46,17 +46,48 @@ observation during the cooldown. Global provider permission and holds remain wit
 the transport's request controls.
 
 The official half-hour backfill uses a 20-minute verification window, leaving ten
-minutes for a partial pass, its six-minute soft deadline and final batch. An
-explicit positive `staleHours` overrides that window. Loki keeps its 24-hour
-window; officer team backfill keeps its six-hour window and existing action limit.
-Explicit own-player reads remain available. Loki orders guilds by their oldest
-eligible member and avoids shared-session refresh when the entire cohort is fresh.
+minutes for a partial pass, its six-minute soft deadline and final batch. Quiet
+guilds wait longer, as described below. An explicit positive `staleHours` replaces
+these windows. Loki keeps its 24-hour window; officer team backfill keeps its
+six-hour window and existing action limit. Explicit own-player reads remain
+available. Loki orders guilds by their oldest eligible member and avoids
+shared-session refresh when the entire cohort is fresh.
 
 Job results distinguish `notDue`, completed projections, unchanged projections,
 failures and skipped work. `notDue` includes freshness, cooldown and disabled
 background eligibility; it is not a cache-hit count. Unchanged projections save
 row writes after a player read. Provider reads are saved when a full response is
 reused or eligibility prevents a read. Measure those reductions separately.
+
+### Quiet guilds
+
+`guild_config.sync_tier` records how recently a current member opened this site. It
+does not measure how much a guild plays. `recalculate_sync_tiers()` sets it, and a
+visit sets it back to active at once. All intervals live in
+`app/lib/sync/cadence-policy.ts`:
+
+| Tier    | Last visit by a current member | Raid sync | Background roster check |
+| ------- | ------------------------------ | --------- | ----------------------- |
+| active  | within 7 days                  | 1 hour    | 20 minutes              |
+| warm    | within 30 days                 | 4 hours   | 4 hours                 |
+| dormant | longer ago, or never           | 12 hours  | 12 hours                |
+
+Checks happen on the next half-hour sweep after the wait ends. Guilds with
+`realtime_sync` keep the 20-minute roster window, and the separate realtime raid run
+still uses 90 seconds.
+
+The database picks the wait, both when it selects members and again when it records
+the attempt. It takes the shorter of the waits for the stored tier and for the
+guild's latest visit, so an outdated tier cannot slow a guild that is back. A missing
+or unknown tier counts as active. The extra waits can only be longer than the normal
+one, so they never add provider reads. Members whose last read failed or was
+incomplete are not slowed: they keep the retry cooldown in every tier.
+
+Only the full sweep uses the longer waits. A run for a named guild, a run with
+`staleHours`, the officer team backfill and own-player reads work as before.
+
+Nothing in this repository schedules `recalculate_sync_tiers()`. Until it runs, a
+guild that goes quiet stays active and is checked as often as before.
 
 Auxiliary leaderboard references load only after an enabled guild or cluster
 webhook and battle data are present. Successful and failed reference loads are
@@ -78,7 +109,16 @@ revokes the new RPCs while retaining roster data, observations and receipts.
 Reapplication preserves that state. Desktop imports keep their existing local
 normalization and schema; the hosted migration is classified as production-only.
 
+Apply `supabase/migrations/20261223210000_roster_refresh_by_sync_tier.sql` before the
+application release that uses it. The previous application keeps working on the new
+functions. The new application on the old functions fails its full sweep without
+sending anything, while manual refreshes keep working. To undo it, restore the
+previous application, then apply
+`supabase/rollback/20261223210000_roster_refresh_by_sync_tier.rollback.sql`. Run that
+before the older rollback above, which names the older function signatures.
+
 `npm run test:roster-snapshots:db` uses synthetic PostgreSQL data and a private
 internal Docker network with no provider access. It exercises concurrent SQL and
 real PostgREST/SDK calls, role refusals, atomic rollback, unchanged rows, ownership,
 partial evidence, fair cooldown, guarded rollback/reapply and wrong-target refusal.
+It also covers the tier waits, outdated tiers and changes between selection and claim.

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
+import { rosterRefreshTiers } from './roster-refresh-tiers.mjs'
 import { rosterSnapshotHttp } from './roster-snapshot-http.mjs'
 
 const container = `roster-snapshot-${randomUUID()}`
@@ -587,6 +588,7 @@ try {
     )
     assert.equal(siblingRows(), siblingsBefore)
   }
+  await rosterRefreshTiers({ sql, service, concurrentService })
   await rosterSnapshotHttp({ container, network, sql, owner, rows })
   console.log(
     'PASS: atomic/unchanged roster writes, fenced/replayed observations, owner changes, private roles, retained rollback/reapply and wrong-target guard'

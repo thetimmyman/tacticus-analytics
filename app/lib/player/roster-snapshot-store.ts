@@ -17,6 +17,8 @@ export interface RosterFreshnessWindow {
   freshMs: number
   retryMs: number
   requireEnabledGuild?: boolean
+  /** Longer waits for quiet guilds. The database decides which ones are. */
+  quietFreshMs?: { warm: number; dormant: number }
 }
 export interface RosterSnapshotReceipt {
   status: 'applied' | 'superseded'
@@ -32,6 +34,22 @@ const object = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** Selection and claim share this, so both judge a player by the same rules. */
+const eligibilityArgs = ({
+  freshMs,
+  retryMs,
+  requireEnabledGuild,
+  quietFreshMs
+}: RosterFreshnessWindow) => ({
+  p_fresh_seconds: Math.ceil(freshMs / 1000),
+  p_retry_seconds: Math.ceil(retryMs / 1000),
+  p_require_enabled_guild: requireEnabledGuild ?? true,
+  ...(quietFreshMs && {
+    p_warm_fresh_seconds: Math.ceil(quietFreshMs.warm / 1000),
+    p_dormant_fresh_seconds: Math.ceil(quietFreshMs.dormant / 1000)
+  })
+})
 
 export async function readRosterVerificationSummary(
   mappingIds: number[],
@@ -93,9 +111,7 @@ export async function selectRosterRefreshCandidates<T extends { id: number }>(
     const { data, error } = await supabase
       .rpc('get_player_roster_refresh_candidates', {
         p_mapping_ids: players.map((player) => player.id),
-        p_fresh_seconds: Math.ceil(windows.freshMs / 1000),
-        p_retry_seconds: Math.ceil(windows.retryMs / 1000),
-        p_require_enabled_guild: windows.requireEnabledGuild ?? true
+        ...eligibilityArgs(windows)
       })
       .abortSignal(AbortSignal.timeout(10000))
     if (
@@ -149,9 +165,7 @@ export async function tryBeginPlayerRosterRefresh(
       .rpc('try_begin_player_roster_refresh', {
         p_player_mapping_id: playerMappingId,
         p_user_id: userId,
-        p_fresh_seconds: Math.ceil(windows.freshMs / 1000),
-        p_retry_seconds: Math.ceil(windows.retryMs / 1000),
-        p_require_enabled_guild: windows.requireEnabledGuild ?? true
+        ...eligibilityArgs(windows)
       })
       .abortSignal(AbortSignal.timeout(10000))
     if (error) throw unavailable()

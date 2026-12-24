@@ -1,3 +1,5 @@
+import { RAID_CADENCE_SECONDS } from './cadence-policy'
+
 export type SyncFeedKey = 'raid'
 
 export interface SyncFeedDefinition {
@@ -16,31 +18,9 @@ export const SYNC_FEEDS: readonly SyncFeedDefinition[] = [
     cronJob: 'guild-realtime-sync',
     cronSchedule: '*/5 * * * *',
     // Fallback only; callers resolve the guild's real cadence.
-    cadenceSeconds: 60 * 60
+    cadenceSeconds: RAID_CADENCE_SECONDS.active
   }
 ] as const
-
-/** Mirrors `guild-batch-sync`'s stale thresholds; keep in step or the readout invents or hides alarms. */
-export const SYNC_TIER_CADENCE_SECONDS: Record<string, number> = {
-  active: 60 * 60,
-  warm: 4 * 60 * 60,
-  dormant: 12 * 60 * 60
-}
-
-export const REALTIME_CADENCE_SECONDS = 90
-
-export function resolveRaidCadenceSeconds(guild: {
-  realtimeSync?: boolean | null
-  syncTier?: string | null
-}): number {
-  if (guild.realtimeSync === true) return REALTIME_CADENCE_SECONDS
-  const tier = guild.syncTier ?? 'active'
-  return (
-    SYNC_TIER_CADENCE_SECONDS[tier] ??
-    SYNC_TIER_CADENCE_SECONDS.active ??
-    60 * 60
-  )
-}
 
 /** `never` is distinct from `overdue`: there is no age to report. */
 export type SyncFeedStatus = 'current' | 'late' | 'overdue' | 'never'

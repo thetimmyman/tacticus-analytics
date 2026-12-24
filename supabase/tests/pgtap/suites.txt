@@ -122,6 +122,7 @@ cluster_leaderboard_guild_scope.sql # 33
 leave_guild_cluster.sql # 17
 
 partner_war_counters.sql # 11
+roster_refresh_by_sync_tier.sql # 16
 
 # === DARK ===
 # cluster_rankings_refresh_throttle.sql # RED -- ledger gate: the migration this suite judges is one of the 17 the throwaway cannot apply
