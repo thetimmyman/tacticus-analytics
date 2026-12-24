@@ -18,7 +18,7 @@ const tierJob =
 const UNIFORM = '1200,300,true'
 const TIERED = `${UNIFORM},14400,43200`
 const AGES = ['10 minutes', '1 hour', '5 hours', '13 hours']
-const IDS = [101, 102, 103, 104, 105, 106, 108]
+const IDS = [101, 102, 103, 104, 105, 106, 108, 110, 111]
 
 /** Runs on the disposable database of roster-snapshots.mjs, after its checks. */
 export async function rosterRefreshTiers({ sql, service, concurrentService }) {
@@ -35,17 +35,20 @@ export async function rosterRefreshTiers({ sql, service, concurrentService }) {
       ('T-ACTIVE',true,true,'active',false),('T-WARM',true,true,'warm',false),
       ('T-DORMANT',true,true,'dormant',false),('T-OUTDATED',true,true,'dormant',false),
       ('T-REALTIME',true,true,'dormant',true),('T-DISABLED',false,true,'active',false),
-      ('T-LEFT',true,true,'dormant',false);
+      ('T-LEFT',true,true,'dormant',false),('T-NEVER-DEMOTED',true,true,'active',false),
+      ('T-UNSEEN',true,true,'active',false);
     INSERT INTO public.player_mapping(id,player_id,guild_code,is_current,last_active_at) VALUES
       (101,'tier-101','T-ACTIVE',true,now()-interval '1 day'),
       (102,'tier-102','T-WARM',true,now()-interval '10 days'),
       (103,'tier-103','T-DORMANT',true,now()-interval '60 days'),
       (104,'tier-104','T-OUTDATED',true,NULL),
-      (105,'tier-105','T-REALTIME',true,NULL),
+      (105,'tier-105','T-REALTIME',true,now()-interval '60 days'),
       (106,'tier-106','T-DISABLED',true,now()),
       (107,'tier-107','T-OUTDATED',true,now()-interval '1 day'),
       (108,'tier-108','T-LEFT',true,NULL),
-      (109,'tier-109','T-LEFT',false,now());
+      (109,'tier-109','T-LEFT',false,now()-interval '60 days'),
+      (110,'tier-110','T-NEVER-DEMOTED',true,now()-interval '60 days'),
+      (111,'tier-111','T-UNSEEN',true,NULL);
     INSERT INTO public.player_roster_sync_state(player_mapping_id,attempt_id,attempted_at,verified_at,snapshot_hash)
       SELECT id,gen_random_uuid(),now(),now(),repeat('a',64) FROM unnest(ARRAY[${IDS}]) id;`)
 
@@ -79,7 +82,14 @@ export async function rosterRefreshTiers({ sql, service, concurrentService }) {
   const tiersBefore = tierJobResult()
   assert.deepEqual(
     tiersBefore.map((row) => `${row.guild_code} ${row.new_tier}`),
-    ['T-DORMANT dormant', 'T-LEFT dormant', 'T-REALTIME dormant', 'T-WARM warm']
+    [
+      'T-DORMANT dormant',
+      'T-LEFT dormant',
+      'T-NEVER-DEMOTED dormant',
+      'T-REALTIME dormant',
+      'T-UNSEEN dormant',
+      'T-WARM warm'
+    ]
   )
   sql(migration)
   assert.deepEqual(
@@ -96,9 +106,24 @@ export async function rosterRefreshTiers({ sql, service, concurrentService }) {
   const tiered = dueByAge(TIERED)
   assert.deepEqual(
     tiered,
-    [[], [101, 104, 105], [101, 102, 104, 105], [101, 102, 103, 104, 105, 108]],
-    'only guilds that are quiet by tier and by current visits wait longer'
+    [
+      [],
+      [101, 104, 105, 108, 111],
+      [101, 102, 104, 105, 108, 111],
+      [101, 102, 103, 104, 105, 108, 110, 111]
+    ],
+    'only guilds whose current members have a known, old last visit wait longer'
   )
+  for (const tier of ['active', 'warm', 'dormant']) {
+    sql(
+      `UPDATE public.guild_config SET sync_tier='${tier}' WHERE guild_code LIKE 'T-%'`
+    )
+    assert.deepEqual(
+      dueByAge(TIERED),
+      tiered,
+      `the stored tier decides nothing, even with every guild ${tier}`
+    )
+  }
   tiered.forEach((ids, index) =>
     assert(
       ids.every((id) => uniformBefore[index].includes(id)),
@@ -109,12 +134,17 @@ export async function rosterRefreshTiers({ sql, service, concurrentService }) {
   checked('13 hours', [103])
   assert.deepEqual(
     due(TIERED),
-    [103, 101, 104, 105],
+    [103, 101, 104, 105, 108, 111],
     'the oldest check goes first, whatever the tier'
   )
 
   checked('1 hour')
   assert.equal(claim(103), null, 'a quiet member cannot be claimed early')
+  assert.equal(
+    claim(111).playerMappingId,
+    111,
+    'a guild without any recorded visit is claimed at the normal pace'
+  )
   assert.equal(
     claim(102, UNIFORM).playerMappingId,
     102,
@@ -132,8 +162,8 @@ export async function rosterRefreshTiers({ sql, service, concurrentService }) {
     {
       id: 101,
       claimed: false,
-      change: `UPDATE public.guild_config SET sync_tier='dormant' WHERE guild_code='T-ACTIVE';
-        UPDATE public.player_mapping SET last_active_at=now()-interval '60 days' WHERE id=101`
+      change:
+        "UPDATE public.player_mapping SET last_active_at=now()-interval '60 days' WHERE id=101"
     },
     {
       id: 104,
@@ -148,10 +178,10 @@ export async function rosterRefreshTiers({ sql, service, concurrentService }) {
         'UPDATE public.player_mapping SET last_active_at=now() WHERE id=103'
     },
     {
-      id: 108,
+      id: 110,
       claimed: true,
       change:
-        "UPDATE public.player_mapping SET guild_code='T-REALTIME' WHERE id=108"
+        "UPDATE public.player_mapping SET guild_code='T-REALTIME' WHERE id=110"
     }
   ]
   checked('1 hour')
@@ -207,6 +237,6 @@ export async function rosterRefreshTiers({ sql, service, concurrentService }) {
     'the migration can be applied again after a rollback, and twice'
   )
   console.log(
-    'PASS: tiered roster waits, stale tiers, changes between choice and claim, unchanged callers, private roles and rollback'
+    'PASS: tiered roster waits without the tier job, unknown visits, changes between choice and claim, unchanged callers, private roles and rollback'
   )
 }

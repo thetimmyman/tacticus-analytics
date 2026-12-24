@@ -1,7 +1,7 @@
 /**
  * How long background syncs wait before they check a guild again, in seconds.
- * The tier is guild_config.sync_tier. It says how recently a current member
- * opened this site, not how much the guild plays the game.
+ * A tier says how recently a current member opened this site, not how much the
+ * guild plays. The database function sync_tier_for_last_visit defines it.
  */
 type SyncTier = 'active' | 'warm' | 'dormant'
 type TierCadence = Readonly<Record<SyncTier, number>>
@@ -19,9 +19,9 @@ export const RAID_CADENCE_SECONDS: TierCadence = {
 export const REALTIME_CADENCE_SECONDS = 90
 
 /**
- * Active leaves the half-hour roster sweep ten minutes for a slow pass. The
- * database chooses the tier (get_player_roster_refresh_candidates) and uses the
- * active wait whenever recent visits or realtime_sync contradict a quiet one.
+ * Active leaves the half-hour roster sweep ten minutes for a slow pass. For
+ * these, get_player_roster_refresh_candidates works the tier out from visits at
+ * each check. Realtime guilds and guilds with no recorded visit use active.
  */
 export const ROSTER_CADENCE_SECONDS: TierCadence = {
   active: 20 * MINUTE,
@@ -29,7 +29,10 @@ export const ROSTER_CADENCE_SECONDS: TierCadence = {
   dormant: 12 * HOUR
 }
 
-/** A missing or unknown tier counts as active, so it never slows a guild. */
+/**
+ * Raid sync reads the stored guild_config.sync_tier. A missing or unknown one
+ * counts as active, so it never slows a guild.
+ */
 export function resolveRaidCadenceSeconds(guild: {
   realtimeSync?: boolean | null
   syncTier?: string | null

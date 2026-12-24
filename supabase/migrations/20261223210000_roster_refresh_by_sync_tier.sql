@@ -95,30 +95,26 @@ BEGIN
   ), guilds AS MATERIALIZED (
     SELECT guild.guild_code,
       guild.enabled IS TRUE AND guild.auto_sync_enabled IS TRUE AS syncing,
+      -- Classified from the visits, because the stored sync_tier is only as
+      -- recent as the last run of the tier job. With no recorded visit nothing
+      -- shows that the guild is quiet, so it keeps the normal wait.
       CASE
         WHEN p_warm_fresh_seconds IS NULL
           OR guild.realtime_sync IS TRUE
-          OR (guild.sync_tier IN ('warm', 'dormant')) IS NOT TRUE
+          OR visits.latest IS NULL
         THEN p_fresh_seconds
-        -- A stored tier can be out of date, so the shorter of the waits for that
-        -- tier and for the guild's latest visit applies.
-        ELSE (
-          SELECT least(
-            CASE guild.sync_tier
-              WHEN 'dormant' THEN p_dormant_fresh_seconds
-              ELSE p_warm_fresh_seconds
-            END,
-            CASE public.sync_tier_for_last_visit(max(member.last_active_at))
-              WHEN 'dormant' THEN p_dormant_fresh_seconds
-              WHEN 'warm' THEN p_warm_fresh_seconds
-              ELSE p_fresh_seconds
-            END
-          )
-          FROM public.player_mapping member
-          WHERE member.guild_code = guild.guild_code AND member.is_current IS TRUE
-        )
+        ELSE CASE public.sync_tier_for_last_visit(visits.latest)
+          WHEN 'dormant' THEN p_dormant_fresh_seconds
+          WHEN 'warm' THEN p_warm_fresh_seconds
+          ELSE p_fresh_seconds
+        END
       END AS fresh_seconds
     FROM public.guild_config guild
+    CROSS JOIN LATERAL (
+      SELECT max(member.last_active_at) AS latest
+      FROM public.player_mapping member
+      WHERE member.guild_code = guild.guild_code AND member.is_current IS TRUE
+    ) visits
     WHERE guild.guild_code IN (SELECT cohort.guild_code FROM cohort)
   )
   SELECT cohort.id

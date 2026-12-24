@@ -31,13 +31,13 @@ const START = Date.parse('2026-06-01T00:10:00Z')
 const SWEEPS_PER_DAY = 48
 
 interface Guild {
-  tier: string
   enabled?: boolean
   realtime?: boolean
 }
 interface Member {
   id: number
   guild: string
+  /** Null when no visit was ever recorded, which says nothing either way. */
   lastVisit: number | null
   keyIsValid?: boolean
   strikes?: number
@@ -77,12 +77,10 @@ function waitSeconds(code: string, args: RefreshArgs): number {
     return normal
   const visits = members
     .filter((member) => member.guild === code)
-    .map((member) => member.lastVisit ?? 0)
+    .flatMap((member) => member.lastVisit ?? [])
+  if (visits.length === 0) return normal
   const age = Date.now() - Math.max(...visits)
-  const seen = age < 7 * DAY ? 'active' : age < 30 * DAY ? 'warm' : 'dormant'
-  const wait = (tier: string) =>
-    tier === 'dormant' ? dormant : tier === 'warm' ? warm : normal
-  return Math.min(wait(guild.tier), wait(seen))
+  return age < 7 * DAY ? normal : age < 30 * DAY ? warm : dormant
 }
 
 function due(ids: number[], args: RefreshArgs): Member[] {
@@ -229,22 +227,23 @@ const sentFor = (id: number) => sends.filter((s) => s.member === id).length
 
 function resetWorld() {
   guilds = {
-    ACTIVE: { tier: 'active' },
-    WARM: { tier: 'warm' },
-    DORMANT: { tier: 'dormant' },
-    // Still stored as dormant although one member came back yesterday.
-    OUTDATED: { tier: 'dormant' },
-    REALTIME: { tier: 'dormant', realtime: true },
-    DISABLED: { tier: 'active', enabled: false }
+    ACTIVE: {},
+    WARM: {},
+    DORMANT: {},
+    MIXED: {},
+    REALTIME: { realtime: true },
+    DISABLED: { enabled: false },
+    UNSEEN: {}
   }
   members = [
     { id: 1, guild: 'ACTIVE', lastVisit: START - DAY },
     { id: 2, guild: 'WARM', lastVisit: START - 10 * DAY },
     { id: 3, guild: 'DORMANT', lastVisit: START - 60 * DAY },
-    { id: 4, guild: 'OUTDATED', lastVisit: null },
-    { id: 5, guild: 'OUTDATED', lastVisit: START - DAY },
-    { id: 6, guild: 'REALTIME', lastVisit: null },
-    { id: 7, guild: 'DISABLED', lastVisit: START - DAY }
+    { id: 4, guild: 'MIXED', lastVisit: START - 60 * DAY },
+    { id: 5, guild: 'MIXED', lastVisit: START - DAY },
+    { id: 6, guild: 'REALTIME', lastVisit: START - 60 * DAY },
+    { id: 7, guild: 'DISABLED', lastVisit: START - DAY },
+    { id: 8, guild: 'UNSEEN', lastVisit: null }
   ]
   sends = []
   queued = null
@@ -305,7 +304,7 @@ afterEach(() => {
 it('sends less for quiet guilds over a day and never more in any sweep', async () => {
   tiersIgnored = true
   const before = await runSweeps(SWEEPS_PER_DAY)
-  expect(sends).toHaveLength(6 * SWEEPS_PER_DAY)
+  expect(sends).toHaveLength(7 * SWEEPS_PER_DAY)
 
   resetWorld()
   const after = await runSweeps(SWEEPS_PER_DAY)
@@ -320,24 +319,19 @@ it('sends less for quiet guilds over a day and never more in any sweep', async (
     1: SWEEPS_PER_DAY, // active
     2: 6, // warm: the first sweep past four hours
     3: 2, // dormant: the first sweep past twelve hours
-    4: SWEEPS_PER_DAY, // stored tier contradicted by a guildmate's visit
+    4: SWEEPS_PER_DAY, // away for long, but a guildmate visited yesterday
     5: SWEEPS_PER_DAY,
     6: SWEEPS_PER_DAY, // realtime
-    7: 0 // disabled
+    7: 0, // disabled
+    8: SWEEPS_PER_DAY // no recorded visit, so not known to be quiet
   })
 })
 
 it.each<[string, () => void]>([
   [
-    'a member visits, even if the stored tier was not updated',
+    'a member visits',
     () => {
       memberById(3).lastVisit = Date.now()
-    }
-  ],
-  [
-    'the stored tier says active again',
-    () => {
-      guilds.DORMANT = { tier: 'active' }
     }
   ],
   [
@@ -347,9 +341,9 @@ it.each<[string, () => void]>([
     }
   ],
   [
-    'the stored tier is missing or unknown',
+    'realtime sync is switched on',
     () => {
-      guilds.DORMANT = { tier: '' }
+      guilds.DORMANT = { realtime: true }
     }
   ]
 ])('checks a guild at the normal pace again once %s', async (_label, wake) => {
@@ -385,14 +379,13 @@ it.each<[string, () => void]>([
   [
     'the guild turned quiet',
     () => {
-      guilds.ACTIVE = { tier: 'dormant' }
       memberById(1).lastVisit = START - 60 * DAY
     }
   ],
   [
     'the guild was disabled',
     () => {
-      guilds.ACTIVE = { tier: 'active', enabled: false }
+      guilds.ACTIVE = { enabled: false }
     }
   ],
   [

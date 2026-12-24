@@ -61,33 +61,45 @@ reused or eligibility prevents a read. Measure those reductions separately.
 
 ### Quiet guilds
 
-`guild_config.sync_tier` records how recently a current member opened this site. It
-does not measure how much a guild plays. `recalculate_sync_tiers()` sets it, and a
-visit sets it back to active at once. All intervals live in
-`app/lib/sync/cadence-policy.ts`:
+A guild's tier says how recently a current member loaded the web dashboard, the only
+thing that records a visit. It does not measure how much the guild plays.
+`sync_tier_for_last_visit()` is the one definition of the limits. All intervals live
+in `app/lib/sync/cadence-policy.ts`:
 
 | Tier    | Last visit by a current member | Raid sync | Background roster check |
 | ------- | ------------------------------ | --------- | ----------------------- |
 | active  | within 7 days                  | 1 hour    | 20 minutes              |
 | warm    | within 30 days                 | 4 hours   | 4 hours                 |
-| dormant | longer ago, or never           | 12 hours  | 12 hours                |
+| dormant | longer ago                     | 12 hours  | 12 hours                |
 
-Checks happen on the next half-hour sweep after the wait ends. Guilds with
-`realtime_sync` keep the 20-minute roster window, and the separate realtime raid run
-still uses 90 seconds.
+Checks happen on the next half-hour sweep after the wait ends. The separate realtime
+raid run still uses 90 seconds.
 
-The database picks the wait, both when it selects members and again when it records
-the attempt. It takes the shorter of the waits for the stored tier and for the
-guild's latest visit, so an outdated tier cannot slow a guild that is back. A missing
-or unknown tier counts as active. The extra waits can only be longer than the normal
-one, so they never add provider reads. Members whose last read failed or was
-incomplete are not slowed: they keep the retry cooldown in every tier.
+The database works out the roster tier from `player_mapping.last_active_at`, both
+when it selects members and again when it records the attempt:
+
+- The latest recorded visit by any current member decides. One visit brings the guild
+  back to 20 minutes at the next sweep.
+- A guild with no recorded visit keeps 20 minutes, because nothing shows that it is
+  quiet.
+- A guild with `realtime_sync` keeps 20 minutes.
+
+The longer waits can only delay a check, so they never add provider reads. Members
+whose last read failed or was incomplete are not slowed: they keep the retry cooldown
+in every tier.
+
+Roster checks do not read or change the stored `guild_config.sync_tier`. Raid sync
+does read it. A visit sets it to active, and only `recalculate_sync_tiers()` sets it
+to warm or dormant, including dormant for a guild with no recorded visit. Nothing in
+this repository schedules that function, so a quiet guild can stay on the hourly raid
+sync while its roster checks slow down.
 
 Only the full sweep uses the longer waits. A run for a named guild, a run with
-`staleHours`, the officer team backfill and own-player reads work as before.
-
-Nothing in this repository schedules `recalculate_sync_tiers()`. Until it runs, a
-guild that goes quiet stays active and is checked as often as before.
+`staleHours`, the officer team backfill and own-player reads work as before. The live
+schedule creates the sweep's jobs, and neither its command nor its payload is in this
+repository. If the payload sets a `guildCode` or a positive `staleHours`, quiet guilds
+are not slowed. The `[RosterBackfill] starting` log line shows both values: without
+them it says `ALL` and `none`.
 
 Auxiliary leaderboard references load only after an enabled guild or cluster
 webhook and battle data are present. Successful and failed reference loads are
@@ -121,4 +133,5 @@ before the older rollback above, which names the older function signatures.
 internal Docker network with no provider access. It exercises concurrent SQL and
 real PostgREST/SDK calls, role refusals, atomic rollback, unchanged rows, ownership,
 partial evidence, fair cooldown, guarded rollback/reapply and wrong-target refusal.
-It also covers the tier waits, outdated tiers and changes between selection and claim.
+It also covers the tier waits, their independence from the stored tier, unrecorded
+visits and changes between selection and claim.
