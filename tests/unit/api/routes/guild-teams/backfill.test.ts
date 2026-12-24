@@ -173,6 +173,18 @@ describe('POST /api/guild-teams/backfill', () => {
         observation: expect.objectContaining({ playerMappingId: 101 })
       }
     )
+    // An officer's refresh keeps its own six-hour rule, whatever the guild's tier.
+    const windows = {
+      freshMs: 6 * 60 * 60_000,
+      retryMs: 5 * 60_000,
+      requireEnabledGuild: false
+    }
+    expect(mockSelectRosterRefreshCandidates.mock.calls[0]?.[1]).toStrictEqual(
+      windows
+    )
+    expect(mockTryBeginPlayerRosterRefresh.mock.calls[0]?.[2]).toStrictEqual(
+      windows
+    )
   })
 
   it('counts a member held back by the daily reset pause as skipped, not failed', async () => {

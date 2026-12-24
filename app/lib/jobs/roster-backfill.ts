@@ -14,8 +14,10 @@ import { captureSentryException } from '@/app/lib/monitoring/sentry'
 import { persistRosterSnapshot } from '@/app/lib/player/roster-sync'
 import {
   tryBeginPlayerRosterRefresh,
-  selectRosterRefreshCandidates
+  selectRosterRefreshCandidates,
+  type RosterFreshnessWindow
 } from '@/app/lib/player/roster-snapshot-store'
+import { ROSTER_CADENCE_SECONDS } from '@/app/lib/sync/cadence-policy'
 import {
   clearKeyRejections,
   isKeyRejection,
@@ -33,14 +35,39 @@ const logger = createComponentLogger('lib.jobs.roster-backfill')
 const BATCH_CONCURRENCY = 5
 const SOFT_TIMEOUT_MS = 360_000
 const PER_PLAYER_TIMEOUT_MS = 30_000
-// Preserve the half-hour sweep cadence with ten minutes for pass/deadline drift.
-// An explicit full player read can satisfy this background verification window.
-const DEFAULT_FRESHNESS_MS = 20 * 60_000
 const RETRY_COOLDOWN_MS = 5 * 60_000
 
 interface RosterBackfillPayload {
   guildCode?: string
   staleHours?: number
+}
+
+/**
+ * Only the full sweep checks quiet guilds less often. A run that names a guild
+ * or an age was asked for, so it keeps one wait for everyone.
+ */
+function freshnessWindow({
+  guildCode,
+  staleHours
+}: RosterBackfillPayload): RosterFreshnessWindow {
+  const statedAge =
+    typeof staleHours === 'number' &&
+    Number.isFinite(staleHours) &&
+    staleHours > 0
+  const freshMs = statedAge
+    ? Math.max(60_000, staleHours * 60 * 60 * 1000)
+    : ROSTER_CADENCE_SECONDS.active * 1000
+  return {
+    freshMs,
+    retryMs: Math.min(freshMs, RETRY_COOLDOWN_MS),
+    ...(!statedAge &&
+      !guildCode && {
+        quietFreshMs: {
+          warm: ROSTER_CADENCE_SECONDS.warm * 1000,
+          dormant: ROSTER_CADENCE_SECONDS.dormant * 1000
+        }
+      })
+  }
 }
 
 const rosterBackfillHandler: JobHandler = async (payload, ctx) => {
@@ -80,18 +107,10 @@ const rosterBackfillHandler: JobHandler = async (payload, ctx) => {
       throw new Error(`Failed to fetch players: ${fetchErr.message}`)
     }
 
-    const freshMs =
-      typeof staleHours === 'number' &&
-      Number.isFinite(staleHours) &&
-      staleHours > 0
-        ? Math.max(60_000, staleHours * 60 * 60 * 1000)
-        : DEFAULT_FRESHNESS_MS
+    const windows = freshnessWindow({ guildCode, staleHours })
     const players = await selectRosterRefreshCandidates(
       cohort ?? [],
-      {
-        freshMs,
-        retryMs: Math.min(freshMs, RETRY_COOLDOWN_MS)
-      },
+      windows,
       supabase
     )
     const notDue = (cohort?.length ?? 0) - players.length
@@ -153,7 +172,7 @@ const rosterBackfillHandler: JobHandler = async (payload, ctx) => {
             const observation = await tryBeginPlayerRosterRefresh(
               player.user_id ?? null,
               player.id,
-              { freshMs, retryMs: Math.min(freshMs, RETRY_COOLDOWN_MS) },
+              windows,
               supabase
             )
             if (!observation) {

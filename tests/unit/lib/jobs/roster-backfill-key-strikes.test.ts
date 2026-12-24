@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, unknown>(),
   getPlayerResult: vi.fn(),
   selectCandidates: vi.fn(),
+  beginRefresh: vi.fn(),
   persistRosterSnapshot: vi.fn(),
   rpc: vi.fn(),
   updates: [] as { values: unknown; filters: unknown[][] }[],
@@ -56,13 +57,7 @@ vi.mock('@/app/lib/player/roster-sync', () => ({
 }))
 vi.mock('@/app/lib/player/roster-snapshot-store', () => ({
   selectRosterRefreshCandidates: mocks.selectCandidates,
-  tryBeginPlayerRosterRefresh: vi.fn(
-    async (_user: string | null, id: number) => ({
-      playerMappingId: id,
-      attemptId: '00000000-0000-4000-8000-000000000001',
-      observedAt: '2026-01-01T00:00:00.000Z'
-    })
-  )
+  tryBeginPlayerRosterRefresh: mocks.beginRefresh
 }))
 vi.mock('@/app/lib/monitoring/sentry', () => ({
   captureSentryException: vi.fn()
@@ -98,6 +93,13 @@ beforeEach(() => {
     error: null
   })
   mocks.selectCandidates.mockImplementation(async (rows) => rows)
+  mocks.beginRefresh.mockImplementation(
+    async (_user: string | null, id: number) => ({
+      playerMappingId: id,
+      attemptId: '00000000-0000-4000-8000-000000000001',
+      observedAt: '2026-01-01T00:00:00.000Z'
+    })
+  )
   mocks.persistRosterSnapshot.mockResolvedValue({
     status: 'applied',
     upserted: 1,
@@ -232,37 +234,44 @@ describe('roster-backfill and rejected player keys', () => {
 })
 
 describe('roster-backfill staleHours and cohort admission behavior', () => {
-  it('applies default freshness when staleHours is omitted or not a positive number', async () => {
+  it.each([{}, { staleHours: 0 }, { staleHours: -5 }, { staleHours: 'bad' }])(
+    'gives a full sweep the default waits, longer for quiet guilds: %j',
+    async (payload) => {
+      mocks.selectCandidates.mockResolvedValue([])
+      await run(payload)
+      expect(mocks.selectCandidates).toHaveBeenLastCalledWith(
+        expect.any(Array),
+        {
+          freshMs: 20 * 60_000,
+          retryMs: 5 * 60_000,
+          quietFreshMs: { warm: 4 * 3600 * 1000, dormant: 12 * 3600 * 1000 }
+        },
+        expect.anything()
+      )
+    }
+  )
+
+  it('keeps one default wait for a run that names a guild', async () => {
     mocks.selectCandidates.mockResolvedValue([])
-
-    await run({})
-    expect(mocks.selectCandidates).toHaveBeenLastCalledWith(
-      expect.any(Array),
-      { freshMs: 20 * 60_000, retryMs: 5 * 60_000 },
-      expect.anything()
-    )
-
-    await run({ staleHours: 0 })
-    expect(mocks.selectCandidates).toHaveBeenLastCalledWith(
-      expect.any(Array),
-      { freshMs: 20 * 60_000, retryMs: 5 * 60_000 },
-      expect.anything()
-    )
-
-    await run({ staleHours: -5 })
-    expect(mocks.selectCandidates).toHaveBeenLastCalledWith(
-      expect.any(Array),
-      { freshMs: 20 * 60_000, retryMs: 5 * 60_000 },
-      expect.anything()
-    )
-
-    await run({ staleHours: 'invalid' as unknown as number })
+    await run({ guildCode: 'GUILD' })
     expect(mocks.selectCandidates).toHaveBeenLastCalledWith(
       expect.any(Array),
       { freshMs: 20 * 60_000, retryMs: 5 * 60_000 },
       expect.anything()
     )
   })
+
+  it.each([{}, { guildCode: 'GUILD' }, { staleHours: 4 }])(
+    'claims a player under the waits that chose them: %j',
+    async (payload) => {
+      mocks.getPlayerResult.mockResolvedValue({ player: null, status: 500 })
+      await run(payload)
+      expect(mocks.beginRefresh).toHaveBeenCalledOnce()
+      expect(mocks.beginRefresh.mock.calls[0]?.[2]).toEqual(
+        mocks.selectCandidates.mock.calls[0]?.[1]
+      )
+    }
+  )
 
   it('applies explicit staleHours calculation when supplied as a positive number', async () => {
     mocks.selectCandidates.mockResolvedValue([])

@@ -3,11 +3,8 @@ import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { requireActiveMembershipForApi } from '@/app/lib/auth'
 import { serviceDb } from '@/app/lib/db'
 import { createComponentLogger } from '@/app/lib/logging'
-import {
-  SYNC_FEEDS,
-  readFeed,
-  resolveRaidCadenceSeconds
-} from '@/app/lib/sync/feed-freshness'
+import { resolveRaidCadenceSeconds } from '@/app/lib/sync/cadence-policy'
+import { SYNC_FEEDS, readFeed } from '@/app/lib/sync/feed-freshness'
 
 const logger = createComponentLogger('api.sync.freshness')
 

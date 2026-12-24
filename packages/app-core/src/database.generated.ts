@@ -8512,6 +8512,8 @@ export type Database = {
           p_fresh_seconds: number
           p_retry_seconds: number
           p_require_enabled_guild?: boolean
+          p_warm_fresh_seconds?: number
+          p_dormant_fresh_seconds?: number
         }
         Returns: number[]
       }
@@ -8537,6 +8539,8 @@ export type Database = {
           p_fresh_seconds: number
           p_retry_seconds: number
           p_require_enabled_guild: boolean
+          p_warm_fresh_seconds?: number
+          p_dormant_fresh_seconds?: number
         }
         Returns: Json
       }

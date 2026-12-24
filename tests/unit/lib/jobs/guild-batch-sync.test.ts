@@ -224,6 +224,32 @@ describe('guild-batch-sync handler', () => {
     expect(result.successful).toBe(2)
   })
 
+  it.each([
+    ['realtime', { realtimeOnly: true }, ['TWO_MINUTES', 'NO_TIER']],
+    ['hourly', {}, ['NO_TIER']]
+  ])('paces the %s run by its own cadence', async (_run, payload, expected) => {
+    const guild = (code: string, hours: number, tier: string | null) => ({
+      guild_code: code,
+      auto_sync_enabled: true,
+      consecutive_sync_failures: 0,
+      last_successful_sync: isoHoursAgo(hours),
+      sync_tier: tier
+    })
+    const { fn, syncedGuildCodes } = buildFetch({
+      guilds: [
+        guild('ONE_MINUTE', 1 / 60, 'active'),
+        guild('TWO_MINUTES', 2 / 60, 'dormant'),
+        guild('NO_TIER', 1.5, null)
+      ]
+    })
+    mockFetch = fn
+
+    guildBatchSyncHandler = await loadHandler()
+    await guildBatchSyncHandler(payload, context)
+
+    expect([...syncedGuildCodes].sort()).toEqual([...expected].sort())
+  })
+
   it('excludes auto-sync-disabled and >=5-failure guilds, never-synced always qualifies', async () => {
     const guilds: GuildRow[] = [
       {
