@@ -139,6 +139,39 @@ describe('calculateVOTLWPoints', () => {
     expect([set0.gold, set0.silver, set0.bronze]).not.toContain('Alpha')
   })
 
+  it('requires two battles to win Machine Spirit', async () => {
+    const once = makeEntry({ displayName: 'Alpha', damageDealt: 3_000_000 })
+    const regular = [900_000, 700_000].map((damageDealt) =>
+      makeEntry({ displayName: 'Bravo', damageDealt })
+    )
+    const honors = async (battles: BattleEntry[]) =>
+      (
+        await calculateVOTLWPoints(
+          battles,
+          [],
+          new Set(),
+          [],
+          'EOT',
+          '86',
+          undefined
+        )
+      ).seasonAwards?.tokenEfficiency
+
+    expect(await honors([once, ...regular])).toEqual({
+      player: 'Bravo',
+      ratio: 800_000
+    })
+    // Every battle counts, so a finishing hit or a zero is a second battle.
+    expect(
+      await honors([
+        once,
+        makeEntry({ displayName: 'Alpha', damageDealt: 0 }),
+        ...regular
+      ])
+    ).toEqual({ player: 'Alpha', ratio: 1_500_000 })
+    expect(await honors([once])).toEqual({ player: '', ratio: 0 })
+  })
+
   it('does not count a non-qualifying sweep toward the 2-battle medal gate', async () => {
     // Two tokens but one is a low sweep: one meaningful battle, so no medal.
     const battleEntries = [
