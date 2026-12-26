@@ -252,21 +252,11 @@ const TEST_MESSAGES: Record<string, WebhookTestMessageFactory> = {
   season_summary: (name: string) => ({
     embeds: [
       {
-        title: `📊 ${name} Season Summary Test`,
-        description: 'This is a test message for season summary notifications.',
+        title: `${name} season summary is connected`,
+        description:
+          'The next summary posts here after the season ends, once the last battles have synced.',
         color: 0x5865f2,
-        fields: [
-          { name: 'Status', value: '✅ Webhook Connected', inline: true },
-          { name: 'Type', value: 'Season Summary', inline: true },
-          {
-            name: 'Note',
-            value:
-              'When configured, you will receive a summary at the end of each season',
-            inline: false
-          }
-        ],
-        footer: { text: 'Tacticus Analytics' },
-        timestamp: new Date().toISOString()
+        footer: { text: 'Tacticus Analytics' }
       }
     ]
   }),

@@ -3,6 +3,7 @@
 import { createComponentLogger } from '@/app/lib/logging/client'
 const logger = createComponentLogger('lib.theme-system')
 
+import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 export type { GuildTheme } from '@/app/lib/themes/definitions'
 export {
   guildThemes,
@@ -103,7 +104,8 @@ const customThemeCache = new Map<string, CachedTheme>()
 const CUSTOM_THEME_CACHE_TTL = 5 * 60 * 1000
 
 export async function getGuildThemeClient(
-  themeCode: string | null | undefined
+  themeCode: string | null | undefined,
+  db?: TypedSupabaseClient
 ): Promise<GuildTheme> {
   if (!themeCode) {
     return FALLBACK_THEME
@@ -120,8 +122,7 @@ export async function getGuildThemeClient(
   }
 
   try {
-    const { dbClient } = await import('@/app/lib/db/client')
-    const supabase = dbClient()
+    const supabase = db ?? (await import('@/app/lib/db/client')).dbClient()
 
     // guild_config may redirect to a `theme_preset`; guild_themes holds overrides for `themeCode` itself.
     const [guildConfigResult, customThemeResult] = await Promise.all([
@@ -142,7 +143,7 @@ export async function getGuildThemeClient(
 
     if (guildConfig?.theme_preset && guildConfig.theme_preset !== 'default') {
       if (guildConfig.theme_preset !== themeCode) {
-        return getGuildThemeClient(guildConfig.theme_preset)
+        return getGuildThemeClient(guildConfig.theme_preset, db)
       }
     }
 

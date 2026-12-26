@@ -37,7 +37,9 @@
     "electron",
     // Transitive ESLint helper (hoisted with the lint toolchain) imported by the
     // standalone apps/desktop/platform/windows/eslint.config.mjs flat config.
-    "globals"
+    "globals",
+    // Font files read by path in app/lib/season-recap/server-surface.ts.
+    "@fontsource/roboto-condensed"
   ],
   "ignore": [
     // Deliberate placeholder kept unimported — see eslint.config.mjs:8.

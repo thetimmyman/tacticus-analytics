@@ -1,7 +1,7 @@
 import type { Palette } from './identity'
 import { amount, duration } from './board'
 import { bodyY, label, fill, white, muted, fade, type Paint } from './canvas'
-import { portrait, type Art } from './art'
+import { portrait, type Art, type Picture } from './art'
 import type { BossPage } from './pages'
 
 export const rowHeight = (sides: number) => 257 + Math.ceil(sides / 2) * 76
@@ -20,7 +20,7 @@ export function bossesHeight(page: BossPage) {
 export function background(
   c: Paint,
   y: number,
-  image: HTMLImageElement | undefined,
+  image: Picture | undefined,
   accent: string,
   level: string,
   rowH: number,

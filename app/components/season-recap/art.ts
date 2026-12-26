@@ -1,22 +1,19 @@
 import { resolveBossAssetPath } from '@/app/lib/resolvers/boss-assets'
+import type { AwardsPage } from './awards'
 import type { RecapPage } from './pages'
 import type { GuildStyle } from './identity'
 import { fill, ink, label, type Paint } from './canvas'
+import { trimCrest } from './crest'
+import type { Surface } from './surface'
 
-export type Art = Map<string, HTMLImageElement>
+export type Picture = HTMLImageElement | HTMLCanvasElement
+export type Art = Map<string, Picture>
 
-async function load(path: string) {
-  const image = new Image()
-  image.crossOrigin = 'anonymous'
-  image.referrerPolicy = 'no-referrer'
-  image.src = path
-  await image.decode()
-  if (!image.naturalWidth || !image.naturalHeight)
-    throw new Error('Image unavailable')
-  return image
-}
-
-export async function portraits(page: RecapPage, style: GuildStyle) {
+export async function portraits(
+  page: RecapPage | AwardsPage,
+  style: GuildStyle,
+  surface: Surface
+) {
   const art: Art = new Map()
   const paths = new Map<string, string>()
   if (style.logo) paths.set('$crest', style.logo)
@@ -30,7 +27,11 @@ export async function portraits(page: RecapPage, style: GuildStyle) {
   function heroes(squad: string[]) {
     for (const id of squad) paths.set(id, '/images/portraits/' + id + '.webp')
   }
-  if (page.kind === 'standings') {
+  if (page.kind === 'awards') {
+    if (page.boss) encounter('$boss', page.boss, 'portrait')
+    const mark = page.emblem?.logo ?? page.emblem?.fallbackLogo
+    if (mark) paths.set('$emblem', mark)
+  } else if (page.kind === 'standings') {
     const focus = page.board.focus
     if (focus) {
       encounter('$boss', focus.assetName, 'portrait')
@@ -64,23 +65,25 @@ export async function portraits(page: RecapPage, style: GuildStyle) {
   // prevent sharing the report. Load independent artwork concurrently.
   const images = Promise.allSettled(
     Array.from(paths, async ([key, path]) => {
-      art.set(key, await load(path))
+      const image = await surface.image(path)
+      const crest = ['$crest', '$fallback', '$emblem'].includes(key)
+      art.set(key, crest ? trimCrest(image, surface.canvas) : image)
     })
   )
-  let timer: number | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
   await Promise.race([
     images,
     new Promise<void>((resolve) => {
-      timer = window.setTimeout(resolve, 3500)
+      timer = setTimeout(resolve, 3500)
     })
   ])
-  window.clearTimeout(timer)
+  clearTimeout(timer)
   return art
 }
 
 export function portrait(
   c: Paint,
-  image: HTMLImageElement | undefined,
+  image: Picture | undefined,
   x: number,
   y: number,
   r: number,

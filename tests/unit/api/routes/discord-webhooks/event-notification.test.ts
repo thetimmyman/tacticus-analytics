@@ -165,6 +165,14 @@ describe('POST /api/discord-webhooks/event-notification', () => {
     })
   })
 
+  it('leaves season summaries to their own job, which knows each scope', async () => {
+    const response = await POST(
+      createRequest({ type: 'season_summary', data: { season: '83' } })
+    )
+    expect(response.status).toBe(400)
+    expect(mockSupabase.from).not.toHaveBeenCalled()
+  })
+
   describe('webhook configuration', () => {
     it('returns 503 when no webhook configured', async () => {
       mockSupabase.from.mockReturnValue({
@@ -320,58 +328,6 @@ describe('POST /api/discord-webhooks/event-notification', () => {
         expect.objectContaining({
           method: 'POST',
           body: expect.stringContaining('New Member Joined')
-        })
-      )
-    })
-  })
-
-  describe('season_summary event', () => {
-    it('sends season summary notification successfully', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({ ok: true })
-      vi.stubGlobal('fetch', mockFetch)
-
-      mockSupabase.from.mockImplementation((table: string) => {
-        if (table === 'webhook_config') {
-          return {
-            select: vi.fn().mockReturnThis(),
-            eq: vi.fn().mockReturnThis(),
-            limit: vi.fn().mockReturnThis(),
-            maybeSingle: vi.fn().mockResolvedValue({
-              data: {
-                webhook_url: 'https://discord.com/api/webhooks/123/token',
-                enabled: true
-              },
-              error: null
-            }),
-            update: vi.fn().mockReturnThis()
-          }
-        }
-        return { select: vi.fn().mockReturnThis() }
-      })
-
-      const request = createRequest({
-        type: 'season_summary',
-        data: {
-          season: '83',
-          stats: {
-            total_damage: 1000000,
-            total_battles: 500,
-            active_players: 30,
-            bosses_defeated: 10,
-            avg_damage: 2000,
-            top_performer: 'TopPlayer'
-          }
-        }
-      })
-      const response = await POST(request)
-      const body = await response.json()
-
-      expect(response.status).toBe(200)
-      expect(body.data.success).toBe(true)
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          body: expect.stringContaining('Season 83 Summary')
         })
       )
     })

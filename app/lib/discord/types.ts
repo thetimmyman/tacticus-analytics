@@ -16,11 +16,21 @@ export type DiscordEmbedFooter = {
 
 export type DiscordEmbed = {
   title?: string
+  url?: string
   description?: string
   color?: number
   fields?: DiscordEmbedField[]
   timestamp?: string
   footer?: DiscordEmbedFooter
+  /** `attachment://name` shows a file sent with the same message. */
+  image?: { url: string }
+}
+
+export type DiscordWebhookFile = {
+  name: string
+  data: Blob
+  /** Alt text for people who cannot see the image. */
+  description?: string
 }
 
 export type DiscordWebhookPayload = {
@@ -67,6 +77,8 @@ export type WebhookPostOptions = {
   logDelivery?: (entry: DiscordWebhookLogEntry) => Promise<void> | void
   queueOnCircuitOpen?: boolean
   threadId?: string | null
+  /** Sent with the message. A message with files is never queued for later. */
+  files?: readonly DiscordWebhookFile[]
 }
 
 export type DiscordWebhookLogEntry = {

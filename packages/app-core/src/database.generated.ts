@@ -6338,6 +6338,85 @@ export type Database = {
         }
         Relationships: []
       }
+      season_recap_posts: {
+        Row: {
+          attempts: number
+          claimed_at: string
+          cluster_id: string | null
+          finished_at: string | null
+          guild_code: string | null
+          id: string
+          last_error: string | null
+          outcome: string | null
+          season_id: number
+        }
+        Insert: {
+          attempts?: number
+          claimed_at?: string
+          cluster_id?: string | null
+          finished_at?: string | null
+          guild_code?: string | null
+          id?: string
+          last_error?: string | null
+          outcome?: string | null
+          season_id: number
+        }
+        Update: {
+          attempts?: number
+          claimed_at?: string
+          cluster_id?: string | null
+          finished_at?: string | null
+          guild_code?: string | null
+          id?: string
+          last_error?: string | null
+          outcome?: string | null
+          season_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "season_recap_posts_cluster_id_fkey"
+            columns: ["cluster_id"]
+            isOneToOne: false
+            referencedRelation: "cluster_config"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "season_recap_posts_cluster_id_fkey"
+            columns: ["cluster_id"]
+            isOneToOne: false
+            referencedRelation: "clusters"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "season_recap_posts_guild_code_fkey"
+            columns: ["guild_code"]
+            isOneToOne: false
+            referencedRelation: "api_key_coverage"
+            referencedColumns: ["guild_code"]
+          },
+          {
+            foreignKeyName: "season_recap_posts_guild_code_fkey"
+            columns: ["guild_code"]
+            isOneToOne: false
+            referencedRelation: "guild_config"
+            referencedColumns: ["guild_code"]
+          },
+          {
+            foreignKeyName: "season_recap_posts_guild_code_fkey"
+            columns: ["guild_code"]
+            isOneToOne: false
+            referencedRelation: "guilds_public"
+            referencedColumns: ["guild_code"]
+          },
+          {
+            foreignKeyName: "season_recap_posts_season_id_fkey"
+            columns: ["season_id"]
+            isOneToOne: false
+            referencedRelation: "season_calendar"
+            referencedColumns: ["season_id"]
+          },
+        ]
+      }
       season_start_claims: {
         Row: {
           claimed_by: string
@@ -8947,6 +9026,18 @@ export type Database = {
       enqueue_user_ban_reconciliation_jobs: {
         Args: { p_jobs: Json }
         Returns: number
+      }
+      claim_season_recap_post: {
+        Args: never
+        Returns: {
+          attempt: number
+          cluster_id: string
+          guild_code: string
+          post_id: string
+          season_id: number
+          thread_id: string
+          webhook_id: string
+        }[]
       }
       claim_write_job: {
         Args: { p_circuit_name?: string; p_worker_id: string }

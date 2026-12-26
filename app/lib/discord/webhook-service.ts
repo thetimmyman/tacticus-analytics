@@ -16,6 +16,7 @@ import {
   createQueueProcessorCallback
 } from '@/app/lib/resilience'
 import type {
+  DiscordWebhookFile,
   DiscordWebhookLogEntry,
   DiscordWebhookPayload,
   WebhookError,
@@ -124,6 +125,30 @@ const buildWebhookUrl = (
   }
 }
 
+// fetch adds the multipart boundary itself, so files must not set a content type.
+const buildRequestBody = (
+  payload: DiscordWebhookPayload,
+  files: readonly DiscordWebhookFile[] = []
+): Pick<RequestInit, 'headers' | 'body'> => {
+  if (files.length === 0) {
+    return {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }
+  }
+  const attachments = files.map(({ name, description }, id) => ({
+    id,
+    filename: name,
+    description
+  }))
+  const body = new FormData()
+  body.append('payload_json', JSON.stringify({ ...payload, attachments }))
+  files.forEach(({ name, data }, id) => {
+    body.append(`files[${id}]`, data, name)
+  })
+  return { body }
+}
+
 const getPayloadPreview = (payload: DiscordWebhookPayload) => {
   try {
     return JSON.stringify(payload).slice(0, 200)
@@ -229,7 +254,7 @@ export const postToWebhook = async (
         'Discord webhook circuit is open, queueing notification'
       )
 
-      if (options.queueOnCircuitOpen !== false) {
+      if (options.queueOnCircuitOpen !== false && !options.files?.length) {
         notificationQueue.enqueue(
           'discord-webhooks',
           buildWebhookUrl(
@@ -293,8 +318,7 @@ const executeWebhookRequest = async (
       const response = withResponseBodyTimeout(
         await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          ...buildRequestBody(payload, options.files),
           signal: controller.signal
         }),
         timeoutMs,

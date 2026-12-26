@@ -987,6 +987,12 @@
       "reason": "Native behavior and installed parity evidence pending; no approved exclusion."
     },
     {
+      "source": "app/api/cron/season-recaps/route.ts",
+      "kind": "API",
+      "status": "blocked",
+      "reason": "Native behavior and installed parity evidence pending; no approved exclusion."
+    },
+    {
       "source": "app/api/cron/terminus-replay-ingest/route.ts",
       "kind": "API",
       "status": "blocked",
