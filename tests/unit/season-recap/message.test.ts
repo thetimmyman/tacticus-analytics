@@ -40,7 +40,12 @@ function awards(over: Record<string, unknown> = {}) {
       topKiller: { player: 'Morrwyn', value: 1 },
       bestBomber: null,
       worstBomb: null,
-      almostHadHim: { player: 'Quill', boss: 'L2', hpLeft: 1284 },
+      almostHadHim: {
+        player: 'Quill',
+        boss: 'L2',
+        enemy: 'Mortarion',
+        hpLeft: 1284
+      },
       tokenEfficiency: { player: 'Varkesh', ratio: 2_530_000 },
       mostImproved: { player: 'Tessaly', improvementPct: 38.2 }
     },
@@ -104,6 +109,25 @@ describe('guildMessage', () => {
       ].join('\n')
     )
     expect(fields?.[1]?.value).toContain('1\u00a0finishing\u00a0hit')
+  })
+
+  it('names the side boss a player nearly beat, not the main boss', () => {
+    const { seasonAwards } = awards()
+    const honors = (near: object) =>
+      text(
+        guildMessage(
+          recap({
+            awards: awards({
+              seasonAwards: {
+                ...seasonAwards,
+                almostHadHim: { ...seasonAwards?.almostHadHim, ...near }
+              }
+            })
+          })
+        )
+      ).replace(/\u00a0/g, ' ')
+    expect(honors({ enemy: 'Rotbone' })).toContain('left Rotbone on 1,284 HP')
+    expect(honors({ enemy: '' })).toContain('left L2 on 1,284 HP')
   })
 
   it('never words a provisional result as final, and says why', () => {

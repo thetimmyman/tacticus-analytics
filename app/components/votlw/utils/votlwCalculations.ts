@@ -237,6 +237,7 @@ const calculateSeasonAwards = (
       ? {
           player: almostHadHimBattle.displayName,
           boss: nearMissStage(almostHadHimBattle),
+          enemy: almostHadHimBattle.Name,
           hpLeft: almostHadHimBattle.remainingHp ?? 0
         }
       : undefined,

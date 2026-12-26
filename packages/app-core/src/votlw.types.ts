@@ -76,7 +76,13 @@ export interface SeasonResults {
   topKiller?: { player: string; value: number }
   bestBomber?: { player: string; value: number }
   worstBomb?: { player: string; value: number }
-  almostHadHim?: { player: string; boss: string; hpLeft: number }
+  /** `boss` is the stage, such as M3; `enemy` is the main or side boss hit. */
+  almostHadHim?: {
+    player: string
+    boss: string
+    enemy?: string
+    hpLeft: number
+  }
   firstToken: { player: string; time: string }
   lastToken: { player: string; time: string }
   tokenEfficiency: { player: string; ratio: number }

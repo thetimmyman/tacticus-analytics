@@ -18,6 +18,7 @@ const hit: BattleEntry = {
   Guild: 'EXAMPLE',
   Season: '111',
   displayName: 'Alpha',
+  Name: 'Forcas',
   damageDealt: 700,
   damageType: 'Battle',
   remainingHp: 13,
@@ -126,7 +127,8 @@ describe('Season honors reads', () => {
     expect(seasonAwards.almostHadHim).toEqual({
       player: 'Alpha',
       hpLeft: 13,
-      boss: 'M3'
+      boss: 'M3',
+      enemy: 'Forcas'
     })
     expect(playerPoints).toHaveLength(0)
     const second = await calculateVOTLWPoints(

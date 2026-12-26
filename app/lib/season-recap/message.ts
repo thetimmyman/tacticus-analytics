@@ -73,9 +73,6 @@ function honors(awards: VOTLWData, label: Label) {
   if (!season) return []
   const { topKiller, bestBomber, worstBomb, almostHadHim: near } = season
   const { mostImproved: star, tokenEfficiency: spirit } = season
-  const nearBoss = awards.setWinners.find(
-    (row) => row.levelString === near?.boss
-  )
   const change = percent(Math.abs(star.improvementPct)).replace('+', '')
   const rows: [string, string | undefined, string][] = [
     [
@@ -105,7 +102,7 @@ function honors(awards: VOTLWData, label: Label) {
       near?.player,
       near
         ? 'left ' +
-          (nearBoss ? getBossDisplayName(nearBoss.bossName) : near.boss) +
+          (near.enemy ? getBossDisplayName(near.enemy) : near.boss) +
           ' on ' +
           amount(near.hpLeft) +
           ' HP'
