@@ -209,10 +209,12 @@ const calculateSeasonAwards = (
     stats.tokens += 1
   })
 
+  // One battle is no average, so this honor needs two, like the medals.
   const efficiencyRatios = Object.entries(playerDamageStats)
+    .filter(([, stats]) => stats.tokens >= 2)
     .map(([player, stats]) => ({
       player,
-      ratio: stats.tokens > 0 ? Math.round(stats.damage / stats.tokens) : 0
+      ratio: Math.round(stats.damage / stats.tokens)
     }))
     .sort((a, b) => b.ratio - a.ratio)
   const tokenEfficiency = efficiencyRatios.find((entry) =>

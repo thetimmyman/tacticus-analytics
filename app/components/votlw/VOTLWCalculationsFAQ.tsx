@@ -27,7 +27,7 @@ const questions = [
   ],
   [
     'Why do my averages differ?',
-    'Average hit in the standings covers positive hits across the whole season, excluding sweeps. Stage medals use the qualifying hits on a single boss or prime. Machine Spirit divides all battle damage by every battle token, including sweeps and zero hits.',
+    'Average hit in the standings covers positive hits across the whole season, excluding sweeps. Stage medals use the qualifying hits on a single boss or prime. Machine Spirit divides all battle damage by every battle token, including sweeps and zero hits. It needs at least two battles.',
     'Rising Star compares average damage with the previous season. It needs at least two positive, non-sweep hits in each season. First and last tokens use battle times, excluding bombs.'
   ]
 ] as const

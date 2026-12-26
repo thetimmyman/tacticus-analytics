@@ -44,7 +44,7 @@ export default function VOTLWBattlefieldHonors({
     {
       Icon: Gauge,
       title: 'Machine Spirit',
-      note: 'Most damage per battle token, including finishes and zero hits',
+      note: 'Most damage per battle token over at least two battles, including finishes and zero hits',
       name: records?.tokenEfficiency.player,
       value: records
         ? formatNumber(records.tokenEfficiency.ratio) + ' per token'
