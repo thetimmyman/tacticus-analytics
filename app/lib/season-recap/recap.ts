@@ -39,6 +39,8 @@ import {
 } from './message'
 
 const logger = createComponentLogger('season-recap')
+/** Raid data synced this long after the end is final. The claim uses it too. */
+const FINAL_AFTER_MS = 10 * 60_000
 const BRAND = 'tacticusanalytics.com'
 
 function site(path: string, query: Record<string, string>) {
@@ -257,13 +259,23 @@ export async function clusterRecap(
     .eq('id', clusterId)
     .single()
   if (cluster.error) throw cluster.error
+  const calendar = await db
+    .from('season_calendar')
+    .select('ends_at')
+    .eq('season_id', season)
+    .single()
+  if (calendar.error) throw calendar.error
+  const final = Date.parse(calendar.data.ends_at) + FINAL_AFTER_MS
   const members = await db
     .from('guild_config')
-    .select('guild_code,display_name')
+    .select('guild_code,display_name,last_successful_sync')
     .eq('cluster_code', cluster.data.cluster_code)
     .eq('enabled', true)
     .order('guild_code')
   if (members.error) throw members.error
+  const late = members.data
+    .filter((guild) => !(Date.parse(guild.last_successful_sync ?? '') >= final))
+    .map((guild) => formatGuildDisplayLabel(guild))
   const guilds: (ClusterGuild & { code: string })[] = []
   // One at a time: a full season log per guild is heavy on the database.
   for (const guild of members.data) {
@@ -306,6 +318,7 @@ export async function clusterRecap(
     color: embedColor(style),
     link: site('/leaderboards', { season: String(season) }),
     guilds,
+    late,
     label: (player) => resolveMemberLabel(player, labels),
     trophy
   })

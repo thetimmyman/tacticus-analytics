@@ -291,8 +291,20 @@ export interface ClusterRecap {
   link: string
   /** Most damage first. */
   guilds: ClusterGuild[]
+  /** Guilds whose last sync came before the final results. */
+  late: string[]
   label: Label
   trophy?: Poster
+}
+
+/** Says whose results may be missing, so a total never looks final when it is not. */
+function incomplete(late: readonly string[]) {
+  if (!late.length) return ''
+  const named = late.slice(0, 3).map((name) => `**${safeName(name)}**`)
+  const more = late.length - named.length
+  if (more) named.push(more + (more === 1 ? ' other guild' : ' other guilds'))
+  const names = new Intl.ListFormat('en-GB').format(named)
+  return `\n\nIncomplete: we don’t have final results from ${names}, so some of ${late.length > 1 ? 'their' : 'its'} damage may be missing.`
 }
 
 /** "Iron Concord cluster", without saying cluster twice. */
@@ -369,7 +381,8 @@ export function clusterMessage(recap: ClusterRecap): RecapMessage {
     payload: {
       content:
         `**${/^the /i.test(recap.cluster) ? '' : 'The '}${clusterTitle(safeName(recap.cluster))} finished Season ${season}** with ${amount(sum(({ damage }) => damage))} damage` +
-        `. ${amount(players)} ${players === 1 ? 'player' : 'players'} used ${amount(tokens)} ${tokens === 1 ? 'token' : 'tokens'}.`,
+        `. ${amount(players)} ${players === 1 ? 'player' : 'players'} used ${amount(tokens)} ${tokens === 1 ? 'token' : 'tokens'}.` +
+        incomplete(recap.late),
       embeds,
       allowed_mentions: { parse: [] }
     },

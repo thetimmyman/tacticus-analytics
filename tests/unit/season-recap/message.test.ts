@@ -200,6 +200,7 @@ describe('clusterMessage', () => {
     season: 42,
     color: 1,
     link: 'https://example.com/leaderboards',
+    late: [],
     label: (name: string) => name
   }
 
@@ -244,6 +245,27 @@ describe('clusterMessage', () => {
     ])
     expect(description).toMatch(
       /\n\nThe Veteran in Second is provisional and may change: we couldn’t check .+\.$/
+    )
+  })
+
+  it.each([
+    [['Third'], '**Third**, so some of its damage'],
+    [
+      ['Third', 'Fo*rth'],
+      '**Third** and **Fo\\*rth**, so some of their damage'
+    ],
+    [
+      ['A', 'B', 'C', 'D', 'E'],
+      '**A**, **B**, **C** and 2 other guilds, so some of their damage'
+    ]
+  ])('names guilds without final results: %j', (late, words) => {
+    const { payload } = clusterMessage({
+      ...base,
+      late,
+      guilds: [guild('First', 3e8)]
+    })
+    expect(payload.content).toContain(
+      `used 100 tokens.\n\nIncomplete: we don’t have final results from ${words} may be missing.`
     )
   })
 
