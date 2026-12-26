@@ -25,7 +25,10 @@ function destination(
     name,
     icon,
     description,
-    thread: type.endsWith('_leaderboard') || type === 'herald',
+    thread:
+      type.endsWith('_leaderboard') ||
+      type === 'herald' ||
+      type === 'season_summary',
     details: { trigger, example },
     ...(generatedExample
       ? { generatedExample }
@@ -95,10 +98,10 @@ export const clusterDestinations = [
         'season_summary',
         'Season summary',
         Award,
-        'Share season totals and highlights.',
-        'The end-of-season report summarizes the completed season and its top performers.',
-        'Season 83 · Final report\n1.2B damage · 8,456 battles\n142 players · 36 bosses',
-        'Discord will receive a sample season summary with a connection status and a short note about season reports.'
+        'Post guild standings and award winners when a season ends.',
+        'The summary posts once every guild has synced its last battles. A guild can also post its own from its settings.',
+        'The Vanguard cluster finished Season 83 with 3.4B damage. 142 players used 1,780 tokens.\n1. Example guild A, 910M\n   Veteran: Example player A\n2. Example guild B, 870M\n   Veteran: Example player B',
+        'Discord will receive a short message that confirms the connection.'
       )
     ]
   },

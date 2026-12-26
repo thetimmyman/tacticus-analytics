@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  Award,
   Bell,
   MessageSquare,
   Shield,
@@ -51,6 +52,15 @@ const WEBHOOK_TYPES: Destination[] = [
     icon: Bell,
     testMessage: (guildName) =>
       `[Test] ${guildName} proactive token webhook is connected. Alpha reminders will trigger for capped and near-cap players.`
+  },
+  {
+    type: 'season_summary',
+    name: 'Season summary',
+    description: 'Post awards and member standings when a season ends.',
+    icon: Award,
+    thread: true,
+    testMessage: (guildName) =>
+      `[Test] ${guildName} season summary webhook is connected. Awards, boss results and member standings will post here after each season ends.`
   },
   {
     type: 'boss_assignments',

@@ -7,6 +7,7 @@ import {
   fill,
   label,
   fade,
+  fitted,
   white,
   muted,
   gold,
@@ -115,7 +116,7 @@ export function standings(
       )
     const mid = y + rowHeight / 2
     rank(c, n, mid, relative != null)
-    label(c, name, 103, mid, start - 114, 27)
+    fitted(c, name, 103, mid, start - 114, 27, 22)
     values.forEach((v, j) =>
       label(
         c,

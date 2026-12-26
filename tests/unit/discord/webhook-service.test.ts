@@ -66,6 +66,30 @@ describe('postToWebhook', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('uploads files as multipart with the message beside them', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(createMockResponse(204))
+    vi.stubGlobal('fetch', fetchMock)
+    const data = new Blob(['png'], { type: 'image/png' })
+
+    const result = await postToWebhook(webhookUrl, payload, {
+      rateLimit: false,
+      files: [{ name: 'awards.png', data, description: 'Season awards' }]
+    })
+
+    expect(result.ok).toBe(true)
+    const init = fetchMock.mock.calls[0]![1] as RequestInit
+    // fetch must choose the multipart boundary itself.
+    expect(init.headers).toBeUndefined()
+    const body = init.body as FormData
+    expect(JSON.parse(String(body.get('payload_json')))).toEqual({
+      content: 'hello',
+      attachments: [
+        { id: 0, filename: 'awards.png', description: 'Season awards' }
+      ]
+    })
+    expect((body.get('files[0]') as File).name).toBe('awards.png')
+  })
+
   it('retries on server errors and logs delivered role mentions', async () => {
     vi.useFakeTimers()
     const roleId = '123456789012345678'

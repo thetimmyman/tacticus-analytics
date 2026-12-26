@@ -18,20 +18,6 @@ type NewMemberEvent = {
   joined_at?: string
 }
 
-type SeasonSummaryStats = {
-  total_damage?: number
-  total_battles?: number
-  active_players?: number
-  bosses_defeated?: number
-  avg_damage?: number
-  top_performer?: string
-}
-
-type SeasonSummaryEvent = {
-  season: string | number
-  stats: SeasonSummaryStats
-}
-
 type TechnicalSummaryEvent = {
   type?: string
   status: 'success' | 'warning' | 'error' | string
@@ -41,7 +27,6 @@ type TechnicalSummaryEvent = {
 
 type EventNotificationPayload =
   | { type: 'new_member'; data: NewMemberEvent }
-  | { type: 'season_summary'; data: SeasonSummaryEvent }
   | { type: 'technical_summary'; data: TechnicalSummaryEvent }
 
 type WebhookConfig = {
@@ -58,11 +43,7 @@ const isEventNotificationPayload = (
   }
 
   const payload = value as Record<string, unknown>
-  if (
-    payload.type !== 'new_member' &&
-    payload.type !== 'season_summary' &&
-    payload.type !== 'technical_summary'
-  ) {
+  if (payload.type !== 'new_member' && payload.type !== 'technical_summary') {
     return false
   }
 
@@ -182,26 +163,13 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
           display_name: resolveMemberLabel(data.display_name, memberLabels)
         })
         break
-      case 'season_summary':
-        message = formatSeasonSummary({
-          ...data,
-          stats: {
-            ...data.stats,
-            top_performer: resolveMemberLabel(
-              data.stats.top_performer,
-              memberLabels
-            )
-          }
-        })
-        break
       case 'technical_summary':
         message = formatTechnicalSummary(data)
         break
       default:
         throw Errors.invalidRequest(`Invalid event type: ${type}`, {
           endpoint: '/api/discord-webhooks/event-notification',
-          details:
-            'Supported event types: new_member, season_summary, technical_summary'
+          details: 'Supported event types: new_member, technical_summary'
         })
     }
 
@@ -275,56 +243,6 @@ function formatNewMemberNotification(data: NewMemberEvent) {
           {
             name: 'Joined At',
             value: new Date(data.joined_at || Date.now()).toLocaleString(),
-            inline: true
-          }
-        ],
-        timestamp: new Date().toISOString(),
-        footer: {
-          text: 'Tacticus Analytics'
-        }
-      }
-    ]
-  }
-}
-
-function formatSeasonSummary(data: SeasonSummaryEvent) {
-  const { season, stats } = data
-
-  return {
-    embeds: [
-      {
-        title: `📊 Season ${season} Summary`,
-        description: 'Season has ended! Here are the final statistics:',
-        color: 0x4b0082, // Indigo color
-        fields: [
-          {
-            name: '🏆 Total Damage',
-            value: formatNumber(stats.total_damage),
-            inline: true
-          },
-          {
-            name: '⚔️ Total Battles',
-            value: formatNumber(stats.total_battles),
-            inline: true
-          },
-          {
-            name: '👥 Active Players',
-            value: formatNumber(stats.active_players),
-            inline: true
-          },
-          {
-            name: '🎯 Bosses Defeated',
-            value: formatNumber(stats.bosses_defeated),
-            inline: true
-          },
-          {
-            name: '💎 Average Damage/Battle',
-            value: formatNumber(stats.avg_damage),
-            inline: true
-          },
-          {
-            name: '🌟 Top Performer',
-            value: stats.top_performer || 'N/A',
             inline: true
           }
         ],

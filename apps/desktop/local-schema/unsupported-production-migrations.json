@@ -709,6 +709,11 @@
       "file": "20261223210000_roster_refresh_by_sync_tier.sql",
       "reason": "production-app-schema",
       "detail": "Spaces hosted background roster checks by guild sync tier; the local desktop runs no background roster checks."
+    },
+    {
+      "file": "20261226150000_season_recap_posts.sql",
+      "reason": "production-app-schema",
+      "detail": "Tracks hosted season recap posts to Discord; the local desktop sends no scheduled Discord messages."
     }
   ]
 }

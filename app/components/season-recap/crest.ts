@@ -1,3 +1,5 @@
+import type { Surface } from './surface'
+
 // Only process an opaque crest with a black surround. Starting at the perimeter
 // keeps enclosed black details such as lettering and shadows intact.
 export function clearBlackMargin({
@@ -60,11 +62,12 @@ export function clearBlackMargin({
 }
 
 // Keep the saved file untouched and the work bounded even for large uploads.
-function forPreview(image: HTMLImageElement) {
-  const canvas = document.createElement('canvas')
+export function trimCrest(image: HTMLImageElement, create: Surface['canvas']) {
   const scale = Math.min(1, 384 / Math.max(image.width, image.height))
-  canvas.width = Math.max(1, Math.round(image.width * scale))
-  canvas.height = Math.max(1, Math.round(image.height * scale))
+  const canvas = create(
+    Math.max(1, Math.round(image.width * scale)),
+    Math.max(1, Math.round(image.height * scale))
+  )
   const context = canvas.getContext('2d')
   if (!context) return image
   try {
@@ -84,11 +87,10 @@ function forPreview(image: HTMLImageElement) {
 
 export function drawCrest(
   context: CanvasRenderingContext2D,
-  image: HTMLImageElement,
+  mark: HTMLImageElement | HTMLCanvasElement,
   width: number,
   height: number
 ) {
-  const mark = forPreview(image)
   const fit = Math.min(width / mark.width, height / mark.height)
   const w = mark.width * fit,
     h = mark.height * fit

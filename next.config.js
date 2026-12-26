@@ -59,7 +59,7 @@ const nextConfig = {
     ignoreBuildErrors: skipTypeCheckInDocker,
   },
   // Keep Node-only packages out of the bundler; they resolve via real require at runtime.
-  serverExternalPackages: ['ioredis'],
+  serverExternalPackages: ['ioredis', '@napi-rs/canvas'],
   turbopack: {
     root: __dirname,
     // global-config.ts uses a dynamic fs.stat(), which is safe because it is server-only.

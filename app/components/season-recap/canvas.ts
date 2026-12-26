@@ -1,10 +1,11 @@
 import { monogram, type GuildStyle, type Palette } from './identity'
 import { drawCrest } from './crest'
-import type { Art } from './art'
+import type { Art, Picture } from './art'
 import type { Board } from './board'
 
 export const width = 1200
 export const bodyY = 280
+export const headerH = 164
 export const footerH = 130
 export const ink = '#081222'
 export const white = '#f3f8ff'
@@ -58,6 +59,53 @@ export function label(
   c.fillText(text, x, y + 1, maxWidth)
 }
 
+export function textWidth(
+  c: Paint,
+  text: string,
+  size: number,
+  weight: number
+) {
+  label(c, '', 0, 0, 1, size, white, 'left', weight)
+  return c.measureText(text).width
+}
+
+/** Cuts a name with an ellipsis instead of squeezing it. */
+function clipped(
+  c: Paint,
+  text: string,
+  room: number,
+  size: number,
+  weight: number
+) {
+  const letters = Array.from(text)
+  let shown = text
+  while (letters.length && textWidth(c, shown, size, weight) > room) {
+    letters.pop()
+    shown = letters.join('').trimEnd() + '…'
+  }
+  return shown
+}
+
+/** Shrinks a long name to the smallest size, then cuts it. */
+export function fitted(
+  c: Paint,
+  text: string,
+  x: number,
+  y: number,
+  room: number,
+  largest: number,
+  smallest: number,
+  weight = 700
+) {
+  const wide = Math.max(1, textWidth(c, text, largest, weight))
+  const size = Math.max(
+    smallest,
+    Math.min(largest, Math.floor((largest * room) / wide))
+  )
+  const shown = clipped(c, text, room, size, weight)
+  label(c, shown, x, y, room, size, white, 'left', weight)
+}
+
 function shape(c: Paint, color: Fill, ...points: number[]) {
   c.beginPath()
   c.moveTo(points[0]!, points[1]!)
@@ -68,11 +116,11 @@ function shape(c: Paint, color: Fill, ...points: number[]) {
   c.fill()
 }
 
-function insignia(
+export function insignia(
   c: Paint,
-  b: Board,
+  guild: string,
   p: Palette,
-  crest: HTMLImageElement | undefined,
+  crest: Picture | undefined,
   style: GuildStyle
 ) {
   c.save()
@@ -115,7 +163,7 @@ function insignia(
     shape(c, p.primary + '55', -49, -53, 0, -53, 0, 60, -49, 34)
     label(
       c,
-      style.emblem || monogram(b.guild),
+      style.emblem || monogram(guild),
       0,
       -7,
       86,
@@ -129,7 +177,7 @@ function insignia(
   c.restore()
 }
 
-function backdrop(c: Paint, h: number, p: Palette, banner?: HTMLImageElement) {
+export function backdrop(c: Paint, h: number, p: Palette, banner?: Picture) {
   fill(c, p.base, 0, 0, width, h)
   fill(c, fade(c, 0, width, p.wash, p.panel, p.wash), 0, 0, width, 164)
   if (banner) {
@@ -209,7 +257,7 @@ export function frame(
 ) {
   const { trim, light, rule } = p
   backdrop(c, h, p, art.get('$banner'))
-  insignia(c, b, p, art.get('$crest') ?? art.get('$fallback'), style)
+  insignia(c, b.guild, p, art.get('$crest') ?? art.get('$fallback'), style)
   c.save()
   c.shadowColor = '#000000aa'
   c.shadowBlur = 5
@@ -222,7 +270,7 @@ export function frame(
     24,
     light
   )
-  label(c, b.guild, 203, 108, 580, 49)
+  fitted(c, b.guild, 203, 108, 580, 49, 36)
   label(
     c,
     b.focus ? 'SINGLE BOSS' : b.title.toUpperCase(),
