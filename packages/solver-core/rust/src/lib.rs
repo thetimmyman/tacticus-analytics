@@ -576,6 +576,66 @@ pub fn encounter_token_budget(
     ]
 }
 
+/// One roster-ordered damage row per encounter. Concatenate the scalar budgets
+/// in encounter order, or return an empty vector for an unsupported stage.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn stage_encounter_token_budgets(
+    damage: &[f64],
+    remaining_hp: &[f64],
+    officer_targets: &[f64],
+    minimum: f64,
+    pessimism: f64,
+    max_multiplier: f64,
+) -> Vec<f64> {
+    let encounters = remaining_hp.len();
+    if encounters == 0
+        || officer_targets.len() != encounters
+        || damage.is_empty()
+        || !damage.len().is_multiple_of(encounters)
+        || !(0.0..=MAX_SAFE_INT_F64).contains(&minimum)
+        || minimum.fract() != 0.0
+        || !pessimism.is_finite()
+        || pessimism <= 0.0
+        || !(1.0..=MAX_SAFE_INT_F64).contains(&max_multiplier)
+        || max_multiplier.fract() != 0.0
+    {
+        return Vec::new();
+    }
+
+    let mut budgets = Vec::with_capacity(encounters * 5);
+    for (i, row) in damage.chunks_exact(damage.len() / encounters).enumerate() {
+        let hp = remaining_hp[i];
+        let target = officer_targets[i];
+        if !hp.is_finite() || hp <= 0.0 || !target.is_finite() || target < 0.0 {
+            return Vec::new();
+        }
+        let mut sum = 0.0;
+        let mut count = 0_usize;
+        for &value in row {
+            if !value.is_finite() {
+                return Vec::new();
+            }
+            if value > 0.0 {
+                sum += value;
+                count += 1;
+            }
+        }
+        if !sum.is_finite() {
+            return Vec::new();
+        }
+        let mean = sum / count.max(1) as f64;
+        budgets.extend(encounter_token_budget(
+            mean,
+            hp,
+            minimum,
+            pessimism,
+            max_multiplier,
+            target,
+        ));
+    }
+    budgets
+}
+
 /// Token bank at a projected stage start, after prior allocations and whole regen intervals.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn tokens_at(

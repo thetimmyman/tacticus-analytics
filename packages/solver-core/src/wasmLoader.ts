@@ -7,6 +7,14 @@ export interface SolverWasmModule {
     stageDamage: Float64Array,
     fraction: number
   ): Float64Array
+  stage_encounter_token_budgets?(
+    damage: Float64Array,
+    remainingHp: Float64Array,
+    officerTargets: Float64Array,
+    minimum: number,
+    pessimism: number,
+    maxMultiplier: number
+  ): Float64Array
   encounter_token_budget?(
     avgDamage: number,
     remainingHp: number,
@@ -256,7 +264,134 @@ export function reserveStrongTokensWithWasm(
   }
 }
 
+function validBudgetOptions(
+  minimum: number,
+  pessimism: number,
+  maxMultiplier: number
+) {
+  return (
+    Number.isSafeInteger(minimum) &&
+    minimum >= 0 &&
+    Number.isFinite(pessimism) &&
+    pessimism > 0 &&
+    Number.isSafeInteger(maxMultiplier) &&
+    maxMultiplier >= 1
+  )
+}
+
+function validEncounter(remainingHp: number, officerTarget: number | null) {
+  return (
+    Number.isFinite(remainingHp) &&
+    remainingHp > 0 &&
+    (officerTarget === null ||
+      (Number.isFinite(officerTarget) && officerTarget > 0))
+  )
+}
+
+const BUDGET_WIDTH = 5
+
 /** Zero represents an absent officer target on the numeric WASM boundary. */
+function readEncounterBudget(
+  result: unknown,
+  minimum: number,
+  maxMultiplier: number,
+  officerTarget: number | null
+) {
+  if (
+    !(result instanceof Float64Array) ||
+    result.length !== BUDGET_WIDTH ||
+    !result.every((value) => Number.isSafeInteger(value) && value >= 0)
+  )
+    return null
+
+  const minTokens = result[0]!
+  const requiredTokens = result[1]!
+  const maxTokens = result[2]!
+  const modelRequiredTokens = result[3]!
+  const cap = result[4]!
+  const limit = cap || Infinity
+  if (
+    cap !==
+      (officerTarget === null ? 0 : Math.max(1, Math.trunc(officerTarget))) ||
+    modelRequiredTokens < minimum ||
+    minTokens !== Math.min(minimum, limit) ||
+    requiredTokens !== Math.min(modelRequiredTokens, limit) ||
+    maxTokens < requiredTokens ||
+    maxTokens > Math.min(limit, modelRequiredTokens * maxMultiplier)
+  )
+    return null
+
+  return {
+    minTokens,
+    requiredTokens,
+    maxTokens,
+    modelRequiredTokens,
+    officerCap: cap || null
+  }
+}
+
+/** One damage row per active encounter, in roster order. Reject a bad stage as a unit. */
+export function stageEncounterTokenBudgetsWithWasm(
+  rows: readonly {
+    damage: readonly number[]
+    remainingHp: number
+    officerTarget: number | null
+  }[],
+  minimum: number,
+  pessimism: number,
+  maxMultiplier: number
+) {
+  try {
+    const players = rows[0]?.damage.length
+    if (
+      !cachedWasmModule?.stage_encounter_token_budgets ||
+      !players ||
+      !validBudgetOptions(minimum, pessimism, maxMultiplier)
+    )
+      return null
+
+    const damage = new Float64Array(rows.length * players)
+    for (const [i, row] of rows.entries()) {
+      if (
+        !validEncounter(row.remainingHp, row.officerTarget) ||
+        row.damage.length !== players ||
+        !row.damage.every(Number.isFinite)
+      )
+        return null
+      damage.set(row.damage, i * players)
+    }
+    const result = cachedWasmModule.stage_encounter_token_budgets(
+      damage,
+      Float64Array.from(rows, (row) => row.remainingHp),
+      Float64Array.from(rows, (row) => row.officerTarget ?? 0),
+      minimum,
+      pessimism,
+      maxMultiplier
+    )
+    if (
+      !(result instanceof Float64Array) ||
+      result.length !== rows.length * BUDGET_WIDTH
+    )
+      return null
+
+    const budgets = []
+    for (const [i, row] of rows.entries()) {
+      const offset = i * BUDGET_WIDTH
+      const budget = readEncounterBudget(
+        result.subarray(offset, offset + BUDGET_WIDTH),
+        minimum,
+        maxMultiplier,
+        row.officerTarget
+      )
+      if (!budget) return null
+      budgets.push(budget)
+    }
+    return budgets
+  } catch {
+    return null
+  }
+}
+
 export function encounterTokenBudgetWithWasm(
   avgDamage: number,
   remainingHp: number,
@@ -269,16 +404,8 @@ export function encounterTokenBudgetWithWasm(
     !cachedWasmModule ||
     !Number.isFinite(avgDamage) ||
     avgDamage < 0 ||
-    !Number.isFinite(remainingHp) ||
-    remainingHp <= 0 ||
-    !Number.isSafeInteger(minimum) ||
-    minimum < 0 ||
-    !Number.isFinite(pessimism) ||
-    pessimism <= 0 ||
-    !Number.isSafeInteger(maxMultiplier) ||
-    maxMultiplier < 1 ||
-    (officerTarget !== null &&
-      (!Number.isFinite(officerTarget) || officerTarget <= 0))
+    !validBudgetOptions(minimum, pessimism, maxMultiplier) ||
+    !validEncounter(remainingHp, officerTarget)
   )
     return null
 
@@ -291,37 +418,7 @@ export function encounterTokenBudgetWithWasm(
       maxMultiplier,
       officerTarget ?? 0
     )
-    if (
-      !(result instanceof Float64Array) ||
-      result.length !== 5 ||
-      !result.every((value) => Number.isSafeInteger(value) && value >= 0)
-    )
-      return null
-
-    const minTokens = result[0]!
-    const requiredTokens = result[1]!
-    const maxTokens = result[2]!
-    const modelRequiredTokens = result[3]!
-    const cap = result[4]!
-    const limit = cap || Infinity
-    if (
-      cap !==
-        (officerTarget === null ? 0 : Math.max(1, Math.trunc(officerTarget))) ||
-      modelRequiredTokens < minimum ||
-      minTokens !== Math.min(minimum, limit) ||
-      requiredTokens !== Math.min(modelRequiredTokens, limit) ||
-      maxTokens < requiredTokens ||
-      maxTokens > Math.min(limit, modelRequiredTokens * maxMultiplier)
-    )
-      return null
-
-    return {
-      minTokens,
-      requiredTokens,
-      maxTokens,
-      modelRequiredTokens,
-      officerCap: cap || null
-    }
+    return readEncounterBudget(result, minimum, maxMultiplier, officerTarget)
   } catch {
     return null
   }

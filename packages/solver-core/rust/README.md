@@ -67,10 +67,18 @@ order. The planner validates the full vector before moving tokens. It keeps the
 TypeScript pass for duplicate IDs, unsupported inputs, missing exports, traps
 and invalid results.
 
-The parity script checks all three token exports using the generated bundle.
-It compares reservations directly with an independent implementation of the
-TypeScript calculation and fails if the export is missing. The main solver
-entrypoint accepts camelCase JSON and returns the same format.
+The planner estimates each player once per active encounter. Missing scores
+stay absent from the solver. For `stage_encounter_token_budgets`, they become
+zeros in a flat `Float64Array` with one full roster row per encounter (main,
+then active primes). Two more arrays carry remaining HP and officer targets
+(zero means uncapped). Rust averages positive damage in player order and
+returns five values per row from `encounter_token_budget`. A missing export,
+trap, unsupported input or invalid row sends the entire stage through the
+scalar WASM or TypeScript calculation.
+
+The parity script checks all four token exports using the generated bundle,
+including hand-calculated stage budgets and an independent reservation model.
+The main solver entrypoint accepts camelCase JSON and returns the same format.
 
 ```ts
 solve_raid_assignments_json(inputJson: string): string

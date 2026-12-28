@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { registerWasmSolver, type SolverInputs } from '@tacticus/solver-core'
 
 import { orchestrateMultiStage } from '@/app/lib/boss-assignments/unified-orchestrator'
+import * as damage from '@/app/lib/boss-assignments/season-planner/damage-model'
 import {
   buildDamageModel,
   type DamageRecord
@@ -565,6 +566,188 @@ describe('orchestrateMultiStage — strong player reservations', () => {
       orchestrateMultiStage({ ...args, bossSequence })
       orchestrateMultiStage({ ...args, players: [players[1]!] })
       expect(reserve_strong_tokens).not.toHaveBeenCalled()
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+})
+
+describe('orchestrateMultiStage — stage encounter budgets', () => {
+  const stage = structuredClone(bossSequence[0]!)
+  Object.assign(stage.encounters.main, {
+    remainingHp: 281,
+    budgetSource: 'officer_target',
+    budgetTokens: 1.9
+  })
+  Object.assign(stage.encounters.prime1!, {
+    remainingHp: 70,
+    budgetSource: 'model_estimate',
+    budgetTokens: 1
+  })
+  Object.assign(stage.encounters.prime2!, {
+    remainingHp: 63,
+    budgetSource: 'officer_target',
+    budgetTokens: 3
+  })
+  const args = {
+    players: classifiedPlayers.slice(0, 3),
+    playerTokens: { p1: 3, p2: 0, p3: 3 },
+    bossSequence: [stage],
+    damageModel: buildDamageModel(
+      [
+        { ...damageRecords[0]!, damageDealt: 80 },
+        { ...damageRecords[3]!, damageDealt: 120 },
+        { ...damageRecords[2]!, encounterId: 1, damageDealt: 90 },
+        {
+          ...damageRecords[2]!,
+          playerId: 'p2',
+          encounterId: 1,
+          damageDealt: 90
+        }
+      ],
+      { referenceAt: RECENT_BATTLE }
+    )
+  }
+
+  it('estimates each active pair once, retaining zero scores and the full roster', () => {
+    const estimate = vi
+      .spyOn(damage, 'estimateDamage')
+      .mockImplementation((_, { playerId, bossName }) => ({
+        expectedDamage:
+          playerId === 'p1' ? (bossName === 'Magnus' ? 80 : 0) : null,
+        sampleCount: 1,
+        confidence: 'low',
+        source: 'player_target'
+      }))
+    const solve = vi.fn((_input: string) => '{}')
+    const skipped = structuredClone(stage)
+    skipped.encounters.main.remainingHp = 0
+    const partial = structuredClone(stage)
+    partial.encounters.prime1!.remainingHp = -1
+    try {
+      registerWasmSolver({ solve_raid_assignments_json: solve })
+      orchestrateMultiStage({ ...args, bossSequence: [skipped, partial] })
+      expect(estimate).toHaveBeenCalledTimes(6)
+      for (const { playerId } of args.players) {
+        expect(estimate).toHaveBeenCalledWith(args.damageModel, {
+          playerId,
+          stageCode: 'L4',
+          bossName: 'Magnus',
+          encounterId: 0
+        })
+        expect(estimate).toHaveBeenCalledWith(args.damageModel, {
+          playerId,
+          stageCode: 'L4',
+          bossName: 'Abraxas',
+          encounterId: 1
+        })
+      }
+      const input = JSON.parse(solve.mock.calls[0]![0]) as SolverInputs
+      expect(input.scores).toEqual({
+        p1: { L4_main: 80, L4_prime2: 0 },
+        p2: {},
+        p3: {}
+      })
+    } finally {
+      estimate.mockRestore()
+      registerWasmSolver(null)
+    }
+  })
+
+  const budgets = new Float64Array([
+    1, 1, 1, 5, 1, 2, 2, 4, 2, 0, 2, 2, 3, 2, 3
+  ])
+
+  it('uses one batch for all active encounters in roster order', () => {
+    const baseline = orchestrateMultiStage(args)
+    const stage_encounter_token_budgets = vi.fn(() => budgets)
+    const encounter_token_budget = vi.fn()
+    const solve = vi.fn((_input: string) => '{}')
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json: solve,
+        stage_encounter_token_budgets,
+        encounter_token_budget
+      })
+      expect(orchestrateMultiStage(args)).toEqual(baseline)
+      expect(stage_encounter_token_budgets).toHaveBeenCalledExactlyOnceWith(
+        new Float64Array([80, 120, 100, 85, 105, 0, 90, 90, 90]),
+        new Float64Array([281, 70, 63]),
+        new Float64Array([1.9, 0, 3]),
+        2,
+        0.7,
+        2
+      )
+      // Distinguish a consumed batch from a silently recomputed scalar plan.
+      const alternate = budgets.slice()
+      alternate[3] = 9
+      alternate.set([2, 3, 6, 3, 0], 5)
+      stage_encounter_token_budgets.mockReturnValueOnce(alternate)
+      const result = orchestrateMultiStage(args)
+      const input = JSON.parse(solve.mock.calls[1]![0]) as SolverInputs
+      expect(input.bosses).toMatchObject([
+        { id: 'L4_main', minTokens: 1, requiredTokens: 1, maxTokens: 1 },
+        { id: 'L4_prime1', minTokens: 2, requiredTokens: 3, maxTokens: 6 },
+        { id: 'L4_prime2', minTokens: 2, requiredTokens: 2, maxTokens: 3 }
+      ])
+      expect(result.stageAssignments[0]!.targetCaps).toEqual([
+        {
+          bossId: 'L4_main',
+          encounter: 'main',
+          capTokens: 1,
+          modelTokensNeeded: 9,
+          shortfallTokens: 8
+        }
+      ])
+      expect(encounter_token_budget).not.toHaveBeenCalled()
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('falls back for the entire stage on older modules, traps or a bad final budget', () => {
+    const baseline = orchestrateMultiStage(args)
+    const encounter_token_budget = vi.fn()
+    const legacy = {
+      solve_raid_assignments_json: () => '{}',
+      encounter_token_budget
+    }
+    const stage_encounter_token_budgets = vi.fn()
+    try {
+      registerWasmSolver(legacy)
+      expect(orchestrateMultiStage(args)).toEqual(baseline)
+      expect(encounter_token_budget.mock.calls).toEqual([
+        [100, 281, 2, 0.7, 2, 1.9],
+        [95, 70, 2, 0.7, 2, 0],
+        [90, 63, 2, 0.7, 2, 3]
+      ])
+
+      registerWasmSolver({ ...legacy, stage_encounter_token_budgets })
+      stage_encounter_token_budgets.mockImplementationOnce(() => {
+        throw new Error('simulated trap')
+      })
+      expect(orchestrateMultiStage(args)).toEqual(baseline)
+      const partial = budgets.slice()
+      partial[3] = 9 // This valid first row must be discarded too.
+      const withLastRow = (...row: number[]) =>
+        new Float64Array([...partial.slice(0, 10), ...row])
+      for (const invalid of [
+        Array.from(partial),
+        partial.slice(0, -1),
+        withLastRow(2, 2, 1, 2, 3),
+        withLastRow(2, 2, 3, NaN, 3),
+        withLastRow(2, 2, 3, 2.5, 3),
+        withLastRow(2, 2, 3, 2, 4)
+      ]) {
+        encounter_token_budget.mockClear()
+        stage_encounter_token_budgets.mockReturnValueOnce(invalid)
+        expect(orchestrateMultiStage(args)).toEqual(baseline)
+        expect(encounter_token_budget).toHaveBeenCalledTimes(3)
+      }
+
+      stage_encounter_token_budgets.mockClear()
+      orchestrateMultiStage({ ...args, options: { minTokensPerBoss: 2.5 } })
+      expect(stage_encounter_token_budgets).not.toHaveBeenCalled()
     } finally {
       registerWasmSolver(null)
     }

@@ -14,6 +14,7 @@ import { solveAssignments as solveAssignmentsTs } from '../src/solver.ts'
 import {
   encounterTokenBudgetWithWasm,
   reserveStrongTokensWithWasm,
+  stageEncounterTokenBudgetsWithWasm,
   tokensAtWithWasm
 } from '../src/wasmLoader.ts'
 import { referenceReservations } from './reservation-reference.mjs'
@@ -282,6 +283,68 @@ assert.deepEqual(encounterTokenBudgetWithWasm(90, 63, 1, 0.7, 2, 3), {
   modelRequiredTokens: 2,
   officerCap: 3
 })
+
+// Hand-calculated rows, independent of both scalar implementations.
+function checkStageBudgets(rows, minimum, expected, pessimism = 0.7) {
+  const actual = stageEncounterTokenBudgetsWithWasm(rows, minimum, pessimism, 2)
+  assert.notEqual(
+    actual,
+    null,
+    'stage_encounter_token_budgets missing, trapped or invalid'
+  )
+  assert.deepEqual(
+    actual.map((b) => [
+      b.minTokens,
+      b.requiredTokens,
+      b.maxTokens,
+      b.modelRequiredTokens,
+      b.officerCap
+    ]),
+    expected,
+    'stage_encounter_token_budgets mismatch'
+  )
+}
+
+// Positive means of 100, no signal and 90. Scaling 90 before division matters.
+checkStageBudgets(
+  [
+    { damage: [80, 0, 120], remainingHp: 281, officerTarget: 1.9 },
+    { damage: [0, -1, 0], remainingHp: 70, officerTarget: null },
+    { damage: [85, 95, 0], remainingHp: 63, officerTarget: 3 }
+  ],
+  1,
+  [
+    [1, 1, 1, 5, 1],
+    [1, 1, 2, 1, null],
+    [1, 2, 3, 2, 3]
+  ]
+)
+checkStageBudgets(
+  [
+    { damage: [100], remainingHp: 70, officerTarget: null },
+    { damage: [0], remainingHp: 70, officerTarget: 0.5 }
+  ],
+  3,
+  [
+    [3, 3, 3, 3, null],
+    [1, 1, 1, 3, 1]
+  ]
+)
+// Only the second sum retains both units. Reordering either row changes a ceiling.
+const large = 2 ** 53
+const boundary = (large + 2) / 3
+checkStageBudgets(
+  [
+    { damage: [large, 1, 1], remainingHp: boundary, officerTarget: null },
+    { damage: [1, 1, large], remainingHp: boundary, officerTarget: null }
+  ],
+  0,
+  [
+    [0, 2, 4, 2, null],
+    [0, 1, 2, 1, null]
+  ],
+  1
+)
 
 assert.equal(tokensAtWithWasm(2.5, 1, 9.99, 3, 10), 1.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 10, 3, 10), 2.5)

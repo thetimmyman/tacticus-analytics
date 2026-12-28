@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use solver_core::{
     encounter_token_budget, merge_assignments, reserve_strong_tokens, run_flow, solve_assignments,
-    solve_raid_assignments, solve_raid_assignments_json_str, tokens_at, MinCostFlow, ScoreMatrix,
-    SolverAssignment, SolverBoss, SolverInputs, SolverPlayer, SolverResult,
+    solve_raid_assignments, solve_raid_assignments_json_str, stage_encounter_token_budgets,
+    tokens_at, MinCostFlow, ScoreMatrix, SolverAssignment, SolverBoss, SolverInputs, SolverPlayer,
+    SolverResult,
 };
 
 #[test]
@@ -74,6 +75,45 @@ fn encounter_token_budget_preserves_the_model_before_capping() {
         encounter_token_budget(90.0, 63.0, 1.0, 0.7, 2.0, 3.0),
         [1.0, 2.0, 3.0, 2.0, 3.0]
     );
+}
+
+#[test]
+fn stage_budgets_use_positive_means_and_keep_each_encounters_cap() {
+    let damage = [80.0, 0.0, 120.0, -2.0, 0.0, 0.0, 80.0, 100.0, 0.0];
+    assert_eq!(
+        stage_encounter_token_budgets(
+            &damage,
+            &[281.0, 70.0, 63.0],
+            &[1.9, 0.0, 3.0],
+            2.0,
+            0.7,
+            2.0,
+        ),
+        [
+            1.0, 1.0, 1.0, 5.0, 1.0, // mean 100, capped below minimum
+            2.0, 2.0, 4.0, 2.0, 0.0, // no signal
+            2.0, 2.0, 3.0, 2.0, 3.0, // mean 90, only the maximum binds
+        ]
+    );
+    assert_eq!(
+        stage_encounter_token_budgets(&[100.0], &[70.0], &[0.0], 3.0, 0.7, 2.0),
+        [3.0, 3.0, 3.0, 3.0, 0.0]
+    );
+}
+
+#[test]
+fn stage_budgets_reject_invalid_rows_without_a_partial_result() {
+    let batch = |damage: &[f64], hp: &[f64], targets: &[f64]| {
+        stage_encounter_token_budgets(damage, hp, targets, 2.0, 0.7, 2.0)
+    };
+    assert!(batch(&[], &[], &[]).is_empty());
+    assert!(batch(&[], &[10.0], &[0.0]).is_empty());
+    assert!(batch(&[1.0; 3], &[10.0; 2], &[0.0; 2]).is_empty());
+    assert!(batch(&[1.0; 2], &[10.0; 2], &[0.0]).is_empty());
+    assert!(batch(&[1.0; 2], &[10.0, 0.0], &[0.0; 2]).is_empty());
+    assert!(batch(&[1.0; 2], &[10.0; 2], &[0.0, -1.0]).is_empty());
+    assert!(batch(&[1.0, f64::NAN], &[10.0; 2], &[0.0; 2]).is_empty());
+    assert!(batch(&[f64::MAX; 2], &[10.0], &[0.0]).is_empty());
 }
 
 #[test]

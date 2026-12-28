@@ -390,29 +390,53 @@ describe('solver-core WASM parity script', () => {
   ])
 }`
 
+  const stageBudgetExport = `function stage_encounter_token_budgets(damage, hp, targets, min, factor, multiplier) {
+  const players = damage.length / hp.length
+  const result = new Float64Array(hp.length * 5)
+  for (const [i, remaining] of hp.entries()) {
+    const row = damage.slice(i * players, (i + 1) * players).filter(n => n > 0)
+    const avg = row.length ? row.reduce((sum, n) => sum + n, 0) / row.length : 0
+    result.set(encounter_token_budget(avg, remaining, min, factor, multiplier, targets[i]), i * 5)
+  }
+  return result
+}`
+
   const tokenExport = `function tokens_at(current, allocated, elapsed, max, regen) {
   const accrued = Math.floor(Math.max(0, elapsed) / regen)
   return Math.min(max, Math.max(0, current - allocated + accrued))
 }`
 
+  const reservationExport = `export { referenceReservations as reserve_strong_tokens } from ${JSON.stringify(pathToFileURL(reservationReference).href)}`
   it.each([
-    ['missing', ''],
+    ['missing', 'reserve_strong_tokens', ''],
     [
       'trapped',
+      'reserve_strong_tokens',
       'export function reserve_strong_tokens() { throw new Error("trap") }'
     ],
     [
       'incorrect',
+      'reserve_strong_tokens',
       'export function reserve_strong_tokens() { return new Float64Array([3, 4, 0]) }'
+    ],
+    ['missing', 'stage_encounter_token_budgets', reservationExport],
+    [
+      'incorrect',
+      'stage_encounter_token_budgets',
+      // Valid shape and caps, wrong model requirement for the first encounter.
+      `${reservationExport}
+export function stage_encounter_token_budgets() {
+  return new Float64Array([1, 1, 1, 6, 1, 1, 1, 2, 1, 0, 1, 2, 3, 2, 3])
+}`
     ]
-  ])('fails for a %s reservation export', (_, reservationExport) => {
+  ])('fails for a %s %s export', (_, name, exports) => {
     const legacyPath = writeFixtureModule(
       'mjs',
       `
 import { solveAssignments } from ${JSON.stringify(tsSolverUrl)}
 export ${tokenExport}
 export ${budgetExport}
-${reservationExport}
+${exports}
 export function solve_raid_assignments_json(inputJson) {
   return JSON.stringify(solveAssignments(JSON.parse(inputJson)))
 }
@@ -422,7 +446,7 @@ export function solve_raid_assignments_json(inputJson) {
       encoding: 'utf8'
     })
     expect(run.status).not.toBe(0)
-    expect(run.stderr).toContain('reserve_strong_tokens')
+    expect(run.stderr).toContain(name)
   })
 
   it('fails with non-zero exit code when the WASM solver throws on invocation', () => {
@@ -489,7 +513,8 @@ export function solve_raid_assignments_json() {
 import { solveAssignments } from ${JSON.stringify(tsSolverUrl)}
 export ${tokenExport}
 export ${budgetExport}
-export { referenceReservations as reserve_strong_tokens } from ${JSON.stringify(pathToFileURL(reservationReference).href)}
+export ${stageBudgetExport}
+${reservationExport}
 let initialized = false
 export default async function __wbg_init() {
   await Promise.resolve()
@@ -518,7 +543,9 @@ export function solve_raid_assignments_json(inputJson) {
       `
 const { solveAssignments } = require(${JSON.stringify(resolve(__dirname, '../../../packages/solver-core/src/solver.ts'))})
 exports.tokens_at = ${tokenExport}
-exports.encounter_token_budget = ${budgetExport}
+${budgetExport}
+exports.encounter_token_budget = encounter_token_budget
+exports.stage_encounter_token_budgets = ${stageBudgetExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
 exports.solve_raid_assignments_json = function (inputJson) {
   return JSON.stringify(solveAssignments(JSON.parse(inputJson)))
