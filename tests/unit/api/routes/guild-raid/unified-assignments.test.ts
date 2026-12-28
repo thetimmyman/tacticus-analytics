@@ -301,6 +301,38 @@ describe('/api/guild-raid/unified-assignments', () => {
     vi.restoreAllMocks()
   })
 
+  it('waits for a shared WASM attempt before planning and keeps planning when unavailable', async () => {
+    let finishAttempt!: (loaded: boolean) => void
+    const attempt = new Promise<boolean>((resolve) => {
+      finishAttempt = resolve
+    })
+    const initWasmSolver = vi.fn(() => attempt)
+    vi.doMock('@tacticus/solver-core/wasmLoader', () => ({
+      initWasmSolver,
+      isWasmSolverLoaded: () => false
+    }))
+    try {
+      const { POST } = await loadRoute('officer')
+      const { orchestrateMultiStage } =
+        await import('@/app/lib/boss-assignments/unified-orchestrator')
+      expect(initWasmSolver).not.toHaveBeenCalled()
+      const requests = [POST(createRequest()), POST(createRequest())]
+      try {
+        await vi.waitFor(() => expect(initWasmSolver).toHaveBeenCalledTimes(1))
+        expect(orchestrateMultiStage).not.toHaveBeenCalled()
+      } finally {
+        finishAttempt(false)
+        const responses = await Promise.all(requests)
+        expect(responses.map((response) => response.status)).toEqual([200, 200])
+      }
+      expect(orchestrateMultiStage).toHaveBeenCalledTimes(2)
+      expect((await POST(createRequest())).status).toBe(200)
+      expect(initWasmSolver).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.doUnmock('@tacticus/solver-core/wasmLoader')
+    }
+  })
+
   it('hides debug payload from member role', async () => {
     const { POST } = await loadRoute('member')
 

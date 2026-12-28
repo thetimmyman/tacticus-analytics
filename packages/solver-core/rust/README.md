@@ -20,16 +20,38 @@ cargo clippy --all-targets -- -D warnings
 
 ## WASM Build
 
-To build the WebAssembly package (requires the `wasm32-unknown-unknown` target
-and `wasm-pack`):
+The hosted and saved-queue planners load the optional Node.js bundle on the
+first planning request. Start Next.js from the app root and keep the generated
+`solver_core.js` and `solver_core_bg.wasm` together under
+`packages/solver-core/rust/pkg/` there. The TypeScript implementation handles
+planning if the bundle is absent or fails to load. Restart the server after
+adding or replacing the bundle.
+
+From the app root, use the same method as the Solver Core (Rust/WASM) CI job.
+The CLI version must match the crate version resolved by Cargo.
 
 ```bash
-rustup target add wasm32-unknown-unknown
-wasm-pack build --target bundler -- --features wasm
+(
+  set -euo pipefail
+  cd packages/solver-core/rust
+  rustup target add wasm32-unknown-unknown
+  cargo build --target wasm32-unknown-unknown --features wasm --release
+  WB_VER="$(cargo metadata --format-version 1 --features wasm | node -e '
+    const fs = require("node:fs");
+    const meta = JSON.parse(fs.readFileSync(0, "utf8"));
+    const pkg = meta.packages.find((p) => p.name === "wasm-bindgen");
+    if (!pkg) process.exit(1);
+    process.stdout.write(pkg.version);
+  ')"
+  cargo install --locked wasm-bindgen-cli --version "${WB_VER}"
+  wasm-bindgen --target nodejs --out-dir pkg \
+    target/wasm32-unknown-unknown/release/solver_core.wasm
+)
+node packages/solver-core/scripts/wasm-parity.mjs
 ```
 
-For Node.js or Deno / edge runtimes, substitute `--target nodejs` or
-`--target web`. The exported entrypoint is:
+The parity script verifies the solver and both token exports using the generated
+bundle. The main solver entrypoint is:
 
 ```ts
 solve_raid_assignments_json(inputJson: string): string

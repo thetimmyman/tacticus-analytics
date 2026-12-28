@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { dirname, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
 
+import { initNodeSolver } from '../../../app/lib/boss-assignments/init-node-solver.ts'
 import {
   initWasmSolver,
   isWasmSolverLoaded,
@@ -15,11 +16,9 @@ import {
   tokensAtWithWasm
 } from '../src/wasmLoader.ts'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const defaultWasmPath = resolve(here, '../rust/pkg/solver_core.js')
 const wasmSpecifier = process.argv[2]
   ? pathToFileURL(resolve(process.argv[2])).href
-  : pathToFileURL(defaultWasmPath).href
+  : undefined
 
 /** @type {Array<{ name: string; inputs: import('../src/solver.ts').SolverInputs }>} */
 const cases = [
@@ -171,7 +170,6 @@ const cases = [
 ]
 
 // 1. Verify fallback before WASM is loaded
-registerWasmSolver(null)
 assert.equal(isWasmSolverLoaded(), false, 'WASM should not be loaded initially')
 for (const testCase of cases) {
   assert.equal(
@@ -188,17 +186,19 @@ for (const testCase of cases) {
   )
 }
 
-// 2. Load compiled WASM bundle via loader and verify exact parity without fallback
-const loaded = await initWasmSolver(wasmSpecifier)
+// 2. In a fresh process use the same default path as the server planners.
+const loaded = wasmSpecifier
+  ? await initWasmSolver(wasmSpecifier)
+  : await initNodeSolver()
 assert.equal(
   loaded,
   true,
-  `Expected initWasmSolver(${wasmSpecifier}) to load compiled WASM bundle`
+  `Expected to load compiled WASM bundle from ${wasmSpecifier ?? 'the app root'}`
 )
 assert.equal(
   isWasmSolverLoaded(),
   true,
-  'isWasmSolverLoaded() must be true after initWasmSolver'
+  'isWasmSolverLoaded() must be true after initialization'
 )
 
 for (const testCase of cases) {
@@ -250,6 +250,16 @@ assert.equal(tokensAtWithWasm(2.5, 1, 10, 3, 10), 2.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 20, 3, 10), 3)
 assert.equal(tokensAtWithWasm(1, 3, 10, 3, 10), 0)
 
+// Keep the explicit-specifier loader check in the standard CI invocation.
+if (!wasmSpecifier) {
+  registerWasmSolver(null)
+  const explicitSpecifier = new URL(
+    '../rust/pkg/solver_core.js',
+    import.meta.url
+  )
+  assert.equal(await initWasmSolver(explicitSpecifier.href), true)
+}
+
 console.log(
-  `solver-core WASM parity verified across ${cases.length} cases via TS loader (${wasmSpecifier})`
+  `solver-core WASM parity verified across ${cases.length} cases via ${wasmSpecifier ?? 'the Node planning initializer'}`
 )

@@ -18,6 +18,7 @@ import { getActiveProgressionConfig } from './progression-config'
 import { buildPlanFromNowSnapshot } from './season-planner/snapshot'
 import { computeRemainingBossSequence } from './season-sequence'
 import { classifyPlayers } from './player-classifier'
+import { initNodeSolver } from './init-node-solver'
 import { orchestrateMultiStage } from './unified-orchestrator'
 import {
   buildDamageModel,
@@ -785,6 +786,8 @@ export function computeSavedQueue(args: {
       }).tokensRemaining
       return { ...member, state, used, budget }
     })
+    c.running()
+    await initNodeSolver()
     c.running()
     const result = orchestrateMultiStage({
       players: classified,

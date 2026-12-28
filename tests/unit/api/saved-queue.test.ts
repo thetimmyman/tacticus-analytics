@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { PostgrestClient } from '@supabase/postgrest-js'
 import { Errors } from '@/app/lib/errors/AppError'
+import * as wasmLoader from '@tacticus/solver-core/wasmLoader'
 
 const fixture = vi.hoisted(() => ({
   user: { id: '11111111-1111-4111-8111-111111111111' } as { id: string } | null,
@@ -433,6 +434,29 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 describe('caller-bound saved current queue', () => {
+  it('still calculates the saved queue when the Node WASM bundle fails to load', async () => {
+    fixture.realHp = false
+    const load = wasmLoader.initWasmSolver
+    const init = vi
+      .spyOn(wasmLoader, 'initWasmSolver')
+      .mockImplementationOnce(() =>
+        load('data:text/javascript,throw%20new%20Error()')
+      )
+    try {
+      const { POST } =
+        await import('@/app/api/guild-raid/unified-assignments/route')
+      const response = await POST(request())
+      expect(response.status).toBe(200)
+      expect(init).toHaveBeenCalledOnce()
+      expect(wasmLoader.isWasmSolverLoaded()).toBe(false)
+      expect((await response.json()).replacement.assignments).toEqual([
+        { player_id: 'synthetic-player', token_allocations: { L1: 3 } }
+      ])
+    } finally {
+      init.mockRestore()
+    }
+  })
+
   it.each(['target', 'snapshot'])(
     'refuses malformed %s model data instead of canonical fallback',
     async (kind) => {
