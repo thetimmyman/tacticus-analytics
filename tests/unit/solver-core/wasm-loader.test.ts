@@ -374,6 +374,10 @@ describe('solver-core WASM loader', () => {
 })
 
 describe('solver-core WASM parity script', () => {
+  const reservationReference = resolve(
+    __dirname,
+    '../../../packages/solver-core/scripts/reservation-reference.mjs'
+  )
   const budgetExport = `function encounter_token_budget(avg, hp, min, factor, multiplier, target) {
   const damage = avg * factor
   const needed = damage > 0 ? Math.ceil(hp / damage) : min
@@ -390,6 +394,36 @@ describe('solver-core WASM parity script', () => {
   const accrued = Math.floor(Math.max(0, elapsed) / regen)
   return Math.min(max, Math.max(0, current - allocated + accrued))
 }`
+
+  it.each([
+    ['missing', ''],
+    [
+      'trapped',
+      'export function reserve_strong_tokens() { throw new Error("trap") }'
+    ],
+    [
+      'incorrect',
+      'export function reserve_strong_tokens() { return new Float64Array([3, 4, 0]) }'
+    ]
+  ])('fails for a %s reservation export', (_, reservationExport) => {
+    const legacyPath = writeFixtureModule(
+      'mjs',
+      `
+import { solveAssignments } from ${JSON.stringify(tsSolverUrl)}
+export ${tokenExport}
+export ${budgetExport}
+${reservationExport}
+export function solve_raid_assignments_json(inputJson) {
+  return JSON.stringify(solveAssignments(JSON.parse(inputJson)))
+}
+`
+    )
+    const run = spawnSync(process.execPath, [parityScriptPath, legacyPath], {
+      encoding: 'utf8'
+    })
+    expect(run.status).not.toBe(0)
+    expect(run.stderr).toContain('reserve_strong_tokens')
+  })
 
   it('fails with non-zero exit code when the WASM solver throws on invocation', () => {
     const throwingModulePath = writeFixtureModule(
@@ -455,6 +489,7 @@ export function solve_raid_assignments_json() {
 import { solveAssignments } from ${JSON.stringify(tsSolverUrl)}
 export ${tokenExport}
 export ${budgetExport}
+export { referenceReservations as reserve_strong_tokens } from ${JSON.stringify(pathToFileURL(reservationReference).href)}
 let initialized = false
 export default async function __wbg_init() {
   await Promise.resolve()
@@ -484,6 +519,7 @@ export function solve_raid_assignments_json(inputJson) {
 const { solveAssignments } = require(${JSON.stringify(resolve(__dirname, '../../../packages/solver-core/src/solver.ts'))})
 exports.tokens_at = ${tokenExport}
 exports.encounter_token_budget = ${budgetExport}
+exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
 exports.solve_raid_assignments_json = function (inputJson) {
   return JSON.stringify(solveAssignments(JSON.parse(inputJson)))
 }

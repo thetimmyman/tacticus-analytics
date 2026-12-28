@@ -430,6 +430,147 @@ describe('orchestrateMultiStage — time-phased token cap', () => {
   })
 })
 
+describe('orchestrateMultiStage — strong player reservations', () => {
+  const players: ClassifiedPlayer[] = [
+    {
+      ...classifiedPlayers[0]!,
+      overallAvgDamage: 90,
+      avgDamageByStage: { L4: 0 }
+    },
+    classifiedPlayers[1]!,
+    {
+      ...classifiedPlayers[2]!,
+      tier: 'strong',
+      avgDamageByStage: { L4: 40, M2: 90 }
+    },
+    {
+      ...classifiedPlayers[3]!,
+      tier: 'strong',
+      overallAvgDamage: 100,
+      avgDamageByStage: {}
+    }
+  ]
+  const args = {
+    players,
+    playerTokens: { p1: 5, p2: 3, p3: 4, p4: 0 },
+    bossSequence: [
+      bossSequence[0]!,
+      ghostSequence[0]!,
+      { ...bossSequence[0]!, difficulty: 'hard' as const, loopIndex: 1 },
+      { ...ghostSequence[0]!, loopIndex: 1 }
+    ],
+    damageModel,
+    options: { strongReservationFraction: 0.5 }
+  }
+
+  it('packs strong players once in hard stage order and applies reservations before the forward solve', () => {
+    const baseline = orchestrateMultiStage(args)
+    const reserve_strong_tokens = vi.fn(() => new Float64Array([5, 2, 0]))
+    const solve = vi.fn((_input: string) => '{}')
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json: solve,
+        reserve_strong_tokens
+      })
+      expect(orchestrateMultiStage(args)).toEqual(baseline)
+      expect(reserve_strong_tokens).toHaveBeenCalledExactlyOnceWith(
+        new Float64Array([5, 4, 0]),
+        new Float64Array([90, 90, 100, 0, 40, 100, 90, 90, 100]),
+        0.5
+      )
+
+      // A different valid allocation makes a discarded native result observable.
+      reserve_strong_tokens.mockReturnValueOnce(new Float64Array([3, 4, 0]))
+      solve.mockClear()
+      const result = orchestrateMultiStage(args)
+      const first = JSON.parse(solve.mock.calls[0]![0]) as SolverInputs
+      expect(first.players.map(({ id, maxTokens }) => [id, maxTokens])).toEqual(
+        [
+          ['p1', 2],
+          ['p2', 3]
+        ]
+      )
+      for (const budget of Object.values(result.playerBudgets)) {
+        expect(budget.reserved).toBe(0)
+        expect(budget.available + budget.allocated).toBe(budget.totalTokens)
+      }
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('falls back with untouched budgets for legacy, trapped or malformed results', () => {
+    const baseline = orchestrateMultiStage(args)
+    const legacy = { solve_raid_assignments_json: () => '{}' }
+    const reserve_strong_tokens = vi.fn()
+    try {
+      registerWasmSolver(legacy)
+      expect(orchestrateMultiStage(args)).toEqual(baseline)
+      registerWasmSolver({ ...legacy, reserve_strong_tokens })
+      reserve_strong_tokens.mockImplementationOnce(() => {
+        throw new Error('simulated trap')
+      })
+      expect(orchestrateMultiStage(args)).toEqual(baseline)
+      for (const invalid of [
+        [3, 4, 0],
+        new Float64Array([3, 4]),
+        new Float64Array([3, 4, 1]),
+        new Float64Array([3, 4, -1]),
+        new Float64Array([3, 1.5, 0]),
+        new Float64Array([3, 4, NaN]),
+        new Float64Array([3, 4, Infinity]),
+        new Float64Array([3, 1, 0]),
+        new Float64Array([3, 0, 0]),
+        new Float64Array([5, 4, 0]),
+        new Float64Array([0, 0, 0])
+      ]) {
+        reserve_strong_tokens.mockReturnValueOnce(invalid)
+        expect(orchestrateMultiStage(args)).toEqual(baseline)
+      }
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('keeps duplicate IDs and unsupported inputs out of the reservation export', () => {
+    const reserve_strong_tokens = vi.fn(() => new Float64Array())
+    const stage = structuredClone(ghostSequence[0]!)
+    stage.encounters.main.remainingHp = 0
+    const plan = { ...args, bossSequence: [stage] }
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '{}',
+        reserve_strong_tokens
+      })
+      for (const p1 of [-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+        orchestrateMultiStage({
+          ...plan,
+          playerTokens: { ...args.playerTokens, p1 }
+        })
+      }
+      for (const strongReservationFraction of [-0.1, 1.1, NaN, Infinity]) {
+        orchestrateMultiStage({
+          ...plan,
+          options: { strongReservationFraction }
+        })
+      }
+      for (const extra of [
+        players[0]!,
+        { ...players[0]!, tier: 'mid' as const },
+        { ...players[0]!, playerId: 'p5', overallAvgDamage: Infinity },
+        { ...players[0]!, playerId: 'p5', avgDamageByStage: { M2: NaN } }
+      ]) {
+        orchestrateMultiStage({ ...plan, players: [...players, extra] })
+      }
+      orchestrateMultiStage({ ...args, bossSequence })
+      orchestrateMultiStage({ ...args, players: [players[1]!] })
+      expect(reserve_strong_tokens).not.toHaveBeenCalled()
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+})
+
 describe('orchestrateMultiStage — officer-target allocation caps', () => {
   // The solver's ceiling is max(requiredTokens, minTokens), so both are clamped.
   const withBudget = (

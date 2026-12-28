@@ -5,7 +5,11 @@ import {
   type SolverResult,
   type Assignment
 } from '@tacticus/solver-core'
-import { encounterTokenBudgetWithWasm } from '@tacticus/solver-core/wasmLoader'
+import {
+  encounterTokenBudgetWithWasm,
+  isWasmSolverLoaded,
+  reserveStrongTokensWithWasm
+} from '@tacticus/solver-core/wasmLoader'
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
 import type { ClassifiedPlayer } from '@/app/lib/boss-assignments/player-classifier'
 import type { DamageModel } from '@/app/lib/boss-assignments/season-planner/damage-model'
@@ -183,7 +187,30 @@ export function orchestrateMultiStage(args: {
   const strongPlayers = players.filter((p) => p.tier === 'strong')
   const hardStages = bossSequence.filter((s) => s.difficulty === 'hard')
 
-  if (strongPlayers.length > 0 && hardStages.length > 0) {
+  const shouldReserve = strongPlayers.length > 0 && hardStages.length > 0
+  // Duplicate player IDs share a budget in the TypeScript pass.
+  const reservations =
+    shouldReserve &&
+    isWasmSolverLoaded() &&
+    Object.keys(budgets).length === players.length
+      ? reserveStrongTokensWithWasm(
+          strongPlayers.map((p) => budgets[p.playerId]!.totalTokens),
+          hardStages.flatMap(({ stageCode }) =>
+            strongPlayers.map(
+              (p) => p.avgDamageByStage[stageCode] ?? p.overallAvgDamage
+            )
+          ),
+          options.strongReservationFraction
+        )
+      : null
+
+  if (reservations) {
+    for (const [i, player] of strongPlayers.entries()) {
+      const budget = budgets[player.playerId]!
+      budget.reserved = reservations[i]!
+      budget.available -= budget.reserved
+    }
+  } else if (shouldReserve) {
     const reservationPerStage = Math.ceil(
       (strongPlayers.length * options.strongReservationFraction) /
         hardStages.length

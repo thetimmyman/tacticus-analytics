@@ -496,6 +496,52 @@ pub fn solve_assignments(inputs: &SolverInputs) -> SolverResult {
     solve_raid_assignments(inputs)
 }
 
+/// Return reserved tokens in strong-player order. Each damage row is one hard
+/// stage, including repeats. Invalid inputs yield no reservation vector.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn reserve_strong_tokens(budgets: &[f64], stage_damage: &[f64], fraction: f64) -> Vec<f64> {
+    let players = budgets.len();
+    if players == 0
+        || !stage_damage.len().is_multiple_of(players)
+        || !(0.0..=1.0).contains(&fraction)
+        || budgets
+            .iter()
+            .any(|n| !(0.0..=MAX_SAFE_INT_F64).contains(n) || n.fract() != 0.0)
+        || stage_damage.iter().any(|n| !n.is_finite())
+    {
+        return Vec::new();
+    }
+
+    let mut reserved = vec![0.0; players];
+    if stage_damage.is_empty() || fraction == 0.0 {
+        return reserved;
+    }
+    let stages = stage_damage.chunks_exact(players);
+    let per_stage = (players as f64 * fraction / stages.len() as f64).ceil() as usize;
+    let mut ranked: Vec<_> = (0..players).collect();
+    for damage in stages {
+        // Break ties by input index, never by a previous stage's ranking.
+        ranked.sort_unstable_by(|&a, &b| {
+            damage[b]
+                .partial_cmp(&damage[a])
+                .unwrap_or(Ordering::Equal)
+                .then(a.cmp(&b))
+        });
+        let mut picks = 0;
+        for &i in &ranked {
+            if picks >= per_stage {
+                break;
+            }
+            let available = budgets[i] - reserved[i];
+            if available > 0.0 {
+                reserved[i] += (budgets[i] * fraction).ceil().min(available);
+                picks += 1;
+            }
+        }
+    }
+    reserved
+}
+
 /// Returns minimum, required, maximum, uncapped model requirement and officer cap.
 /// A zero target (and cap) denotes an encounter without an officer target.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]

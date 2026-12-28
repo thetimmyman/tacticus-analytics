@@ -59,12 +59,21 @@ For a local build without Docker, match the CLI to the locked crate version.
 node packages/solver-core/scripts/wasm-parity.mjs
 ```
 
-The parity script verifies the solver and both token exports using the generated
-bundle. The main solver entrypoint is:
+The backward pass calls `reserve_strong_tokens` once per eligible plan. It takes
+strong players' total budgets and hard-stage damage as two `Float64Array` values,
+plus the reservation fraction. Each damage row follows player order, and repeated
+stages keep their place. The result gives reserved tokens in the same player
+order. The planner validates the full vector before moving tokens. It keeps the
+TypeScript pass for duplicate IDs, unsupported inputs, missing exports, traps
+and invalid results.
+
+The parity script checks all three token exports using the generated bundle.
+It compares reservations directly with an independent implementation of the
+TypeScript calculation and fails if the export is missing. The main solver
+entrypoint accepts camelCase JSON and returns the same format.
 
 ```ts
 solve_raid_assignments_json(inputJson: string): string
 ```
 
-which accepts a camelCase `SolverInputs` JSON string and returns a camelCase
-`SolverResult` JSON string.
+The input represents `SolverInputs` and the result represents `SolverResult`.

@@ -13,8 +13,10 @@ import {
 import { solveAssignments as solveAssignmentsTs } from '../src/solver.ts'
 import {
   encounterTokenBudgetWithWasm,
+  reserveStrongTokensWithWasm,
   tokensAtWithWasm
 } from '../src/wasmLoader.ts'
+import { referenceReservations } from './reservation-reference.mjs'
 
 const wasmSpecifier = process.argv[2]
   ? pathToFileURL(resolve(process.argv[2])).href
@@ -171,6 +173,7 @@ const cases = [
 
 // 1. Verify fallback before WASM is loaded
 assert.equal(isWasmSolverLoaded(), false, 'WASM should not be loaded initially')
+assert.equal(reserveStrongTokensWithWasm([3], [1], 0.5), null)
 for (const testCase of cases) {
   assert.equal(
     solveAssignmentsWithWasm(testCase.inputs),
@@ -223,6 +226,41 @@ for (const testCase of cases) {
 }
 
 // The loader returns null on a missing or failed export. No TS fallback here.
+let reservationCases = 0
+function checkReservations(budgets, damage, fraction) {
+  const label = `reserve_strong_tokens case ${++reservationCases} (${budgets.length} players, ${damage.length / budgets.length} stages, fraction ${fraction})`
+  const actual = reserveStrongTokensWithWasm(budgets, damage, fraction)
+  assert.notEqual(actual, null, `${label} missing, trapped or invalid`)
+  assert.deepEqual(
+    actual,
+    referenceReservations(budgets, damage, fraction),
+    label
+  )
+}
+
+// Repeated rows, stage order after exhaustion, signed-zero ties, and JS limits.
+checkReservations([5, 4, 0], [90, 90, 100, 0, 40, 100, 90, 90, 100], 0.5)
+checkReservations([1, 3, 2], [3, 2, 1, 3, 1, 2], 0.6)
+checkReservations([3, 3], [1, 2, -0, 0], 0.5)
+checkReservations(
+  [Number.MAX_SAFE_INTEGER, 1],
+  [Number.MAX_VALUE, -Number.MAX_VALUE],
+  0.4
+)
+checkReservations([0, 0], [2, -1], 1)
+for (const players of [1, 2, 5, 12, 30]) {
+  const budgets = Array.from({ length: players }, (_, i) => (i * 7 + 3) % 10)
+  for (const stages of [1, 2, 3, 8]) {
+    const damage = Array.from(
+      { length: players * stages },
+      (_, i) => (((i * 7 + Math.floor(i / players) ** 2) % 11) - 4) / 3
+    )
+    for (const fraction of [0, 0.01, 1 / 3, 0.4, 0.75, 1]) {
+      checkReservations(budgets, damage, fraction)
+    }
+  }
+}
+
 assert.deepEqual(encounterTokenBudgetWithWasm(100, 281, 2, 0.7, 2, 1.9), {
   minTokens: 1,
   requiredTokens: 1,
@@ -261,5 +299,5 @@ if (!wasmSpecifier) {
 }
 
 console.log(
-  `solver-core WASM parity verified across ${cases.length} cases via ${wasmSpecifier ?? 'the Node planning initializer'}`
+  `solver-core WASM parity verified across ${cases.length} solver and ${reservationCases} reservation cases via ${wasmSpecifier ?? 'the Node planning initializer'}`
 )

@@ -1,10 +1,58 @@
 use std::collections::{BTreeMap, HashMap};
 
 use solver_core::{
-    encounter_token_budget, merge_assignments, run_flow, solve_assignments, solve_raid_assignments,
-    solve_raid_assignments_json_str, tokens_at, MinCostFlow, ScoreMatrix, SolverAssignment,
-    SolverBoss, SolverInputs, SolverPlayer, SolverResult,
+    encounter_token_budget, merge_assignments, reserve_strong_tokens, run_flow, solve_assignments,
+    solve_raid_assignments, solve_raid_assignments_json_str, tokens_at, MinCostFlow, ScoreMatrix,
+    SolverAssignment, SolverBoss, SolverInputs, SolverPlayer, SolverResult,
 };
+
+#[test]
+fn reserves_in_stage_order_with_stable_ties_and_clamps_the_last_pick() {
+    let budgets = [5.0, 4.0, 0.0];
+    // The zero-budget player leads every row. The first and last rows repeat.
+    let damage = [90.0, 90.0, 100.0, 0.0, 40.0, 100.0, 90.0, 90.0, 100.0];
+    assert_eq!(
+        reserve_strong_tokens(&budgets, &damage, 0.5),
+        [5.0, 2.0, 0.0]
+    );
+    // Each stage starts in input order, even after the previous ranking reversed it.
+    assert_eq!(
+        reserve_strong_tokens(&[3.0, 3.0], &[1.0, 2.0, -0.0, 0.0], 0.5),
+        [2.0, 2.0]
+    );
+    // Once the leader is exhausted, the second row decides the next pick.
+    assert_eq!(
+        reserve_strong_tokens(&[1.0, 3.0, 2.0], &[3.0, 2.0, 1.0, 3.0, 1.0, 2.0], 0.6),
+        [1.0, 0.0, 2.0]
+    );
+}
+
+#[test]
+fn counts_players_per_stage_and_skips_exhausted_budgets() {
+    let budgets = [1.0, 5.0, 3.0, 4.0];
+    let damage = [5.0, 4.0, 3.0, 2.0, 5.0, 2.0, 3.0, 4.0];
+    // Two picks per row. The first player is exhausted before the second row.
+    assert_eq!(
+        reserve_strong_tokens(&budgets, &damage, 0.6),
+        [1.0, 3.0, 2.0, 3.0]
+    );
+    assert_eq!(reserve_strong_tokens(&budgets, &damage, 0.0), [0.0; 4]);
+    assert_eq!(reserve_strong_tokens(&budgets, &damage, 1.0), budgets);
+    assert_eq!(reserve_strong_tokens(&budgets, &[], 0.5), [0.0; 4]);
+    assert!(reserve_strong_tokens(&[], &[], 0.5).is_empty());
+}
+
+#[test]
+fn rejects_invalid_reservation_inputs_without_partial_results() {
+    for invalid in [-1.0, 0.5, f64::NAN, f64::INFINITY, 9_007_199_254_740_992.0] {
+        assert!(reserve_strong_tokens(&[1.0, invalid], &[1.0, 2.0], 0.5).is_empty());
+    }
+    for invalid in [-0.1, 1.1, f64::NAN, f64::INFINITY] {
+        assert!(reserve_strong_tokens(&[2.0], &[1.0], invalid).is_empty());
+    }
+    assert!(reserve_strong_tokens(&[2.0], &[1.0, f64::NAN], 0.5).is_empty());
+    assert!(reserve_strong_tokens(&[1.0, 2.0], &[3.0], 0.5).is_empty());
+}
 
 #[test]
 fn encounter_token_budget_preserves_the_model_before_capping() {

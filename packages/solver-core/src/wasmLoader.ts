@@ -2,6 +2,11 @@ import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
   solve_raid_assignments_json(inputJson: string): string
+  reserve_strong_tokens?(
+    budgets: Float64Array,
+    stageDamage: Float64Array,
+    fraction: number
+  ): Float64Array
   encounter_token_budget?(
     avgDamage: number,
     remainingHp: number,
@@ -192,6 +197,63 @@ export async function initWasmSolver(
   }
 
   return attempt
+}
+
+/** One row of damage per hard stage, in the same player order as the budgets. */
+export function reserveStrongTokensWithWasm(
+  budgets: readonly number[],
+  stageDamage: readonly number[],
+  fraction: number
+): Float64Array | null {
+  if (
+    !cachedWasmModule ||
+    !Number.isFinite(fraction) ||
+    fraction < 0 ||
+    fraction > 1 ||
+    !budgets.length ||
+    !stageDamage.length ||
+    stageDamage.length % budgets.length !== 0 ||
+    !budgets.every((n) => Number.isSafeInteger(n) && n >= 0) ||
+    !stageDamage.every(Number.isFinite)
+  )
+    return null
+
+  try {
+    const result = cachedWasmModule.reserve_strong_tokens?.(
+      Float64Array.from(budgets),
+      Float64Array.from(stageDamage),
+      fraction
+    )
+    if (!(result instanceof Float64Array) || result.length !== budgets.length)
+      return null
+
+    // Check the whole vector before the caller moves any tokens. Only the last
+    // pick for an exhausted player can be smaller than their usual allotment.
+    const stages = stageDamage.length / budgets.length
+    const perStage = Math.ceil((budgets.length * fraction) / stages)
+    let picks = 0
+    let stillAvailable = 0
+    for (const [i, total] of budgets.entries()) {
+      const amount = result[i]!
+      if (!Number.isSafeInteger(amount) || amount < 0 || amount > total)
+        return null
+      if (amount < total) stillAvailable++
+      if (amount === 0) continue
+      const step = Math.ceil(total * fraction)
+      if (amount > step * stages || (amount < total && amount % step !== 0))
+        return null
+      picks += Math.ceil(amount / step)
+    }
+    // A player with tokens left was eligible in every stage.
+    if (
+      picks > perStage * stages ||
+      picks < Math.min(perStage, stillAvailable) * stages
+    )
+      return null
+    return result
+  } catch {
+    return null
+  }
 }
 
 /** Zero represents an absent officer target on the numeric WASM boundary. */
