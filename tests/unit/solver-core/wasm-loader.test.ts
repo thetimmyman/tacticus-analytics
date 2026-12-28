@@ -374,6 +374,18 @@ describe('solver-core WASM loader', () => {
 })
 
 describe('solver-core WASM parity script', () => {
+  const budgetExport = `function encounter_token_budget(avg, hp, min, factor, multiplier, target) {
+  const damage = avg * factor
+  const needed = damage > 0 ? Math.ceil(hp / damage) : min
+  const model = Math.max(min, needed)
+  const cap = target > 0 ? Math.max(1, Math.trunc(target)) : 0
+  const limit = cap || Infinity
+  return new Float64Array([
+    Math.min(min, limit), Math.min(model, limit),
+    Math.min(Math.max(min, needed * multiplier), limit), model, cap
+  ])
+}`
+
   const tokenExport = `function tokens_at(current, allocated, elapsed, max, regen) {
   const accrued = Math.floor(Math.max(0, elapsed) / regen)
   return Math.min(max, Math.max(0, current - allocated + accrued))
@@ -442,6 +454,7 @@ export function solve_raid_assignments_json() {
       `
 import { solveAssignments } from ${JSON.stringify(tsSolverUrl)}
 export ${tokenExport}
+export ${budgetExport}
 let initialized = false
 export default async function __wbg_init() {
   await Promise.resolve()
@@ -470,6 +483,7 @@ export function solve_raid_assignments_json(inputJson) {
       `
 const { solveAssignments } = require(${JSON.stringify(resolve(__dirname, '../../../packages/solver-core/src/solver.ts'))})
 exports.tokens_at = ${tokenExport}
+exports.encounter_token_budget = ${budgetExport}
 exports.solve_raid_assignments_json = function (inputJson) {
   return JSON.stringify(solveAssignments(JSON.parse(inputJson)))
 }

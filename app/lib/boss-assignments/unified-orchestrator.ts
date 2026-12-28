@@ -5,6 +5,7 @@ import {
   type SolverResult,
   type Assignment
 } from '@tacticus/solver-core'
+import { encounterTokenBudgetWithWasm } from '@tacticus/solver-core/wasmLoader'
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
 import type { ClassifiedPlayer } from '@/app/lib/boss-assignments/player-classifier'
 import type { DamageModel } from '@/app/lib/boss-assignments/season-planner/damage-model'
@@ -79,6 +80,50 @@ const DEFAULT_OPTIONS: OrchestratorOptions = {
 
 // avgDamage is a mean; scale down so the plan still kills when attackers under-perform.
 const KILL_ESTIMATE_PESSIMISM = 0.7
+const MAX_TOKEN_MULTIPLIER = 2
+
+function encounterTokenBudget(
+  avgDamage: number,
+  remainingHp: number,
+  minimum: number,
+  officerTarget: number | null
+) {
+  const budget = encounterTokenBudgetWithWasm(
+    avgDamage,
+    remainingHp,
+    minimum,
+    KILL_ESTIMATE_PESSIMISM,
+    MAX_TOKEN_MULTIPLIER,
+    officerTarget
+  )
+  if (budget) return budget
+
+  const conservativeAvgDamage = avgDamage * KILL_ESTIMATE_PESSIMISM
+  const tokensNeeded =
+    conservativeAvgDamage > 0
+      ? Math.ceil(remainingHp / conservativeAvgDamage)
+      : minimum
+  const modelRequiredTokens = Math.max(minimum, tokensNeeded)
+  const officerCap =
+    officerTarget === null ? null : Math.max(1, Math.trunc(officerTarget))
+  const uncappedMaxTokens = Math.max(
+    minimum,
+    tokensNeeded * MAX_TOKEN_MULTIPLIER
+  )
+  return {
+    minTokens: officerCap === null ? minimum : Math.min(minimum, officerCap),
+    requiredTokens:
+      officerCap === null
+        ? modelRequiredTokens
+        : Math.min(modelRequiredTokens, officerCap),
+    maxTokens:
+      officerCap === null
+        ? uncappedMaxTokens
+        : Math.min(uncappedMaxTokens, officerCap),
+    modelRequiredTokens,
+    officerCap
+  }
+}
 
 const PRIORITY_RANK_PRIME = 0
 const PRIORITY_RANK_MAIN = 1
@@ -268,41 +313,26 @@ export function orchestrateMultiStage(args: {
       }
       const avgDamage = damageCount > 0 ? damageSum / damageCount : 0
 
-      const conservativeAvgDamage = avgDamage * KILL_ESTIMATE_PESSIMISM
-      const tokensNeeded =
-        conservativeAvgDamage > 0
-          ? Math.ceil(enc.remainingHp / conservativeAvgDamage)
-          : options.minTokensPerBoss
-
-      const modelRequiredTokens = Math.max(
-        options.minTokensPerBoss,
-        tokensNeeded
-      )
-
       // Only officer targets cap the solver; officer intent beats the minimum.
-      const officerCap =
+      const officerTarget =
         enc.budgetSource === 'officer_target' &&
         typeof enc.budgetTokens === 'number' &&
         enc.budgetTokens > 0
-          ? Math.max(1, Math.trunc(enc.budgetTokens))
+          ? enc.budgetTokens
           : null
 
-      const requiredTokens =
-        officerCap !== null
-          ? Math.min(modelRequiredTokens, officerCap)
-          : modelRequiredTokens
-      const minTokens =
-        officerCap !== null
-          ? Math.min(options.minTokensPerBoss, officerCap)
-          : options.minTokensPerBoss
-      const uncappedMaxTokens = Math.max(
+      const {
+        minTokens,
+        requiredTokens,
+        maxTokens,
+        modelRequiredTokens,
+        officerCap
+      } = encounterTokenBudget(
+        avgDamage,
+        enc.remainingHp,
         options.minTokensPerBoss,
-        tokensNeeded * 2
+        officerTarget
       )
-      const maxTokens =
-        officerCap !== null
-          ? Math.min(uncappedMaxTokens, officerCap)
-          : uncappedMaxTokens
 
       if (officerCap !== null && officerCap < modelRequiredTokens) {
         targetCaps.push({

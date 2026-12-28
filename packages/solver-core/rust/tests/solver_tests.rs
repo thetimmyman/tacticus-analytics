@@ -1,10 +1,32 @@
 use std::collections::{BTreeMap, HashMap};
 
 use solver_core::{
-    merge_assignments, run_flow, solve_assignments, solve_raid_assignments,
+    encounter_token_budget, merge_assignments, run_flow, solve_assignments, solve_raid_assignments,
     solve_raid_assignments_json_str, tokens_at, MinCostFlow, ScoreMatrix, SolverAssignment,
     SolverBoss, SolverInputs, SolverPlayer, SolverResult,
 };
+
+#[test]
+fn encounter_token_budget_preserves_the_model_before_capping() {
+    assert_eq!(
+        encounter_token_budget(100.0, 281.0, 2.0, 0.7, 2.0, 1.9),
+        [1.0, 1.0, 1.0, 5.0, 1.0]
+    );
+    assert_eq!(
+        encounter_token_budget(0.0, 281.0, 3.0, 0.7, 2.0, 0.0),
+        [3.0, 3.0, 6.0, 3.0, 0.0]
+    );
+    // The maximum scales the raw estimate before applying the minimum.
+    assert_eq!(
+        encounter_token_budget(100.0, 70.0, 3.0, 0.7, 2.0, 0.0),
+        [3.0, 3.0, 3.0, 3.0, 0.0]
+    );
+    // 90 * 0.7 is just below 63. Dividing before scaling would change the ceiling.
+    assert_eq!(
+        encounter_token_budget(90.0, 63.0, 1.0, 0.7, 2.0, 3.0),
+        [1.0, 2.0, 3.0, 2.0, 3.0]
+    );
+}
 
 #[test]
 fn tokens_at_accounts_for_regen_allocation_and_caps() {

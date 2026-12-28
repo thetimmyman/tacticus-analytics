@@ -2,6 +2,14 @@ import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
   solve_raid_assignments_json(inputJson: string): string
+  encounter_token_budget?(
+    avgDamage: number,
+    remainingHp: number,
+    minimum: number,
+    pessimism: number,
+    maxMultiplier: number,
+    officerTarget: number
+  ): Float64Array
   tokens_at?(
     currentTokens: number,
     allocatedBefore: number,
@@ -184,6 +192,77 @@ export async function initWasmSolver(
   }
 
   return attempt
+}
+
+/** Zero represents an absent officer target on the numeric WASM boundary. */
+export function encounterTokenBudgetWithWasm(
+  avgDamage: number,
+  remainingHp: number,
+  minimum: number,
+  pessimism: number,
+  maxMultiplier: number,
+  officerTarget: number | null
+) {
+  if (
+    !cachedWasmModule ||
+    !Number.isFinite(avgDamage) ||
+    avgDamage < 0 ||
+    !Number.isFinite(remainingHp) ||
+    remainingHp <= 0 ||
+    !Number.isSafeInteger(minimum) ||
+    minimum < 0 ||
+    !Number.isFinite(pessimism) ||
+    pessimism <= 0 ||
+    !Number.isSafeInteger(maxMultiplier) ||
+    maxMultiplier < 1 ||
+    (officerTarget !== null &&
+      (!Number.isFinite(officerTarget) || officerTarget <= 0))
+  )
+    return null
+
+  try {
+    const result = cachedWasmModule.encounter_token_budget?.(
+      avgDamage,
+      remainingHp,
+      minimum,
+      pessimism,
+      maxMultiplier,
+      officerTarget ?? 0
+    )
+    if (
+      !(result instanceof Float64Array) ||
+      result.length !== 5 ||
+      !result.every((value) => Number.isSafeInteger(value) && value >= 0)
+    )
+      return null
+
+    const minTokens = result[0]!
+    const requiredTokens = result[1]!
+    const maxTokens = result[2]!
+    const modelRequiredTokens = result[3]!
+    const cap = result[4]!
+    const limit = cap || Infinity
+    if (
+      cap !==
+        (officerTarget === null ? 0 : Math.max(1, Math.trunc(officerTarget))) ||
+      modelRequiredTokens < minimum ||
+      minTokens !== Math.min(minimum, limit) ||
+      requiredTokens !== Math.min(modelRequiredTokens, limit) ||
+      maxTokens < requiredTokens ||
+      maxTokens > Math.min(limit, modelRequiredTokens * maxMultiplier)
+    )
+      return null
+
+    return {
+      minTokens,
+      requiredTokens,
+      maxTokens,
+      modelRequiredTokens,
+      officerCap: cap || null
+    }
+  } catch {
+    return null
+  }
 }
 
 /** Use only an already loaded export. Older bundles solve assignments only. */

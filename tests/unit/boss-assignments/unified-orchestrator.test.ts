@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver, type SolverInputs } from '@tacticus/solver-core'
 
 import { orchestrateMultiStage } from '@/app/lib/boss-assignments/unified-orchestrator'
 import {
@@ -451,6 +452,109 @@ describe('orchestrateMultiStage — officer-target allocation caps', () => {
       Object.assign(encounters.prime2, budgets.prime2)
     return cloned
   }
+
+  it('uses the loaded budget for the solver and the uncapped model for warnings', () => {
+    const encounter_token_budget = vi.fn(
+      () => new Float64Array([1, 1, 1, 9, 1])
+    )
+    const solve = vi.fn((_input: string) => '{}')
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json: solve,
+        encounter_token_budget
+      })
+      const sequence = withBudget({
+        main: { budgetTokens: 1.5, budgetSource: 'officer_target' }
+      })
+      const stage = sequence[0]!
+      stage.encounters = {
+        main: stage.encounters.main,
+        prime1: null,
+        prime2: null
+      }
+      const result = orchestrateMultiStage({
+        players: classifiedPlayers.slice(0, 1),
+        playerTokens,
+        bossSequence: sequence,
+        damageModel
+      })
+      expect(encounter_token_budget).toHaveBeenCalledWith(
+        2_000_000,
+        20_000_000,
+        2,
+        0.7,
+        2,
+        1.5
+      )
+      const inputs = JSON.parse(solve.mock.calls[0]![0]) as SolverInputs
+      expect(inputs.bosses[0]).toMatchObject({
+        minTokens: 1,
+        requiredTokens: 1,
+        maxTokens: 1
+      })
+      expect(result.stageAssignments[0]!.targetCaps).toEqual([
+        {
+          bossId: 'L4_main',
+          encounter: 'main',
+          capTokens: 1,
+          modelTokensNeeded: 9,
+          shortfallTokens: 8
+        }
+      ])
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('keeps the no-damage budget with legacy, failed or invalid exports', () => {
+    const args = {
+      players: classifiedPlayers,
+      playerTokens,
+      bossSequence: withBudget({
+        main: { budgetTokens: 1, budgetSource: 'model_estimate' }
+      }),
+      damageModel: buildDamageModel([], { referenceAt: REFERENCE_AT }),
+      options: { minTokensPerBoss: 3 }
+    }
+    const baseline = orchestrateMultiStage(args)
+    const solve = vi.fn((_input: string) => '{}')
+    const legacy = { solve_raid_assignments_json: solve }
+    try {
+      registerWasmSolver(legacy)
+      expect(orchestrateMultiStage(args)).toEqual(baseline)
+      const encounter_token_budget = vi
+        .fn()
+        .mockImplementationOnce(() => {
+          throw new Error('simulated trap')
+        })
+        .mockReturnValueOnce(new Float64Array([3, 3, 6]))
+        .mockReturnValueOnce(new Float64Array([3, 3, NaN, 3, 0]))
+      registerWasmSolver({ ...legacy, encounter_token_budget })
+      expect(orchestrateMultiStage(args)).toEqual(baseline)
+      expect(encounter_token_budget).toHaveBeenCalledWith(
+        0,
+        20_000_000,
+        3,
+        0.7,
+        2,
+        0
+      )
+      const inputs = JSON.parse(solve.mock.calls[1]![0]) as SolverInputs
+      for (const boss of inputs.bosses) {
+        expect(boss).toMatchObject({
+          minTokens: 3,
+          requiredTokens: 3,
+          maxTokens: 6
+        })
+      }
+
+      encounter_token_budget.mockClear()
+      orchestrateMultiStage({ ...args, options: { minTokensPerBoss: 2.5 } })
+      expect(encounter_token_budget).not.toHaveBeenCalled()
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
 
   it('caps allocation at a binding officer target and surfaces the shortfall', () => {
     const result = orchestrateMultiStage({

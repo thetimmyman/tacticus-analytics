@@ -496,6 +496,40 @@ pub fn solve_assignments(inputs: &SolverInputs) -> SolverResult {
     solve_raid_assignments(inputs)
 }
 
+/// Returns minimum, required, maximum, uncapped model requirement and officer cap.
+/// A zero target (and cap) denotes an encounter without an officer target.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn encounter_token_budget(
+    avg_damage: f64,
+    remaining_hp: f64,
+    minimum: f64,
+    pessimism: f64,
+    max_multiplier: f64,
+    officer_target: f64,
+) -> Vec<f64> {
+    let conservative_damage = avg_damage * pessimism;
+    let needed = if conservative_damage > 0.0 {
+        (remaining_hp / conservative_damage).ceil()
+    } else {
+        minimum
+    };
+    let model_required = minimum.max(needed);
+    let cap = if officer_target > 0.0 {
+        officer_target.trunc().max(1.0)
+    } else {
+        0.0
+    };
+    let maximum = minimum.max(needed * max_multiplier);
+    let limit = if cap > 0.0 { cap } else { f64::INFINITY };
+    vec![
+        minimum.min(limit),
+        model_required.min(limit),
+        maximum.min(limit),
+        model_required,
+        cap,
+    ]
+}
+
 /// Token bank at a projected stage start, after prior allocations and whole regen intervals.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn tokens_at(
