@@ -27,16 +27,25 @@ first planning request. Start Next.js from the app root and keep the generated
 planning if the bundle is absent or fails to load. Restart the server after
 adding or replacing the bundle.
 
-From the app root, use the same method as the Solver Core (Rust/WASM) CI job.
-The CLI version must match the crate version resolved by Cargo.
+The production image builds both files from the committed Cargo.lock and
+checks token regeneration as the runtime user. To export the same bundle
+and run the parity check from the app root, use
+
+```bash
+docker buildx build -f docker/Dockerfile.prod --target solver-wasm \
+  --output type=local,dest=packages/solver-core/rust/pkg .
+node packages/solver-core/scripts/wasm-parity.mjs
+```
+
+For a local build without Docker, match the CLI to the locked crate version.
 
 ```bash
 (
   set -euo pipefail
   cd packages/solver-core/rust
   rustup target add wasm32-unknown-unknown
-  cargo build --target wasm32-unknown-unknown --features wasm --release
-  WB_VER="$(cargo metadata --format-version 1 --features wasm | node -e '
+  cargo build --locked --target wasm32-unknown-unknown --features wasm --release
+  WB_VER="$(cargo metadata --locked --format-version 1 --features wasm | node -e '
     const fs = require("node:fs");
     const meta = JSON.parse(fs.readFileSync(0, "utf8"));
     const pkg = meta.packages.find((p) => p.name === "wasm-bindgen");
