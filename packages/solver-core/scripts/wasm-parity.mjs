@@ -10,6 +10,7 @@ import {
   solveAssignmentsWithWasm
 } from '../src/index.ts'
 import { solveAssignments as solveAssignmentsTs } from '../src/solver.ts'
+import { tokensAtWithWasm } from '../src/wasmLoader.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const defaultWasmPath = resolve(here, '../rust/pkg/solver_core.js')
@@ -217,6 +218,12 @@ for (const testCase of cases) {
     `Public solveAssignments vs direct WASM mismatch for case: ${testCase.name}`
   )
 }
+
+// The loader returns null on a missing or failed export. No TS fallback here.
+assert.equal(tokensAtWithWasm(2.5, 1, 9.99, 3, 10), 1.5)
+assert.equal(tokensAtWithWasm(2.5, 1, 10, 3, 10), 2.5)
+assert.equal(tokensAtWithWasm(2.5, 1, 20, 3, 10), 3)
+assert.equal(tokensAtWithWasm(1, 3, 10, 3, 10), 0)
 
 console.log(
   `solver-core WASM parity verified across ${cases.length} cases via TS loader (${wasmSpecifier})`

@@ -2,6 +2,13 @@ import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
   solve_raid_assignments_json(inputJson: string): string
+  tokens_at?(
+    currentTokens: number,
+    allocatedBefore: number,
+    elapsedSeconds: number,
+    maxTokens: number,
+    regenSeconds: number
+  ): number
 }
 
 type WasmModuleCandidate = SolverWasmModule & {
@@ -79,10 +86,10 @@ function getCandidateSpecifiers(explicitPath?: string): string[] {
   const candidates: string[] = []
   try {
     if (typeof import.meta !== 'undefined' && import.meta.url) {
-      candidates.push(
-        new URL('../rust/pkg/solver_core.js', import.meta.url).href
-      )
-      candidates.push(new URL('../wasm/solver_core.js', import.meta.url).href)
+      // Resolve optional artifacts at runtime, outside bundlers' asset discovery.
+      const base = import.meta.url
+      candidates.push(new URL('../rust/pkg/solver_core.js', base).href)
+      candidates.push(new URL('../wasm/solver_core.js', base).href)
     }
   } catch {
     // Ignore environments where import.meta.url is unavailable.
@@ -139,7 +146,7 @@ export async function initWasmSolver(
     for (const specifier of candidates) {
       try {
         const imported: unknown = await import(
-          /* webpackIgnore: true */ specifier
+          /* webpackIgnore: true */ /* turbopackIgnore: true */ specifier
         )
         const mod = extractWasmModule(imported)
         if (mod === null) {
@@ -177,6 +184,44 @@ export async function initWasmSolver(
   }
 
   return attempt
+}
+
+/** Use only an already loaded export. Older bundles solve assignments only. */
+export function tokensAtWithWasm(
+  currentTokens: number,
+  allocatedBefore: number,
+  elapsedSeconds: number,
+  maxTokens: number,
+  regenSeconds: number
+): number | null {
+  if (
+    cachedWasmModule === null ||
+    !Number.isFinite(currentTokens) ||
+    !Number.isFinite(allocatedBefore) ||
+    !Number.isFinite(elapsedSeconds) ||
+    !Number.isFinite(maxTokens) ||
+    !Number.isFinite(regenSeconds) ||
+    currentTokens < 0 ||
+    allocatedBefore < 0 ||
+    maxTokens < 0 ||
+    regenSeconds <= 0
+  ) {
+    return null
+  }
+  try {
+    const result = cachedWasmModule.tokens_at?.(
+      currentTokens,
+      allocatedBefore,
+      elapsedSeconds,
+      maxTokens,
+      regenSeconds
+    )
+    return typeof result === 'number' && result >= 0 && result <= maxTokens
+      ? result
+      : null
+  } catch {
+    return null
+  }
 }
 
 /**

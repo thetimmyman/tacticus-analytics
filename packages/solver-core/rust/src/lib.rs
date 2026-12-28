@@ -496,6 +496,31 @@ pub fn solve_assignments(inputs: &SolverInputs) -> SolverResult {
     solve_raid_assignments(inputs)
 }
 
+/// Token bank at a projected stage start, after prior allocations and whole regen intervals.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn tokens_at(
+    current_tokens: f64,
+    allocated_before: f64,
+    elapsed_seconds: f64,
+    max_tokens: f64,
+    regen_seconds: f64,
+) -> f64 {
+    let elapsed = if elapsed_seconds <= 0.0 {
+        0.0
+    } else {
+        elapsed_seconds
+    };
+    let regen_accrued = (elapsed / regen_seconds).floor();
+    let remaining = current_tokens - allocated_before + regen_accrued;
+    if remaining <= 0.0 {
+        0.0
+    } else if remaining >= max_tokens {
+        max_tokens
+    } else {
+        remaining
+    }
+}
+
 /// JSON string entrypoint usable from FFI, CLI, or WASM boundaries.
 pub fn solve_raid_assignments_json_str(input_json: &str) -> Result<String, serde_json::Error> {
     let inputs: SolverInputs = serde_json::from_str(input_json)?;

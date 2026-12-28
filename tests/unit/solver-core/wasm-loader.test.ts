@@ -374,6 +374,11 @@ describe('solver-core WASM loader', () => {
 })
 
 describe('solver-core WASM parity script', () => {
+  const tokenExport = `function tokens_at(current, allocated, elapsed, max, regen) {
+  const accrued = Math.floor(Math.max(0, elapsed) / regen)
+  return Math.min(max, Math.max(0, current - allocated + accrued))
+}`
+
   it('fails with non-zero exit code when the WASM solver throws on invocation', () => {
     const throwingModulePath = writeFixtureModule(
       'mjs',
@@ -436,6 +441,7 @@ export function solve_raid_assignments_json() {
       'mjs',
       `
 import { solveAssignments } from ${JSON.stringify(tsSolverUrl)}
+export ${tokenExport}
 let initialized = false
 export default async function __wbg_init() {
   await Promise.resolve()
@@ -463,6 +469,7 @@ export function solve_raid_assignments_json(inputJson) {
       'cjs',
       `
 const { solveAssignments } = require(${JSON.stringify(resolve(__dirname, '../../../packages/solver-core/src/solver.ts'))})
+exports.tokens_at = ${tokenExport}
 exports.solve_raid_assignments_json = function (inputJson) {
   return JSON.stringify(solveAssignments(JSON.parse(inputJson)))
 }

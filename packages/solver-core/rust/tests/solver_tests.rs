@@ -2,9 +2,18 @@ use std::collections::{BTreeMap, HashMap};
 
 use solver_core::{
     merge_assignments, run_flow, solve_assignments, solve_raid_assignments,
-    solve_raid_assignments_json_str, MinCostFlow, ScoreMatrix, SolverAssignment, SolverBoss,
-    SolverInputs, SolverPlayer, SolverResult,
+    solve_raid_assignments_json_str, tokens_at, MinCostFlow, ScoreMatrix, SolverAssignment,
+    SolverBoss, SolverInputs, SolverPlayer, SolverResult,
 };
+
+#[test]
+fn tokens_at_accounts_for_regen_allocation_and_caps() {
+    assert_eq!(tokens_at(2.5, 1.0, -1.0, 3.0, 10.0), 1.5);
+    assert_eq!(tokens_at(2.5, 1.0, 9.99, 3.0, 10.0), 1.5);
+    assert_eq!(tokens_at(2.5, 1.0, 10.0, 3.0, 10.0), 2.5);
+    assert_eq!(tokens_at(2.5, 1.0, 20.0, 3.0, 10.0), 3.0);
+    assert_eq!(tokens_at(1.0, 3.0, 10.0, 3.0, 10.0), 0.0);
+}
 
 fn make_player(id: &str, max_tokens: f64) -> SolverPlayer {
     SolverPlayer {
