@@ -14,7 +14,7 @@ ALTER TABLE public.webhook_config
   ADD COLUMN reminder_minutes smallint CHECK (reminder_minutes BETWEEN 15 AND 1440 AND reminder_minutes % 15 = 0),
   ADD COLUMN reminder_role_id text CHECK (reminder_role_id ~ '^[0-9]{17,20}$'),
   ADD CONSTRAINT season_end_guild_only CHECK (webhook_type <> 'season_end' OR
-    (guild_code IS NOT NULL AND cluster_id IS NULL AND reminder_minutes IS NOT NULL));
+    (guild_code IS NOT NULL AND cluster_id IS NULL AND reminder_minutes IS NOT NULL)) NOT VALID;
 GRANT SELECT (reminder_minutes, reminder_role_id) ON public.webhook_config TO authenticated;
 
 CREATE TABLE public.season_end_reminders (
