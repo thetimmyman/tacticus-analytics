@@ -2,6 +2,7 @@ import {
   compareProgressionChoices,
   compareProgressionScores
 } from './progression-parity.mjs'
+import { compareInvestments } from './investment-parity.mjs'
 import { compareGuildReplay } from './guild-replay-parity.mjs'
 import { compareHerald } from './herald-parity.mjs'
 import { compareProjection } from './projection-parity.mjs'
@@ -932,6 +933,7 @@ assert.deepEqual(
 
 // Keep the explicit-specifier loader check in the standard CI invocation.
 if (!wasmSpecifier) {
+  compareInvestments(plannerBatch('investment_scores'))
   compareProgressionChoices(plannerBatch('progression_choices'))
   compareProgressionScores(
     plannerBatch('progression_scores'),

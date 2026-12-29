@@ -475,7 +475,8 @@ describe('generateSeasonPlanForGuild', () => {
     const result = await generateRosterStrategy(request)
     expect(mocks.init).toHaveBeenCalledTimes(1)
     expect(economy).not.toHaveBeenCalled()
-    expect(damage).toHaveBeenCalledTimes(2)
+    // Both guilds use the same history cutoff and share the damage model.
+    expect(damage).toHaveBeenCalledTimes(1)
     expect(replay).toHaveBeenCalledTimes(1)
     expect(replay.mock.calls[0]?.[1]).toHaveLength(1)
     // Baseline, partner, both directions of the swap and two optimizer trials.

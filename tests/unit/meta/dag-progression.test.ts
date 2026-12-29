@@ -485,7 +485,7 @@ it('scores all distinct cutoffs once and falls back on invalid or trapped batche
       Float64Array.of(50, 50, 30, 50, 50, 1, 42),
       expect.any(Float64Array)
     )
-    expect(run.mock.calls[0][3]).toHaveLength(18)
+    expect(run.mock.calls[0]?.[3]).toHaveLength(18)
   } finally {
     registerWasmSolver(null)
   }
