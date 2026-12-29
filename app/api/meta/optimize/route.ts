@@ -5,7 +5,11 @@ import {
   type TeamData
 } from '@/app/lib/meta/team-progression'
 import { getSwapBatch } from '@/app/lib/meta/server-swaps'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 import {
+  coverageIndex,
+  MIN_COVERAGE_COMPARISONS,
   parseTeamComposition,
   calculateCoverage
 } from '@/app/lib/meta/team-coverage'
@@ -385,6 +389,29 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     const assignments: OptimizedAssignment[] = []
     const usedHeroes = new Set<string>()
     const unassignedBosses: string[] = []
+    const compositions = new Map<
+      string,
+      ReturnType<typeof parseTeamComposition>
+    >()
+    const units = new Set<string>()
+    for (const teams of Object.values(bossTeams)) {
+      for (const team of teams) {
+        const composition = team.team_composition
+        if (!composition || !team.damage_p90 || compositions.has(composition))
+          continue
+        const parsed = parseTeamComposition(composition)
+        compositions.set(composition, parsed)
+        for (const unit of parsed.units) units.add(unit)
+      }
+    }
+    const lookup = coverageIndex(
+      rosterSet,
+      units,
+      units.size * rosterSet.size >= MIN_COVERAGE_COMPARISONS &&
+        (await initNodeSolver())
+        ? plannerBatch('roster_coverage')
+        : null
+    )
 
     for (const bossKey of requestedBosses) {
       const teamsForBoss = bossTeams[bossKey] || []
@@ -394,15 +421,20 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       for (const team of teamsForBoss) {
         if (!team.team_composition || !team.damage_p90) continue
 
-        const { heroes, mow } = parseTeamComposition(team.team_composition)
-        const allUnits = mow ? [...heroes, mow] : heroes
+        const parsed = compositions.get(team.team_composition)
+        if (!parsed) continue
+        const { heroes, mow, units: allUnits } = parsed
 
         const hasConflict =
           !allow_hero_reuse &&
           allUnits.some((h) => usedHeroes.has(h.toLowerCase()))
         if (hasConflict) continue
 
-        const { score, missing } = calculateCoverage(allUnits, rosterSet)
+        const { score, missing } = calculateCoverage(
+          allUnits,
+          rosterSet,
+          lookup
+        )
 
         if (score < min_coverage) continue
 
@@ -474,17 +506,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
             swapBatch
           )
 
-          const feasibleUpgrade = upgrades.find((u) => {
-            const newHero = u.swappedIn.toLowerCase()
-            return (
-              rosterSet.has(newHero) ||
-              [...rosterSet].some(
-                (r) =>
-                  r.toLowerCase().includes(newHero) ||
-                  newHero.includes(r.toLowerCase())
-              )
-            )
-          })
+          const feasibleUpgrade = upgrades.find((u) => lookup(u.swappedIn))
 
           if (feasibleUpgrade) {
             assignment.next_upgrade = {

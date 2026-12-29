@@ -8,6 +8,7 @@ pub mod achievements;
 pub mod awards;
 pub mod boss_hourly;
 pub mod capability;
+pub mod coverage;
 pub mod economy;
 pub mod encounter;
 pub mod flow;

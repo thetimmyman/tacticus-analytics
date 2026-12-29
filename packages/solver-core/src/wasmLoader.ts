@@ -64,6 +64,11 @@ export interface SolverWasmModule {
     units: Uint32Array,
     damage: Float64Array
   ): Uint32Array
+  roster_coverage?(
+    text: Uint16Array,
+    ends: Uint32Array,
+    owned: number
+  ): Uint8Array
   team_swaps?(offsets: Uint32Array, units: Uint32Array): Uint32Array
   solve_raid_assignments_json(inputJson: string): string
   replay_tokens?(
@@ -685,6 +690,7 @@ export function plannerBatch<
     | 'replay_tokens'
     | 'season_economy'
     | 'team_swaps'
+    | 'roster_coverage'
     | 'lineup_missing'
     | 'lineup_summary'
     | 'officer_choices'
