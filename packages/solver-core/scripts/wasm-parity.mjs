@@ -909,6 +909,45 @@ assert.deepEqual(
     0
   )
 )
+const savedMedians = plannerBatch('saved_stage_medians')
+assert.ok(savedMedians, 'Missing saved_stage_medians')
+const attempts = [1, 2, 3].flatMap((season) =>
+  [season * 1000, 0, 500].flatMap((ms) => [
+    season,
+    9,
+    Number.MAX_SAFE_INTEGER,
+    ms
+  ])
+)
+assert.deepEqual(
+  savedMedians(Float64Array.of(...attempts, 3, 0, 0, 3001), 3),
+  Float64Array.of(10, 0, 1.5, 2, 6, 3, 1)
+)
+assert.deepEqual(
+  savedMedians(Float64Array.of(1, 0, 0, NaN), 3),
+  new Float64Array()
+)
+const bossActuals = plannerBatch('boss_actuals')
+assert.ok(bossActuals, 'Missing boss_actuals')
+assert.deepEqual(
+  bossActuals(
+    Float64Array.from(
+      [
+        [0, 0, 50, 0, 100],
+        [0, 1, 90, 1, 100],
+        [1, 0, 50, 1, 100],
+        [0, 0, 100, 0, 100],
+        [0, 0, 50, 0, 0]
+      ].flat()
+    ),
+    Float64Array.of(600, 900)
+  ),
+  Float64Array.of(5, 1, 18, 1, 0, 8, 2)
+)
+assert.deepEqual(
+  bossActuals(Float64Array.of(0, 0, Infinity, 1, 0), Float64Array.of(1)),
+  new Float64Array()
+)
 const warActivity = plannerBatch('war_activity')
 assert.ok(warActivity, 'Missing war_activity')
 const captures = plannerBatch('war_zone_captures')

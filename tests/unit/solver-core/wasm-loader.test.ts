@@ -100,6 +100,8 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('atlas_cells')).toBeNull()
     expect(plannerBatch('war_activity')).toBeNull()
     expect(plannerBatch('war_zone_captures')).toBeNull()
+    expect(plannerBatch('saved_stage_medians')).toBeNull()
+    expect(plannerBatch('boss_actuals')).toBeNull()
     expect(plannerBatch('recap_scores')).toBeNull()
     expect(plannerBatch('recap_stages')).toBeNull()
     expect(plannerBatch('recap_activity')).toBeNull()
@@ -573,6 +575,14 @@ function recap_stages(rows) {
 function recap_scores(rows) {
   if (rows.length !== 19) return new Float64Array()
   return Float64Array.of(100,100,3,400,200,3,400,1,0,-1,0,0,0,0,1,0,0,0,0)
+}
+function saved_stage_medians(rows, season) {
+  if (rows.length !== 40 || season !== 3) return new Float64Array()
+  return Float64Array.of(10, 0, 1.5, 2, 6, 3, 1)
+}
+function boss_actuals(rows, hp) {
+  if (rows.length !== 25 || hp.length !== 2) return new Float64Array()
+  return Float64Array.of(5, 1, 18, 1, 0, 8, 2)
 }
 function war_zone_captures(battles, after, events) {
   if (battles.length !== 24 || after.length !== 5 || events.length !== 5)
@@ -1051,6 +1061,7 @@ export ${upgradeExport}
 export ${groupsExport}
 export ${sweepExport}
 ${scoreExports}
+export { saved_stage_medians, boss_actuals }
 export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
@@ -1128,6 +1139,8 @@ exports.atlas_rank = atlas_rank
 exports.atlas_best = atlas_best
 exports.war_activity = war_activity
 exports.war_zone_captures = war_zone_captures
+exports.saved_stage_medians = saved_stage_medians
+exports.boss_actuals = boss_actuals
 exports.recap_scores = recap_scores
 exports.recap_stages = recap_stages
 exports.recap_activity = recap_activity

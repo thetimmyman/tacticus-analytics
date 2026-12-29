@@ -491,6 +491,43 @@ describe('caller-bound saved current queue', () => {
     }
   })
 
+  it('times the full battle history independently of damage eligibility at the read cap', async () => {
+    const prior = {
+      ...(rowsFor('EOT_GR_data') as Row[])[0]!,
+      Season: '100',
+      userId: 'synthetic-former-member',
+      damageDealt: 0,
+      startedOn: '2026-05-15T09:00:00.000Z'
+    }
+    fixture.extraBattles = Array.from({ length: 9997 }, () => prior)
+    const saved_stage_medians = vi.fn((_rows: Float64Array, _season: number) =>
+      Float64Array.of(9998)
+    )
+    wasmLoader.registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      saved_stage_medians
+    })
+    try {
+      const { POST } =
+        await import('@/app/api/guild-raid/unified-assignments/route')
+      const response = await POST(request())
+      expect(response.status).toBe(200)
+      expect(saved_stage_medians).toHaveBeenCalledOnce()
+      const [rows, season] = saved_stage_medians.mock.calls[0]!
+      expect(season).toBe(101)
+      // The other two history rows are bombs.
+      expect(rows.length).toBe(9998 * 4)
+      expect(rows.slice(0, 4)).toEqual(
+        Float64Array.of(100, 0, 0, Date.parse(prior.startedOn))
+      )
+      expect(
+        (await response.json()).stages[0].projections.main.projectedDamage
+      ).toBe(300)
+    } finally {
+      wasmLoader.registerWasmSolver(null)
+    }
+  })
+
   it.each(['target', 'snapshot'])(
     'refuses malformed %s model data instead of canonical fallback',
     async (kind) => {

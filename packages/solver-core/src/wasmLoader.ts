@@ -13,6 +13,8 @@ export interface SolverWasmModule {
     bosses: number,
     buckets: number
   ): Float64Array
+  saved_stage_medians?(rows: Float64Array, season: number): Float64Array
+  boss_actuals?(rows: Float64Array, hp: Float64Array): Float64Array
   player_history?(
     rows: Float64Array,
     seasons: number,
@@ -833,6 +835,8 @@ export function plannerBatch<
     | 'aggregate_damage'
     | 'player_history'
     | 'saved_history'
+    | 'saved_stage_medians'
+    | 'boss_actuals'
     | 'season_events'
     | 'spend_windows'
     | 'boss_hourly'

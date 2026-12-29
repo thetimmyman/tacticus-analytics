@@ -7,6 +7,7 @@
 pub mod achievements;
 pub mod atlas;
 pub mod awards;
+pub mod boss_actuals;
 pub mod boss_hourly;
 pub mod capability;
 pub mod coverage;
@@ -33,6 +34,7 @@ pub mod roster_gaps;
 pub mod roster_prefixes;
 pub mod rotation;
 pub mod saved_history;
+pub mod saved_stage;
 pub mod season_trends;
 pub mod seasonal;
 pub mod session;

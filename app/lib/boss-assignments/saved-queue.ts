@@ -39,7 +39,10 @@ import {
 } from './target-token-season'
 import { deriveStageCodeFromSetAndRarity } from './season-planner/snapshot-logic'
 import { projectStageStartSeconds } from './stage-timing'
-import { buildSavedStageKillDurationMedians } from './saved-stage-timing'
+import {
+  buildSavedStageKillDurationMedians,
+  type SavedStageTimingRow
+} from './saved-stage-timing'
 import {
   historyTime,
   savedTokenStates,
@@ -571,7 +574,9 @@ export function computeSavedQueue(args: {
     const hits = new Map(
       roster.map((m) => [m.playerId, [] as number[]] as const)
     )
-    const history = (rawHistory ?? []).map((row) => {
+    const timingRows: SavedStageTimingRow[] = []
+    const damageRecords: DamageRecord[] = []
+    for (const row of rawHistory ?? []) {
       const at =
         typeof row.startedOn === 'string' ? Date.parse(row.startedOn) : NaN
       if (
@@ -605,8 +610,28 @@ export function computeSavedQueue(args: {
           throw new Error('Invalid saved token history')
         if (row.damageType === 'Battle') bucket.push(Math.floor(at / 1000))
       }
-      return row
-    })
+      if (row.damageType !== 'Battle') continue
+      // Stage timing includes zero damage and players outside the current roster.
+      timingRows.push({
+        Season: row.Season,
+        damageType: row.damageType,
+        rarity: row.rarity!,
+        set: row.set!,
+        loopIndex: row.loopIndex!,
+        startedOn: row.startedOn!
+      })
+      if (row.damageDealt > 0 && ids.has(row.userId))
+        damageRecords.push({
+          playerId: row.userId,
+          bossName: row.Name,
+          encounterId: row.encounterId!,
+          rarity: row.rarity,
+          set: row.set,
+          startedOn: row.startedOn!,
+          startedMs: at,
+          damageDealt: row.damageDealt
+        })
+    }
     for (const row of targets as unknown[]) {
       if (
         !record(row) ||
@@ -696,22 +721,6 @@ export function computeSavedQueue(args: {
         )
         .map((r) => deriveStageCodeFromSetAndRarity(r.set! - 1, r.rarity!))
     )
-    const damageRecords: DamageRecord[] = history
-      .filter(
-        (row) =>
-          row.damageType === 'Battle' &&
-          row.damageDealt! > 0 &&
-          ids.has(row.userId!)
-      )
-      .map((row) => ({
-        playerId: row.userId!,
-        bossName: row.Name!,
-        encounterId: row.encounterId!,
-        rarity: row.rarity,
-        set: row.set,
-        startedOn: row.startedOn!,
-        damageDealt: row.damageDealt!
-      }))
     await initNodeSolver()
     c.running()
     const damageModel = buildDamageModel(damageRecords, { referenceAt: asOf })
@@ -734,16 +743,7 @@ export function computeSavedQueue(args: {
         rosterEncounterMeans(damageModel, [...ids], target)
     }).filter((s) => !skippedStages.has(s.stageCode))
     const medians = buildSavedStageKillDurationMedians({
-      rows: history
-        .filter((row) => row.damageType === 'Battle')
-        .map((row) => ({
-          Season: row.Season!,
-          damageType: 'Battle' as const,
-          rarity: row.rarity!,
-          set: row.set!,
-          loopIndex: row.loopIndex!,
-          startedOn: row.startedOn!
-        })),
+      rows: timingRows,
       season,
       asOf
     })

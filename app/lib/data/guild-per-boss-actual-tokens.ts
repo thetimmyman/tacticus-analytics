@@ -1,4 +1,9 @@
 import { db } from '@/app/lib/db'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import {
+  plannerBatch,
+  type SolverWasmModule
+} from '@tacticus/solver-core/wasmLoader'
 import { buildBattleRowsQuery } from '@/app/lib/data/battle-rows'
 import { getAllBossHp } from '@/app/lib/data/boss-hp'
 import { lookupPrimeBossHp } from '@/app/lib/data/prime-boss-hp'
@@ -34,6 +39,116 @@ interface PerBossActual {
 }
 
 export type PerBossActualsByKey = Record<string, Omit<PerBossActual, 'bossKey'>>
+
+function batchActuals(
+  rows: DamageRow[],
+  resolve: (row: DamageRow) => { bossKey: string; bossHp: number } | null,
+  run: NonNullable<SolverWasmModule['boss_actuals']>
+): PerBossActualsByKey | null {
+  // A main slot depends on its name. A prime depends on the season's
+  // rotation instead. Keep both indexes local to this guild read.
+  const mains = new Map<string, number[]>()
+  const primes = new Map<string, number[]>()
+  const seasons = new Map<string, number>()
+  const ids = new Map<string, number>()
+  const keys: { bossKey: string; season: string }[] = []
+  const hp: number[] = []
+  const packed = new Float64Array(rows.length * 5)
+  let offset = 0
+  for (const row of rows) {
+    if (!row.Name || !row.Season) continue
+    const encounter = row.encounterId ?? 0
+    const set = row.set ?? 0
+    if (
+      !Number.isInteger(set) ||
+      set < 0 ||
+      set > 4 ||
+      !Number.isInteger(encounter) ||
+      encounter < 0 ||
+      encounter > 2
+    )
+      return null
+    const index = encounter === 0 ? mains : primes
+    const name = encounter === 0 ? row.Name : row.Season
+    let slots = index.get(name)
+    if (!slots) {
+      slots = []
+      index.set(name, slots)
+    }
+    const slot = (row.rarity === 'Mythic' ? 15 : 0) + set * 3 + encounter
+    let id = slots[slot]
+    if (id === undefined) {
+      const boss = resolve(row)
+      if (!boss) id = -1
+      else {
+        if (!Number.isFinite(boss.bossHp)) return null
+        id = ids.get(boss.bossKey) ?? keys.length
+        if (id === keys.length) {
+          ids.set(boss.bossKey, id)
+          keys.push({ bossKey: boss.bossKey, season: row.Season })
+          hp.push(boss.bossHp)
+        }
+      }
+      slots[slot] = id
+    }
+    if (id < 0) continue
+    // Raw season strings are distinct even when rotation lookup parses
+    // them to the same number. Assign ordinals only after HP admission.
+    let season = seasons.get(row.Season)
+    if (season === undefined) {
+      season = seasons.size
+      seasons.set(row.Season, season)
+    }
+    const damage = row.damageDealt ?? 0
+    const remaining = row.remainingHp ?? 0
+    const max = row.maxHp ?? 0
+    if (
+      !Number.isFinite(damage) ||
+      !Number.isFinite(remaining) ||
+      !Number.isFinite(max)
+    )
+      return null
+    packed[offset++] = id
+    packed[offset++] = season
+    packed[offset++] = damage
+    packed[offset++] = remaining
+    packed[offset++] = max
+  }
+  let output: Float64Array
+  try {
+    output = run(packed.subarray(0, offset), Float64Array.from(hp))
+  } catch {
+    return null
+  }
+  const hits = offset / 5
+  if (
+    !(output instanceof Float64Array) ||
+    output[0] !== hits ||
+    output.length > 1 + 3 * keys.length ||
+    (output.length - 1) % 3
+  )
+    return null
+  const result: PerBossActualsByKey = {}
+  let samples = 0
+  for (let i = 1; i < output.length; i += 3) {
+    const key = keys[output[i]!]
+    const tokensToKill = output[i + 1]!
+    const sampleCount = output[i + 2]!
+    samples += sampleCount
+    if (
+      !key ||
+      Object.hasOwn(result, key.bossKey) ||
+      !Number.isFinite(tokensToKill) ||
+      tokensToKill <= 0 ||
+      !Number.isInteger(sampleCount) ||
+      sampleCount <= 0 ||
+      samples > hits
+    )
+      return null
+    result[key.bossKey] = { season: key.season, tokensToKill, sampleCount }
+  }
+  return result
+}
 
 function classifyKill(row: {
   damageDealt: number
@@ -154,38 +269,56 @@ export async function getGuildPerBossActualTokens(
     })
     const damageRows = (data as DamageRow[] | null) ?? []
 
+    const resolveBoss = (row: DamageRow) => {
+      if (!row.Name || !row.Season) return null
+      const rarity = row.rarity === 'Mythic' ? 'Mythic' : 'Legendary'
+      const encounterId =
+        typeof row.encounterId === 'number' ? row.encounterId : 0
+      if (encounterId < 0 || encounterId > 2) return null
+
+      const setOneIndexed = (row.set ?? 0) + 1
+      const mainBossType = resolveMainBossType(
+        row.Season,
+        rarity,
+        setOneIndexed,
+        encounterId,
+        row.Name
+      )
+      if (!mainBossType) return null
+
+      const bossKey = `${mainBossType}__${rarity}__${setOneIndexed}__${encounterId}`
+      const level = `${rarity === 'Mythic' ? 'M' : 'L'}${setOneIndexed}`
+      const bossHp =
+        encounterId === 0
+          ? lookupBossHp(mainBossType, level)
+          : lookupPrimeBossHp(
+              mainBossType,
+              level,
+              primeHpTable,
+              encounterId as 1 | 2
+            )
+      if (bossHp <= 0) return null
+      return { bossKey, bossHp }
+    }
+
+    if (
+      damageRows.length >= 1024 &&
+      damageRows.length <= 10000 &&
+      (await initNodeSolver())
+    ) {
+      const batch = plannerBatch('boss_actuals')
+      if (batch) {
+        const actuals = batchActuals(damageRows, resolveBoss, batch)
+        if (actuals) return actuals
+      }
+    }
+
     const mostRecentSeasonByKey: Record<string, string> = {}
     const resolvedRows = damageRows
       .map((row) => {
-        if (!row.Name || !row.Season) return null
-        const rarity = row.rarity === 'Mythic' ? 'Mythic' : 'Legendary'
-        const encounterId =
-          typeof row.encounterId === 'number' ? row.encounterId : 0
-        if (encounterId < 0 || encounterId > 2) return null
-
-        const setOneIndexed = (row.set ?? 0) + 1
-        const mainBossType = resolveMainBossType(
-          row.Season,
-          rarity,
-          setOneIndexed,
-          encounterId,
-          row.Name
-        )
-        if (!mainBossType) return null
-
-        const bossKey = `${mainBossType}__${rarity}__${setOneIndexed}__${encounterId}`
-        const level = `${rarity === 'Mythic' ? 'M' : 'L'}${setOneIndexed}`
-        const bossHp =
-          encounterId === 0
-            ? lookupBossHp(mainBossType, level)
-            : lookupPrimeBossHp(
-                mainBossType,
-                level,
-                primeHpTable,
-                encounterId as 1 | 2
-              )
-        if (bossHp <= 0) return null
-
+        const boss = resolveBoss(row)
+        if (!boss || !row.Season) return null
+        const { bossKey, bossHp } = boss
         if (!mostRecentSeasonByKey[bossKey]) {
           mostRecentSeasonByKey[bossKey] = row.Season
         }
