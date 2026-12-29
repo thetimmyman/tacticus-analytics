@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { serviceDb } from '@/app/lib/db'
 import {
-  findUpgradePaths,
-  createTeamDAG,
+  scanTeamUpgrades,
   type TeamData
 } from '@/app/lib/meta/team-progression'
+import { getSwapBatch } from '@/app/lib/meta/server-swaps'
 import {
   parseTeamComposition,
   calculateCoverage
@@ -444,12 +444,13 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
 
     assignments.sort((a, b) => b.expected_damage_p90 - a.expected_damage_p90)
 
+    let swapBatch: Awaited<ReturnType<typeof getSwapBatch>>
     for (const assignment of assignments) {
       try {
         const bossKey = assignment.boss_unit_id || assignment.boss_type
-        const bossTeamsForDAG =
+        const bossCandidates =
           bossTeams[bossKey] || bossTeams[assignment.boss_type] || []
-        const teamData: TeamData[] = bossTeamsForDAG
+        const teamData: TeamData[] = bossCandidates
           .filter(
             (
               t
@@ -466,10 +467,11 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           }))
 
         if (teamData.length > 1) {
-          const dag = createTeamDAG(teamData, { minCommonMembers: 5 })
-          const upgrades = findUpgradePaths(
-            dag,
-            assignment.recommended_team.composition
+          swapBatch ??= await getSwapBatch()
+          const upgrades = scanTeamUpgrades(
+            teamData,
+            assignment.recommended_team.composition,
+            swapBatch
           )
 
           const feasibleUpgrade = upgrades.find((u) => {

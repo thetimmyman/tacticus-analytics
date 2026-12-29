@@ -450,6 +450,35 @@ assert.equal(
   replay(Uint32Array.of(0, 2, 1), Float64Array.of(1), 0, 0).length,
   0
 )
+// Compare the generated export with set differences, including every swap slot.
+const teamSwaps = plannerBatch('team_swaps')
+assert.ok(teamSwaps, 'Missing team_swaps')
+const original = [1, 2, 3, 4, 5, 6]
+const swapRows = [[], original, original.slice(1), [2, 3, 4, 5, 7, 8]]
+for (let incoming = 7; incoming <= 22; incoming++) {
+  for (const removed of original) {
+    swapRows.push(
+      original.map((id) => (id === removed ? incoming : id)).reverse()
+    )
+  }
+}
+const swapOffsets = [0]
+const expectedSwaps = []
+for (const row of swapRows) {
+  swapOffsets.push(swapOffsets.at(-1) + row.length)
+  const removed = original.filter((id) => !row.includes(id))
+  const added = row.filter((id) => !original.includes(id))
+  expectedSwaps.push(
+    ...(removed.length === 1 && added.length === 1
+      ? [removed[0], added[0]]
+      : [0, 0])
+  )
+}
+assert.deepEqual(
+  teamSwaps(Uint32Array.from(swapOffsets), Uint32Array.from(swapRows.flat())),
+  Uint32Array.from(expectedSwaps)
+)
+
 // Keep the explicit-specifier loader check in the standard CI invocation.
 if (!wasmSpecifier) {
   registerWasmSolver(null)

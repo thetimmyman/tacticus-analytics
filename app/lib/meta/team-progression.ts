@@ -43,7 +43,13 @@ export interface UpgradePath {
 }
 
 function getTeamMembers(composition: string): Set<string> {
-  const { heroes, mow } = parseTeamComposition(composition)
+  return normalizedMembers(parseTeamComposition(composition))
+}
+
+function normalizedMembers({
+  heroes,
+  mow
+}: Pick<TeamNode, 'heroes' | 'mow'>): Set<string> {
   const members = new Set(heroes.map((h) => h.toLowerCase()))
   if (mow) {
     members.add(mow.toLowerCase())
@@ -107,6 +113,10 @@ export function findSwappedMember(
   const members1 = getTeamMembers(team1)
   const members2 = getTeamMembers(team2)
 
+  return compareMembers(members1, members2)
+}
+
+function compareMembers(members1: Set<string>, members2: Set<string>) {
   const removed = [...members1].filter((m) => !members2.has(m))
   const added = [...members2].filter((m) => !members1.has(m))
 
@@ -132,20 +142,10 @@ export interface TeamData {
   meta_team?: string | null
 }
 
-export function createTeamDAG(
-  teams: TeamData[],
-  options: {
-    minCommonMembers?: number
-    season?: string
-    raritySet?: string
-  } = {}
-): TeamDAG {
-  const { minCommonMembers = 5, season, raritySet } = options
-
+function buildNodes(teams: TeamData[]) {
   const sortedTeams = [...teams].sort((a, b) => b.damage_p90 - a.damage_p90)
 
   const nodes = new Map<number, TeamNode>()
-  const edges: TeamEdge[] = []
 
   sortedTeams.forEach((team, idx) => {
     const id = idx + 1
@@ -161,7 +161,22 @@ export function createTeamDAG(
     })
   })
 
-  const compositions = sortedTeams.map((t) => t.team_composition)
+  return nodes
+}
+
+export function createTeamDAG(
+  teams: TeamData[],
+  options: {
+    minCommonMembers?: number
+    season?: string
+    raritySet?: string
+  } = {}
+): TeamDAG {
+  const { minCommonMembers = 5, season, raritySet } = options
+
+  const nodes = buildNodes(teams)
+  const edges: TeamEdge[] = []
+  const compositions = Array.from(nodes.values(), (node) => node.composition)
   const matrix = buildCommonMembersMatrix(compositions)
 
   for (let i = 0; i < matrix.length; i++) {
@@ -271,43 +286,69 @@ export function findUpgradePaths(
   dag: TeamDAG,
   currentTeam: string
 ): UpgradePath[] {
+  // Callers may supply nodes whose parsed fields differ from their composition.
+  return scanNodes([...dag.nodes.values()], currentTeam, (node) =>
+    getTeamMembers(node.composition)
+  )
+}
+
+export type SwapBatch = (
+  current: Set<string>,
+  candidates: Set<string>[]
+) => ReturnType<typeof compareMembers>[] | null
+
+export function scanTeamUpgrades(
+  teams: TeamData[],
+  currentTeam: string,
+  batch?: SwapBatch
+): UpgradePath[] {
+  return scanNodes(
+    [...buildNodes(teams).values()],
+    currentTeam,
+    normalizedMembers,
+    batch
+  )
+}
+
+function scanNodes(
+  nodes: TeamNode[],
+  currentTeam: string,
+  membersOf: (node: TeamNode) => Set<string>,
+  batch?: SwapBatch
+): UpgradePath[] {
   const paths: UpgradePath[] = []
   const currentMembers = getTeamMembers(currentTeam)
-
-  for (const [, node] of dag.nodes) {
-    const commonCount = calculateCommonMembers(currentTeam, node.composition)
-
-    if (commonCount === 5) {
-      const swap = findSwappedMember(currentTeam, node.composition)
-      if (swap) {
-        const currentNode = [...dag.nodes.values()].find(
-          (n) => n.composition === currentTeam
-        )
-        const currentDamage = currentNode?.damageP90 || 0
-
-        if (node.damageP90 > currentDamage) {
-          paths.push({
-            from: currentNode || {
-              id: 0,
-              composition: currentTeam,
-              heroes: [...currentMembers].filter((m) => m !== swap.swappedOut),
-              mow: null,
-              damageP90: currentDamage,
-              attackCount: 0,
-              metaTeam: null
-            },
-            to: node,
-            swappedOut: swap.swappedOut,
-            swappedIn: swap.swappedIn,
-            damageIncrease: node.damageP90 - currentDamage,
-            percentIncrease:
-              currentDamage > 0
-                ? ((node.damageP90 - currentDamage) / currentDamage) * 100
-                : 0
-          })
-        }
-      }
-    }
+  // Five shared members and one unique member on each side imply two sets of six.
+  if (currentMembers.size !== 6) return []
+  const currentNode = nodes.find((n) => n.composition === currentTeam)
+  const currentDamage = currentNode?.damageP90 || 0
+  const candidates = nodes.filter((node) => node.damageP90 > currentDamage)
+  const members = candidates.map(membersOf)
+  const swaps = batch?.(currentMembers, members)
+  for (const [index, node] of candidates.entries()) {
+    const other = members[index]
+    if (other?.size !== 6) continue
+    const swap = swaps ? swaps[index] : compareMembers(currentMembers, other)
+    if (!swap) continue
+    paths.push({
+      from: currentNode || {
+        id: 0,
+        composition: currentTeam,
+        heroes: [...currentMembers].filter((m) => m !== swap.swappedOut),
+        mow: null,
+        damageP90: currentDamage,
+        attackCount: 0,
+        metaTeam: null
+      },
+      to: node,
+      swappedOut: swap.swappedOut,
+      swappedIn: swap.swappedIn,
+      damageIncrease: node.damageP90 - currentDamage,
+      percentIncrease:
+        currentDamage > 0
+          ? ((node.damageP90 - currentDamage) / currentDamage) * 100
+          : 0
+    })
   }
 
   return paths.sort((a, b) => b.damageIncrease - a.damageIncrease)
