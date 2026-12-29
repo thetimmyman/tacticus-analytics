@@ -1,7 +1,14 @@
 import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 import { captureScoreCap } from '@/app/(dashboard)/wars/[warId]/board/board-utils'
 import { attemptPlayerId } from './zone-chronology'
-import type { RankingBattleRow } from './war-ranking'
+import {
+  buildPlayerRanking,
+  finishRanking,
+  scoreBattle,
+  type RankingBattleRow,
+  type RankingTotals,
+  type WarExclusion
+} from './war-ranking'
 
 export function rankingCaps(rows: RankingBattleRow[]) {
   const groups = new Map<string, number[]>()
@@ -30,46 +37,118 @@ function ordinal(ids: Map<string, number>, key: string) {
   return id
 }
 
-// Called after the zone check. Exclude incomplete wars, but include every
-// member attack in a complete war even when its multiplier is unknown.
-export function batchedWarPoints(
+// Slots following points and total multiplier in each Rust result.
+const outcome = {
+  oneshot: 0,
+  cleanup: 1,
+  loss: 2,
+  npc: 3,
+  'no-result': 4,
+  'no-before-hp': 5,
+  'no-defenders-alive': 6
+} as const
+const width = 9
+
+export function rankBattles(
   rows: RankingBattleRow[],
-  incomplete: string[]
+  excluded: WarExclusion[],
+  failed: readonly boolean[]
 ) {
-  const batch = plannerBatch('war_points')
+  return (
+    nativeRanking(rows, excluded, failed) ??
+    buildPlayerRanking(rows, excluded, rankingCaps(rows), failed)
+  )
+}
+
+function nativeRanking(
+  rows: RankingBattleRow[],
+  excluded: WarExclusion[],
+  failed: readonly boolean[]
+) {
+  const batch = plannerBatch('war_ranking')
   if (!batch || !rows.length) return null
-  const excluded = new Set(incomplete)
+  const skip = new Set(excluded.map((w) => w.warId))
   const wars = new Map<string, number>()
   const players = new Map<string, number>()
-  const war = new Uint32Array(rows.length)
-  const player = new Uint32Array(rows.length)
-  const scores = new Float64Array(rows.length)
+  const labels: (string | null)[] = []
+  const indices = new Uint32Array(rows.length * 3)
+  const values = new Float64Array(rows.length * 2)
   let n = 0
-  for (const row of rows) {
-    if (row.is_guild_member !== true || excluded.has(row.war_id)) continue
-    war[n] = ordinal(wars, row.war_id)
-    player[n] = ordinal(players, attemptPlayerId(row))
-    scores[n++] = typeof row.score_earned === 'number' ? row.score_earned : 0
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!
+    if (row.is_guild_member !== true || skip.has(row.war_id)) continue
+    const player = ordinal(players, attemptPlayerId(row))
+    if (player === labels.length) labels.push(row.player_name?.trim() || null)
+    const score = scoreBattle(row, failed[i])
+    indices[n * 3] = ordinal(wars, row.war_id)
+    indices[n * 3 + 1] = player
+    indices[n * 3 + 2] =
+      outcome[score.kind === 'excluded' ? score.reason : score.kind]
+    values[n * 2] = typeof row.score_earned === 'number' ? row.score_earned : 0
+    values[n * 2 + 1] = score.kind === 'excluded' ? 0 : score.multiplier
+    n++
   }
-  if (!n) return null
+  const reasons = { 'no-result': 0, 'no-before-hp': 0, 'no-defenders-alive': 0 }
+
+  if (!n) return finishRanking([], excluded, reasons)
+  let totals: Float64Array
   try {
-    const totals = batch(
-      war.subarray(0, n),
-      player.subarray(0, n),
-      scores.subarray(0, n),
+    totals = batch(
+      indices.subarray(0, n * 3),
+      values.subarray(0, n * 2),
       wars.size,
       players.size
     )
-    if (
-      !(totals instanceof Float64Array) ||
-      totals.length !== players.size ||
-      !totals.every(Number.isFinite)
-    )
-      return null
-    const points = new Map<string, number>()
-    for (const [id, index] of players) points.set(id, totals[index]!)
-    return points
   } catch {
     return null
   }
+  if (
+    !(totals instanceof Float64Array) ||
+    totals.length !== players.size * width
+  )
+    return null
+  const byPlayer: [string, RankingTotals][] = []
+  let seen = 0
+  for (const [id, index] of players) {
+    const offset = index * width
+    const normalizedPoints = totals[offset]!
+    const totalMultiplier = totals[offset + 1]!
+    if (!Number.isFinite(normalizedPoints) || !Number.isFinite(totalMultiplier))
+      return null
+    for (let j = 2; j < width; j++) {
+      const count = totals[offset + j]!
+      if (!Number.isInteger(count) || count < 0 || count > n) return null
+    }
+    const oneshots = totals[offset + 2]!,
+      cleanups = totals[offset + 3]!,
+      losses = totals[offset + 4]!,
+      npcHits = totals[offset + 5]!
+    const missing = totals[offset + 6]!,
+      unknown = totals[offset + 7]!,
+      dead = totals[offset + 8]!
+    reasons['no-result'] += missing
+    reasons['no-before-hp'] += unknown
+    reasons['no-defenders-alive'] += dead
+    const scored = oneshots + cleanups + losses + npcHits
+    const excludedCount = missing + unknown + dead
+    const battles = scored + excludedCount
+    if (!battles || (!scored && totalMultiplier !== 0)) return null
+    seen += battles
+    byPlayer.push([
+      id,
+      {
+        playerName: labels[index]!,
+        normalizedPoints,
+        totalMultiplier,
+        oneshots,
+        cleanups,
+        losses,
+        npcHits,
+        battles,
+        scored,
+        excluded: excludedCount
+      }
+    ])
+  }
+  return seen === n ? finishRanking(byPlayer, excluded, reasons) : null
 }

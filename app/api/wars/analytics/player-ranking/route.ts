@@ -9,7 +9,6 @@ import { isFeatureEnabled } from '@/app/lib/utils/feature-flags'
 import {
   WAR_RANKING_MAX_WARS,
   WAR_RANKING_FORMULA_VERSION,
-  buildPlayerRanking,
   type RankingBattleRow,
   type WarExclusion
 } from '@/app/lib/war/war-ranking'
@@ -18,7 +17,7 @@ import {
   type ZoneEventRow
 } from '@/app/lib/war/zone-chronology'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
-import { batchedWarPoints, rankingCaps } from '@/app/lib/war/ranking-points'
+import { rankBattles } from '@/app/lib/war/ranking-points'
 
 const logger = createComponentLogger('api.wars.analytics.player-ranking')
 
@@ -150,7 +149,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     )) as unknown as ZoneEventRow[]
 
     // Always log the examined population: a clean report over 0 rows checked nothing.
-    const crossCheck = crossCheckZoneEvents(battles, events)
+    const failedByRow: boolean[] = []
+    const crossCheck = crossCheckZoneEvents(battles, events, failedByRow)
     logger.info(
       {
         guildCode,
@@ -173,13 +173,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
     )
 
     await initNodeSolver()
-    const points = batchedWarPoints(battles, crossCheck.incompleteWarIds)
-    const ranking = buildPlayerRanking(
-      battles,
-      excludedWars,
-      points ? undefined : rankingCaps(battles),
-      points
-    )
+    const ranking = rankBattles(battles, excludedWars, failedByRow)
 
     return NextResponse.json({
       ...ranking,

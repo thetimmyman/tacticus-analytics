@@ -415,7 +415,9 @@ describe('solver-core WASM parity script', () => {
     }
     return result
   }`
-  const warExport = `function war_points(wars, players, scores, warCount, playerCount) {
+  const warExport = `function war_ranking(indices, values, warCount, playerCount) {
+    const scores = values.filter((_,i) => i%2===0)
+    const wars = indices.filter((_,i) => i%3===0)
     const groups = Array.from({ length: warCount }, () => [])
     scores.forEach((score, i) => {
       if (score > 0) groups[wars[i]].push(score)
@@ -435,9 +437,13 @@ describe('solver-core WASM parity script', () => {
       }
       return cap % 25 === 1 ? cap - 1 : cap
     })
-    const totals = new Float64Array(playerCount)
-    scores.forEach((score, i) => {
-      totals[players[i]] += Math.min(score, caps[wars[i]])
+    const totals = new Float64Array(playerCount*9)
+    scores.forEach((score,i)=>{
+      const base = indices[i*3+1]*9
+      const outcome = indices[i*3+2]
+      totals[base]+=Math.min(score,caps[wars[i]])
+      totals[base+2+outcome]++
+      if(outcome<4) totals[base+1]=Math.round((totals[base+1]+values[i*2+1])*100)/100
     })
     return totals
   }`
@@ -702,7 +708,7 @@ ${lineupExport}
 exports.lineup_missing = lineup_missing
 exports.lineup_summary = ${summaryExport}
 exports.token_performance = require(${JSON.stringify(performanceReference)}).fallbackPerformance
-exports.war_points = ${warExport}
+exports.war_ranking = ${warExport}
 exports.team_swaps = ${swapExport}
 exports.progression_edges = ${progressionExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations

@@ -269,7 +269,8 @@ describe('POST /api/wars/analytics/player-ranking', () => {
 
   it('batches member points across pages, including excluded attacks', async () => {
     const initNodeSolver = vi.fn().mockResolvedValue(true)
-    const batch = vi.fn().mockReturnValue(new Float64Array([525, 9000]))
+    const totals = [525, 0, 0, 0, 0, 0, 5, 0, 0, 9000, 0, 0, 0, 0, 0, 1, 0, 0]
+    const batch = vi.fn().mockReturnValue(new Float64Array(totals))
     vi.doMock('@/app/lib/boss-assignments/init-node-solver', () => ({
       initNodeSolver
     }))
@@ -313,10 +314,9 @@ describe('POST /api/wars/analytics/player-ranking', () => {
       )
       const result = await (await postRanking()).json()
       expect(initNodeSolver).toHaveBeenCalledTimes(1)
-      expect(batch).toHaveBeenCalledWith(
-        new Uint32Array([0, 0, 0, 0, 0, 1]),
-        new Uint32Array([0, 0, 0, 0, 0, 1]),
-        new Float64Array([50, 100, 125, 126, 5000, 9000]),
+      expect(batch).toHaveBeenCalledExactlyOnceWith(
+        Uint32Array.of(0, 0, 4, 0, 0, 4, 0, 0, 4, 0, 0, 4, 0, 0, 4, 1, 1, 4),
+        Float64Array.of(50, 0, 100, 0, 125, 0, 126, 0, 5000, 0, 9000, 0),
         2,
         2
       )
@@ -325,11 +325,22 @@ describe('POST /api/wars/analytics/player-ranking', () => {
           (p: { normalizedPoints: number }) => p.normalizedPoints
         )
       ).toEqual([9000, 525])
-      batch.mockReturnValueOnce(new Float64Array([123, 456]))
+      batch.mockReturnValueOnce(
+        Float64Array.from(totals, (v, i) => (i === 9 ? 456 : i === 0 ? 123 : v))
+      )
       expect(
         (await (await postRanking()).json()).players[0].normalizedPoints
       ).toBe(456)
-      for (const invalid of [[1], [1, Infinity], [NaN, 1]]) {
+      const replace = (slot: number, value: number) =>
+        totals.map((v, i) => (i === slot ? value : v))
+      for (const invalid of [
+        [1],
+        replace(0, Infinity),
+        replace(1, NaN),
+        replace(6, 4),
+        replace(6, 0.5),
+        replace(7, -1)
+      ]) {
         batch.mockReturnValueOnce(new Float64Array(invalid))
         expect(await (await postRanking()).json()).toEqual(result)
       }

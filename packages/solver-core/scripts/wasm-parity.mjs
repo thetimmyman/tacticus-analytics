@@ -653,8 +653,8 @@ if (!wasmSpecifier) {
 }
 
 {
-  const points = plannerBatch('war_points')
-  assert.ok(points, 'Missing war_points')
+  const ranking = plannerBatch('war_ranking')
+  assert.ok(ranking, 'Missing war_ranking')
   // Independent exhaustive reference: try each distinct lower threshold,
   // count the rows above it and find the smallest value on that side.
   function referenceCap(values) {
@@ -692,20 +692,31 @@ if (!wasmSpecifier) {
       )
     ]
     const rows = groups.flatMap((values, war) =>
-      values.map((score) => ({ war, score, player: random(4) }))
+      values.map((score) => {
+        const kind = random(7)
+        const multiplier = [1.125, 2.35, 1, 1.25, 0, 0, 0][kind]
+        return { war, score, player: random(4), kind, multiplier }
+      })
     )
     const caps = groups.map(referenceCap)
-    const expected = Array.from({ length: 4 }, (_, p) =>
-      rows
-        .filter((r) => r.player === p)
-        .reduce((sum, r) => sum + Math.min(r.score, caps[r.war]), 0)
-    )
+    const expected = [0, 1, 2, 3].flatMap((p) => {
+      const personal = rows.filter((r) => r.player === p)
+      return [
+        personal.reduce((sum, r) => sum + Math.min(r.score, caps[r.war]), 0),
+        personal
+          .filter((r) => r.kind < 4)
+          .reduce((sum, r) => Math.round((sum + r.multiplier) * 100) / 100, 0),
+        ...Array.from(
+          { length: 7 },
+          (_, kind) => personal.filter((r) => r.kind === kind).length
+        )
+      ]
+    })
     assert.deepEqual(
       [
-        ...points(
-          Uint32Array.from(rows, (r) => r.war),
-          Uint32Array.from(rows, (r) => r.player),
-          Float64Array.from(rows, (r) => r.score),
+        ...ranking(
+          Uint32Array.from(rows.flatMap((r) => [r.war, r.player, r.kind])),
+          Float64Array.from(rows.flatMap((r) => [r.score, r.multiplier])),
           groups.length,
           4
         )

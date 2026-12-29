@@ -19,39 +19,65 @@ fn cap(scores: &mut [f64]) -> f64 {
     limit
 }
 
-/// Dense player totals, or an empty result for invalid input.
+// Match Math.round even for negative ties. Round after each scored attack.
+fn round2(value: f64) -> f64 {
+    let scaled = value * 100.0;
+    let lower = scaled.floor();
+    if scaled - lower >= 0.5 {
+        (lower + 1.0) / 100.0
+    } else {
+        lower / 100.0
+    }
+}
+
+/// Input triples (war, player, outcome) and pairs (points, multiplier).
+/// Each player gets points, multiplier, then counts in outcome order:
+/// oneshot, cleanup, loss, NPC, no result, missing HP, no living defenders.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
-pub fn war_points(
-    wars: &[u32],
-    players: &[u32],
-    scores: &[f64],
+pub fn war_ranking(
+    indices: &[u32],
+    values: &[f64],
     war_count: usize,
     player_count: usize,
 ) -> Vec<f64> {
-    if scores.len() > 100_000
-        || wars.len() != scores.len()
-        || players.len() != scores.len()
+    let (rows, index_tail) = indices.as_chunks::<3>();
+    let (scores, value_tail) = values.as_chunks::<2>();
+    if !index_tail.is_empty()
+        || !value_tail.is_empty()
+        || rows.len() != scores.len()
+        || rows.len() > 100_000
         || !(1..=50).contains(&war_count)
-        || !(1..=scores.len()).contains(&player_count)
+        || !(1..=rows.len()).contains(&player_count)
     {
         return Vec::new();
     }
     let mut groups = vec![Vec::new(); war_count];
-    for ((&war, &player), &score) in wars.iter().zip(players).zip(scores) {
-        if war as usize >= war_count || player as usize >= player_count || !score.is_finite() {
+    let mut totals = vec![[0.0; 9]; player_count];
+    for (&[war, player, outcome], &[points, multiplier]) in rows.iter().zip(scores) {
+        if war as usize >= war_count
+            || player as usize >= player_count
+            || outcome > 6
+            || !points.is_finite()
+            || !multiplier.is_finite()
+        {
             return Vec::new();
         }
-        if score > 0.0 {
-            groups[war as usize].push(score);
+        if points > 0.0 {
+            groups[war as usize].push(points);
+        }
+        let total = &mut totals[player as usize];
+        total[2 + outcome as usize] += 1.0;
+        if outcome < 4 {
+            total[1] = round2(total[1] + multiplier);
         }
     }
     let caps: Vec<_> = groups.iter_mut().map(|group| cap(group)).collect();
-    let mut totals = vec![0.0; player_count];
-    for ((&war, &player), &score) in wars.iter().zip(players).zip(scores) {
-        totals[player as usize] += score.min(caps[war as usize]);
+    // Excluded attacks still contribute to both the cap and personal points.
+    for (&[war, player, _], &[points, _]) in rows.iter().zip(scores) {
+        totals[player as usize][0] += points.min(caps[war as usize]);
     }
-    if totals.iter().all(|n| n.is_finite()) {
-        totals
+    if totals.iter().all(|t| t[0].is_finite() && t[1].is_finite()) {
+        totals.into_flattened()
     } else {
         Vec::new()
     }
@@ -59,7 +85,7 @@ pub fn war_points(
 
 #[cfg(test)]
 mod tests {
-    use super::{cap, war_points};
+    use super::{cap, war_ranking};
 
     #[test]
     fn gap_boundaries_and_first_blood() {
@@ -71,20 +97,38 @@ mod tests {
     }
 
     #[test]
-    fn separate_wars_and_reject_invalid_batches() {
+    fn separate_wars_and_round_each_addition() {
+        let rows = [
+            0, 0, 0, 1, 0, 1, 0, 1, 2, 0, 1, 3, 0, 1, 4, 0, 0, 5, 1, 1, 6,
+        ];
+        let values = [
+            100., 1.125, 9000., 1.125, 125., 1., 150., 1.25, 176., 0., 8000., 0., -2., 0.,
+        ];
         assert_eq!(
-            war_points(
-                &[0, 1, 0, 0, 0, 0, 1],
-                &[0, 0, 1, 1, 1, 0, 1],
-                &[100., 9000., 125., 150., 176., 8000., -2.],
-                2,
-                2
-            ),
-            [9275., 448.]
+            war_ranking(&rows, &values, 2, 2),
+            [9275., 2.26, 1., 1., 0., 0., 0., 1., 0., 448., 2.25, 0., 0., 1., 1., 1., 0., 1.]
         );
-        assert!(war_points(&[0], &[1], &[1.], 1, 1).is_empty());
-        assert!(war_points(&[1], &[0], &[1.], 1, 1).is_empty());
-        assert!(war_points(&[], &[0], &[1.], 1, 1).is_empty());
-        assert!(war_points(&[0], &[0], &[f64::NAN], 1, 1).is_empty());
+        assert_eq!(super::round2(-1.125), -1.12);
+    }
+
+    #[test]
+    fn rejects_partial_or_invalid_batches() {
+        for row in [
+            &[0, 0][..],
+            &[0, 0, 0, 0],
+            &[1, 0, 0],
+            &[0, 1, 0],
+            &[0, 0, 7],
+        ] {
+            assert!(war_ranking(row, &[1., 1.], 1, 1).is_empty());
+        }
+        for values in [
+            &[1.][..],
+            &[1., 1., 1.],
+            &[f64::NAN, 0.],
+            &[1., f64::INFINITY],
+        ] {
+            assert!(war_ranking(&[0, 0, 0], values, 1, 1).is_empty());
+        }
     }
 }

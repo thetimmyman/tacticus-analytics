@@ -1,10 +1,9 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
-  war_points?(
-    wars: Uint32Array,
-    players: Uint32Array,
-    scores: Float64Array,
+  war_ranking?(
+    indices: Uint32Array,
+    values: Float64Array,
     warCount: number,
     playerCount: number
   ): Float64Array
@@ -607,7 +606,7 @@ export function plannerBatch<
     | 'team_swaps'
     | 'lineup_missing'
     | 'lineup_summary'
-    | 'war_points'
+    | 'war_ranking'
     | 'progression_edges'
 >(name: K): NonNullable<SolverWasmModule[K]> | null {
   try {
