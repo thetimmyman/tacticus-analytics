@@ -1,6 +1,11 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
+  as_of_encounters?(
+    times: Float64Array,
+    ends: Uint32Array,
+    snapshot: number
+  ): Uint32Array
   spend_windows?(rows: Float64Array, tick: number, max: number): Float64Array
   season_events?(
     rows: Float64Array,
@@ -841,6 +846,7 @@ export function solveAssignmentsWithWasm(
 export function plannerBatch<
   K extends
     | 'aggregate_damage'
+    | 'as_of_encounters'
     | 'player_history'
     | 'saved_history'
     | 'saved_stage_medians'

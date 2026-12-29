@@ -104,6 +104,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('boss_actuals')).toBeNull()
     expect(plannerBatch('target_token_history')).toBeNull()
     expect(plannerBatch('guild_token_performance')).toBeNull()
+    expect(plannerBatch('as_of_encounters')).toBeNull()
     expect(plannerBatch('recap_scores')).toBeNull()
     expect(plannerBatch('recap_stages')).toBeNull()
     expect(plannerBatch('recap_activity')).toBeNull()
@@ -585,6 +586,11 @@ function saved_stage_medians(rows, season) {
 function boss_actuals(rows, hp) {
   if (rows.length !== 25 || hp.length !== 2) return new Float64Array()
   return Float64Array.of(5, 1, 18, 1, 0, 8, 2)
+}
+function as_of_encounters(times, ends, at) {
+  if (times.length !== 14 || ends[0] !== 4 || ends[1] !== 7) return new Uint32Array()
+  if (at === 12) return Uint32Array.of(1, 3)
+  return Uint32Array.of(at === 10 ? 3 : 0, 1)
 }
 function guild_token_performance(hits, slots, players, groups, loops) {
   if (hits.length !== 24 || slots.length !== 16 || players.length !== 20 ||
@@ -1075,7 +1081,7 @@ export ${upgradeExport}
 export ${groupsExport}
 export ${sweepExport}
 ${scoreExports}
-export { saved_stage_medians, boss_actuals, target_token_history, guild_token_performance }
+export { saved_stage_medians, boss_actuals, target_token_history, guild_token_performance, as_of_encounters }
 export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
@@ -1157,6 +1163,7 @@ exports.saved_stage_medians = saved_stage_medians
 exports.boss_actuals = boss_actuals
 exports.target_token_history = target_token_history
 exports.guild_token_performance = guild_token_performance
+exports.as_of_encounters = as_of_encounters
 exports.recap_scores = recap_scores
 exports.recap_stages = recap_stages
 exports.recap_activity = recap_activity
