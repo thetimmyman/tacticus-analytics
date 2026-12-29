@@ -53,3 +53,17 @@ it('never publishes a truncated or shifting season', async () => {
     await expect(fetchRaid(db, 'Starforge', '42', [])).rejects.toThrow()
   }
 })
+
+it('keeps the complete report when optional server initialization fails', async () => {
+  const data = Array.from({ length: 512 }, (_, id) => ({
+    ...battle,
+    id,
+    rarity: 'Mythic',
+    set: 0
+  }))
+  const { db } = client([{ count: data.length, data }])
+  const warm = vi.fn().mockRejectedValue(new Error('unavailable'))
+  const report = await fetchRaid(db, 'Starforge', '42', [], undefined, warm)
+  expect(warm).toHaveBeenCalledOnce()
+  expect(report.bosses[0]?.season.avg).toBe(50)
+})

@@ -1,4 +1,5 @@
 import 'server-only'
+import { initNodeSolver } from '../boss-assignments/init-node-solver'
 import { awardTotals } from './award-totals'
 
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
@@ -183,7 +184,7 @@ export async function guildRecap(
   const id = String(season)
   const [awards, raid, style, labels] = await Promise.all([
     loadVOTLWData(db, code, id, awardTotals),
-    fetchRaid(db, code, id, levelsFor(season)),
+    fetchRaid(db, code, id, levelsFor(season), undefined, initNodeSolver),
     loadStyle(db, code),
     getMemberLabelMap()
   ])
@@ -226,7 +227,14 @@ async function clusterGuild(
   const id = String(season)
   const [awards, raid] = await Promise.all([
     loadVOTLWData(db, guild.guild_code, id, awardTotals),
-    fetchRaid(db, guild.guild_code, id, levelsFor(season))
+    fetchRaid(
+      db,
+      guild.guild_code,
+      id,
+      levelsFor(season),
+      undefined,
+      initNodeSolver
+    )
   ])
   const winner = awards.playerPoints[0]
   const top = raid.players.reduce<(typeof raid.players)[number] | undefined>(

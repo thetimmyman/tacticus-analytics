@@ -797,6 +797,55 @@ assert.deepEqual(
 await compareCapabilities(plannerBatch('playbook_capabilities'))
 await compareMemberGaps(plannerBatch('member_gaps'))
 const reliability = plannerBatch('encounter_reliability')
+const recapScores = plannerBatch('recap_scores')
+assert.ok(recapScores, 'Missing recap_scores')
+// Frozen sweep gate, missing damage and a separate zero-only lap.
+assert.deepEqual(
+  recapScores(
+    Float64Array.of(
+      4,
+      2,
+      0,
+      100,
+      0,
+      0,
+      200,
+      1,
+      0,
+      100,
+      1,
+      1,
+      -1,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0
+    )
+  ),
+  Float64Array.of(
+    100,
+    100,
+    3,
+    400,
+    200,
+    3,
+    400,
+    1,
+    0,
+    -1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0
+  )
+)
 const warActivity = plannerBatch('war_activity')
 assert.ok(warActivity, 'Missing war_activity')
 const atlasBest = plannerBatch('atlas_best')

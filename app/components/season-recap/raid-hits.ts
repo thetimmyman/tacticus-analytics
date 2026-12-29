@@ -53,10 +53,14 @@ export function topSquad(bosses: RaidHit[]) {
   }
 }
 
+export function recapMemberKey(hit: RaidHit) {
+  return hit.userId || 'anonymous:' + (hit.displayName ?? '')
+}
+
 export function memberGroups(battles: RaidHit[]) {
   const members = new Map<string, RaidHit[]>()
   for (const hit of battles) {
-    const key = hit.userId || 'anonymous:' + (hit.displayName ?? '')
+    const key = recapMemberKey(hit)
     const group = members.get(key) ?? []
     group.push(hit)
     members.set(key, group)

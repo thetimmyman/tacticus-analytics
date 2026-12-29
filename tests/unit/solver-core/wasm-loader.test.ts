@@ -89,6 +89,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('encounter_reliability')).toBeNull()
     expect(plannerBatch('atlas_cells')).toBeNull()
     expect(plannerBatch('war_activity')).toBeNull()
+    expect(plannerBatch('recap_scores')).toBeNull()
     expect(plannerBatch('atlas_best')).toBeNull()
 
     const result = solveAssignments(sampleInputs)
@@ -507,6 +508,10 @@ function season_scores(lengths, rows, finishes) {
   }
   return Float64Array.from(result)
 }
+function recap_scores(rows) {
+  if (rows.length !== 19) return new Float64Array()
+  return Float64Array.of(100,100,3,400,200,3,400,1,0,-1,0,0,0,0,1,0,0,0,0)
+}
 function war_activity(rows, team) {
   const result = Float64Array.of(0,0,0,0,0,Infinity,-Infinity,NaN)
   let selected = -Infinity
@@ -910,7 +915,7 @@ export ${warExport}
 export ${swapExport}
 export ${sweepExport}
 ${scoreExports}
-export { target_scores, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, war_activity }
+export { target_scores, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, war_activity, recap_scores }
 export ${awardExport}
 export ${seasonalExport}
 export ${capabilityExport}
@@ -974,6 +979,7 @@ exports.encounter_reliability = encounter_reliability
 exports.atlas_cells = atlas_cells
 exports.atlas_best = atlas_best
 exports.war_activity = war_activity
+exports.recap_scores = recap_scores
 exports.award_totals = ${awardExport}
 exports.seasonal_replays = ${seasonalExport}
 exports.playbook_capabilities = ${capabilityExport}
