@@ -96,7 +96,7 @@ The input represents `SolverInputs` and the result represents `SolverResult`.
 ## Damage and roster batches
 
 The hosted unified planner and desktop saved queue await the existing Node
-initializer before building the damage model. Other callers can run synchronously
+initializer before building the damage model. Callers can also run synchronously
 without loading WASM.
 
 - TypeScript normalizes keys, assigns dense indices in insertion order and
@@ -116,3 +116,19 @@ or one million roster-stage cells). Larger inputs and missing exports use
 TypeScript without packing. Traps or invalid replies discard the whole batch
 and replay the packed values. The parity script checks the generated exports
 directly. These operation counts do not measure end-to-end latency or copy costs.
+
+## Season token history
+
+Season generation and roster strategy await the optional Node solver once before
+damage modeling. For each snapshot, `replay_tokens` takes unsigned 32-bit
+offsets into whole Unix seconds, an optional season start and the snapshot
+second. Rust sorts each range, anchors at the earlier of season start and first
+hit, and returns bank and next-tick seconds. A zero delay means no reported
+tick. TypeScript supplies the full interval below cap and keeps snapshot
+milliseconds, date parsing, bomb handling and display logic.
+
+The adapter falls back to `getTokenAvailability` for missing exports, invalid
+input, more than 10,000 ranges or 200,000 hits, traps or malformed replies.
+Roster projections share the request's season index across guilds and swaps,
+copying each initial bank before simulation. The synthetic swap regression
+covers six projections and ten player states with one batch and one hit.

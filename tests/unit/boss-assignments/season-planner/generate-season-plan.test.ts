@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
 const mocks = vi.hoisted(() => ({
+  init: vi.fn(),
   serviceDb: vi.fn(),
   getAllBossHp: vi.fn(),
   ensureRotationSnapshot: vi.fn(),
@@ -11,6 +13,10 @@ const mocks = vi.hoisted(() => ({
   computeRemainingBossSequence: vi.fn(),
   planSeason: vi.fn(),
   loadPlanTargetSignalsForSeason: vi.fn()
+}))
+
+vi.mock('@/app/lib/boss-assignments/init-node-solver', () => ({
+  initNodeSolver: mocks.init
 }))
 
 vi.mock('@/app/lib/db', () => ({
@@ -112,6 +118,7 @@ const baseSnapshot = () => ({
 })
 
 describe('generateSeasonPlanForGuild', () => {
+  afterEach(() => registerWasmSolver(null))
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.getAllBossHp.mockResolvedValue({
@@ -169,6 +176,17 @@ describe('generateSeasonPlanForGuild', () => {
   })
 
   it('passes current-season battle count into planner players as seasonSpent', async () => {
+    const replay = vi.fn(() => new Float64Array())
+    const damage = vi.fn(() => new Float64Array())
+    mocks.init.mockImplementationOnce(async () => {
+      await Promise.resolve()
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '',
+        aggregate_damage: damage,
+        replay_tokens: replay
+      })
+      return true
+    })
     const memberRows = [
       {
         player_id: 'p1',
@@ -224,6 +242,9 @@ describe('generateSeasonPlanForGuild', () => {
       timeZone: 'UTC'
     })
 
+    expect(mocks.init).toHaveBeenCalledTimes(1)
+    expect(damage).toHaveBeenCalledTimes(1)
+    expect(replay).toHaveBeenCalledTimes(1)
     expect(mocks.planSeason).toHaveBeenCalled()
     const planArgs = mocks.planSeason.mock.calls[0]?.[0]
     expect(planArgs?.players[0]).toMatchObject({
@@ -379,4 +400,81 @@ describe('generateSeasonPlanForGuild', () => {
     })
     expect(JSON.stringify(planArgs?.options)).not.toContain('target')
   })
+
+  it('shares one cold batch across both guilds and optimizer swaps', async () => {
+    const replay = vi.fn((_offsets: Uint32Array, _times: Float64Array) =>
+      Float64Array.of(3, 0, 2, 39600)
+    )
+    const damage = vi.fn(() => new Float64Array())
+    mocks.init.mockImplementationOnce(async () => {
+      await Promise.resolve()
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '',
+        aggregate_damage: damage,
+        replay_tokens: replay
+      })
+      return true
+    })
+    const { generateRosterStrategy } =
+      await import('@/app/lib/boss-assignments/season-planner/roster-strategy')
+    const request = {
+      targetGuildCode: 'G1',
+      season: '104',
+      snapshotAt: '2026-07-08T12:00:00.000Z',
+      swap: { outgoingPlayerId: 'a', incomingPlayerId: 'c' },
+      includeInvestments: false
+    }
+    const result = await generateRosterStrategy(request)
+    expect(mocks.init).toHaveBeenCalledTimes(1)
+    expect(damage).toHaveBeenCalledTimes(2)
+    expect(replay).toHaveBeenCalledTimes(1)
+    expect(replay.mock.calls[0]?.[1]).toHaveLength(1)
+    // Baseline, partner, both directions of the swap and two optimizer trials.
+    expect(mocks.planSeason).toHaveBeenCalledTimes(6)
+    const players = mocks.planSeason.mock.calls.flatMap(
+      ([plan]) => plan.players
+    )
+    expect(players).toHaveLength(10)
+    const incoming = players.filter((player) => player.playerId === 'c')
+    expect(incoming).toHaveLength(4)
+    expect(incoming.every((player) => player.seasonSpent === 1)).toBe(true)
+    expect(new Set(incoming.map((player) => player.tokenState)).size).toBe(4)
+    registerWasmSolver(null)
+    expect(await generateRosterStrategy(request)).toEqual(result)
+    expect(
+      mocks.planSeason.mock.calls.slice(6).flatMap(([plan]) => plan.players)
+    ).toEqual(players)
+    expect(replay).toHaveBeenCalledTimes(1)
+  })
 })
+
+vi.mock('@/app/lib/utils/season', () => ({
+  getLatestSeason: async () => '104'
+}))
+vi.mock('@/app/lib/boss-assignments/resolve-skipped-primes', () => ({
+  loadSkippedPrimesForSeason: async () => new Map()
+}))
+vi.mock(
+  '@/app/lib/boss-assignments/season-planner/roster-strategy/loaders',
+  () => ({
+    loadGuilds: async () => ({
+      guilds: ['G1', 'G2'].map((guildCode) => ({ guildCode, timeZone: 'UTC' }))
+    }),
+    loadMembers: async () =>
+      ['a', 'b', 'c'].map((playerId) => ({
+        playerId,
+        displayName: playerId,
+        guildCode: playerId === 'c' ? 'G2' : 'G1'
+      })),
+    loadBattleRows: async () => [
+      {
+        userId: 'c',
+        Season: '104',
+        startedOn: '2026-07-08T11:00:00Z',
+        damageType: 'Battle',
+        damageDealt: 100,
+        Name: 'Avatar'
+      }
+    ]
+  })
+)

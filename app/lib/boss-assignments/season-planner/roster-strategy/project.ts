@@ -12,7 +12,6 @@ import {
 } from '@/app/lib/boss-assignments/season-planner/planner-engine'
 import { estimateDamage } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import {
-  getTokenAvailability,
   MAX_TOKENS,
   SEASON_MAX_SPENDABLE_TOKENS,
   TWELVE_HOURS_IN_SECONDS
@@ -30,8 +29,7 @@ import { estimatePersonalDamage } from './projection-context'
 import type {
   ProjectionContext,
   RosterStrategyMember,
-  RosterStrategyProjection,
-  StrategyBattleRow
+  RosterStrategyProjection
 } from './types'
 
 const buildPlannerPlayers = (args: {
@@ -40,78 +38,11 @@ const buildPlannerPlayers = (args: {
   lookbackDays: number
   sessionsPerDay: number
 }): PlannerPlayer[] => {
-  const snapshotMs = new Date(args.context.snapshotAt).getTime()
-  const battleRowsByPlayer = new Map<string, StrategyBattleRow[]>()
-  const tokenRowsByPlayer = new Map<string, StrategyBattleRow[]>()
-  const availabilityEventsByPlayer = new Map<string, string[]>()
-  const usedThisSeasonByPlayer = new Map<string, number>()
-
-  for (const row of args.context.battleRows) {
-    if (!battleRowsByPlayer.has(row.userId))
-      battleRowsByPlayer.set(row.userId, [])
-    battleRowsByPlayer.get(row.userId)!.push(row)
-    if (
-      row.damageType === 'Battle' &&
-      String(row.Season) === args.context.season
-    ) {
-      usedThisSeasonByPlayer.set(
-        row.userId,
-        (usedThisSeasonByPlayer.get(row.userId) ?? 0) + 1
-      )
-    }
-  }
-
-  for (const row of args.context.tokenRows) {
-    if (!tokenRowsByPlayer.has(row.userId))
-      tokenRowsByPlayer.set(row.userId, [])
-    tokenRowsByPlayer.get(row.userId)!.push(row)
-  }
-
-  for (const row of args.context.signalRows) {
-    const startedMs = new Date(row.startedOn).getTime()
-    if (
-      Number.isFinite(startedMs) &&
-      startedMs >= args.context.signalLookbackStartMs &&
-      startedMs <= args.context.signalReferenceMs
-    ) {
-      const list = availabilityEventsByPlayer.get(row.userId) ?? []
-      list.push(row.startedOn)
-      availabilityEventsByPlayer.set(row.userId, list)
-    }
-  }
-
-  const stamina = {
-    max: MAX_TOKENS,
-    regenerationSeconds: TWELVE_HOURS_IN_SECONDS,
-    amountPerTick: 1
-  }
-
   return args.members.map((member) => {
-    const playerBattles = tokenRowsByPlayer.get(member.playerId) ?? []
-    const battleData = playerBattles.map((battle) => ({
-      displayName: battle.displayName ?? member.displayName,
-      damageType: (battle.damageType === 'Bomb' ? 'Bomb' : 'Battle') as
-        'Battle' | 'Bomb',
-      startedOn: battle.startedOn
-    }))
-
-    const tokenAvailability = getTokenAvailability(
-      null,
-      battleData,
-      new Date(args.context.seasonStartAt),
-      new Date(args.context.snapshotAt)
-    )
-
-    const nextSeconds =
-      typeof tokenAvailability.tokenNextSeconds === 'number' &&
-      Number.isFinite(tokenAvailability.tokenNextSeconds)
-        ? Math.max(0, Math.floor(tokenAvailability.tokenNextSeconds))
-        : stamina.regenerationSeconds
-
     const availability = inferHourlyAvailability({
       timeZone: args.context.timeZone,
       observedDays: args.lookbackDays,
-      eventTimestamps: availabilityEventsByPlayer.get(member.playerId) ?? []
+      eventTimestamps: args.context.events.get(member.playerId) ?? []
     })
     const templates = pickSessionTemplates({
       windows: availability.windows,
@@ -130,17 +61,8 @@ const buildPlannerPlayers = (args: {
       sessionsAt: sessions
         .map((session) => new Date(session.at).getTime())
         .filter((ms) => Number.isFinite(ms)),
-      tokenState: {
-        available: Math.max(
-          0,
-          Math.min(stamina.max, Math.floor(tokenAvailability.tokensAvailable))
-        ),
-        nextRegenAt:
-          tokenAvailability.tokensAvailable >= stamina.max
-            ? null
-            : snapshotMs + nextSeconds * 1000
-      },
-      seasonSpent: usedThisSeasonByPlayer.get(member.playerId) ?? 0
+      tokenState: args.context.tokenStateFor(member.playerId),
+      seasonSpent: args.context.spent.get(member.playerId) ?? 0
     }
   })
 }
@@ -156,38 +78,14 @@ const computeTokenEconomy = (args: {
     (args.context.seasonEndMs - snapshotMs) / 1000
   )
   const regenToEnd = Math.floor(secondsRemaining / TWELVE_HOURS_IN_SECONDS)
-  const rosterIds = new Set(args.players.map((player) => player.playerId))
-  const usedByPlayer = new Map<string, number>()
-  const recentByPlayer = new Map<string, number>()
-
-  for (const row of args.context.battleRows) {
-    if (row.damageType !== 'Battle') continue
-    if (String(row.Season) !== args.context.season) continue
-    if (!rosterIds.has(row.userId)) continue
-    usedByPlayer.set(row.userId, (usedByPlayer.get(row.userId) ?? 0) + 1)
-  }
-
-  for (const row of args.context.signalRows) {
-    if (row.damageType !== 'Battle') continue
-    if (!rosterIds.has(row.userId)) continue
-    const startedMs = new Date(row.startedOn).getTime()
-    if (
-      Number.isFinite(startedMs) &&
-      startedMs >= args.context.signalLookbackStartMs &&
-      startedMs <= args.context.signalReferenceMs
-    ) {
-      recentByPlayer.set(row.userId, (recentByPlayer.get(row.userId) ?? 0) + 1)
-    }
-  }
-
   const seasonAgeDays = (snapshotMs - args.context.seasonStartMs) / 86_400_000
   const rateWindowDays = Math.min(args.lookbackDays, Math.max(1, seasonAgeDays))
 
   return computeSeasonTokenAggregates({
     players: args.players.map((player) => ({
       bank: player.tokenState.available,
-      usedThisSeason: usedByPlayer.get(player.playerId) ?? 0,
-      recentBattleCount: recentByPlayer.get(player.playerId) ?? 0
+      usedThisSeason: args.context.spent.get(player.playerId) ?? 0,
+      recentBattleCount: args.context.recent.get(player.playerId) ?? 0
     })),
     regenToEnd,
     daysRemaining: secondsRemaining / 86_400,

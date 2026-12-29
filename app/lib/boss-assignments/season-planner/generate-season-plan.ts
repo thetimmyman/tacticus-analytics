@@ -1,5 +1,7 @@
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 import 'server-only'
+import { initNodeSolver } from '../init-node-solver'
+import { prepareTokenReplay } from './token-replay'
 import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { resolveSavedPlanningRotation } from './saved-season'
@@ -48,7 +50,6 @@ import {
   type StageTemplate
 } from '@/app/lib/boss-assignments/season-planner/planner-engine'
 import {
-  getTokenAvailability,
   MAX_TOKENS,
   TWELVE_HOURS_IN_SECONDS,
   SEASON_MAX_SPENDABLE_TOKENS
@@ -273,15 +274,17 @@ export async function generateSeasonPlanForGuild(args: {
     snapshotDate.getTime() - args.lookbackDays * 86_400_000
 
   const availabilityEventsByPlayer = new Map<string, string[]>()
-  const battlesByPlayer = new Map<string, BattleRow[]>()
+  const tokenRows: BattleRow[] = []
 
   for (const row of battles) {
-    if (!battlesByPlayer.has(row.userId)) {
-      battlesByPlayer.set(row.userId, [])
-    }
-    battlesByPlayer.get(row.userId)!.push(row)
-
     const startedMs = new Date(row.startedOn).getTime()
+    if (
+      rosterIds.has(row.userId) &&
+      String(row.Season) === String(seasonNumber) &&
+      startedMs >= seasonStartMs &&
+      startedMs <= snapshotDate.getTime()
+    )
+      tokenRows.push(row)
     if (
       Number.isFinite(startedMs) &&
       startedMs >= lookbackStartMs &&
@@ -315,6 +318,7 @@ export async function generateSeasonPlanForGuild(args: {
       damageDealt: row.damageDealt ?? 0
     }))
 
+  await initNodeSolver()
   const damageModel = buildDamageModel(damageRecords, {
     referenceAt: effectiveSnapshotAt
   })
@@ -391,49 +395,13 @@ export async function generateSeasonPlanForGuild(args: {
     }
   }
 
+  const tokenStateFor = prepareTokenReplay(
+    tokenRows,
+    new Date(season_start_at),
+    snapshotDate
+  )
   const players: PlannerPlayer[] = currentMembers.map((member) => {
-    const playerBattles = (battlesByPlayer.get(member.player_id) ?? []).filter(
-      (battle) => {
-        const startedMs = new Date(battle.startedOn).getTime()
-        return (
-          String(battle.Season) === String(seasonNumber) &&
-          Number.isFinite(startedMs) &&
-          startedMs >= seasonStartMs &&
-          startedMs <= snapshotDate.getTime()
-        )
-      }
-    )
-    const battleData = playerBattles.map((battle) => ({
-      displayName: battle.displayName,
-      damageType: (battle.damageType === 'Bomb' ? 'Bomb' : 'Battle') as
-        'Battle' | 'Bomb',
-      startedOn: battle.startedOn
-    }))
-
-    const tokenAvailability = getTokenAvailability(
-      null,
-      battleData,
-      new Date(season_start_at),
-      snapshotDate
-    )
-
-    const nextSeconds =
-      typeof tokenAvailability.tokenNextSeconds === 'number' &&
-      Number.isFinite(tokenAvailability.tokenNextSeconds)
-        ? Math.max(0, Math.floor(tokenAvailability.tokenNextSeconds))
-        : stamina.regenerationSeconds
-
-    const tokenState = {
-      available: Math.max(
-        0,
-        Math.min(stamina.max, Math.floor(tokenAvailability.tokensAvailable))
-      ),
-      nextRegenAt:
-        tokenAvailability.tokensAvailable >= stamina.max
-          ? null
-          : snapshotDate.getTime() + nextSeconds * 1000
-    }
-
+    const tokenState = tokenStateFor(member.player_id)
     const availability = inferHourlyAvailability({
       timeZone: time_zone ?? 'UTC',
       observedDays: args.lookbackDays,

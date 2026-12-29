@@ -374,6 +374,22 @@ describe('solver-core WASM loader', () => {
 })
 
 describe('solver-core WASM parity script', () => {
+  const calculator = resolve(
+    __dirname,
+    '../../../app/lib/calculations/token-calculation.ts'
+  )
+  const replayExport = `function replay_tokens(offsets, times, start, now) {
+    const out = []
+    for (let i=1; i<offsets.length; i++) {
+      if (offsets[i] < offsets[i-1] || offsets[i] > times.length) return new Float64Array()
+      const hits = Array.from(times.slice(offsets[i-1], offsets[i]), t => ({
+        damageType:'Battle', startedOn:new Date(t*1000).toISOString()
+      }))
+      const result = getTokenAvailability(null,hits,start === undefined ? undefined : new Date(start*1000),new Date(now*1000))
+      out.push(result.tokensAvailable, result.tokenNextSeconds ?? 0)
+    }
+    return Float64Array.from(out)
+  }`
   const reservationReference = resolve(
     __dirname,
     '../../../packages/solver-core/scripts/reservation-reference.mjs'
@@ -560,6 +576,8 @@ export ${stageBudgetExport}
 export ${playerTokenExport}
 export ${aggregateExport}
 export ${classifyExport}
+import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).href)}
+export ${replayExport}
 ${reservationExport}
 let initialized = false
 export default async function __wbg_init() {
@@ -595,6 +613,8 @@ exports.stage_encounter_token_budgets = ${stageBudgetExport}
 exports.stage_player_tokens = ${playerTokenExport}
 exports.aggregate_damage = ${aggregateExport}
 exports.classify_players = ${classifyExport}
+const {getTokenAvailability} = require(${JSON.stringify(calculator)})
+exports.replay_tokens = ${replayExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
 exports.solve_raid_assignments_json = function (inputJson) {
   return JSON.stringify(solveAssignments(JSON.parse(inputJson)))

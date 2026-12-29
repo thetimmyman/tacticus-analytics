@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { initNodeSolver } from '../../init-node-solver'
 import { serviceDb } from '@/app/lib/db'
 import { ensureRotationSnapshot } from '@/app/lib/loki/rotation-cache'
 import { getLatestSeason } from '@/app/lib/utils/season'
@@ -144,6 +145,7 @@ export async function generateRosterStrategy(args: {
   )
 
   const liveRotation = await ensureRotationSnapshot()
+  await initNodeSolver()
   const targetContexts = await Promise.all(
     seasonSpecs.map((seasonSpec) =>
       buildProjectionContext({
@@ -196,10 +198,11 @@ export async function generateRosterStrategy(args: {
           (member) => member.guildCode === incoming.guildCode
         )
         const partnerContexts = await Promise.all(
-          seasonSpecs.map((seasonSpec) =>
+          seasonSpecs.map((seasonSpec, index) =>
             buildProjectionContext({
               service,
               guild: partnerGuild,
+              sharedSeason: targetContexts[index],
               seasonSpec,
               snapshotAt,
               battleRows,

@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { prepareTokenReplay } from '../token-replay'
 import { getAllBossHp } from '@/app/lib/data/boss-hp'
 import type { ensureRotationSnapshot } from '@/app/lib/loki/rotation-cache'
 import {
@@ -80,20 +81,7 @@ export const filterSignalRowsForProjection = (
     return Number.isFinite(startedMs) && startedMs <= referenceMs
   })
 
-export const filterTokenRowsForProjection = (
-  rows: StrategyBattleRow[],
-  args: { season: string; seasonStartMs: number; snapshotMs: number }
-): StrategyBattleRow[] =>
-  rows.filter((row) => {
-    const rowSeason = String(row.Season)
-    const startedMs = new Date(row.startedOn).getTime()
-    return (
-      rowSeason === args.season &&
-      Number.isFinite(startedMs) &&
-      startedMs >= args.seasonStartMs &&
-      startedMs <= args.snapshotMs
-    )
-  })
+export const filterTokenRowsForProjection = filterBattleRowsForProjection
 
 export const resolveSignalReferenceMs = (
   requestedSnapshotMs: number,
@@ -105,6 +93,7 @@ export const resolveSignalReferenceMs = (
 
 export const buildProjectionContext = async (args: {
   service: SupabaseService
+  sharedSeason?: ProjectionContext
   guild: RosterStrategyGuild
   seasonSpec: RosterStrategySeasonSpec
   snapshotAt: string
@@ -165,20 +154,32 @@ export const buildProjectionContext = async (args: {
     progressionConfig
   })
 
-  const scopedRows = filterBattleRowsForProjection(args.battleRows, {
-    season: args.seasonSpec.season,
-    seasonStartMs,
-    snapshotMs: effectiveSnapshotMs
-  })
+  const { tokenStateFor, spent } =
+    args.sharedSeason ??
+    prepareSeason(
+      args.battleRows,
+      args.seasonSpec.season,
+      seasonStartMs,
+      effectiveSnapshotMs
+    )
   const scopedSignalRows = filterSignalRowsForProjection(
     args.signalRows,
     signalReferenceMs
   )
-  const tokenRows = filterTokenRowsForProjection(args.battleRows, {
-    season: args.seasonSpec.season,
-    seasonStartMs,
-    snapshotMs: effectiveSnapshotMs
-  })
+  const recent = new Map<string, number>()
+  const events = new Map<string, string[]>()
+  for (const row of scopedSignalRows) {
+    if (
+      new Date(row.startedOn).getTime() <
+      signalReferenceMs - args.lookbackDays * 86_400_000
+    )
+      continue
+    const list = events.get(row.userId) ?? []
+    list.push(row.startedOn)
+    events.set(row.userId, list)
+    if (row.damageType === 'Battle')
+      recent.set(row.userId, (recent.get(row.userId) ?? 0) + 1)
+  }
   const damageRecords = makeDamageRecords(scopedSignalRows)
   const damageModel = buildDamageModel(damageRecords, {
     referenceAt: new Date(signalReferenceMs).toISOString()
@@ -282,12 +283,37 @@ export const buildProjectionContext = async (args: {
       }
     },
     damageModel,
-    battleRows: scopedRows,
-    signalRows: scopedSignalRows,
-    tokenRows,
-    lookbackStartMs: effectiveSnapshotMs - args.lookbackDays * 86_400_000,
-    signalLookbackStartMs: signalReferenceMs - args.lookbackDays * 86_400_000,
-    signalReferenceMs,
+    tokenStateFor,
+    spent,
+    recent,
+    events,
     progressionConfig
+  }
+}
+
+// Both guilds use the same cluster histories and bounded season snapshot.
+function prepareSeason(
+  rows: StrategyBattleRow[],
+  season: string,
+  seasonStartMs: number,
+  snapshotMs: number
+) {
+  const scoped = filterBattleRowsForProjection(rows, {
+    season,
+    seasonStartMs,
+    snapshotMs
+  })
+  const spent = new Map<string, number>()
+  for (const row of scoped) {
+    if (row.damageType === 'Battle')
+      spent.set(row.userId, (spent.get(row.userId) ?? 0) + 1)
+  }
+  return {
+    spent,
+    tokenStateFor: prepareTokenReplay(
+      scoped,
+      new Date(seasonStartMs),
+      new Date(snapshotMs)
+    )
   }
 }

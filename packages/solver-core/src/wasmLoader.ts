@@ -2,6 +2,12 @@ import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
   solve_raid_assignments_json(inputJson: string): string
+  replay_tokens?(
+    offsets: Uint32Array,
+    times: Float64Array,
+    start: number | undefined,
+    now: number
+  ): Float64Array
   aggregate_damage?(rows: Float64Array, groups: number): Float64Array
   classify_players?(damage: Float64Array, players: number): Float64Array
   reserve_strong_tokens?(
@@ -558,7 +564,9 @@ export function solveAssignmentsWithWasm(
 }
 
 /** Probe before allocating planner buffers. Older bundles omit these exports. */
-export function plannerBatch(name: 'aggregate_damage' | 'classify_players') {
+export function plannerBatch<
+  K extends 'aggregate_damage' | 'classify_players' | 'replay_tokens'
+>(name: K): NonNullable<SolverWasmModule[K]> | null {
   try {
     const batch = cachedWasmModule?.[name]
     return typeof batch === 'function' ? batch : null

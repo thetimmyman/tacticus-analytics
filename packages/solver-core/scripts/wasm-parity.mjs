@@ -1,3 +1,4 @@
+import { getTokenAvailability } from '../../../app/lib/calculations/token-calculation.ts'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
@@ -398,6 +399,57 @@ assert.deepEqual(
 )
 assert.equal(classify(Float64Array.of(1, 2, 3), 2).length, 0)
 
+// Compare generated bindings with the app's independent date-based replay.
+const replay = plannerBatch('replay_tokens')
+assert.ok(replay)
+for (const start of [undefined, 0, 100]) {
+  for (const now of [-1, 0, 1, 43199, 43200, 43201, 86400, 345601]) {
+    const histories = [
+      [],
+      [0],
+      [-10, 0, -10],
+      [43200, 0, 43200, 43200],
+      [172801, 1],
+      [0, 0, 129601]
+    ]
+    for (let i = 1; i <= 32; i++) {
+      histories.push(
+        Array.from(
+          { length: i },
+          (_, j) => ((i * 7919 + j * 65537) % 345600) - 60
+        )
+      )
+    }
+    const offsets = [0]
+    const expected = histories.flatMap((times) => {
+      offsets.push(offsets.at(-1) + times.length)
+      const value = getTokenAvailability(
+        null,
+        times.map((time) => ({
+          displayName: '',
+          damageType: 'Battle',
+          startedOn: new Date(time * 1000 + 999).toISOString()
+        })),
+        start === undefined ? undefined : new Date(start * 1000),
+        new Date(now * 1000 + 123)
+      )
+      return [value.tokensAvailable, value.tokenNextSeconds ?? 0]
+    })
+    assert.deepEqual(
+      replay(
+        Uint32Array.from(offsets),
+        Float64Array.from(histories.flat()),
+        start,
+        now
+      ),
+      Float64Array.from(expected)
+    )
+  }
+}
+assert.equal(
+  replay(Uint32Array.of(0, 2, 1), Float64Array.of(1), 0, 0).length,
+  0
+)
 // Keep the explicit-specifier loader check in the standard CI invocation.
 if (!wasmSpecifier) {
   registerWasmSolver(null)

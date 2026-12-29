@@ -6,6 +6,7 @@
 
 pub mod flow;
 pub mod planner;
+pub mod replay;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
