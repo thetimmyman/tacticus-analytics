@@ -763,6 +763,43 @@ assert.deepEqual(
   Uint32Array.from(expectedSwaps)
 )
 
+const seasonal = plannerBatch('seasonal_replays')
+assert.ok(seasonal, 'Missing seasonal_replays')
+for (let seed = 0; seed < 40; seed++) {
+  const size = seed === 39 ? 2500 : 5 + seed * 11
+  const benchmark = seed % 3 ? 100 : NaN
+  const rows = Array.from({ length: size }, (_, i) => {
+    const bonus = i === seed ? 1e10 : i % 7 ? 0 : 1e9
+    const damage = (i + seed) % 11 ? ((i * seed) % 5) * 50 : NaN
+    const created = i % 4 ? (i % 3) * 1e11 : -1000
+    const team = seed % 4 && i % 13 === 0 ? 1 : 0
+    return {
+      i,
+      input: [bonus, damage, created, team],
+      damage,
+      team,
+      score: bonus + (damage || 0) + created / 1e11
+    }
+  })
+  const input = Float64Array.from(rows.flatMap((row) => row.input))
+  rows.sort((a, b) => b.score - a.score)
+  const best = rows.reduce((a, b) =>
+    (Number.isNaN(b.damage) ? -1 : b.damage) >
+    (Number.isNaN(a.damage) ? -1 : a.damage)
+      ? b
+      : a
+  )
+  assert.deepEqual(
+    seasonal(input, benchmark),
+    Uint32Array.from([
+      ...rows.slice(0, 5).map((row) => row.i),
+      (rows.find((row) => row.team) ?? rows[0]).i,
+      best.i,
+      rows.filter((row) => row.damage > benchmark).length
+    ])
+  )
+}
+
 const strength = plannerBatch('progression_strength')
 assert.ok(strength, 'Missing progression_strength')
 {

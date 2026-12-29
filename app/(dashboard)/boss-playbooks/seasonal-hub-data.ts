@@ -1,5 +1,8 @@
 import 'server-only'
 
+import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { replayBatchMinimum } from './seasonal-hub-utils/replay-ranking'
 import { db, serviceDb } from '@/app/lib/db'
 import { toInternalStorageUrlMap } from '@/app/lib/images/internal-storage-url'
 import {
@@ -654,10 +657,15 @@ export async function loadSeasonalBossHubData(
   const seasonOpsBySlot = seasonOpsLoad.bySlot
   const opsLoadFailed = heraldConfigLoad.loadFailed || seasonOpsLoad.loadFailed
 
+  const replayBatch =
+    replays.length >= replayBatchMinimum && (await initNodeSolver())
+      ? plannerBatch('seasonal_replays')
+      : null
   const selectedSeason = buildSeasonalBossHubData({
     lineup: selectedLineup,
     playbooks,
     replays,
+    replayBatch,
     mapImageUrlsByBoardId,
     bossMappings,
     battleMetricsBySlot:

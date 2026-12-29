@@ -109,3 +109,148 @@ describe('seasonal hub replay projection', () => {
     expect(card?.mainEncounter).not.toHaveProperty('bestClusterReplays')
   })
 })
+
+it('reads each boss and timestamp once across repeated encounter scans', () => {
+  let bosses = 0
+  let stamps = 0
+  const replays = Array.from({ length: 2500 }, (_, i) => ({
+    ...replay(String(i)),
+    get boss_id() {
+      bosses++
+      return i % 2 ? 'Magnus the Red' : 'magnus'
+    },
+    get created_at() {
+      stamps++
+      return 'invalid'
+    }
+  }))
+  const card = buildSeasonalBossHubData({
+    lineup,
+    playbooks,
+    replays,
+    mapImageUrlsByBoardId: {},
+    guildPinnedReplayIdsByKey: { 'magnus|boss': '2499' }
+  }).groups[0]!.cards[0]!
+  expect(card.replayCount).toBe(2500)
+  expect(card.topReplays.map((r) => r.id)).toEqual(['2499', '0', '1', '2', '3'])
+  expect({ bosses, stamps }).toEqual({ bosses: 2500, stamps: 2500 })
+})
+
+it('keeps exact board vetoes, role precedence, numeric maps and incomplete rows', () => {
+  const partial = {
+    ...replay('partial'),
+    title: null,
+    units: null,
+    damage: null,
+    created_at: null,
+    encounter_role: null
+  }
+  const card = buildSeasonalBossHubData({
+    lineup,
+    playbooks,
+    mapImageUrlsByBoardId: {},
+    replays: [
+      partial,
+      { ...partial, id: 'unknown', boss_id: null },
+      {
+        ...partial,
+        id: 'wrong',
+        map_id: 'GB_Other_01',
+        encounter_role: 'boss'
+      },
+      { ...partial, id: 'weak', map_id: 'Map 01' },
+      { ...partial, id: 'side', map_id: 'Map 01', tags: ['prime'] },
+      {
+        ...partial,
+        id: 'edited',
+        map_id: 'Map 01',
+        tags: ['prime'],
+        encounter_role: 'boss'
+      },
+      { ...partial, id: 'wrong-role', encounter_role: 'prime' }
+    ]
+  }).groups[0].cards[0]
+  expect(card.topReplays.map((r) => r.id)).toEqual(['partial', 'edited'])
+  expect(card.topReplays[0]).toMatchObject({
+    title: 'Replay',
+    units: [],
+    damage: null
+  })
+  expect(card.sideEncounters[0].topReplays.map((r) => r.id)).toEqual(['side'])
+})
+
+it('matches the fallback for pins, damage ties, teams outside the top five and benchmark counts', () => {
+  const replays = Array.from({ length: 150 }, (_, i) => ({
+    ...replay(String(i)),
+    damage: i === 149 ? null : i < 2 ? 500 : 100,
+    units: i === 148 ? ['Example'] : null,
+    created_at: i === 1 ? '2026-10-01T00:00:00Z' : null
+  }))
+  const args = {
+    lineup,
+    playbooks,
+    replays,
+    mapImageUrlsByBoardId: {},
+    guildPinnedReplayIdsByKey: { 'magnus|boss': '149' },
+    metaAtlasTeamsBySlot: {
+      magnus__M1__0: {
+        teamHash: null,
+        teamComposition: null,
+        metaTeam: null,
+        raritySet: 'M1',
+        units: [],
+        damageP90: 100,
+        damageP75: null,
+        damageAvg: null,
+        attackCount: null,
+        season: null
+      }
+    }
+  }
+  const expected = buildSeasonalBossHubData(args)
+  const card = expected.groups[0].cards[0]
+  expect(card.topTeamUnits).toEqual(['Example'])
+  expect(card.mainEncounter.metaAtlasBenchmarkRank).toBe(3)
+  expect(card.topReplays.map((r) => r.id)).toEqual(['149', '1', '0', '2', '3'])
+  let calls = 0
+  let packed: number[] = []
+  const replayBatch = (input: Float64Array, benchmark: number) => {
+    calls++
+    packed = [
+      input.length,
+      input[6],
+      input[4 * 148 + 3],
+      ...input.slice(-4),
+      benchmark
+    ]
+    return Uint32Array.of(149, 1, 0, 2, 3, 148, 1, 2)
+  }
+  expect(buildSeasonalBossHubData({ ...args, replayBatch })).toEqual(expected)
+  expect(packed).toEqual([
+    600,
+    Date.parse('2026-10-01T00:00:00Z'),
+    1,
+    10100000000,
+    NaN,
+    0,
+    0,
+    100
+  ])
+  buildSeasonalBossHubData({
+    ...args,
+    replays: replays.slice(0, 1),
+    replayBatch
+  })
+  expect(calls).toBe(1)
+  for (const broken of [
+    () => Uint32Array.of(0),
+    () => Uint32Array.of(0, 1, 2, 3, 4, 150, 0, 0),
+    () => {
+      throw new Error('trap')
+    }
+  ]) {
+    expect(buildSeasonalBossHubData({ ...args, replayBatch: broken })).toEqual(
+      expected
+    )
+  }
+})

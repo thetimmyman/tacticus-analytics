@@ -13,6 +13,7 @@ pub mod planner;
 pub mod progression;
 pub mod replay;
 pub mod roster;
+pub mod seasonal;
 pub mod rotation;
 pub mod strength;
 pub mod swaps;

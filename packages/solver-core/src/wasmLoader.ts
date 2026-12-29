@@ -23,6 +23,7 @@ export interface SolverWasmModule {
     cap: number,
     daily: number
   ): Float64Array
+  seasonal_replays?(rows: Float64Array, benchmark: number): Uint32Array
   progression_strength?(
     units: Float64Array,
     offsets: Uint32Array,
@@ -629,6 +630,7 @@ export function plannerBatch<
     | 'lineup_missing'
     | 'lineup_summary'
     | 'war_ranking'
+    | 'seasonal_replays'
     | 'progression_strength'
     | 'progression_edges'
 >(name: K): NonNullable<SolverWasmModule[K]> | null {
