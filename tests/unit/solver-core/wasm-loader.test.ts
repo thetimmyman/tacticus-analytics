@@ -105,6 +105,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('target_token_history')).toBeNull()
     expect(plannerBatch('guild_token_performance')).toBeNull()
     expect(plannerBatch('as_of_encounters')).toBeNull()
+    expect(plannerBatch('seasonal_battle_metrics')).toBeNull()
     expect(plannerBatch('recap_scores')).toBeNull()
     expect(plannerBatch('recap_stages')).toBeNull()
     expect(plannerBatch('recap_activity')).toBeNull()
@@ -591,6 +592,10 @@ function as_of_encounters(times, ends, at) {
   if (times.length !== 14 || ends[0] !== 4 || ends[1] !== 7) return new Uint32Array()
   if (at === 12) return Uint32Array.of(1, 3)
   return Uint32Array.of(at === 10 ? 3 : 0, 1)
+}
+function seasonal_battle_metrics(hits) {
+  if (hits.length !== 30 || !Number.isFinite(hits[4])) return new Float64Array()
+  return Float64Array.of(0,5,3,2,-1,1,5,2,1,4,1,1,0,1,3,8,1,1,0,1)
 }
 function guild_token_performance(hits, slots, players, groups, loops) {
   if (hits.length !== 24 || slots.length !== 16 || players.length !== 20 ||
@@ -1081,7 +1086,7 @@ export ${upgradeExport}
 export ${groupsExport}
 export ${sweepExport}
 ${scoreExports}
-export { saved_stage_medians, boss_actuals, target_token_history, guild_token_performance, as_of_encounters }
+export { saved_stage_medians, boss_actuals, target_token_history, guild_token_performance, as_of_encounters, seasonal_battle_metrics }
 export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
@@ -1164,6 +1169,7 @@ exports.boss_actuals = boss_actuals
 exports.target_token_history = target_token_history
 exports.guild_token_performance = guild_token_performance
 exports.as_of_encounters = as_of_encounters
+exports.seasonal_battle_metrics = seasonal_battle_metrics
 exports.recap_scores = recap_scores
 exports.recap_stages = recap_stages
 exports.recap_activity = recap_activity

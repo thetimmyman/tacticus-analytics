@@ -107,6 +107,7 @@ export interface SolverWasmModule {
     width: number
   ): Uint8Array
   seasonal_replays?(rows: Float64Array, benchmark: number): Uint32Array
+  seasonal_battle_metrics?(hits: Float64Array): Float64Array
   investment_scores?(
     demand: Float64Array,
     gates: Float64Array,
@@ -915,6 +916,7 @@ export function plannerBatch<
     | 'member_gaps'
     | 'war_team'
     | 'seasonal_replays'
+    | 'seasonal_battle_metrics'
     | 'investment_scores'
     | 'investment_top'
     | 'progression_strength'

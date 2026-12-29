@@ -2,6 +2,7 @@ import 'server-only'
 
 import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { summarizeSeasonalBattles } from './seasonal-hub-utils/battle-metrics'
 import { replayBatchMinimum } from './seasonal-hub-utils/replay-ranking'
 import { db, serviceDb } from '@/app/lib/db'
 import { toInternalStorageUrlMap } from '@/app/lib/images/internal-storage-url'
@@ -22,7 +23,6 @@ import type { PlaybooksData } from './types'
 import {
   buildSeasonalBossHubData,
   guildFeaturedPinKey,
-  seasonalBattleMetricKey,
   seasonalMetaAtlasTeamKey,
   seasonalTargetTokenKey,
   seasonalTargetTokenSeasonKey,
@@ -276,86 +276,7 @@ async function loadBattleMetricsBySeason(
       return {}
     }
 
-    type Bucket = {
-      totalDamage: number
-      sampleCount: number
-      loops: Map<number, number>
-    }
-    const buckets = new Map<string, Bucket>()
-
-    ;((data ?? []) as Array<Record<string, unknown>>).forEach((row) => {
-      const season = Number(row.Season)
-      const rarity =
-        row.rarity === 'Mythic' || row.rarity === 'Legendary'
-          ? (row.rarity as SeasonalHubRarity)
-          : null
-      const setNumber =
-        typeof row.set === 'number'
-          ? row.set
-          : Number.parseInt(String(row.set ?? ''), 10)
-      const encounterIndex =
-        typeof row.encounterId === 'number'
-          ? row.encounterId
-          : Number.parseInt(String(row.encounterId ?? ''), 10)
-      const damage =
-        typeof row.damageDealt === 'number'
-          ? row.damageDealt
-          : Number.parseFloat(String(row.damageDealt ?? ''))
-      if (
-        !Number.isFinite(season) ||
-        !rarity ||
-        !Number.isFinite(setNumber) ||
-        !Number.isFinite(encounterIndex) ||
-        encounterIndex < 0 ||
-        encounterIndex > 2 ||
-        !Number.isFinite(damage) ||
-        damage < 0
-      ) {
-        return
-      }
-
-      const slotKey = seasonalBattleMetricKey({
-        rarity,
-        setNumber,
-        encounterIndex
-      })
-      const key = `${season}__${slotKey}`
-      const bucket = buckets.get(key) ?? {
-        totalDamage: 0,
-        sampleCount: 0,
-        loops: new Map()
-      }
-      bucket.totalDamage += damage
-      bucket.sampleCount += 1
-      const loopIndex =
-        typeof row.loopIndex === 'number'
-          ? row.loopIndex
-          : Number.parseInt(String(row.loopIndex ?? '0'), 10)
-      const loop = Number.isFinite(loopIndex) ? loopIndex : 0
-      bucket.loops.set(loop, (bucket.loops.get(loop) ?? 0) + 1)
-      buckets.set(key, bucket)
-    })
-
-    const out: Record<string, Record<string, SeasonalHubBattleMetrics>> = {}
-    buckets.forEach((bucket, key) => {
-      const [season, ...slotParts] = key.split('__')
-      const slotKey = slotParts.join('__')
-      if (!season || !slotKey) return
-      out[season] ??= {}
-      out[season][slotKey] = {
-        averageDamage:
-          bucket.sampleCount > 0
-            ? bucket.totalDamage / bucket.sampleCount
-            : null,
-        totalDamage: bucket.totalDamage,
-        sampleCount: bucket.sampleCount,
-        totalTokens: bucket.sampleCount,
-        tokensByLoop: Array.from(bucket.loops.entries())
-          .map(([loopIndex, tokens]) => ({ loopIndex, tokens }))
-          .sort((a, b) => a.loopIndex - b.loopIndex)
-      }
-    })
-    return out
+    return await summarizeSeasonalBattles(data ?? [])
   } catch (error) {
     console.warn('[seasonal-playbooks] Failed to load battle metrics', {
       error: error instanceof Error ? error.message : String(error)
