@@ -37,6 +37,11 @@ export interface SolverWasmModule {
   ): Float64Array
   award_totals?(rows: Float64Array, players: number): Float64Array
   historical_sweeps?(groups: Float64Array, finishes: Float64Array): Float64Array
+  weekly_improvement?(
+    rows: Float64Array,
+    groups: number,
+    weekAgo: number
+  ): Uint8Array
   achievement_stats?(rows: Float64Array, seasons: number): Float64Array
   rotation_stats?(rows: Float64Array, slots: number): Float64Array
   token_performance?(
@@ -606,6 +611,7 @@ export function plannerBatch<
     | 'historical_sweeps'
     | 'award_totals'
     | 'achievement_stats'
+    | 'weekly_improvement'
     | 'rotation_stats'
     | 'token_performance'
     | 'classify_players'

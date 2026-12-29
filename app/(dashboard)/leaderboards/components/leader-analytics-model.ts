@@ -117,14 +117,12 @@ export function buildLeaderAnalyticsModel({
   now?: number
 }): LeaderAnalyticsModel {
   const guildMap = new Map<string, GuildMetrics>()
-  const playersByGuild = new Map<string, Set<string>>()
-  const tokensByGuildPlayer = new Map<string, number>()
-  const bossHits = new Map<string, number>()
-  const latestBattleByGuild = new Map<string, string>()
+  const members = new Map<string, Map<string, boolean>>()
+  const battlePlayers = new Map<string, number>()
+  const bossHits = new Map<string, Map<string, number>>()
+  const latestBattleByGuild = new Map<string, number>()
   const bosses = new Set<string>()
-  const lap = lapNumbering(
-    battles.flatMap((row) => (row.loopIndex == null ? [] : [row.loopIndex]))
-  )
+  const indices = new Set<number>()
 
   for (const row of battles) {
     const guild = row.Guild
@@ -139,16 +137,17 @@ export function buildLeaderAnalyticsModel({
     const playerKey = isNonEmptyString(row.userId)
       ? 'id:' + row.userId
       : 'name:' + displayName
-    const players = playersByGuild.get(guild) ?? new Set<string>()
-    players.add(playerKey)
-    playersByGuild.set(guild, players)
-
+    if (row.loopIndex != null) indices.add(row.loopIndex)
+    const players = members.get(guild) ?? new Map<string, boolean>()
+    members.set(guild, players)
+    const usedToken = players.get(playerKey)
+    if (usedToken === undefined) players.set(playerKey, false)
     if (row.damageType === 'Battle') {
       metrics.totalBattles++
-      tokensByGuildPlayer.set(
-        `${guild}__${playerKey}`,
-        (tokensByGuildPlayer.get(`${guild}__${playerKey}`) ?? 0) + 1
-      )
+      if (!usedToken) {
+        players.set(playerKey, true)
+        battlePlayers.set(guild, (battlePlayers.get(guild) ?? 0) + 1)
+      }
       if (row.Name) {
         const bossKey = `${row.Name}_${toNumber(row.tier)}_${toNumber(row.set)}`
         metrics.tokensPerBoss[bossKey] =
@@ -157,8 +156,9 @@ export function buildLeaderAnalyticsModel({
           (metrics.avgDamagePerBoss[row.Name] ?? 0) + damage
         // Count only rows with numeric damageDealt; nulls would deflate the average.
         if (typeof row.damageDealt === 'number') {
-          const hitKey = `${guild}__${row.Name}`
-          bossHits.set(hitKey, (bossHits.get(hitKey) ?? 0) + 1)
+          const hits = bossHits.get(guild) ?? new Map<string, number>()
+          hits.set(row.Name, (hits.get(row.Name) ?? 0) + 1)
+          bossHits.set(guild, hits)
         }
       }
       const loop = row.loopIndex
@@ -168,15 +168,17 @@ export function buildLeaderAnalyticsModel({
     }
     if (row.damageType === 'Bomb') metrics.bombCount++
     if (row.remainingHp === 0) metrics.killEfficiency++
-    if (row.completedOn && Number.isFinite(Date.parse(row.completedOn))) {
-      const prior = latestBattleByGuild.get(guild)
-      if (!prior || Date.parse(row.completedOn) > Date.parse(prior)) {
-        latestBattleByGuild.set(guild, row.completedOn)
+    if (row.completedOn) {
+      const time = Date.parse(row.completedOn)
+      if (time > (latestBattleByGuild.get(guild) ?? -Infinity)) {
+        latestBattleByGuild.set(guild, time)
+        metrics.lastDataUpdate = row.completedOn
       }
     }
     guildMap.set(guild, metrics)
   }
 
+  const lap = lapNumbering([...indices])
   const configByGuild = new Map(
     guildConfigs.map((config) => [config.guild_code, config])
   )
@@ -194,7 +196,7 @@ export function buildLeaderAnalyticsModel({
   }
 
   const metrics = Array.from(guildMap.values()).map((guild) => {
-    const players = playersByGuild.get(guild.guild)?.size || 1
+    const players = members.get(guild.guild)?.size || 1
     guild.totalPlayers = players
     guild.activePlayers = players
     guild.avgDamagePerPlayer = Math.round(guild.totalDamage / players)
@@ -205,16 +207,12 @@ export function buildLeaderAnalyticsModel({
       ? (guild.overkillDamage / guild.totalDamage) * 100
       : 0
 
-    const tokenCounts = Array.from(tokensByGuildPlayer.entries())
-      .filter(([key]) => key.startsWith(`${guild.guild}__`))
-      .map(([, count]) => count)
-    guild.avgTokensPerPlayer = tokenCounts.length
-      ? tokenCounts.reduce((sum, count) => sum + count, 0) / tokenCounts.length
-      : 0
+    const spenders = battlePlayers.get(guild.guild) ?? 0
+    guild.avgTokensPerPlayer = spenders ? guild.totalBattles / spenders : 0
     const loops = Object.keys(guild.tokensPerLoop).map(Number)
     guild.finalLoop = loops.length ? lap(Math.max(...loops)) : null
     for (const boss of Object.keys(guild.avgDamagePerBoss)) {
-      const hits = bossHits.get(`${guild.guild}__${boss}`) ?? 0
+      const hits = bossHits.get(guild.guild)?.get(boss) ?? 0
       if (hits)
         guild.avgDamagePerBoss[boss] = Math.round(
           guild.avgDamagePerBoss[boss]! / hits
@@ -246,10 +244,9 @@ export function buildLeaderAnalyticsModel({
           : 'not_configured'
     }
     const latest = latestBattleByGuild.get(guild.guild)
-    if (latest) {
+    if (latest !== undefined) {
       guild.dataFreshness =
-        (now - Date.parse(latest)) / (1000 * 60 * 60) < 2 ? 'current' : 'stale'
-      guild.lastDataUpdate = latest
+        (now - latest) / (1000 * 60 * 60) < 2 ? 'current' : 'stale'
     }
     guild.claimedProfiles = claimedByGuild.get(guild.guild) ?? 0
     // Real counts from get_veteran_counts_by_guild; 0 when history is too short.

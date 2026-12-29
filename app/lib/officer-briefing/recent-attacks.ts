@@ -1,3 +1,6 @@
+import { weeklyImprovement } from './weekly-improvement'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 // The verdict expectation is constant across the window; no per-attack curve is fabricated.
 
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
@@ -52,8 +55,6 @@ export async function loadRecentAttacks(
 }
 
 // Per boss and tier only: cross-boss averages are incomparable (HP scales differ).
-const WOW_MIN_ATTACKS_PER_WINDOW = 2
-const WOW_IMPROVEMENT_FACTOR = 1.05
 const WEEK_MS = 7 * 24 * 3600 * 1000
 const WOW_CACHE_TTL_MS = 15 * 60 * 1000
 
@@ -81,48 +82,12 @@ export async function loadWeekOverWeekImprovedCount(
         throw new Error(error.message ?? 'week-over-week query failed')
       }
 
-      const buckets = new Map<
-        string,
-        { name: string; thisWk: number[]; lastWk: number[] }
-      >()
-      const weekAgo = nowMs - WEEK_MS
-      for (const r of data ?? []) {
-        if (
-          !r.displayName ||
-          !r.Name ||
-          r.damageDealt == null ||
-          !r.startedOn
-        ) {
-          continue
-        }
-        const t = Date.parse(r.startedOn)
-        if (!Number.isFinite(t)) continue
-        const key = `${r.displayName}|${r.Name}|${r.rarity ?? ''}|${r.set ?? ''}`
-        const b =
-          buckets.get(key) ??
-          ({ name: r.displayName, thisWk: [], lastWk: [] } as {
-            name: string
-            thisWk: number[]
-            lastWk: number[]
-          })
-        ;(t >= weekAgo ? b.thisWk : b.lastWk).push(r.damageDealt)
-        buckets.set(key, b)
-      }
-
-      const improved = new Set<string>()
-      for (const b of buckets.values()) {
-        if (
-          b.thisWk.length >= WOW_MIN_ATTACKS_PER_WINDOW &&
-          b.lastWk.length >= WOW_MIN_ATTACKS_PER_WINDOW
-        ) {
-          const avg = (xs: number[]) =>
-            xs.reduce((s, x) => s + x, 0) / xs.length
-          if (avg(b.thisWk) > avg(b.lastWk) * WOW_IMPROVEMENT_FACTOR) {
-            improved.add(b.name)
-          }
-        }
-      }
-      return improved.size
+      const attacks = data ?? []
+      const batch =
+        attacks.length >= 256 && (await initNodeSolver())
+          ? plannerBatch('weekly_improvement')
+          : null
+      return weeklyImprovement(attacks, nowMs - WEEK_MS, batch)
     },
     {
       ttl: WOW_CACHE_TTL_MS,

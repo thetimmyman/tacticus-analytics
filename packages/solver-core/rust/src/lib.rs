@@ -16,6 +16,7 @@ pub mod rotation;
 pub mod swaps;
 pub mod token_performance;
 pub mod war;
+pub mod weekly;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};

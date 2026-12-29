@@ -1,3 +1,4 @@
+import { weeklyImprovement } from '../../../app/lib/officer-briefing/weekly-improvement.ts'
 import { raidHistory } from '../../../app/lib/achievements/raid-history.ts'
 import { applyQualifyingSweepException } from '../../../app/lib/calculations/utils/sweep-helpers.ts'
 import { fallbackPerformance } from '../../../app/lib/boss-assignments/token-performance-fallback.ts'
@@ -854,6 +855,40 @@ if (!wasmSpecifier) {
       expected
     )
   }
+}
+
+{
+  const weekly = plannerBatch('weekly_improvement')
+  assert.ok(weekly, 'Missing weekly_improvement')
+  const cutoff = Date.parse('2025-01-08T00:00:00Z')
+  const attacks = Array.from({ length: 4800 }, (_, i) => ({
+    displayName: 'Member ' + (i % 30),
+    Name: 'Boss ' + (Math.floor(i / 30) % 4),
+    rarity: null,
+    set: null,
+    damageDealt: i < 2400 ? 100 : 104 + (i % 3),
+    startedOn: new Date(cutoff - Number(i < 2400)).toISOString()
+  }))
+  const expected = weeklyImprovement(attacks, cutoff)
+  assert.equal(expected, 10)
+  let calls = 0
+  let observed
+  const actual = weeklyImprovement(attacks, cutoff, (...args) => {
+    calls++
+    const flags = weekly(...args)
+    observed = flags
+    return flags
+  })
+  assert.equal(calls, 1)
+  assert.deepEqual(
+    observed,
+    Uint8Array.from({ length: 120 }, (_, i) => Number(i % 3 === 2))
+  )
+  assert.equal(actual, expected)
+  assert.deepEqual(
+    weekly(Float64Array.of(0, 0, 100, 0, 0, 100, 0, 1, 106, 0, 1, 106), 1, 1),
+    Uint8Array.of(1)
+  )
 }
 
 console.log(
