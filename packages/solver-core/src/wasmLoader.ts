@@ -1,6 +1,11 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
+  player_history?(
+    rows: Float64Array,
+    seasons: number,
+    bosses: number
+  ): Float64Array
   war_battle_ranking?(
     indices: Uint32Array,
     values: Float64Array,
@@ -757,6 +762,7 @@ export function solveAssignmentsWithWasm(
 export function plannerBatch<
   K extends
     | 'aggregate_damage'
+    | 'player_history'
     | 'boss_hourly'
     | 'boss_loops'
     | 'historical_performance'

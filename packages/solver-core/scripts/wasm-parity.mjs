@@ -1,3 +1,4 @@
+import { comparePlayerHistory } from './player-history-parity.mjs'
 import { compareProjectionTokens } from './projection-token-parity.mjs'
 import { compareWarActivity } from './war-activity-parity.mjs'
 import { compareReliability } from './reliability-parity.mjs'
@@ -1063,6 +1064,7 @@ if (!wasmSpecifier) {
   compareRosterGaps(plannerBatch('roster_gaps'))
   compareTrends(plannerBatch('season_trends'))
   comparePrefixes(plannerBatch('roster_prefixes'))
+  comparePlayerHistory(plannerBatch('player_history'))
   compareInvestments(plannerBatch('investment_scores'))
   compareProgressionChoices(plannerBatch('progression_choices'))
   compareReachablePaths(
