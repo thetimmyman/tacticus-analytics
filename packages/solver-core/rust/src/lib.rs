@@ -5,6 +5,7 @@
 //! exports behind the `wasm` Cargo feature.
 
 pub mod flow;
+pub mod planner;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};

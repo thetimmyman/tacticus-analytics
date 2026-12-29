@@ -92,3 +92,27 @@ solve_raid_assignments_json(inputJson: string): string
 ```
 
 The input represents `SolverInputs` and the result represents `SolverResult`.
+
+## Damage and roster batches
+
+The hosted unified planner and desktop saved queue await the existing Node
+initializer before building the damage model. Other callers can run synchronously
+without loading WASM.
+
+- TypeScript normalizes keys, assigns dense indices in insertion order and
+  computes recency once per accepted hit. With positive half-life, N hits use
+  N calls to `Math.pow` instead of 3N. Neither path creates three sample objects
+  per hit. One `aggregate_damage` call takes rows of damage, weight, player-target
+  index, player index and guild-target index. Rust sums in input order and returns
+  mean/count pairs. Zero weights still count.
+- One `classify_players` call takes a roster-by-stage matrix with zero for
+  missing damage. Rust averages positive entries and returns stable descending
+  triples of roster index, mean and tier (0 developing, 1 mid, 2 strong).
+  TypeScript keeps names, repeated stage display keys and last-ranked duplicate
+  ID tiers, returning players in roster order.
+
+Each input buffer is capped at one million doubles (200,000 history records
+or one million roster-stage cells). Larger inputs and missing exports use
+TypeScript without packing. Traps or invalid replies discard the whole batch
+and replay the packed values. The parity script checks the generated exports
+directly. These operation counts do not measure end-to-end latency or copy costs.

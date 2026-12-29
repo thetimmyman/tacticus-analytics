@@ -706,6 +706,8 @@ export function computeSavedQueue(args: {
         startedOn: row.startedOn!,
         damageDealt: row.damageDealt!
       }))
+    await initNodeSolver()
+    c.running()
     const damageModel = buildDamageModel(damageRecords, { referenceAt: asOf })
     const fullSequence = computeRemainingBossSequence({
       progressionConfig,
@@ -786,8 +788,6 @@ export function computeSavedQueue(args: {
       }).tokensRemaining
       return { ...member, state, used, budget }
     })
-    c.running()
-    await initNodeSolver()
     c.running()
     const result = orchestrateMultiStage({
       players: classified,

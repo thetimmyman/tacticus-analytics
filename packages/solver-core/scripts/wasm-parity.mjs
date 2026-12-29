@@ -12,6 +12,7 @@ import {
 } from '../src/index.ts'
 import { solveAssignments as solveAssignmentsTs } from '../src/solver.ts'
 import {
+  plannerBatch,
   encounterTokenBudgetWithWasm,
   reserveStrongTokensWithWasm,
   stageEncounterTokenBudgetsWithWasm,
@@ -367,6 +368,35 @@ assert.equal(tokensAtWithWasm(2.5, 1, 9.99, 3, 10), 1.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 10, 3, 10), 2.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 20, 3, 10), 3)
 assert.equal(tokensAtWithWasm(1, 3, 10, 3, 10), 0)
+
+const aggregate = plannerBatch('aggregate_damage')
+const classify = plannerBatch('classify_players')
+assert.ok(aggregate, 'Missing aggregate_damage')
+assert.ok(classify, 'Missing classify_players')
+// One shared target and an underflowed hit from a second player.
+assert.deepEqual(
+  aggregate(
+    Float64Array.of(30, 0.5, 0, 1, 2, 90, 1, 0, 1, 2, 40, 0, 3, 4, 2),
+    5
+  ),
+  Float64Array.of(70, 2, 70, 2, 70, 3, 0, 1, 0, 1)
+)
+const w = Math.pow(0.5, 1 / 21)
+const mean = (11 * w + 17) / (w + 1)
+assert.deepEqual(
+  aggregate(Float64Array.of(11, w, 0, 1, 2, 17, 1, 0, 1, 2), 3),
+  Float64Array.of(mean, 2, mean, 2, mean, 2)
+)
+assert.equal(aggregate(Float64Array.of(1, 1, 0, 1, 3), 3).length, 0)
+assert.deepEqual(
+  classify(Float64Array.of(0, 0, 10, 30, 20, 0, 5, 1), 4),
+  Float64Array.of(1, 20, 2, 2, 20, 1, 3, 3, 1, 0, 0, 0)
+)
+assert.deepEqual(
+  classify(Float64Array.of(8, 8, 8, 8, 8), 5),
+  Float64Array.of(0, 8, 2, 1, 8, 1, 2, 8, 1, 3, 8, 1, 4, 8, 0)
+)
+assert.equal(classify(Float64Array.of(1, 2, 3), 2).length, 0)
 
 // Keep the explicit-specifier loader check in the standard CI invocation.
 if (!wasmSpecifier) {

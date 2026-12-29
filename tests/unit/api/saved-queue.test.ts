@@ -457,6 +457,34 @@ describe('caller-bound saved current queue', () => {
     }
   })
 
+  it('initializes both planner batches before calculating the saved queue', async () => {
+    fixture.realHp = false
+    const solver = await import('@/app/lib/boss-assignments/init-node-solver')
+    const aggregate_damage = vi.fn(() => new Float64Array())
+    const classify_players = vi.fn(() => new Float64Array())
+    const init = vi
+      .spyOn(solver, 'initNodeSolver')
+      .mockImplementationOnce(async () => {
+        wasmLoader.registerWasmSolver({
+          solve_raid_assignments_json: () => '',
+          aggregate_damage,
+          classify_players
+        })
+        return true
+      })
+    try {
+      const { POST } =
+        await import('@/app/api/guild-raid/unified-assignments/route')
+      const response = await POST(request())
+      expect(response.status).toBe(200)
+      expect(aggregate_damage).toHaveBeenCalledOnce()
+      expect(classify_players).toHaveBeenCalledOnce()
+    } finally {
+      wasmLoader.registerWasmSolver(null)
+      init.mockRestore()
+    }
+  })
+
   it.each(['target', 'snapshot'])(
     'refuses malformed %s model data instead of canonical fallback',
     async (kind) => {

@@ -378,6 +378,30 @@ describe('solver-core WASM parity script', () => {
     __dirname,
     '../../../packages/solver-core/scripts/reservation-reference.mjs'
   )
+  const aggregateExport = `function aggregate_damage(rows, groups) {
+    const out = new Float64Array(groups * 2)
+    const weights = new Float64Array(groups)
+    for (let i = 0; i < rows.length; i += 5) {
+      for (const group of rows.slice(i + 2, i + 5)) {
+        if (group >= groups) return new Float64Array()
+        out[group * 2] += rows[i] * rows[i + 1]
+        out[group * 2 + 1]++
+        weights[group] += rows[i + 1]
+      }
+    }
+    weights.forEach((weight, i) => { if (weight) out[i * 2] /= weight })
+    return out
+  }`
+  const classifyExport = `function classify_players(rows, players) {
+    if (rows.length % players) return new Float64Array()
+    const width = rows.length / players
+    const means = Array.from({length: players}, (_, i) => {
+      const values = rows.slice(i * width, (i + 1) * width).filter(x => x > 0)
+      return [i, values.reduce((a,b) => a+b, 0) / (values.length || 1)]
+    })
+    return Float64Array.from(means.sort((a,b) => b[1]-a[1]).flatMap(([i, mean], rank) =>
+      [i, mean, !mean || rank >= Math.ceil(players * .75) ? 0 : rank < Math.max(1, Math.floor(players / 4)) ? 2 : 1]))
+  }`
   const budgetExport = `function encounter_token_budget(avg, hp, min, factor, multiplier, target) {
   const damage = avg * factor
   const needed = damage > 0 ? Math.ceil(hp / damage) : min
@@ -534,6 +558,8 @@ export ${tokenExport}
 export ${budgetExport}
 export ${stageBudgetExport}
 export ${playerTokenExport}
+export ${aggregateExport}
+export ${classifyExport}
 ${reservationExport}
 let initialized = false
 export default async function __wbg_init() {
@@ -567,6 +593,8 @@ ${budgetExport}
 exports.encounter_token_budget = encounter_token_budget
 exports.stage_encounter_token_budgets = ${stageBudgetExport}
 exports.stage_player_tokens = ${playerTokenExport}
+exports.aggregate_damage = ${aggregateExport}
+exports.classify_players = ${classifyExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
 exports.solve_raid_assignments_json = function (inputJson) {
   return JSON.stringify(solveAssignments(JSON.parse(inputJson)))

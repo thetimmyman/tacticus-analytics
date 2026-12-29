@@ -1,3 +1,4 @@
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 import { normalizeBossKey } from '@/app/lib/utils/bossNames'
 import { deriveStageCodeFromSetAndRarity } from '@/app/lib/boss-assignments/season-planner/snapshot-logic'
 
@@ -73,22 +74,41 @@ const recencyWeight = (ageDays: number, halfLifeDays: number): number => {
   return Math.pow(0.5, ageDays / halfLifeDays)
 }
 
-const weightedAverage = (
-  samples: Array<{ damage: number; atMs: number }>,
-  referenceMs: number,
-  halfLifeDays: number
-) => {
-  let weightedSum = 0
-  let weightSum = 0
+interface Group {
+  count: number
+  maxDamage: number
+  sum: number
+  weight: number
+}
 
-  for (const sample of samples) {
-    const ageDays = Math.max(0, (referenceMs - sample.atMs) / MS_PER_DAY)
-    const weight = recencyWeight(ageDays, halfLifeDays)
-    weightedSum += sample.damage * weight
-    weightSum += weight
+function accumulate(group: Group, weighted: number, weight: number) {
+  group.sum += weighted
+  group.weight += weight
+}
+
+function aggregate(rows: Float64Array, groups: Group[]) {
+  try {
+    const result = plannerBatch('aggregate_damage')?.(rows, groups.length)
+    if (
+      !(result instanceof Float64Array) ||
+      result.length !== groups.length * 2
+    )
+      return null
+    for (const [i, group] of groups.entries()) {
+      const mean = result[2 * i]!
+      if (
+        !Number.isFinite(mean) ||
+        mean < 0 ||
+        mean > group.maxDamage * (1 + Number.EPSILON * group.count * 4) ||
+        (mean === 0 && group.maxDamage > 0) ||
+        result[2 * i + 1] !== group.count
+      )
+        return null
+    }
+    return result
+  } catch {
+    return null
   }
-
-  return weightSum > 0 ? weightedSum / weightSum : 0
 }
 
 const buildConfidence = (
@@ -127,18 +147,35 @@ export function buildDamageModel(
 
   const referenceMs = parseTimestamp(resolved.referenceAt) ?? Date.now()
 
-  const samplesByPlayerTarget = new Map<
-    string,
-    Map<DamageTargetKey, Array<{ damage: number; atMs: number }>>
-  >()
-  const samplesByPlayerOverall = new Map<
-    string,
-    Array<{ damage: number; atMs: number }>
-  >()
-  const samplesByGuildTarget = new Map<
-    DamageTargetKey,
-    Array<{ damage: number; atMs: number }>
-  >()
+  const targets = new Map<string, Map<string, number>>()
+  const overall = new Map<string, number>()
+  const guild = new Map<string, number>()
+  const groups: Group[] = []
+  // Bound optional scratch space even for sparse, mostly rejected histories.
+  const rows =
+    records.length &&
+    records.length <= 200_000 &&
+    plannerBatch('aggregate_damage')
+      ? new Float64Array(records.length * 5)
+      : null
+  let offset = 0
+
+  function intern(
+    map: Map<string, number>,
+    key: string,
+    contributingDamage: number
+  ) {
+    let index = map.get(key)
+    if (index === undefined) {
+      index = groups.length
+      map.set(key, index)
+      groups.push({ count: 0, maxDamage: 0, sum: 0, weight: 0 })
+    }
+    const group = groups[index]!
+    group.count++
+    group.maxDamage = Math.max(group.maxDamage, contributingDamage)
+    return index
+  }
 
   for (const record of records) {
     if (!record?.playerId) continue
@@ -161,82 +198,62 @@ export function buildDamageModel(
       encounterId: record.encounterId
     })
 
-    if (!samplesByPlayerTarget.has(record.playerId)) {
-      samplesByPlayerTarget.set(record.playerId, new Map())
+    let playerTargets = targets.get(record.playerId)
+    if (!playerTargets) {
+      playerTargets = new Map()
+      targets.set(record.playerId, playerTargets)
     }
-
-    const perTarget = samplesByPlayerTarget.get(record.playerId)!
-    if (!perTarget.has(targetKey)) {
-      perTarget.set(targetKey, [])
-    }
-    perTarget.get(targetKey)!.push({ damage, atMs })
-
-    if (!samplesByPlayerOverall.has(record.playerId)) {
-      samplesByPlayerOverall.set(record.playerId, [])
-    }
-    samplesByPlayerOverall.get(record.playerId)!.push({ damage, atMs })
-
-    if (!samplesByGuildTarget.has(targetKey)) {
-      samplesByGuildTarget.set(targetKey, [])
-    }
-    samplesByGuildTarget.get(targetKey)!.push({ damage, atMs })
-  }
-
-  const byPlayerTarget = new Map<
-    string,
-    Map<DamageTargetKey, { expectedDamage: number; sampleCount: number }>
-  >()
-  const byPlayerOverall = new Map<
-    string,
-    { expectedDamage: number; sampleCount: number }
-  >()
-  const byGuildTarget = new Map<
-    DamageTargetKey,
-    { expectedDamage: number; sampleCount: number }
-  >()
-
-  for (const [playerId, perTargetSamples] of samplesByPlayerTarget) {
-    const perTargetStats = new Map<
-      DamageTargetKey,
-      { expectedDamage: number; sampleCount: number }
-    >()
-    for (const [targetKey, samples] of perTargetSamples) {
-      const expectedDamage = weightedAverage(
-        samples,
-        referenceMs,
-        resolved.halfLifeDays
-      )
-      perTargetStats.set(targetKey, {
-        expectedDamage,
-        sampleCount: samples.length
-      })
-    }
-    byPlayerTarget.set(playerId, perTargetStats)
-  }
-
-  for (const [playerId, samples] of samplesByPlayerOverall) {
-    const expectedDamage = weightedAverage(
-      samples,
-      referenceMs,
+    const weight = recencyWeight(
+      Math.max(0, (referenceMs - atMs) / MS_PER_DAY),
       resolved.halfLifeDays
     )
-    byPlayerOverall.set(playerId, {
-      expectedDamage,
-      sampleCount: samples.length
-    })
+    const contributing = weight > 0 ? damage : 0
+    const target = intern(playerTargets, targetKey, contributing)
+    const player = intern(overall, record.playerId, contributing)
+    const boss = intern(guild, targetKey, contributing)
+    if (rows) {
+      rows[offset++] = damage
+      rows[offset++] = weight
+      rows[offset++] = target
+      rows[offset++] = player
+      rows[offset++] = boss
+    } else {
+      const weighted = damage * weight
+      accumulate(groups[target]!, weighted, weight)
+      accumulate(groups[player]!, weighted, weight)
+      accumulate(groups[boss]!, weighted, weight)
+    }
   }
 
-  for (const [targetKey, samples] of samplesByGuildTarget) {
-    const expectedDamage = weightedAverage(
-      samples,
-      referenceMs,
-      resolved.halfLifeDays
-    )
-    byGuildTarget.set(targetKey, {
-      expectedDamage,
-      sampleCount: samples.length
-    })
+  const result =
+    rows && offset ? aggregate(rows.subarray(0, offset), groups) : null
+  if (rows && !result) {
+    for (let i = 0; i < offset; i += 5) {
+      const weight = rows[i + 1]!
+      const weighted = rows[i]! * weight
+      for (let j = i + 2; j < i + 5; j++)
+        accumulate(groups[rows[j]!]!, weighted, weight)
+    }
   }
+
+  function materialize(indices: Map<string, number>) {
+    const stats: DamageModel['byPlayerOverall'] = new Map()
+    for (const [key, index] of indices) {
+      const group = groups[index]!
+      const expectedDamage = result
+        ? result[2 * index]!
+        : group.weight > 0
+          ? group.sum / group.weight
+          : 0
+      stats.set(key, { expectedDamage, sampleCount: group.count })
+    }
+    return stats
+  }
+  const byPlayerTarget: DamageModel['byPlayerTarget'] = new Map()
+  for (const [player, indices] of targets)
+    byPlayerTarget.set(player, materialize(indices))
+  const byPlayerOverall = materialize(overall)
+  const byGuildTarget = materialize(guild)
 
   return { options: resolved, byPlayerTarget, byPlayerOverall, byGuildTarget }
 }

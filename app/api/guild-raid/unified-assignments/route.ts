@@ -288,9 +288,9 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         damageDealt: row.damageDealt ?? 0
       }))
 
-    const damageModel = buildDamageModel(damageRecords, {
-      referenceAt: new Date().toISOString()
-    })
+    const referenceAt = new Date().toISOString()
+    await initNodeSolver()
+    const damageModel = buildDamageModel(damageRecords, { referenceAt })
 
     const guildAvgTokenDamage = computeMeanDamagePerBattle(damageRecords)
 
@@ -454,7 +454,6 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       )
     }
 
-    await initNodeSolver()
     const result = orchestrateMultiStage({
       players: classifiedPlayers,
       playerTokens,
