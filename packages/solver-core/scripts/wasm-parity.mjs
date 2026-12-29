@@ -1,3 +1,8 @@
+import {
+  compareWarReader,
+  compareWarTeams,
+  timeWarTeams
+} from './war-team-parity.mjs'
 import { compareCapabilities } from './capability-parity.mjs'
 import { compareRosterBatches } from './roster-parity.mjs'
 import { weeklyImprovement } from '../../../app/lib/officer-briefing/weekly-improvement.ts'
@@ -915,6 +920,10 @@ assert.deepEqual(
 
 // Keep the explicit-specifier loader check in the standard CI invocation.
 if (!wasmSpecifier) {
+  const warTeam = plannerBatch('war_team')
+  compareWarTeams(warTeam)
+  await compareWarReader()
+  timeWarTeams(warTeam)
   registerWasmSolver(null)
   const explicitSpecifier = new URL(
     '../rust/pkg/solver_core.js',

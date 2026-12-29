@@ -23,6 +23,7 @@ export interface SolverWasmModule {
     cap: number,
     daily: number
   ): Float64Array
+  war_team?(rows: Float64Array): Float64Array
   playbook_capabilities?(
     heroes: Float64Array,
     requirements: Float64Array,
@@ -638,6 +639,7 @@ export function plannerBatch<
     | 'lineup_summary'
     | 'war_ranking'
     | 'playbook_capabilities'
+    | 'war_team'
     | 'seasonal_replays'
     | 'progression_strength'
     | 'progression_edges'

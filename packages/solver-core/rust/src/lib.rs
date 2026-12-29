@@ -20,6 +20,7 @@ pub mod strength;
 pub mod swaps;
 pub mod token_performance;
 pub mod war;
+pub mod war_team;
 pub mod weekly;
 
 use std::cmp::Ordering;
