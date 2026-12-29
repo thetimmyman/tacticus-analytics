@@ -41,7 +41,8 @@ import { deriveStageCodeFromSetAndRarity } from './season-planner/snapshot-logic
 import { projectStageStartSeconds } from './stage-timing'
 import { buildSavedStageKillDurationMedians } from './saved-stage-timing'
 import {
-  initialSavedTokenState,
+  historyTime,
+  savedTokenStates,
   verifySavedQueueTemporalAllocation
 } from './saved-queue-temporal'
 import {
@@ -50,11 +51,6 @@ import {
   record,
   type ReplacementBoss
 } from './saved-assignments-input'
-import {
-  SEASON_MAX_SPENDABLE_TOKENS,
-  TWELVE_HOURS_IN_SECONDS
-} from '@/app/lib/calculations/token-calculation'
-import { computeSeasonTokenAggregates } from '@/app/lib/season-forecast/season-token-economy'
 import type {
   SavedQueueCalculation,
   SavedQueuePageContext
@@ -572,12 +568,16 @@ export function computeSavedQueue(args: {
       ids.add(m.player_id)
       return { playerId: m.player_id, displayName: m.display_name! }
     })
+    const hits = new Map(
+      roster.map((m) => [m.playerId, [] as number[]] as const)
+    )
     const history = (rawHistory ?? []).map((row) => {
+      const at =
+        typeof row.startedOn === 'string' ? Date.parse(row.startedOn) : NaN
       if (
         !stablePlayerId(row.userId) ||
-        typeof row.startedOn !== 'string' ||
-        !Number.isFinite(Date.parse(row.startedOn)) ||
-        Date.parse(row.startedOn) > asOfMs ||
+        !Number.isFinite(at) ||
+        at > asOfMs ||
         !['Battle', 'Bomb'].includes(row.damageType ?? '') ||
         typeof row.Season !== 'string' ||
         !/^[1-9]\d{0,5}$/.test(row.Season) ||
@@ -599,6 +599,12 @@ export function computeSavedQueue(args: {
         row.loopIndex! < 0
       )
         unavailable()
+      const bucket = hits.get(row.userId)
+      if (bucket && row.Season === season && at >= seasonStartMs) {
+        if (historyTime(row.startedOn, at) === null)
+          throw new Error('Invalid saved token history')
+        if (row.damageType === 'Battle') bucket.push(Math.floor(at / 1000))
+      }
       return row
     })
     for (const row of targets as unknown[]) {
@@ -761,33 +767,16 @@ export function computeSavedQueue(args: {
       damageModel,
       bossSequence: sequence
     })
-    const tokenStates = roster.map((member) => {
-      const battles = history
-        .filter(
-          (row) =>
-            row.userId === member.playerId &&
-            row.Season === season &&
-            Date.parse(row.startedOn!) >= seasonStartMs
-        )
-        .map((row) => ({
-          displayName: member.displayName,
-          damageType: row.damageType as 'Battle' | 'Bomb',
-          startedOn: row.startedOn!
-        }))
-      const state = initialSavedTokenState({ seasonStartMs, asOfMs, battles })
-      const used = battles.filter((b) => b.damageType === 'Battle').length
-      const budget = computeSeasonTokenAggregates({
-        players: [
-          { bank: state.available, usedThisSeason: used, recentBattleCount: 0 }
-        ],
-        regenToEnd: Math.floor(horizonSeconds / TWELVE_HOURS_IN_SECONDS),
-        daysRemaining: horizonSeconds / 86400,
-        rateWindowDays: 1,
-        seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS,
-        regenPerDay: 2
-      }).tokensRemaining
-      return { ...member, state, used, budget }
-    })
+    const states = savedTokenStates(
+      [...hits.values()],
+      seasonStartMs,
+      asOfMs,
+      seasonEndMs
+    )
+    const tokenStates = roster.map((member, i) => ({
+      ...member,
+      ...states[i]!
+    }))
     c.running()
     const result = orchestrateMultiStage({
       players: classified,

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { PostgrestClient } from '@supabase/postgrest-js'
 
 const state = vi.hoisted(() => ({
@@ -634,6 +635,52 @@ describe('signed saved assignment intent', () => {
 })
 
 describe('saved replacement payload and canonical budget', () => {
+  it('batches saved replacement in assignment order with an absent player and full history', async () => {
+    state.role = 'officer'
+    state.overrides.player_mapping = ['SYNQUEUE1', 'SYNQUEUE2'].map(
+      (player_id) => ({
+        player_id,
+        guild_code: 'TEST',
+        is_current: true,
+        is_active: true
+      })
+    )
+    state.overrides.EOT_GR_data = Array.from({ length: 28 }, () => ({
+      Guild: 'TEST',
+      Season: '101',
+      userId: 'SYNQUEUE1',
+      damageType: 'Battle',
+      startedOn: AS_OF
+    }))
+    const body = replacement()
+    body.assignments.unshift({
+      player_id: 'SYNQUEUE2',
+      token_allocations: { L1: 1 }
+    })
+    const replay_tokens = vi.fn((_offsets: Uint32Array) =>
+      Float64Array.of(3, 0, 0, 0)
+    )
+    const season_economy = vi.fn((_rows: Float64Array) => new Float64Array())
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      replay_tokens,
+      season_economy
+    })
+    try {
+      const { PUT } =
+        await import('@/app/api/guild-raid/saved-assignments/route')
+      expect((await PUT(request('PUT', body))).status).toBe(422)
+      expect(replay_tokens).toHaveBeenCalledOnce()
+      expect(replay_tokens.mock.calls[0]![0]).toEqual(Uint32Array.of(0, 0, 28))
+      expect(season_economy).toHaveBeenCalledOnce()
+      expect(season_economy.mock.calls[0]![0]).toEqual(
+        Float64Array.of(3, 0, 0, 0, 28, 0)
+      )
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
   it.each([
     ['caller metadata', (body: Row) => ({ ...body, assigned_by: 'forged' })],
     [

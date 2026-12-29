@@ -537,6 +537,32 @@ for (let i = 0; i < 100; i++) {
 
 const replay = plannerBatch('replay_tokens')
 assert.ok(replay)
+// Saved queue and replacement pass whole seconds, then budget in the same order.
+// A capped bank spent at the snapshot and a no-hit bank both report zero next.
+{
+  const hits = [[], [43201], [1, 0], Array(28).fill(0)]
+  const banks = replay(
+    Uint32Array.of(0, 0, 1, 3, 31),
+    Float64Array.from(hits.flat()),
+    0,
+    43201
+  )
+  assert.deepEqual(banks, Float64Array.of(3, 0, 2, 0, 1, 43199, 1, 43199))
+  const rows = Float64Array.from(
+    hits.flatMap((times, i) => [banks[2 * i], times.length, 0])
+  )
+  assert.deepEqual(
+    economy(rows, 1, 0.5, 1, 28, 2),
+    referenceEconomy(
+      Float64Array.of(3, 0, 0, 2, 1, 0, 1, 2, 0, 1, 28, 0),
+      1,
+      0.5,
+      1,
+      28,
+      2
+    )
+  )
+}
 for (const start of [undefined, 0, 100]) {
   for (const now of [-1, 0, 1, 43199, 43200, 43201, 86400, 345601]) {
     const histories = [

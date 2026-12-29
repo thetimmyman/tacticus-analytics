@@ -1,3 +1,5 @@
+import { computeSeasonTokenAggregates } from '@/app/lib/season-forecast/season-token-economy'
+import { replayTokenBanks } from './season-planner/token-replay'
 import {
   calculateTokenAvailability,
   MAX_TOKENS,
@@ -66,7 +68,7 @@ function integer(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value)
 }
 
-function historyTime(value: unknown): number | null {
+export function historyTime(value: unknown, parsed?: number): number | null {
   if (typeof value !== 'string' || value.length > 64) return null
   const parts =
     /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(
@@ -82,10 +84,10 @@ function historyTime(value: unknown): number | null {
   )
     return null
   const calendar = new Date(`${parts[1]}T00:00:00Z`)
-  const at = Date.parse(value)
+  const at = parsed ?? Date.parse(value)
   if (
     !Number.isFinite(calendar.getTime()) ||
-    calendar.toISOString().slice(0, 10) !== parts[1] ||
+    calendar.getUTCDate() !== Number(parts[1]!.slice(-2)) ||
     !instant(at)
   )
     return null
@@ -100,6 +102,38 @@ function playerId(value: unknown): value is string {
     value.trim() === value &&
     !/[\u0000-\u001f\u007f]/u.test(value)
   )
+}
+
+/** Both saved routes supply owned battle buckets in caller order. */
+export function savedTokenStates(
+  histories: number[][],
+  seasonStartMs: number,
+  asOfMs: number,
+  seasonEndMs: number
+) {
+  const states = replayTokenBanks(
+    histories,
+    new Date(seasonStartMs),
+    new Date(asOfMs)
+  )
+  const seconds = (seasonEndMs - asOfMs) / 1000
+  const { players } = computeSeasonTokenAggregates({
+    players: states.map((state, i) => ({
+      bank: state.available,
+      usedThisSeason: histories[i]!.length,
+      recentBattleCount: 0
+    })),
+    regenToEnd: Math.floor(seconds / TWELVE_HOURS_IN_SECONDS),
+    daysRemaining: seconds / 86400,
+    rateWindowDays: 1,
+    seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS,
+    regenPerDay: 2
+  })
+  return states.map((state, i) => ({
+    state,
+    used: histories[i]!.length,
+    budget: players[i]!.tokensRemaining
+  }))
 }
 
 /** Preserve the canonical replay clock, including the no-battle branch. */

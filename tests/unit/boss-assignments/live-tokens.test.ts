@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { derivePlayerTokensFromEntries } from '@/app/lib/boss-assignments/live-tokens'
 import type { GuildRaidEntry } from '@/app/lib/api/tacticus-client'
 
@@ -23,6 +24,57 @@ function entry(
 }
 
 describe('derivePlayerTokensFromEntries', () => {
+  it('batches whole seconds in encounter order, including empty bomb buckets', () => {
+    const replay_tokens = vi.fn(() => Float64Array.of(1, 0, 2, 0))
+    registerWasmSolver({ solve_raid_assignments_json: () => '', replay_tokens })
+    try {
+      const now = NOW.getTime() / 1000
+      const result = derivePlayerTokensFromEntries({
+        entries: [
+          entry({
+            userId: 'second',
+            startedOn: now + 0.75,
+            completedOn: now + 0.9
+          }),
+          entry({
+            userId: 'first',
+            startedOn: NOW.getTime(),
+            damageType: 'Bomb'
+          })
+        ],
+        seasonStart: NOW,
+        currentTime: NOW
+      })
+      expect(result).toEqual({ second: 1, first: 2 })
+      expect(replay_tokens).toHaveBeenCalledExactlyOnceWith(
+        Uint32Array.of(0, 1, 1),
+        Float64Array.of(now),
+        now,
+        now
+      )
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it.each(['startedOn', 'completedOn'])(
+    'rejects invalid %s even on bombs',
+    (field) => {
+      expect(() =>
+        derivePlayerTokensFromEntries({
+          entries: [
+            entry({
+              userId: 'A',
+              damageType: 'Bomb',
+              startedOn: 0,
+              [field]: NaN
+            })
+          ]
+        })
+      ).toThrow(RangeError)
+    }
+  )
+
   it('returns empty object when there are no entries', () => {
     expect(
       derivePlayerTokensFromEntries({ entries: [], currentTime: NOW })

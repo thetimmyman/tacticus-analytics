@@ -457,17 +457,21 @@ describe('caller-bound saved current queue', () => {
     }
   })
 
-  it('initializes both planner batches before calculating the saved queue', async () => {
+  it('batches saved queue replay and budgets and recovers from malformed results', async () => {
     fixture.realHp = false
     const solver = await import('@/app/lib/boss-assignments/init-node-solver')
     const aggregate_damage = vi.fn(() => new Float64Array())
     const classify_players = vi.fn(() => new Float64Array())
+    const replay_tokens = vi.fn(() => new Float64Array())
+    const season_economy = vi.fn(() => new Float64Array())
     const init = vi
       .spyOn(solver, 'initNodeSolver')
       .mockImplementationOnce(async () => {
         wasmLoader.registerWasmSolver({
           solve_raid_assignments_json: () => '',
           aggregate_damage,
+          replay_tokens,
+          season_economy,
           classify_players
         })
         return true
@@ -479,6 +483,8 @@ describe('caller-bound saved current queue', () => {
       expect(response.status).toBe(200)
       expect(aggregate_damage).toHaveBeenCalledOnce()
       expect(classify_players).toHaveBeenCalledOnce()
+      expect(replay_tokens).toHaveBeenCalledOnce()
+      expect(season_economy).toHaveBeenCalledOnce()
     } finally {
       wasmLoader.registerWasmSolver(null)
       init.mockRestore()

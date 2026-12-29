@@ -1,5 +1,7 @@
 import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 import {
+  calculateTokenAvailability,
+  replaySortedBattles,
   getTokenAvailability,
   MAX_TOKENS,
   TWELVE_HOURS_IN_SECONDS as tick
@@ -71,6 +73,46 @@ export function replayTokenBatch(
   } catch {
     return null
   }
+}
+
+/** Owned whole-second buckets. Only the scalar fallback needs a JS sort. */
+export function replayTokenBanks(
+  histories: number[][],
+  start: Date | undefined,
+  snapshot: Date
+) {
+  const result = replayTokenBatch(histories, start, snapshot)
+  const now = Math.floor(snapshot.getTime() / 1000)
+  return histories.map((hits, i) => {
+    if (!result) {
+      const replay = hits.length
+        ? replaySortedBattles(
+            hits.sort((a, b) => a - b),
+            start,
+            now
+          )
+        : calculateTokenAvailability([], start, snapshot)
+      return {
+        available: replay.tokensAvailable,
+        nextRegenAt:
+          replay.tokensAvailable >= MAX_TOKENS
+            ? null
+            : (replay.tokenStatus.refreshTime + tick) * 1000
+      }
+    }
+    const available = result[2 * i]!
+    // Saved hits are bounded by the snapshot. Zero at a tick means a full
+    // interval, but an empty, uncapped bank still runs from season start.
+    const next = hits.length
+      ? now + (result[2 * i + 1] || tick)
+      : start
+        ? Math.floor(start.getTime() / 1000) + tick
+        : now + tick
+    return {
+      available,
+      nextRegenAt: available >= MAX_TOKENS ? null : next * 1000
+    }
+  })
 }
 
 // All players without hits share the empty history. Each simulation owns its state.

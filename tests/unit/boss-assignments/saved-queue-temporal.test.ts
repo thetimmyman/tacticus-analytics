@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { orchestrateMultiStage } from '@/app/lib/boss-assignments/unified-orchestrator'
 import { buildDamageModel } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
 import {
   initialSavedTokenState,
+  savedTokenStates,
   verifySavedQueueTemporalAllocation,
   type SavedQueueTemporalInput
 } from '@/app/lib/boss-assignments/saved-queue-temporal'
@@ -57,6 +59,44 @@ function stage(code: string, hp: number, cap: number): BossStageEntry {
 }
 
 describe('saved queue token feasibility at projected stage starts', () => {
+  it('anchors empty banks at season start and exact ticks at whole snapshot seconds', () => {
+    const start = 999
+    const asOf = 43201888
+    const histories = [[], [43201], [1, 0], Array<number>(28).fill(0)]
+    const calculate = () =>
+      savedTokenStates(
+        histories.map((h) => h.slice()),
+        start,
+        asOf,
+        asOf + 43200000
+      )
+    const expected = [
+      { state: { available: 3, nextRegenAt: null }, used: 0, budget: 4 },
+      { state: { available: 2, nextRegenAt: 86401000 }, used: 1, budget: 3 },
+      { state: { available: 1, nextRegenAt: 86400000 }, used: 2, budget: 2 },
+      { state: { available: 1, nextRegenAt: 86400000 }, used: 28, budget: 0 }
+    ]
+    registerWasmSolver(null)
+    expect(calculate()).toEqual(expected)
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      replay_tokens: () => Float64Array.of(3, 0, 2, 0, 1, 43199, 1, 43199)
+    })
+    try {
+      expect(calculate()).toEqual(expected)
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '',
+        replay_tokens: () => Float64Array.of(2, 0)
+      })
+      expect(savedTokenStates([[]], start, 12345, asOf)[0]!.state).toEqual({
+        available: 2,
+        nextRegenAt: 43200000
+      })
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
   it('refuses canonical allocations that reuse regeneration lost while capped', () => {
     const battles = [
       {
