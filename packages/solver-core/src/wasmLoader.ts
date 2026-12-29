@@ -92,6 +92,14 @@ export interface SolverWasmModule {
     gates: Float64Array,
     heroes: Float64Array
   ): Float64Array
+  investment_top?(
+    demand: Float64Array,
+    gates: Float64Array,
+    heroes: Float64Array,
+    ends: Uint32Array,
+    order: Uint32Array,
+    limit: number
+  ): Float64Array
   progression_strength?(
     units: Float64Array,
     offsets: Uint32Array,
@@ -882,6 +890,7 @@ export function plannerBatch<
     | 'war_team'
     | 'seasonal_replays'
     | 'investment_scores'
+    | 'investment_top'
     | 'progression_strength'
     | 'progression_choices'
     | 'progression_scores'

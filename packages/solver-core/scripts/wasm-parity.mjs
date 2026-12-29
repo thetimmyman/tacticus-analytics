@@ -1090,7 +1090,10 @@ if (!wasmSpecifier) {
   compareSavedHistory(plannerBatch('saved_history'))
   compareSessions(plannerBatch('season_events'))
   compareSpend(plannerBatch('spend_windows'))
-  compareInvestments(plannerBatch('investment_scores'))
+  compareInvestments(
+    plannerBatch('investment_scores'),
+    plannerBatch('investment_top')
+  )
   compareProgressionChoices(plannerBatch('progression_choices'))
   compareReachablePaths(
     plannerBatch('progression_choices'),

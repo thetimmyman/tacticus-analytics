@@ -75,6 +75,68 @@ struct Demand {
 /// missing levels. Return [original demand index, state, unrounded score].
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn investment_scores(demand: &[f64], gates: &[f64], heroes: &[f64]) -> Vec<f64> {
+    let mut output = Vec::with_capacity(heroes.len().min(3 * 16384));
+    if !score_investments(demand, gates, heroes, |_, row| output.extend(row)) {
+        return vec![];
+    }
+    output
+}
+
+/// Exclusive member ends and locale ranks refer to matching heroes in source order.
+/// Return limit slots per member: [hero index, demand index, state, priority].
+/// Pad short lists with -1. Equal names and priorities retain the earlier hero.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn investment_top(
+    demand: &[f64],
+    gates: &[f64],
+    heroes: &[f64],
+    ends: &[u32],
+    order: &[u32],
+    limit: usize,
+) -> Vec<f64> {
+    if !(1..=8).contains(&limit)
+        || !(1..=512).contains(&ends.len())
+        || order.len() > 16384
+        || heroes.len() != 3 * order.len()
+        || ends.last().copied() != Some(order.len() as u32)
+        || !ends.is_sorted()
+    {
+        return vec![];
+    }
+    let mut output = vec![-1.; ends.len() * limit * 4];
+    let slots = output.as_chunks_mut::<4>().0;
+    let mut member = 0;
+    let ok = score_investments(demand, gates, heroes, |i, [entry, state, score]| {
+        // For nonnegative scores this is Math.round, including just below a half.
+        let priority = score.round();
+        if priority == 0. {
+            return;
+        }
+        while i >= ends[member] as usize {
+            member += 1;
+        }
+        let top = &mut slots[member * limit..(member + 1) * limit];
+        let pos = top.partition_point(|&[index, _, _, other]| {
+            other > priority || (other == priority && order[index as usize] <= order[i])
+        });
+        if pos < limit {
+            top[pos..].rotate_right(1);
+            top[pos] = [i as f64, entry, state, priority];
+        }
+    });
+    if ok {
+        output
+    } else {
+        vec![]
+    }
+}
+
+fn score_investments(
+    demand: &[f64],
+    gates: &[f64],
+    heroes: &[f64],
+    mut emit: impl FnMut(usize, [f64; 3]),
+) -> bool {
     let (entries, tail) = demand.as_chunks::<3>();
     let (columns, extra) = gates.as_chunks::<6>();
     let (units, rest) = heroes.as_chunks::<3>();
@@ -86,7 +148,7 @@ pub fn investment_scores(demand: &[f64], gates: &[f64], heroes: &[f64]) -> Vec<f
         || units.len() > 16384
         || !gates.iter().all(|v| v.is_finite())
     {
-        return vec![];
+        return false;
     }
     let mut groups: Vec<Demand> = Vec::new();
     for (i, &[id, column, value]) in entries.iter().enumerate() {
@@ -102,7 +164,7 @@ pub fn investment_scores(demand: &[f64], gates: &[f64], heroes: &[f64]) -> Vec<f
             || !value.is_finite()
             || value < 0.
         {
-            return vec![];
+            return false;
         }
         if id as usize > groups.len() {
             groups.push(Demand {
@@ -121,10 +183,9 @@ pub fn investment_scores(demand: &[f64], gates: &[f64], heroes: &[f64]) -> Vec<f
             }
         }
     }
-    let mut output = Vec::with_capacity(heroes.len());
-    for &[id, rank, ability] in units {
+    for (i, &[id, rank, ability]) in units.iter().enumerate() {
         if id.fract() != 0. || id < 1. || id > groups.len() as f64 {
-            return vec![];
+            return false;
         }
         let group = &groups[id as usize - 1];
         // Unknown outranks both Invalid and Optimal. Equal weights keep the first entry.
@@ -149,14 +210,51 @@ pub fn investment_scores(demand: &[f64], gates: &[f64], heroes: &[f64]) -> Vec<f
                 break;
             }
         }
-        output.extend([best.0 as f64, f64::from(best.1), group.total * best.2]);
+        let score = group.total * best.2;
+        if !score.is_finite() {
+            return false;
+        }
+        emit(i, [best.0 as f64, f64::from(best.1), score]);
     }
-    output
+    true
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{investment_scores, progression_strength};
+    use super::{investment_scores, investment_top, progression_strength};
+
+    #[test]
+    fn top_rounds_before_name_and_source_ties_and_skips_empty_members() {
+        let entries = [
+            [1., 0., 5.9],
+            [2., 0., 2.],
+            [3., 0., 2.0_f64.next_down()],
+            [4., 0., 6.],
+        ];
+        let demand = entries.as_flattened();
+        let units = [1., 2., 2., 3., 4., 3., 1.].map(|id| [id, 0., 0.]);
+        let order = [2, 1, 1, 0, 3, 0, 0];
+        let run =
+            |ends: &[u32], n| investment_top(demand, &[], units.as_flattened(), ends, &order, n);
+        assert_eq!(
+            run(&[5, 5, 7], 2),
+            [
+                [4., 3., 0., 2.],
+                [1., 1., 0., 1.],
+                [-1.; 4],
+                [-1.; 4],
+                [6., 0., 0., 1.],
+                [-1.; 4],
+            ]
+            .as_flattened()
+        );
+        assert!(run(&[6, 5, 7], 2).is_empty());
+        assert!(run(&[6], 2).is_empty());
+        assert!(run(&[7], 9).is_empty());
+        assert!(run(&[7], 0).is_empty());
+        assert!(investment_top(demand, &[], units.as_flattened(), &[7], &order[..6], 1).is_empty());
+    }
+
     #[test]
     fn machines_ignore_rank_and_extra_levels() {
         let gates = [12., 15., 18., 30., 42., 50.];

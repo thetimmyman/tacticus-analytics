@@ -102,3 +102,55 @@ it('packs demand once and only matches owned units across a full roster workload
     rankMemberInvestments(roster.slice(0, 1), rows, 3, null)
   )
 })
+
+it('takes only ranked winners across empty members and keeps the first collation tie', () => {
+  const rows = demand.map((entry) => ({ ...entry, heroName: 'Unit A' }))
+  const heroes = Array.from({ length: 64 }, (_, i) => ({
+    ...hero,
+    heroName: i === 62 ? 'Álpha' : i === 63 ? 'A\u0301lpha' : 'Beta',
+    rankName: 'rank-' + i
+  }))
+  const roster = members.map((member) => ({ ...member, heroStates: heroes }))
+  roster.splice(1, 0, { ...roster[0]!, playerId: 'empty', heroStates: [] })
+  const reference = rankMemberInvestments(roster, rows, 1, null)
+  expect(reference).toHaveLength(8)
+  expect(reference[0]).toMatchObject({
+    currentRank: 'rank-62',
+    priorityScore: 256
+  })
+  const winners = Float64Array.from(
+    roster.flatMap((_, i) =>
+      i === 1 ? [-1, -1, -1, -1] : [Math.max(0, i - 1) * 64 + 62, 0, 1, 256]
+    )
+  )
+  const top = vi.fn(
+    (
+      _demand: Float64Array,
+      _gates: Float64Array,
+      _units: Float64Array,
+      _ends: Uint32Array,
+      _order: Uint32Array,
+      _limit: number
+    ) => winners
+  )
+  const legacy = vi.fn(() => new Float64Array())
+  expect(rankMemberInvestments(roster, rows, 1, legacy, top)).toEqual(reference)
+  expect(top).toHaveBeenCalledTimes(1)
+  expect(legacy).not.toHaveBeenCalled()
+  const [, , , ends, order, limit] = top.mock.calls[0]!
+  expect(Array.from(ends)).toEqual([64, 64, 128, 192, 256, 320, 384, 448, 512])
+  expect(order[62]).toBe(order[63])
+  expect(order[62]).toBeLessThan(order[0]!)
+  expect(limit).toBe(1)
+  rankMemberInvestments(members, demand, 1, legacy, top)
+  expect(top).toHaveBeenCalledTimes(1)
+  expect(legacy).toHaveBeenCalledTimes(1)
+  // A winner from a different member invalidates the whole batch.
+  winners[8] = 62
+  expect(rankMemberInvestments(roster, rows, 1, null, top)).toEqual(reference)
+  expect(
+    rankMemberInvestments(roster, rows, 1, null, () => {
+      throw new Error('unavailable')
+    })
+  ).toEqual(reference)
+})

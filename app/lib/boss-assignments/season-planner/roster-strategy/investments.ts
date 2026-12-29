@@ -241,7 +241,8 @@ export const buildInvestments = async (args: {
     })),
     demand,
     args.limitPerMember,
-    plannerBatch('investment_scores')
+    plannerBatch('investment_scores'),
+    plannerBatch('investment_top')
   )
 }
 
@@ -253,7 +254,8 @@ export function rankMemberInvestments(
   }[],
   demand: InvestmentDemand[],
   limit: number,
-  run: SolverWasmModule['investment_scores'] | null
+  run: SolverWasmModule['investment_scores'] | null,
+  top?: SolverWasmModule['investment_top'] | null
 ) {
   const batch = investmentBatch(
     members,
@@ -262,7 +264,8 @@ export function rankMemberInvestments(
     run,
     normalizeIdentifier,
     getStrengthThresholdsForRaritySet,
-    describeInvestmentStep
+    describeInvestmentStep,
+    top
   )
   if (batch) return batch
   return members.flatMap((member) => {
