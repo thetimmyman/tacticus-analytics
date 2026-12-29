@@ -1,5 +1,11 @@
 /** Rows come from the pre-writeback snapshot; write-back is guarded by fetch time and never fails the run. */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+
+vi.mock('@/app/lib/boss-assignments/init-node-solver', () => ({
+  initNodeSolver: vi.fn(async () => false)
+}))
 
 const { writeBackMock } = vi.hoisted(() => ({ writeBackMock: vi.fn() }))
 
@@ -65,6 +71,7 @@ type MockChain = {
 }
 
 function makeDb(opts: {
+  battles?: AuditInsertRow[]
   keyHolders: KeyHolderRow[]
   rpcTokenState: Envelope
   auditSnapshotRows?: AuditInsertRow[]
@@ -89,6 +96,8 @@ function makeDb(opts: {
         let envelope: Envelope
         if (table === 'player_mapping') {
           envelope = { data: opts.keyHolders, error: null }
+        } else if (table === 'EOT_GR_data') {
+          envelope = { data: opts.battles ?? [], error: null }
         } else if (table === 'token_audit_snapshots') {
           envelope = inserted
             ? { error: null }
@@ -158,11 +167,13 @@ const RPC_ROW_PRE_S2 = {
 }
 
 async function setup(opts: {
+  battles?: AuditInsertRow[]
   keyHolders?: KeyHolderRow[]
   rpcTokenState?: Envelope
   auditSnapshotRows?: AuditInsertRow[]
 }) {
   const harness = makeDb({
+    battles: opts.battles,
     keyHolders: opts.keyHolders ?? [MEMBER],
     rpcTokenState: opts.rpcTokenState ?? {
       data: [RPC_ROW_PRE_S2],
@@ -204,6 +215,165 @@ async function run(
 describe('runTokenAuditForGuild snapshot write-back (Phase 3 S1)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    registerWasmSolver(null)
+  })
+
+  it('keeps duplicate cron samples in order but packs their shared history once', async () => {
+    const { insertedBatches } = await setup({
+      keyHolders: [
+        MEMBER,
+        MEMBER_TWO,
+        { ...MEMBER, display_name: 'Another sample' }
+      ],
+      battles: [
+        {
+          userId: 'p1',
+          displayName: 'Old name',
+          damageType: 'Battle',
+          Season: '100',
+          startedOn: '2026-06-01T01:00:00Z'
+        }
+      ]
+    })
+    const { runTokenAudit } =
+      await import('@/app/lib/token-audit/run-token-audit')
+    const options = {
+      now: new Date('2026-06-01T01:00:01.555Z'),
+      forceMode: 'daily' as const
+    }
+    const expected = await runTokenAudit(options)
+    expect(expected.total_rows).toBe(3)
+    const tokens = await import('@/app/lib/calculations/token-calculation')
+    const fallback = vi.spyOn(tokens, 'calculateTokenAvailability')
+    const replay = vi.fn(() => Float64Array.of(1, 39599, 2, 0))
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      replay_tokens: replay
+    })
+    expect(await runTokenAudit(options)).toEqual(expected)
+    expect(insertedBatches[1]).toEqual(insertedBatches[0])
+    expect(replay).toHaveBeenCalledTimes(1)
+    expect(fallback).not.toHaveBeenCalled()
+  })
+
+  it('skips initialization when the only successful history contains bombs', async () => {
+    const hit = {
+      userId: 'p1',
+      displayName: 'Shared',
+      damageType: 'Bomb',
+      Season: '100',
+      startedOn: '2026-06-01T01:00:00Z'
+    }
+    const { runTokenAuditForGuild, insertedBatches } = await setup({
+      keyHolders: [MEMBER_TWO, MEMBER],
+      battles: [hit, { ...hit, userId: 'p2', damageType: 'Battle' }]
+    })
+    const { getPlayerApiKey } =
+      await import('@tacticus/app-core/api-key-helper')
+    vi.mocked(getPlayerApiKey).mockResolvedValueOnce(null)
+    await runTokenAuditForGuild({
+      guildCode: 'TEST',
+      forceMode: 'daily',
+      now: new Date(hit.startedOn)
+    })
+    expect(insertedBatches[0]).toMatchObject([
+      {
+        player_id: 'p1',
+        battle_rows_seen: 1,
+        replay_tokens: 2,
+        replay_token_next_seconds: null
+      }
+    ])
+    expect(initNodeSolver).not.toHaveBeenCalled()
+  })
+
+  it('batches successful identities once and rejects a malformed tail for the whole audit', async () => {
+    const hit = {
+      userId: 'p1',
+      displayName: 'Shared',
+      damageType: 'Battle',
+      startedOn: '2026-06-01T02:00:00.999Z',
+      Season: '100'
+    }
+    const { runTokenAuditForGuild, insertedBatches } = await setup({
+      keyHolders: [
+        MEMBER,
+        MEMBER_TWO,
+        { ...MEMBER, player_id: 'missing' },
+        { ...MEMBER, player_id: 'failed' }
+      ],
+      battles: [
+        hit,
+        { ...hit, userId: null },
+        { ...hit, displayName: null },
+        { ...hit, userId: 'failed' },
+        { ...hit, userId: 'outside' },
+        { ...hit, Season: '99', startedOn: '2026-06-01T01:00:00Z' },
+        hit,
+        { ...hit, damageType: 'Bomb' },
+        { ...hit, userId: 'p2', damageType: 'Bomb' }
+      ]
+    })
+    const { tacticusAPI } = await import('@/app/lib/api/tacticus-client')
+    const audit = async () => {
+      vi.mocked(tacticusAPI.getPlayerWithRetry)
+        .mockResolvedValueOnce(LIVE_API_RESPONSE as never)
+        .mockResolvedValueOnce(LIVE_API_RESPONSE as never)
+        .mockResolvedValueOnce(LIVE_API_RESPONSE as never)
+        .mockRejectedValueOnce(new Error('offline'))
+      const summary = await runTokenAuditForGuild({
+        guildCode: 'TEST',
+        forceMode: 'daily',
+        now: new Date('2026-06-01T12:00:00.999Z')
+      })
+      expect(summary.result?.live_fetched).toBe(3)
+      return insertedBatches.at(-1)
+    }
+    const expected = await audit()
+    expect(expected).toMatchObject([
+      {
+        player_id: 'p1',
+        battle_rows_seen: 3,
+        replay_tokens: 1,
+        replay_token_next_seconds: null,
+        replay_tokens_delta: -1
+      },
+      {
+        player_id: 'p2',
+        battle_rows_seen: 1,
+        replay_tokens: 3,
+        replay_token_next_seconds: null
+      },
+      {
+        player_id: 'missing',
+        battle_rows_seen: 0,
+        replay_tokens: 3,
+        replay_token_next_seconds: null
+      }
+    ])
+    const replay = vi.fn(() => Float64Array.of(1, 0, 3, 0, 3, 0))
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      replay_tokens: replay
+    })
+    vi.mocked(initNodeSolver).mockClear()
+    expect(await audit()).toEqual(expected)
+    expect(initNodeSolver).toHaveBeenCalledTimes(1)
+    expect(replay).toHaveBeenCalledTimes(1)
+    const anchor = Date.parse('2026-06-01T00:00:00Z') / 1000
+    expect(replay).toHaveBeenCalledWith(
+      Uint32Array.of(0, 3, 3, 3),
+      Float64Array.of(anchor + 7200, anchor + 3600, anchor + 7200),
+      anchor,
+      anchor + 43200
+    )
+    replay.mockReturnValueOnce(Float64Array.of(2, 1, 3, 0, 4, 0))
+    expect(await audit()).toEqual(expected)
+    expect(replay).toHaveBeenCalledTimes(2)
   })
 
   it('writes back the live reading AFTER the audit row is built, using the pre-writeback snapshot', async () => {
