@@ -1,10 +1,22 @@
 import { describe, it, expect, vi } from 'vitest'
+import { planSeason } from './planner-engine'
+import {
+  buildInitialRaidState,
+  buildPlayers,
+  buildStageTemplates,
+  FIXTURE_PROGRESSION,
+  FIXTURE_STAMINA,
+  MS0,
+  PER_TOKEN_DAMAGE,
+  runFixturePlan
+} from './planner-fixtures'
 import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
   computeRosterEncounterDamagePerToken,
   rosterEncounterMeans,
+  seasonDamage,
   type DamageRecord
 } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import { computeRemainingBossSequence } from '@/app/lib/boss-assignments/season-sequence'
@@ -592,6 +604,95 @@ it('skips small batches and recovers from a malformed or throwing solver', () =>
       Array(16).fill(10)
     )
     expect(batch).toHaveBeenCalledTimes(2)
+  } finally {
+    registerWasmSolver(null)
+  }
+})
+
+it('shares the sequence projection with token decisions and falls back for snapshot differences', () => {
+  const model = buildDamageModel([], { referenceAt: '2026-07-01T00:00:00Z' })
+  const roster = Array.from({ length: 16 }, (_, i) => 'member-' + i)
+  const targets = roster.map((stageCode) => ({
+    stageCode,
+    bossName: 'BossA',
+    encounterId: 0
+  }))
+  model.byPlayerOverall.set('member-1', { expectedDamage: 7, sampleCount: 1 })
+  model.byPlayerOverall.set('extra', { expectedDamage: 3, sampleCount: 1 })
+  const result = new Float64Array(16 + 256)
+  result.fill(7, 0, 16)
+  for (let i = 0; i < 16; i++) result[16 + i * 16 + 1] = 7
+  const run = vi.fn(() => result)
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    encounter_projections: run
+  })
+  try {
+    const plan = seasonDamage(model, roster)
+    expect(plan.encounterMeans(targets)).toEqual(Array(16).fill(7))
+    const read = vi.spyOn(model.byPlayerOverall, 'get')
+    const encounter = { ...targets[2]! }
+    for (const playerId of ['member-1', 'member-0', 'member-1'])
+      expect(plan.estimateDamage({ playerId, encounter })).toBe(
+        playerId === 'member-1' ? 7 : 0
+      )
+    expect(read).not.toHaveBeenCalled()
+    expect(plan.estimateDamage({ playerId: 'extra', encounter })).toBe(3)
+    expect(
+      plan.estimateDamage({
+        playerId: 'member-1',
+        encounter: { ...encounter, bossName: 'BossB' }
+      })
+    ).toBe(7)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(run).toHaveBeenCalledOnce()
+    read.mockRestore()
+    run.mockReturnValue(new Float64Array([NaN]))
+    expect(plan.encounterMeans(targets)).toEqual(Array(16).fill(7))
+    expect(plan.estimateDamage({ playerId: 'member-1', encounter })).toBe(7)
+  } finally {
+    registerWasmSolver(null)
+  }
+})
+
+it('preserves the complete season across stage and loop changes', () => {
+  const model = buildDamageModel([], {
+    referenceAt: new Date(MS0).toISOString()
+  })
+  const players = buildPlayers()
+  const roster = Array.from({ length: 30 }, (_, i) => 'p' + (i + 1))
+  const stageTemplates = buildStageTemplates(true)
+  const targets = stageTemplates.flatMap(({ stageCode, encounters }) =>
+    Object.values(encounters).map(({ bossName }, encounterId) => ({
+      stageCode,
+      bossName,
+      encounterId
+    }))
+  )
+  const run = vi.fn(() => new Float64Array(9 + 270).fill(PER_TOKEN_DAMAGE))
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    encounter_projections: run
+  })
+  try {
+    const damage = seasonDamage(model, roster)
+    damage.encounterMeans(targets)
+    expect(
+      planSeason({
+        players,
+        initialRaidState: buildInitialRaidState(true),
+        stageTemplates,
+        options: {
+          snapshotAt: MS0,
+          seasonEndAt: MS0 + 10 * 86400000,
+          stamina: FIXTURE_STAMINA,
+          optionalSpendMinHpMultiplier: 1.25
+        },
+        estimateDamage: damage.estimateDamage,
+        progressionConfig: FIXTURE_PROGRESSION
+      })
+    ).toEqual(runFixturePlan(true))
+    expect(run).toHaveBeenCalledOnce()
   } finally {
     registerWasmSolver(null)
   }

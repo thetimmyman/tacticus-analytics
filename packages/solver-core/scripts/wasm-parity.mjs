@@ -948,6 +948,7 @@ if (!wasmSpecifier) {
   const signals = plannerBatch('projection_signals')
   const fits = plannerBatch('candidate_fits')
   const encounterMeans = plannerBatch('encounter_means')
+  const projections = plannerBatch('encounter_projections')
   const hourly = plannerBatch('boss_hourly')
   const loopsBatch = plannerBatch('boss_loops')
   const historyBatch = plannerBatch('historical_performance')
@@ -968,7 +969,7 @@ if (!wasmSpecifier) {
   registerWasmSolver(null)
   compareGuildReplay(guildReplayBatch)
   registerWasmSolver(null)
-  compareEncounterMeans(encounterMeans)
+  compareEncounterMeans(encounterMeans, projections)
   compareProjection(signals, fits)
   registerWasmSolver(null)
   const explicitSpecifier = new URL(

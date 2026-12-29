@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { registerWasmSolver } from '../src/wasmLoader.ts'
 import { batchEncounterMeans } from '../../../app/lib/boss-assignments/season-planner/encounter-means.ts'
 
-export function compareEncounterMeans(batch) {
+export function compareEncounterMeans(batch, projections) {
   assert.equal(typeof batch, 'function')
+  assert.equal(typeof projections, 'function')
   const roster = Array.from({ length: 30 }, (_, i) => 'member-' + (i % 29))
   const targets = Array.from({ length: 150 }, (_, i) => ({
     stage: i % 15,
@@ -26,34 +27,39 @@ export function compareEncounterMeans(batch) {
     }
     model.byPlayerTarget.set(id, row)
   }
+  function resolve(id, target) {
+    const key = keyOf(target)
+    return (
+      model.byPlayerTarget.get(id)?.get(key)?.expectedDamage ||
+      model.byPlayerOverall.get(id)?.expectedDamage ||
+      model.byGuildTarget.get(key)?.expectedDamage ||
+      0
+    )
+  }
   function estimate(target) {
-    const hits = roster
-      .map((id) => {
-        const key = keyOf(target)
-        return (
-          model.byPlayerTarget.get(id)?.get(key)?.expectedDamage ||
-          model.byPlayerOverall.get(id)?.expectedDamage ||
-          model.byGuildTarget.get(key)?.expectedDamage
-        )
-      })
-      .filter(Boolean)
+    const hits = roster.map((id) => resolve(id, target)).filter(Boolean)
     return hits.length ? hits.reduce((a, b) => a + b, 0) / hits.length : null
   }
   const expected = targets.map(estimate)
-  function median(run) {
+  function median(run, reference = expected) {
     const samples = []
     for (let i = 0; i < 21; i++) {
       const start = performance.now()
       const result = run()
       samples.push(performance.now() - start)
-      assert.deepEqual(result, expected)
+      assert.deepEqual(result, reference)
     }
     return samples.sort((a, b) => a - b)[10].toFixed(3)
   }
   const scalar = median(() => targets.map(estimate))
   let calls = 0
+  let projected = 0
   registerWasmSolver({
     solve_raid_assignments_json: () => '',
+    encounter_projections: (...args) => {
+      projected++
+      return projections(...args)
+    },
     encounter_means: (...args) => {
       calls++
       return batch(...args)
@@ -65,6 +71,40 @@ export function compareEncounterMeans(batch) {
     )
   )
   assert.equal(calls, 21)
+  // A target decision and spend share an encounter object. Later loops
+  // have new objects even when the normalized target repeats.
+  const attacks = Array.from({ length: 900 }, (_, i) => [
+    roster[i % roster.length],
+    targets[Math.floor(i / 6)]
+  ])
+  function simulate(retain) {
+    let lookup = resolve
+    const means = batchEncounterMeans(
+      model,
+      roster,
+      targets,
+      keyOf,
+      () => assert.fail('unexpected fallback'),
+      retain
+        ? (index) => {
+            lookup = index
+          }
+        : undefined
+    )
+    const hits = []
+    for (const [id, target] of attacks)
+      hits.push(lookup(id, target), lookup(id, target))
+    return { means, hits }
+  }
+  const baseline = simulate(false)
+  const prior = median(() => simulate(false), baseline)
+  const shared = median(() => simulate(true), baseline)
+  assert.equal(projected, 21)
+  assert.equal(calls, 43)
+  console.log(
+    'Season means and 1800 damage lookups including packing, median ms',
+    { prior, shared }
+  )
   console.log(
     `Encounter means, 30 members x 150 targets (45 distinct), median ms including packing and lookup: scalar ${scalar}, batch ${packed}`
   )

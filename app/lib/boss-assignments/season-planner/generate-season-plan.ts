@@ -36,8 +36,7 @@ import {
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
-  rosterEncounterMeans,
-  estimateDamage,
+  seasonDamage,
   type DamageRecord
 } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import { loadPlanTargetSignalsForSeason } from '@/app/lib/boss-assignments/resolve-officer-targets'
@@ -326,6 +325,7 @@ export async function generateSeasonPlanForGuild(args: {
   // Must not be 0, or every stage renders as 'hard' / 0 tokens.
   const guildAvgTokenDamage = computeMeanDamagePerBattle(damageRecords)
 
+  const damage = seasonDamage(damageModel, rosterPlayerIds)
   const remainingBossSequence = computeRemainingBossSequence({
     progressionConfig,
     currentStageCode: snapshot.stageCode,
@@ -339,8 +339,7 @@ export async function generateSeasonPlanForGuild(args: {
       prime2RemainingHp: snapshot.encounters.prime2.remainingHp
     },
     skippedPrimes,
-    encounterMeans: (target) =>
-      rosterEncounterMeans(damageModel, rosterPlayerIds, target),
+    encounterMeans: damage.encounterMeans,
     // Budget only; the sim books tokens against real HP.
     officerTargets
   })
@@ -503,15 +502,7 @@ export async function generateSeasonPlanForGuild(args: {
       optionalSpendMinHpMultiplier: args.optionalSpendMinHpMultiplier ?? 1.25,
       seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS
     },
-    estimateDamage: ({ playerId, encounter }) => {
-      const est = estimateDamage(damageModel, {
-        playerId,
-        bossName: encounter.bossName,
-        stageCode: encounter.stageCode,
-        encounterId: encounter.encounterId
-      })
-      return est.expectedDamage ?? 0
-    },
+    estimateDamage: damage.estimateDamage,
     progressionConfig
   })
 

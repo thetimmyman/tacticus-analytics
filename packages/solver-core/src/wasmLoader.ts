@@ -108,6 +108,11 @@ export interface SolverWasmModule {
     end: number
   ): Float64Array
   candidate_fits?(rows: Float64Array, width: number): Float64Array
+  encounter_projections?(
+    overall: Float64Array,
+    guild: Float64Array,
+    specific: Float64Array
+  ): Float64Array
   encounter_means?(
     overall: Float64Array,
     guild: Float64Array,
@@ -677,6 +682,7 @@ export function plannerBatch<
     | 'guild_replay'
     | 'herald_top'
     | 'encounter_means'
+    | 'encounter_projections'
     | 'projection_signals'
     | 'candidate_fits'
     | 'roster_summaries'

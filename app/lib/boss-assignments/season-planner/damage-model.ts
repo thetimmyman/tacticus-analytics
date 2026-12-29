@@ -338,17 +338,48 @@ export function computeRosterEncounterDamagePerToken(
   return count > 0 ? sum / count : null
 }
 
+type Target = Parameters<typeof makeDamageTargetKey>[0]
+type Lookup = (id: string, target: Target) => number | undefined
+
+/** Share only this plan's projected damage between sequence budgets and attacks. */
+export function seasonDamage(model: DamageModel, roster: readonly string[]) {
+  let lookup: Lookup | undefined
+  return {
+    encounterMeans(targets: readonly Target[]) {
+      lookup = undefined
+      return rosterEncounterMeans(model, roster, targets, (index) => {
+        lookup = index
+      })
+    },
+    estimateDamage({
+      playerId,
+      encounter
+    }: {
+      playerId: string
+      encounter: Target
+    }) {
+      return (
+        lookup?.(playerId, encounter) ??
+        estimateDamage(model, { ...encounter, playerId }).expectedDamage ??
+        0
+      )
+    }
+  }
+}
+
 /** Collapse repeated loops by normalized target, retaining roster order and multiplicity. */
 export function rosterEncounterMeans(
   model: DamageModel,
   roster: readonly string[],
-  targets: readonly Parameters<typeof makeDamageTargetKey>[0][]
+  targets: readonly Target[],
+  retain?: (index: Lookup) => void
 ): (number | null)[] {
   return batchEncounterMeans(
     model,
     roster,
     targets,
     makeDamageTargetKey,
-    (target) => computeRosterEncounterDamagePerToken(model, roster, target)
+    (target) => computeRosterEncounterDamagePerToken(model, roster, target),
+    retain
   )
 }
