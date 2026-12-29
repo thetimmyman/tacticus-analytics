@@ -191,6 +191,45 @@ export function validateDataTypes(
 
 type RarityKey = keyof typeof RARITY_BASE_TIERS
 
+/** The same eight values drive the incremental probe and the database write. */
+export function projectRaidConflict(
+  entry: RawRaidEntry,
+  guildCode: string,
+  season: string
+) {
+  // Drop rather than default to 0 (a phantom main-boss row), as the edge path does.
+  const encounterIndexValue = toNumberValue(entry.encounterIndex)
+  if (encounterIndexValue === null) {
+    return null
+  }
+  const encounterIndex = Math.trunc(encounterIndexValue)
+
+  const userId = toStringValue(entry.userId, '').trim()
+  const normalizedDamageType = (toStringValue(entry.damageType, 'Battle') ||
+    'Battle') as 'Battle' | 'Bomb'
+
+  return {
+    Guild: String(guildCode),
+    Season: String(season),
+    userId: userId,
+    encounterId: encounterIndex,
+    damageType: normalizedDamageType,
+    damageDealt: Math.max(0, Math.trunc(toNumberValue(entry.damageDealt) ?? 0)),
+    // Never null: the dedup index is NULLS DISTINCT, so a null would re-insert
+    // the battle every sync.
+    startedOn: truncateIsoToWholeSecond(
+      toIsoTimestampOrNull(entry.startedOn) ??
+        toIsoTimestampOrNull(entry.timestamp) ??
+        processTimestamp(entry.startedOn ?? entry.timestamp)
+    ),
+    completedOn: truncateIsoToWholeSecond(
+      toIsoTimestampOrNull(entry.completedOn) ??
+        toIsoTimestampOrNull(entry.timestamp) ??
+        processTimestamp(entry.completedOn ?? entry.timestamp)
+    )
+  }
+}
+
 export function processRaidEntry(
   entry: RawRaidEntry,
   guildCode: string,
@@ -205,7 +244,9 @@ export function processRaidEntry(
     clusterId = null
   }
 
-  const userId = toStringValue(entry.userId, '').trim()
+  const conflict = projectRaidConflict(entry, guildCode, season)
+  if (!conflict) return null
+  const { userId, encounterId: encounterIndex } = conflict
   const rawUsername = toStringValue(entry.username, '').trim()
 
   // Upstream `Player#XXXXXX` privacy aliases and tombstones are never promoted to a display name.
@@ -226,13 +267,6 @@ export function processRaidEntry(
   } else {
     displayName = 'Unknown'
   }
-
-  // Drop rather than default to 0 (a phantom main-boss row), as the edge path does.
-  const encounterIndexValue = toNumberValue(entry.encounterIndex)
-  if (encounterIndexValue === null) {
-    return null
-  }
-  const encounterIndex = Math.trunc(encounterIndexValue)
 
   let bossName: string
   if (encounterIndex === 0) {
@@ -267,35 +301,15 @@ export function processRaidEntry(
 
   const loopIndex = loopIndexFromTier(tier)
 
-  const normalizedDamageType = (toStringValue(entry.damageType, 'Battle') ||
-    'Battle') as 'Battle' | 'Bomb'
-
   return {
-    Guild: String(guildCode),
-    Season: String(season),
-    userId: userId,
+    ...conflict,
     displayName: displayName,
     Name: bossName,
     type: toStringValue(entry.type, ''),
     encounterType: toStringValue(entry.encounterType, 'Unknown') || 'Unknown',
-    encounterId: encounterIndex,
     encounterIndex: encounterIndex,
-    damageType: normalizedDamageType,
-    damageDealt: Math.max(0, Math.trunc(toNumberValue(entry.damageDealt) ?? 0)),
     remainingHp: Math.max(0, Math.trunc(toNumberValue(entry.remainingHp) ?? 0)),
     maxHp: enemyHp,
-    // Never null: the dedup index is NULLS DISTINCT, so a null would re-insert
-    // the battle every sync.
-    startedOn: truncateIsoToWholeSecond(
-      toIsoTimestampOrNull(entry.startedOn) ??
-        toIsoTimestampOrNull(entry.timestamp) ??
-        processTimestamp(entry.startedOn ?? entry.timestamp)
-    ),
-    completedOn: truncateIsoToWholeSecond(
-      toIsoTimestampOrNull(entry.completedOn) ??
-        toIsoTimestampOrNull(entry.timestamp) ??
-        processTimestamp(entry.completedOn ?? entry.timestamp)
-    ),
     timestamp: new Date().toISOString(),
     rarity: rarity,
     tier: tier,
