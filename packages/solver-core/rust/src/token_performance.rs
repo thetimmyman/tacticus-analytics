@@ -190,6 +190,72 @@ pub fn target_scores(lengths: &[u32], rows: &[f64]) -> Vec<f64> {
     reduce_targets::<false>(lengths, rows)
 }
 
+/// Saved roster, in caller order. Rows carry tokens, one-based tier, score
+/// (NaN when unscored) and expected tokens. Only scored rows contribute to
+/// expected tokens and the weighted mean. Tier pairs retain first-use order.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn saved_leaderboard(lengths: &[u32], rows: &[f64]) -> Vec<f64> {
+    let (mut bosses, tail) = rows.as_chunks::<4>();
+    if !tail.is_empty() || lengths.len() > 30 || bosses.len() > 900 {
+        return vec![];
+    }
+    let mut result = Vec::with_capacity(lengths.len() * 13);
+    for &length in lengths {
+        if length > 30 || length as usize > bosses.len() {
+            return vec![];
+        }
+        let (player, rest) = bosses.split_at(length as usize);
+        bosses = rest;
+        let mut totals = [0.; 5];
+        let mut tiers = [[0.; 2]; 4];
+        let mut slots = [None; 4];
+        let mut used = 0;
+        let mut weight = 0.;
+        for &[tokens, tier, score, expected] in player {
+            if tokens.fract() != 0.
+                || !(0.0..=10_000.).contains(&tokens)
+                || tier.fract() != 0.
+                || !(1.0..=4.).contains(&tier)
+                || score.is_infinite()
+                || score < 0.
+                || !expected.is_finite()
+                || expected < 0.
+            {
+                return vec![];
+            }
+            if tokens == 0. {
+                continue;
+            }
+            let slot = *slots[tier as usize - 1].get_or_insert_with(|| {
+                used += 1;
+                used - 1
+            });
+            tiers[slot][0] = tier;
+            tiers[slot][1] += 1.;
+            totals[0] += 1.;
+            totals[2] += tokens;
+            if !score.is_nan() {
+                totals[1] += 1.;
+                totals[3] += expected;
+                totals[4] += score * tokens;
+                weight += tokens;
+            }
+        }
+        if weight > 0. {
+            totals[4] /= weight;
+        }
+        if !totals[3].is_finite() || !totals[4].is_finite() {
+            return vec![];
+        }
+        result.extend(totals);
+        result.extend_from_slice(tiers.as_flattened());
+    }
+    if !bosses.is_empty() {
+        return vec![];
+    }
+    result
+}
+
 /// Append player-local worst and best indices (-1 for no score). A boss can
 /// have a score but no eligible weight. Only a missing score uses NaN.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
@@ -345,6 +411,31 @@ mod tests {
 #[cfg(test)]
 mod score_tests {
     use super::*;
+    #[test]
+    fn leaderboard_separates_unscored_tokens_and_preserves_tier_order() {
+        let rows = [
+            [0., 1., 1., 7.],
+            [2., 4., f64::NAN, 9.],
+            [3., 2., 2., 3.],
+            [1., 1., 0., 4.],
+            [1., 4., f64::NAN, 0.],
+            [5., 3., f64::NAN, 6.],
+        ];
+        let rows = rows.as_flattened();
+        assert_eq!(
+            saved_leaderboard(&[5, 1], rows),
+            [
+                4., 2., 7., 7., 1.5, 4., 2., 2., 1., 1., 1., 0., 0., 1., 0., 5., 0., 0., 3., 1.,
+                0., 0., 0., 0., 0., 0.
+            ]
+        );
+        assert!(saved_leaderboard(&[5], rows).is_empty());
+        assert!(saved_leaderboard(&[7], rows).is_empty());
+        assert!(saved_leaderboard(&[6], &rows[1..]).is_empty());
+        assert!(saved_leaderboard(&[1], &[1., 5., 0., 0.]).is_empty());
+        assert!(saved_leaderboard(&[1], &[1., 1., f64::INFINITY, 0.]).is_empty());
+        assert!(saved_leaderboard(&[31], &[1.; 124]).is_empty());
+    }
     #[test]
     fn independent_samples_and_missing_denominators() {
         let rows = [20., 2., 8., 12., 3., 10., 1., 0., 5., 0.];

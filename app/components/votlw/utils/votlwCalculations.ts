@@ -800,8 +800,9 @@ export async function calculateVOTLWPoints(
 }
 
 export type AwardBatch = (
-  rows: BattleEntry[]
-) => Promise<PlayerStats | undefined>
+  rows: BattleEntry[],
+  offenders?: ReadonlySet<string>
+) => Promise<{ playerStats: PlayerStats; setWinners?: SetWinner[] } | undefined>
 
 export async function scoreSeason(
   normalizedBattleData: BattleEntry[],
@@ -825,11 +826,18 @@ export async function scoreSeason(
       options?.mostImprovedOverride
     )
 
+  const summary = batch
+    ? await batch(
+        normalizedBattleData,
+        options?.setWinnersOverride ? undefined : offenders
+      )
+    : undefined
   const setWinners =
     options?.setWinnersOverride ??
+    summary?.setWinners ??
     calculateSetWinners(normalizedBattleData, offenders)
 
-  const totals = await batch?.(normalizedBattleData)
+  const totals = summary?.playerStats
   const playerStats: PlayerStats = totals ?? {}
 
   const ensurePlayerStats = (player: string): PlayerBattleStats => {

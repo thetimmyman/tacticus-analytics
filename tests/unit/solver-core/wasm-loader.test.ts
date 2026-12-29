@@ -92,6 +92,8 @@ describe('solver-core WASM loader', () => {
     registerWasmSolver({ solve_raid_assignments_json: mockFn })
     expect(isWasmSolverLoaded()).toBe(true)
     expect(plannerBatch('target_scores')).toBeNull()
+    expect(plannerBatch('saved_leaderboard')).toBeNull()
+    expect(plannerBatch('award_standings')).toBeNull()
     expect(plannerBatch('briefing_targets')).toBeNull()
     expect(plannerBatch('season_scores')).toBeNull()
     expect(plannerBatch('history_attempts')).toBeNull()
@@ -503,6 +505,45 @@ describe('solver-core WASM parity script', () => {
     return Float64Array.from(result)
   }`
   const scoreExports = `
+function award_standings(rows, stages, eligible) {
+  if (stages.length !== rows.length / 3 * 5) return new Float64Array()
+  const totals = award_totals(rows, eligible.length)
+  const out = new Float64Array(totals.length + 150)
+  out.set(totals)
+  const [level] = stages
+  for (let prior=0; prior<level; prior++) out[totals.length+prior*15] = -1
+  const player = eligible.indexOf(1)+1
+  const sum = rows[1]+rows[7]
+  const avg = sum/2
+  out.set([1,player,avg,0,0,0,0,player,sum,0,0,player,avg,player,Math.max(rows[1],rows[7])], totals.length+level*15)
+  return out
+}
+function saved_leaderboard(lengths, rows) {
+  if (lengths.reduce((sum,n) => sum + n, 0) * 4 !== rows.length) return new Float64Array()
+  const out = new Float64Array(lengths.length * 13)
+  let offset = 0
+  for (const [i,n] of lengths.entries()) {
+    const tiers = new Map()
+    let weight = 0
+    const start = i * 13
+    for (let j=0; j<n; j++) {
+      const [tokens,tier,score,expected] = rows.slice(offset,offset+4)
+      offset+=4
+      if (!tokens) continue
+      out[start]++
+      out[start+2]+=tokens
+      tiers.set(tier,(tiers.get(tier) ?? 0)+1)
+      if (!Number.isFinite(score)) continue
+      out[start+1]++
+      out[start+3]+=expected
+      out[start+4]+=tokens*score
+      weight+=tokens
+    }
+    if (weight) out[start+4]/=weight
+    out.set([...tiers].flat(),start+5)
+  }
+  return out
+}
 function target_scores(lengths, rows) {
   let offset = 0
   const result = []
@@ -1112,6 +1153,8 @@ export ${sweepExport}
 ${scoreExports}
 export { saved_stage_medians, boss_actuals, target_token_history, guild_token_performance, as_of_encounters, seasonal_battle_metrics, roster_scenarios }
 export { solve_stages, replay_allocations }
+export { saved_leaderboard }
+export { award_standings }
 export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
@@ -1179,6 +1222,7 @@ ${sweepExport}
 exports.historical_sweeps = historical_sweeps
 ${scoreExports}
 exports.target_scores = target_scores
+exports.saved_leaderboard = saved_leaderboard
 exports.briefing_targets = briefing_targets
 exports.season_scores = season_scores
 exports.history_attempts = history_attempts
@@ -1201,7 +1245,9 @@ exports.replay_allocations = replay_allocations
 exports.recap_scores = recap_scores
 exports.recap_stages = recap_stages
 exports.recap_activity = recap_activity
-exports.award_totals = ${awardExport}
+${awardExport}
+exports.award_totals = award_totals
+exports.award_standings = award_standings
 exports.seasonal_replays = ${seasonalExport}
 exports.playbook_capabilities = ${capabilityExport}
 exports.progression_strength = ${strengthExport}

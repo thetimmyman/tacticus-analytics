@@ -18,10 +18,8 @@ import {
   getGuildTokenPerformance,
   type DamageRow
 } from '@/app/lib/data/guild-token-performance'
-import {
-  aggregateByPlayer,
-  summarizeGuild
-} from './performance-leaderboard-aggregate'
+import { summarizeGuild } from './performance-leaderboard-aggregate'
+import { savedLeaderboard, savedTier } from './saved-leaderboard'
 import { LEGACY_SEASON, selectSeasonScoped } from './target-token-season'
 import {
   applyQualifyingSweepException,
@@ -629,9 +627,7 @@ function validEntry(
     nullableFinite(entry.expectedTokens) &&
     finite(entry.actualDamage) &&
     nullableFinite(entry.expectedDamage) &&
-    ['officer_target', 'per_boss', 'rarity_set_guild', 'insufficient'].includes(
-      entry.tier
-    ) &&
+    savedTier(entry.tier) !== 0 &&
     integer(entry.encounterId, encounters === 'main' ? 0 : 2)
   )
 }
@@ -644,24 +640,11 @@ function present(
   players: SavedTokenPerformancePlayer[]
   summary: SavedTokenPerformance['summary']
 } {
-  const scoped: TokenPerformanceData = Object.fromEntries(
-    Object.entries(data)
-      .filter(
-        ([id, bosses]) =>
-          current.has(id) &&
-          Object.values(bosses).every((e) => e.playerId === id)
-      )
-      .map(([id, bosses]) => [
-        id,
-        Object.fromEntries(
-          Object.entries(bosses).map(([key, e]) => [
-            key,
-            { ...e, displayName: current.get(id)! }
-          ])
-        )
-      ])
+  const aggregates = savedLeaderboard(
+    data,
+    current,
+    plannerBatch('saved_leaderboard')
   )
-  const aggregates = aggregateByPlayer(scoped)
   const players = aggregates
     .map((a) => {
       const id = a.playerId
@@ -673,7 +656,7 @@ function present(
         !finite(a.expectedTokens)
       )
         unavailable()
-      const bosses = Object.entries(scoped[id] ?? {})
+      const bosses = Object.entries(data[id] ?? {})
         .map(([bossKey, e]) => {
           if (!validEntry(e, encounters)) unavailable()
           const match = /^(.+)_([ML])([1-5])$/.exec(bossKey)

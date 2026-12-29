@@ -3,6 +3,8 @@ import { checkAsOfEncounters } from './as-of-parity.mjs'
 import { checkSeasonalBattles } from './seasonal-battle-parity.mjs'
 import { checkRosterScenarios } from './roster-scenarios-parity.mjs'
 import { checkStageSolves } from './stage-solves-parity.mjs'
+import { checkSavedLeaderboard } from './leaderboard-parity.mjs'
+import { checkAwardStandings } from './award-standings-parity.mjs'
 import { checkGuildPerformance } from './guild-performance-parity.mjs'
 import { compareAttempts } from './history-attempts-parity.mjs'
 import { comparePlanning } from './planning-history-parity.mjs'
@@ -475,6 +477,7 @@ assert.equal(tokensAtWithWasm(2.5, 1, 20, 3, 10), 3)
 assert.equal(tokensAtWithWasm(1, 3, 10, 3, 10), 0)
 
 const awardBatch = plannerBatch('award_totals')
+checkAwardStandings(plannerBatch('award_standings'))
 assert.ok(awardBatch, 'Missing award_totals')
 for (let players = 1; players <= 30; players++) {
   const rows = [],
@@ -957,6 +960,7 @@ checkGuildPerformance(plannerBatch('guild_token_performance'))
 checkAsOfEncounters(plannerBatch('as_of_encounters'))
 checkSeasonalBattles(plannerBatch('seasonal_battle_metrics'))
 checkRosterScenarios(plannerBatch('roster_scenarios'))
+checkSavedLeaderboard(plannerBatch('saved_leaderboard'))
 checkStageSolves(
   plannerBatch('solve_stages'),
   plannerBatch('replay_allocations')

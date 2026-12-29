@@ -202,6 +202,11 @@ export interface SolverWasmModule {
     now: number
   ): Float64Array
   award_totals?(rows: Float64Array, players: number): Float64Array
+  award_standings?(
+    rows: Float64Array,
+    stages: Float64Array,
+    eligible: Uint8Array
+  ): Float64Array
   history_attempts?(
     lengths: Uint32Array,
     references: Float64Array,
@@ -213,6 +218,7 @@ export interface SolverWasmModule {
     finishes: Float64Array
   ): Float64Array
   target_scores?(lengths: Uint32Array, rows: Float64Array): Float64Array
+  saved_leaderboard?(lengths: Uint32Array, rows: Float64Array): Float64Array
   briefing_targets?(lengths: Uint32Array, rows: Float64Array): Float64Array
   historical_sweeps?(groups: Float64Array, finishes: Float64Array): Float64Array
   weekly_improvement?(
@@ -905,8 +911,10 @@ export function plannerBatch<
     | 'history_attempts'
     | 'season_scores'
     | 'target_scores'
+    | 'saved_leaderboard'
     | 'briefing_targets'
     | 'award_totals'
+    | 'award_standings'
     | 'achievement_stats'
     | 'weekly_improvement'
     | 'rotation_stats'
