@@ -54,6 +54,16 @@ const WEBHOOK_TYPES: Destination[] = [
       `[Test] ${guildName} proactive token webhook is connected. Alpha reminders will trigger for capped and near-cap players.`
   },
   {
+    type: 'season_end',
+    name: 'Season end reminder',
+    description:
+      'Remind your guild to use tokens and bombs before Guild Raids end.',
+    icon: Bell,
+    thread: true,
+    testMessage: () =>
+      '[Test] Season end reminders will appear here. This test does not ping a role.'
+  },
+  {
     type: 'season_summary',
     name: 'Season summary',
     description: 'Post awards and member standings when a season ends.',

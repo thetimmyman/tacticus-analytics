@@ -6338,6 +6338,12 @@ export type Database = {
         }
         Relationships: []
       }
+      season_end_reminders: {
+        Row: { claimed_at: string; guild_code: string; retry: boolean; season_id: number }
+        Insert: { claimed_at?: string; guild_code: string; retry?: boolean; season_id: number }
+        Update: { claimed_at?: string; guild_code?: string; retry?: boolean; season_id?: number }
+        Relationships: []
+      }
       season_recap_posts: {
         Row: {
           attempts: number
@@ -7656,6 +7662,8 @@ export type Database = {
       }
       webhook_config: {
         Row: {
+          reminder_minutes: number | null
+          reminder_role_id: string | null
           cluster_id: string | null
           created_at: string | null
           description: string | null
@@ -7670,6 +7678,8 @@ export type Database = {
           webhook_url: string | null
         }
         Insert: {
+          reminder_minutes?: number | null
+          reminder_role_id?: string | null
           cluster_id?: string | null
           created_at?: string | null
           description?: string | null
@@ -7684,6 +7694,8 @@ export type Database = {
           webhook_url?: string | null
         }
         Update: {
+          reminder_minutes?: number | null
+          reminder_role_id?: string | null
           cluster_id?: string | null
           created_at?: string | null
           description?: string | null
@@ -9026,6 +9038,17 @@ export type Database = {
       enqueue_user_ban_reconciliation_jobs: {
         Args: { p_jobs: Json }
         Returns: number
+      }
+      claim_season_end_reminder: {
+        Args: never
+        Returns: {
+          ends_at: string
+          guild_code: string
+          role_id: string | null
+          season_id: number
+          thread_id: string | null
+          webhook_id: string
+        }[]
       }
       claim_season_recap_post: {
         Args: never

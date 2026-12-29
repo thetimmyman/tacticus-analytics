@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const mocks = vi.hoisted(() => ({ send: vi.fn(), guard: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  send: vi.fn(),
+  guard: vi.fn(),
+  remind: vi.fn()
+}))
+vi.mock('@/app/lib/season-recap/reminders', () => ({
+  sendSeasonReminders: mocks.remind
+}))
 vi.mock('@/app/lib/season-recap/sweep', () => ({
   sendSeasonRecaps: mocks.send
 }))
@@ -21,6 +28,7 @@ describe('POST /api/cron/season-recaps', () => {
   beforeEach(() => {
     vi.stubEnv('CRON_SECRET', 'top-secret')
     mocks.send.mockReset().mockResolvedValue(counts)
+    mocks.remind.mockReset().mockResolvedValue({ posted: 1, failed: 0 })
     mocks.guard.mockReset().mockResolvedValue({ shouldExecute: true })
   })
   afterEach(() => vi.unstubAllEnvs())
@@ -28,11 +36,15 @@ describe('POST /api/cron/season-recaps', () => {
   it('sends the recaps that are due', async () => {
     const response = await POST(request('top-secret'))
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual(counts)
+    expect(await response.json()).toEqual({
+      ...counts,
+      reminders: { posted: 1, failed: 0 }
+    })
   })
 
   it('refuses a caller without the secret', async () => {
     expect((await POST(request())).status).toBe(401)
+    expect(mocks.remind).not.toHaveBeenCalled()
     expect(mocks.send).not.toHaveBeenCalled()
   })
 
@@ -40,6 +52,7 @@ describe('POST /api/cron/season-recaps', () => {
     mocks.guard.mockResolvedValue({ shouldExecute: false, reason: 'standby' })
     const response = await POST(request('top-secret'))
     expect(await response.json()).toEqual({ skipped: true, reason: 'standby' })
+    expect(mocks.remind).not.toHaveBeenCalled()
     expect(mocks.send).not.toHaveBeenCalled()
   })
 })

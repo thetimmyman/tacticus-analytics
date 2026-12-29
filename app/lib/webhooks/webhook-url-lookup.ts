@@ -1,7 +1,7 @@
 import { serviceDb } from '@/app/lib/db'
 
 export const WEBHOOK_METADATA_COLUMNS =
-  'id, webhook_type, description, enabled, created_at, updated_at, updated_by, cluster_id, last_tested, guild_code, thread_id'
+  'id, webhook_type, description, enabled, created_at, updated_at, updated_by, cluster_id, last_tested, guild_code, thread_id, reminder_minutes, reminder_role_id'
 
 // A user JWT cannot read webhook_url. Callers must first select ids through their
 // RLS-scoped client and pass the officer or leader check before looking up URLs.

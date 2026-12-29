@@ -1,3 +1,4 @@
+import { leadTimes } from '@/app/lib/season-recap/reminder-options'
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/app/lib/db'
 import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
@@ -200,10 +201,31 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
       cluster_id ?? null
     )
 
+    const reminder =
+      normalizedWebhookType === 'season_end'
+        ? {
+            reminder_minutes: body.reminder_minutes ?? 90,
+            reminder_role_id: body.reminder_role_id ?? null
+          }
+        : null
+    if (
+      reminder &&
+      (!guild_code ||
+        cluster_id ||
+        !leadTimes.includes(reminder.reminder_minutes) ||
+        (reminder.reminder_role_id !== null &&
+          (typeof reminder.reminder_role_id !== 'string' ||
+            !/^\d{17,20}$/.test(reminder.reminder_role_id))))
+    ) {
+      throw Errors.validation(
+        'Choose a guild, a 15-minute interval up to 24 hours and a valid optional Discord role ID.',
+        { endpoint: '/api/webhooks/save' }
+      )
+    }
     const normalizedEnabled =
       typeof enabled === 'boolean'
         ? enabled
-        : normalizedWebhookType === DIAGNOSTIC_WEBHOOK_TYPE
+        : reminder || normalizedWebhookType === DIAGNOSTIC_WEBHOOK_TYPE
           ? false
           : true
 
@@ -261,6 +283,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
           ...(keepExistingUrl ? {} : { webhook_url: normalizedUrl }),
           enabled: normalizedEnabled,
           thread_id: normalizedThreadId,
+          ...reminder,
           ...(typeUpdateNeeded ? { webhook_type: normalizedWebhookType } : {}),
           updated_at: new Date().toISOString(),
           updated_by: user.id
@@ -314,6 +337,7 @@ export const POST = withErrorHandler(async (req: NextRequest) => {
           guild_code: guild_code || null,
           cluster_id: cluster_id || null,
           thread_id: normalizedThreadId,
+          ...reminder,
           updated_by: user.id
         })
         .select(WEBHOOK_METADATA_COLUMNS)

@@ -1,6 +1,11 @@
 'use client'
 
 import { useEffect, useId, useState, useRef } from 'react'
+import {
+  leadTimes,
+  leadLabel,
+  validRole
+} from '@/app/lib/season-recap/reminder-options'
 import { Input, Switch, Button } from '@tacticus/ui-kit'
 import { ChevronDown, RefreshCw, Eye, EyeOff } from 'lucide-react'
 import { ConfirmDialog } from '@/app/components/ui/ConfirmDialog'
@@ -49,6 +54,11 @@ export function WebhookEditor({
   const [message, report] = useState('')
   const [error, fail] = useState('')
   const { type, name, icon: Icon } = entry
+  const reminder = type === 'season_end'
+  const [minutes, setMinutes] = useState<number | null>(null)
+  const [role, setRole] = useState<string | null>(null)
+  const lead = minutes ?? saved?.reminder_minutes ?? 90
+  const mention = role ?? saved?.reminder_role_id ?? ''
   const connected = !!saved?.webhook_url
   const replacing = editing || !connected
   const enabled = delivery ?? saved?.enabled ?? false
@@ -57,6 +67,9 @@ export function WebhookEditor({
   const validThread =
     !entry.thread || !thread.trim() || /^\d+$/.test(thread.trim())
   const dirty =
+    (reminder &&
+      (lead !== (saved?.reminder_minutes ?? 90) ||
+        mention !== (saved?.reminder_role_id ?? ''))) ||
     !!address.trim() ||
     enabled !== !!saved?.enabled ||
     (!!entry.thread && thread.trim() !== (replacing ? '' : savedThread))
@@ -73,6 +86,7 @@ export function WebhookEditor({
     !locked &&
     dirty &&
     validThread &&
+    (!reminder || validRole(mention)) &&
     (validAddress ||
       (!connected && !enabled && !address.trim() && !thread.trim()))
   const tested = saved?.last_tested ? new Date(saved.last_tested) : null
@@ -96,6 +110,8 @@ export function WebhookEditor({
     fail('')
   }
   function discard() {
+    setMinutes(null)
+    setRole(null)
     // Clear the parent's discard guard in the same update as the success message.
     onDraftChange?.(type, false)
     enter('')
@@ -131,6 +147,12 @@ export function WebhookEditor({
             ...scope,
             webhook_type: type,
             enabled: action === 'remove' ? false : enabled,
+            ...(reminder
+              ? {
+                  reminder_minutes: action === 'remove' ? 90 : lead,
+                  reminder_role_id: action === 'remove' ? null : mention || null
+                }
+              : {}),
             thread_id:
               action === 'remove'
                 ? null
@@ -214,7 +236,11 @@ export function WebhookEditor({
           <span className="min-w-0 flex-1 wrap-anywhere">
             <span className="block font-semibold">{name}</span>
             <span className="block text-xs font-normal text-secondary-wh40k">
-              {entry.description}
+              {reminder && saved?.enabled
+                ? 'Send once ' +
+                  leadLabel(saved.reminder_minutes ?? 90) +
+                  ' before Guild Raids end.'
+                : entry.description}
             </span>
           </span>
           <span className="flex shrink-0 flex-col items-end gap-1 text-xs">
@@ -272,6 +298,56 @@ export function WebhookEditor({
             className="shrink-0 before:absolute before:-inset-y-2.5 before:inset-x-0"
           />
         </div>
+        {reminder && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid content-start gap-1 font-semibold">
+              Send before season ends
+              <select
+                className="min-h-11 rounded-lg border border-(--card-border) bg-(--card-bg) px-3 font-normal"
+                disabled={locked}
+                value={lead}
+                onChange={(e) => {
+                  setMinutes(Number(e.target.value))
+                  resetFeedback()
+                }}
+              >
+                {leadTimes.map((value) => (
+                  <option key={value} value={value}>
+                    {leadLabel(value)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <label
+                className="mb-1 block font-semibold"
+                htmlFor={id + '-role'}
+              >
+                Discord role ID (optional)
+              </label>
+              <Input
+                id={id + '-role'}
+                disabled={locked}
+                inputMode="numeric"
+                value={mention}
+                onChange={(e) => {
+                  setRole(e.target.value.trim())
+                  resetFeedback()
+                }}
+                aria-invalid={!validRole(mention)}
+                aria-describedby={id + '-role-help'}
+              />
+              <p
+                id={id + '-role-help'}
+                className="mt-1 text-sm text-secondary-wh40k"
+              >
+                {validRole(mention)
+                  ? 'Leave blank to post without a ping.'
+                  : 'Enter a role ID with 17–20 digits.'}
+              </p>
+            </div>
+          </div>
+        )}
         {replacing ? (
           <div>
             <label

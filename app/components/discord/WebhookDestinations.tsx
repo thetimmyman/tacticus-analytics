@@ -6,6 +6,8 @@ import type { LucideIcon } from 'lucide-react'
 import { WebhookEditor } from './WebhookEditor'
 
 export interface WebhookConfig {
+  reminder_minutes?: number | null
+  reminder_role_id?: string | null
   id?: string
   webhook_type: string
   webhook_url: string | null
