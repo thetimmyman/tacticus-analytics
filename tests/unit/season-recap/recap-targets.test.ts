@@ -143,3 +143,24 @@ it('rejects a corrupt target or lap atomically and falls back to the full report
   })
   expect(raidReport(hits, ['M1'])).toEqual(expected)
 })
+
+it('scores mixed whole and decimal damage in TypeScript without truncating', () => {
+  // Zero is followed by a fraction so integer encoding would change the totals.
+  const rows = hits.map((hit, i) => ({
+    ...hit,
+    damageDealt: i === 1 ? 0.75 : i === 3 ? 400.5 : hit.damageDealt
+  }))
+  const expected = raidReport(rows, ['M1'])
+  expect(expected.bosses[0]?.season).toMatchObject({
+    damage: 51601.25,
+    best: 400.5
+  })
+  const run = vi.fn(() => reply)
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    recap_targets: run
+  })
+  expect(recapScores([rows])).toBeNull()
+  expect(raidReport(rows, ['M1'])).toEqual(expected)
+  expect(run).not.toHaveBeenCalled()
+})
