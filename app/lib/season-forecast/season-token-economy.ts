@@ -160,6 +160,7 @@ function readEconomy(
     const tokensUsed = result[offset]
     const tokensRemaining = result[offset + 1]
     const projectedWaste = result[offset + 2]
+    if (projectedWaste === undefined) return null
     if (
       tokensUsed !== Math.max(0, Math.floor(p.usedThisSeason)) ||
       tokensRemaining !== spendableCapacity(p.bank, tokensUsed, regen, cap) ||
