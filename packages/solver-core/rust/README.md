@@ -93,6 +93,17 @@ solve_raid_assignments_json(inputJson: string): string
 
 The input represents `SolverInputs` and the result represents `SolverResult`.
 
+## Lineup ownership
+
+Both exports take lineup offsets, local unit indices, unit-major ownership
+flags and a member count. Officer comparisons use `lineup_missing` for individual
+cells. Roster development calls `lineup_summary` once, including machines.
+It returns two u32 words per lineup in input order (complete roster count,
+minimum missing units on any one roster). Collective coverage stays separate.
+With no readable rosters the caller skips the batch and keeps the minimum null.
+Invalid batches return an empty array. Missing or invalid exports fall back to
+TypeScript without requesting a matrix.
+
 ## Damage and roster batches
 
 The hosted unified planner and desktop saved queue await the existing Node

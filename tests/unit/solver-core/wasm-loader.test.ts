@@ -405,6 +405,16 @@ describe('solver-core WASM parity script', () => {
     }
     return missing
   }`
+  const summaryExport = `function lineup_summary(offsets, units, owned, members) {
+    const matrix = lineup_missing(offsets, units, owned, members)
+    const result = new Uint32Array(2 * (offsets.length - 1))
+    for (let i = 0; i + 1 < offsets.length; i++) {
+      const row = matrix.subarray(i * members, (i + 1) * members)
+      result[2 * i] = row.filter(count => !count).length
+      result[2 * i + 1] = Math.min(...row)
+    }
+    return result
+  }`
   const warExport = `function war_points(wars, players, scores, warCount, playerCount) {
     const groups = Array.from({ length: warCount }, () => [])
     scores.forEach((score, i) => {
@@ -645,6 +655,7 @@ import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).hr
 export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileURL(economyReference).href)}
 export ${replayExport}
 export ${lineupExport}
+export ${summaryExport}
 export { fallbackPerformance as token_performance } from ${JSON.stringify(pathToFileURL(performanceReference).href)}
 export ${warExport}
 export ${swapExport}
@@ -687,7 +698,9 @@ exports.classify_players = ${classifyExport}
 const {getTokenAvailability} = require(${JSON.stringify(calculator)})
 exports.season_economy = require(${JSON.stringify(economyReference)}).referenceEconomy
 exports.replay_tokens = ${replayExport}
-exports.lineup_missing = ${lineupExport}
+${lineupExport}
+exports.lineup_missing = lineup_missing
+exports.lineup_summary = ${summaryExport}
 exports.token_performance = require(${JSON.stringify(performanceReference)}).fallbackPerformance
 exports.war_points = ${warExport}
 exports.team_swaps = ${swapExport}

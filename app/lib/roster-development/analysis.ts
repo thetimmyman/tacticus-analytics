@@ -1,4 +1,4 @@
-import { lineupMissing } from '@/app/lib/meta/lineup-ownership'
+import { lineupSummary } from '@/app/lib/meta/lineup-ownership'
 import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import { normalizeIdentifier } from '@/app/lib/utils/normalize'
 
@@ -198,14 +198,11 @@ export function analyzeRoster({
     lineups.push(row)
     lineupsByBoss.set(team.boss_type, lineups)
   }
-  const missingCount = lineupMissing(requirements, memberRosters)
+  const summary = lineupSummary(requirements, memberRosters)
   for (const [i, row] of rows.entries()) {
-    for (let j = 0; j < memberRosters.length; j++) {
-      const absent = missingCount(i, j)
-      if (!absent) row.complete_rosters++
-      if (row.fewest_missing === null || absent < row.fewest_missing)
-        row.fewest_missing = absent
-    }
+    const { complete, fewest } = summary(i)
+    row.complete_rosters = complete
+    row.fewest_missing = fewest
   }
   const coverage: BossCoverage[] = []
   const recommendations: BossRecommendations[] = []

@@ -520,6 +520,8 @@ assert.equal(
 )
 const lineupMissing = plannerBatch('lineup_missing')
 assert.ok(lineupMissing, 'Missing lineup_missing')
+const lineupSummary = plannerBatch('lineup_summary')
+assert.ok(lineupSummary, 'Missing lineup_summary')
 const ownershipTeams = Array.from({ length: 100 }, (_, i) =>
   Array.from({ length: 1 + (i % 6) }, (_, j) => (i + j) % 17)
 )
@@ -535,17 +537,21 @@ for (const width of [1, 30, 33]) {
   const expected = ownershipTeams.flatMap((team) =>
     rosters.map((roster) => team.filter((id) => !roster.has(id)).length)
   )
-  assert.deepEqual(
-    lineupMissing(
-      Uint32Array.from(ownershipOffsets),
-      Uint32Array.from(ownershipTeams.flat()),
-      Uint8Array.from(
-        ownershipUnits.flatMap((id) => rosters.map((r) => Number(r.has(id))))
-      ),
-      width
-    ),
-    Uint32Array.from(expected)
+  const offsets = Uint32Array.from(ownershipOffsets)
+  const units = Uint32Array.from(ownershipTeams.flat())
+  const owned = Uint8Array.from(
+    ownershipUnits.flatMap((id) => rosters.map((r) => Number(r.has(id))))
   )
+  const matrix = lineupMissing(offsets, units, owned, width)
+  assert.deepEqual(matrix, Uint32Array.from(expected))
+  const summary = lineupSummary(offsets, units, owned, width)
+  assert.equal(matrix.length, 100 * width)
+  assert.equal(summary.length, 200)
+  const pairs = ownershipTeams.flatMap((_, i) => {
+    const row = expected.slice(i * width, (i + 1) * width)
+    return [row.filter((count) => count === 0).length, Math.min(...row)]
+  })
+  assert.deepEqual(summary, Uint32Array.from(pairs))
 }
 
 // Compare the generated export with set differences, including every swap slot.

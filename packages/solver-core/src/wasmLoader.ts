@@ -14,6 +14,7 @@ export interface SolverWasmModule {
     owned: Uint8Array,
     members: number
   ): Uint32Array
+  lineup_summary?: SolverWasmModule['lineup_missing']
   season_economy?(
     rows: Float64Array,
     regen: number,
@@ -605,6 +606,7 @@ export function plannerBatch<
     | 'season_economy'
     | 'team_swaps'
     | 'lineup_missing'
+    | 'lineup_summary'
     | 'war_points'
     | 'progression_edges'
 >(name: K): NonNullable<SolverWasmModule[K]> | null {

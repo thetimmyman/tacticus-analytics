@@ -115,7 +115,7 @@ describe('lineup availability', () => {
     const expected = run()
     expect(probeCount()).toBe(9000)
     for (const probe of probes) probe.mockClear()
-    const counts = Uint32Array.from({ length: 3000 }, (_, i) => (i % 2 ? 0 : 1))
+    const counts = Uint32Array.from({ length: 200 }, (_, i) => (i % 2 ? 0 : 15))
     const batch = vi.fn(
       (
         _offsets: Uint32Array,
@@ -126,7 +126,7 @@ describe('lineup availability', () => {
     )
     registerWasmSolver({
       solve_raid_assignments_json: () => '',
-      lineup_missing: batch
+      lineup_summary: batch
     })
     try {
       expect(run()).toEqual(expected)
@@ -140,10 +140,60 @@ describe('lineup availability', () => {
       expect(offsets.byteLength + units.byteLength + owned.byteLength).toBe(
         1694
       )
-      expect(counts.byteLength).toBe(12000)
-      counts.fill(0)
-      counts[2999] = 4
+      expect(counts.byteLength).toBe(800)
+      for (const invalid of [
+        [31, 0],
+        [0, 4],
+        [0, 0],
+        [1, 1]
+      ]) {
+        counts.set(invalid, 198)
+        expect(run()).toEqual(expected)
+      }
+      batch.mockReturnValueOnce(counts.slice(0, -1))
       expect(run()).toEqual(expected)
+      batch.mockImplementationOnce(() => {
+        throw new Error('trap')
+      })
+      expect(run()).toEqual(expected)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('uses only the summary for tied teams and skips native work without readable rosters', () => {
+    const teams = [sample, { ...sample, team_composition: 'Hero B' }]
+    const members = [['Hero A', 'Hero B'], ['Example Engine'], []]
+    const expected = withMembers(members, teams)
+    const matrix = vi.fn(() => new Uint32Array())
+    const summary = vi.fn(() => Uint32Array.of(0, 1, 1, 0))
+    const legacy = {
+      solve_raid_assignments_json: () => '',
+      lineup_missing: matrix
+    }
+    registerWasmSolver(legacy)
+    try {
+      expect(withMembers(members, teams)).toEqual(expected)
+      registerWasmSolver({ ...legacy, lineup_summary: summary })
+      expect(
+        withMembers([], teams).recommendations_by_boss[0]?.lineups
+      ).toMatchObject([
+        { complete_rosters: 0, fewest_missing: null },
+        { complete_rosters: 0, fewest_missing: null }
+      ])
+      expect(summary).not.toHaveBeenCalled()
+      const report = withMembers(members, teams)
+      expect(report).toEqual(expected)
+      expect(report.recommendations_by_boss[0]?.lineups).toMatchObject([
+        {
+          composition: sample.team_composition,
+          complete_rosters: 0,
+          fewest_missing: 1
+        },
+        { composition: 'Hero B', complete_rosters: 1, fewest_missing: 0 }
+      ])
+      expect(summary).toHaveBeenCalledTimes(1)
+      expect(matrix).not.toHaveBeenCalled()
     } finally {
       registerWasmSolver(null)
     }

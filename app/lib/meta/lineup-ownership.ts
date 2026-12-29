@@ -1,18 +1,17 @@
 import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 
 // Unit IDs are local to this call. Only probe units mentioned by a lineup.
-export function lineupMissing(lineups: string[][], rosters: Set<string>[]) {
-  const fallback = (row: number, member: number) => {
-    let count = 0
-    for (const unit of lineups[row]!) if (!rosters[member]!.has(unit)) count++
-    return count
-  }
-  const batch = plannerBatch('lineup_missing')
+function ownershipBatch(
+  name: 'lineup_missing' | 'lineup_summary',
+  lineups: string[][],
+  rosters: Set<string>[]
+) {
+  const batch = plannerBatch(name)
   const width = rosters.length
   const cells = lineups.length * width
-  if (!batch || !cells || cells > 1_000_000) return fallback
+  if (!batch || !cells || cells > 1_000_000) return null
   const total = lineups.reduce((n, team) => n + team.length, 0)
-  if (total * width > 6_000_000) return fallback
+  if (total * width > 6_000_000) return null
   const offsets = new Uint32Array(lineups.length + 1)
   const units = new Uint32Array(total)
   const ids = new Map<string, number>()
@@ -35,12 +34,55 @@ export function lineupMissing(lineups: string[][], rosters: Set<string>[]) {
   }
   try {
     const result = batch(offsets, units, owned, width)
-    if (!(result instanceof Uint32Array) || result.length !== cells)
-      return fallback
-    for (let i = 0; i < cells; i++)
-      if (result[i]! > lineups[Math.floor(i / width)]!.length) return fallback
-    return (row: number, member: number) => result[row * width + member]!
+    return result instanceof Uint32Array ? result : null
   } catch {
-    return fallback
+    return null
   }
+}
+
+function missing(team: string[], roster: Set<string>) {
+  let count = 0
+  for (const unit of team) if (!roster.has(unit)) count++
+  return count
+}
+
+export function lineupMissing(lineups: string[][], rosters: Set<string>[]) {
+  const fallback = (row: number, member: number) =>
+    missing(lineups[row]!, rosters[member]!)
+  const width = rosters.length
+  const result = ownershipBatch('lineup_missing', lineups, rosters)
+  if (!result || result.length !== lineups.length * width) return fallback
+  for (let i = 0; i < result.length; i++)
+    if (result[i]! > lineups[Math.floor(i / width)]!.length) return fallback
+  return (row: number, member: number) => result[row * width + member]!
+}
+
+export function lineupSummary(lineups: string[][], rosters: Set<string>[]) {
+  const fallback = (row: number) => {
+    let complete = 0
+    let fewest: number | null = null
+    for (const roster of rosters) {
+      const count = missing(lineups[row]!, roster)
+      if (!count) complete++
+      if (fewest === null || count < fewest) fewest = count
+    }
+    return { complete, fewest }
+  }
+  const result = ownershipBatch('lineup_summary', lineups, rosters)
+  if (!result || result.length !== lineups.length * 2) return fallback
+  for (const [i, team] of lineups.entries()) {
+    const complete = result[2 * i]!
+    const fewest = result[2 * i + 1]!
+    if (
+      complete > rosters.length ||
+      fewest > team.length ||
+      complete > 0 !== (fewest === 0) ||
+      (!team.length && complete !== rosters.length)
+    )
+      return fallback
+  }
+  return (row: number) => ({
+    complete: result[2 * row]!,
+    fewest: result[2 * row + 1]!
+  })
 }
