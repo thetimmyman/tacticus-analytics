@@ -267,6 +267,77 @@ describe('POST /api/wars/analytics/player-ranking', () => {
     }
   })
 
+  it('batches member points across pages, including excluded attacks', async () => {
+    const initNodeSolver = vi.fn().mockResolvedValue(true)
+    const batch = vi.fn().mockReturnValue(new Float64Array([525, 9000]))
+    vi.doMock('@/app/lib/boss-assignments/init-node-solver', () => ({
+      initNodeSolver
+    }))
+    vi.doMock('@tacticus/solver-core/wasmLoader', () => ({
+      plannerBatch: () => batch
+    }))
+    try {
+      mockRequireMembership.mockResolvedValue({
+        profile: { guild_code: 'AAAA' }
+      })
+      mockServiceDb.mockReturnValue(
+        buildSupabaseMock(
+          {
+            guild_war_matches: {
+              data: [{ war_id: 'w1' }, { war_id: 'w2' }],
+              error: null
+            },
+            guild_war_zone_events: {
+              data: [
+                { war_id: 'w1', zone_id: 'z1', event_type: 'zoneDestroyed' }
+              ],
+              error: null
+            },
+            guild_war_battles: {
+              data: [50, 100, 125, 126, 5000, 9000, 7000].map(
+                (score_earned, i) => ({
+                  war_id: i === 5 ? 'w2' : 'w1',
+                  player_id: i === 5 ? 'P2' : 'P1',
+                  is_guild_member: i !== 6,
+                  zone_id: 'z1',
+                  attempt_result: i === 6 ? 'win' : null,
+                  score_earned
+                })
+              ),
+              error: null
+            }
+          },
+          queryCalls,
+          2
+        )
+      )
+      const result = await (await postRanking()).json()
+      expect(initNodeSolver).toHaveBeenCalledTimes(1)
+      expect(batch).toHaveBeenCalledWith(
+        new Uint32Array([0, 0, 0, 0, 0, 1]),
+        new Uint32Array([0, 0, 0, 0, 0, 1]),
+        new Float64Array([50, 100, 125, 126, 5000, 9000]),
+        2,
+        2
+      )
+      expect(
+        result.players.map(
+          (p: { normalizedPoints: number }) => p.normalizedPoints
+        )
+      ).toEqual([9000, 525])
+      batch.mockReturnValueOnce(new Float64Array([123, 456]))
+      expect(
+        (await (await postRanking()).json()).players[0].normalizedPoints
+      ).toBe(456)
+      for (const invalid of [[1], [1, Infinity], [NaN, 1]]) {
+        batch.mockReturnValueOnce(new Float64Array(invalid))
+        expect(await (await postRanking()).json()).toEqual(result)
+      }
+    } finally {
+      vi.doUnmock('@/app/lib/boss-assignments/init-node-solver')
+      vi.doUnmock('@tacticus/solver-core/wasmLoader')
+    }
+  })
   it('scores battles and reports exclusions with visible reasons', async () => {
     mockRequireMembership.mockResolvedValue({ profile: { guild_code: 'AAAA' } })
     const win = {

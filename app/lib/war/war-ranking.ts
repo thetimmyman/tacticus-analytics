@@ -114,7 +114,8 @@ export type PlayerRankingResult = {
 export function buildPlayerRanking(
   rows: RankingBattleRow[],
   excludedWars: WarExclusion[],
-  capByWarId: ReadonlyMap<string, number> = new Map()
+  capByWarId: ReadonlyMap<string, number> = new Map(),
+  pointsByPlayer?: ReadonlyMap<string, number> | null
 ): PlayerRankingResult {
   const excludedWarIds = new Set(excludedWars.map((w) => w.warId))
   const excludedBattles: Record<BattleScoreExclusionReason, number> = {
@@ -156,15 +157,18 @@ export function buildPlayerRanking(
         npcHits: 0,
         excluded: 0,
         totalMultiplier: 0,
-        normalizedPoints: 0
+        normalizedPoints: pointsByPlayer?.get(playerId) ?? 0
       }
       byPlayer.set(playerId, acc)
     }
     acc.battles += 1
 
-    const cap = capByWarId.get(row.war_id) ?? Number.POSITIVE_INFINITY
-    const rawScore = typeof row.score_earned === 'number' ? row.score_earned : 0
-    acc.normalizedPoints += Math.min(rawScore, cap)
+    if (!pointsByPlayer) {
+      const cap = capByWarId.get(row.war_id) ?? Number.POSITIVE_INFINITY
+      const rawScore =
+        typeof row.score_earned === 'number' ? row.score_earned : 0
+      acc.normalizedPoints += Math.min(rawScore, cap)
+    }
 
     const score = scoreBattle(row)
     if (score.kind === 'excluded') {

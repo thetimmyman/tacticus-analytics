@@ -1,6 +1,13 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
+  war_points?(
+    wars: Uint32Array,
+    players: Uint32Array,
+    scores: Float64Array,
+    warCount: number,
+    playerCount: number
+  ): Float64Array
   lineup_missing?(
     offsets: Uint32Array,
     units: Uint32Array,
@@ -592,6 +599,7 @@ export function plannerBatch<
     | 'season_economy'
     | 'team_swaps'
     | 'lineup_missing'
+    | 'war_points'
     | 'progression_edges'
 >(name: K): NonNullable<SolverWasmModule[K]> | null {
   try {

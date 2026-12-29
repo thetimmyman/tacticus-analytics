@@ -11,6 +11,7 @@ pub mod planner;
 pub mod progression;
 pub mod replay;
 pub mod swaps;
+pub mod war;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};

@@ -596,6 +596,69 @@ if (!wasmSpecifier) {
   assert.equal(await initWasmSolver(explicitSpecifier.href), true)
 }
 
+{
+  const points = plannerBatch('war_points')
+  assert.ok(points, 'Missing war_points')
+  // Independent exhaustive reference: try each distinct lower threshold,
+  // count the rows above it and find the smallest value on that side.
+  function referenceCap(values) {
+    const positive = values.filter((n) => n > 0)
+    if (positive.length < 5) return Infinity
+    const candidates = []
+    for (const lower of new Set(positive)) {
+      const above = positive.filter((n) => n > lower)
+      if (!above.length || above.length / positive.length > 0.4) continue
+      const upper = Math.min(...above)
+      if (upper >= 5000 && upper / lower > 3)
+        candidates.push({ lower, ratio: upper / lower })
+    }
+    const best = candidates.sort(
+      (a, b) => b.ratio - a.ratio || a.lower - b.lower
+    )[0]
+    if (!best) return Infinity
+    return best.lower % 25 === 1 ? best.lower - 1 : best.lower
+  }
+  let state = 67
+  const random = (n) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return (state >>> 8) % n
+  }
+  for (let trial = 0; trial < 100; trial++) {
+    const groups = [
+      [50, 100, 126, 5000, 5000],
+      [2000, 2000, 2000, 6000, 6000],
+      [25, 50, 1250, 5000, 20000],
+      [100, 125, 150, 5000, 0, -3],
+      [100, 125, 150, 4999, 4999],
+      [50, 100, 5000, 5000, 5000],
+      Array.from({ length: 40 }, () =>
+        random(5) ? random(60) * 25 + random(2) : 5000 + random(20000)
+      )
+    ]
+    const rows = groups.flatMap((values, war) =>
+      values.map((score) => ({ war, score, player: random(4) }))
+    )
+    const caps = groups.map(referenceCap)
+    const expected = Array.from({ length: 4 }, (_, p) =>
+      rows
+        .filter((r) => r.player === p)
+        .reduce((sum, r) => sum + Math.min(r.score, caps[r.war]), 0)
+    )
+    assert.deepEqual(
+      [
+        ...points(
+          Uint32Array.from(rows, (r) => r.war),
+          Uint32Array.from(rows, (r) => r.player),
+          Float64Array.from(rows, (r) => r.score),
+          groups.length,
+          4
+        )
+      ],
+      expected
+    )
+  }
+}
+
 console.log(
   `solver-core WASM parity verified across ${cases.length} solver and ${reservationCases} reservation cases via ${wasmSpecifier ?? 'the Node planning initializer'}`
 )
