@@ -12,6 +12,7 @@ import {
   solveAssignmentsWithWasm,
   type SolverInputs
 } from '@tacticus/solver-core'
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 import { solveAssignments as solveAssignmentsTs } from '@/packages/solver-core/src/solver'
 
 const parityScriptPath = resolve(
@@ -82,6 +83,9 @@ describe('solver-core WASM loader', () => {
 
     registerWasmSolver({ solve_raid_assignments_json: mockFn })
     expect(isWasmSolverLoaded()).toBe(true)
+    expect(plannerBatch('target_scores')).toBeNull()
+    expect(plannerBatch('season_scores')).toBeNull()
+    expect(plannerBatch('member_gaps')).toBeNull()
 
     const result = solveAssignments(sampleInputs)
     expect(mockFn).toHaveBeenCalledTimes(1)
@@ -465,6 +469,68 @@ describe('solver-core WASM parity script', () => {
     }
     return Float64Array.from(result)
   }`
+  const scoreExports = `
+function target_scores(lengths, rows) {
+  let offset = 0
+  const result = []
+  for (const length of lengths) {
+    let tokens = 0, weighted = 0
+    for (let i = 0; i < length; i++) {
+      const count = rows[offset++]
+      tokens += count
+      weighted += count * rows[offset++]
+    }
+    result.push(tokens, tokens ? weighted / tokens : 0)
+  }
+  return Float64Array.from(result)
+}
+function season_scores(lengths, rows, finishes) {
+  const adjusted = historical_sweeps(rows, finishes)
+  const result = []
+  let start = 0
+  for (const length of lengths) {
+    let hits = 0, weighted = 0
+    for (let i = start; i < start + length; i++) {
+      const reference = rows[5*i+2], count = adjusted[4*i+1]
+      if (reference > 0 && count > 0) {
+        hits += count
+        weighted += (adjusted[4*i] / count / reference - 1) * count
+      }
+    }
+    result.push(hits, hits ? weighted * 100 / hits : 0,
+      ...adjusted.slice(4*start, 4*(start+length)))
+    start += length
+  }
+  return Float64Array.from(result)
+}
+function member_gaps(heroes, gates, ends, width, global) {
+  const result = []
+  for (let base = 0; base < heroes.length; base += width * 4) {
+    function reason(i) {
+      const hero = base + gates[i] * 4
+      if (!heroes[hero]) return 1
+      if (global && heroes[hero] === 2) {
+        const active = heroes[hero+2]
+        if (Number.isNaN(active)) return 8
+        return active < Math.max(gates[i+2] || 0, gates[i+3] || 0) ? 9 : 0
+      }
+      for (let k = 1; k <= 3; k++) {
+        if (Number.isNaN(gates[i+k])) continue
+        if (Number.isNaN(heroes[hero+k])) return 2*k
+        if (heroes[hero+k] < gates[i+k]) return 2*k+1
+      }
+      return 0
+    }
+    for (let j = 1; j < ends.length; j++) {
+      const codes = []
+      for (let r = ends[j-1]; r < ends[j]; r++) codes.push(reason(4*r))
+      const passing = codes.filter(code => code === 0).length
+      result.push(passing, codes.filter(code => code === 1).length,
+        Math.round(passing / (codes.length || 1) * 100), ...codes)
+    }
+  }
+  return Uint32Array.from(result)
+}`
   const capabilityExport = `function playbook_capabilities(heroes,req,ends,pairs,width){
     return Uint8Array.from({length:pairs.length/3},(_,i)=>{
       let best=0
@@ -792,6 +858,8 @@ export { fallbackPerformance as token_performance } from ${JSON.stringify(pathTo
 export ${warExport}
 export ${swapExport}
 export ${sweepExport}
+${scoreExports}
+export { target_scores, season_scores, member_gaps }
 export ${awardExport}
 export ${seasonalExport}
 export ${capabilityExport}
@@ -845,7 +913,12 @@ exports.rotation_stats = ${rotationExport}
 exports.token_performance = require(${JSON.stringify(performanceReference)}).fallbackPerformance
 exports.war_ranking = ${warExport}
 exports.team_swaps = ${swapExport}
-exports.historical_sweeps = ${sweepExport}
+${sweepExport}
+exports.historical_sweeps = historical_sweeps
+${scoreExports}
+exports.target_scores = target_scores
+exports.season_scores = season_scores
+exports.member_gaps = member_gaps
 exports.award_totals = ${awardExport}
 exports.seasonal_replays = ${seasonalExport}
 exports.playbook_capabilities = ${capabilityExport}
