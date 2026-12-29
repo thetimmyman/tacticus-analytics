@@ -390,6 +390,43 @@ describe('solver-core WASM parity script', () => {
       [...row].filter(id => other.has(id)).length === row.size - 1
     ))
   }`
+  const lineupExport = `function lineup_missing(offsets, units, owned, members) {
+    const missing = new Uint32Array((offsets.length - 1) * members)
+    for (let team = 0; team + 1 < offsets.length; team++) {
+      for (let i = offsets[team]; i < offsets[team + 1]; i++) {
+        for (let member = 0; member < members; member++) {
+          if (!owned[units[i] * members + member]) missing[team * members + member]++
+        }
+      }
+    }
+    return missing
+  }`
+  const warExport = `function war_points(wars, players, scores, warCount, playerCount) {
+    const groups = Array.from({ length: warCount }, () => [])
+    scores.forEach((score, i) => {
+      if (score > 0) groups[wars[i]].push(score)
+    })
+    const caps = groups.map(values => {
+      if (values.length < 5) return Infinity
+      values.sort((a, b) => a - b)
+      let cap = Infinity
+      let best = 3
+      // Only the highest 40% can be capture scores.
+      for (let i = Math.ceil(values.length * 0.6); i < values.length; i++) {
+        const ratio = values[i] / values[i - 1]
+        if (values[i] >= 5000 && ratio > best) {
+          best = ratio
+          cap = values[i - 1]
+        }
+      }
+      return cap % 25 === 1 ? cap - 1 : cap
+    })
+    const totals = new Float64Array(playerCount)
+    scores.forEach((score, i) => {
+      totals[players[i]] += Math.min(score, caps[wars[i]])
+    })
+    return totals
+  }`
   const swapExport = `function team_swaps(offsets, units) {
     const pairs = new Uint32Array(2 * (offsets.length - 1))
     for (let i = 1; i < offsets.length; i++) {
@@ -603,6 +640,8 @@ export ${classifyExport}
 import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).href)}
 export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileURL(economyReference).href)}
 export ${replayExport}
+export ${lineupExport}
+export ${warExport}
 export ${swapExport}
 export ${progressionExport}
 ${reservationExport}
@@ -643,6 +682,8 @@ exports.classify_players = ${classifyExport}
 const {getTokenAvailability} = require(${JSON.stringify(calculator)})
 exports.season_economy = require(${JSON.stringify(economyReference)}).referenceEconomy
 exports.replay_tokens = ${replayExport}
+exports.lineup_missing = ${lineupExport}
+exports.war_points = ${warExport}
 exports.team_swaps = ${swapExport}
 exports.progression_edges = ${progressionExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
