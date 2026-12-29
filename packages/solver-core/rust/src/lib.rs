@@ -12,6 +12,7 @@ pub mod economy;
 pub mod encounter;
 pub mod flow;
 pub mod herald;
+pub mod historical;
 pub mod lineup;
 pub mod officer;
 pub mod planner;
