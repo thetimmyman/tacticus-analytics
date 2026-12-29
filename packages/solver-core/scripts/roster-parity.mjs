@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { planSeason } from '../../../app/lib/boss-assignments/season-planner/planner-engine.ts'
-import { batchSummaries } from '../../../app/lib/boss-assignments/season-planner/roster-strategy/batch.ts'
+import {
+  batchProjection,
+  batchSummaries
+} from '../../../app/lib/boss-assignments/season-planner/roster-strategy/batch.ts'
 
 const day = 86400000
 const start = Date.UTC(2026, 0, 1)
@@ -152,7 +155,16 @@ export function compareRosterBatches() {
 
 // The web and CommonJS loader fixtures have no compiled binary. Decode the
 // numeric wire input back into a full plan, independently exercising packing.
-export function referenceRoster(input, trace = false) {
+export function referenceProjection(input) {
+  const seasons = JSON.parse(input)
+  const totals = new Float64Array(3 * seasons[0].players.length)
+  const summaries = seasons.flatMap((s) =>
+    Array.from(referenceRoster(JSON.stringify(s), false, totals))
+  )
+  return Float64Array.from([...summaries, ...totals])
+}
+
+export function referenceRoster(input, trace = false, totals) {
   const {
     hp,
     edges,
@@ -226,6 +238,15 @@ export function referenceRoster(input, trace = false) {
             encounter.encounterId
           ]
       })
+      if (totals)
+        for (const session of plan.sessions) {
+          const k = 3 * Number(session.playerId)
+          totals[k] += session.tokensSpent
+          for (const hit of session.actions) {
+            totals[k + 1] += hit.appliedDamage
+            totals[k + 2] += hit.expectedDamage
+          }
+        }
       if (trace) {
         const { finalRaidState: final, metrics } = plan
         const warnings = new Set(plan.warnings)
@@ -358,5 +379,88 @@ export function compareSeasonTrace() {
     attacks: actual.metrics.tokensSpent,
     original,
     lookups
+  })
+
+  // Include member indexing, damage lookup, input packing and result decoding.
+  players[0].displayName = '  '
+  players[1].sessionsAt = [start - 1, args.options.seasonEndAt]
+  const byId = new Map(players.map((p) => [p.playerId, { ...p, capacity: 1 }]))
+  const projectors = Array.from({ length: 3 }, () => ({
+    season: args,
+    preparedFor: (id) => byId.get(id)
+  }))
+  const baseline = () => {
+    const totals = new Map()
+    const summaries = projectors.map(() => {
+      const plan = planSeason(args)
+      let applied = 0,
+        expected = 0,
+        held = 0
+      for (const s of plan.sessions) {
+        const row = totals.get(s.playerId) ?? {
+          playerId: s.playerId,
+          displayName: s.playerDisplayName.trim()
+            ? s.playerDisplayName
+            : s.playerId,
+          tokensSpent: 0,
+          appliedDamage: 0,
+          expectedDamage: 0,
+          tokenEfficiency: 0
+        }
+        totals.set(s.playerId, row)
+        row.tokensSpent += s.tokensSpent
+        held += s.tokensHeld
+        for (const hit of s.actions) {
+          row.appliedDamage += hit.appliedDamage
+          row.expectedDamage += hit.expectedDamage
+          applied += hit.appliedDamage
+          expected += hit.expectedDamage
+        }
+      }
+      const {
+        tokensSpent,
+        wastedTokens,
+        bossesDefeated,
+        loopAdvances,
+        overkillDamage
+      } = plan.metrics
+      return {
+        guildCode: 'A',
+        memberCount: players.length,
+        tokensSpent,
+        tokensHeld: held,
+        wastedTokens,
+        bossesDefeated,
+        loopAdvances,
+        overkillDamage: Math.round(overkillDamage),
+        appliedDamage: Math.round(applied),
+        expectedDamage: Math.round(expected),
+        tokenEfficiency: Math.round(applied / tokensSpent),
+        tokensRemainingSpendable: players.length,
+        finalStageCode: plan.finalRaidState.stageCode,
+        finalLoopIndex: plan.finalRaidState.loopIndex
+      }
+    })
+    return { summaries, contributions: [...totals.values()] }
+  }
+  const batch = () => batchProjection(projectors, 'A', players)
+  lookups = 0
+  const expected = baseline()
+  const scalarLookups = lookups
+  lookups = 0
+  assert.deepEqual(batch(), expected)
+  const packedLookups = lookups
+  assert.ok(packedLookups > 0 && packedLookups < scalarLookups)
+  const median = (fn) =>
+    Array.from({ length: 9 }, () => {
+      const before = performance.now()
+      assert.ok(fn())
+      return performance.now() - before
+    }).sort((a, b) => a - b)[4]
+  console.log('Roster projection', {
+    scalarLookups,
+    packedLookups,
+    scalarMs: median(baseline),
+    packedMs: median(batch)
   })
 }

@@ -211,7 +211,11 @@ export const summarizeMemberContributions = (
     byPlayer.set(playerId, current)
   }
 
-  return Array.from(byPlayer.values())
+  return finalizeContributions(Array.from(byPlayer.values()))
+}
+
+export const finalizeContributions = (entries: StrategyMemberContribution[]) =>
+  entries
     .map((entry) => ({
       ...entry,
       appliedDamage: Math.round(entry.appliedDamage),
@@ -227,7 +231,6 @@ export const summarizeMemberContributions = (
         a.tokensSpent - b.tokensSpent ||
         a.displayName.localeCompare(b.displayName)
     )
-}
 
 export const rankOptimizerCandidates = (
   candidates: StrategyOptimizerCandidate[],

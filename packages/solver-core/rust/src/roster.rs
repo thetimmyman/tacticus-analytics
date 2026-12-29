@@ -212,8 +212,12 @@ impl Season {
     }
 
     fn project_group(&self, group: &[usize], windows: &[SpendWindow]) -> Option<[f64; 9]> {
-        let raid = self.simulate(group, windows, None)?;
-        Some([
+        let raid = self.simulate(group, windows, None, None)?;
+        Some(Self::summary(&raid))
+    }
+
+    fn summary(raid: &Raid) -> [f64; 9] {
+        [
             raid.tokens as f64,
             raid.held as f64,
             raid.waste as f64,
@@ -223,7 +227,7 @@ impl Season {
             raid.applied,
             raid.expected,
             raid.overkill,
-        ])
+        ]
     }
 
     fn simulate(
@@ -231,11 +235,13 @@ impl Season {
         group: &[usize],
         windows: &[SpendWindow],
         mut trace: Option<&mut [[f64; 18]]>,
+        mut contributions: Option<&mut [[f64; 3]]>,
     ) -> Option<Raid> {
+        let full = trace.is_some() || contributions.is_some();
         let mut states = vec![None; self.players.len()];
         for &id in group {
             let player = self.players.get(id)?;
-            if trace.is_some() && states[id].is_some() {
+            if full && states[id].is_some() {
                 return None;
             }
             states[id] = Some(Stamina {
@@ -258,16 +264,30 @@ impl Season {
                 return None;
             }
             raid.waste += state.advance(self, at);
+            // Reuse the detailed attack order without allocating a season trace.
+            let mut scratch = [0.; 18];
             raid.session(
                 self,
                 state,
                 &self.players[id],
                 next,
                 windows.get(index).copied(),
-                trace.as_deref_mut().map(|rows| &mut rows[index]),
+                if contributions.is_some() {
+                    Some(&mut scratch)
+                } else {
+                    trace.as_deref_mut().map(|rows| &mut rows[index])
+                },
             )?;
+            if let Some(rows) = contributions.as_deref_mut() {
+                let totals = rows.get_mut(id)?;
+                totals[0] += scratch[1];
+                for hit in scratch[3..].chunks_exact(5).take(scratch[1] as usize) {
+                    totals[1] += hit[4];
+                    totals[2] += hit[3];
+                }
+            }
             // Missing templates and degenerate ladders need the original planner's warnings.
-            if trace.is_some() && raid.hp.iter().all(|&hp| hp <= 0.) {
+            if full && raid.hp.iter().all(|&hp| hp <= 0.) {
                 return None;
             }
         }
@@ -293,7 +313,7 @@ impl Season {
         // Final state followed by available, spent, warning bits and up to three attacks.
         let mut out = vec![0.; 8 + self.events.len() * 18];
         let rows = out[8..].as_chunks_mut::<18>().0;
-        let raid = self.simulate(group, &[], Some(rows))?;
+        let raid = self.simulate(group, &[], Some(rows), None)?;
         out[..5].copy_from_slice(&[
             raid.stage as f64,
             raid.wraps as f64,
@@ -304,6 +324,44 @@ impl Season {
         out[5..8].copy_from_slice(&raid.hp);
         Some(out)
     }
+}
+
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn roster_projection(input: &str) -> Vec<f64> {
+    serde_json::from_str::<Vec<Season>>(input)
+        .ok()
+        .and_then(|seasons| projection(&seasons))
+        .unwrap_or_default()
+}
+
+// All seasons share one locale-ordered player index. Emit season summaries
+// followed by unrounded [tokens, applied, expected] per player.
+fn projection(seasons: &[Season]) -> Option<Vec<f64>> {
+    let count = seasons.first()?.players.len();
+    if seasons.len() > 5 || count > 1024 {
+        return None;
+    }
+    let mut totals = vec![[0.; 3]; count];
+    let mut result = Vec::with_capacity(9 * seasons.len() + 3 * count);
+    let mut budget = 200_000usize;
+    for season in seasons {
+        let [group] = season.groups.as_slice() else {
+            return None;
+        };
+        budget = budget.checked_sub(season.events.len())?;
+        if group.len() != count
+            || season.players.len() != count
+            || season.max != 3
+            || season.tick <= 0
+            || season.end < season.start
+        {
+            return None;
+        }
+        let raid = season.simulate(group, &[], None, Some(&mut totals))?;
+        result.extend(Season::summary(&raid));
+    }
+    result.extend(totals.into_iter().flatten());
+    Some(result)
 }
 
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
@@ -357,6 +415,21 @@ mod tests {
             edges: vec![[Some((1, true)); 2]; 2],
         }
     }
+    #[test]
+    fn contributions_keep_fractional_hits_across_seasons() {
+        let mut first = fixture();
+        first.hp[0][0] = 5.25;
+        let mut second = fixture();
+        second.hp[0][0] = 5.25;
+        let rows = projection(&[first, second]).unwrap();
+        assert_eq!(&rows[..9], &[3., 0., 1., 2., 2., 1., 23.25, 28., 4.75]);
+        assert_eq!(&rows[18..], &[6., 46.5, 56.]);
+        let mut invalid = fixture();
+        invalid.events[0].1 = 1;
+        assert!(projection(&[fixture(), invalid]).is_none());
+        assert!(roster_projection("[]").is_empty());
+    }
+
     #[test]
     fn full_plan_records_primes_wraps_and_warning_order() {
         let mut s = fixture();

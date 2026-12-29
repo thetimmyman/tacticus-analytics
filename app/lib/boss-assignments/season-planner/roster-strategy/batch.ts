@@ -1,7 +1,10 @@
 import { plannerBatch } from '../../../../../packages/solver-core/src/wasmLoader.ts'
 import { nextStage } from '../../progression-config-shared.ts'
 import type { planSeason, PlannerPlayer, EncounterId } from '../planner-engine'
-import type { StrategyPlanSummary } from '../roster-strategy-core'
+import type {
+  StrategyMemberContribution,
+  StrategyPlanSummary
+} from '../roster-strategy-core'
 
 type Season = Omit<Parameters<typeof planSeason>[0], 'players'>
 type Prepared = Pick<PlannerPlayer, 'tokenState' | 'seasonSpent'> & {
@@ -156,64 +159,150 @@ export function batchSummaries(
   if (!run || !rosters.length) return null
   const packed = packSeason(season, rosters, prepare)
   if (!packed) return null
-  const { input, groups, stages, prepared, initial, cap } = packed
   try {
-    const output = run(input)
+    return decodeSummaries(guildCode, packed, run(packed.input))
+  } catch {
+    return null
+  }
+}
+
+type Packed = NonNullable<ReturnType<typeof packSeason>>
+function decodeSummaries(
+  guildCode: string,
+  packed: Packed,
+  output: Float64Array
+) {
+  const { groups, stages, prepared, initial, cap } = packed
+  if (
+    !(output instanceof Float64Array) ||
+    output.length !== width * groups.length ||
+    !output.every((n) => Number.isFinite(n) && n >= 0)
+  )
+    return null
+  const results: StrategyPlanSummary[] = []
+  for (const [i, row] of groups.entries()) {
+    const offset = i * width
+    const tokensSpent = output[offset]!
+    const tokensHeld = output[offset + 1]!
+    const wastedTokens = output[offset + 2]!
+    const bossesDefeated = output[offset + 3]!
+    const loopAdvances = output[offset + 4]!
+    const stage = output[offset + 5]!
+    const applied = output[offset + 6]!
+    const expected = output[offset + 7]!
+    const overkill = output[offset + 8]!
     if (
-      !(output instanceof Float64Array) ||
-      output.length !== width * groups.length ||
-      !output.every((n) => Number.isFinite(n) && n >= 0)
-    )
-      return null
-    const results: StrategyPlanSummary[] = []
-    for (const [i, row] of groups.entries()) {
-      const offset = i * width
-      const tokensSpent = output[offset]!
-      const tokensHeld = output[offset + 1]!
-      const wastedTokens = output[offset + 2]!
-      const bossesDefeated = output[offset + 3]!
-      const loopAdvances = output[offset + 4]!
-      const stage = output[offset + 5]!
-      const applied = output[offset + 6]!
-      const expected = output[offset + 7]!
-      const overkill = output[offset + 8]!
-      if (
-        ![
-          tokensSpent,
-          tokensHeld,
-          wastedTokens,
-          bossesDefeated,
-          loopAdvances,
-          stage
-        ].every(Number.isSafeInteger) ||
-        !stages[stage] ||
-        loopAdvances > bossesDefeated ||
-        tokensSpent > row.length * cap ||
-        applied > expected
-      )
-        return null
-      results.push({
-        guildCode,
-        memberCount: row.length,
+      ![
         tokensSpent,
         tokensHeld,
         wastedTokens,
         bossesDefeated,
         loopAdvances,
-        finalStageCode: stages[stage]!.stageCode,
-        finalLoopIndex: initial.loopIndex + loopAdvances,
-        appliedDamage: Math.round(applied),
-        expectedDamage: Math.round(expected),
-        overkillDamage: Math.round(overkill),
-        tokenEfficiency: tokensSpent ? Math.round(applied / tokensSpent) : 0,
-        tokensRemainingSpendable: Math.round(
-          row.reduce((sum, id) => sum + prepared[id]!.capacity, 0)
-        )
+        stage
+      ].every(Number.isSafeInteger) ||
+      !stages[stage] ||
+      loopAdvances > bossesDefeated ||
+      tokensSpent > row.length * cap ||
+      applied > expected
+    )
+      return null
+    results.push({
+      guildCode,
+      memberCount: row.length,
+      tokensSpent,
+      tokensHeld,
+      wastedTokens,
+      bossesDefeated,
+      loopAdvances,
+      finalStageCode: stages[stage]!.stageCode,
+      finalLoopIndex: initial.loopIndex + loopAdvances,
+      appliedDamage: Math.round(applied),
+      expectedDamage: Math.round(expected),
+      overkillDamage: Math.round(overkill),
+      tokenEfficiency: tokensSpent ? Math.round(applied / tokensSpent) : 0,
+      tokensRemainingSpendable: Math.round(
+        row.reduce((sum, id) => sum + prepared[id]!.capacity, 0)
+      )
+    })
+  }
+  return results
+}
+
+// A full projection needs only season summaries and raw player totals.
+// Keep names and locale-sensitive ranking on the caller's side.
+export function batchProjection(
+  projectors: { season: Season; preparedFor: (id: string) => Prepared }[],
+  guildCode: string,
+  members: Pick<PlannerPlayer, 'playerId' | 'displayName'>[]
+) {
+  const run = plannerBatch('roster_projection')
+  if (!run || members.length > 1024 || projectors.length > 5) return null
+  try {
+    let count = 0
+    for (const { preparedFor } of projectors)
+      for (const member of members)
+        count += preparedFor(member.playerId).sessionsAt.length
+    if (count < 256 || count > 200_000) return null
+    const seasons: Packed[] = []
+    const active = new Set<number>()
+    let included = 0
+    for (const { season, preparedFor } of projectors) {
+      const packed = packSeason(season, [members], preparedFor)
+      if (!packed) return null
+      seasons.push(packed)
+      included += packed.events.length
+      // Match Map insertion order even for equal display names and zero spends.
+      for (const event of packed.events) active.add(event[1]!)
+    }
+    if (included < 256) return null
+    const output = run('[' + seasons.map((s) => s.input).join(',') + ']')
+    const offset = width * seasons.length
+    if (
+      !(output instanceof Float64Array) ||
+      output.length !== offset + 3 * members.length
+    )
+      return null
+    const summaries: StrategyPlanSummary[] = []
+    let spent = 0
+    for (const [i, packed] of seasons.entries()) {
+      const summary = decodeSummaries(
+        guildCode,
+        packed,
+        output.subarray(i * width, (i + 1) * width)
+      )?.[0]
+      if (!summary) return null
+      summaries.push(summary)
+      spent += summary.tokensSpent
+    }
+    const byId = new Map(members.map((m) => [m.playerId, m.displayName]))
+    const contributions: StrategyMemberContribution[] = []
+    for (const index of active) {
+      const k = offset + 3 * index
+      const tokensSpent = output[k]!,
+        appliedDamage = output[k + 1]!,
+        expectedDamage = output[k + 2]!
+      if (
+        !Number.isSafeInteger(tokensSpent) ||
+        tokensSpent < 0 ||
+        !Number.isFinite(expectedDamage) ||
+        !(appliedDamage >= 0 && appliedDamage <= expectedDamage) ||
+        (tokensSpent === 0 ? expectedDamage !== 0 : appliedDamage === 0)
+      )
+        return null
+      const playerId = seasons[0]!.names[index]!
+      const name = byId.get(playerId)
+      spent -= tokensSpent
+      contributions.push({
+        playerId,
+        displayName: typeof name === 'string' && name.trim() ? name : playerId,
+        tokensSpent,
+        appliedDamage,
+        expectedDamage,
+        tokenEfficiency: 0
       })
     }
-    return results
+    return spent === 0 ? { summaries, contributions } : null
   } catch {
-    // A trap or unsupported progression invalidates only this season.
     return null
   }
 }

@@ -1,6 +1,6 @@
 import 'server-only'
 import { batchFits } from './fit'
-import { batchSummaries } from './batch'
+import { batchProjection, batchSummaries } from './batch'
 
 import { inferHourlyAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
 import {
@@ -24,6 +24,7 @@ import {
 import { spendableCapacity } from '@/app/lib/season-forecast/season-token-economy'
 import {
   summarizeMemberContributions,
+  finalizeContributions,
   summarizePlannerResult,
   type StrategyMemberContribution,
   type StrategyPlanDelta
@@ -164,6 +165,8 @@ function createSeasonProjector(
     }
   }
   return {
+    season,
+    preparedFor,
     full,
     batch(rosters: RosterStrategyMember[][]) {
       return (
@@ -206,6 +209,18 @@ export const createGuildProjector = (args: {
       )
     },
     full(members: RosterStrategyMember[]): RosterStrategyProjection {
+      const projection = batchProjection(projectors, args.guildCode, members)
+      if (projection)
+        return {
+          guildCode: args.guildCode,
+          aggregate: aggregateSummaries(args.guildCode, projection.summaries),
+          seasons: args.contexts.map(({ season, seasonId }, i) => ({
+            season,
+            seasonId,
+            summary: projection.summaries[i]!
+          })),
+          contributions: finalizeContributions(projection.contributions)
+        }
       const seasonRows = args.contexts.map((context, i) => {
         const projected = projectors[i]!.full(members)
         return {

@@ -97,6 +97,75 @@ it('prepares each distinct player once per season across repeated swaps', () => 
   expect(tokenStateFor).toHaveBeenCalledTimes(14)
 })
 
+it('falls back as a whole for clipped, unsupported or trapped contribution batches', () => {
+  const snapshotAt = new Date(MS0).toISOString()
+  const seasonEndMs = MS0 + 12 * 86400000
+  const context = {
+    timeZone: 'UTC',
+    season: '1',
+    seasonId: null,
+    snapshotAt,
+    seasonEndMs,
+    seasonEndAt: new Date(seasonEndMs).toISOString(),
+    tokenStateFor: () => ({ available: 3, nextRegenAt: null }),
+    spent: new Map(),
+    events: new Map(),
+    stageTemplates: buildStageTemplates(false),
+    raidState: buildInitialRaidState(false),
+    progressionConfig: FIXTURE_PROGRESSION,
+    damageModel: buildDamageModel([], { referenceAt: snapshotAt })
+  }
+  const projector = createGuildProjector({
+    guildCode: 'A',
+    contexts: [context, context],
+    lookbackDays: 30,
+    sessionsPerDay: 2
+  })
+  const members = Array.from({ length: 30 }, (_, i) => ({
+    playerId: 'synthetic-' + i,
+    displayName: ' ',
+    mappingId: i,
+    guildCode: 'A',
+    role: null
+  }))
+  const expected = projector.full(members)
+  expect(expected.contributions).toHaveLength(30)
+  const run = vi
+    .fn((_input: string) => new Float64Array(1))
+    .mockImplementationOnce(() => {
+      throw new Error('unsupported')
+    })
+    .mockReturnValueOnce(new Float64Array(108).fill(NaN))
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    roster_projection: run
+  })
+  try {
+    projector.full(members.slice(0, 1))
+    projector.full([...members, members[0]!])
+    expect(run).not.toHaveBeenCalled()
+    for (let i = 0; i < 3; i++)
+      expect(projector.full(members)).toEqual(expected)
+    expect(run).toHaveBeenCalledTimes(3)
+    expect(run.mock.calls[0]![0]).not.toContain('synthetic-')
+    // Zero-spend members with sessions still appear, sorted by fallback name.
+    const valid = new Float64Array(108)
+    expected.seasons.forEach(({ summary }, i) => {
+      valid.set([0, summary.tokensHeld, summary.wastedTokens], i * 9)
+    })
+    run.mockReturnValueOnce(valid)
+    const fallback = vi.spyOn(strategy, 'summarizeMemberContributions')
+    try {
+      expect(projector.full(members)).toEqual(expected)
+      expect(fallback).not.toHaveBeenCalled()
+    } finally {
+      fallback.mockRestore()
+    }
+  } finally {
+    registerWasmSolver(null)
+  }
+})
+
 it('shares signal models only within the same request and reference instant', () => {
   const at = Date.parse('2025-02-03T00:00:00Z')
   const row = {
