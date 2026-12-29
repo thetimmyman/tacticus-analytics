@@ -20,6 +20,7 @@ import type {
 } from './types'
 
 import { normalizeUnitName } from './scores'
+import { singleSwap, compareTeams, type Row } from './reachable-paths'
 export { normalizeUnitName }
 
 const STRENGTH_STATE_PRIORITY: Record<StrengthState, number> = {
@@ -54,31 +55,6 @@ const buildUnitKeyMap = (composition: string): Map<string, string> => {
 }
 
 type EdgeBatch = NonNullable<SolverWasmModule['progression_edges']>
-type Row = TeamEntry & { units: Map<string, string> }
-
-function singleSwap(from: Row, to: Row): DagEdgeRow | null {
-  if (from.units.size !== to.units.size) return null
-  let removed: string | undefined
-  for (const [key, name] of from.units) {
-    if (to.units.has(key)) continue
-    if (removed) return null
-    removed = name
-  }
-  if (!removed) return null
-  for (const [key, name] of to.units) {
-    if (!from.units.has(key))
-      return {
-        from_team_hash: from.team_hash,
-        to_team_hash: to.team_hash,
-        swapped_out: removed,
-        swapped_in: name,
-        from_damage_p90: from.damageP90,
-        to_damage_p90: to.damageP90,
-        damage_gain: to.damageP90 - from.damageP90
-      }
-  }
-  return null
-}
 
 // Each call owns a single group's ID space. Zero denotes no stronger neighbor.
 function indexedEdges(rows: Row[], run: EdgeBatch): DagEdgeRow[] | null {
@@ -129,10 +105,7 @@ export const buildMetaTeamEdges = (
 ): DagEdgeRow[] => {
   if (teams.length < 2) return []
   const rows = [...teams]
-    .sort((a, b) => {
-      if (b.damageP90 !== a.damageP90) return b.damageP90 - a.damageP90
-      return a.team_hash.localeCompare(b.team_hash)
-    })
+    .sort(compareTeams)
     .map((team) => ({ ...team, units: buildUnitKeyMap(team.composition) }))
   if (run) {
     const edges = indexedEdges(rows, run)

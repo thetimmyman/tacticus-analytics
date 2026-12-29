@@ -1,5 +1,6 @@
 import { MIN_CHOICE_TEAMS, progressionChoices } from './choices'
 import { progressionScores } from './scores'
+import { reachablePaths } from './reachable-paths'
 import type { DagBatch } from './batch'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
@@ -312,6 +313,16 @@ export async function resolveDagProgression(
       metaTeamGroups.get(key)!.teams.push(team)
     }
 
+    const paths =
+      choices && scores
+        ? reachablePaths(
+            teamEntries,
+            choiceUnits,
+            choices,
+            scores,
+            plannerBatch('progression_paths')
+          )
+        : null
     let edgeBatch: Parameters<typeof buildMetaTeamEdges>[1]
     for (const group of metaTeamGroups.values()) {
       const { teams, metaTeam } = group
@@ -343,32 +354,20 @@ export async function resolveDagProgression(
         }
       }
 
-      const metaCompositionLookup = new Map<string, TeamEntry>()
-      for (const team of teams) {
-        const normalized = normalizeTeamComposition(team.composition)
-        if (!metaCompositionLookup.has(normalized)) {
-          metaCompositionLookup.set(normalized, team)
-        }
-      }
-
       let metaPath: UpgradeStep[] = []
       let metaIncrease = 0
 
       if (lowestBuildable && targetTeam) {
-        if (teams.length > 1 && edgeBatch === undefined) {
+        if (!paths && teams.length > 1 && edgeBatch === undefined) {
           await initNodeSolver()
           edgeBatch = plannerBatch('progression_edges')
         }
-        const metaEdges = buildMetaTeamEdges(teams, edgeBatch)
-        const metaEdgeMap = new Map<string, DagEdgeRow>()
-        const metaEdgeGainMap = new Map<string, number>()
-        for (const edge of metaEdges) {
-          const gain = getEdgeGain(edge)
-          if (gain == null || gain < 0) continue
-          const existingGain = metaEdgeGainMap.get(edge.from_team_hash)
-          const shouldReplace = existingGain == null || gain > existingGain
-          if (shouldReplace) {
-            metaEdgeGainMap.set(edge.from_team_hash, gain)
+        const metaEdgeMap = paths ?? new Map<string, DagEdgeRow>()
+        if (!paths) {
+          // Both edge builders already select at most one stronger neighbor.
+          for (const edge of buildMetaTeamEdges(teams, edgeBatch)) {
+            const gain = getEdgeGain(edge)
+            if (gain == null || gain < 0) continue
             metaEdgeMap.set(edge.from_team_hash, edge)
           }
         }
@@ -388,6 +387,13 @@ export async function resolveDagProgression(
         metaIncrease = metaResult.totalIncrease
 
         if (targetTeam && metaResult.finalHash !== targetTeam.team_hash) {
+          const metaCompositionLookup = new Map<string, TeamEntry>()
+          for (const team of teams) {
+            const normalized = normalizeTeamComposition(team.composition)
+            if (!metaCompositionLookup.has(normalized)) {
+              metaCompositionLookup.set(normalized, team)
+            }
+          }
           const fallbackTeam =
             teamLookup.get(metaResult.finalHash) ?? lowestBuildable
           const metaHeroScores =

@@ -1,5 +1,6 @@
 import { progressionChoices } from '@/app/lib/meta/dag-progression/choices'
 import { progressionScores } from '@/app/lib/meta/dag-progression/scores'
+import { reachablePaths } from '@/app/lib/meta/dag-progression/reachable-paths'
 import {
   buildHeroScores,
   findClosestTeamByOverlap
@@ -544,19 +545,90 @@ it('keeps stable group and global ownership choices across a batch or trap', asy
     .mockImplementationOnce(() => {
       throw new Error('trap')
     })
+  const paths = vi.fn(() => new Uint32Array(rows.length))
   registerWasmSolver({
     solve_raid_assignments_json: vi.fn(),
-    progression_choices: run
+    progression_choices: run,
+    progression_scores: () =>
+      Float64Array.of(
+        0,
+        1,
+        128,
+        1,
+        1,
+        128,
+        0,
+        2,
+        128,
+        1,
+        2,
+        128,
+        0,
+        8,
+        256,
+        2,
+        8,
+        256
+      ),
+    progression_paths: paths
   })
   try {
     for (let i = 0; i < 3; i++) expect(await resolve()).toEqual(baseline)
     expect(run).toHaveBeenCalledTimes(3)
+    expect(paths).toHaveBeenCalledTimes(1)
     expect([...run.mock.calls[0]![0].slice(0, 14)]).toEqual([
       0, 2, 2, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0
     ])
   } finally {
     registerWasmSolver(null)
   }
+})
+
+it('recovers swap spelling and rejects malformed, tied and cross-group targets', () => {
+  const teams = Array.from({ length: 256 }, (_, i) => ({
+    team_hash: String(i),
+    metaTeam: i % 2 ? 'other' : null,
+    composition: i < 2 ? 'A, B, b!' : 'A, C, c!',
+    damageP90: i < 2 ? 1 : 2
+  }))
+  const units = teams.map((t) => parseTeamComposition(t.composition).units)
+  const choices = progressionChoices(
+    teams,
+    units,
+    () => true,
+    () => Uint32Array.of(3, 3, 1, 3, 4, 2, 4)
+  )!
+  const scores = progressionScores(
+    teams,
+    units,
+    units.map((u) => u.length),
+    () => true,
+    () => Float64Array.of(0, 1, 1)
+  )!
+  const run = vi.fn(() => new Uint32Array(256).fill(3, 0, 1).fill(4, 1, 2))
+  const paths = reachablePaths(teams, units, choices, scores, run)
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(paths?.size).toBe(2)
+  expect(paths?.get('0')).toMatchObject({
+    to_team_hash: '2',
+    swapped_out: 'b!',
+    swapped_in: 'c!'
+  })
+  for (const target of [1, 4, 257]) {
+    expect(
+      reachablePaths(teams, units, choices, scores, () =>
+        new Uint32Array(256).fill(target, 0, 1)
+      )
+    ).toBeNull()
+  }
+  expect(
+    reachablePaths(teams, units, choices, scores, () => new Uint32Array())
+  ).toBeNull()
+  expect(
+    reachablePaths(teams, units, choices, scores, () => {
+      throw new Error('trap')
+    })
+  ).toBeNull()
 })
 
 it('retains first owned aliases and machine roles per group, including duplicate overlap', () => {

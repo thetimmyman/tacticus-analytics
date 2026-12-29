@@ -5,6 +5,7 @@ import { compareTrends } from './season-trends-parity.mjs'
 import { comparePrefixes } from './roster-prefix-parity.mjs'
 import {
   compareProgressionChoices,
+  compareReachablePaths,
   compareProgressionScores
 } from './progression-parity.mjs'
 import {
@@ -1062,6 +1063,12 @@ if (!wasmSpecifier) {
   comparePrefixes(plannerBatch('roster_prefixes'))
   compareInvestments(plannerBatch('investment_scores'))
   compareProgressionChoices(plannerBatch('progression_choices'))
+  compareReachablePaths(
+    plannerBatch('progression_choices'),
+    plannerBatch('progression_scores'),
+    plannerBatch('progression_paths'),
+    progressionEdges
+  )
   compareProgressionScores(
     plannerBatch('progression_scores'),
     plannerBatch('progression_overlap')

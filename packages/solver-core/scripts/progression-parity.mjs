@@ -1,7 +1,99 @@
 import assert from 'node:assert/strict'
+import { reachablePaths } from '../../../app/lib/meta/dag-progression/reachable-paths.ts'
 import { progressionScores } from '../../../app/lib/meta/dag-progression/scores.ts'
 import { progressionChoices } from '../../../app/lib/meta/dag-progression/choices.ts'
 import { parseTeamComposition } from '../../../app/lib/meta/team-coverage.ts'
+
+export function compareReachablePaths(choose, score, paths, edges) {
+  assert.equal(typeof paths, 'function')
+  assert.deepEqual(
+    paths(new Int32Array(7), Float64Array.of(1), Int32Array.of(-1)),
+    new Uint32Array()
+  )
+  for (const size of [256, 1024, 4096]) {
+    const teams = Array.from({ length: size }, (_, i) => {
+      const k = Math.floor(i / 8)
+      return {
+        team_hash: 'team' + i,
+        metaTeam: i % 8 ? 'group' + (i % 8) : null,
+        damageP90: k - Math.floor(k / 13),
+        composition: 'A, B, C, Unit' + k + ', Unit' + (k + 1) + ' + Machine'
+      }
+    })
+    const roster = new Set(['A', 'B', 'C', 'Unit0', 'Unit1', 'Machine'])
+    const find = (name) => roster.has(name)
+    function measure(grouped) {
+      const start = performance.now()
+      const parsed = teams.map((t) => parseTeamComposition(t.composition))
+      const units = parsed.map((p) => p.units)
+      const choices = progressionChoices(teams, units, find, choose)
+      const scores = progressionScores(
+        teams,
+        units,
+        parsed.map((p) => p.heroes.length),
+        find,
+        score
+      )
+      const result = []
+      const index = grouped
+        ? reachablePaths(teams, units, choices, scores, paths)
+        : null
+      if (grouped) assert.ok(index)
+      const groups = new Map()
+      for (const team of teams) {
+        const group = groups.get(team.metaTeam) ?? []
+        group.push(team)
+        groups.set(team.metaTeam, group)
+      }
+      for (const [key, group] of groups) {
+        const targets = new Map()
+        if (!grouped) {
+          group.sort(
+            (a, b) =>
+              b.damageP90 - a.damageP90 ||
+              a.team_hash.localeCompare(b.team_hash)
+          )
+          const ids = new Map()
+          const packed = []
+          const offsets = [0]
+          for (const team of group) {
+            for (const name of parseTeamComposition(team.composition).units) {
+              if (!ids.has(name)) ids.set(name, ids.size + 1)
+              packed.push(ids.get(name))
+            }
+            offsets.push(packed.length)
+          }
+          const out = edges(
+            Uint32Array.from(offsets),
+            Uint32Array.from(packed),
+            Float64Array.from(group, (t) => t.damageP90)
+          )
+          for (const [i, target] of out.entries()) {
+            if (target)
+              targets.set(group[i].team_hash, group[target - 1].team_hash)
+          }
+        }
+        let hash = choices.byGroup.get(key).low.team_hash
+        for (let step = 0; step < 50; step++) {
+          const next = grouped
+            ? index.get(hash)?.to_team_hash
+            : targets.get(hash)
+          if (!next) break
+          result.push([hash, next])
+          hash = next
+        }
+      }
+      return { result, ms: performance.now() - start }
+    }
+    const baseline = measure(false)
+    const batch = measure(true)
+    assert.ok(baseline.result.length)
+    assert.deepEqual(batch.result, baseline.result)
+    console.log(
+      `Progression ${size} including packing and lookups: per group ${baseline.ms.toFixed(2)} ms, reachable ${batch.ms.toFixed(2)} ms`
+    )
+  }
+}
 
 export function compareProgressionChoices(run) {
   assert.equal(typeof run, 'function')

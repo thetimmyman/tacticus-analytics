@@ -130,6 +130,83 @@ fn score_rows<'a>(rows: &'a [i32], damage: &[f64]) -> Option<&'a [[i32; 7]]> {
     .then_some(teams)
 }
 
+/// Follow only the chain reachable from each group's lowest owned lineup.
+/// Order contains one-based source indices, strongest first within each group,
+/// with the start negated. The caller resolves locale-sensitive ties.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn progression_paths(rows: &[i32], damage: &[f64], order: &[i32]) -> Vec<u32> {
+    let Some(teams) = score_rows(rows, damage) else {
+        return vec![];
+    };
+    let n = teams.len();
+    if order.is_empty() || order.len() > n {
+        return vec![];
+    }
+    let mut seen = vec![false; n];
+    let mut visited_groups = vec![false; n + 1];
+    let mut units = vec![[0u32; 6]; n];
+    let mut ranked = Vec::with_capacity(order.len());
+    for &entry in order {
+        let id = entry.unsigned_abs() as usize;
+        if id == 0 || id > n || seen[id - 1] {
+            return vec![];
+        }
+        let i = id - 1;
+        seen[i] = true;
+        ranked.push(i);
+        // Last spelling wins on the JS side. Here only set membership matters.
+        let mut count = 0;
+        for value in &teams[i][1..] {
+            let key = value.unsigned_abs();
+            if key != 0 && !units[i][..count].contains(&key) {
+                units[i][count] = key;
+                count += 1;
+            }
+        }
+    }
+    let mut targets = vec![0; n];
+    let mut offset = 0;
+    for group in ranked.chunk_by(|&a, &b| teams[a][0] == teams[b][0]) {
+        let key = teams[group[0]][0] as usize;
+        if visited_groups[key] || group.windows(2).any(|p| damage[p[0]] < damage[p[1]]) {
+            return vec![];
+        }
+        visited_groups[key] = true;
+        let mut starts = order[offset..offset + group.len()]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &v)| (v < 0).then_some(i));
+        let Some(mut pos) = starts.next() else {
+            return vec![];
+        };
+        if starts.next().is_some() {
+            return vec![];
+        }
+        offset += group.len();
+        // Match computePathFromTeam's step limit. Strict gains shrink the search.
+        for _ in 0..50 {
+            let from = group[pos];
+            let current = &units[from];
+            let Some(next) = group[..pos].iter().position(|&to| {
+                let other = &units[to];
+                damage[to] > damage[from]
+                    && current.iter().filter(|&&u| u != 0).count()
+                        == other.iter().filter(|&&u| u != 0).count()
+                    && current
+                        .iter()
+                        .filter(|&&u| u != 0 && !other.contains(&u))
+                        .count()
+                        == 1
+            }) else {
+                break;
+            };
+            targets[from] = group[next] as u32 + 1;
+            pos = next;
+        }
+    }
+    targets
+}
+
 /// Sparse triples of scope (zero for global), first packed slot and total.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn progression_scores(rows: &[i32], damage: &[f64]) -> Vec<f64> {
@@ -185,7 +262,48 @@ pub fn progression_overlap(rows: &[i32], damage: &[f64], baseline: &[i32]) -> u3
 
 #[cfg(test)]
 mod tests {
-    use super::{progression_choices, progression_edges, progression_overlap, progression_scores};
+    use super::{
+        progression_choices, progression_edges, progression_overlap, progression_paths,
+        progression_scores,
+    };
+
+    #[test]
+    fn reachable_paths_are_strict_and_group_local() {
+        let rows = [
+            [1, 1, 2, 0, 0, 0, 0],
+            [2, 1, 3, 0, 0, 0, 0],
+            [1, -3, 2, 2, 0, 0, 0],
+            [1, 3, 4, 0, 0, 0, 0],
+            [2, 3, 4, 0, 0, 0, 0],
+            [1, 1, 5, 0, 0, 0, 0],
+        ];
+        let data = rows.as_flattened();
+        let run = |order: &[i32]| progression_paths(data, &[1., 9., 2., 3., 9., 2.], order);
+        assert_eq!(run(&[4, 3, 6, -1, -2, 5]), [3, 0, 4, 0, 0, 0]);
+        assert_eq!(run(&[4, 6, 3, -1]), [6, 0, 0, 0, 0, 0]);
+        for invalid in [
+            vec![0],
+            vec![i32::MIN],
+            vec![-1, 3],
+            vec![-3, -1],
+            vec![3, 1],
+            vec![-1, 1],
+            vec![-4, -2, -1],
+        ] {
+            assert!(run(&invalid).is_empty());
+        }
+    }
+
+    #[test]
+    fn reachable_paths_stop_at_the_resolver_limit() {
+        let rows: Vec<_> = (1..=60).map(|i| [1, i, i + 1, 0, 0, 0, 0]).collect();
+        let damage: Vec<_> = (1..=60).map(f64::from).collect();
+        let mut order: Vec<_> = (2..=60).rev().collect();
+        order.push(-1);
+        let out = progression_paths(rows.as_flattened(), &damage, &order);
+        assert_eq!(out[..50], (2..=51).collect::<Vec<_>>());
+        assert_eq!(out[50..], [0; 10]);
+    }
 
     #[test]
     fn scores_keep_first_slots_and_count_duplicates_in_input_order() {

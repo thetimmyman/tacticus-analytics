@@ -94,5 +94,5 @@ export function progressionScores(
       return null
     }
   }
-  return { global, byGroup, closest }
+  return { global, byGroup, closest, rows, damage }
 }
