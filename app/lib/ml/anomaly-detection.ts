@@ -1,9 +1,6 @@
 import {
   analyzeTrend,
-  calculateConsistencyScore,
-  calculateStats,
-  detectAnomalies,
-  generatePerformanceInsights
+  analyzePerformanceRisk
 } from '@/app/lib/analytics/performance-utils'
 import type {
   BossAnomalyInput,
@@ -17,7 +14,6 @@ const DEFAULT_ANOMALY_THRESHOLD = 2
 type Series = {
   damageValues: number[]
   tokenUsage: number[]
-  timeToKill: number[]
 }
 
 function isPositiveNumber(value: unknown): value is number {
@@ -31,27 +27,22 @@ function isFiniteNumber(value: unknown): value is number {
 function sortHistoricalSamplesChronologically(
   samples: BossHistoricalSample[]
 ): BossHistoricalSample[] {
+  // Dashboard rows are already chronological. Only copy and stable-sort
+  // unordered inputs, keeping missing loops last and ties in arrival order.
+  const loop = (sample: BossHistoricalSample) =>
+    isFiniteNumber(sample.loopIndex) ? sample.loopIndex : Infinity
+  for (let i = 1; i < samples.length; i++) {
+    if (loop(samples[i - 1]!) > loop(samples[i]!)) {
+      return [...samples].sort((a, b) => loop(a) - loop(b))
+    }
+  }
   return samples
-    .map((sample, index) => ({ sample, index }))
-    .sort((a, b) => {
-      const aHasLoop = isFiniteNumber(a.sample.loopIndex)
-      const bHasLoop = isFiniteNumber(b.sample.loopIndex)
-      if (aHasLoop && bHasLoop) {
-        return a.sample.loopIndex! - b.sample.loopIndex! || a.index - b.index
-      }
-      if (aHasLoop !== bHasLoop) {
-        return aHasLoop ? -1 : 1
-      }
-      return a.index - b.index
-    })
-    .map((entry) => entry.sample)
 }
 
 function extractHistoricalSeries(samples: BossHistoricalSample[]): Series {
   const ordered = sortHistoricalSamplesChronologically(samples)
   const damageValues: number[] = []
   const tokenUsage: number[] = []
-  const timeToKill: number[] = []
 
   for (const sample of ordered) {
     if (!isPositiveNumber(sample.damage)) continue
@@ -73,15 +64,9 @@ function extractHistoricalSeries(samples: BossHistoricalSample[]): Series {
     if (sample.tokenUsage !== undefined) {
       tokenUsage.push(sample.tokenUsage)
     }
-    if (
-      sample.durationMinutes !== undefined &&
-      sample.durationMinutes !== null
-    ) {
-      timeToKill.push(sample.durationMinutes)
-    }
   }
 
-  return { damageValues, tokenUsage, timeToKill }
+  return { damageValues, tokenUsage }
 }
 
 export function analyzeBossPerformanceAnomalies(
@@ -90,43 +75,31 @@ export function analyzeBossPerformanceAnomalies(
   const minSampleSize = isPositiveNumber(input.minSampleSize)
     ? Math.floor(input.minSampleSize)
     : DEFAULT_MIN_SAMPLE_SIZE
-  const historicalSeries = extractHistoricalSeries(
-    input.historicalSamples ?? []
-  )
+  const series = extractHistoricalSeries(input.historicalSamples ?? [])
 
-  if (historicalSeries.damageValues.length < minSampleSize) {
+  if (series.damageValues.length < minSampleSize) {
     return {
-      sampleSize: historicalSeries.damageValues.length,
+      sampleSize: series.damageValues.length,
       source: 'insufficient_data'
     }
   }
 
-  const series = historicalSeries
   const safeTokenUsage =
     series.tokenUsage.length > 0
       ? series.tokenUsage
       : [Math.max(1, isFiniteNumber(input.hitCount) ? input.hitCount : 1)]
-  const safeTimeToKill =
-    series.timeToKill.length > 0
-      ? series.timeToKill
-      : isPositiveNumber(input.averageTimeToKill)
-        ? [input.averageTimeToKill]
-        : []
-
   const anomalyThreshold = input.anomalyThreshold ?? DEFAULT_ANOMALY_THRESHOLD
-  const anomalyResult = detectAnomalies(series.damageValues, anomalyThreshold)
-  const risk = generatePerformanceInsights({
+  const risk = analyzePerformanceRisk({
     damageValues: series.damageValues,
     tokenUsage: safeTokenUsage,
-    timeToKill: safeTimeToKill,
     anomalyThreshold
   })
 
   return {
-    consistencyScore: calculateConsistencyScore(series.damageValues),
+    consistencyScore: risk.consistencyScore,
     trendAnalysis: analyzeTrend(series.damageValues),
-    performanceStats: calculateStats(series.damageValues),
-    hasAnomalies: anomalyResult.isCurrentAnomaly,
+    performanceStats: risk.performanceStats,
+    hasAnomalies: risk.hasAnomalies,
     riskLevel: risk.riskLevel,
     sampleSize: series.damageValues.length,
     source: 'historical'
