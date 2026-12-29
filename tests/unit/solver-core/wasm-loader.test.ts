@@ -378,6 +378,14 @@ describe('solver-core WASM parity script', () => {
     __dirname,
     '../../../app/lib/calculations/token-calculation.ts'
   )
+  const progressionExport = `function progression_edges(offsets, units, damage) {
+    if (units.includes(0)) return new Uint32Array()
+    const rows = Array.from(damage, (_, i) => new Set(units.slice(offsets[i], offsets[i+1])))
+    return Uint32Array.from(rows, (row, i) => 1 + rows.findIndex((other, j) =>
+      damage[j] > damage[i] && row.size === other.size &&
+      [...row].filter(id => other.has(id)).length === row.size - 1
+    ))
+  }`
   const swapExport = `function team_swaps(offsets, units) {
     const pairs = new Uint32Array(2 * (offsets.length - 1))
     for (let i = 1; i < offsets.length; i++) {
@@ -591,6 +599,7 @@ export ${classifyExport}
 import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).href)}
 export ${replayExport}
 export ${swapExport}
+export ${progressionExport}
 ${reservationExport}
 let initialized = false
 export default async function __wbg_init() {
@@ -629,6 +638,7 @@ exports.classify_players = ${classifyExport}
 const {getTokenAvailability} = require(${JSON.stringify(calculator)})
 exports.replay_tokens = ${replayExport}
 exports.team_swaps = ${swapExport}
+exports.progression_edges = ${progressionExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
 exports.solve_raid_assignments_json = function (inputJson) {
   return JSON.stringify(solveAssignments(JSON.parse(inputJson)))

@@ -6,6 +6,7 @@
 
 pub mod flow;
 pub mod planner;
+pub mod progression;
 pub mod replay;
 pub mod swaps;
 

@@ -1,3 +1,4 @@
+import type { SolverWasmModule } from '@/packages/solver-core/src/wasmLoader'
 import {
   buildRosterLookup,
   evaluateStrengthState,
@@ -55,59 +56,101 @@ const buildUnitKeyMap = (composition: string): Map<string, string> => {
   return map
 }
 
-const findSingleSwap = (
-  fromComposition: string,
-  toComposition: string
-): { swappedOut: string; swappedIn: string } | null => {
-  const fromMap = buildUnitKeyMap(fromComposition)
-  const toMap = buildUnitKeyMap(toComposition)
-  const fromKeys = new Set(fromMap.keys())
-  const toKeys = new Set(toMap.keys())
-  const removed = Array.from(fromKeys).filter((key) => !toKeys.has(key))
-  const added = Array.from(toKeys).filter((key) => !fromKeys.has(key))
-  if (removed.length !== 1 || added.length !== 1) {
-    return null
+type EdgeBatch = NonNullable<SolverWasmModule['progression_edges']>
+type Row = TeamEntry & { units: Map<string, string> }
+
+function singleSwap(from: Row, to: Row): DagEdgeRow | null {
+  if (from.units.size !== to.units.size) return null
+  let removed: string | undefined
+  for (const [key, name] of from.units) {
+    if (to.units.has(key)) continue
+    if (removed) return null
+    removed = name
   }
-  const removedKey = removed[0]
-  const addedKey = added[0]
-  if (!removedKey || !addedKey) {
-    return null
+  if (!removed) return null
+  for (const [key, name] of to.units) {
+    if (!from.units.has(key))
+      return {
+        from_team_hash: from.team_hash,
+        to_team_hash: to.team_hash,
+        swapped_out: removed,
+        swapped_in: name,
+        from_damage_p90: from.damageP90,
+        to_damage_p90: to.damageP90,
+        damage_gain: to.damageP90 - from.damageP90
+      }
   }
-  return {
-    swappedOut: fromMap.get(removedKey) ?? removedKey,
-    swappedIn: toMap.get(addedKey) ?? addedKey
+  return null
+}
+
+// Each call owns a single group's ID space. Zero denotes no stronger neighbor.
+function indexedEdges(rows: Row[], run: EdgeBatch): DagEdgeRow[] | null {
+  if (
+    rows.length > 10000 ||
+    rows.some((row) => row.units.size > 6 || !Number.isFinite(row.damageP90))
+  )
+    return null
+  const ids = new Map<string, number>()
+  const offsets = [0]
+  const units: number[] = []
+  for (const row of rows) {
+    for (const key of row.units.keys()) {
+      const id = ids.get(key) ?? ids.size + 1
+      ids.set(key, id)
+      units.push(id)
+    }
+    offsets.push(units.length)
+  }
+  try {
+    const targets = run(
+      Uint32Array.from(offsets),
+      Uint32Array.from(units),
+      Float64Array.from(rows, (row) => row.damageP90)
+    )
+    if (!(targets instanceof Uint32Array) || targets.length !== rows.length)
+      return null
+    const edges: DagEdgeRow[] = []
+    for (const [i, target] of targets.entries()) {
+      if (!target) continue
+      const from = rows[i]
+      const to = rows[target - 1]
+      if (!from || !to || target > i || to.damageP90 <= from.damageP90)
+        return null
+      const edge = singleSwap(from, to)
+      if (!edge) return null
+      edges.push(edge)
+    }
+    return edges
+  } catch {
+    return null
   }
 }
 
-export const buildMetaTeamEdges = (teams: TeamEntry[]): DagEdgeRow[] => {
-  const sorted = [...teams].sort((a, b) => {
-    if (b.damageP90 !== a.damageP90) return b.damageP90 - a.damageP90
-    return a.team_hash.localeCompare(b.team_hash)
-  })
+export const buildMetaTeamEdges = (
+  teams: TeamEntry[],
+  run?: EdgeBatch | null
+): DagEdgeRow[] => {
+  if (teams.length < 2) return []
+  const rows = [...teams]
+    .sort((a, b) => {
+      if (b.damageP90 !== a.damageP90) return b.damageP90 - a.damageP90
+      return a.team_hash.localeCompare(b.team_hash)
+    })
+    .map((team) => ({ ...team, units: buildUnitKeyMap(team.composition) }))
+  if (run) {
+    const edges = indexedEdges(rows, run)
+    if (edges) return edges
+  }
   const edges: DagEdgeRow[] = []
-  for (let i = 0; i < sorted.length; i += 1) {
-    const current = sorted[i]
-    if (!current) {
-      continue
-    }
-    for (let j = 0; j < i; j += 1) {
-      const candidate = sorted[j]
-      if (!candidate) {
-        continue
+  for (const [i, current] of rows.entries()) {
+    for (let j = 0; j < i; j++) {
+      const candidate = rows[j]
+      if (!candidate || candidate.damageP90 <= current.damageP90) continue
+      const edge = singleSwap(current, candidate)
+      if (edge) {
+        edges.push(edge)
+        break
       }
-      if (candidate.damageP90 <= current.damageP90) continue
-      const swap = findSingleSwap(current.composition, candidate.composition)
-      if (!swap) continue
-      edges.push({
-        from_team_hash: current.team_hash,
-        to_team_hash: candidate.team_hash,
-        swapped_out: swap.swappedOut,
-        swapped_in: swap.swappedIn,
-        from_damage_p90: current.damageP90,
-        to_damage_p90: candidate.damageP90,
-        damage_gain: candidate.damageP90 - current.damageP90
-      })
-      break
     }
   }
   return edges

@@ -479,6 +479,65 @@ assert.deepEqual(
   Uint32Array.from(expectedSwaps)
 )
 
+const progressionEdges = plannerBatch('progression_edges')
+assert.ok(progressionEdges, 'Missing progression_edges')
+
+function checkProgression(rows, damage) {
+  const offsets = [0]
+  let comparisons = 0
+  const expected = rows.map((row, i) => {
+    offsets.push(offsets.at(-1) + row.length)
+    for (let j = 0; j < i; j++) {
+      if (damage[j] <= damage[i]) continue
+      comparisons++
+      if (
+        row.filter((id) => !rows[j].includes(id)).length === 1 &&
+        rows[j].filter((id) => !row.includes(id)).length === 1
+      )
+        return j + 1
+    }
+    return 0
+  })
+  const units = Uint32Array.from(rows.flat())
+  assert.deepEqual(
+    progressionEdges(
+      Uint32Array.from(offsets),
+      units,
+      Float64Array.from(damage)
+    ),
+    Uint32Array.from(expected)
+  )
+  return { comparisons, signatures: units.length }
+}
+
+const progressionRows = [[1, 2], [2, 1], [1, 3], [1, 2], [], [1]]
+for (let mask = 0; mask < 127; mask++) {
+  progressionRows.push(
+    [7, 6, 5, 4, 3, 2, 1].filter((id) => mask & (1 << (id - 1)))
+  )
+}
+checkProgression(
+  progressionRows,
+  progressionRows.map((_, i) => -Math.floor(i / 3))
+)
+const disjoint = Array.from({ length: 256 }, (_, i) =>
+  Array.from({ length: 6 }, (_, j) => 6 * i + j + 1)
+)
+assert.deepEqual(
+  checkProgression(
+    disjoint,
+    disjoint.map((_, i) => 256 - i)
+  ),
+  {
+    comparisons: 32640,
+    signatures: 1536
+  }
+)
+assert.deepEqual(
+  progressionEdges(Uint32Array.of(0, 1), Uint32Array.of(0), Float64Array.of(1)),
+  new Uint32Array()
+)
+
 // Keep the explicit-specifier loader check in the standard CI invocation.
 if (!wasmSpecifier) {
   registerWasmSolver(null)

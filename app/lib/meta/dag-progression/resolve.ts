@@ -1,3 +1,5 @@
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 import {
   buildRosterLookup,
   evaluateStrengthState,
@@ -247,7 +249,7 @@ export async function resolveDagProgression(
   const metaTeamProgressions: MetaTeamProgression[] = []
   if (rosterLookup.hasEntries) {
     const metaTeamGroups = new Map<
-      string,
+      string | null,
       { metaTeam: string | null; teams: TeamEntry[] }
     >()
     const toTeamInfo = (team: TeamEntry): TeamInfo => ({
@@ -258,13 +260,14 @@ export async function resolveDagProgression(
     })
 
     for (const team of teamEntries) {
-      const key = team.metaTeam ?? '__custom__'
+      const key = team.metaTeam
       if (!metaTeamGroups.has(key)) {
         metaTeamGroups.set(key, { metaTeam: team.metaTeam ?? null, teams: [] })
       }
       metaTeamGroups.get(key)!.teams.push(team)
     }
 
+    let edgeBatch: Parameters<typeof buildMetaTeamEdges>[1]
     for (const group of metaTeamGroups.values()) {
       const { teams, metaTeam } = group
       if (teams.length === 0) continue
@@ -304,7 +307,11 @@ export async function resolveDagProgression(
       let metaIncrease = 0
 
       if (lowestBuildable && targetTeam) {
-        const metaEdges = buildMetaTeamEdges(teams)
+        if (teams.length > 1 && edgeBatch === undefined) {
+          await initNodeSolver()
+          edgeBatch = plannerBatch('progression_edges')
+        }
+        const metaEdges = buildMetaTeamEdges(teams, edgeBatch)
         const metaEdgeMap = new Map<string, DagEdgeRow>()
         const metaEdgeGainMap = new Map<string, number>()
         for (const edge of metaEdges) {
