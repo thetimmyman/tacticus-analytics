@@ -378,6 +378,32 @@ describe('solver-core WASM parity script', () => {
     __dirname,
     '../../../app/lib/calculations/token-calculation.ts'
   )
+  const weeklyExport = `function weekly_improvement(rows, groups, cutoff) {
+    const buckets = Array.from({length:groups}, () => [[],[]])
+    for(let i=0;i<rows.length;i+=3)
+      buckets[rows[i]][Number(rows[i+1]>=cutoff)].push(rows[i+2])
+    const avg = hits => hits.reduce((a,b)=>a+b,0)/hits.length
+    return Uint8Array.from(buckets, ([prior,recent]) =>
+      Number(prior.length>=2 && recent.length>=2 && avg(recent)>avg(prior)*1.05))
+  }`
+  const achievementExport = `function achievement_stats(rows, seasons) {
+    const hits = Array.from({length:rows.length/6}, (_,i)=>rows.slice(i*6,i*6+6))
+    const groups = Array.from({length:seasons}, (_,i)=>hits.filter(r=>r[0]===i+1))
+    const sum = data => data.reduce((total,r)=>total+r[2],0)
+    const days = data => new Set(data.map(r=>r[1]).filter(Number.isFinite)).size
+    const kills = data => data.filter(r=>r[3]===0)
+    const flagged = (data,flag) => data.filter(r=>r[5]&flag)
+    const best = data => Math.max(0,...data.map(r=>r[2]))
+    const peak = f => Math.max(0,...groups.map(f))
+    const battles = flagged(hits,1), bombs = flagged(hits,2), finishes = kills(hits)
+    return Float64Array.of(
+      battles.length,bombs.length,sum(hits),best(battles),best(bombs),
+      peak(sum),peak(g=>g.length),finishes.length,flagged(finishes,4).length,
+      flagged(finishes,8).length,peak(g=>kills(g).length),
+      finishes.filter(r=>r[4]>0 && r[2]>=r[4]).length,
+      hits.filter(r=>r[4]>0 && r[3]>0 && r[3]/r[4]<=0.05).length,
+      days(hits),peak(days),flagged(hits,16).length)
+  }`
   const rotationExport = `function rotation_stats(rows, slots) {
     const out = new Float64Array(slots * 4)
     for (let slot = 0; slot < slots; slot++) {
@@ -711,6 +737,8 @@ export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileUR
 export ${replayExport}
 export ${lineupExport}
 export ${summaryExport}
+export ${weeklyExport}
+export ${achievementExport}
 export ${rotationExport}
 export { fallbackPerformance as token_performance } from ${JSON.stringify(pathToFileURL(performanceReference).href)}
 export ${warExport}
@@ -759,6 +787,8 @@ exports.replay_tokens = ${replayExport}
 ${lineupExport}
 exports.lineup_missing = lineup_missing
 exports.lineup_summary = ${summaryExport}
+exports.weekly_improvement = ${weeklyExport}
+exports.achievement_stats = ${achievementExport}
 exports.rotation_stats = ${rotationExport}
 exports.token_performance = require(${JSON.stringify(performanceReference)}).fallbackPerformance
 exports.war_ranking = ${warExport}
