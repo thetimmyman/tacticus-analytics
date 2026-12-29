@@ -84,8 +84,81 @@ pub fn recap_scores(mut rows: &[f64]) -> Vec<f64> {
     out
 }
 
+/// Slot count followed by (clear target, completed stage or -1, damage or -1).
+/// Missing damage consumes a token but never contributes to either median.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn recap_stages(input: &[f64]) -> Vec<f64> {
+    let Some((&size, data)) = input.split_first() else {
+        return vec![];
+    };
+    let (rows, tail) = data.as_chunks::<3>();
+    let n = size as usize;
+    if input.len() > 1_000_000
+        || !tail.is_empty()
+        || n == 0
+        || n > rows.len() * 2
+        || n as f64 != size
+    {
+        return vec![];
+    }
+    let mut values = vec![Vec::<u32>::new(); n];
+    let mut output = vec![0.; n * 2];
+    for &[target, stage, damage] in rows {
+        if target < 0.
+            || target == stage
+            || damage.fract() != 0.
+            || !(-1.0..=4294967295.).contains(&damage)
+        {
+            return vec![];
+        }
+        for slot in [target, stage] {
+            if slot == -1. {
+                continue;
+            }
+            let index = slot as usize;
+            if index >= n || index as f64 != slot {
+                return vec![];
+            }
+            output[index * 2] += 1.;
+            if damage >= 0. {
+                values[index].push(damage as u32);
+            }
+        }
+    }
+    for (pair, group) in output
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(values.iter_mut())
+    {
+        let len = group.len();
+        pair[1] = if len == 0 {
+            -1.
+        } else {
+            let (left, upper, _) = group.select_nth_unstable(len / 2);
+            let lower = if len.is_multiple_of(2) {
+                left.iter().max().copied().unwrap_or(*upper)
+            } else {
+                *upper
+            };
+            (f64::from(lower) + f64::from(*upper)) / 2.
+        };
+    }
+    output
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn stage_and_clear_medians() {
+        use super::recap_stages;
+        assert_eq!(
+            recap_stages(&[4., 1., 0., 7., 2., -1., -1., 3., 0., 0.]),
+            [2., 3.5, 1., 7., 1., -1., 1., 0.]
+        );
+        assert!(recap_stages(&[1., 0., -1.]).is_empty());
+        assert!(recap_stages(&[1., 0., 1., 5.]).is_empty());
+    }
     use super::recap_scores;
     #[test]
     fn frozen_gate_and_missing_damage() {

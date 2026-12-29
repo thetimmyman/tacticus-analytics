@@ -15,6 +15,7 @@ import {
   type RaidHit
 } from './raid-hits'
 import { seasonEncounters } from './single-boss'
+import { clearSummary, recapStages } from './recap-stages'
 export type { RaidHit } from './raid-hits'
 
 const mean = (values: number[]) =>
@@ -27,7 +28,7 @@ function elapsed(hits: RaidHit[]) {
   return Number.isFinite(duration) && duration >= 0 ? duration / 60000 : null
 }
 
-function encounter(hits: RaidHit[], cleared: boolean) {
+function encounterTotals(hits: RaidHit[]) {
   const tokens = hits.filter(battle)
   const bosses = tokens.filter(main)
   const sideIds = [
@@ -46,6 +47,21 @@ function encounter(hits: RaidHit[], cleared: boolean) {
     side: tokens.length - bosses.length,
     sides,
     median: median(bosses),
+    bosses
+  }
+}
+
+function encounter(
+  hits: RaidHit[],
+  cleared: boolean,
+  batch: ReturnType<typeof recapStages>
+) {
+  const clear = batch?.clears.get(hits)
+  const { bosses, ...totals } = clear
+    ? clearSummary(clear)
+    : encounterTotals(hits)
+  return {
+    ...totals,
     minutes: cleared ? elapsed(hits) : null,
     ...topSquad(bosses)
   }
@@ -123,6 +139,7 @@ export function raidReport(
       minutes: complete ? elapsed(rows) : null
     }
   })
+  const batch = recapStages(passes, loops, battles.length)
   const stages = levels.map((level) => {
     const groups = passes.map(([, sets]) => sets.get(level))
     const clears = groups.map((group, i) =>
@@ -130,16 +147,15 @@ export function raidReport(
         ? encounter(
             group,
             Boolean(loops[i]?.complete) ||
-              group.some((h) => main(h) && h.remainingHp === 0)
+              group.some((h) => main(h) && h.remainingHp === 0),
+            batch
           )
         : null
     )
     const tokens = clears.map((clear) =>
       clear ? clear.main + clear.side : null
     )
-    const completed = groups.flatMap((g, i) =>
-      loops[i]?.complete && g ? g : []
-    )
+    const stage = batch?.stages.get(level)
     const assetName =
       groups.flat().find((hit) => hit && main(hit) && hit.Name)?.Name ?? ''
     return {
@@ -148,7 +164,13 @@ export function raidReport(
       name: assetName ? getBossDisplayName(assetName) : '',
       tokens,
       clears,
-      median: median(completed.filter(main)),
+      median: stage
+        ? stage.median
+        : median(
+            groups
+              .flatMap((g, i) => (loops[i]?.complete && g ? g : []))
+              .filter(main)
+          ),
       minutes: mean(
         clears.flatMap((c, i) =>
           loops[i]?.complete && c?.minutes != null ? [c.minutes] : []

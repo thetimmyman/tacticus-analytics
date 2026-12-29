@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import {
   discordText,
   pagesFor,
@@ -28,6 +29,47 @@ function hit(patch: Partial<RaidHit> = {}): RaidHit {
 }
 
 describe('Guild Raid recap', () => {
+  it('reduces complete stages and individual clears in one batch, retaining side order and names', () => {
+    const hits = [
+      ...Array.from({ length: 508 }, () => hit()),
+      hit({ encounterId: 2, Name: null, damageDealt: null }),
+      hit({ encounterId: 1, Name: null, damageDealt: 0 }),
+      hit({ encounterId: 2, Name: 'Scout', damageDealt: 13 }),
+      hit({ damageType: 'Bomb', damageDealt: 900 }),
+      hit({ loopIndex: 1, remainingHp: 10, damageDealt: 7 })
+    ]
+    const expected = raidReport(hits, ['L4'])
+    const batch = vi.fn((_rows: Float64Array) =>
+      Float64Array.of(508, 400, 508, 400, 2, 13, 1, 0, 1, 7)
+    )
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      recap_stages: batch
+    })
+    try {
+      expect(raidReport(hits, ['L4'])).toEqual(expected)
+      expect(batch).toHaveBeenCalledTimes(1)
+      expect(batch.mock.calls[0]![0].slice(-12)).toEqual(
+        Float64Array.of(2, -1, -1, 3, -1, 0, 2, -1, 13, 4, -1, 7)
+      )
+      for (const bad of [
+        [],
+        [508, 400, 508, 400, 2, NaN, 1, 0, 1, 7],
+        [508, 400, 508, 400, 1, 13, 1, 0, 1, 7]
+      ]) {
+        batch.mockReturnValueOnce(Float64Array.from(bad))
+        expect(raidReport(hits, ['L4'])).toEqual(expected)
+      }
+      batch.mockImplementationOnce(() => {
+        throw Error('unavailable')
+      })
+      expect(raidReport(hits, ['L4'])).toEqual(expected)
+      raidReport(hits.slice(1), ['L4'])
+      expect(batch).toHaveBeenCalledTimes(5)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
   it('ranks by signed performance before damage, leaving unscored members last in both exports', () => {
     const members = [
       ['No score', 900, null],
