@@ -300,7 +300,7 @@ const resolveOverrideState = (
   return 'Suitable'
 }
 
-const isMowEntry = (entry: RosterHeroInput): boolean => {
+export const isMowEntry = (entry: RosterHeroInput): boolean => {
   const category =
     typeof entry.category === 'string' ? entry.category.toLowerCase() : ''
   return category === 'mow' || category.includes('machine')
@@ -629,8 +629,13 @@ export const fetchStrengthThresholds = async (options: {
   raritySet: string | null
   encounterIndex: number | null
   season: string | null
+  rarityCache?: Map<string | null, StrengthThresholds>
 }): Promise<StrengthThresholds> => {
-  return resolveThresholds(options.raritySet)
+  const cached = options.rarityCache?.get(options.raritySet)
+  if (cached) return cached
+  const result = resolveThresholds(options.raritySet)
+  options.rarityCache?.set(options.raritySet, result)
+  return result
 }
 
 const evaluateStrengthStateBase = (

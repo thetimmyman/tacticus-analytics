@@ -14,6 +14,7 @@ pub mod progression;
 pub mod replay;
 pub mod roster;
 pub mod rotation;
+pub mod strength;
 pub mod swaps;
 pub mod token_performance;
 pub mod war;

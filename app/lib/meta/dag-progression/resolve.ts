@@ -1,3 +1,4 @@
+import type { DagBatch } from './batch'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 import {
@@ -49,7 +50,7 @@ import { emptyDagProgressionResult } from './result-builders'
 export async function resolveDagProgression(
   supabase: DagSupabaseClient,
   input: DagProgressionInput,
-  options: { requireCurrentTeam?: boolean } = {}
+  options: { requireCurrentTeam?: boolean; batch?: DagBatch } = {}
 ): Promise<DagProgressionResult | DagProgressionError> {
   const requireCurrentTeam = options.requireCurrentTeam ?? false
   const resolvedInput = toRequiredInput(input)
@@ -202,8 +203,13 @@ export async function resolveDagProgression(
     }
   }
 
-  const rosterLookup = buildRosterLookup(resolvedInput.roster)
-  const rosterUnits = collectRosterUnits(resolvedInput.roster, knownMows)
+  const batch =
+    options.batch?.client === supabase &&
+    options.batch.roster === resolvedInput.roster
+      ? options.batch
+      : undefined
+  const rosterLookup =
+    batch?.rosterLookup() ?? buildRosterLookup(resolvedInput.roster)
   const heroScores = buildHeroScores(teamEntries, rosterLookup)
   const topTeam = findTopTeam(teamEntries)
 
@@ -234,10 +240,16 @@ export async function resolveDagProgression(
   const shouldScoreStrength =
     rosterLookup.hasEntries && rosterLookup.hasStrengthData
   const resolvedBossName = shouldScoreStrength
-    ? await resolveBossName(supabase, resolvedBossType, resolvedEncounterIndex)
+    ? await resolveBossName(
+        supabase,
+        resolvedBossType,
+        resolvedEncounterIndex,
+        batch?.bossNames
+      )
     : null
   const strengthThresholds = shouldScoreStrength
     ? await fetchStrengthThresholds({
+        rarityCache: batch?.rarityCache,
         bossName: resolvedBossName,
         bossType: resolvedBossType,
         raritySet: resolvedRaritySet,
@@ -246,6 +258,9 @@ export async function resolveDagProgression(
       })
     : null
 
+  const evaluate = batch
+    ? await batch.evaluator(strengthThresholds)
+    : evaluateStrengthState
   const metaTeamProgressions: MetaTeamProgression[] = []
   if (rosterLookup.hasEntries) {
     const metaTeamGroups = new Map<
@@ -329,7 +344,8 @@ export async function resolveDagProgression(
           edgeMap: metaEdgeMap,
           teamLookup,
           rosterLookup,
-          strengthThresholds
+          strengthThresholds,
+          evaluate
         }
         const metaResult = computePathFromTeam(
           lowestBuildable.team_hash,
@@ -362,7 +378,8 @@ export async function resolveDagProgression(
         ? resolveTeamProgressState(
             lowestBuildable.composition,
             rosterLookup,
-            strengthThresholds
+            strengthThresholds,
+            evaluate
           )
         : 'Locked'
 
@@ -402,7 +419,7 @@ export async function resolveDagProgression(
     const entry = rosterLookup.find(unit)
     if (!entry) return false
     if (!shouldGateBuildable) return true
-    const strengthState = evaluateStrengthState(entry.raw, strengthThresholds)
+    const strengthState = evaluate(entry.raw, strengthThresholds)
     return (
       strengthState === 'Suitable' ||
       strengthState === 'Strong' ||
@@ -411,33 +428,31 @@ export async function resolveDagProgression(
   }
 
   if (rosterLookup.hasEntries) {
-    const teamsWithOwnership: TeamWithOwnership[] = []
-    for (const [hash, team] of teamLookup) {
-      const heroes = parseTeamHeroes(team.composition)
-      const allOwned = heroes.every((hero) => rosterLookup.find(hero) !== null)
-      const allBuildable =
-        allOwned && heroes.every((hero) => isUnitBuildable(hero))
-      teamsWithOwnership.push({
-        team_hash: hash,
-        composition: team.composition,
-        meta_team: team.metaTeam,
-        damage_p90: team.damageP90,
-        all_heroes_owned: allOwned,
-        all_heroes_buildable: allBuildable
-      })
-    }
-    const ownedTeams = teamsWithOwnership.filter((t) => t.all_heroes_owned)
-    if (ownedTeams.length > 0) {
-      ownedTeams.sort((a, b) => b.damage_p90 - a.damage_p90)
-      const topOwned = ownedTeams[0]
-      if (topOwned) {
-        bestBuildableTeam = topOwned
-        bestBuildableIsSuitable = shouldGateBuildable
-          ? Boolean(topOwned.all_heroes_buildable)
-          : null
+    // Ownership determines the winner. Suitability only annotates it.
+    const ownedTeams = teamEntries.filter((team) =>
+      parseTeamHeroes(team.composition).every(
+        (hero) => rosterLookup.find(hero) !== null
+      )
+    )
+    // Keep the stable comparator for malformed damage values.
+    const topOwned = ownedTeams.some((team) => Number.isNaN(team.damageP90))
+      ? ownedTeams.sort((a, b) => b.damageP90 - a.damageP90)[0]
+      : findTopTeam(ownedTeams)
+    if (topOwned) {
+      const suitable = parseTeamHeroes(topOwned.composition).every(
+        isUnitBuildable
+      )
+      bestBuildableTeam = {
+        team_hash: topOwned.team_hash,
+        composition: topOwned.composition,
+        meta_team: topOwned.metaTeam,
+        damage_p90: topOwned.damageP90,
+        all_heroes_owned: true,
+        all_heroes_buildable: suitable
       }
+      bestBuildableIsSuitable = shouldGateBuildable ? suitable : null
     } else {
-      const topTeam = findTopTeam(teamEntries)
+      const rosterUnits = collectRosterUnits(resolvedInput.roster, knownMows)
       if (topTeam && rosterUnits.heroMap.size > 0) {
         syntheticTargetTeam = topTeam
         const targetParts = parseTeamComposition(topTeam.composition)
@@ -578,7 +593,8 @@ export async function resolveDagProgression(
     edgeMap,
     teamLookup,
     rosterLookup,
-    strengthThresholds
+    strengthThresholds,
+    evaluate
   }
 
   let upgradePathFromHistory: UpgradeStep[] = []

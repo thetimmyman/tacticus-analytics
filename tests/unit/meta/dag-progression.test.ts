@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { registerWasmSolver } from '@/packages/solver-core/src/wasmLoader'
+import {
+  evaluateStrengthState,
+  getStrengthThresholdsForRaritySet
+} from '@/app/lib/meta/roster-strength'
+import { DagBatch } from '@/app/lib/meta/dag-progression/batch'
+import { describe, expect, it, vi } from 'vitest'
 import { resolveDagProgression } from '@/app/lib/meta/dag-progression'
 
 type TableData = {
@@ -108,7 +114,7 @@ const createSupabaseMock = (tables: TableData) => ({
 
 const createTeamRow = (overrides: Record<string, any>) => ({
   team_hash: 'team',
-  team_composition: 'Alpha, Beta, Delta, Epsilon, Gamma',
+  team_composition: 'Alpha, Beta, Delta, ExampleFive, Gamma',
   meta_team: 'Meta',
   damage_p90: 0,
   attack_count: 40,
@@ -129,7 +135,7 @@ const expectResult = (result: any) => {
 
 describe('resolveDagProgression', () => {
   it('builds a roster baseline when no fully owned teams exist', async () => {
-    const topTeam = 'Alpha, Beta, Gamma, Delta, Epsilon'
+    const topTeam = 'Alpha, Beta, Gamma, Delta, ExampleFive'
     const otherTeam = 'Zeta, Eta, Theta, Iota, Kappa'
     const supabase = createSupabaseMock({
       meta_atlas_data: [
@@ -167,7 +173,7 @@ describe('resolveDagProgression', () => {
   })
 
   it('marks optimal and clears upgrade path when current exceeds target damage', async () => {
-    const currentTeam = 'Alpha, Beta, Delta, Epsilon, Gamma'
+    const currentTeam = 'Alpha, Beta, Delta, ExampleFive, Gamma'
     const metaTeam = 'Eta, Iota, Kappa, Theta, Zeta'
     const supabase = createSupabaseMock({
       meta_atlas_data: [
@@ -357,4 +363,122 @@ describe('resolveDagProgression', () => {
     expect(result.upgrade_path).toHaveLength(2)
     expect(result.target_team).toBe(finalTeam)
   })
+})
+
+it('shares only successful boss reads across rarities and preserves independent group results', async () => {
+  const rarities = ['L1', 'L2', 'L4', 'M1']
+  const roster = ['Alpha', 'Beta', 'Gamma', 'Delta', 'ExampleFive'].map(
+    (name) => ({
+      name,
+      rank: 17,
+      abilities: [{ level: 42 }, { level: 42 }]
+    })
+  )
+  const tables = {
+    meta_atlas_data: rarities.map((rarity_set, i) =>
+      createTeamRow({ rarity_set, damage_p90: 100 + i })
+    ),
+    meta_atlas_dag_edges: []
+  }
+  const db = createSupabaseMock(tables)
+  const counts = new Map<string, number>()
+  const client = {
+    from(table: keyof TableData | 'boss_mapping') {
+      const n = (counts.get(table) ?? 0) + 1
+      counts.set(table, n)
+      if (table !== 'boss_mapping') return db.from(table)
+      const query = new MockQuery([
+        { boss_name: 'Example', boss_type: 'boss-1', encounter_index: 1 }
+      ])
+      if (n === 1)
+        Object.assign(query, {
+          maybeSingle: async () => ({
+            error: { message: 'temporary' },
+            data: null
+          })
+        })
+      return query
+    }
+  }
+  const batch = new DagBatch(client as never, roster, rarities)
+  for (const raritySet of rarities) {
+    const input = {
+      bossType: 'boss-1',
+      encounterIndex: 1,
+      season: 'S1',
+      roster,
+      raritySet,
+      minAttacks: 37
+    }
+    const baseline = await resolveDagProgression(db as never, input)
+    const actual = await resolveDagProgression(client as never, input, {
+      batch
+    })
+    expect(actual).toEqual(baseline)
+    expect(expectResult(actual).filters.min_attacks).toBe(37)
+  }
+  expect(Object.fromEntries(counts)).toEqual({
+    boss_mapping: 2,
+    meta_atlas_data: 4,
+    meta_atlas_dag_edges: 4
+  })
+})
+
+it('scores all distinct cutoffs once and falls back on invalid or trapped batches', async () => {
+  const roster = [
+    {
+      name: 'Alpha Prime',
+      rank: 30,
+      abilities: [{ level: 50 }, { level: 50 }, { level: 30 }]
+    },
+    {
+      name: 'Beta',
+      category: 'Machine',
+      abilities: [{ level: 50 }, { level: 50 }, { level: 1 }]
+    },
+    { name: 'Gamma', rank: 30, abilities: [{ level: 42 }] },
+    { name: 'Delta', category: 'MoW', abilities: [] }
+  ]
+  const rarities = ['L1', 'L2', 'L4', 'M4']
+  const inputs = rarities.map(getStrengthThresholdsForRaritySet)
+  const codes = ['Invalid', 'Weak', 'Suitable', 'Strong', 'Optimal']
+  const expected = inputs.map((t) =>
+    roster.map((entry) => evaluateStrengthState(entry, t))
+  )
+  const packed = Uint8Array.from(
+    [expected[0], expected[2], expected[3]].flat(),
+    (state) => codes.indexOf(state!)
+  )
+  const run = vi
+    .fn()
+    .mockReturnValueOnce(packed)
+    .mockReturnValueOnce(new Uint8Array(packed.length).fill(99))
+    .mockImplementationOnce(() => {
+      throw new Error('trap')
+    })
+  registerWasmSolver({
+    solve_raid_assignments_json: vi.fn(),
+    progression_strength: run
+  })
+  try {
+    for (let n = 1; n <= 3; n++) {
+      const batch = new DagBatch({} as never, roster, rarities)
+      const lookup = batch.rosterLookup()
+      expect(lookup.find('Alpha')?.raw).toBe(roster[0])
+      for (const [i, t] of inputs.entries()) {
+        const evaluate = await batch.evaluator(t)
+        expect(roster.map((entry) => evaluate(entry, t))).toEqual(expected[i])
+      }
+      expect(run).toHaveBeenCalledTimes(n)
+    }
+    expect(run).toHaveBeenCalledWith(
+      Float64Array.of(0, 30, 1, NaN, 0, 30, 1, NaN),
+      Uint32Array.of(0, 3, 6, 7, 7),
+      Float64Array.of(50, 50, 30, 50, 50, 1, 42),
+      expect.any(Float64Array)
+    )
+    expect(run.mock.calls[0][3]).toHaveLength(18)
+  } finally {
+    registerWasmSolver(null)
+  }
 })

@@ -763,6 +763,58 @@ assert.deepEqual(
   Uint32Array.from(expectedSwaps)
 )
 
+const strength = plannerBatch('progression_strength')
+assert.ok(strength, 'Missing progression_strength')
+{
+  const gates = [
+    [12, 15, 18, 30, 42, 50],
+    [15, 18, 18, 36, 50, 55]
+  ]
+  const units = [],
+    offsets = [0],
+    levels = [],
+    rows = []
+  for (const machine of [0, 1]) {
+    for (const rank of [NaN, 11.99, 12, 15, 18]) {
+      for (const abilities of [
+        [],
+        [30],
+        [30, 30],
+        [42, 50],
+        [50, 50, 1],
+        [55, 55],
+        [55, 49.99],
+        [36, 36]
+      ]) {
+        units.push(machine, rank)
+        levels.push(...abilities)
+        offsets.push(levels.length)
+        rows.push({ machine, rank, abilities })
+      }
+    }
+  }
+  const expected = gates.flatMap((g) =>
+    rows.map(({ machine, rank, abilities }) => {
+      if (machine ? !abilities.length : !Number.isFinite(rank)) return 0
+      if (!machine && abilities.length < 2) return 1
+      const level = Math.min(...(machine ? abilities.slice(0, 2) : abilities))
+      if ((!machine && rank < g[0]) || level < g[3]) return 1
+      if ((!machine && rank < g[1]) || level < g[4]) return 2
+      if ((!machine && rank < g[2]) || level < g[5]) return 3
+      return 4
+    })
+  )
+  assert.deepEqual(
+    strength(
+      Float64Array.from(units),
+      Uint32Array.from(offsets),
+      Float64Array.from(levels),
+      Float64Array.from(gates.flat())
+    ),
+    Uint8Array.from(expected)
+  )
+}
+
 const progressionEdges = plannerBatch('progression_edges')
 assert.ok(progressionEdges, 'Missing progression_edges')
 

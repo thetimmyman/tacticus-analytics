@@ -16,6 +16,7 @@ export type PathComputationContext = {
   teamLookup: Map<string, TeamEntry>
   rosterLookup: ReturnType<typeof buildRosterLookup>
   strengthThresholds: StrengthThresholds | null
+  evaluate?: typeof evaluateStrengthState
 }
 
 export type PathComputationResult = {
@@ -77,7 +78,7 @@ export function computePathFromTeam(
       } else if (power == null) {
         strengthState = 'Invalid'
       } else {
-        strengthState = evaluateStrengthState(
+        strengthState = (ctx.evaluate ?? evaluateStrengthState)(
           matchedRosterEntry.raw,
           strengthThresholds
         )

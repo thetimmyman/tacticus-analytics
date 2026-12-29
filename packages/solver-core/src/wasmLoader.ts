@@ -23,6 +23,12 @@ export interface SolverWasmModule {
     cap: number,
     daily: number
   ): Float64Array
+  progression_strength?(
+    units: Float64Array,
+    offsets: Uint32Array,
+    levels: Float64Array,
+    thresholds: Float64Array
+  ): Uint8Array
   progression_edges?(
     offsets: Uint32Array,
     units: Uint32Array,
@@ -623,6 +629,7 @@ export function plannerBatch<
     | 'lineup_missing'
     | 'lineup_summary'
     | 'war_ranking'
+    | 'progression_strength'
     | 'progression_edges'
 >(name: K): NonNullable<SolverWasmModule[K]> | null {
   try {

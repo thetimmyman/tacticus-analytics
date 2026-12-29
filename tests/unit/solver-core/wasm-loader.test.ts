@@ -465,6 +465,21 @@ describe('solver-core WASM parity script', () => {
     }
     return Float64Array.from(result)
   }`
+  const strengthExport = `function progression_strength(units, offsets, levels, gates) {
+    const out = []
+    for(let g=0; g<gates.length; g+=6) {
+      for(let i=0; i<offsets.length-1; i++) {
+        const machine = units[i*2], rank = units[i*2+1]
+        const values = levels.slice(offsets[i],offsets[i+1])
+        if(machine ? !values.length : !Number.isFinite(rank)) {out.push(0); continue}
+        const min = machine ? Math.min(...values.slice(0,2)) : values.length<2 ? -Infinity : Math.min(...values)
+        let j=0
+        while(j<3 && (machine || rank>=gates[g+j]) && min>=gates[g+j+3]) j++
+        out.push(1+j)
+      }
+    }
+    return Uint8Array.from(out)
+  }`
   const progressionExport = `function progression_edges(offsets, units, damage) {
     if (units.includes(0)) return new Uint32Array()
     const rows = Array.from(damage, (_, i) => new Set(units.slice(offsets[i], offsets[i+1])))
@@ -750,6 +765,7 @@ export ${warExport}
 export ${swapExport}
 export ${sweepExport}
 export ${awardExport}
+export ${strengthExport}
 export ${progressionExport}
 ${reservationExport}
 let initialized = false
@@ -801,6 +817,7 @@ exports.war_ranking = ${warExport}
 exports.team_swaps = ${swapExport}
 exports.historical_sweeps = ${sweepExport}
 exports.award_totals = ${awardExport}
+exports.progression_strength = ${strengthExport}
 exports.progression_edges = ${progressionExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
 exports.solve_raid_assignments_json = function (inputJson) {

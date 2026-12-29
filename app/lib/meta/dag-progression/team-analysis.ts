@@ -159,7 +159,8 @@ export const buildMetaTeamEdges = (
 export const resolveTeamProgressState = (
   composition: string,
   rosterLookup: ReturnType<typeof buildRosterLookup>,
-  strengthThresholds: StrengthThresholds | null
+  strengthThresholds: StrengthThresholds | null,
+  evaluate: typeof evaluateStrengthState = evaluateStrengthState
 ): MetaTeamProgressionState | null => {
   const units = parseTeamComposition(composition).units
   if (units.length === 0) return null
@@ -179,7 +180,7 @@ export const resolveTeamProgressState = (
       ownedFallback = true
       continue
     }
-    const state = evaluateStrengthState(entry.raw, strengthThresholds)
+    const state = evaluate(entry.raw, strengthThresholds)
     if (!state || state === 'Invalid') {
       ownedFallback = true
       continue

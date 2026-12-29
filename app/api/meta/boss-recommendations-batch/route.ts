@@ -1,3 +1,4 @@
+import { DagBatch } from '@/app/lib/meta/dag-progression/batch'
 import { NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
 import {
@@ -221,6 +222,14 @@ export const POST = withErrorHandler(async (request: Request) => {
     const hasCurrentTeams = currentTeamsLookup.size > 0
 
     if (hasCurrentTeams || hasRoster) {
+      const batch = new DagBatch(
+        supabase,
+        rosterList,
+        Array.from(
+          teamCountsByBossRarity.keys(),
+          (key) => key.split('|')[1] ?? ''
+        )
+      )
       for (const countKey of teamCountsByBossRarity.keys()) {
         const [bossType, raritySet, encounterIndexRaw] = countKey.split('|')
         if (!bossType || !raritySet || !encounterIndexRaw) continue
@@ -254,7 +263,7 @@ export const POST = withErrorHandler(async (request: Request) => {
             roster: rosterList,
             minAttacks: min_attacks
           },
-          { requireCurrentTeam: false }
+          { requireCurrentTeam: false, batch }
         )
 
         if ('error' in progression) {
