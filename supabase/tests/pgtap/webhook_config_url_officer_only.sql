@@ -18,7 +18,7 @@ SELECT is((
    WHERE a.attrelid = 'public.webhook_config'::regclass
      AND a.attnum > 0 AND NOT a.attisdropped AND a.attname <> 'webhook_url'
      AND has_column_privilege('authenticated', 'public.webhook_config', a.attname, 'SELECT')
-), 11, 'authenticated reads all metadata columns');
+), 13, 'authenticated reads all metadata columns including reminder timing and role');
 SELECT ok(
   has_table_privilege('authenticated', 'public.webhook_config', 'INSERT')
   AND has_table_privilege('authenticated', 'public.webhook_config', 'UPDATE')
