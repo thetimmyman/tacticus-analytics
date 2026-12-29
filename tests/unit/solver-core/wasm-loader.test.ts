@@ -787,6 +787,23 @@ function member_gaps(heroes, gates, ends, width, global) {
     }
     return pairs
   }`
+  const planningExport = `function planning_history(rows, players, start, recent, now) {
+  const out = new Float64Array(rows.length / 3 + 4 * players)
+  const hits = Array.from({length:players}, () => [])
+  for(let i=0;i<rows.length;i+=3) {
+    const ms=rows[i], slot=rows[i+1], damage=rows[i+2]
+    if(!Number.isFinite(ms)||ms>now) continue
+    out[i/3]=Number(ms>=recent)+2*Number(damage>0)
+    if(slot && damage>=0) {
+      const offset=rows.length/3+4*(slot-1)
+      out[offset]++
+      out[offset+1]+=Number(ms>=recent)
+      if(ms>=start) hits[slot-1].push(Math.floor(ms/1000))
+    }
+  }
+  hits.forEach((times,i)=>out.set(replay_tokens([0,times.length], times, Math.floor(start/1000), Math.floor(now/1000)), rows.length/3+4*i+2))
+  return out
+}`
   const replayExport = `function replay_tokens(offsets, times, start, now) {
     const out = []
     for (let i=1; i<offsets.length; i++) {
@@ -989,6 +1006,7 @@ import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).hr
 export { referenceRoster as roster_summaries } from ${JSON.stringify(pathToFileURL(rosterReference).href)}
 export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileURL(economyReference).href)}
 export ${replayExport}
+export ${planningExport}
 export ${lineupExport}
 export ${summaryExport}
 export ${weeklyExport}
@@ -1046,7 +1064,9 @@ exports.classify_players = ${classifyExport}
 const {getTokenAvailability} = require(${JSON.stringify(calculator)})
 exports.roster_summaries = require(${JSON.stringify(rosterReference)}).referenceRoster
 exports.season_economy = require(${JSON.stringify(economyReference)}).referenceEconomy
-exports.replay_tokens = ${replayExport}
+${replayExport}
+exports.replay_tokens = replay_tokens
+exports.planning_history = ${planningExport}
 ${lineupExport}
 exports.lineup_missing = lineup_missing
 exports.lineup_summary = ${summaryExport}

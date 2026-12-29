@@ -194,9 +194,104 @@ pub fn projection_tokens(bounds: &[f64], rows: &[f64], players: usize) -> Vec<f6
     result
 }
 
+/// Rows: milliseconds, one-based current roster slot (zero outside scope),
+/// damage (negative for bombs, zero for non-damaging battles).
+/// Emit stable event/damage flags, then used, recent, bank and tick per slot.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn planning_history(
+    rows: &[f64],
+    players: usize,
+    start: f64,
+    recent: f64,
+    now: f64,
+) -> Vec<f64> {
+    let (rows, tail) = rows.as_chunks::<3>();
+    if !tail.is_empty()
+        || rows.len() > 200_000
+        || !(1..=10_000).contains(&players)
+        || !recent.is_finite()
+        || start > now
+    {
+        return vec![];
+    }
+    let mut histories = vec![Vec::new(); players];
+    let mut counts = vec![[0., 0.]; players];
+    let mut out = Vec::with_capacity(rows.len() + 4 * players);
+    for &[ms, slot, damage] in rows {
+        if slot.fract() != 0. || !(0.0..=players as f64).contains(&slot) {
+            return vec![];
+        }
+        if !ms.is_finite() || ms > now {
+            out.push(0.);
+            continue;
+        }
+        let active = ms >= recent;
+        out.push(f64::from(u8::from(active) + 2 * u8::from(damage > 0.)));
+        if slot > 0. && damage >= 0. {
+            let i = slot as usize - 1;
+            // Season labels determine spend, but only in-window hits debit the bank.
+            counts[i][0] += 1.;
+            counts[i][1] += f64::from(active);
+            if ms >= start {
+                histories[i].push((ms / 1000.).floor());
+            }
+        }
+    }
+    let mut offsets = vec![0];
+    let mut times = Vec::new();
+    for mut hits in histories {
+        times.append(&mut hits);
+        offsets.push(times.len() as u32);
+    }
+    let banks = replay_tokens(
+        &offsets,
+        times,
+        Some((start / 1000.).floor()),
+        (now / 1000.).floor(),
+    );
+    if banks.len() != 2 * players {
+        return vec![];
+    }
+    for (count, bank) in counts.iter().zip(banks.as_chunks::<2>().0) {
+        out.extend(count);
+        out.extend(bank);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn planning_windows_keep_spend_separate_from_bank_and_damage() {
+        let rows = [
+            999.,
+            1.,
+            8.,
+            1000.,
+            1.,
+            0.,
+            2000.,
+            2.,
+            -1.,
+            2000.,
+            0.,
+            8.,
+            2001.,
+            1.,
+            10.,
+            f64::NAN,
+            2.,
+            9.,
+        ];
+        assert_eq!(
+            planning_history(&rows, 2, 1000., 1000., 2000.),
+            [2., 1., 1., 3., 0., 0., 2., 1., 1., 43199., 0., 0., 2., 0.]
+        );
+        assert!(planning_history(&rows[1..], 2, 1000., 1000., 2000.).is_empty());
+        assert!(planning_history(&rows, 1, 1000., 1000., 2000.).is_empty());
+    }
 
     #[test]
     fn empty_early_simultaneous_and_capped() {

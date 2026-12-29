@@ -1,7 +1,11 @@
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 import 'server-only'
 import { initNodeSolver } from '../init-node-solver'
-import { prepareTokenReplay } from './token-replay'
+import {
+  planningHistory,
+  type BattleQueryRow,
+  type BattleRow
+} from './planning-history'
 import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { resolveSavedPlanningRotation } from './saved-season'
@@ -36,8 +40,7 @@ import {
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
-  seasonDamage,
-  type DamageRecord
+  seasonDamage
 } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import { loadPlanTargetSignalsForSeason } from '@/app/lib/boss-assignments/resolve-officer-targets'
 import { getSeasonConfigForSeasonNumber } from '@/app/lib/loki/season-configs'
@@ -57,34 +60,10 @@ import {
   computeSeasonTokenAggregates,
   type PlayerTokenPaceRow
 } from '@/app/lib/season-forecast/season-token-economy'
-import type { EOTGRData } from '@tacticus/app-core/types'
 
 type MemberRow = {
   player_id: string
   display_name: string
-}
-
-type BattleQueryRow = Pick<
-  EOTGRData,
-  | 'userId'
-  | 'displayName'
-  | 'damageType'
-  | 'startedOn'
-  | 'damageDealt'
-  | 'Name'
-  | 'encounterId'
-  | 'rarity'
-  | 'set'
-  | 'Season'
->
-
-type BattleRow = Omit<
-  BattleQueryRow,
-  'userId' | 'displayName' | 'startedOn'
-> & {
-  userId: string
-  displayName: string
-  startedOn: string
 }
 
 const hasPlanningBattleIdentity = (row: BattleQueryRow): row is BattleRow =>
@@ -272,52 +251,21 @@ export async function generateSeasonPlanForGuild(args: {
   const lookbackStartMs =
     snapshotDate.getTime() - args.lookbackDays * 86_400_000
 
-  const availabilityEventsByPlayer = new Map<string, string[]>()
-  const tokenRows: BattleRow[] = []
-
-  for (const row of battles) {
-    const startedMs = new Date(row.startedOn).getTime()
-    if (
-      rosterIds.has(row.userId) &&
-      String(row.Season) === String(seasonNumber) &&
-      startedMs >= seasonStartMs &&
-      startedMs <= snapshotDate.getTime()
-    )
-      tokenRows.push(row)
-    if (
-      Number.isFinite(startedMs) &&
-      startedMs >= lookbackStartMs &&
-      startedMs <= snapshotDate.getTime()
-    ) {
-      if (!availabilityEventsByPlayer.has(row.userId)) {
-        availabilityEventsByPlayer.set(row.userId, [])
-      }
-      availabilityEventsByPlayer.get(row.userId)!.push(row.startedOn)
-    }
-  }
-
-  const damageRecords: DamageRecord[] = battles
-    .filter((row) => {
-      const startedMs = new Date(row.startedOn).getTime()
-      return (
-        row.damageType === 'Battle' &&
-        typeof row.damageDealt === 'number' &&
-        row.damageDealt > 0 &&
-        Number.isFinite(startedMs) &&
-        startedMs <= snapshotDate.getTime()
-      )
-    })
-    .map((row) => ({
-      playerId: row.userId,
-      bossName: row.Name ?? 'UnknownBoss',
-      encounterId: row.encounterId ?? 0,
-      rarity: row.rarity ?? null,
-      set: row.set ?? null,
-      startedOn: row.startedOn,
-      damageDealt: row.damageDealt ?? 0
-    }))
-
   await initNodeSolver()
+  const {
+    availabilityEventsByPlayer,
+    damageRecords,
+    usedByPlayer,
+    recentByPlayer,
+    tokenStateFor
+  } = planningHistory(
+    battles,
+    rosterPlayerIds,
+    String(seasonNumber),
+    seasonStartMs,
+    lookbackStartMs,
+    snapshotDate
+  )
   const damageModel = buildDamageModel(damageRecords, {
     referenceAt: effectiveSnapshotAt
   })
@@ -374,27 +322,6 @@ export async function generateSeasonPlanForGuild(args: {
     amountPerTick: 1
   }
 
-  const usedByPlayer = new Map<string, number>()
-  const recentByPlayer = new Map<string, number>()
-  for (const row of battles) {
-    if (row.damageType !== 'Battle') continue
-    if (String(row.Season) !== String(seasonNumber)) continue
-    if (!rosterIds.has(row.userId)) continue
-    const startedMs = new Date(row.startedOn).getTime()
-    if (!Number.isFinite(startedMs) || startedMs > snapshotDate.getTime()) {
-      continue
-    }
-    usedByPlayer.set(row.userId, (usedByPlayer.get(row.userId) ?? 0) + 1)
-    if (startedMs >= lookbackStartMs && startedMs <= snapshotDate.getTime()) {
-      recentByPlayer.set(row.userId, (recentByPlayer.get(row.userId) ?? 0) + 1)
-    }
-  }
-
-  const tokenStateFor = prepareTokenReplay(
-    tokenRows,
-    new Date(season_start_at),
-    snapshotDate
-  )
   const players: PlannerPlayer[] = currentMembers.map((member) => {
     const tokenState = tokenStateFor(member.player_id)
     const availability = inferHourlyAvailability({

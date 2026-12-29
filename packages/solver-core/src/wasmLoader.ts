@@ -121,6 +121,13 @@ export interface SolverWasmModule {
     damage: Float64Array,
     unitCount: number
   ): Float64Array
+  planning_history?(
+    rows: Float64Array,
+    players: number,
+    start: number,
+    recent: number,
+    now: number
+  ): Float64Array
   optimizer_groups?(
     rows: Uint32Array,
     types: Uint32Array,
@@ -841,6 +848,7 @@ export function plannerBatch<
     | 'roster_coverage'
     | 'roster_gaps'
     | 'optimizer_choices'
+    | 'planning_history'
     | 'optimizer_groups'
     | 'roster_prefixes'
     | 'season_trends'
