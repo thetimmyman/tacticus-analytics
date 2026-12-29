@@ -39,6 +39,12 @@ export interface SolverWasmModule {
     members: number
   ): Uint32Array
   lineup_summary?: SolverWasmModule['lineup_missing']
+  roster_samples?(
+    offsets: Uint32Array,
+    units: Uint32Array,
+    owned: Uint8Array,
+    benchmarks: Float64Array
+  ): Float64Array
   officer_choices?(
     offsets: Uint32Array,
     units: Uint32Array,
@@ -832,6 +838,7 @@ export function plannerBatch<
     | 'season_trends'
     | 'lineup_missing'
     | 'lineup_summary'
+    | 'roster_samples'
     | 'officer_choices'
     | 'war_ranking'
     | 'war_battle_ranking'

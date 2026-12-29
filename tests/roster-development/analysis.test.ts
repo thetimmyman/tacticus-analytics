@@ -132,6 +132,50 @@ describe('lineup availability', () => {
     sub_boss_name: 'Abraxas'
   }
   const complete = ['Hero A', 'Hero B', 'Example Engine']
+  it('batches unit samples and preserves missing names and first boss order', () => {
+    const teams = Array.from({ length: 2048 }, (_, i) => ({
+      ...sample,
+      boss_type: i % 2 ? 'A' : 'B',
+      team_composition:
+        i % 2 ? 'Hero A, HERO B + Example Engine' : sample.team_composition,
+      damage_p90: i % 2 ? null : 0,
+      damage_avg: i % 4 === 1 ? 1.5 : null
+    }))
+    const roster = buildRoster(['Hero A', 'Example Engine'])
+    const member = new Set(roster)
+    const run = () => analyzeRoster({ teams, roster, memberRosters: [member] })
+    const expected = run()
+    const probes = vi.spyOn(member, 'has')
+    const record = [0, 2048, 1536, 768, 2, 0, 1]
+    const output = Float64Array.from([
+      ...record,
+      ...record,
+      ...record,
+      ...teams.map((_, i) => 3 * i + 1)
+    ])
+    const batch = vi.fn(() => output)
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      roster_samples: batch,
+      lineup_summary: () => Uint32Array.from({ length: 4096 }, (_, i) => i % 2)
+    })
+    try {
+      withMembers([complete])
+      withMembers([], teams)
+      expect(batch).not.toHaveBeenCalled()
+      expect(run()).toEqual(expected)
+      expect(batch).toHaveBeenCalledTimes(1)
+      expect(probes).toHaveBeenCalledTimes(3)
+      batch.mockReturnValueOnce(output.slice(0, -1))
+      expect(run()).toEqual(expected)
+      batch.mockImplementationOnce(() => {
+        throw new Error('trap')
+      })
+      expect(run()).toEqual(expected)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
   function withMembers(members: string[][], teams = [sample]) {
     return analyzeRoster({
       teams,

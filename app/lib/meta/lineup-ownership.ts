@@ -4,11 +4,12 @@ import { plannerBatch } from '../../../packages/solver-core/src/wasmLoader.ts'
 function ownershipBatch(
   name: 'lineup_missing' | 'lineup_summary',
   lineups: string[][],
-  rosters: Set<string>[]
+  rosters: Set<string>[],
+  prepared?: ReturnType<typeof packOwnership>
 ) {
   const batch = plannerBatch(name)
   if (!batch) return null
-  const packed = packOwnership(lineups, rosters)
+  const packed = prepared ?? packOwnership(lineups, rosters)
   if (!packed) return null
   try {
     const result = batch(...packed)
@@ -19,6 +20,10 @@ function ownershipBatch(
 }
 
 export function packOwnership(lineups: string[][], rosters: Set<string>[]) {
+  return indexOwnership(lineups, rosters)?.packed ?? null
+}
+
+export function indexOwnership(lineups: string[][], rosters: Set<string>[]) {
   const width = rosters.length
   const cells = lineups.length * width
   if (!cells || cells > 1_000_000) return null
@@ -44,7 +49,7 @@ export function packOwnership(lineups: string[][], rosters: Set<string>[]) {
     for (let j = 0; j < width; j++)
       owned[id * width + j] = Number(rosters[j]!.has(unit))
   }
-  return [offsets, units, owned, width] as const
+  return { ids, packed: [offsets, units, owned, width] as const }
 }
 
 function missing(team: string[], roster: Set<string>) {
@@ -64,7 +69,11 @@ export function lineupMissing(lineups: string[][], rosters: Set<string>[]) {
   return (row: number, member: number) => result[row * width + member]!
 }
 
-export function lineupSummary(lineups: string[][], rosters: Set<string>[]) {
+export function lineupSummary(
+  lineups: string[][],
+  rosters: Set<string>[],
+  prepared?: ReturnType<typeof packOwnership>
+) {
   const fallback = (row: number) => {
     let complete = 0
     let fewest: number | null = null
@@ -75,7 +84,7 @@ export function lineupSummary(lineups: string[][], rosters: Set<string>[]) {
     }
     return { complete, fewest }
   }
-  const result = ownershipBatch('lineup_summary', lineups, rosters)
+  const result = ownershipBatch('lineup_summary', lineups, rosters, prepared)
   if (!result || result.length !== lineups.length * 2) return fallback
   for (const [i, team] of lineups.entries()) {
     const complete = result[2 * i]!

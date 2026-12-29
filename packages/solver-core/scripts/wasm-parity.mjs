@@ -1,4 +1,5 @@
 import { comparePlayerHistory } from './player-history-parity.mjs'
+import { compareUnitSamples } from './unit-samples-parity.mjs'
 import { compareSavedHistory } from './saved-history-parity.mjs'
 import { compareSessions, compareSpend } from './session-parity.mjs'
 import { compareProjectionTokens } from './projection-token-parity.mjs'
@@ -742,6 +743,7 @@ assert.equal(
 const lineupMissing = plannerBatch('lineup_missing')
 assert.ok(lineupMissing, 'Missing lineup_missing')
 const lineupSummary = plannerBatch('lineup_summary')
+compareUnitSamples(plannerBatch('roster_samples'))
 assert.ok(lineupSummary, 'Missing lineup_summary')
 const ownershipTeams = Array.from({ length: 100 }, (_, i) =>
   Array.from({ length: 1 + (i % 6) }, (_, j) => (i + j) % 17)

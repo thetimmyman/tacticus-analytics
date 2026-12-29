@@ -1,4 +1,11 @@
 import { lineupSummary } from '@/app/lib/meta/lineup-ownership'
+import {
+  batchSamples,
+  collectSample,
+  sampleBatch,
+  type SampleRow,
+  type UnitSample
+} from './unit-samples'
 import { rankBossGroups } from '@/app/lib/meta/boss-ranking'
 import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import { normalizeIdentifier } from '@/app/lib/utils/normalize'
@@ -80,15 +87,6 @@ export interface AnalyzeRosterResult {
 export const normalizeUnitName = (value: string) => normalizeIdentifier(value)
 export { parseTeamComposition }
 
-interface UnitSample {
-  name: string
-  owned: boolean
-  appearances: number
-  bosses: Set<string>
-  total: number
-  measured: number
-}
-
 function rankedUnits(samples: Map<string, UnitSample>) {
   const gaps: RosterGap[] = []
   const development: RosterPriority[] = []
@@ -135,6 +133,8 @@ export function analyzeRoster({
   const canonical = (unit: string) =>
     canonicalNameByNormalized?.get(normalizeUnitName(unit)) ?? unit.trim()
   const samples = new Map<string, UnitSample>()
+  const batch = memberRosters.length ? sampleBatch(teams.length) : null
+  const pending: SampleRow[] = []
   const lineupsByBoss = new Map<string, TeamRecommendation[]>()
   const requirements: string[][] = []
   const rows: TeamRecommendation[] = []
@@ -158,24 +158,9 @@ export function analyzeRoster({
     const missing: string[] = []
     const metric = team.damage_p90 ?? team.damage_avg
     if (memberRosters.length) {
-      for (const [key, name] of units) {
-        const sample = samples.get(key) ?? {
-          name,
-          owned: roster.has(key),
-          appearances: 0,
-          bosses: new Set<string>(),
-          total: 0,
-          measured: 0
-        }
-        if (!sample.owned) missing.push(name)
-        sample.appearances++
-        sample.bosses.add(team.boss_type)
-        if (metric != null) {
-          sample.total += metric
-          sample.measured++
-        }
-        samples.set(key, sample)
-      }
+      const entry = { units, boss: team.boss_type, damage: metric, missing }
+      if (batch) pending.push(entry)
+      else collectSample(samples, entry, roster)
     }
 
     const lineups = lineupsByBoss.get(team.boss_type) ?? []
@@ -199,7 +184,11 @@ export function analyzeRoster({
     lineups.push(row)
     lineupsByBoss.set(team.boss_type, lineups)
   }
-  const summary = lineupSummary(requirements, memberRosters)
+  const reduced =
+    batch && batchSamples(batch, pending, requirements, roster, memberRosters)
+  if (!reduced)
+    for (const entry of pending) collectSample(samples, entry, roster)
+  const summary = lineupSummary(requirements, memberRosters, reduced?.packed)
   for (const [i, row] of rows.entries()) {
     const { complete, fewest } = summary(i)
     row.complete_rosters = complete
@@ -242,7 +231,7 @@ export function analyzeRoster({
     b: BossRecommendations | BossCoverage
   ) => a.coverage_pct - b.coverage_pct || a.boss_type.localeCompare(b.boss_type)
   return {
-    ...rankedUnits(samples),
+    ...rankedUnits(reduced?.samples ?? samples),
     coverage_by_boss: coverage.sort(byCoverage),
     recommendations_by_boss: recommendations.sort(byCoverage),
     meta_teams_analyzed: rows.length
