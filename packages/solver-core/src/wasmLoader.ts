@@ -75,6 +75,7 @@ export interface SolverWasmModule {
     loops: number
   ): Float64Array
   aggregate_damage?(rows: Float64Array, groups: number): Float64Array
+  boss_hourly?(rows: Float64Array): Float64Array
   encounter_means?(
     overall: Float64Array,
     guild: Float64Array,
@@ -638,6 +639,7 @@ export function solveAssignmentsWithWasm(
 export function plannerBatch<
   K extends
     | 'aggregate_damage'
+    | 'boss_hourly'
     | 'encounter_means'
     | 'roster_summaries'
     | 'historical_sweeps'
