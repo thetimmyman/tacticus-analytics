@@ -134,3 +134,107 @@ describe('Assignment report completeness', () => {
     ).resolves.toEqual({})
   })
 })
+
+const native = vi.hoisted(() => ({
+  init: vi.fn(async () => true),
+  totals: vi.fn<() => Float64Array>()
+}))
+vi.mock('@/app/lib/boss-assignments/init-node-solver', () => ({
+  initNodeSolver: native.init
+}))
+vi.mock('@tacticus/solver-core/wasmLoader', () => ({
+  plannerBatch: (name: string) =>
+    name === 'token_performance' ? native.totals : null
+}))
+
+it('batches all players once, including zero hits, unknown loops and tied sweeps', async () => {
+  const rows = [
+    { ...firstAttack, damageDealt: 0 },
+    { ...secondAttack, loopIndex: null },
+    { ...firstAttack, remainingHp: 0 },
+    { ...secondAttack, remainingHp: 0, loopIndex: 1 },
+    { ...secondAttack, remainingHp: 0, damageDealt: 1999999 }
+  ]
+  native.totals.mockReturnValueOnce(
+    Float64Array.of(1000000, 2, 4000000, 2, 1000000, 2, 2000000, 1, 0, 0)
+  )
+  const result = await calculate(rows, [], true)
+  expect(native.totals).toHaveBeenCalledExactlyOnceWith(
+    Float64Array.of(
+      0,
+      0,
+      0,
+      0,
+      1,
+      -1,
+      2000000,
+      0,
+      0,
+      0,
+      1000000,
+      1,
+      1,
+      1,
+      2000000,
+      1,
+      1,
+      2,
+      1999999,
+      1
+    ),
+    Float64Array.of(1000000, 1000000),
+    3
+  )
+  expect(result['SYN-PERF-A']?.Riptide_L1?.perLoop?.[0]).toMatchObject({
+    actualDamage: 1000000,
+    tokensSpent: 2
+  })
+  expect(result['SYN-PERF-B']?.Riptide_L1).toMatchObject({
+    actualDamage: 4000000,
+    tokensSpent: 2,
+    perLoop: { 1: { tokensSpent: 1 } }
+  })
+  for (const invalid of [
+    Float64Array.of(1),
+    new Float64Array(10),
+    Float64Array.of(1, 1, 2, 1, 0, 0, 0, 0, NaN, 0),
+    Float64Array.of(1, 1, 2, 1, 0, 0, 0, 0, 1, 0.5)
+  ]) {
+    native.totals.mockReturnValueOnce(invalid)
+    expect(await calculate(rows, [], true)).toEqual(result)
+  }
+  native.totals.mockImplementationOnce(() => {
+    throw new Error('trap')
+  })
+  expect(await calculate(rows, [], true)).toEqual(result)
+})
+
+it('skips solver startup for empty and filtered seasons', async () => {
+  expect(await calculate([], [], true)).toEqual({})
+  expect(
+    await calculate([{ ...firstAttack, Season: '100' }], [], true)
+  ).toEqual({})
+  expect(native.init).not.toHaveBeenCalled()
+})
+
+it('classifies each ordinary guild hit once and retains a zero score without a solver', async () => {
+  let checks = 0
+  const rows = Array.from({ length: 100 }, () => ({
+    ...firstAttack,
+    damageDealt: 0,
+    get remainingHp() {
+      checks++
+      return 1
+    }
+  }))
+  native.init.mockResolvedValueOnce(false)
+  const result = await calculate(rows, [], true)
+  expect(checks).toBe(rows.length)
+  expect(native.totals).not.toHaveBeenCalled()
+  expect(result['SYN-PERF-A']?.Riptide_L1).toMatchObject({
+    score: 0,
+    tokensSpent: 100,
+    actualDamage: 0,
+    perLoop: { 0: { score: 0, tokensSpent: 100 } }
+  })
+})

@@ -35,6 +35,11 @@ export interface SolverWasmModule {
     start: number | undefined,
     now: number
   ): Float64Array
+  token_performance?(
+    rows: Float64Array,
+    references: Float64Array,
+    loops: number
+  ): Float64Array
   aggregate_damage?(rows: Float64Array, groups: number): Float64Array
   classify_players?(damage: Float64Array, players: number): Float64Array
   reserve_strong_tokens?(
@@ -594,6 +599,7 @@ export function solveAssignmentsWithWasm(
 export function plannerBatch<
   K extends
     | 'aggregate_damage'
+    | 'token_performance'
     | 'classify_players'
     | 'replay_tokens'
     | 'season_economy'

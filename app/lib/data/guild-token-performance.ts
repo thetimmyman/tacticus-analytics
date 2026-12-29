@@ -12,10 +12,8 @@ import {
   resolveExpectedTokens
 } from '@/app/lib/boss-assignments/performance-score'
 import { buildPerLoopEntries } from '@/app/lib/boss-assignments/token-performance-loop'
-import {
-  applyQualifyingSweepException,
-  isSweepRow
-} from '@/app/lib/calculations/utils/sweep-helpers'
+import { performanceTotals } from '@/app/lib/boss-assignments/token-performance-batch'
+import { isSweepRow } from '@/app/lib/calculations/utils/sweep-helpers'
 import {
   selectSeasonScoped,
   LEGACY_SEASON
@@ -288,25 +286,36 @@ export async function getGuildTokenPerformance(
 
     const bossAggByKey = new Map<string, BossAgg>()
 
-    baselineDamageData?.forEach((row) => {
-      if (!row.Name || !row.Season) return
-      if (!includePrimes && (row.encounterId ?? 0) !== 0) return
-      const seasonMatch = seasonOverride
-        ? row.Season === seasonOverride
-        : row.Season === mostRecentSeasonPerBoss[row.Name]
-      if (!seasonMatch) return
+    type Bucket = { index: number; perLoop: Map<number, number> }
+    const playerBuckets = new Map<string, Map<string, Bucket>>()
+    const bossKeys: string[] = []
+    const groupLimits: [number, number][] = []
+    const loopLimits: [number, number][] = []
+    const rows = new Float64Array((damageData?.length ?? 0) * 4)
+    let offset = 0
+    const playerMetaByKey = new Map<
+      string,
+      { playerId?: string; displayName: string }
+    >()
 
-      if (isSweepRow(row)) return
-
-      const rarity = row.rarity === 'Mythic' ? 'Mythic' : 'Legendary'
-      const setNum = (row.set ?? 0) + 1
+    function recordBaseline(
+      name: string,
+      bossKey: string,
+      rarity: TokenPerformanceRarity,
+      setNum: number,
+      encounterId: number,
+      damage: number
+    ) {
       const rarityPrefix = rarity === 'Mythic' ? 'M' : 'L'
-      const bossKey = `${row.Name}_${rarityPrefix}${setNum}`
-      const encounterId = row.encounterId ?? 0
-
+      const existing = bossAggByKey.get(bossKey)
+      if (existing?.encounterId === encounterId) {
+        existing.totalDamage += damage
+        existing.totalAttacks++
+        return
+      }
       let bossHpLookup: number
       if (encounterId === 0) {
-        bossHpLookup = lookupBossHp(row.Name, bossKey)
+        bossHpLookup = lookupBossHp(name, bossKey)
       } else {
         bossHpLookup = rowMaxHpByBossKey.get(bossKey) ?? 0
         if (bossHpLookup <= 0) {
@@ -323,10 +332,10 @@ export async function getGuildTokenPerformance(
       }
       if (bossHpLookup <= 0) return
 
-      let agg = bossAggByKey.get(bossKey)
+      let agg = existing
       if (!agg) {
         agg = {
-          bossName: row.Name,
+          bossName: name,
           bossKey,
           rarity,
           set: setNum,
@@ -337,34 +346,12 @@ export async function getGuildTokenPerformance(
         }
         bossAggByKey.set(bossKey, agg)
       }
-      agg.totalDamage += row.damageDealt ?? 0
+      agg.totalDamage += damage
       agg.totalAttacks += 1
-    })
-
-    const baselineAvgByBossKey = new Map<string, number>()
-    bossAggByKey.forEach((agg, bossKey) => {
-      if (agg.totalAttacks > 0 && agg.totalDamage > 0) {
-        baselineAvgByBossKey.set(bossKey, agg.totalDamage / agg.totalAttacks)
-      }
-    })
-
-    interface PlayerBossDamageAccumulator {
-      total: number
-      count: number
-      sweeps: Array<{ damage: number; loopIndex: number | null }>
-      perLoop: Map<number, { total: number; count: number }>
     }
-    const avgDamageMap = new Map<
-      string,
-      Map<string, PlayerBossDamageAccumulator>
-    >()
-    const playerMetaByKey = new Map<
-      string,
-      { playerId?: string; displayName: string }
-    >()
-    damageData?.forEach((row) => {
-      if (!row.Name || !row.displayName || !row.Season) return
-      // Prefetched data bypasses the query's encounterId filter.
+
+    const visit = (row: DamageRow, baseline: boolean, player: boolean) => {
+      if (!row.Name || !row.Season) return
       if (!includePrimes && (row.encounterId ?? 0) !== 0) return
       const seasonMatch = seasonOverride
         ? row.Season === seasonOverride
@@ -373,7 +360,19 @@ export async function getGuildTokenPerformance(
 
       const damage = row.damageDealt ?? 0
       const sweep = isSweepRow(row)
-
+      const rarity = row.rarity === 'Mythic' ? 'Mythic' : 'Legendary'
+      const setNum = (row.set ?? 0) + 1
+      const bossKey = `${row.Name}_${rarity === 'Mythic' ? 'M' : 'L'}${setNum}`
+      if (baseline && !sweep)
+        recordBaseline(
+          row.Name,
+          bossKey,
+          rarity,
+          setNum,
+          row.encounterId ?? 0,
+          damage
+        )
+      if (!player || !row.displayName) return
       const playerName = row.displayName
       const playerId =
         typeof row.userId === 'string' && row.userId.trim().length > 0
@@ -381,76 +380,57 @@ export async function getGuildTokenPerformance(
           : undefined
       const playerKey =
         includeHistoricalPlayers && playerId ? playerId : playerName
-      const rarityPrefix = row.rarity === 'Mythic' ? 'M' : 'L'
-      const bossKey = `${row.Name}_${rarityPrefix}${(row.set ?? 0) + 1}`
-
       if (!playerMetaByKey.has(playerKey)) {
         playerMetaByKey.set(playerKey, { playerId, displayName: playerName })
       }
 
-      let bosses = avgDamageMap.get(playerKey)
+      let bosses = playerBuckets.get(playerKey)
       if (!bosses) {
         bosses = new Map()
-        avgDamageMap.set(playerKey, bosses)
+        playerBuckets.set(playerKey, bosses)
       }
-      const bucket = bosses.get(bossKey) ?? {
-        total: 0,
-        count: 0,
-        sweeps: [],
-        perLoop: new Map<number, { total: number; count: number }>()
+      let bucket = bosses.get(bossKey)
+      if (!bucket) {
+        bucket = { index: bossKeys.length, perLoop: new Map() }
+        bosses.set(bossKey, bucket)
+        bossKeys.push(bossKey)
+        groupLimits.push([0, 0])
       }
-      const loopIndex = typeof row.loopIndex === 'number' ? row.loopIndex : null
-
-      if (sweep) {
-        bucket.sweeps.push({ damage, loopIndex })
-      } else {
-        bucket.total += damage
-        bucket.count += 1
-
-        if (includePerLoop && loopIndex !== null) {
-          const existing = bucket.perLoop.get(loopIndex) ?? {
-            total: 0,
-            count: 0
-          }
-          existing.total += damage
-          existing.count += 1
-          bucket.perLoop.set(loopIndex, existing)
+      groupLimits[bucket.index]![1]++
+      if (!sweep) groupLimits[bucket.index]![0]++
+      let loop = -1
+      if (
+        includePerLoop &&
+        typeof row.loopIndex === 'number' &&
+        Number.isFinite(row.loopIndex)
+      ) {
+        loop = bucket.perLoop.get(row.loopIndex) ?? loopLimits.length
+        if (loop === loopLimits.length) {
+          bucket.perLoop.set(row.loopIndex, loop)
+          loopLimits.push([0, 0])
         }
+        loopLimits[loop]![1]++
+        if (!sweep) loopLimits[loop]![0]++
       }
-      bosses.set(bossKey, bucket)
+      rows[offset++] = bucket.index
+      rows[offset++] = loop
+      rows[offset++] = damage
+      rows[offset++] = Number(sweep)
+    }
+
+    // Guild comparisons share the same pass. Cluster rows only supply baselines.
+    if (useCluster) clusterDamageData?.forEach((row) => visit(row, true, false))
+    damageData?.forEach((row) => visit(row, !useCluster, true))
+    if (!offset || !bossAggByKey.size) return {}
+    const references = Float64Array.from(bossKeys, (key) => {
+      const agg = bossAggByKey.get(key)
+      return agg && agg.totalDamage > 0 ? agg.totalDamage / agg.totalAttacks : 0
     })
-
-    avgDamageMap.forEach((bosses) => {
-      bosses.forEach((bucket, bossKey) => {
-        const referenceAvg = baselineAvgByBossKey.get(bossKey) ?? 0
-        const playerNonSweepAvg =
-          bucket.count > 0 ? bucket.total / bucket.count : 0
-        const { adjustedDamage, adjustedCount } = applyQualifyingSweepException(
-          bucket.total,
-          bucket.count,
-          bucket.sweeps.map((sweep) => sweep.damage),
-          referenceAvg,
-          playerNonSweepAvg
-        )
-
-        if (includePerLoop && referenceAvg > 0) {
-          const gate = Math.max(referenceAvg, playerNonSweepAvg)
-          bucket.sweeps.forEach(({ damage, loopIndex }) => {
-            if (damage < gate || loopIndex === null) return
-            const existing = bucket.perLoop.get(loopIndex) ?? {
-              total: 0,
-              count: 0
-            }
-            existing.total += damage
-            existing.count += 1
-            bucket.perLoop.set(loopIndex, existing)
-          })
-        }
-
-        bucket.total = adjustedDamage
-        bucket.count = adjustedCount
-      })
-    })
+    const totals = await performanceTotals(
+      rows.subarray(0, offset),
+      references,
+      groupLimits.concat(loopLimits)
+    )
 
     const guildExpectedTokensByBoss = new Map<
       string,
@@ -498,7 +478,7 @@ export async function getGuildTokenPerformance(
     })
 
     const resultEntries: Array<[string, TokenPerformanceData[string]]> = []
-    avgDamageMap.forEach((bosses, playerKey) => {
+    playerBuckets.forEach((bosses, playerKey) => {
       const playerMeta = playerMetaByKey.get(playerKey)
       const playerName = playerMeta?.displayName ?? playerKey
       if (
@@ -511,7 +491,11 @@ export async function getGuildTokenPerformance(
         [string, TokenPerformanceData[string][string]]
       > = []
 
-      bosses.forEach((data, bossKey) => {
+      bosses.forEach((bucket, bossKey) => {
+        const data = {
+          total: totals[bucket.index * 2]!,
+          count: totals[bucket.index * 2 + 1]!
+        }
         if (data.count <= 0) return
         const agg = bossAggByKey.get(bossKey)
         if (!agg) return
@@ -559,15 +543,19 @@ export async function getGuildTokenPerformance(
           expectedDamage
         }
 
-        if (includePerLoop) {
-          if (data.perLoop.size > 0) {
-            const perLoop = buildPerLoopEntries(
-              data.perLoop.entries(),
-              agg.bossHp,
-              resolved.expectedTokens
-            )
-            if (perLoop) entry.perLoop = perLoop
-          }
+        if (bucket.perLoop.size) {
+          const perLoop = buildPerLoopEntries(
+            Array.from(bucket.perLoop, ([loop, index]) => {
+              const i = (bossKeys.length + index) * 2
+              return [loop, { total: totals[i]!, count: totals[i + 1]! }] as [
+                number,
+                { total: number; count: number }
+              ]
+            }),
+            agg.bossHp,
+            resolved.expectedTokens
+          )
+          if (perLoop) entry.perLoop = perLoop
         }
 
         playerEntries.push([bossKey, entry])

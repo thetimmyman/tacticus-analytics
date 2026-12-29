@@ -1,3 +1,4 @@
+import { fallbackPerformance } from '../../../app/lib/boss-assignments/token-performance-fallback.ts'
 import { referenceEconomy } from './economy-reference.mjs'
 import { getTokenAvailability } from '../../../app/lib/calculations/token-calculation.ts'
 import assert from 'node:assert/strict'
@@ -370,6 +371,55 @@ assert.equal(tokensAtWithWasm(2.5, 1, 9.99, 3, 10), 1.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 10, 3, 10), 2.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 20, 3, 10), 3)
 assert.equal(tokensAtWithWasm(1, 3, 10, 3, 10), 0)
+
+const performanceBatch = plannerBatch('token_performance')
+assert.ok(performanceBatch, 'Missing token_performance')
+// Include both gates at equality, rejected sweeps, an unknown loop,
+// a sweep-only player, a zero hit and a zero reference.
+for (const [hits, refs, loops] of [
+  [
+    [
+      [0, 0, 10, 1],
+      [1, -1, 20, 0],
+      [0, 0, 0, 0],
+      [1, 1, 19, 1],
+      [1, 1, 20, 1],
+      [2, 2, 10, 1],
+      [3, 3, 0, 0],
+      [3, 3, 90, 1],
+      [0, -1, 9, 1]
+    ],
+    [10, 10, 10, 0],
+    4
+  ],
+  [
+    [
+      [0, 0, 2 ** 53, 1],
+      [0, 0, 2 ** 53, 1],
+      [0, 0, 1, 0],
+      [0, 0, 2, 0]
+    ],
+    [1],
+    1
+  ],
+  [
+    [
+      [0, -1, 0.1, 0],
+      [0, -1, 0.2, 0],
+      [0, -1, 0.15, 1],
+      [0, -1, 0.16, 1]
+    ],
+    [0.1],
+    0
+  ]
+]) {
+  const rows = Float64Array.from(hits.flat())
+  const references = Float64Array.from(refs)
+  assert.deepEqual(
+    performanceBatch(rows, references, loops),
+    fallbackPerformance(rows, references, loops)
+  )
+}
 
 const aggregate = plannerBatch('aggregate_damage')
 const classify = plannerBatch('classify_players')
