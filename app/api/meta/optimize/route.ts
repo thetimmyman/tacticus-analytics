@@ -1,3 +1,7 @@
+import {
+  groupCandidates,
+  shouldBatchGroups
+} from '@/app/lib/meta/optimizer-groups'
 import { NextRequest, NextResponse } from 'next/server'
 import { serviceDb } from '@/app/lib/db'
 import {
@@ -345,29 +349,28 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
 
     if (metaError) throw metaError
 
-    const bossTeams: Record<string, typeof metaData> = {}
+    let bossTeams: Record<string, typeof metaData> = Object.create(null)
     const bossKeyToDisplayName: Record<string, string> = {}
 
-    for (const row of metaData || []) {
-      if (hasBossUnitIds) {
-        for (const unitId of requestedBossUnitIds) {
-          const expectedBossType = unitIdToBossType[unitId]
-          if (
-            row.boss_unit_id === unitId ||
-            (expectedBossType && row.boss_type === expectedBossType)
-          ) {
-            if (!bossTeams[unitId]) {
-              bossTeams[unitId] = []
-              bossKeyToDisplayName[unitId] =
-                bossDisplayNames[unitId] ||
-                getBossDisplayName(unitId, row.boss_type)
-            }
-            if (bossTeams[unitId].length < OPTIMIZER_LIMITS.maxTeamsPerBoss) {
-              bossTeams[unitId].push(row)
-            }
-          }
-        }
-      } else {
+    if (hasBossUnitIds) {
+      const rows = metaData ?? []
+      bossTeams = groupCandidates(
+        rows,
+        requestedBossUnitIds,
+        unitIdToBossType,
+        OPTIMIZER_LIMITS.maxTeamsPerBoss,
+        shouldBatchGroups(rows.length, requestedBossUnitIds.length) &&
+          (await initNodeSolver())
+          ? plannerBatch('optimizer_groups')
+          : null
+      )
+      for (const [unitId, teams] of Object.entries(bossTeams)) {
+        bossKeyToDisplayName[unitId] =
+          bossDisplayNames[unitId] ||
+          getBossDisplayName(unitId, teams[0].boss_type)
+      }
+    } else {
+      for (const row of metaData || []) {
         const bossKey = row.boss_type
         if (!bossTeams[bossKey]) {
           bossTeams[bossKey] = []

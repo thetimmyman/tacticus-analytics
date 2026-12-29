@@ -20,6 +20,7 @@ pub mod lineup;
 pub mod lineup_comparison;
 pub mod officer;
 pub mod optimizer;
+pub mod optimizer_groups;
 pub mod planner;
 pub mod player_history;
 pub mod progression;

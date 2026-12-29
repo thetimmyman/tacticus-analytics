@@ -62,6 +62,14 @@ const sampleInputs: SolverInputs = {
 }
 
 describe('solver-core WASM loader', () => {
+  it('loads optional optimizer grouping and clears it on replacement', () => {
+    const solve_raid_assignments_json = () => '{}'
+    const optimizer_groups = vi.fn(() => Uint32Array.of(1, 0))
+    registerWasmSolver({ solve_raid_assignments_json, optimizer_groups })
+    expect(plannerBatch('optimizer_groups')).toBe(optimizer_groups)
+    registerWasmSolver({ solve_raid_assignments_json })
+    expect(plannerBatch('optimizer_groups')).toBeNull()
+  })
   afterEach(() => {
     registerWasmSolver(null)
     vi.resetModules()
@@ -752,6 +760,16 @@ function member_gaps(heroes, gates, ends, width, global) {
       [s.first, s.count, s.measured, s.total, s.bosses.size, ...s.bosses]
     ).concat(missing))
   }`
+  const groupsExport = `function optimizer_groups(rows, types, cap) {
+    const out = [rows.length / 2], counts = types.map(() => 0)
+    for (let i = 0; i < rows.length; i += 2) {
+      types.forEach((kind, slot) => {
+        if ((rows[i] === slot + 1 || (kind && kind === rows[i+1])) && counts[slot]++ < cap)
+          out.push(i/2 * types.length + slot)
+      })
+    }
+    return Uint32Array.from(out)
+  }`
   const upgradeExport = `function upgrade_candidates(damage, baseline) {
     const order = Array.from(damage.keys()).sort((a,b) => damage[b] - damage[a])
     return Uint32Array.from([order.indexOf(baseline) + 1,
@@ -981,6 +999,7 @@ export ${warExport}
 export ${swapExport}
 export ${samplesExport}
 export ${upgradeExport}
+export ${groupsExport}
 export ${sweepExport}
 ${scoreExports}
 export { target_scores, briefing_targets, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, recap_scores, recap_stages, recap_activity }
@@ -1039,6 +1058,7 @@ exports.war_ranking = ${warExport}
 exports.team_swaps = ${swapExport}
 exports.roster_samples = ${samplesExport}
 exports.upgrade_candidates = ${upgradeExport}
+exports.optimizer_groups = ${groupsExport}
 ${sweepExport}
 exports.historical_sweeps = historical_sweeps
 ${scoreExports}

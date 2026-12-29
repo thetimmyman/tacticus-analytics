@@ -1,3 +1,4 @@
+import { compareGroups } from './optimizer-groups-parity.mjs'
 import { comparePlayerHistory } from './player-history-parity.mjs'
 import { compareUnitSamples } from './unit-samples-parity.mjs'
 import { compareSavedHistory } from './saved-history-parity.mjs'
@@ -780,6 +781,7 @@ for (const width of [1, 30, 33]) {
 
 // Compare the generated export with set differences, including every swap slot.
 compareUpgrades(plannerBatch('upgrade_candidates'))
+compareGroups(plannerBatch('optimizer_groups'))
 const teamSwaps = plannerBatch('team_swaps')
 assert.ok(teamSwaps, 'Missing team_swaps')
 const original = [1, 2, 3, 4, 5, 6]
