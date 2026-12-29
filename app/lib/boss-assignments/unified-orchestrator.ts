@@ -9,7 +9,8 @@ import {
   encounterTokenBudgetWithWasm,
   isWasmSolverLoaded,
   reserveStrongTokensWithWasm,
-  stageEncounterTokenBudgetsWithWasm
+  stageEncounterTokenBudgetsWithWasm,
+  stagePlayerTokensWithWasm
 } from '@tacticus/solver-core/wasmLoader'
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
 import type { ClassifiedPlayer } from '@/app/lib/boss-assignments/player-classifier'
@@ -265,11 +266,37 @@ export function orchestrateMultiStage(args: {
       ? (stageStartSecondsByIndex![stageIdx] ?? 0)
       : 0
 
+    const isHardStage = stage.difficulty === 'hard'
+    const stageTokens = physicalCapEnabled
+      ? stagePlayerTokensWithWasm(
+          () => {
+            const rows = new Float64Array(players.length * 4)
+            players.forEach(({ playerId }, i) => {
+              const budget = budgets[playerId]
+              rows[4 * i] = budget?.available ?? 0
+              rows[4 * i + 1] = budget?.reserved ?? 0
+              rows[4 * i + 2] = currentTokensByPlayer![playerId] ?? 0
+              rows[4 * i + 3] = budget?.allocated ?? 0
+            })
+            return rows
+          },
+          isHardStage,
+          stageStartSeconds,
+          MAX_TOKENS,
+          TWELVE_HOURS_IN_SECONDS
+        )
+      : null
+
     const solverPlayers: SolverPlayer[] = players
-      .map((player) => {
+      .map((player, i) => {
+        if (stageTokens)
+          return {
+            id: player.playerId,
+            name: player.displayName,
+            maxTokens: stageTokens[i]!
+          }
         const budget = budgets[player.playerId]
         const available = budget?.available ?? 0
-        const isHardStage = stage.difficulty === 'hard'
         const effectiveTokens = isHardStage
           ? available + (budget?.reserved ?? 0)
           : available
@@ -419,11 +446,22 @@ export function orchestrateMultiStage(args: {
       scores
     })
 
+    const totals = new Map<
+      string,
+      { projectedDamage: number; tokensPlanned: number }
+    >()
     for (const assignment of solverResult.assignments) {
+      const sum = totals.get(assignment.bossId) ?? {
+        projectedDamage: 0,
+        tokensPlanned: 0
+      }
+      sum.projectedDamage += assignment.tokens * assignment.score
+      sum.tokensPlanned += assignment.tokens
+      totals.set(assignment.bossId, sum)
+
       const budget = budgets[assignment.playerId]
       if (!budget) continue
 
-      const isHardStage = stage.difficulty === 'hard'
       if (isHardStage && budget.reserved > 0) {
         const fromReserved = Math.min(assignment.tokens, budget.reserved)
         budget.reserved -= fromReserved
@@ -445,14 +483,10 @@ export function orchestrateMultiStage(args: {
       isPrime: boolean
     ): StageEncounterProjection | null => {
       if (!enc || enc.remainingHp <= 0) return null
-      const encAssignments = solverResult.assignments.filter(
-        (a) => a.bossId === solverBossId
-      )
-      const projectedDamage = encAssignments.reduce(
-        (sum, a) => sum + a.tokens * a.score,
-        0
-      )
-      const tokensPlanned = encAssignments.reduce((sum, a) => sum + a.tokens, 0)
+      const { projectedDamage, tokensPlanned } = totals.get(solverBossId) ?? {
+        projectedDamage: 0,
+        tokensPlanned: 0
+      }
       return {
         bossName: enc.bossName,
         startingHp: enc.remainingHp,

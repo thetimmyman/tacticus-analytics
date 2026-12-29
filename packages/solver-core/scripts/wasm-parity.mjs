@@ -15,6 +15,7 @@ import {
   encounterTokenBudgetWithWasm,
   reserveStrongTokensWithWasm,
   stageEncounterTokenBudgetsWithWasm,
+  stagePlayerTokensWithWasm,
   tokensAtWithWasm
 } from '../src/wasmLoader.ts'
 import { referenceReservations } from './reservation-reference.mjs'
@@ -345,6 +346,22 @@ checkStageBudgets(
   ],
   1
 )
+
+// Available, reserved, bank and prior spend, in synthetic roster order.
+const roster = () =>
+  new Float64Array([0.5, 1.25, 2, 0.5, 5, 0, 0, 1, -1, 2, 3, 0, 8, 0, 2.5, 0])
+for (const [hard, seconds, expected] of [
+  [false, -1, [0.5, 0, 0, 2.5]],
+  [true, 9.99, [1.5, 0, 1, 2.5]],
+  [true, 10, [1.75, 0, 1, 3]],
+  [false, 30, [0.5, 2, 0, 3]]
+]) {
+  assert.deepEqual(
+    stagePlayerTokensWithWasm(roster, hard, seconds, 3, 10),
+    new Float64Array(expected),
+    `stage_player_tokens mismatch for hard=${hard} at ${seconds}s`
+  )
+}
 
 assert.equal(tokensAtWithWasm(2.5, 1, 9.99, 3, 10), 1.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 10, 3, 10), 2.5)

@@ -209,6 +209,43 @@ const playerTokens: Record<string, number> = {
 }
 
 describe('orchestrateMultiStage — invariants locked by the multi-stage review', () => {
+  it('projects all assignments in order but debits only known players', () => {
+    const assignments = [
+      { playerId: 'p1', bossId: 'L4_main', tokens: 1, score: 10 },
+      { playerId: 'missing', bossId: 'L4_main', tokens: 2, score: 15 }
+    ]
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json: () =>
+          JSON.stringify({
+            assignments,
+            totalTokensAssigned: 3,
+            totalScore: 40,
+            coverage: {}
+          })
+      })
+      const plan = orchestrateMultiStage({
+        players: classifiedPlayers,
+        playerTokens,
+        bossSequence,
+        damageModel
+      })
+      const stage = plan.stageAssignments[0]!
+      expect(stage.assignments).toEqual(assignments)
+      expect(stage.projections.main).toMatchObject({
+        tokensPlanned: 3,
+        projectedDamage: 40
+      })
+      expect(stage.projections.prime1).toMatchObject({
+        tokensPlanned: 0,
+        projectedDamage: 0
+      })
+      expect(plan.metrics.totalTokensPlanned).toBe(1)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
   it('solves primes (priorityRank=0) before main (priorityRank=1) within a stage', () => {
     const result = orchestrateMultiStage({
       players: classifiedPlayers,
@@ -368,6 +405,82 @@ describe('orchestrateMultiStage — time-phased token cap', () => {
     p4: 30,
     p_silent: 30
   }
+
+  const first = twoStageSequence[0]!
+  const capped = {
+    players: classifiedPlayers,
+    playerTokens: { p1: 2, p2: 3 },
+    damageModel,
+    bossSequence: [
+      first,
+      {
+        ...first,
+        encounters: {
+          ...first.encounters,
+          main: { ...first.encounters.main, remainingHp: 0 }
+        }
+      },
+      { ...twoStageSequence[1]!, difficulty: 'hard' as const }
+    ],
+    currentTokensByPlayer: { p1: 2 },
+    stageStartSecondsByIndex: [0, 43200],
+    options: { strongReservationFraction: 0.5 }
+  }
+
+  it('replaces ten scalar caps with two live stage batches and preserves the plan', () => {
+    const baseline = orchestrateMultiStage(capped)
+    const tokens_at = vi.fn(() => NaN)
+    const legacy = { solve_raid_assignments_json: () => '{}', tokens_at }
+    const stage_player_tokens = vi
+      .fn()
+      .mockReturnValueOnce(new Float64Array([1, 0, 0, 0, 0]))
+      .mockReturnValueOnce(new Float64Array([1, 0, 0, 0, 0]))
+    try {
+      registerWasmSolver(legacy)
+      expect(orchestrateMultiStage(capped)).toEqual(baseline)
+      expect(tokens_at).toHaveBeenCalledTimes(10)
+      tokens_at.mockClear()
+      registerWasmSolver({ ...legacy, stage_player_tokens })
+      expect(orchestrateMultiStage(capped)).toEqual(baseline)
+      expect(stage_player_tokens).toHaveBeenCalledTimes(2)
+      expect(tokens_at).not.toHaveBeenCalled()
+      expect(stage_player_tokens.mock.calls[1]![0].slice(0, 8)).toEqual(
+        new Float64Array([0, 1, 2, 1, 3, 0, 0, 0])
+      )
+      orchestrateMultiStage({ ...capped, stageStartSecondsByIndex: undefined })
+      expect(stage_player_tokens).toHaveBeenCalledTimes(2)
+      expect(tokens_at).not.toHaveBeenCalled()
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('discards the whole stage on a trap, wrong length or invalid last cap', () => {
+    const baseline = orchestrateMultiStage(capped)
+    for (const stage_player_tokens of [
+      () => {
+        throw new Error('trap')
+      },
+      () => new Float64Array(4),
+      () => new Float64Array([0, 1, 0, 0, 0]),
+      ...[NaN, -1, 1, 4].map(
+        (last) => () => new Float64Array([0, 0, 0, 0, last])
+      )
+    ]) {
+      const tokens_at = vi.fn(() => NaN)
+      try {
+        registerWasmSolver({
+          solve_raid_assignments_json: () => '{}',
+          stage_player_tokens,
+          tokens_at
+        })
+        expect(orchestrateMultiStage(capped)).toEqual(baseline)
+        expect(tokens_at).toHaveBeenCalledTimes(10)
+      } finally {
+        registerWasmSolver(null)
+      }
+    }
+  })
 
   it('enforces physical cap = currentTokens at stage 0 (startSeconds=0)', () => {
     const result = orchestrateMultiStage({

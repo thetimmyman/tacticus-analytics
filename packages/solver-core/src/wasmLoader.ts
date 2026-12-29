@@ -23,6 +23,13 @@ export interface SolverWasmModule {
     maxMultiplier: number,
     officerTarget: number
   ): Float64Array
+  stage_player_tokens?(
+    rows: Float64Array,
+    hard: boolean,
+    elapsedSeconds: number,
+    maxTokens: number,
+    regenSeconds: number
+  ): Float64Array
   tokens_at?(
     currentTokens: number,
     allocatedBefore: number,
@@ -419,6 +426,58 @@ export function encounterTokenBudgetWithWasm(
       officerTarget ?? 0
     )
     return readEncounterBudget(result, minimum, maxMultiplier, officerTarget)
+  } catch {
+    return null
+  }
+}
+
+/** Pack roster rows lazily so older bundles keep the scalar path. */
+export function stagePlayerTokensWithWasm(
+  pack: () => Float64Array,
+  hard: boolean,
+  elapsedSeconds: number,
+  maxTokens: number,
+  regenSeconds: number
+): Float64Array | null {
+  try {
+    if (
+      !cachedWasmModule?.stage_player_tokens ||
+      !Number.isFinite(elapsedSeconds) ||
+      !Number.isFinite(maxTokens) ||
+      maxTokens < 0 ||
+      !Number.isFinite(regenSeconds) ||
+      regenSeconds <= 0
+    )
+      return null
+    const rows = pack()
+    if (rows.length % 4 || !rows.every(Number.isFinite)) return null
+    for (let i = 0; i < rows.length; i += 4) {
+      if (rows[i + 2]! < 0 || rows[i + 3]! < 0) return null
+    }
+    const result = cachedWasmModule.stage_player_tokens(
+      rows,
+      hard,
+      elapsedSeconds,
+      maxTokens,
+      regenSeconds
+    )
+    if (!(result instanceof Float64Array) || result.length !== rows.length / 4)
+      return null
+    const accrued = Math.floor(Math.max(0, elapsedSeconds) / regenSeconds)
+    for (let i = 0; i < result.length; i++) {
+      const value = result[i]!
+      const budget = rows[4 * i]! + (hard ? rows[4 * i + 1]! : 0)
+      const bank = rows[4 * i + 2]! - rows[4 * i + 3]! + accrued
+      if (
+        !Number.isFinite(value) ||
+        value < 0 ||
+        value > maxTokens ||
+        value > Math.max(0, budget) ||
+        value > Math.max(0, bank)
+      )
+        return null
+    }
+    return result
   } catch {
     return null
   }

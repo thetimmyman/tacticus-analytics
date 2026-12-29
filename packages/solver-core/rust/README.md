@@ -67,6 +67,13 @@ order. The planner validates the full vector before moving tokens. It keeps the
 TypeScript pass for duplicate IDs, unsupported inputs, missing exports, traps
 and invalid results.
 
+For each live stage with physical caps enabled, `stage_player_tokens` takes a
+flat `Float64Array` in roster order. Each row holds available tokens, reserved
+tokens, current tokens and prior allocations. Rust computes regeneration once,
+includes reservations only on hard stages and caps each nonnegative budget
+at the projected bank. Missing exports, traps or invalid results send the
+whole stage through the existing scalar `tokensAt` path.
+
 The planner estimates each player once per active encounter. Missing scores
 stay absent from the solver. For `stage_encounter_token_budgets`, they become
 zeros in a flat `Float64Array` with one full roster row per encounter (main,
@@ -76,7 +83,7 @@ returns five values per row from `encounter_token_budget`. A missing export,
 trap, unsupported input or invalid row sends the entire stage through the
 scalar WASM or TypeScript calculation.
 
-The parity script checks all four token exports using the generated bundle,
+The parity script checks all five token exports using the generated bundle,
 including hand-calculated stage budgets and an independent reservation model.
 The main solver entrypoint accepts camelCase JSON and returns the same format.
 

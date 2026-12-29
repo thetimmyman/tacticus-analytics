@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 use solver_core::{
     encounter_token_budget, merge_assignments, reserve_strong_tokens, run_flow, solve_assignments,
     solve_raid_assignments, solve_raid_assignments_json_str, stage_encounter_token_budgets,
-    tokens_at, MinCostFlow, ScoreMatrix, SolverAssignment, SolverBoss, SolverInputs, SolverPlayer,
-    SolverResult,
+    stage_player_tokens, tokens_at, MinCostFlow, ScoreMatrix, SolverAssignment, SolverBoss,
+    SolverInputs, SolverPlayer, SolverResult,
 };
 
 #[test]
@@ -114,6 +114,24 @@ fn stage_budgets_reject_invalid_rows_without_a_partial_result() {
     assert!(batch(&[1.0; 2], &[10.0; 2], &[0.0, -1.0]).is_empty());
     assert!(batch(&[1.0, f64::NAN], &[10.0; 2], &[0.0; 2]).is_empty());
     assert!(batch(&[f64::MAX; 2], &[10.0], &[0.0]).is_empty());
+}
+
+#[test]
+fn stage_tokens_preserve_fractional_budgets_and_roster_order() {
+    let rows = [0.25, 1.5, 2.5, 1.0, -1.0, 0.5, 3.0, 0.0, 9.0, 0.0, 0.0, 1.0];
+    assert_eq!(
+        stage_player_tokens(&rows, false, -1.0, 3.0, 10.0),
+        [0.25, 0.0, 0.0]
+    );
+    assert_eq!(
+        stage_player_tokens(&rows, true, 9.99, 3.0, 10.0),
+        [1.5, 0.0, 0.0]
+    );
+    assert_eq!(
+        stage_player_tokens(&rows, true, 50.0, 3.0, 10.0),
+        [1.75, 0.0, 3.0]
+    );
+    assert!(stage_player_tokens(&rows[..5], true, 0.0, 3.0, 10.0).is_empty());
 }
 
 #[test]

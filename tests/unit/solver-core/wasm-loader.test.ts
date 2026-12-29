@@ -406,8 +406,27 @@ describe('solver-core WASM parity script', () => {
   return Math.min(max, Math.max(0, current - allocated + accrued))
 }`
 
+  const playerTokenExport = `function stage_player_tokens(rows, hard, elapsed, max, regen) {
+  return Float64Array.from({ length: rows.length / 4 }, (_, i) => {
+    const [available, reserved, current, allocated] = rows.subarray(i * 4)
+    const bank = Math.min(max, current - allocated + Math.floor(Math.max(0, elapsed) / regen))
+    return Math.max(0, Math.min(bank, available + (hard ? reserved : 0)))
+  })
+}`
+
   const reservationExport = `export { referenceReservations as reserve_strong_tokens } from ${JSON.stringify(pathToFileURL(reservationReference).href)}`
   it.each([
+    [
+      'missing',
+      'stage_player_tokens',
+      `${reservationExport}\nexport ${stageBudgetExport}`
+    ],
+    [
+      'incorrect',
+      'stage_player_tokens',
+      `${reservationExport}\nexport ${stageBudgetExport}
+export function stage_player_tokens() { return new Float64Array(4) }`
+    ],
     ['missing', 'reserve_strong_tokens', ''],
     [
       'trapped',
@@ -514,6 +533,7 @@ import { solveAssignments } from ${JSON.stringify(tsSolverUrl)}
 export ${tokenExport}
 export ${budgetExport}
 export ${stageBudgetExport}
+export ${playerTokenExport}
 ${reservationExport}
 let initialized = false
 export default async function __wbg_init() {
@@ -546,6 +566,7 @@ exports.tokens_at = ${tokenExport}
 ${budgetExport}
 exports.encounter_token_budget = encounter_token_budget
 exports.stage_encounter_token_budgets = ${stageBudgetExport}
+exports.stage_player_tokens = ${playerTokenExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
 exports.solve_raid_assignments_json = function (inputJson) {
   return JSON.stringify(solveAssignments(JSON.parse(inputJson)))
