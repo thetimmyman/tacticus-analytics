@@ -112,6 +112,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('solve_stages')).toBeNull()
     expect(plannerBatch('replay_allocations')).toBeNull()
     expect(plannerBatch('recap_scores')).toBeNull()
+    expect(plannerBatch('recap_targets')).toBeNull()
     expect(plannerBatch('recap_stages')).toBeNull()
     expect(plannerBatch('recap_activity')).toBeNull()
     expect(plannerBatch('atlas_rank')).toBeNull()
@@ -623,6 +624,11 @@ function recap_stages(rows) {
 function recap_scores(rows) {
   if (rows.length !== 19) return new Float64Array()
   return Float64Array.of(100,100,3,400,200,3,400,1,0,-1,0,0,0,0,1,0,0,0,0)
+}
+function recap_targets(rows, squads) {
+  if (rows.length !== 16 || squads.length !== 4 || squads[3] > 4) return new Float64Array()
+  return Float64Array.of(60,50,2,120,70,2,120,1,0,-1,0,0,120,70,1,2,0,2,
+    70,0,1,70,70,0,0,70,70,1,1,0)
 }
 function saved_stage_medians(rows, season) {
   if (rows.length !== 40 || season !== 3) return new Float64Array()
@@ -1155,7 +1161,7 @@ export { saved_stage_medians, boss_actuals, target_token_history, guild_token_pe
 export { solve_stages, replay_allocations }
 export { saved_leaderboard }
 export { award_standings }
-export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_stages, recap_activity }
+export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_targets, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
 export ${capabilityExport}
@@ -1243,6 +1249,7 @@ exports.roster_scenarios = roster_scenarios
 exports.solve_stages = solve_stages
 exports.replay_allocations = replay_allocations
 exports.recap_scores = recap_scores
+exports.recap_targets = recap_targets
 exports.recap_stages = recap_stages
 exports.recap_activity = recap_activity
 ${awardExport}

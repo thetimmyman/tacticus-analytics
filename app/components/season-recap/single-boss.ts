@@ -91,9 +91,11 @@ export function seasonEncounters(
 ) {
   // Unindexed hits belong to the season even when no pass includes them.
   const byLevel = new Map<string, RaidHit[]>()
+  let hasSquadData = false
   for (const hit of battles) {
     const level = levelCodeFrom(hit.rarity, hit.set)
     if (!level) continue
+    hasSquadData ||= Boolean(hit.heroDetails)
     const group = byLevel.get(level) ?? []
     group.push(hit)
     byLevel.set(level, group)
@@ -122,11 +124,14 @@ export function seasonEncounters(
           ordered.flatMap(({ groups, passes }) => [
             ...groups.values(),
             ...passes.flatMap((pass) => [...pass.groups.values()])
-          ])
+          ]),
+          squadCache,
+          hasSquadData
         )
       : null
   function targetStats(id: number, groups: Map<number, RaidHit[]>) {
     const hits = groups.get(id)!
+    const score = scores?.get(hits)
     const sides =
       id === 0
         ? [...groups]
@@ -138,32 +143,38 @@ export function seasonEncounters(
         : []
     return {
       tokens: hits.length,
-      damage: damage(hits),
-      best: best(hits),
+      damage: score?.damage ?? damage(hits),
+      best: score ? score.best : best(hits),
       sides,
-      ...topSquad(hits, squadCache),
-      ...(scores?.get(hits) ?? { median: median(hits), ...performance(hits) })
+      ...(score?.team ?? topSquad(hits, squadCache)),
+      ...(score?.performance ?? { median: median(hits), ...performance(hits) })
     }
   }
   const sets = ordered.map(({ level, hits, groups }) => {
     const bosses = groups.get(0) ?? []
+    const score = scores?.get(bosses)
     const sides = [...groups]
       .filter(([id]) => id !== 0)
       .map(([id, rows]) => ({
         name: identity(rows, id).name,
         tokens: rows.length,
-        median: scores?.get(rows)?.median ?? median(rows)
+        median: scores ? scores.get(rows)!.performance.median : median(rows)
       }))
     return {
       level,
       ...identity(bosses, 0),
       main: bosses.length,
       side: hits.length - bosses.length,
-      damage: damage(hits),
-      median: scores?.get(bosses)?.median ?? median(bosses),
-      best: best(bosses),
+      damage: scores
+        ? [...groups.values()].reduce(
+            (n, rows) => n + scores.get(rows)!.damage,
+            0
+          )
+        : damage(hits),
+      median: score ? score.performance.median : median(bosses),
+      best: score ? score.best : best(bosses),
       sides,
-      ...topSquad(bosses, squadCache)
+      ...(score?.team ?? topSquad(bosses, squadCache))
     }
   })
   const bosses = ordered.flatMap(({ level, groups, passes }) =>

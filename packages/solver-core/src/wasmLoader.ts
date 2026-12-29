@@ -292,6 +292,7 @@ export interface SolverWasmModule {
   ): Float64Array
   encounter_reliability?(rows: Uint32Array, groups: number): Uint32Array
   recap_scores?(rows: Float64Array): Float64Array
+  recap_targets?(rows: Float64Array, squads: Uint32Array): Float64Array
   recap_stages?(rows: Float64Array): Float64Array
   recap_activity?(rows: Float64Array): Float64Array
   war_activity?(rows: Float64Array, team: number): Float64Array
@@ -890,6 +891,7 @@ export function plannerBatch<
     | 'encounter_reliability'
     | 'atlas_cells'
     | 'recap_scores'
+    | 'recap_targets'
     | 'recap_stages'
     | 'recap_activity'
     | 'war_activity'

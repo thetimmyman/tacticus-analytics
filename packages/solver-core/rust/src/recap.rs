@@ -1,10 +1,25 @@
 //! Each season or lap target starts with hit and member counts, followed by
 //! (member, damage or -1 for missing, sweep). Member order is first appearance.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
-pub fn recap_scores(mut rows: &[f64]) -> Vec<f64> {
-    if rows.len() > 1_000_000 {
+pub fn recap_scores(rows: &[f64]) -> Vec<f64> {
+    score_groups(rows, None)
+}
+
+/// One squad slot per hit (one-based, zero for no lineup). After each group's
+/// scores append damage, best or -1, most uses, number of tied squads and the
+/// first local hit index of each. The caller resolves ties in its own locale.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn recap_targets(rows: &[f64], squads: &[u32]) -> Vec<f64> {
+    score_groups(rows, Some(squads))
+}
+
+fn score_groups(mut rows: &[f64], mut squads: Option<&[u32]>) -> Vec<f64> {
+    let slots = squads.map_or(0, <[u32]>::len);
+    if rows.len() > 1_000_000 || slots > rows.len() / 3 {
         return vec![];
     }
+    let mut uses = vec![0_u32; slots];
+    let mut firsts = Vec::new();
     let mut out = Vec::new();
     let mut values = Vec::new();
     while !rows.is_empty() {
@@ -23,65 +38,120 @@ pub fn recap_scores(mut rows: &[f64]) -> Vec<f64> {
         }
         let (hits, tail) = rest.split_at(count * 3);
         rows = tail;
+        let hits = hits.as_chunks::<3>().0;
         let start = out.len();
-        out.extend([-1., 0.]);
-        let players = out.len();
-        out.resize(players + size * 5, 0.);
+        out.resize(start + 2 + size * 5, 0.);
+        let (summary, players) = out[start..].split_at_mut(2);
+        let players = players.as_chunks_mut::<5>().0;
         values.clear();
-        let (mut sum, mut eligible) = (0., 0.);
-        for hit in hits.as_chunks::<3>().0 {
-            let (id, damage, sweep) = (hit[0] as usize, hit[1], hit[2]);
+        let (mut sum, mut eligible, mut total) = (0., 0., 0.);
+        for &[index, damage, sweep] in hits {
+            let id = index as usize;
             if id >= size
-                || id as f64 != hit[0]
+                || id as f64 != index
                 || damage.fract() != 0.
                 || !(-1.0..=4294967295.).contains(&damage)
                 || !matches!(sweep, 0.0 | 1.0)
             {
                 return vec![];
             }
-            let i = players + id * 5;
-            if out[i] == 0. {
-                out[i + 2] = -1.;
+            let [tokens, dealt, best, scored, points] = &mut players[id];
+            if *tokens == 0. {
+                *best = -1.;
             }
-            out[i] += 1.;
+            *tokens += 1.;
             if damage >= 0. {
+                total += damage;
                 values.push(damage);
-                out[i + 1] += damage;
-                out[i + 2] = f64::max(out[i + 2], damage);
+                *dealt += damage;
+                *best = f64::max(*best, damage);
             }
             if damage > 0. && sweep == 0. {
                 sum += damage;
                 eligible += 1.;
-                out[i + 3] += 1.;
-                out[i + 4] += damage;
+                *scored += 1.;
+                *points += damage;
             }
         }
-        if !values.is_empty() {
+        summary[0] = if values.is_empty() {
+            -1.
+        } else {
             values.sort_unstable_by(f64::total_cmp);
-            out[start] = (values[values.len() / 2] + values[(values.len() - 1) / 2]) / 2.;
-        }
+            (values[values.len() / 2] + values[(values.len() - 1) / 2]) / 2.
+        };
+        let best = values.last().copied().unwrap_or(-1.);
         let avg = if eligible > 0. { sum / eligible } else { 0. };
-        out[start + 1] = avg;
+        summary[1] = avg;
         // Freeze the gate before adding any qualifying finishes.
         values.clear();
-        for p in out[players..].as_chunks::<5>().0 {
-            if p[0] == 0. {
+        for &[tokens, _, _, scored, points] in players.iter() {
+            if tokens == 0. {
                 return vec![];
             }
-            values.push(if p[3] > 0. { avg.max(p[4] / p[3]) } else { avg });
+            values.push(if scored > 0. {
+                avg.max(points / scored)
+            } else {
+                avg
+            });
         }
         if avg > 0. {
-            for hit in hits.as_chunks::<3>().0 {
-                let id = hit[0] as usize;
-                if hit[2] == 1. && hit[1] >= values[id] {
-                    let i = players + id * 5;
-                    out[i + 3] += 1.;
-                    out[i + 4] += hit[1];
+            for &[index, damage, sweep] in hits {
+                let id = index as usize;
+                if sweep == 1. && damage >= values[id] {
+                    players[id][3] += 1.;
+                    players[id][4] += damage;
                 }
             }
         }
+        if let Some(ids) = squads {
+            let Some((group, remaining)) = ids.split_at_checked(count) else {
+                return vec![];
+            };
+            squads = Some(remaining);
+            out.extend([total, best]);
+            if !squad_leaders(group, &mut uses, &mut firsts, &mut out) {
+                return vec![];
+            }
+        }
+    }
+    if squads.is_some_and(|rest| !rest.is_empty()) {
+        return vec![];
     }
     out
+}
+
+// Clear only touched slots. A team used across laps starts at zero in each.
+fn squad_leaders(
+    group: &[u32],
+    uses: &mut [u32],
+    firsts: &mut Vec<usize>,
+    out: &mut Vec<f64>,
+) -> bool {
+    let mut peak = 0;
+    for (row, &id) in group.iter().enumerate() {
+        if id == 0 {
+            continue;
+        }
+        let Some(count) = uses.get_mut(id as usize - 1) else {
+            return false;
+        };
+        if *count == 0 {
+            firsts.push(row);
+        }
+        *count += 1;
+        peak = peak.max(*count);
+    }
+    out.extend([f64::from(peak), 0.]);
+    let tied = out.len() - 1;
+    for row in firsts.drain(..) {
+        let count = &mut uses[group[row] as usize - 1];
+        if *count == peak {
+            out.push(row as f64);
+        }
+        *count = 0;
+    }
+    out[tied] = (out.len() - tied - 1) as f64;
+    true
 }
 
 /// Slot count followed by (clear target, completed stage or -1, damage or -1).
@@ -295,7 +365,32 @@ mod tests {
         assert!(recap_stages(&[1., 0., -1.]).is_empty());
         assert!(recap_stages(&[1., 0., 1., 5.]).is_empty());
     }
-    use super::recap_scores;
+    use super::{recap_scores, recap_targets};
+    #[test]
+    fn targets_keep_first_tied_hits_and_clear_counts_between_laps() {
+        let rows = [
+            4., 1., 0., 40., 0., 0., 60., 1., 0., 0., 0., 0., -1., 0., 3., 1., 0., 0., 0., 0., 30.,
+            0., 0., 20., 0., 1., 1., 0., -1., 0.,
+        ];
+        let squads = [2, 1, 2, 1, 2, 1, 1, 0];
+        assert_eq!(
+            recap_targets(&rows, &squads),
+            [
+                40., 40., 4., 100., 60., 2., 100., 100., 60., 2., 2., 0., 1., 20., 25., 3., 50.,
+                30., 2., 50., 50., 30., 2., 1., 1., -1., 0., 1., 0., -1., 0., 0., 0., -1., 0., 0.,
+            ]
+        );
+    }
+
+    #[test]
+    fn targets_reject_invalid_or_misaligned_squad_columns() {
+        let rows = [1., 1., 0., 0., 0., 1., 1., 0., 2., 0.];
+        for squads in [&[1][..], &[1, 0, 1], &[1, u32::MAX]] {
+            assert!(recap_targets(&rows, squads).is_empty());
+        }
+        assert!(recap_targets(&rows[..9], &[1, 1]).is_empty());
+    }
+
     #[test]
     fn frozen_gate_and_missing_damage() {
         assert_eq!(

@@ -5,6 +5,7 @@ import { checkRosterScenarios } from './roster-scenarios-parity.mjs'
 import { checkStageSolves } from './stage-solves-parity.mjs'
 import { checkSavedLeaderboard } from './leaderboard-parity.mjs'
 import { checkAwardStandings } from './award-standings-parity.mjs'
+import { checkRecapTargets } from './recap-targets-parity.mjs'
 import { checkGuildPerformance } from './guild-performance-parity.mjs'
 import { compareAttempts } from './history-attempts-parity.mjs'
 import { comparePlanning } from './planning-history-parity.mjs'
@@ -829,6 +830,7 @@ await compareCapabilities(plannerBatch('playbook_capabilities'))
 await compareMemberGaps(plannerBatch('member_gaps'))
 const reliability = plannerBatch('encounter_reliability')
 const recapScores = plannerBatch('recap_scores')
+checkRecapTargets(plannerBatch('recap_targets'))
 const recapStages = plannerBatch('recap_stages')
 const activity = plannerBatch('recap_activity')
 assert.ok(activity, 'Missing recap_activity')
