@@ -687,12 +687,13 @@ pub fn stage_player_tokens(
     max_tokens: f64,
     regen_seconds: f64,
 ) -> Vec<f64> {
-    let players = rows.chunks_exact(4);
-    if !players.remainder().is_empty() {
+    let (players, remainder) = rows.as_chunks::<4>();
+    if !remainder.is_empty() {
         return Vec::new();
     }
     let accrued = accrued_tokens(elapsed_seconds, regen_seconds);
     players
+        .iter()
         .map(|row| {
             let available = if hard { row[0] + row[1] } else { row[0] };
             available
