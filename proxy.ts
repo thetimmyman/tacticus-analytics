@@ -22,8 +22,14 @@ import { createComponentLogger } from '@/app/lib/logging'
 import { API_URLS } from '@tacticus/app-core/api-constants'
 import { authConfig } from '@/app/lib/auth/config'
 import {
-  hardenSessionCookieOptions,
-  resolveSessionCookieDomain
+  createServerSessionCookieHandler,
+  isSessionCookieName,
+  NO_STORE_AUTH_HEADERS,
+  parseCookieEntries,
+  reconcileSessionCookies,
+  resolveSessionCookieDomain,
+  type CookieEntry,
+  type ReconciledSessionCookies
 } from '@/app/lib/auth/session-cookies'
 import { boundMap } from '@/app/lib/middleware/bounded-map'
 import { getClientIp } from '@/app/lib/middleware/client-ip'
@@ -49,7 +55,10 @@ const STRICT_TRANSPORT_SECURITY = 'max-age=63072000; includeSubDomains; preload'
 const EDGE_RATE_LIMIT_KEY_PREFIX = 'ratelimit:proxy-auth'
 const PROXY_TIMING = {
   AUTH_TIMEOUT: 10_000,
-  ROLE_CACHE_TTL: 5 * 60 * 1000
+  ROLE_CACHE_TTL: 5 * 60 * 1000,
+  // Wider than @supabase/auth-js EXPIRY_MARGIN_MS (90s) so proxy refreshes before a
+  // downstream Server Component can hit the read-only cookie refresh boundary.
+  REFRESH_MARGIN_MS: 2 * 60 * 1000
 } as const
 
 const BLOCKED_USER_AGENTS = [
@@ -216,15 +225,27 @@ function toTokenCacheFingerprint(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 
-function getChunkedCookieValue(
-  request: NextRequest,
+function readRequestCookieEntries(request: NextRequest): CookieEntry[] {
+  const rawHeader = request.headers.get('cookie')
+  if (rawHeader) {
+    return parseCookieEntries(rawHeader)
+  }
+  return request.cookies.getAll()
+}
+
+function getChunkedCookieValueFromEntries(
+  entries: readonly CookieEntry[],
   baseCookieName: string
 ): string | null {
   // Match @supabase/ssr combineChunks: read sequential .0, .1, ... chunks and
   // stop at the first missing or empty chunk so orphan suffixes cannot desync.
+  const byName = new Map<string, string>()
+  for (const entry of entries) {
+    byName.set(entry.name, entry.value)
+  }
   const chunks: string[] = []
   for (let index = 0; ; index++) {
-    const chunk = request.cookies.get(`${baseCookieName}.${index}`)?.value
+    const chunk = byName.get(`${baseCookieName}.${index}`)
     if (!chunk) {
       break
     }
@@ -234,15 +255,33 @@ function getChunkedCookieValue(
   return chunks.length > 0 ? chunks.join('') : null
 }
 
-const getSessionCacheKey = (request: NextRequest): string | null => {
+function getChunkedCookieValue(
+  request: NextRequest,
+  baseCookieName: string
+): string | null {
+  const reconciled = reconcileSessionCookies(
+    readRequestCookieEntries(request),
+    baseCookieName
+  )
+  return getChunkedCookieValueFromEntries(reconciled.entries, baseCookieName)
+}
+
+const getSessionCacheKeyFromReconciled = (
+  request: NextRequest,
+  reconciled: ReconciledSessionCookies
+): string | null => {
   // Hash the entire token and match @supabase/ssr combineChunks precedence:
-  // unchunked cookie first, then sequential .0, .1, ... chunks.
-  const ssrAuthToken = request.cookies.get(authConfig.session.storageKey)?.value
+  // unchunked cookie first, then sequential .0, .1, ... chunks, after
+  // reconciling any duplicate session cookies to the freshest copy.
+  const storageKey = authConfig.session.storageKey
+  const ssrAuthToken = reconciled.entries.find(
+    (entry) => entry.name === storageKey
+  )?.value
   if (ssrAuthToken) return 'ssr:' + toTokenCacheFingerprint(ssrAuthToken)
 
-  const chunkedToken = getChunkedCookieValue(
-    request,
-    authConfig.session.storageKey
+  const chunkedToken = getChunkedCookieValueFromEntries(
+    reconciled.entries,
+    storageKey
   )
   if (chunkedToken) return 'ssr-chunk:' + toTokenCacheFingerprint(chunkedToken)
 
@@ -258,6 +297,15 @@ const getSessionCacheKey = (request: NextRequest): string | null => {
   }
   return null
 }
+
+const getSessionCacheKey = (request: NextRequest): string | null =>
+  getSessionCacheKeyFromReconciled(
+    request,
+    reconcileSessionCookies(
+      readRequestCookieEntries(request),
+      authConfig.session.storageKey
+    )
+  )
 
 const hasLegacyAuthCookies = (request: NextRequest): boolean => {
   return Boolean(
@@ -282,12 +330,19 @@ const getCachedSession = (
 const setCachedUser = (
   key: string | null,
   user: AppUser | null,
-  state: { mfaPassed?: boolean } = {}
+  state: { mfaPassed?: boolean; maxExpiryMs?: number | null } = {}
 ): void => {
   if (!key) return
 
+  const now = Date.now()
+  const defaultExpiry = now + PROXY_TIMING.ROLE_CACHE_TTL
+  const expiry =
+    state.maxExpiryMs !== undefined && state.maxExpiryMs !== null
+      ? Math.min(defaultExpiry, state.maxExpiryMs)
+      : defaultExpiry
+  if (expiry <= now) return
+
   if (sessionCache.size >= MAX_CACHE_SIZE) {
-    const now = Date.now()
     let cleaned = 0
     for (const [cacheKey, entry] of sessionCache.entries()) {
       if (now > entry.expiry) {
@@ -306,12 +361,11 @@ const setCachedUser = (
     }
   }
 
-  const now = Date.now()
   sessionCache.set(key, {
     user,
     mfaPassed: state.mfaPassed ?? false,
     checkedAt: now,
-    expiry: now + PROXY_TIMING.ROLE_CACHE_TTL
+    expiry
   })
 }
 
@@ -546,7 +600,7 @@ async function handleProxyRequest(request: NextRequest) {
 
     // Next reads the request CSP to nonce its generated scripts.
     requestHeaders.set('Content-Security-Policy', cspHeader)
-    const response = NextResponse.next({
+    let response = NextResponse.next({
       request: { headers: requestHeaders }
     })
     response.headers.set('Content-Security-Policy', cspHeader)
@@ -572,11 +626,115 @@ async function handleProxyRequest(request: NextRequest) {
     // (cross-subdomain auth); loopback and foreign hosts use a host-only cookie.
     const hostname = request.nextUrl.hostname
     const cookieDomain = resolveSessionCookieDomain(hostname)
+    const storageKey = authConfig.session.storageKey
+    const initialReconciled = reconcileSessionCookies(
+      readRequestCookieEntries(request),
+      storageKey
+    )
+    const cookieHandler = createServerSessionCookieHandler({
+      storageKey,
+      initialReconciled,
+      cookieDomain,
+      hostOrOrigin: hostname
+    })
+
+    const rebuildNextResponseWithRequestCookies = () => {
+      const nextRequestHeaders = new Headers(request.headers)
+      nextRequestHeaders.set('x-nonce', nonce)
+      nextRequestHeaders.set('Content-Security-Policy', cspHeader)
+
+      const previousSetCookies = response.headers.getSetCookie()
+      const previousHeaders = new Headers(response.headers)
+
+      response = NextResponse.next({
+        request: { headers: nextRequestHeaders }
+      })
+
+      previousHeaders.forEach((value, key) => {
+        const lower = key.toLowerCase()
+        if (lower === 'set-cookie' || lower.startsWith('x-middleware-')) {
+          return
+        }
+        response.headers.set(key, value)
+      })
+      for (const cookieHeader of previousSetCookies) {
+        response.headers.append('Set-Cookie', cookieHeader)
+      }
+    }
+
+    const syncForwardedCookiesAndEmit = (plan: {
+      setCookieHeaders: string[]
+      responseHeaders: Record<string, string>
+      liveCookies: CookieEntry[]
+      removedNames: string[]
+      writtenNames?: ReadonlySet<string>
+    }) => {
+      // Remove stale/obsolete session cookie names first, then re-apply every live
+      // session cookie (including unchanged surviving chunks) so downstream Server
+      // Components receive the complete deduplicated session.
+      for (const name of initialReconciled.allSessionCookieNames) {
+        try {
+          request.cookies.delete(name)
+        } catch {
+          // Ignore missing cookie names.
+        }
+      }
+      for (const name of plan.removedNames) {
+        try {
+          request.cookies.delete(name)
+        } catch {
+          // Ignore missing cookie names.
+        }
+      }
+      for (const cookie of plan.liveCookies) {
+        if (
+          isSessionCookieName(cookie.name, storageKey) ||
+          plan.writtenNames?.has(cookie.name)
+        ) {
+          try {
+            request.cookies.set(cookie.name, cookie.value)
+          } catch (cookieError) {
+            logger.error({ err: cookieError }, 'Cookie setting error')
+          }
+        }
+      }
+
+      rebuildNextResponseWithRequestCookies()
+
+      for (const [key, value] of Object.entries(plan.responseHeaders)) {
+        response.headers.set(key, value)
+      }
+      // Replace Set-Cookie headers with the full canonical ordered list from cookieHandler
+      // so later mutations (such as signOut after refresh) supersede earlier writes cleanly.
+      response.headers.delete('Set-Cookie')
+      for (const serialized of plan.setCookieHeaders) {
+        response.headers.append('Set-Cookie', serialized)
+      }
+    }
+
+    const redirectWithSession = (target: URL | string): NextResponse => {
+      const redirectResponse = NextResponse.redirect(target)
+      const setCookies = response.headers.getSetCookie()
+      if (setCookies.length > 0) {
+        for (const cookieHeader of setCookies) {
+          redirectResponse.headers.append('Set-Cookie', cookieHeader)
+        }
+        for (const [key, fallbackValue] of Object.entries(
+          NO_STORE_AUTH_HEADERS
+        )) {
+          redirectResponse.headers.set(
+            key,
+            response.headers.get(key) ?? fallbackValue
+          )
+        }
+      }
+      return redirectResponse
+    }
 
     const instantiateSupabase = (signal?: AbortSignal) => {
       const cookies = {
         getAll(): { name: string; value: string }[] {
-          return request.cookies.getAll()
+          return cookieHandler.getAll()
         },
         setAll(
           cookiesToSet: {
@@ -586,36 +744,19 @@ async function handleProxyRequest(request: NextRequest) {
           }[],
           headers: Record<string, string>
         ) {
-          // No-store headers from @supabase/ssr: a shared cache must never keep a session cookie.
-          for (const [key, value] of Object.entries(headers ?? {})) {
-            response.headers.set(key, value)
-          }
-          for (const { name, value, options } of cookiesToSet) {
-            try {
-              const cookieWithDomain = {
-                name,
-                value,
-                ...hardenSessionCookieOptions(
-                  {
-                    ...options,
-                    ...(cookieDomain && { domain: cookieDomain })
-                  },
-                  hostname
-                )
-              }
-              request.cookies.set(cookieWithDomain)
-              response.cookies.set(cookieWithDomain)
-            } catch (cookieError) {
-              logger.error({ err: cookieError }, 'Cookie setting error')
-            }
-          }
+          const plan = cookieHandler.applySetAll(cookiesToSet, headers)
+          syncForwardedCookiesAndEmit({
+            ...plan,
+            writtenNames: new Set(cookiesToSet.map((cookie) => cookie.name))
+          })
         }
       }
 
       const supabaseOptions = {
         auth: {
-          storageKey: authConfig.session.storageKey
+          storageKey
         },
+        ...(cookieDomain ? { cookieOptions: { domain: cookieDomain } } : {}),
         cookies,
         ...(signal
           ? {
@@ -635,6 +776,15 @@ async function handleProxyRequest(request: NextRequest) {
       return createServerClient(authSupabaseUrl, supabaseKey, supabaseOptions)
     }
 
+    const healDuplicateSessionCookiesIfNeeded = (
+      hasVerifiedSession: boolean
+    ) => {
+      if (!hasVerifiedSession) return
+      const plan = cookieHandler.buildDuplicateHealPlan()
+      if (!plan) return
+      syncForwardedCookiesAndEmit(plan)
+    }
+
     const isAuthRoute = pathname.startsWith('/auth')
     const isOnboardingRoute = pathname.startsWith('/onboarding')
     const requireDiscordLink =
@@ -645,14 +795,33 @@ async function handleProxyRequest(request: NextRequest) {
       pathname.startsWith(path)
     )
 
-    const sessionCacheKey = getSessionCacheKey(request)
+    const sessionCacheKey = getSessionCacheKeyFromReconciled(
+      request,
+      initialReconciled
+    )
+    const sessionExpiresAtMs =
+      initialReconciled.expiresAt !== null
+        ? initialReconciled.expiresAt * 1000
+        : null
+    const maxCacheExpiryMs =
+      sessionExpiresAtMs !== null
+        ? sessionExpiresAtMs - PROXY_TIMING.REFRESH_MARGIN_MS
+        : null
 
     // One decision per request: the role cache for aal2 and signed-out tokens, re-checked
     // every MFA_AAL1_RECHECK_MS for signed-in aal1 tokens so enrolling elsewhere is noticed.
     // Never cached: an auth outage (caching "signed out" would strand a valid session after
-    // recovery) and a pending challenge (a removed factor must release the session at once).
+    // recovery), a pending challenge (a removed factor must release the session at once),
+    // or a token inside PROXY_TIMING.REFRESH_MARGIN_MS of expiry (proxy must refresh before
+    // downstream Server Components hit their read-only cookie boundary).
     const loadSession = async (): Promise<SessionState> => {
-      const cached = getCachedSession(sessionCacheKey)
+      const needsProactiveRefresh =
+        sessionExpiresAtMs !== null &&
+        sessionExpiresAtMs - Date.now() < PROXY_TIMING.REFRESH_MARGIN_MS
+
+      const cached = needsProactiveRefresh
+        ? undefined
+        : getCachedSession(sessionCacheKey)
       if (cached) {
         const needsRecheck =
           !cached.mfaPassed &&
@@ -673,14 +842,39 @@ async function handleProxyRequest(request: NextRequest) {
         if (sessionCacheKey) sessionCache.delete(sessionCacheKey)
       }
 
-      const result = await runWithTimeout(
-        (signal) => getCurrentUserWithAssurance(instantiateSupabase(signal)),
-        PROXY_TIMING.AUTH_TIMEOUT
-      )
+      const result = await runWithTimeout(async (signal) => {
+        const supabase = instantiateSupabase(signal)
+        const sessionResult = await getCurrentUserWithAssurance(supabase)
+        if (
+          !sessionResult.unavailable &&
+          (sessionResult.user !== null || sessionResult.mfaRequired) &&
+          !cookieHandler.didWriteSessionCookies &&
+          needsProactiveRefresh
+        ) {
+          // Access token is inside PROXY_TIMING.REFRESH_MARGIN_MS (120s) but not yet inside
+          // auth-js's 90s auto-refresh margin: refresh here while cookies are writable.
+          try {
+            const { error: refreshError } = await supabase.auth.refreshSession()
+            if (refreshError) {
+              logger.warn(
+                { error: refreshError.message },
+                'Proactive proxy session refresh failed while access token still valid'
+              )
+            }
+          } catch (refreshErr) {
+            logger.warn(
+              { err: refreshErr },
+              'Proactive proxy session refresh threw while access token still valid'
+            )
+          }
+        }
+        return sessionResult
+      }, PROXY_TIMING.AUTH_TIMEOUT)
       if (result.unavailable) throw new AuthUnavailableError()
-      if (!result.mfaRequired) {
+      if (!result.mfaRequired && !cookieHandler.didWriteSessionCookies) {
         setCachedUser(sessionCacheKey, result.user, {
-          mfaPassed: result.aal === 'aal2'
+          mfaPassed: result.aal === 'aal2',
+          maxExpiryMs: maxCacheExpiryMs
         })
       }
       return { user: result.user, mfaRequired: result.mfaRequired }
@@ -695,7 +889,7 @@ async function handleProxyRequest(request: NextRequest) {
         currentUser.role === 'onboarding' || !currentUser.profile
 
       if (requiresOnboarding && !isOnboardingRoute && !isAuthRoute) {
-        return NextResponse.redirect(new URL('/onboarding', request.url))
+        return redirectWithSession(new URL('/onboarding', request.url))
       }
 
       // Linked leaders change guild from the dashboard; the page enforces membership itself.
@@ -704,7 +898,7 @@ async function handleProxyRequest(request: NextRequest) {
         isOnboardingRoute &&
         pathname !== '/onboarding/dashboard'
       ) {
-        return NextResponse.redirect(new URL('/', request.url))
+        return redirectWithSession(new URL('/', request.url))
       }
 
       return null
@@ -720,6 +914,9 @@ async function handleProxyRequest(request: NextRequest) {
             const session = await loadSession()
             userForOnboarding = session.user
             challengePending = session.mfaRequired
+            healDuplicateSessionCookiesIfNeeded(
+              userForOnboarding !== null || challengePending
+            )
           } catch (error) {
             logger.warn(
               { err: error },
@@ -731,7 +928,7 @@ async function handleProxyRequest(request: NextRequest) {
 
         // The onboarding page needs a signed-in session; a session still owing a code goes to the challenge.
         if (challengePending && isOnboardingRoute) {
-          return NextResponse.redirect(
+          return redirectWithSession(
             new URL(
               buildChallengePath(`${pathname}${request.nextUrl.search}`),
               request.url
@@ -759,11 +956,14 @@ async function handleProxyRequest(request: NextRequest) {
     try {
       const session = await loadSession()
       user = session.user
+      healDuplicateSessionCookiesIfNeeded(
+        user !== null || session.mfaRequired
+      )
 
       if (session.mfaRequired) {
         // Password or OAuth got this far; a verified factor still needs its code before any
         // signed-in page. The challenge page is an /auth route, so this cannot loop.
-        return NextResponse.redirect(
+        return redirectWithSession(
           new URL(
             buildChallengePath(`${pathname}${request.nextUrl.search}`),
             request.url
@@ -799,7 +999,7 @@ async function handleProxyRequest(request: NextRequest) {
         `${pathname}${request.nextUrl.search}`
       )
       redirectUrl.searchParams.set('error', 'auth_failed')
-      return NextResponse.redirect(redirectUrl)
+      return redirectWithSession(redirectUrl)
     }
 
     if (!user) {
@@ -808,7 +1008,7 @@ async function handleProxyRequest(request: NextRequest) {
         'redirectTo',
         `${pathname}${request.nextUrl.search}`
       )
-      return NextResponse.redirect(redirectUrl)
+      return redirectWithSession(redirectUrl)
     }
 
     const onboardingRedirect = maybeHandleOnboardingRedirect(user)
@@ -835,7 +1035,7 @@ async function handleProxyRequest(request: NextRequest) {
             { userId: user.id, returnPath },
             'Discord link required, redirecting user'
           )
-          const redirectResponse = NextResponse.redirect(redirectUrl)
+          const redirectResponse = redirectWithSession(redirectUrl)
           redirectResponse.headers.set('X-Discord-Link-Required', '1')
           return redirectResponse
         }
@@ -860,7 +1060,7 @@ async function handleProxyRequest(request: NextRequest) {
     if (isGuildManagement) {
       const allowedGuildRoles = new Set(['officer', 'leader', 'admin'])
       if (!allowedGuildRoles.has(normalizedRole)) {
-        return NextResponse.redirect(
+        return redirectWithSession(
           new URL(
             `/unauthorized?required=officer&current=${user.role}`,
             request.url
@@ -873,7 +1073,7 @@ async function handleProxyRequest(request: NextRequest) {
     if (isOfficerPath) {
       const officerRoles = new Set(['officer', 'leader', 'admin'])
       if (!officerRoles.has(normalizedRole)) {
-        return NextResponse.redirect(
+        return redirectWithSession(
           new URL(
             `/unauthorized?required=officer&current=${user.role}`,
             request.url
