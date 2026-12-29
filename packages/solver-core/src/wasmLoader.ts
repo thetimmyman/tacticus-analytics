@@ -137,6 +137,7 @@ export interface SolverWasmModule {
     owned: number
   ): Uint8Array
   team_swaps?(offsets: Uint32Array, units: Uint32Array): Uint32Array
+  upgrade_candidates?(damage: Float64Array, baseline: number): Uint32Array
   solve_raid_assignments_json(inputJson: string): string
   projection_tokens?(
     bounds: Float64Array,
@@ -831,6 +832,7 @@ export function plannerBatch<
     | 'replay_tokens'
     | 'season_economy'
     | 'team_swaps'
+    | 'upgrade_candidates'
     | 'roster_coverage'
     | 'roster_gaps'
     | 'optimizer_choices'

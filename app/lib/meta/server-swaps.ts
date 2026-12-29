@@ -5,9 +5,8 @@ import type { SwapBatch } from './team-progression'
 export async function getSwapBatch(): Promise<SwapBatch> {
   await initNodeSolver()
   const run = plannerBatch('team_swaps')
-  if (!run) return () => null
-
-  return (current, candidates) => {
+  const batch: SwapBatch = (current, candidates) => {
+    if (!run) return null
     if (current.size !== 6 || !candidates.length || candidates.length > 10000)
       return null
     // IDs 1..6 are the current team. Zero is reserved for no swap.
@@ -67,4 +66,7 @@ export async function getSwapBatch(): Promise<SwapBatch> {
       return null
     }
   }
+  const rank = plannerBatch('upgrade_candidates')
+  if (rank) batch.rank = rank
+  return batch
 }

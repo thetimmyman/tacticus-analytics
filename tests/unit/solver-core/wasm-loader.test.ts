@@ -731,6 +731,32 @@ function member_gaps(heroes, gates, ends, width, global) {
     })
     return totals
   }`
+  const samplesExport = `function roster_samples(offsets, units, owned, benchmarks) {
+    const samples = Array.from(owned, () => ({count:0, measured:0, total:0, bosses:new Set()}))
+    const missing = []
+    for (let i = 0; i + 1 < offsets.length; i++) {
+      const damage = benchmarks[2*i+1]
+      for (let j = offsets[i]; j < offsets[i+1]; j++) {
+        const s = samples[units[j]]
+        if (!owned[units[j]]) missing.push(j)
+        if (!s.count) s.first = i
+        s.count++
+        s.bosses.add(benchmarks[2*i])
+        if (Number.isFinite(damage)) {
+          s.measured++
+          s.total += damage
+        }
+      }
+    }
+    return Float64Array.from(samples.flatMap(s =>
+      [s.first, s.count, s.measured, s.total, s.bosses.size, ...s.bosses]
+    ).concat(missing))
+  }`
+  const upgradeExport = `function upgrade_candidates(damage, baseline) {
+    const order = Array.from(damage.keys()).sort((a,b) => damage[b] - damage[a])
+    return Uint32Array.from([order.indexOf(baseline) + 1,
+      ...order.filter(i => damage[i] > (damage[baseline] ?? 0))])
+  }`
   const swapExport = `function team_swaps(offsets, units) {
     const pairs = new Uint32Array(2 * (offsets.length - 1))
     for (let i = 1; i < offsets.length; i++) {
@@ -953,6 +979,8 @@ export ${rotationExport}
 export { fallbackPerformance as token_performance } from ${JSON.stringify(pathToFileURL(performanceReference).href)}
 export ${warExport}
 export ${swapExport}
+export ${samplesExport}
+export ${upgradeExport}
 export ${sweepExport}
 ${scoreExports}
 export { target_scores, briefing_targets, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, recap_scores, recap_stages, recap_activity }
@@ -1009,6 +1037,8 @@ exports.rotation_stats = ${rotationExport}
 exports.token_performance = require(${JSON.stringify(performanceReference)}).fallbackPerformance
 exports.war_ranking = ${warExport}
 exports.team_swaps = ${swapExport}
+exports.roster_samples = ${samplesExport}
+exports.upgrade_candidates = ${upgradeExport}
 ${sweepExport}
 exports.historical_sweeps = historical_sweeps
 ${scoreExports}

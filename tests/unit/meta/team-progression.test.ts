@@ -648,6 +648,32 @@ describe('direct one-swap search', () => {
 
   afterEach(() => registerWasmSolver(null))
 
+  it('keeps the original node ranks across duplicate baselines and cutoff ties', async () => {
+    const sample = [
+      row('irrelevant', 100),
+      ...teams,
+      ...Array.from({ length: 512 }, (_, i) => row('other' + i, i % 90))
+    ]
+    const rank = vi.fn(() => new Uint32Array([8, 3, 4, 5, 6, 7, 10]))
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      upgrade_candidates: rank
+    })
+    const batch = await getSwapBatch()
+    expect(scanTeamUpgrades(teams, current, batch)).toEqual(
+      scanTeamUpgrades(teams, current)
+    )
+    expect(rank).not.toHaveBeenCalled()
+    const expected = scanTeamUpgrades(sample, current)
+    expect(scanTeamUpgrades(sample, current, batch)).toEqual(expected)
+    expect(rank).toHaveBeenCalledWith(
+      Float64Array.from(sample, (t) => t.damage_p90),
+      2
+    )
+    rank.mockReturnValue(new Uint32Array([8, 3, 3, 5, 6, 7, 10]))
+    expect(scanTeamUpgrades(sample, current, batch)).toEqual(expected)
+  })
+
   it('compares 100 candidates in one numeric batch and matches the DAG result', async () => {
     const sample = Array.from({ length: 100 }, (_, i) =>
       row('A, B, C, D, E + Unit' + i)

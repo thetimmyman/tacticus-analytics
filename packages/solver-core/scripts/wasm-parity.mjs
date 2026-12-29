@@ -12,6 +12,7 @@ import {
 } from './atlas-parity.mjs'
 import { compareTrends } from './season-trends-parity.mjs'
 import { comparePrefixes } from './roster-prefix-parity.mjs'
+import { compareUpgrades } from './upgrade-parity.mjs'
 import {
   compareProgressionChoices,
   compareReachablePaths,
@@ -778,6 +779,7 @@ for (const width of [1, 30, 33]) {
 }
 
 // Compare the generated export with set differences, including every swap slot.
+compareUpgrades(plannerBatch('upgrade_candidates'))
 const teamSwaps = plannerBatch('team_swaps')
 assert.ok(teamSwaps, 'Missing team_swaps')
 const original = [1, 2, 3, 4, 5, 6]
