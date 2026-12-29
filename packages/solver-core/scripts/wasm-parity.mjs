@@ -422,6 +422,23 @@ assert.ok(historicalBatch, 'Missing historical_sweeps')
   )
 }
 
+const rotationBatch = plannerBatch('rotation_stats')
+assert.ok(rotationBatch, 'Missing rotation_stats')
+// Equal times keep input order. A missing final HP uses the first known
+// max HP in completion order. The newest loop never supplies previous tokens.
+const rotationHits = [
+  [0, 0, 20, 2, 3, NaN],
+  [1, 0, 30, 4, NaN, 20],
+  [0, 0, 20, 3, 0, NaN],
+  [1, 0, 10, 1, 4, 5],
+  [0, 2, 40, 0, NaN, 0],
+  [1, 1, 50, 0, NaN, NaN]
+]
+assert.deepEqual(
+  rotationBatch(Float64Array.from(rotationHits.flat()), 3),
+  Float64Array.of(5, 3, 2, 2, 5, 2, 1, 2, 0, 0, 0, 0)
+)
+
 const performanceBatch = plannerBatch('token_performance')
 assert.ok(performanceBatch, 'Missing token_performance')
 // Include both gates at equality, rejected sweeps, an unknown loop,

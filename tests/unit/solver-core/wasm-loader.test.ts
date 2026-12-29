@@ -378,6 +378,31 @@ describe('solver-core WASM parity script', () => {
     __dirname,
     '../../../app/lib/calculations/token-calculation.ts'
   )
+  const rotationExport = `function rotation_stats(rows, slots) {
+    const out = new Float64Array(slots * 4)
+    for (let slot = 0; slot < slots; slot++) {
+      const loops = new Map()
+      for (let i = 0; i < rows.length; i += 6) {
+        if (rows[i] !== slot) continue
+        out[slot*4] += rows[i+3]
+        const loop = rows[i+1]
+        if (!loops.has(loop)) loops.set(loop, [])
+        loops.get(loop).push(rows.slice(i,i+6))
+      }
+      const latest = Math.max(...loops.keys())
+      for (const loop of [...loops.keys()].sort((a,b)=>a-b)) {
+        const hits = loops.get(loop).sort((a,b)=>a[2]-b[2])
+        const hp = hits.at(-1)[4]
+        const max = hits.find(row=>Number.isFinite(row[5]))?.[5]
+        if (Number.isNaN(hp) ? hits.reduce((sum,row)=>sum+row[3],0)>=max : hp<=0) {
+          out[slot*4+1] += hits.length
+          out[slot*4+2]++
+          if (loop < latest) out[slot*4+3] = hits.length
+        }
+      }
+    }
+    return out
+  }`
   const performanceReference = resolve(
     __dirname,
     '../../../app/lib/boss-assignments/token-performance-fallback.ts'
@@ -686,6 +711,7 @@ export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileUR
 export ${replayExport}
 export ${lineupExport}
 export ${summaryExport}
+export ${rotationExport}
 export { fallbackPerformance as token_performance } from ${JSON.stringify(pathToFileURL(performanceReference).href)}
 export ${warExport}
 export ${swapExport}
@@ -733,6 +759,7 @@ exports.replay_tokens = ${replayExport}
 ${lineupExport}
 exports.lineup_missing = lineup_missing
 exports.lineup_summary = ${summaryExport}
+exports.rotation_stats = ${rotationExport}
 exports.token_performance = require(${JSON.stringify(performanceReference)}).fallbackPerformance
 exports.war_ranking = ${warExport}
 exports.team_swaps = ${swapExport}
