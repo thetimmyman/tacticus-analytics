@@ -107,6 +107,8 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('as_of_encounters')).toBeNull()
     expect(plannerBatch('seasonal_battle_metrics')).toBeNull()
     expect(plannerBatch('roster_scenarios')).toBeNull()
+    expect(plannerBatch('solve_stages')).toBeNull()
+    expect(plannerBatch('replay_allocations')).toBeNull()
     expect(plannerBatch('recap_scores')).toBeNull()
     expect(plannerBatch('recap_stages')).toBeNull()
     expect(plannerBatch('recap_activity')).toBeNull()
@@ -597,6 +599,16 @@ function as_of_encounters(times, ends, at) {
 function seasonal_battle_metrics(hits) {
   if (hits.length !== 30 || !Number.isFinite(hits[4])) return new Float64Array()
   return Float64Array.of(0,5,3,2,-1,1,5,2,1,4,1,1,0,1,3,8,1,1,0,1)
+}
+function solve_stages(banks, stages, encounters, max, regen, cap) {
+  if (banks.length !== 6 || stages.length !== 9 || encounters.length !== 16 ||
+      max !== 3 || regen !== 10 || cap !== 3) return new Uint32Array()
+  return Uint32Array.of(3,0,1,1,1,0,1,0,2,0,0,1)
+}
+function replay_allocations(banks, spends, max, regen, cap) {
+  if (banks.length !== 6 || spends.length !== 12 || spends[11] !== 60000 ||
+      max !== 3 || regen !== 10000 || cap !== 28) return new Uint32Array()
+  return Uint32Array.of(28,4)
 }
 function roster_scenarios(input, full) {
   const seasons = JSON.parse(input)
@@ -1099,6 +1111,7 @@ export ${groupsExport}
 export ${sweepExport}
 ${scoreExports}
 export { saved_stage_medians, boss_actuals, target_token_history, guild_token_performance, as_of_encounters, seasonal_battle_metrics, roster_scenarios }
+export { solve_stages, replay_allocations }
 export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
@@ -1183,6 +1196,8 @@ exports.guild_token_performance = guild_token_performance
 exports.as_of_encounters = as_of_encounters
 exports.seasonal_battle_metrics = seasonal_battle_metrics
 exports.roster_scenarios = roster_scenarios
+exports.solve_stages = solve_stages
+exports.replay_allocations = replay_allocations
 exports.recap_scores = recap_scores
 exports.recap_stages = recap_stages
 exports.recap_activity = recap_activity

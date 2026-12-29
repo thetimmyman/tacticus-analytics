@@ -20,6 +20,7 @@ import {
   makeDamageTargetKey
 } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import { unifiedEncounters } from './season-planner/encounter-means'
+import { solveProjectedStages } from './stage-solves'
 import { tokensAt } from '@/app/lib/boss-assignments/stage-timing'
 import {
   MAX_TOKENS,
@@ -298,6 +299,20 @@ export function orchestrateMultiStage(args: {
     KILL_ESTIMATE_PESSIMISM,
     MAX_TOKEN_MULTIPLIER
   )
+  const stageSolves =
+    projectionsByEncounter && currentTokensByPlayer && stageStartSecondsByIndex
+      ? solveProjectedStages(
+          players,
+          budgets,
+          currentTokensByPlayer,
+          bossSequence,
+          stageStartSecondsByIndex,
+          active,
+          projectionsByEncounter,
+          MAX_TOKENS_PER_PLAYER_PER_BOSS
+        )
+      : null
+  const fallbackPlayers = stageSolves ? [] : players
   let nextEncounter = 0
 
   for (let stageIdx = 0; stageIdx < bossSequence.length; stageIdx++) {
@@ -310,27 +325,28 @@ export function orchestrateMultiStage(args: {
       : 0
 
     const isHardStage = stage.difficulty === 'hard'
-    const stageTokens = physicalCapEnabled
-      ? stagePlayerTokensWithWasm(
-          () => {
-            const rows = new Float64Array(players.length * 4)
-            players.forEach(({ playerId }, i) => {
-              const budget = budgets[playerId]
-              rows[4 * i] = budget?.available ?? 0
-              rows[4 * i + 1] = budget?.reserved ?? 0
-              rows[4 * i + 2] = currentTokensByPlayer![playerId] ?? 0
-              rows[4 * i + 3] = budget?.allocated ?? 0
-            })
-            return rows
-          },
-          isHardStage,
-          stageStartSeconds,
-          MAX_TOKENS,
-          TWELVE_HOURS_IN_SECONDS
-        )
-      : null
+    const stageTokens =
+      !stageSolves && physicalCapEnabled
+        ? stagePlayerTokensWithWasm(
+            () => {
+              const rows = new Float64Array(players.length * 4)
+              players.forEach(({ playerId }, i) => {
+                const budget = budgets[playerId]
+                rows[4 * i] = budget?.available ?? 0
+                rows[4 * i + 1] = budget?.reserved ?? 0
+                rows[4 * i + 2] = currentTokensByPlayer![playerId] ?? 0
+                rows[4 * i + 3] = budget?.allocated ?? 0
+              })
+              return rows
+            },
+            isHardStage,
+            stageStartSeconds,
+            MAX_TOKENS,
+            TWELVE_HOURS_IN_SECONDS
+          )
+        : null
 
-    const solverPlayers: SolverPlayer[] = players
+    const solverPlayers: SolverPlayer[] = fallbackPlayers
       .map((player, i) => {
         if (stageTokens)
           return {
@@ -371,13 +387,14 @@ export function orchestrateMultiStage(args: {
     const encounters = active[stageIdx]!
     // Include players without tokens in the mean. Missing damage omits an edge.
     const scores: Record<string, Record<string, number>> = Object.fromEntries(
-      players.map(({ playerId }) => [playerId, {}])
+      fallbackPlayers.map(({ playerId }) => [playerId, {}])
     )
     const encounterBudgets = []
     if (projectionsByEncounter) {
       for (const { id } of encounters) {
         const row = projectionsByEncounter[nextEncounter++]!
         encounterBudgets.push(row.budget)
+        if (stageSolves) continue
         for (const [column, { playerId }] of players.entries()) {
           const value = row.damage[column]!
           // estimateDamage selects strictly positive signals or returns null.
@@ -444,6 +461,7 @@ export function orchestrateMultiStage(args: {
         })
       }
 
+      if (stageSolves) continue
       solverBosses.push({
         id,
         name: enc.bossName,
@@ -457,18 +475,24 @@ export function orchestrateMultiStage(args: {
       })
     }
 
-    if (solverPlayers.length === 0 || solverBosses.length === 0) {
+    if (
+      stageSolves
+        ? !stageSolves[stageIdx]
+        : solverPlayers.length === 0 || solverBosses.length === 0
+    ) {
       warnings.push(
         `No players or bosses for stage ${stage.stageCode} loop ${stage.loopIndex}`
       )
       continue
     }
 
-    const solverResult = solveAssignments({
-      players: solverPlayers,
-      bosses: solverBosses,
-      scores
-    })
+    const solverResult =
+      stageSolves?.[stageIdx] ??
+      solveAssignments({
+        players: solverPlayers,
+        bosses: solverBosses,
+        scores
+      })
 
     const totals = new Map<
       string,

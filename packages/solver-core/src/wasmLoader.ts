@@ -264,6 +264,21 @@ export interface SolverWasmModule {
     limits: Float64Array,
     options: Float64Array
   ): Float64Array
+  solve_stages?(
+    banks: Float64Array,
+    stages: Float64Array,
+    encounters: Float64Array,
+    maxTokens: number,
+    regenSeconds: number,
+    perBoss: number
+  ): Uint32Array
+  replay_allocations?(
+    banks: Float64Array,
+    spends: Float64Array,
+    maxTokens: number,
+    regenMs: number,
+    seasonLimit: number
+  ): Uint32Array
   encounter_projections?(
     overall: Float64Array,
     guild: Float64Array,
@@ -876,6 +891,8 @@ export function plannerBatch<
     | 'atlas_best'
     | 'encounter_projections'
     | 'unified_encounters'
+    | 'solve_stages'
+    | 'replay_allocations'
     | 'projection_signals'
     | 'candidate_fits'
     | 'roster_summaries'

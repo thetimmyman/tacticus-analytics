@@ -792,6 +792,19 @@ export function computeSavedQueue(args: {
         .slice(0, sequence.length)
         .map((s) => s.startSeconds)
     })
+    // Unsolved stages are omitted from the trace. Resolve each loop against the
+    // original sequence once so the replay and preview use the same instant.
+    const stageKey = (s: { stageCode: string; loopIndex: number }) =>
+      `${s.stageCode}:${s.loopIndex}`
+    const positions = new Map<string, number>()
+    for (const [i, stage] of sequence.entries()) {
+      const key = stageKey(stage)
+      if (!positions.has(key)) positions.set(key, i)
+    }
+    const timed = result.stageAssignments.map((stage) => {
+      const index = positions.get(stageKey(stage))!
+      return { stage, index, start: starts[index]! }
+    })
     const temporal = verifySavedQueueTemporalAllocation({
       asOfMs,
       seasonEndMs,
@@ -800,30 +813,19 @@ export function computeSavedQueue(args: {
         state: p.state,
         usedThisSeason: p.used
       })),
-      stages: result.stageAssignments.map((s) => ({
-        stageCode: s.stageCode,
-        loopIndex: s.loopIndex,
-        startSeconds:
-          starts[
-            sequence.findIndex(
-              (stage) =>
-                stage.stageCode === s.stageCode &&
-                stage.loopIndex === s.loopIndex
-            )
-          ]!.startSeconds,
-        allocations: s.assignments
+      stages: timed.map(({ stage, start }) => ({
+        stageCode: stage.stageCode,
+        loopIndex: stage.loopIndex,
+        startSeconds: start.startSeconds,
+        allocations: stage.assignments
       }))
     })
     if (!temporal.feasible)
       throw Errors.unprocessable(
         'Calculated queue is not token-feasible at projected starts'
       )
-    const stages: SavedQueueCalculation['stages'] = result.stageAssignments.map(
-      (sa) => {
-        const i = sequence.findIndex(
-          (s) => s.stageCode === sa.stageCode && s.loopIndex === sa.loopIndex
-        )
-        const start = starts[i]!
+    const stages: SavedQueueCalculation['stages'] = timed.map(
+      ({ stage: sa, index, start }) => {
         return {
           stageCode: sa.stageCode,
           loopIndex: sa.loopIndex,
@@ -832,7 +834,7 @@ export function computeSavedQueue(args: {
           ).toISOString(),
           inboundDurationSeconds: start.inboundDurationSeconds,
           inboundDurationSource: start.inboundDurationSource,
-          conditionalOnPriorClear: i > 0,
+          conditionalOnPriorClear: index > 0,
           assignments: sa.assignments.map((a) => ({
             playerId: a.playerId,
             encounter: a.bossId.endsWith('_prime1')
@@ -889,13 +891,10 @@ export function computeSavedQueue(args: {
       null
     const unsolved: SavedQueueCalculation['feasibility']['unsolvedRemainder'] =
       []
+    const solved = new Map(stages.map((stage) => [stageKey(stage), stage]))
     for (let i = 0; i < fullSequence.length; i++) {
       const original = fullSequence[i]!
-      const stage = stages.find(
-        (s) =>
-          s.stageCode === original.stageCode &&
-          s.loopIndex === original.loopIndex
-      )
+      const stage = solved.get(stageKey(original))
       const identity = {
         stageCode: original.stageCode,
         loopIndex: original.loopIndex

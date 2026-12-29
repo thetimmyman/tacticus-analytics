@@ -685,6 +685,210 @@ describe('orchestrateMultiStage — strong player reservations', () => {
   })
 })
 
+describe('orchestrateMultiStage — projected stage batch', () => {
+  const players = Array.from({ length: 30 }, (_, i) => ({
+    ...classifiedPlayers[1]!,
+    playerId: 'member-' + i,
+    displayName: 'Shared name'
+  }))
+  const sequence = Array.from({ length: 10 }, (_, loopIndex) => ({
+    ...bossSequence[0]!,
+    loopIndex,
+    encounters: {
+      main: { ...bossSequence[0]!.encounters.main, remainingHp: 140 },
+      prime1: null,
+      prime2: null
+    }
+  }))
+  const plan = {
+    players,
+    playerTokens: Object.fromEntries(players.map((p) => [p.playerId, 5])),
+    currentTokensByPlayer: Object.fromEntries(
+      players.map((p) => [p.playerId, 1])
+    ),
+    stageStartSecondsByIndex: sequence.map(() => 0),
+    damageModel: buildDamageModel(
+      players.map(({ playerId }) => ({
+        ...damageRecords[0]!,
+        playerId,
+        damageDealt: 100
+      })),
+      { referenceAt: RECENT_BATTLE }
+    ),
+    bossSequence: sequence
+  }
+  const unified_encounters = () =>
+    Float64Array.from([
+      ...sequence.flatMap(() => [2, 2, 4, 2, 0]),
+      ...players.map(() => 100)
+    ])
+  // Two one-token players per stage, tied in roster order. No tick between stages.
+  const trace = () =>
+    Uint32Array.from(
+      sequence.flatMap((_, i) => [3, 2 * i, 0, 1, 2 * i + 1, 0, 1])
+    )
+
+  it('spends the initial banks once across simultaneous loops without per-stage calls', () => {
+    const expected = orchestrateMultiStage(plan)
+    expect(expected.metrics.totalTokensPlanned).toBe(20)
+    expect(
+      expected.stageAssignments.at(-1)?.assignments.map((a) => a.playerId)
+    ).toEqual(['member-18', 'member-19'])
+    const solve_stages = vi.fn(trace)
+    const solve_raid_assignments_json = vi.fn(() => '')
+    const stage_player_tokens = vi.fn(() => new Float64Array())
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json,
+        stage_player_tokens,
+        unified_encounters,
+        solve_stages
+      })
+      expect(orchestrateMultiStage(plan)).toEqual(expected)
+      expect(solve_stages).toHaveBeenCalledOnce()
+      expect(solve_raid_assignments_json).not.toHaveBeenCalled()
+      expect(stage_player_tokens).not.toHaveBeenCalled()
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('keeps prime priority, officer rounding and hard-stage reserves across skipped loops', () => {
+    const mixed: BossStageEntry[] = sequence.slice(0, 6).map((stage, i) => ({
+      ...stage,
+      difficulty: i === 4 ? 'hard' : 'easy',
+      encounters: {
+        main: { ...stage.encounters.main, remainingHp: i === 1 ? 0 : 141 },
+        prime1: null,
+        prime2: {
+          ...bossSequence[0]!.encounters.prime2!,
+          remainingHp: 141,
+          budgetSource: 'officer_target',
+          budgetTokens: 1.9
+        }
+      }
+    }))
+    const args = {
+      ...plan,
+      players: [
+        { ...players[0]!, tier: 'strong' as const },
+        ...players.slice(1)
+      ],
+      bossSequence: mixed,
+      playerTokens: { 'member-0': 3 },
+      stageStartSecondsByIndex: [0, 0, 43199.999, 43200, 86400, 86400]
+    }
+    const baseline = orchestrateMultiStage(args)
+    expect(baseline.stageAssignments.map((s) => s.loopIndex)).toEqual([0, 4])
+    expect(
+      baseline.stageAssignments[1]!.assignments.map((a) => a.bossId)
+    ).toEqual(['L4_prime2', 'L4_main'])
+    const projections = () =>
+      Float64Array.from([
+        ...Array.from({ length: 5 }, () => [
+          2, 3, 6, 3, 0, 1, 1, 1, 3, 1
+        ]).flat(),
+        ...new Array<number>(60).fill(100)
+      ])
+    let initial: Float64Array | undefined
+    const solve_stages = vi.fn(
+      (banks: Float64Array, _stages: Float64Array, _targets: Float64Array) => {
+        initial = banks.slice(0, 6)
+        return Uint32Array.of(2, 0, 1, 1, 0, 0, 0, 3, 0, 1, 1, 0, 0, 1, 0)
+      }
+    )
+    const solve_raid_assignments_json = vi.fn(() => '')
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json,
+        unified_encounters: projections,
+        solve_stages
+      })
+      expect(orchestrateMultiStage(args)).toEqual(baseline)
+      expect(solve_stages).toHaveBeenCalledOnce()
+      expect(solve_raid_assignments_json).not.toHaveBeenCalled()
+      const [, stages, targets] = solve_stages.mock.calls[0]!
+      expect(initial).toEqual(Float64Array.of(1, 2, 1, 0, 0, 1))
+      expect(stages.slice(3, 9)).toEqual(
+        Float64Array.of(0, 0, 0, 2, 0, 43199.999)
+      )
+      expect(stages.slice(12, 15)).toEqual(Float64Array.of(2, 1, 86400))
+      const width = players.length + 2
+      expect(targets).toHaveLength(10 * width)
+      expect(targets.slice(0, 3)).toEqual(Float64Array.of(3, 6, 100))
+      expect(targets.slice(width, width + 3)).toEqual(
+        Float64Array.of(1, 1, 100)
+      )
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('discards a failed or corrupt trace without applying a partial allocation', () => {
+    const baseline = orchestrateMultiStage(plan)
+    const bad = (position: number, value: number) => () => {
+      const data = trace()
+      data[position] = value
+      return data
+    }
+    const solve_raid_assignments_json = vi.fn(() => '')
+    try {
+      for (const solve_stages of [
+        () => {
+          throw new Error('trap')
+        },
+        () => trace().subarray(0, -1),
+        () => Uint32Array.of(...trace(), 0),
+        () => new Uint32Array(sequence.length),
+        () => new Uint32Array(sequence.length).fill(1),
+        bad(68, 1), // absent prime
+        bad(67, 30), // outside roster
+        bad(67, 18), // duplicate edge
+        bad(64, 20), // reversed roster order
+        bad(64, 0), // bank used in a previous loop
+        bad(69, 2) // exceeds demand
+      ]) {
+        solve_raid_assignments_json.mockClear()
+        registerWasmSolver({
+          solve_raid_assignments_json,
+          unified_encounters,
+          solve_stages
+        })
+        expect(orchestrateMultiStage(plan)).toEqual(baseline)
+        expect(solve_raid_assignments_json).toHaveBeenCalledTimes(
+          sequence.length
+        )
+      }
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('keeps small, ambiguous and unphased plans on the existing path', () => {
+    const solve_stages = vi.fn(trace)
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '',
+        unified_encounters,
+        solve_stages
+      })
+      orchestrateMultiStage({ ...plan, bossSequence: sequence.slice(0, 8) })
+      orchestrateMultiStage({ ...plan, stageStartSecondsByIndex: undefined })
+      orchestrateMultiStage({
+        ...plan,
+        players: [...players.slice(1), players[1]!]
+      })
+      orchestrateMultiStage({
+        ...plan,
+        currentTokensByPlayer: { 'member-1': 1.5 }
+      })
+      expect(solve_stages).not.toHaveBeenCalled()
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+})
+
 describe('orchestrateMultiStage — stage encounter budgets', () => {
   const stage = structuredClone(bossSequence[0]!)
   Object.assign(stage.encounters.main, {

@@ -2,6 +2,7 @@ import { compareGuildAnalysis } from './guild-parity.mjs'
 import { checkAsOfEncounters } from './as-of-parity.mjs'
 import { checkSeasonalBattles } from './seasonal-battle-parity.mjs'
 import { checkRosterScenarios } from './roster-scenarios-parity.mjs'
+import { checkStageSolves } from './stage-solves-parity.mjs'
 import { checkGuildPerformance } from './guild-performance-parity.mjs'
 import { compareAttempts } from './history-attempts-parity.mjs'
 import { comparePlanning } from './planning-history-parity.mjs'
@@ -956,6 +957,10 @@ checkGuildPerformance(plannerBatch('guild_token_performance'))
 checkAsOfEncounters(plannerBatch('as_of_encounters'))
 checkSeasonalBattles(plannerBatch('seasonal_battle_metrics'))
 checkRosterScenarios(plannerBatch('roster_scenarios'))
+checkStageSolves(
+  plannerBatch('solve_stages'),
+  plannerBatch('replay_allocations')
+)
 const targetHistory = plannerBatch('target_token_history')
 assert.ok(targetHistory, 'Missing target_token_history')
 const targetMeans = new Float64Array(36)

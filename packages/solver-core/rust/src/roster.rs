@@ -1,6 +1,7 @@
 //! Season simulation for alternative guild rosters or one detailed plan.
 //! The caller assigns player indices in locale order and resolves damage once.
 use crate::session::SpendWindow;
+use crate::stamina::Stamina;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -30,38 +31,13 @@ struct Season {
     looping: bool,
 }
 
-#[derive(Clone, Copy)]
-struct Stamina {
-    at: i64,
-    available: usize,
-    next: Option<i64>,
-    spent: usize,
-}
-
 impl Stamina {
     fn advance(&mut self, season: &Season, to: i64) -> i64 {
-        let mut time = self.at;
-        self.at = to;
-        while self.available < season.max {
-            let tick = self.next.unwrap_or(time + season.tick).max(time);
-            if tick > to {
-                self.next = Some(tick);
-                return 0;
-            }
-            time = tick;
-            self.available += 1;
-            self.next = None;
-        }
-        self.next = None;
-        (to - time) / season.tick
+        self.regenerate(season.max, season.tick, to)
     }
 
     fn spend(&mut self, season: &Season, count: usize) {
-        if count > 0 && self.available == season.max {
-            self.next = Some(self.at + season.tick);
-        }
-        self.available -= count;
-        self.spent += count;
+        self.debit(season.max, season.tick, count);
     }
 
     fn required(&self, season: &Season, next: i64, window: Option<SpendWindow>) -> usize {

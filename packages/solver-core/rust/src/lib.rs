@@ -40,6 +40,8 @@ pub mod saved_stage;
 pub mod season_trends;
 pub mod seasonal;
 pub mod session;
+pub mod stages;
+pub mod stamina;
 pub mod strength;
 pub mod swaps;
 pub mod target_history;

@@ -14,6 +14,7 @@ const fixture = vi.hoisted(() => ({
   timezone: 'UTC',
   seasons: ['101', '102'],
   extraMember: false,
+  additionalPlayers: 0,
   membershipReads: 0,
   finalRole: null as string | null,
   finalActive: null as boolean | null,
@@ -171,7 +172,14 @@ function rowsFor(table: string): unknown {
               is_active: true
             }
           ]
-        : [])
+        : []),
+      ...Array.from({ length: fixture.additionalPlayers }, (_, i) => ({
+        player_id: 'synthetic-member-' + i,
+        display_name: fixture.displayName,
+        guild_code: 'TEST',
+        is_current: true,
+        is_active: true
+      }))
     ]
   if (table === 'raid_progression_config')
     return [
@@ -396,6 +404,7 @@ beforeEach(() => {
     timezone: 'UTC',
     seasons: ['101', '102'],
     extraMember: false,
+    additionalPlayers: 0,
     membershipReads: 0,
     finalRole: null,
     finalActive: null,
@@ -812,6 +821,80 @@ describe('saved queue admission, completeness and cancellation', () => {
 })
 
 describe('canonical calculation integration', () => {
+  it.each([
+    [30, '2026-05-28T08:00:00.000Z', 11],
+    [16, '2026-05-24T08:00:00.000Z', 19]
+  ] as const)(
+    'keeps saved intent and replay identical for %i players at %s',
+    async (size, asOf, loops) => {
+      fixture.realHp = false
+      fixture.additionalPlayers = size - 1
+      const at = '2026-05-22T09:00:00.000Z'
+      fixture.customHistory = (rowsFor('EOT_GR_data') as Row[]).map((row) => ({
+        ...row,
+        startedOn: at,
+        completedOn: at,
+        timestamp: at,
+        damageDealt: row.encounterId === 0 ? 128 : 0
+      }))
+      const { computeSavedQueue } =
+        await import('@/app/lib/boss-assignments/saved-queue')
+      const calculate = () => {
+        const req = request(JSON.stringify({ season_number: '101', asOf }))
+        return computeSavedQueue({
+          body: req.body,
+          contentType: req.headers.get('content-type'),
+          params: req.nextUrl.searchParams,
+          signal: req.signal
+        })
+      }
+      // One main per loop. Each bank opens full, then earns one token every 12h.
+      const ids = Array.from({ length: size }, (_, i) => i)
+      const trace = Uint32Array.from(
+        Array.from({ length: loops }, (_, i) => [
+          size + 1,
+          ...ids.flatMap((p) => [p, 0, i ? 1 : 3])
+        ]).flat()
+      )
+      const unified_encounters = () =>
+        Float64Array.from([
+          ...Array.from({ length: loops }, (_, i) =>
+            i ? [2, 112, 224, 112, 0] : [2, 111, 222, 111, 0]
+          ).flat(),
+          ...ids.map(() => 128)
+        ])
+      const solve_stages = vi.fn(() => trace)
+      const replay_allocations = vi.fn(() =>
+        Uint32Array.from(ids, (p) => loops + 2 + Number(p === 0))
+      )
+      const solve_raid_assignments_json = vi.fn(() => '')
+      try {
+        wasmLoader.registerWasmSolver({ solve_raid_assignments_json: () => '' })
+        const baseline = await calculate()
+        expect(baseline.metrics).toEqual({
+          totalTokensPlanned: size * (loops + 2),
+          projectedStages: loops
+        })
+        wasmLoader.registerWasmSolver({
+          solve_raid_assignments_json,
+          unified_encounters,
+          solve_stages,
+          replay_allocations
+        })
+        expect(await calculate()).toEqual(baseline)
+        expect(solve_stages).toHaveBeenCalledOnce()
+        expect(replay_allocations).toHaveBeenCalledOnce()
+        expect(solve_raid_assignments_json).not.toHaveBeenCalled()
+        trace[trace.length - 1] = 2
+        replay_allocations.mockReturnValueOnce(new Uint32Array())
+        expect(await calculate()).toEqual(baseline)
+        expect(solve_raid_assignments_json).toHaveBeenCalledTimes(loops)
+      } finally {
+        wasmLoader.registerWasmSolver(null)
+      }
+    }
+  )
+
   it('refuses the whole queue when canonical output reuses regeneration lost at cap', async () => {
     fixture.threeStages = true
     const base = {
