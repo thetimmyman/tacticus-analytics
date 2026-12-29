@@ -281,7 +281,12 @@ impl Season {
             if let Some(rows) = contributions.as_deref_mut() {
                 let totals = rows.get_mut(id)?;
                 totals[0] += scratch[1];
-                for hit in scratch[3..].chunks_exact(5).take(scratch[1] as usize) {
+                for hit in scratch[3..]
+                    .as_chunks::<5>()
+                    .0
+                    .iter()
+                    .take(scratch[1] as usize)
+                {
                     totals[1] += hit[4];
                     totals[2] += hit[3];
                 }

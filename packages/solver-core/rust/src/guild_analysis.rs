@@ -10,7 +10,7 @@ pub fn hourly_activity(hours: &[u32], ends: &[u32]) -> Vec<u32> {
     let mut counts = vec![0; 24 * ends.len()];
 
     let mut start = 0;
-    for (row, &end) in counts.chunks_exact_mut(24).zip(ends) {
+    for (row, &end) in counts.as_chunks_mut::<24>().0.iter_mut().zip(ends) {
         let Some(group) = hours.get(start..end as usize) else {
             return vec![];
         };
