@@ -1,6 +1,9 @@
 'use client'
 
-import { createBrowserClient as createSupabaseBrowserClient } from '@supabase/ssr'
+import {
+  createBrowserClient as createSupabaseBrowserClient,
+  type CookieOptions
+} from '@supabase/ssr'
 import type { Database } from '@tacticus/app-core/types'
 import {
   createClient as createSupabaseDataClient,
@@ -9,6 +12,16 @@ import {
   type SupabaseClientOptions
 } from '@supabase/supabase-js'
 import { authConfig } from './config'
+import {
+  buildHostOnlyCookieClearOptions,
+  isLoopbackOrigin,
+  isSessionCookieName,
+  parseCookieEntries,
+  reconcileSessionCookies,
+  resolveSessionCookieDomain,
+  serializeSessionCookie,
+  SESSION_COOKIE_MAX_AGE_SECONDS
+} from './session-cookies'
 
 /**
  * Fallback WebSocket constructor passed to RealtimeClient only when
@@ -94,6 +107,161 @@ export async function settledProcessLock<R>(
   return outcome.value
 }
 
+function resolveBrowserCookieOptions(): CookieOptions {
+  if (typeof window === 'undefined') {
+    return {
+      path: '/',
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production'
+    }
+  }
+
+  const hostname = window.location.hostname
+  const domain = resolveSessionCookieDomain(hostname)
+  const secure =
+    !isLoopbackOrigin(hostname) &&
+    (window.location.protocol === 'https:' ||
+      process.env.NODE_ENV === 'production')
+
+  return {
+    ...(domain ? { domain } : {}),
+    path: '/',
+    sameSite: 'lax',
+    secure
+  }
+}
+
+/**
+ * Custom browser cookie adapter shared by every browser Supabase client:
+ * - Reads raw `document.cookie` preserving duplicates and picks the freshest
+ *   valid session so a leftover host-only copy cannot shadow a domain copy.
+ * - Immediately heals duplicate/obsolete session cookies without signing out.
+ * - Clears any host-only counterpart whenever a parent-domain session cookie
+ *   is written or cleared.
+ */
+function createBrowserCookieMethods(
+  storageKey: string,
+  cookieOptions: CookieOptions
+) {
+  const cookieDomain = cookieOptions.domain
+  const hostOrOrigin =
+    typeof window !== 'undefined' ? window.location.hostname : undefined
+  const hostOnlyClearOptions = buildHostOnlyCookieClearOptions(
+    hostOrOrigin,
+    cookieOptions.secure === true
+  )
+  const domainClearOptions: CookieOptions = {
+    ...hostOnlyClearOptions,
+    ...(cookieDomain ? { domain: cookieDomain } : {})
+  }
+  const domainWriteOptions: CookieOptions = {
+    path: '/',
+    sameSite: 'lax',
+    httpOnly: false,
+    maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
+    ...cookieOptions
+  }
+
+  return {
+    getAll(): Array<{ name: string; value: string }> {
+      if (typeof document === 'undefined') return []
+      const rawEntries = parseCookieEntries(document.cookie)
+      const reconciled = reconcileSessionCookies(rawEntries, storageKey)
+
+      if (
+        reconciled.needsCleanup &&
+        reconciled.winningSessionCookies.length > 0
+      ) {
+        if (cookieDomain) {
+          // Clear host-only copies FIRST, then obsolete domain chunks, then write
+          // the winning session on the parent domain so single-scope runtimes keep
+          // the winning session and dual-scope browsers drop the host-only copy.
+          for (const name of reconciled.allSessionCookieNames) {
+            document.cookie = serializeSessionCookie(
+              name,
+              '',
+              hostOnlyClearOptions
+            )
+          }
+          for (const name of reconciled.obsoleteChunkNames) {
+            document.cookie = serializeSessionCookie(
+              name,
+              '',
+              domainClearOptions
+            )
+          }
+          for (const cookie of reconciled.winningSessionCookies) {
+            document.cookie = serializeSessionCookie(
+              cookie.name,
+              cookie.value,
+              domainWriteOptions
+            )
+          }
+        } else {
+          for (const name of reconciled.obsoleteChunkNames) {
+            document.cookie = serializeSessionCookie(
+              name,
+              '',
+              hostOnlyClearOptions
+            )
+          }
+        }
+      }
+
+      return reconciled.entries
+    },
+    setAll(
+      cookiesToSet: Array<{
+        name: string
+        value: string
+        options?: CookieOptions
+      }>
+    ) {
+      if (typeof document === 'undefined') return
+
+      const touchedSessionNames = new Set<string>()
+      for (const cookie of cookiesToSet) {
+        if (isSessionCookieName(cookie.name, storageKey)) {
+          touchedSessionNames.add(cookie.name)
+        }
+      }
+
+      if (cookieDomain && touchedSessionNames.size > 0) {
+        for (const existing of parseCookieEntries(document.cookie)) {
+          if (isSessionCookieName(existing.name, storageKey)) {
+            touchedSessionNames.add(existing.name)
+          }
+        }
+        for (const name of touchedSessionNames) {
+          document.cookie = serializeSessionCookie(
+            name,
+            '',
+            hostOnlyClearOptions
+          )
+        }
+      }
+
+      for (const { name, value, options } of cookiesToSet) {
+        const isHostOnlyDelete =
+          cookieDomain &&
+          isSessionCookieName(name, storageKey) &&
+          !options?.domain &&
+          (options?.maxAge === 0 || value === '')
+        if (isHostOnlyDelete) {
+          // Already emitted above before any parent-domain write.
+          continue
+        }
+        document.cookie = serializeSessionCookie(name, value, {
+          path: '/',
+          sameSite: 'lax',
+          ...cookieOptions,
+          ...options
+        })
+      }
+    }
+  }
+}
+
 export function createClient(): SupabaseClient<Database> {
   if (browserClientInstance) {
     return browserClientInstance
@@ -109,25 +277,20 @@ export function createClient(): SupabaseClient<Database> {
     )
   }
 
-  // Cookie domain only in production (cross-subdomain auth); localhost uses the request origin.
-  const isLocalhost =
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' ||
-      window.location.hostname === '127.0.0.1')
-  const cookieOptions = isLocalhost
-    ? { path: '/', sameSite: 'lax' as const, secure: false }
-    : {
-        domain: '.tacticusanalytics.com',
-        path: '/',
-        sameSite: 'lax' as const,
-        secure: true
-      }
+  const cookieOptions = resolveBrowserCookieOptions()
+  const cookies = createBrowserCookieMethods(
+    authConfig.session.storageKey,
+    cookieOptions
+  )
 
+  // Manage our own module singletons (isSingleton: false) so createClient() and
+  // createStorageClient() never cross-contaminate @supabase/ssr's shared cache.
   browserClientInstance = createSupabaseBrowserClient<Database>(
     SUPABASE_URL,
     SUPABASE_ANON_KEY,
     {
       ...getRealtimeFallbackOptions(),
+      isSingleton: false,
       global: {
         // No global `Prefer: return=representation`: `RETURNING *` hits column-grant-withheld
         // guild_config columns (42501). Opt in per call with .select('<explicit columns>').
@@ -137,6 +300,7 @@ export function createClient(): SupabaseClient<Database> {
         }
       },
       cookieOptions,
+      cookies,
       auth: {
         // Fixed key; the default derives from the Supabase URL hostname and breaks across hosts.
         storageKey: authConfig.session.storageKey,
@@ -195,11 +359,20 @@ export function createStorageClient(): SupabaseClient<Database> {
     )
   }
 
+  const cookieOptions = resolveBrowserCookieOptions()
+  const cookies = createBrowserCookieMethods(
+    authConfig.session.storageKey,
+    cookieOptions
+  )
+
   storageClientInstance = createSupabaseBrowserClient<Database>(
     SUPABASE_URL,
     SUPABASE_ANON_KEY,
     {
       ...getRealtimeFallbackOptions(),
+      isSingleton: false,
+      cookieOptions,
+      cookies,
       auth: {
         storageKey: authConfig.session.storageKey,
         autoRefreshToken: false,

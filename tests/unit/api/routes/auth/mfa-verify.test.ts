@@ -22,11 +22,14 @@ vi.mock('@/app/lib/api/session-user', () => ({
 }))
 
 vi.mock('@/app/lib/auth/server', () => ({
-  createPendingMfaClient: vi.fn(async () => ({
-    auth: {
-      getUser: mocks.getUser,
-      mfa: { challengeAndVerify: mocks.challengeAndVerify }
-    }
+  createRouteAuthClient: vi.fn(async () => ({
+    client: {
+      auth: {
+        getUser: mocks.getUser,
+        mfa: { challengeAndVerify: mocks.challengeAndVerify }
+      }
+    },
+    applyCookies: <T>(response: T) => response
   }))
 }))
 

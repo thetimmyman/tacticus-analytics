@@ -5,6 +5,13 @@ vi.mock('@/app/lib/auth', () => ({
   signOut: vi.fn()
 }))
 
+vi.mock('@/app/lib/auth/server', () => ({
+  createRouteAuthClient: vi.fn(async () => ({
+    client: { auth: {} },
+    applyCookies: <T>(response: T) => response
+  }))
+}))
+
 vi.mock('@tacticus/app-core/app-config', () => ({
   APP_ORIGINS: {
     CURRENT: 'http://localhost:3000'

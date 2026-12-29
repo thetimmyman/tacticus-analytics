@@ -203,7 +203,16 @@ describe('auth callback — Discord profile sync', () => {
     expect(
       vi.mocked(activatePendingDiscordRelink).mock.invocationCallOrder[0]
     ).toBeLessThan(vi.mocked(syncDiscordProfile).mock.invocationCallOrder[0]!)
-    expect(deleteCookie).toHaveBeenCalledWith('eot-discord-relink-state')
+    expect(
+      response.headers
+        .getSetCookie()
+        .some(
+          (header) =>
+            header.startsWith('eot-discord-relink-state=;') &&
+            /max-age=0/i.test(header)
+        )
+    ).toBe(true)
+    expect(deleteCookie).not.toHaveBeenCalled()
     expect(response.status).toBe(307)
   })
 
@@ -222,6 +231,11 @@ describe('auth callback — Discord profile sync', () => {
     })
 
     expect(response.status).toBe(307)
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((header) => header.startsWith('eot-discord-relink-state='))
+    ).toBe(false)
     expect(deleteCookie).not.toHaveBeenCalledWith('eot-discord-relink-state')
     expect(supabase.auth.signOut).not.toHaveBeenCalled()
   })
@@ -234,12 +248,24 @@ describe('auth callback — Discord profile sync', () => {
       new DiscordRelinkActivationError('stale nonce', true)
     )
 
-    const { deleteCookie } = await runCallback(buildSupabaseStub(null, user), {
-      code: 'fresh-oauth-code',
-      sealedState: 'sealed-state'
-    })
+    const { response, deleteCookie } = await runCallback(
+      buildSupabaseStub(null, user),
+      {
+        code: 'fresh-oauth-code',
+        sealedState: 'sealed-state'
+      }
+    )
 
-    expect(deleteCookie).toHaveBeenCalledWith('eot-discord-relink-state')
+    expect(
+      response.headers
+        .getSetCookie()
+        .some(
+          (header) =>
+            header.startsWith('eot-discord-relink-state=;') &&
+            /max-age=0/i.test(header)
+        )
+    ).toBe(true)
+    expect(deleteCookie).not.toHaveBeenCalled()
   })
 
   it('clears a newly exchanged session when ban verification throws', async () => {
