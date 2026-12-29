@@ -30,7 +30,7 @@ vi.mock('@/app/lib/auth', () => {
 vi.mock('@/app/lib/auth/server', () => ({
   createRouteAuthClient: vi.fn(async () => ({
     client: { auth: {} },
-    applyCookies: <T,>(response: T) => response
+    applyCookies: <T>(response: T) => response
   }))
 }))
 

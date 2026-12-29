@@ -65,10 +65,7 @@ class DualScopeCookieJar {
 
       if (attrName === 'domain' && attrValue) {
         const normalized = attrValue.toLowerCase().replace(/^\./, '')
-        if (
-          this.host !== normalized &&
-          !this.host.endsWith(`.${normalized}`)
-        ) {
+        if (this.host !== normalized && !this.host.endsWith(`.${normalized}`)) {
           return
         }
         domain = normalized
@@ -291,10 +288,9 @@ describe('browser auth clients prevent duplicate host-only session cookies', () 
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    const browserMod =
-      await vi.importActual<typeof import('@/app/lib/auth/browser')>(
-        '@/app/lib/auth/browser'
-      )
+    const browserMod = await vi.importActual<
+      typeof import('@/app/lib/auth/browser')
+    >('@/app/lib/auth/browser')
 
     const storageClient = browserMod.createStorageClient()
     const mainClient = browserMod.createBrowserClient()
@@ -359,10 +355,9 @@ describe('browser auth clients prevent duplicate host-only session cookies', () 
       })
     )
 
-    const browserMod =
-      await vi.importActual<typeof import('@/app/lib/auth/browser')>(
-        '@/app/lib/auth/browser'
-      )
+    const browserMod = await vi.importActual<
+      typeof import('@/app/lib/auth/browser')
+    >('@/app/lib/auth/browser')
     const client = browserMod.createBrowserClient()
     const { data, error } = await client.auth.getSession()
 
@@ -403,10 +398,9 @@ describe('browser auth clients prevent duplicate host-only session cookies', () 
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const browserMod =
-      await vi.importActual<typeof import('@/app/lib/auth/browser')>(
-        '@/app/lib/auth/browser'
-      )
+    const browserMod = await vi.importActual<
+      typeof import('@/app/lib/auth/browser')
+    >('@/app/lib/auth/browser')
     const client = browserMod.createBrowserClient()
     const { data, error } = await client.auth.getSession()
 
@@ -444,10 +438,9 @@ describe('browser auth clients prevent duplicate host-only session cookies', () 
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const browserMod =
-      await vi.importActual<typeof import('@/app/lib/auth/browser')>(
-        '@/app/lib/auth/browser'
-      )
+    const browserMod = await vi.importActual<
+      typeof import('@/app/lib/auth/browser')
+    >('@/app/lib/auth/browser')
     const client = browserMod.createBrowserClient()
     const { data, error } = await client.auth.getSession()
 
@@ -501,10 +494,9 @@ describe('browser auth clients prevent duplicate host-only session cookies', () 
       })
     )
 
-    const browserMod =
-      await vi.importActual<typeof import('@/app/lib/auth/browser')>(
-        '@/app/lib/auth/browser'
-      )
+    const browserMod = await vi.importActual<
+      typeof import('@/app/lib/auth/browser')
+    >('@/app/lib/auth/browser')
     const client = browserMod.createBrowserClient()
     const { data, error } = await client.auth.getSession()
 
@@ -548,10 +540,9 @@ describe('browser auth clients prevent duplicate host-only session cookies', () 
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const browserMod =
-      await vi.importActual<typeof import('@/app/lib/auth/browser')>(
-        '@/app/lib/auth/browser'
-      )
+    const browserMod = await vi.importActual<
+      typeof import('@/app/lib/auth/browser')
+    >('@/app/lib/auth/browser')
     const client = browserMod.createBrowserClient()
     const { data, error } = await client.auth.getSession()
 
@@ -591,10 +582,9 @@ describe('browser auth clients prevent duplicate host-only session cookies', () 
       )
     )
 
-    const browserMod =
-      await vi.importActual<typeof import('@/app/lib/auth/browser')>(
-        '@/app/lib/auth/browser'
-      )
+    const browserMod = await vi.importActual<
+      typeof import('@/app/lib/auth/browser')
+    >('@/app/lib/auth/browser')
     const client = browserMod.createBrowserClient()
     const { error } = await client.auth.signOut()
 

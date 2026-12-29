@@ -956,9 +956,7 @@ async function handleProxyRequest(request: NextRequest) {
     try {
       const session = await loadSession()
       user = session.user
-      healDuplicateSessionCookiesIfNeeded(
-        user !== null || session.mfaRequired
-      )
+      healDuplicateSessionCookiesIfNeeded(user !== null || session.mfaRequired)
 
       if (session.mfaRequired) {
         // Password or OAuth got this far; a verified factor still needs its code before any

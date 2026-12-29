@@ -29,7 +29,7 @@ vi.mock('@/app/lib/auth/server', () => ({
         mfa: { challengeAndVerify: mocks.challengeAndVerify }
       }
     },
-    applyCookies: <T,>(response: T) => response
+    applyCookies: <T>(response: T) => response
   }))
 }))
 

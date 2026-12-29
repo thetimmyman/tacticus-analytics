@@ -406,17 +406,18 @@ describe('proxy deduplicates session cookies, forwards refreshed tokens, and pre
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            id: 'user-synthetic-1',
-            aud: 'authenticated',
-            role: 'authenticated',
-            email: 'synthetic@example.com',
-            factors: []
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              id: 'user-synthetic-1',
+              aud: 'authenticated',
+              role: 'authenticated',
+              email: 'synthetic@example.com',
+              factors: []
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
       )
     )
 
@@ -771,9 +772,7 @@ describe('server auth client reconciles duplicate cookies and reflects post-setA
     const staleCookie = encodeSessionCookie('stale-6h-old', nowSec - 21_600)
     const freshCookie = encodeSessionCookie('fresh-current', nowSec + 1800)
 
-    const liveStore = new Map<string, string>([
-      [STORAGE_KEY, staleCookie]
-    ])
+    const liveStore = new Map<string, string>([[STORAGE_KEY, staleCookie]])
 
     vi.doMock('next/headers', () => ({
       cookies: vi.fn(async () => ({
@@ -782,13 +781,15 @@ describe('server auth client reconciles duplicate cookies and reflects post-setA
             name,
             value
           })),
-        set: vi.fn((name: string, value: string, opts?: { maxAge?: number }) => {
-          if (!value || opts?.maxAge === 0) {
-            liveStore.delete(name)
-          } else {
-            liveStore.set(name, value)
+        set: vi.fn(
+          (name: string, value: string, opts?: { maxAge?: number }) => {
+            if (!value || opts?.maxAge === 0) {
+              liveStore.delete(name)
+            } else {
+              liveStore.set(name, value)
+            }
           }
-        })
+        )
       })),
       headers: vi.fn(
         async () =>
@@ -879,12 +880,17 @@ describe('createRouteAuthClient emits dual-scope Set-Cookie headers that survive
       MutableRequestCookiesAdapter,
       appendMutableCookies
     } = require('next/dist/server/web/spec-extension/adapters/request-cookies')
-    const { RequestCookies } = require('next/dist/compiled/@edge-runtime/cookies')
+    const {
+      RequestCookies
+    } = require('next/dist/compiled/@edge-runtime/cookies')
 
     const nowSec = Math.floor(Date.now() / 1000)
     const exp = nowSec + 3600
     const jwt = makeFakeJwt(exp)
-    const existingCookie = encodeSessionCookie('old-session-token', nowSec + 600)
+    const existingCookie = encodeSessionCookie(
+      'old-session-token',
+      nowSec + 600
+    )
 
     const mutableCookies = MutableRequestCookiesAdapter.wrap(
       new RequestCookies(
@@ -933,10 +939,13 @@ describe('createRouteAuthClient emits dual-scope Set-Cookie headers that survive
     const { createRouteAuthClient } = await import('@/app/lib/auth/server')
 
     // 1. Login path: signInWithPassword writes domain session + host-only clear without touching mutableCookies.
-    const loginReq = new Request('https://tacticusanalytics.com/api/auth/login', {
-      method: 'POST',
-      headers: { cookie: `${STORAGE_KEY}=${existingCookie}` }
-    })
+    const loginReq = new Request(
+      'https://tacticusanalytics.com/api/auth/login',
+      {
+        method: 'POST',
+        headers: { cookie: `${STORAGE_KEY}=${existingCookie}` }
+      }
+    )
     const loginRoute = await createRouteAuthClient(loginReq, { guardMfa: true })
     await loginRoute.client.auth.signInWithPassword({
       email: 'synthetic@example.com',

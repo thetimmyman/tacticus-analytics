@@ -321,7 +321,9 @@ function collectChunkedCandidates(
     isCrossLane: boolean
   ) => {
     if (seq.length === 0) return
-    const sig = seq.map((item) => `${item.orderIndex}:${item.entry.name}`).join('|')
+    const sig = seq
+      .map((item) => `${item.orderIndex}:${item.entry.name}`)
+      .join('|')
     if (seenKeys.has(sig)) return
     seenKeys.add(sig)
     sequences.push({ seq, isCrossLane })
@@ -567,9 +569,15 @@ export function serializeSessionCookie(
   if (options.path) {
     parts.push(`Path=${options.path}`)
   }
-  if (options.expires instanceof Date && !Number.isNaN(options.expires.getTime())) {
+  if (
+    options.expires instanceof Date &&
+    !Number.isNaN(options.expires.getTime())
+  ) {
     parts.push(`Expires=${options.expires.toUTCString()}`)
-  } else if (typeof options.expires === 'number' && Number.isFinite(options.expires)) {
+  } else if (
+    typeof options.expires === 'number' &&
+    Number.isFinite(options.expires)
+  ) {
     parts.push(`Expires=${new Date(options.expires).toUTCString()}`)
   }
   if (options.httpOnly) {

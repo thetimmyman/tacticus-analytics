@@ -197,9 +197,9 @@ describe('session cookie parsing and reconciliation', () => {
     expect(
       resolveSessionCookieDomainFromUrl('https://tacticusanalytics.com/home')
     ).toBe('.tacticusanalytics.com')
-    expect(
-      resolveSessionCookieDomainFromUrl('www.tacticusanalytics.com')
-    ).toBe('.tacticusanalytics.com')
+    expect(resolveSessionCookieDomainFromUrl('www.tacticusanalytics.com')).toBe(
+      '.tacticusanalytics.com'
+    )
     expect(
       resolveSessionCookieDomainFromUrl('http://localhost:3000')
     ).toBeUndefined()
