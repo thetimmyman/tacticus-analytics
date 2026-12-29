@@ -4,6 +4,7 @@
  */
 
 import { isFailedAttack, type BattleSignalRow } from './battle-signals'
+import { batchZoneCaptures } from './zone-captures'
 
 export type ChronologyRow = BattleSignalRow & {
   war_id: string
@@ -81,6 +82,16 @@ export function crossCheckZoneEvents(
       incompleteWarIds: [],
       checkedEvents: 0,
       matchedEvents: 0
+    }
+  }
+
+  const batch = batchZoneCaptures(rows, destroyed, failedByRow)
+  if (batch) {
+    return {
+      eventPopulation: events.length,
+      skipped: false,
+      checkedEvents: destroyed.length,
+      ...batch
     }
   }
 

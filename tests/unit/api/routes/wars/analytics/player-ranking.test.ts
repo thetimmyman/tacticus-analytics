@@ -267,6 +267,56 @@ describe('POST /api/wars/analytics/player-ranking', () => {
     }
   })
 
+  it('initializes the solver before checking a last-page opponent capture and scoring members', async () => {
+    const count = 4096
+    const flags = new Uint8Array(count + 1).fill(1)
+    flags[count - 1] = 2
+    const captures = vi.fn(() => flags)
+    let ready = false
+    vi.doMock('@/app/lib/boss-assignments/init-node-solver', () => ({
+      initNodeSolver: async () => {
+        ready = true
+      }
+    }))
+    vi.doMock('@tacticus/solver-core/wasmLoader', () => ({
+      plannerBatch: (name: string) =>
+        ready && name === 'war_zone_captures' ? captures : null
+    }))
+    try {
+      mockRequireMembership.mockResolvedValue({
+        profile: { guild_code: 'AAAA' }
+      })
+      const zone = { war_id: 'w1', zone_id: 'z1' }
+      const battles = Array.from({ length: count }, (_, i) => ({
+        ...zone,
+        player_id: 'member',
+        is_guild_member: i === 0,
+        attempt_result: i === count - 1 ? 'win' : 'loss'
+      }))
+      mockServiceDb.mockReturnValue(
+        buildSupabaseMock(
+          {
+            guild_war_matches: { data: [{ war_id: 'w1' }], error: null },
+            guild_war_zone_events: {
+              data: [{ ...zone, event_type: 'zoneDestroyed' }],
+              error: null
+            },
+            guild_war_battles: { data: battles, error: null }
+          },
+          queryCalls
+        )
+      )
+      const body = await (await postRanking()).json()
+      expect(captures).toHaveBeenCalledTimes(1)
+      expect(body.excludedWars).toEqual([])
+      expect(body.scoredBattles).toBe(1)
+      expect(body.players[0].losses).toBe(1)
+    } finally {
+      vi.doUnmock('@/app/lib/boss-assignments/init-node-solver')
+      vi.doUnmock('@tacticus/solver-core/wasmLoader')
+    }
+  })
+
   it('batches member points across pages, including excluded attacks', async () => {
     const initNodeSolver = vi.fn().mockResolvedValue(true)
     const totals = [525, 0, 0, 0, 0, 0, 5, 0, 0, 9000, 0, 0, 0, 0, 0, 1, 0, 0]

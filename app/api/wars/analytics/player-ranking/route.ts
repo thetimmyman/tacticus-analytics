@@ -148,6 +148,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       (row) => row.id
     )) as unknown as ZoneEventRow[]
 
+    await initNodeSolver()
     // Always log the examined population: a clean report over 0 rows checked nothing.
     const failedByRow: boolean[] = []
     const crossCheck = crossCheckZoneEvents(battles, events, failedByRow)
@@ -172,7 +173,6 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     )
 
-    await initNodeSolver()
     const ranking = rankBattles(battles, excludedWars, failedByRow)
 
     return NextResponse.json({

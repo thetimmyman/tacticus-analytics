@@ -43,6 +43,7 @@ pub mod war;
 pub mod war_activity;
 pub mod war_team;
 pub mod weekly;
+pub mod zone_captures;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};

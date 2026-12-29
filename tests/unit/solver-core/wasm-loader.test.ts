@@ -99,6 +99,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('encounter_reliability')).toBeNull()
     expect(plannerBatch('atlas_cells')).toBeNull()
     expect(plannerBatch('war_activity')).toBeNull()
+    expect(plannerBatch('war_zone_captures')).toBeNull()
     expect(plannerBatch('recap_scores')).toBeNull()
     expect(plannerBatch('recap_stages')).toBeNull()
     expect(plannerBatch('recap_activity')).toBeNull()
@@ -573,6 +574,11 @@ function recap_scores(rows) {
   if (rows.length !== 19) return new Float64Array()
   return Float64Array.of(100,100,3,400,200,3,400,1,0,-1,0,0,0,0,1,0,0,0,0)
 }
+function war_zone_captures(battles, after, events) {
+  if (battles.length !== 24 || after.length !== 5 || events.length !== 5)
+    return new Uint8Array()
+  return Uint8Array.of(0,0,1,1,2,1,2,2,0,1,0,1,1)
+}
 function war_activity(rows, team) {
   const result = Float64Array.of(0,0,0,0,0,Infinity,-Infinity,NaN)
   let selected = -Infinity
@@ -1045,7 +1051,7 @@ export ${upgradeExport}
 export ${groupsExport}
 export ${sweepExport}
 ${scoreExports}
-export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, recap_scores, recap_stages, recap_activity }
+export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
 export ${capabilityExport}
@@ -1121,6 +1127,7 @@ exports.atlas_cells = atlas_cells
 exports.atlas_rank = atlas_rank
 exports.atlas_best = atlas_best
 exports.war_activity = war_activity
+exports.war_zone_captures = war_zone_captures
 exports.recap_scores = recap_scores
 exports.recap_stages = recap_stages
 exports.recap_activity = recap_activity

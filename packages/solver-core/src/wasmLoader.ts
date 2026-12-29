@@ -18,6 +18,11 @@ export interface SolverWasmModule {
     seasons: number,
     bosses: number
   ): Float64Array
+  war_zone_captures?(
+    battles: Uint32Array,
+    after: Uint8Array,
+    events: Uint32Array
+  ): Uint8Array
   war_battle_ranking?(
     indices: Uint32Array,
     values: Float64Array,
@@ -884,6 +889,7 @@ export function plannerBatch<
     | 'roster_samples'
     | 'officer_choices'
     | 'war_ranking'
+    | 'war_zone_captures'
     | 'war_battle_ranking'
     | 'playbook_capabilities'
     | 'member_gaps'
