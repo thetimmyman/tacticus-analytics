@@ -12,7 +12,7 @@ pub fn war_activity(rows: &[f64], our_team: f64) -> Vec<f64> {
     let mut selected = f64::NEG_INFINITY;
     out[7] = f64::NAN;
     let known = our_team > 0. && our_team.fract() == 0.;
-    for row in rows.chunks_exact(4) {
+    for row in rows.as_chunks::<4>().0 {
         let (time, value, team, kind) = (row[0], row[1], row[2], row[3]);
         if time.is_finite() {
             first = first.min(time);
