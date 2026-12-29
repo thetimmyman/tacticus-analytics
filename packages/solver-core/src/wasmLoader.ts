@@ -81,6 +81,16 @@ export interface SolverWasmModule {
     ends: Uint32Array,
     owned: number
   ): Uint32Array
+  optimizer_choices?(
+    ends: Uint32Array,
+    lineups: Uint32Array,
+    damage: Float64Array,
+    offsets: Uint32Array,
+    units: Uint32Array,
+    owned: Uint8Array,
+    minimum: number,
+    reuse: boolean
+  ): Uint32Array
   roster_coverage?(
     text: Uint16Array,
     ends: Uint32Array,
@@ -731,6 +741,7 @@ export function plannerBatch<
     | 'season_economy'
     | 'team_swaps'
     | 'roster_coverage'
+    | 'optimizer_choices'
     | 'roster_prefixes'
     | 'season_trends'
     | 'lineup_missing'

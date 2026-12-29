@@ -4,7 +4,7 @@ import {
   compareProgressionChoices,
   compareProgressionScores
 } from './progression-parity.mjs'
-import { compareCoverage } from './coverage-parity.mjs'
+import { compareCoverage, compareSelection } from './coverage-parity.mjs'
 import { compareBattleRanking } from './war-ranking-parity.mjs'
 import { compareInvestments } from './investment-parity.mjs'
 import { compareGuildReplay } from './guild-replay-parity.mjs'
@@ -943,6 +943,7 @@ if (!wasmSpecifier) {
     plannerBatch('war_ranking')
   )
   compareCoverage(plannerBatch('roster_coverage'))
+  compareSelection(plannerBatch('optimizer_choices'))
   compareTrends(plannerBatch('season_trends'))
   comparePrefixes(plannerBatch('roster_prefixes'))
   compareInvestments(plannerBatch('investment_scores'))

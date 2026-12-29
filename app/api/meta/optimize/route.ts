@@ -9,6 +9,8 @@ import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 import {
   coverageIndex,
+  shouldBatchSelection,
+  selectLineups,
   MIN_COVERAGE_COMPARISONS,
   parseTeamComposition,
   calculateCoverage
@@ -387,7 +389,6 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         : Object.keys(bossTeams)
 
     const assignments: OptimizedAssignment[] = []
-    const usedHeroes = new Set<string>()
     const unassignedBosses: string[] = []
     const compositions = new Map<
       string,
@@ -413,22 +414,27 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         : null
     )
 
-    for (const bossKey of requestedBosses) {
-      const teamsForBoss = bossTeams[bossKey] || []
-      let bestTeam: OptimizedAssignment | null = null
-      let bestScore = -1
-
-      for (const team of teamsForBoss) {
-        if (!team.team_composition || !team.damage_p90) continue
-
-        const parsed = compositions.get(team.team_composition)
-        if (!parsed) continue
+    const groups = requestedBosses.map((key) => bossTeams[key] ?? [])
+    const picks = selectLineups(
+      groups,
+      compositions,
+      lookup,
+      min_coverage,
+      allow_hero_reuse,
+      shouldBatchSelection(
+        groups.reduce((n, g) => n + g.length, 0),
+        compositions.size
+      ) && (await initNodeSolver())
+        ? plannerBatch('optimizer_choices')
+        : null
+    )
+    for (const [i, bossKey] of requestedBosses.entries()) {
+      const team = groups[i]?.[(picks[i] ?? 0) - 1]
+      const parsed = team?.team_composition
+        ? compositions.get(team.team_composition)
+        : undefined
+      if (parsed && team?.team_composition && team.damage_p90) {
         const { heroes, mow, units: allUnits } = parsed
-
-        const hasConflict =
-          !allow_hero_reuse &&
-          allUnits.some((h) => usedHeroes.has(h.toLowerCase()))
-        if (hasConflict) continue
 
         const { score, missing } = calculateCoverage(
           allUnits,
@@ -436,36 +442,22 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           lookup
         )
 
-        if (score < min_coverage) continue
-
-        const weightedScore = score * 0.3 + (team.damage_p90 / 1000000) * 0.7
-
-        if (weightedScore > bestScore) {
-          bestScore = weightedScore
-          bestTeam = {
-            boss_type: bossKeyToDisplayName[bossKey] || team.boss_type,
-            boss_unit_id: team.boss_unit_id,
-            rarity_set: team.rarity_set || '',
-            recommended_team: {
-              composition: team.team_composition,
-              heroes,
-              mow,
-              meta_team: team.meta_team
-            },
-            expected_damage_p90: Math.round(team.damage_p90),
-            expected_damage_avg: Math.round(team.damage_avg || 0),
-            attack_count: team.attack_count || 0,
-            coverage_score: Math.round(score),
-            missing_heroes: missing
-          }
-        }
-      }
-
-      if (bestTeam) {
-        const { heroes, mow } = bestTeam.recommended_team
-        const allUnits = mow ? [...heroes, mow] : heroes
-        allUnits.forEach((h) => usedHeroes.add(h.toLowerCase()))
-        assignments.push(bestTeam)
+        assignments.push({
+          boss_type: bossKeyToDisplayName[bossKey] || team.boss_type,
+          boss_unit_id: team.boss_unit_id,
+          rarity_set: team.rarity_set || '',
+          recommended_team: {
+            composition: team.team_composition,
+            heroes,
+            mow,
+            meta_team: team.meta_team
+          },
+          expected_damage_p90: Math.round(team.damage_p90),
+          expected_damage_avg: Math.round(team.damage_avg || 0),
+          attack_count: team.attack_count || 0,
+          coverage_score: Math.round(score),
+          missing_heroes: missing
+        })
       } else {
         const displayName = bossKeyToDisplayName[bossKey] || bossKey
         if (!unassignedBosses.includes(displayName)) {

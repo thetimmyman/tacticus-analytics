@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import {
   calculateCoverage,
-  coverageIndex
+  coverageIndex,
+  parseTeamComposition,
+  selectLineups
 } from '../../../app/lib/meta/team-coverage.ts'
 
 export function compareCoverage(run) {
@@ -62,5 +64,76 @@ export function compareCoverage(run) {
       indexed: time(() => measure(null)),
       wasm: time(() => measure(run))
     })
+  }
+}
+
+export function compareSelection(run) {
+  assert.ok(run)
+  for (const [bosses, width, distinct] of [
+    [4, 128, 64],
+    [20, 250, 250],
+    [20, 250, 1250]
+  ]) {
+    const roster = new Set(
+      Array.from(
+        { length: 80 },
+        (_, i) => 'Fixture-' + String(i).padStart(3, '0')
+      )
+    )
+    const compositions = new Map()
+    const groups = Array.from({ length: bosses }, (_, b) =>
+      Array.from({ length: width }, (_, i) => {
+        const k = (b * width + i) % distinct
+        const names = Array.from(
+          { length: 5 },
+          (_, j) => 'Fixture-' + String((k * 7 + j * 13) % 100).padStart(3, '0')
+        )
+        const key = names.join(', ') + ' + Rig-' + Math.floor(k / 100)
+        compositions.set(key, parseTeamComposition(key))
+        return {
+          team_composition: i === 1 ? null : key,
+          damage_p90: i === 2 ? 0 : 1e6 + ((i * 37 + b) % 100)
+        }
+      })
+    )
+    for (const reuse of [false, true]) {
+      const measure = (batch) => {
+        const lookup = coverageIndex(roster, [], null)
+        const picks = selectLineups(
+          groups,
+          compositions,
+          lookup,
+          50,
+          reuse,
+          batch
+        )
+        return picks.map((pick, i) => [pick, groups[i][pick - 1]])
+      }
+      const expected = measure(null)
+      let calls = 0
+      assert.deepEqual(
+        measure((...args) => {
+          calls++
+          const result = run(...args)
+          assert.deepEqual(
+            Array.from(result),
+            expected.map(([pick]) => pick)
+          )
+          return result
+        }),
+        expected
+      )
+      assert.equal(calls, 1)
+      const time = (batch) => {
+        for (let i = 0; i < 3; i++) measure(batch)
+        const start = performance.now()
+        for (let i = 0; i < 10; i++) measure(batch)
+        return (performance.now() - start) / 10
+      }
+      console.log(
+        'Optimizer selection including packing and winner lookup (ms)',
+        { bosses, width, distinct, reuse, indexed: time(null), wasm: time(run) }
+      )
+    }
   }
 }
