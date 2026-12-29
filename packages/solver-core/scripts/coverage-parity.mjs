@@ -1,3 +1,4 @@
+import { rosterGaps } from '../../../app/lib/meta/roster-gaps.ts'
 import assert from 'node:assert/strict'
 import {
   calculateCoverage,
@@ -135,5 +136,49 @@ export function compareSelection(run) {
         { bosses, width, distinct, reuse, indexed: time(null), wasm: time(run) }
       )
     }
+  }
+}
+
+export function compareRosterGaps(run) {
+  assert.ok(run)
+  const normalize = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
+  for (const [size, width] of [
+    [8, 8],
+    [16, 10],
+    [32, 10]
+  ]) {
+    const bosses = Array.from({ length: size }, (_, i) => 'FixtureBoss' + i)
+    const roster = new Set(['Pilot', 'Black Scout'])
+    const teams = new Map(
+      bosses.map((boss, i) => [
+        boss,
+        Array.from({ length: width }, (_, j) => ({
+          team_composition: `Shadowkeeper Pilot, Scout, Unit${j}, Unit${j}, Unit${(i + j) % 17} + Engine`,
+          damage_p90: i * 100 + j + 0.5
+        }))
+      ])
+    )
+    const calculate = (batch) =>
+      rosterGaps(bosses, teams, roster, normalize, batch)
+    const expected = calculate(null)
+    let packed
+    const actual = calculate((...args) => {
+      packed = run(...args)
+      return packed
+    })
+    assert.deepEqual(actual, expected)
+    assert.equal(packed.length, 40)
+    assert.equal(packed[1], size * width)
+    assert.equal(packed[3], 2 ** size - 1)
+    const time = (batch) => {
+      const start = performance.now()
+      for (let i = 0; i < 20; i++) calculate(batch)
+      return (performance.now() - start) / 20
+    }
+    console.log('Roster gaps including parsing, packing and lookup (ms)', {
+      teams: size * width,
+      original: time(null),
+      wasm: time(run)
+    })
   }
 }
