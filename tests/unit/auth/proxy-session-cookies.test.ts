@@ -800,7 +800,7 @@ describe('server auth client reconciles duplicate cookies and reflects post-setA
       )
     }))
 
-    let capturedConfig: {
+    type CapturedServerConfig = {
       cookieOptions?: { domain?: string }
       cookies: {
         getAll: () => Array<{ name: string; value: string }>
@@ -812,11 +812,12 @@ describe('server auth client reconciles duplicate cookies and reflects post-setA
           }>
         ) => void
       }
-    } | null = null
+    }
+    const capturedConfigs: CapturedServerConfig[] = []
 
     vi.doMock('@supabase/ssr', () => ({
-      createServerClient: vi.fn((_url, _key, config) => {
-        capturedConfig = config
+      createServerClient: vi.fn((_url, _key, config: CapturedServerConfig) => {
+        capturedConfigs.push(config)
         return { auth: { getUser: vi.fn(), getSession: vi.fn() } }
       })
     }))
@@ -824,6 +825,8 @@ describe('server auth client reconciles duplicate cookies and reflects post-setA
     const { createClient } = await import('@/app/lib/auth/server')
     await createClient()
 
+    const capturedConfig = capturedConfigs[0]
+    expect(capturedConfig).toBeDefined()
     expect(capturedConfig?.cookieOptions?.domain).toBe('.tacticusanalytics.com')
     expect(capturedConfig?.cookies.getAll()).toEqual([
       { name: STORAGE_KEY, value: freshCookie }
