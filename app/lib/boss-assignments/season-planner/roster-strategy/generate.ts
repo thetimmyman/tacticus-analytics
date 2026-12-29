@@ -1,6 +1,7 @@
 import 'server-only'
 import { buildDamageModel } from '../damage-model'
 import { prepareSignalHistory } from './signals'
+import { projectionTokens } from './projection-tokens'
 
 import { initNodeSolver } from '../../init-node-solver'
 import { serviceDb } from '@/app/lib/db'
@@ -21,6 +22,7 @@ import {
 import { loadBattleRows, loadGuilds, loadMembers } from './loaders'
 import {
   buildProjectionContext,
+  projectionWindow,
   filterBattleRowsForProjection,
   filterSignalRowsForProjection,
   filterTokenRowsForProjection,
@@ -163,9 +165,15 @@ export async function generateRosterStrategy(args: {
     buildDamageModel,
     (row) => times.get(row.startedOn)!
   )
+  const windows = seasonSpecs.map((spec) =>
+    projectionWindow(spec.season, snapshotMs)
+  )
+  const tokens = projectionTokens(windows, battleRows, times)
   const targetContexts = await Promise.all(
-    seasonSpecs.map((seasonSpec) =>
+    seasonSpecs.map((seasonSpec, index) =>
       buildProjectionContext({
+        window: windows[index]!,
+        sharedSeason: tokens?.[index],
         service,
         guild: targetGuild,
         seasonSpec,
@@ -221,6 +229,7 @@ export async function generateRosterStrategy(args: {
               service,
               guild: partnerGuild,
               sharedSeason: targetContexts[index],
+              window: windows[index]!,
               seasonSpec,
               snapshotMs,
               battleRows,

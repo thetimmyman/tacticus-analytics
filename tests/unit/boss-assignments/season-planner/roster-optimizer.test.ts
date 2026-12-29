@@ -40,6 +40,7 @@ vi.mock(
 vi.mock(
   '@/app/lib/boss-assignments/season-planner/roster-strategy/projection-context',
   () => ({
+    projectionWindow: vi.fn(),
     filterBattleRowsForProjection: vi.fn(),
     filterSignalRowsForProjection: vi.fn(),
     filterTokenRowsForProjection: vi.fn(),

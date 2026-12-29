@@ -115,6 +115,11 @@ export interface SolverWasmModule {
   ): Uint8Array
   team_swaps?(offsets: Uint32Array, units: Uint32Array): Uint32Array
   solve_raid_assignments_json(inputJson: string): string
+  projection_tokens?(
+    bounds: Float64Array,
+    rows: Float64Array,
+    players: number
+  ): Float64Array
   replay_tokens?(
     offsets: Uint32Array,
     times: Float64Array,
@@ -782,6 +787,7 @@ export function plannerBatch<
     | 'rotation_stats'
     | 'token_performance'
     | 'classify_players'
+    | 'projection_tokens'
     | 'replay_tokens'
     | 'season_economy'
     | 'team_swaps'

@@ -78,18 +78,8 @@ export const resolveSignalReferenceMs = (
     ? Math.min(requestedSnapshotMs, nowMs)
     : nowMs
 
-export const buildProjectionContext = async (args: {
-  service: SupabaseService
-  sharedSeason?: ProjectionContext
-  guild: RosterStrategyGuild
-  seasonSpec: RosterStrategySeasonSpec
-  snapshotMs: number
-  battleRows: StrategyBattleRow[]
-  signals: ReturnType<typeof prepareSignalHistory>
-  times: ReadonlyMap<string, number>
-  liveRotation: Awaited<ReturnType<typeof ensureRotationSnapshot>>
-}): Promise<ProjectionContext> => {
-  const seasonNumber = Number.parseInt(args.seasonSpec.season, 10)
+export function projectionWindow(season: string, requestedSnapshotMs: number) {
+  const seasonNumber = Number.parseInt(season, 10)
   const misc = GLOBAL_CONFIG?.guildBoss?.misc ?? {}
   const bufferAfterSeasonEnd =
     typeof misc.bufferAfterSeasonEnd === 'number'
@@ -101,7 +91,6 @@ export const buildProjectionContext = async (args: {
     bufferAfterSeasonEndSeconds: bufferAfterSeasonEnd,
     seasonNumberOffset: SEASON_NUMBER_OFFSET
   })
-  const requestedSnapshotMs = args.snapshotMs
   const boundedSeasonEndMs = Math.max(seasonStartMs, seasonEndMs - 1)
   const effectiveSnapshotMs = Math.min(
     Math.max(
@@ -110,8 +99,31 @@ export const buildProjectionContext = async (args: {
     ),
     boundedSeasonEndMs
   )
+  return {
+    season,
+    seasonNumber,
+    seasonStartMs,
+    seasonEndMs,
+    effectiveSnapshotMs
+  }
+}
+
+export const buildProjectionContext = async (args: {
+  service: SupabaseService
+  sharedSeason?: Pick<ProjectionContext, 'spent' | 'tokenStateFor'> | undefined
+  guild: RosterStrategyGuild
+  seasonSpec: RosterStrategySeasonSpec
+  window: ReturnType<typeof projectionWindow>
+  snapshotMs: number
+  battleRows: StrategyBattleRow[]
+  signals: ReturnType<typeof prepareSignalHistory>
+  times: ReadonlyMap<string, number>
+  liveRotation: Awaited<ReturnType<typeof ensureRotationSnapshot>>
+}): Promise<ProjectionContext> => {
+  const { seasonNumber, seasonStartMs, seasonEndMs, effectiveSnapshotMs } =
+    args.window
   const effectiveSnapshotAt = new Date(effectiveSnapshotMs).toISOString()
-  const signalReferenceMs = resolveSignalReferenceMs(requestedSnapshotMs)
+  const signalReferenceMs = resolveSignalReferenceMs(args.snapshotMs)
 
   // Shared by the before/after projections so both use the same skips.
   const [bossHpData, progressionConfig, skippedPrimes] = await Promise.all([

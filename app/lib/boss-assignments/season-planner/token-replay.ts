@@ -1,11 +1,11 @@
-import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
+import { plannerBatch } from '../../../../packages/solver-core/src/wasmLoader.ts'
 import {
   calculateTokenAvailability,
   replaySortedBattles,
   getTokenAvailability,
   MAX_TOKENS,
   TWELVE_HOURS_IN_SECONDS as tick
-} from '@/app/lib/calculations/token-calculation'
+} from '../../calculations/token-calculation.ts'
 
 type History = Parameters<typeof getTokenAvailability>[1]
 type Row = {

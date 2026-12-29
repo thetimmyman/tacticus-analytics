@@ -132,6 +132,68 @@ pub fn guild_replay(rows: &[f64], players: usize, start: Option<f64>, now: f64) 
     result
 }
 
+/// Inclusive millisecond windows. Rows are window, player, timestamp and
+/// kind (bomb, replay only, counted battle). Slot zero is the empty history.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn projection_tokens(bounds: &[f64], rows: &[f64], players: usize) -> Vec<f64> {
+    let (windows, extra) = bounds.as_chunks::<2>();
+    let (rows, tail) = rows.as_chunks::<4>();
+    let valid_ms = |ms: f64| ms.fract() == 0. && ms.abs() <= 8_640_000_000_000_000.;
+    if !extra.is_empty()
+        || !tail.is_empty()
+        || !(1..=5).contains(&windows.len())
+        || !(1..=10_000).contains(&players)
+        || rows.len() > 200_000
+        || windows
+            .iter()
+            .any(|&[lo, hi]| !valid_ms(lo) || !valid_ms(hi) || lo > hi)
+    {
+        return vec![];
+    }
+    let mut histories = vec![Vec::new(); players * windows.len()];
+    let mut spent = vec![0.; histories.len()];
+    for &[season, player, ms, kind] in rows {
+        if season.fract() != 0.
+            || !(0.0..windows.len() as f64).contains(&season)
+            || player.fract() != 0.
+            || !(1.0..players as f64).contains(&player)
+            || !valid_ms(ms)
+            || kind.fract() != 0.
+            || !(0.0..=2.0).contains(&kind)
+        {
+            return vec![];
+        }
+        let [lo, hi] = windows[season as usize];
+        if kind != 0. && (lo..=hi).contains(&ms) {
+            let slot = season as usize * players + player as usize;
+            histories[slot].push((ms / 1000.).floor());
+            if kind == 2. {
+                spent[slot] += 1.;
+            }
+        }
+    }
+    let mut result = Vec::with_capacity(histories.len() * 3);
+    for (season, &[lo, hi]) in windows.iter().enumerate() {
+        let base = season * players;
+        let mut offsets = vec![0];
+        let mut times = Vec::new();
+        for hits in &mut histories[base..base + players] {
+            times.append(hits);
+            offsets.push(times.len() as u32);
+        }
+        let banks = replay_tokens(
+            &offsets,
+            times,
+            Some((lo / 1000.).floor()),
+            (hi / 1000.).floor(),
+        );
+        for (i, &[bank, next]) in banks.as_chunks::<2>().0.iter().enumerate() {
+            result.extend([spent[base + i], bank, next]);
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,5 +236,28 @@ mod guild_tests {
         assert!(guild_replay(&rows, 1, None, 3.).is_empty());
         assert!(guild_replay(&rows[..11], 3, None, 3.).is_empty());
         assert!(guild_replay(&rows, 3, None, f64::NAN).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+
+    #[test]
+    fn inclusive_windows_and_distinct_spend_and_replay_kinds() {
+        let windows = [100., 1100., 2000., 3000.];
+        let rows = [
+            0., 1., 1100., 2., 0., 1., 99., 2., 0., 1., 100., 1., 1., 1., 3001., 2., 1., 1., 2000.,
+            0.,
+        ];
+        assert_eq!(
+            projection_tokens(&windows, &rows, 2),
+            [0., 2., 0., 1., 0., 43199., 0., 2., 0., 0., 2., 0.]
+        );
+        assert!(projection_tokens(&windows, &rows[1..], 2).is_empty());
+        assert!(projection_tokens(&windows, &rows, 1).is_empty());
+        assert!(projection_tokens(&windows[..3], &rows, 2).is_empty());
+        assert!(projection_tokens(&[1., 0.], &[], 2).is_empty());
+        assert!(projection_tokens(&windows, &[0., 0., f64::NAN, 2.], 2).is_empty());
     }
 }

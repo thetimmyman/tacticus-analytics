@@ -1,3 +1,4 @@
+import { compareProjectionTokens } from './projection-token-parity.mjs'
 import { compareWarActivity } from './war-activity-parity.mjs'
 import { compareReliability } from './reliability-parity.mjs'
 import { compareAtlasCells, compareAtlasBest } from './atlas-parity.mjs'
@@ -1052,6 +1053,7 @@ assert.deepEqual(
 
 // Keep the explicit-specifier loader check in the standard CI invocation.
 if (!wasmSpecifier) {
+  compareProjectionTokens(plannerBatch('projection_tokens'))
   compareBattleRanking(
     plannerBatch('war_battle_ranking'),
     plannerBatch('war_ranking')
