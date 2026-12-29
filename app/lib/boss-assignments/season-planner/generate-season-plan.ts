@@ -36,7 +36,7 @@ import {
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
-  computeRosterEncounterDamagePerToken,
+  rosterEncounterMeans,
   estimateDamage,
   type DamageRecord
 } from '@/app/lib/boss-assignments/season-planner/damage-model'
@@ -339,12 +339,8 @@ export async function generateSeasonPlanForGuild(args: {
       prime2RemainingHp: snapshot.encounters.prime2.remainingHp
     },
     skippedPrimes,
-    encounterDamagePerToken: (target) =>
-      computeRosterEncounterDamagePerToken(
-        damageModel,
-        rosterPlayerIds,
-        target
-      ),
+    encounterMeans: (target) =>
+      rosterEncounterMeans(damageModel, rosterPlayerIds, target),
     // Budget only; the sim books tokens against real HP.
     officerTargets
   })

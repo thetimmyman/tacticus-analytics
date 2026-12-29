@@ -205,7 +205,7 @@ async function loadRoute(
     buildDamageModel: vi.fn(() => ({})),
     // Must be exported or the route throws.
     computeMeanDamagePerBattle: vi.fn(() => 0),
-    computeRosterEncounterDamagePerToken: vi.fn(() => null)
+    rosterEncounterMeans: vi.fn(() => [])
   }))
 
   vi.doMock('@/app/lib/boss-assignments/target-ids', () => ({
@@ -390,7 +390,7 @@ describe('/api/guild-raid/unified-assignments', () => {
 
     const seqArgs = mockComputeRemainingBossSequence.mock.calls[0]?.[0]
     expect(seqArgs.skippedPrimes).toBe(skippedPrimesFixture)
-    expect(typeof seqArgs.encounterDamagePerToken).toBe('function')
+    expect(typeof seqArgs.encounterMeans).toBe('function')
   })
 
   it('threads the officer targets into the sequence computation', async () => {

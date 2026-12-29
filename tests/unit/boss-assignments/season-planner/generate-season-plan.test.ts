@@ -360,7 +360,7 @@ describe('generateSeasonPlanForGuild', () => {
     )
     const seqArgs = mocks.computeRemainingBossSequence.mock.calls[0]?.[0]
     expect(seqArgs?.skippedPrimes).toBe(skippedPrimes)
-    expect(typeof seqArgs?.encounterDamagePerToken).toBe('function')
+    expect(typeof seqArgs?.encounterMeans).toBe('function')
 
     const planArgs = mocks.planSeason.mock.calls[0]?.[0]
     expect(planArgs?.initialRaidState.encounters[1]).toMatchObject({

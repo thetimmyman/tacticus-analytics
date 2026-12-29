@@ -75,6 +75,11 @@ export interface SolverWasmModule {
     loops: number
   ): Float64Array
   aggregate_damage?(rows: Float64Array, groups: number): Float64Array
+  encounter_means?(
+    overall: Float64Array,
+    guild: Float64Array,
+    specific: Float64Array
+  ): Float64Array
   classify_players?(damage: Float64Array, players: number): Float64Array
   reserve_strong_tokens?(
     budgets: Float64Array,
@@ -633,6 +638,7 @@ export function solveAssignmentsWithWasm(
 export function plannerBatch<
   K extends
     | 'aggregate_damage'
+    | 'encounter_means'
     | 'roster_summaries'
     | 'historical_sweeps'
     | 'award_totals'

@@ -1,3 +1,4 @@
+import { compareEncounterMeans } from './encounter-parity.mjs'
 import {
   compareWarReader,
   compareWarTeams,
@@ -925,10 +926,13 @@ if (!wasmSpecifier) {
   compareWarTeams(warTeam)
   await compareWarReader()
   timeWarTeams(warTeam)
+  const encounterMeans = plannerBatch('encounter_means')
   compareOfficerChoices(
     plannerBatch('officer_choices'),
     plannerBatch('lineup_missing')
   )
+  registerWasmSolver(null)
+  compareEncounterMeans(encounterMeans)
   registerWasmSolver(null)
   const explicitSpecifier = new URL(
     '../rust/pkg/solver_core.js',

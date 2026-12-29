@@ -21,7 +21,7 @@ import { orchestrateMultiStage } from '@/app/lib/boss-assignments/unified-orches
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
-  computeRosterEncounterDamagePerToken,
+  rosterEncounterMeans,
   type DamageRecord
 } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import {
@@ -311,12 +311,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         prime2RemainingHp: snapshot.encounters.prime2.remainingHp
       },
       skippedPrimes,
-      encounterDamagePerToken: (target) =>
-        computeRosterEncounterDamagePerToken(
-          damageModel,
-          rosterPlayerIds,
-          target
-        ),
+      encounterMeans: (target) =>
+        rosterEncounterMeans(damageModel, rosterPlayerIds, target),
       officerTargets
     })
 

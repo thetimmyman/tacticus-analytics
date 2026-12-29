@@ -1,3 +1,4 @@
+import { batchEncounterMeans } from './encounter-means'
 import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 import { normalizeBossKey } from '@/app/lib/utils/bossNames'
 import { deriveStageCodeFromSetAndRarity } from '@/app/lib/boss-assignments/season-planner/snapshot-logic'
@@ -334,4 +335,19 @@ export function computeRosterEncounterDamagePerToken(
   }
 
   return count > 0 ? sum / count : null
+}
+
+/** Collapse repeated loops by normalized target, retaining roster order and multiplicity. */
+export function rosterEncounterMeans(
+  model: DamageModel,
+  roster: readonly string[],
+  targets: readonly Parameters<typeof makeDamageTargetKey>[0][]
+): (number | null)[] {
+  return batchEncounterMeans(
+    model,
+    roster,
+    targets,
+    makeDamageTargetKey,
+    (target) => computeRosterEncounterDamagePerToken(model, roster, target)
+  )
 }

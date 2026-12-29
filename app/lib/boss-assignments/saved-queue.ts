@@ -23,7 +23,7 @@ import { orchestrateMultiStage } from './unified-orchestrator'
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
-  computeRosterEncounterDamagePerToken,
+  rosterEncounterMeans,
   type DamageRecord
 } from './season-planner/damage-model'
 import {
@@ -730,8 +730,8 @@ export function computeSavedQueue(args: {
       maxStages: 50,
       skippedPrimes,
       officerTargets,
-      encounterDamagePerToken: (target) =>
-        computeRosterEncounterDamagePerToken(damageModel, [...ids], target)
+      encounterMeans: (target) =>
+        rosterEncounterMeans(damageModel, [...ids], target)
     }).filter((s) => !skippedStages.has(s.stageCode))
     const medians = buildSavedStageKillDurationMedians({
       rows: history
