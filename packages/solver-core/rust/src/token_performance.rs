@@ -236,6 +236,70 @@ fn reduce_targets<const EXTREMES: bool>(lengths: &[u32], rows: &[f64]) -> Vec<f6
     out
 }
 
+/// Reduce a battle into its pooled target and optional transfer target.
+/// Slots follow first appearance, while references follow sample/target order.
+/// Return ordinary totals by slot, then the usual season score payload.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn history_attempts(lengths: &[u32], references: &[f64], battles: &[f64]) -> Vec<f64> {
+    let (refs, tail) = references.as_chunks::<3>();
+    let (hits, rest) = battles.as_chunks::<4>();
+    let n = refs.len();
+    if !tail.is_empty()
+        || !rest.is_empty()
+        || hits.len() > 500_000
+        || n == 0
+        || n > 2 * hits.len()
+        || !valid_lengths(lengths, n)
+    {
+        return vec![];
+    }
+    let mut out = vec![0.; 2 * n];
+    let (totals, _) = out.as_chunks_mut::<2>();
+    let mut finishes = vec![Vec::new(); n];
+    for &[pool, candidate, damage, sweep] in hits {
+        if !damage.is_finite() || !matches!(sweep, 0. | 1.) || pool == candidate || pool == -1. {
+            return vec![];
+        }
+        for slot in [pool, candidate] {
+            if slot == -1. {
+                continue;
+            }
+            if slot.fract() != 0. || !(0.0..n as f64).contains(&slot) {
+                return vec![];
+            }
+            let i = slot as usize;
+            if sweep == 1. {
+                finishes[i].push(damage);
+            } else {
+                totals[i][0] += damage;
+                totals[i][1] += 1.;
+            }
+        }
+    }
+    let mut rows = Vec::with_capacity(5 * n);
+    let mut sweeps = Vec::new();
+    let mut seen = vec![false; n];
+    for &[slot, cluster, guild] in refs {
+        if slot.fract() != 0. || !(0.0..n as f64).contains(&slot) {
+            return vec![];
+        }
+        let i = slot as usize;
+        let [damage, count] = totals[i];
+        if seen[i] || (count == 0. && finishes[i].is_empty()) {
+            return vec![];
+        }
+        seen[i] = true;
+        rows.extend([damage, count, cluster, guild, finishes[i].len() as f64]);
+        sweeps.extend_from_slice(&finishes[i]);
+    }
+    let scores = season_scores(lengths, &rows, &sweeps);
+    if scores.is_empty() {
+        return vec![];
+    }
+    out.extend(scores);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{historical_sweeps, token_performance};
@@ -296,5 +360,20 @@ mod score_tests {
         );
         assert!(target_scores(&[u32::MAX, 2], &[1., 1.]).is_empty());
         assert!(target_scores(&[1], &[1., f64::NAN]).is_empty());
+    }
+    #[test]
+    fn transfer_totals_keep_unattributed_hits_in_pool_only() {
+        let refs = [0., 10., 0., 2., 10., 30., 1., 10., 5.];
+        let hits = [0., 1., 10., 0., 0., 2., 20., 1., 0., -1., 30., 0.];
+        assert_eq!(
+            history_attempts(&[1, 1, 1], &refs, &hits),
+            [
+                40., 2., 10., 1., 0., 0., 3., 100., 60., 3., 40., 2., 1., 100., 20., 1., 0., 0.,
+                1., 0., 10., 1., 10., 1.
+            ]
+        );
+        assert!(history_attempts(&[3], &refs, &hits[..11]).is_empty());
+        assert!(history_attempts(&[3], &refs, &[0., 1., 1., 0., 2., 3., 1., 0.]).is_empty());
+        assert!(history_attempts(&[3], &[0.; 9], &hits).is_empty());
     }
 }

@@ -94,6 +94,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('target_scores')).toBeNull()
     expect(plannerBatch('briefing_targets')).toBeNull()
     expect(plannerBatch('season_scores')).toBeNull()
+    expect(plannerBatch('history_attempts')).toBeNull()
     expect(plannerBatch('member_gaps')).toBeNull()
     expect(plannerBatch('encounter_reliability')).toBeNull()
     expect(plannerBatch('atlas_cells')).toBeNull()
@@ -517,6 +518,24 @@ function briefing_targets(lengths, rows) {
     result.push(tokens, tokens ? weighted / tokens : 0, worst, best)
   }
   return Float64Array.from(result)
+}
+function history_attempts(lengths, refs, battles) {
+  const totals = new Float64Array(refs.length / 3 * 2)
+  const sweeps = Array.from({length:refs.length / 3}, () => [])
+  for (let i=0;i<battles.length;i+=4) {
+    for (const slot of battles.slice(i,i+2)) {
+      if (slot < 0) continue
+      if (battles[i+3]) sweeps[slot].push(battles[i+2])
+      else { totals[2*slot]+=battles[i+2]; totals[2*slot+1]++ }
+    }
+  }
+  const rows=[], hits=[]
+  for (let i=0;i<refs.length;i+=3) {
+    const slot=refs[i]
+    rows.push(totals[2*slot],totals[2*slot+1],refs[i+1],refs[i+2],sweeps[slot].length)
+    hits.push(...sweeps[slot])
+  }
+  return Float64Array.of(...totals,...season_scores(lengths,rows,hits))
 }
 function season_scores(lengths, rows, finishes) {
   const adjusted = historical_sweeps(rows, finishes)
@@ -1020,7 +1039,7 @@ export ${upgradeExport}
 export ${groupsExport}
 export ${sweepExport}
 ${scoreExports}
-export { target_scores, briefing_targets, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, recap_scores, recap_stages, recap_activity }
+export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
 export ${capabilityExport}
@@ -1085,6 +1104,7 @@ ${scoreExports}
 exports.target_scores = target_scores
 exports.briefing_targets = briefing_targets
 exports.season_scores = season_scores
+exports.history_attempts = history_attempts
 exports.member_gaps = member_gaps
 exports.encounter_reliability = encounter_reliability
 exports.atlas_cells = atlas_cells

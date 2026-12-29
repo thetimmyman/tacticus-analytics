@@ -163,6 +163,11 @@ export interface SolverWasmModule {
     now: number
   ): Float64Array
   award_totals?(rows: Float64Array, players: number): Float64Array
+  history_attempts?(
+    lengths: Uint32Array,
+    references: Float64Array,
+    battles: Float64Array
+  ): Float64Array
   season_scores?(
     lengths: Uint32Array,
     rows: Float64Array,
@@ -831,6 +836,7 @@ export function plannerBatch<
     | 'candidate_fits'
     | 'roster_summaries'
     | 'historical_sweeps'
+    | 'history_attempts'
     | 'season_scores'
     | 'target_scores'
     | 'briefing_targets'

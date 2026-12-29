@@ -134,3 +134,44 @@ it('scores all historical candidates in one ordered batch without sweeps', async
     retry.samples.get('0')?.all.values().next().value?.adjusted
   ).toBeUndefined()
 })
+
+it('batches split history without identifiers and discards invalid totals', () => {
+  const data = Array.from({ length: 240 }, (_, i) => ({
+    ...row,
+    Guild: ['A', ' B ', ''][i % 3]!,
+    damageDealt: i % 2 ? 10 : 20,
+    remainingHp: i % 4 ? 1 : 0
+  }))
+  const fixture = { ...input, playerData: data }
+  const run = vi.fn(() => new Float64Array([1]))
+  const result = indexHistory(fixture, undefined, run)
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(run).toHaveBeenCalledWith(
+    Uint32Array.of(1, 1, 1),
+    Float64Array.of(0, 10, 0, 1, 10, 20, 2, 10, 0),
+    expect.any(Float64Array)
+  )
+  expect(result).toEqual(indexHistory(fixture))
+})
+
+it('applies sweep-only history and falls back on traps or corrupt late adjustments', () => {
+  const fixture = {
+    ...input,
+    playerData: Array.from({ length: 192 }, () => ({ ...row, damageDealt: 20 }))
+  }
+  const scores = Float64Array.of(0, 0, 192, 100, 3840, 192, 3840, 192)
+  const index = indexHistory(fixture, undefined, () => scores)
+  expect(index.scored).toBe(true)
+  expect(aggregateSeasonPerformance(fixture, index)).toEqual(
+    aggregateSeasonPerformance(fixture)
+  )
+  scores[7] = 193
+  for (const run of [
+    () => scores,
+    () => {
+      throw new Error('trap')
+    }
+  ]) {
+    expect(indexHistory(fixture, undefined, run)).toEqual(indexHistory(fixture))
+  }
+})

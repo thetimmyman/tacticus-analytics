@@ -1,3 +1,5 @@
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
+import { initNodeSolver } from '../boss-assignments/init-node-solver'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger(
   'lib.player-stats.fetchHistoricalPerformance'
@@ -8,7 +10,7 @@ import { generateSeasons } from './generate-seasons'
 import { resolveGuildScope } from './resolve-guild-scope'
 import { resolvePlayerIdentity } from './resolve-player-identity'
 import { executeBulkQueries } from './build-historical-queries'
-import { indexHistory } from './history-index'
+import { indexHistory, shouldBatchHistory } from './history-index'
 import { prepareSeasonScores } from './historical-sweeps'
 import { aggregateSeasonPerformance } from './aggregate-season-performance'
 import { enrichWithRankingsAndReliability } from './enrich-rankings'
@@ -93,8 +95,13 @@ export async function fetchHistoricalPerformance(
     }
 
     const input = { ...queryResult, seasons, guildCode, resolvedPlayerId }
-    const index = indexHistory(input, queryResult.battles)
-    await prepareSeasonScores(index)
+    const batch =
+      shouldBatchHistory(input.playerData.length) &&
+      (await initNodeSolver().catch(() => false))
+        ? plannerBatch('history_attempts')
+        : null
+    const index = indexHistory(input, queryResult.battles, batch)
+    if (!index.scored) await prepareSeasonScores(index)
     const aggregation = aggregateSeasonPerformance(input, index)
     t.afterLocalProcessing = performance.now()
 

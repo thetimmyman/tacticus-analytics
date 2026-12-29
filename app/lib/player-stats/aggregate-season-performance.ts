@@ -4,10 +4,10 @@ import {
   type Attempts,
   type Sample,
   type AggregationInput
-} from './history-index'
-import { applyQualifyingSweepException } from '@/app/lib/calculations/utils/sweep-helpers'
+} from './history-index.ts'
+import { applyQualifyingSweepException } from '../calculations/utils/sweep-helpers.ts'
 
-export type { AggregationInput } from './history-index'
+export type { AggregationInput } from './history-index.ts'
 
 export interface AggregationResult {
   performanceData: Record<string, HistoricalPerformanceEntry>

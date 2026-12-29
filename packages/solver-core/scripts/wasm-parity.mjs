@@ -1,3 +1,4 @@
+import { compareAttempts } from './history-attempts-parity.mjs'
 import { comparePlanning } from './planning-history-parity.mjs'
 import { compareGroups } from './optimizer-groups-parity.mjs'
 import { comparePlayerHistory } from './player-history-parity.mjs'
@@ -783,6 +784,7 @@ for (const width of [1, 30, 33]) {
 // Compare the generated export with set differences, including every swap slot.
 compareUpgrades(plannerBatch('upgrade_candidates'))
 comparePlanning(plannerBatch('planning_history'))
+compareAttempts(plannerBatch('history_attempts'), plannerBatch('season_scores'))
 compareGroups(plannerBatch('optimizer_groups'))
 const teamSwaps = plannerBatch('team_swaps')
 assert.ok(teamSwaps, 'Missing team_swaps')

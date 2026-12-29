@@ -1,5 +1,6 @@
+import { attachScores } from './history-scores.ts'
 import type { GuildHistoryRows, HistoricalDataRow } from './types'
-import { isSweepBattle, type PartialBattleRow } from './utils'
+import { isSweepBattle, type PartialBattleRow } from './utils.ts'
 
 export interface AggregationInput extends GuildHistoryRows {
   seasons: string[]
@@ -23,6 +24,7 @@ export type Attempts = {
   cluster: number
   guild: number
   adjusted?: Float64Array
+  slot?: number
 }
 
 type Targets = Map<string, Attempts>
@@ -82,10 +84,32 @@ export function groupBattles(rows: HistoricalDataRow[], home: string) {
   return { battles, seasonsByGuild }
 }
 
+export const shouldBatchHistory = (size: number) =>
+  size >= 192 && size <= 500_000
+type HistoryBatch = (
+  lengths: Uint32Array,
+  refs: Float64Array,
+  hits: Float64Array
+) => Float64Array
+
 export function indexHistory(
   input: AggregationInput,
-  battles = groupBattles(input.playerData, input.guildCode).battles
+  battles = groupBattles(input.playerData, input.guildCode).battles,
+  run?: HistoryBatch | null
 ) {
+  return buildIndex(input, battles, run) ?? buildIndex(input, battles, null)!
+}
+
+function buildIndex(
+  input: AggregationInput,
+  battles: ReturnType<typeof groupBattles>['battles'],
+  run?: HistoryBatch | null
+) {
+  const batch = run && shouldBatchHistory(input.playerData.length) ? run : null
+  const hits = batch ? new Float64Array(input.playerData.length * 4) : null
+  let cursor = 0
+  let slots = 0
+  const ordered: Sample[] = []
   const guilds = new Map([[input.guildCode, guildIndex(input)]])
   for (const history of input.transferHistory)
     bucket(guilds, history.guildCode, () => guildIndex(history))
@@ -115,6 +139,18 @@ export function indexHistory(
     const candidates = new Map<string, Sample>()
     if (!split) candidates.set(primary, { count: 0, targets: all })
     const cluster = clusters.get(season)
+    // Repeated hits usually share the same target variant. Check the full
+    // variant before reusing its key so interleaved sets remain independent.
+    const recent = hits
+      ? new Map<
+          HistoricalDataRow['Name'],
+          {
+            rarity: HistoricalDataRow['rarity']
+            set: HistoricalDataRow['set']
+            key: string
+          }
+        >()
+      : null
     for (const [row, code] of rows) {
       const sample =
         split && code
@@ -124,11 +160,18 @@ export function indexHistory(
             }))
           : undefined
       if (sample) sample.count++
-      const key = `${row.Name}_${row.rarity || ''}_${row.set ?? 0}`
+      const prior = recent?.get(row.Name)
+      const same = prior && prior.rarity === row.rarity && prior.set === row.set
+      const key = same
+        ? prior.key
+        : `${row.Name}_${row.rarity || ''}_${row.set ?? 0}`
+      if (recent && !same)
+        recent.set(row.Name, { rarity: row.rarity, set: row.set, key })
       const damage = row.damageDealt ?? 0
       const sweep = isSweepBattle(row as PartialBattleRow)
       function add(targets: Targets, guild?: string) {
         const a = bucket(targets, key, (): Attempts => ({
+          slot: hits ? slots++ : undefined,
           totalDamage: 0,
           battleCount: 0,
           finishes: [],
@@ -141,15 +184,86 @@ export function indexHistory(
           if (!a.finishes.length && (a.cluster > 0 || a.guild > 0))
             sweeps.push(a)
           a.finishes.push(damage)
-        } else {
+        } else if (!hits) {
           a.totalDamage += damage
           a.battleCount++
         }
+        return a.slot
       }
-      add(all, split ? undefined : primary)
-      if (sample) add(sample.targets, code)
+      const pooled = add(all, split ? undefined : primary)
+      const candidate = sample ? add(sample.targets, code) : -1
+      if (hits) {
+        hits[cursor++] = pooled!
+        hits[cursor++] = candidate!
+        hits[cursor++] = damage
+        hits[cursor++] = Number(sweep)
+      }
     }
     samples.set(season, { all, candidates })
+    if (hits) {
+      if (split) ordered.push({ targets: all, count: 0 })
+      for (const sample of candidates.values()) ordered.push(sample)
+    }
   }
-  return { guilds, tokens, samples, seasonsWithPlayerData, sweeps }
+  if (
+    batch &&
+    hits &&
+    !reduceAttempts(batch, ordered, slots, hits.subarray(0, cursor))
+  )
+    return null
+  return {
+    guilds,
+    tokens,
+    samples,
+    seasonsWithPlayerData,
+    sweeps,
+    scored: !!batch
+  }
+}
+
+// Only request-local slots and measurements cross the boundary. A failed
+// reduction discards the entire partial index before any caller sees it.
+function reduceAttempts(
+  run: HistoryBatch,
+  samples: Sample[],
+  size: number,
+  hits: Float64Array
+) {
+  try {
+    const refs = new Float64Array(3 * size)
+    let i = 0
+    for (const { targets } of samples)
+      for (const g of targets.values()) {
+        refs[i++] = g.slot!
+        refs[i++] = g.cluster
+        refs[i++] = g.guild
+      }
+    const out = run(
+      Uint32Array.from(samples, (s) => s.targets.size),
+      refs,
+      hits
+    )
+    if (
+      !(out instanceof Float64Array) ||
+      out.length !== size * 6 + 2 * samples.length
+    )
+      return false
+    for (const { targets } of samples)
+      for (const g of targets.values()) {
+        const start = 2 * g.slot!
+        g.totalDamage = out[start]!
+        g.battleCount = out[start + 1]!
+        if (
+          !Number.isFinite(g.totalDamage) ||
+          !Number.isInteger(g.battleCount) ||
+          g.battleCount < 0 ||
+          g.battleCount > hits.length / 4 ||
+          (!g.battleCount && (g.totalDamage !== 0 || !g.finishes.length))
+        )
+          return false
+      }
+    return attachScores(samples, size, out.subarray(size * 2))
+  } catch {
+    return false
+  }
 }
