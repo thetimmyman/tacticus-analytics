@@ -37,6 +37,7 @@ export interface SolverWasmModule {
   ): Float64Array
   award_totals?(rows: Float64Array, players: number): Float64Array
   historical_sweeps?(groups: Float64Array, finishes: Float64Array): Float64Array
+  achievement_stats?(rows: Float64Array, seasons: number): Float64Array
   rotation_stats?(rows: Float64Array, slots: number): Float64Array
   token_performance?(
     rows: Float64Array,
@@ -604,6 +605,7 @@ export function plannerBatch<
     | 'aggregate_damage'
     | 'historical_sweeps'
     | 'award_totals'
+    | 'achievement_stats'
     | 'rotation_stats'
     | 'token_performance'
     | 'classify_players'

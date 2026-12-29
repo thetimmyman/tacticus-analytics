@@ -1,5 +1,7 @@
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
+import { initNodeSolver } from '../boss-assignments/init-node-solver'
+import { raidHistory, type BattleRow } from './raid-history'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
-import type { Database } from '@tacticus/app-core/database.generated'
 import {
   ACHIEVEMENT_CATALOG,
   getAchievementMetricValue,
@@ -48,25 +50,6 @@ export interface AchievementEvaluation {
   player: AchievementPlayerContext | null
 }
 
-type BattleRow = Pick<
-  Database['public']['Tables']['EOT_GR_data']['Row'],
-  | 'id'
-  | 'encounterType'
-  | 'encounterId'
-  | 'encounterIndex'
-  | 'damageDealt'
-  | 'damageType'
-  | 'displayName'
-  | 'Guild'
-  | 'maxHp'
-  | 'remainingHp'
-  | 'Season'
-  | 'set'
-  | 'rarity'
-  | 'startedOn'
-  | 'completedOn'
->
-
 interface RosterRow {
   rank_name: string | null
   rarity: string | null
@@ -90,17 +73,8 @@ interface VotlwSetWinnerRow {
   biggestHit?: VotlwAwardPayload | null
 }
 
-const DAYS_14_MS = 14 * 24 * 60 * 60 * 1000
-
 function toNumber(value: number | null | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
-}
-
-function dayKey(value: string | null | undefined): string | null {
-  if (!value) return null
-  const time = Date.parse(value)
-  if (!Number.isFinite(time)) return null
-  return new Date(time).toISOString().slice(0, 10)
 }
 
 function normalizeName(value: string | null | undefined): string {
@@ -231,118 +205,17 @@ async function fetchRosterRows(
   return []
 }
 
-function calculateRaidStats(rows: BattleRow[]): AchievementStats {
-  const seasons = new Set<string>()
-  const activeDays = new Set<string>()
-  const activeDaysBySeason = new Map<string, Set<string>>()
-  const damageBySeason = new Map<string, number>()
-  const submissionsBySeason = new Map<string, number>()
-  const sweepsBySeason = new Map<string, number>()
+async function calculateRaidStats(rows: BattleRow[]) {
   const now = Date.now()
-
-  let submissionCount = 0
-  let battleTokenCount = 0
-  let bombCount = 0
-  let killCount = 0
-  let primeKills = 0
-  let sideBossKills = 0
-  let totalDamage = 0
-  let bestHit = 0
-  let bestBomb = 0
-  let perfectHits = 0
-  let nearMisses = 0
-  let recentSubmissionCount = 0
-
-  for (const row of rows) {
-    submissionCount += 1
-    const damage = toNumber(row.damageDealt)
-    const season = row.Season ?? null
-    const date = dayKey(row.startedOn ?? row.completedOn)
-
-    if (season) {
-      seasons.add(season)
-      submissionsBySeason.set(
-        season,
-        (submissionsBySeason.get(season) ?? 0) + 1
-      )
-      damageBySeason.set(season, (damageBySeason.get(season) ?? 0) + damage)
-
-      if (date) {
-        const seasonDays = activeDaysBySeason.get(season) ?? new Set<string>()
-        seasonDays.add(date)
-        activeDaysBySeason.set(season, seasonDays)
-      }
-    }
-
-    if (date) activeDays.add(date)
-
-    const startedAt = row.startedOn ? Date.parse(row.startedOn) : NaN
-    if (Number.isFinite(startedAt) && now - startedAt <= DAYS_14_MS) {
-      recentSubmissionCount += 1
-    }
-
-    totalDamage += damage
-
-    if (row.damageType === 'Battle') {
-      battleTokenCount += 1
-      bestHit = Math.max(bestHit, damage)
-    }
-
-    if (row.damageType === 'Bomb') {
-      bombCount += 1
-      bestBomb = Math.max(bestBomb, damage)
-    }
-
-    const isKill = row.remainingHp === 0
-    if (isKill) {
-      killCount += 1
-      if (season) {
-        sweepsBySeason.set(season, (sweepsBySeason.get(season) ?? 0) + 1)
-      }
-      if (row.encounterType === 'prime' || row.encounterType === 'Prime') {
-        primeKills += 1
-      }
-      if ((row.encounterId ?? row.encounterIndex ?? 0) > 0) {
-        sideBossKills += 1
-      }
-    }
-
-    if (row.maxHp && row.maxHp > 0 && row.remainingHp !== null) {
-      if (row.remainingHp === 0 && damage >= row.maxHp) perfectHits += 1
-      if (row.remainingHp > 0 && row.remainingHp / row.maxHp <= 0.05) {
-        nearMisses += 1
-      }
+  let batch = null
+  if (rows.length >= 256 && rows.length <= 1_000_000) {
+    try {
+      if (await initNodeSolver()) batch = plannerBatch('achievement_stats')
+    } catch {
+      /* Keep the optional solver independent of achievement writes. */
     }
   }
-
-  const maxSeasonDamage = Math.max(0, ...damageBySeason.values())
-  const maxSeasonSubmissions = Math.max(0, ...submissionsBySeason.values())
-  const maxSweepsInSeason = Math.max(0, ...sweepsBySeason.values())
-  const maxActiveDaysInSeason = Math.max(
-    0,
-    ...Array.from(activeDaysBySeason.values()).map((days) => days.size)
-  )
-
-  return {
-    seasonCount: seasons.size,
-    submissionCount,
-    battleTokenCount,
-    bombCount,
-    totalDamage,
-    bestHit,
-    bestBomb,
-    maxSeasonDamage,
-    maxSeasonSubmissions,
-    killCount,
-    primeKills,
-    sideBossKills,
-    maxSweepsInSeason,
-    perfectHits,
-    nearMisses,
-    activeDaysAllTime: activeDays.size,
-    maxActiveDaysInSeason,
-    recentSubmissionCount
-  }
+  return raidHistory(rows, now, batch)
 }
 
 function calculateRosterStats(
@@ -552,7 +425,7 @@ export async function getAchievementEvaluation(
     supabase
       .from('EOT_GR_data')
       .select(
-        'id,encounterType,encounterId,encounterIndex,damageDealt,damageType,displayName,Guild,maxHp,remainingHp,Season,set,rarity,startedOn,completedOn'
+        'encounterType,encounterId,encounterIndex,damageDealt,damageType,maxHp,remainingHp,Season,startedOn,completedOn'
       )
       .eq('userId', resolvedPlayerId)
       .order('startedOn', { ascending: false }),
@@ -570,19 +443,17 @@ export async function getAchievementEvaluation(
     throw new Error('Achievement activity read failed')
 
   const raidRows: BattleRow[] = raidRes.data ?? []
-  const raidStats = calculateRaidStats(raidRows)
+  const { stats: raidStats, seasons } = await calculateRaidStats(raidRows)
   const rosterStats = player ? calculateRosterStats(player, rosterRows) : {}
-  const seasons = Array.from(
-    new Set(
-      raidRows
-        .map((row) => row.Season)
-        .filter((season): season is string => Boolean(season))
-    )
-  )
 
   const votlwStats =
     includeVotlwAwards && player
-      ? await calculateVotlwStats(supabase, player, seasons, options.strict)
+      ? await calculateVotlwStats(
+          supabase,
+          player,
+          Array.from(seasons.keys()),
+          options.strict
+        )
       : {}
 
   const warSet = new Set((warsRes.data ?? []).map((row) => row.war_id))

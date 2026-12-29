@@ -1,3 +1,4 @@
+import { raidHistory } from '../../../app/lib/achievements/raid-history.ts'
 import { applyQualifyingSweepException } from '../../../app/lib/calculations/utils/sweep-helpers.ts'
 import { fallbackPerformance } from '../../../app/lib/boss-assignments/token-performance-fallback.ts'
 import { referenceEconomy } from './economy-reference.mjs'
@@ -420,6 +421,42 @@ assert.ok(historicalBatch, 'Missing historical_sweeps')
     historicalBatch(Float64Array.from(groups), Float64Array.from(hits)),
     Float64Array.from(expected)
   )
+}
+
+{
+  const achievements = plannerBatch('achievement_stats')
+  assert.ok(achievements, 'Missing achievement_stats')
+  const clock = Date.parse('2025-01-15T00:00:00Z')
+  const history = Array.from({ length: 1024 }, (_, i) => ({
+    Season: [null, '', 'S2', 'S1', 'S3'][i % 5],
+    startedOn: [
+      null,
+      'invalid',
+      '2025-01-01T00:00:00Z',
+      '2024-12-31T23:59:59.999Z',
+      '2025-01-02T01:00:00+02:00',
+      '1969-12-31T23:59:59Z'
+    ][i % 6],
+    completedOn: '2025-01-03T00:00:00Z',
+    damageType: ['Bomb', 'Battle', null][i % 3],
+    damageDealt: [null, NaN, 100, -2, 0, 99.5, 120][i % 7],
+    maxHp: i % 13 ? 100 : null,
+    remainingHp: [null, 0, 5, 5.01, 1, -1, 10, 0][i % 8],
+    encounterType: ['Prime', 'prime', 'other'][i % 3],
+    encounterId: i % 4 === 0 ? null : i % 2,
+    encounterIndex: 1
+  }))
+  const reference = raidHistory(history, clock, null)
+  const { seasonCount, submissionCount, ...metrics } = reference.stats
+  assert.equal(submissionCount, history.length)
+  let actual
+  const result = raidHistory(history, clock, (packed, count) => {
+    assert.equal(count, seasonCount)
+    actual = achievements(packed, count)
+    return actual
+  })
+  assert.deepEqual(actual, Float64Array.from(Object.values(metrics)))
+  assert.deepEqual(result, reference)
 }
 
 const rotationBatch = plannerBatch('rotation_stats')
