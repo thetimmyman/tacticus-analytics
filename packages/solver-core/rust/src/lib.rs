@@ -15,6 +15,7 @@ pub mod flow;
 pub mod herald;
 pub mod historical;
 pub mod lineup;
+pub mod lineup_comparison;
 pub mod officer;
 pub mod planner;
 pub mod progression;

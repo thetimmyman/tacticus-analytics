@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import {
   compareLineups,
+  prepareLineups,
   groupPlayerLineups,
   playerLineupKey,
   type AtlasBenchmark,
@@ -186,5 +188,46 @@ describe('lineup comparisons', () => {
       teams_estimated: 1,
       teams_with_meta_data: 2
     })
+  })
+})
+
+describe('batched lineup reports', () => {
+  it('keeps first details, last seasonal reference and stable ties across the lookup', () => {
+    const rows = Array.from({ length: 512 }, (_, i) => ({
+      ...lineup,
+      team_hash: i % 2 ? 'Alpha' : 'Zulu',
+      boss_name: String(i)
+    }))
+    const refs = [
+      { ...benchmark, team_hash: 'Zulu', damage_avg: 200 },
+      { ...benchmark, team_hash: 'Alpha' },
+      { ...benchmark, team_hash: 'Zulu' },
+      { ...benchmark, team_hash: 'Alpha', season: '41', damage_avg: 300 }
+    ]
+    const expected = report(rows, refs)
+    const groups = vi.fn(() => Float64Array.of(0, 768, 90, 1, 768, 90))
+    const scores = vi.fn(() => Float64Array.of(2, 45, -10, 1, 45, -10))
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      lineup_groups: groups,
+      lineup_scores: scores
+    })
+    try {
+      const prepared = prepareLineups(rows)
+      expect(prepared.compare(refs, options)).toEqual(expected)
+      expect(expected.gaps.map((row) => row.boss_name)).toEqual(['1', '0'])
+      expect(groups).toHaveBeenCalledTimes(1)
+      expect(scores).toHaveBeenCalledTimes(1)
+      scores.mockReturnValueOnce(Float64Array.of(99))
+      expect(prepared.compare(refs, options)).toEqual(expected)
+      groups.mockImplementationOnce(() => {
+        throw new Error('unavailable')
+      })
+      expect(prepareLineups(rows).compare(refs, options)).toEqual(expected)
+      prepareLineups(rows.slice(0, 2)).compare(refs, options)
+      expect(groups).toHaveBeenCalledTimes(2)
+    } finally {
+      registerWasmSolver(null)
+    }
   })
 })
