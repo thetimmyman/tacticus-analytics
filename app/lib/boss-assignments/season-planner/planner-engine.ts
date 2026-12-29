@@ -1,3 +1,4 @@
+import { seasonEvents } from './season-events.ts'
 import {
   type ProgressionConfig,
   nextStage as nextStageFromConfig
@@ -249,29 +250,7 @@ export function planSeason(args: {
     })
   })
 
-  type Event = { at: number; playerId: string; sessionIndex: number }
-  const events: Event[] = []
-
-  args.players.forEach((player) => {
-    const sessions = [...player.sessionsAt]
-      .map((ms) => Math.trunc(ms))
-      .filter(
-        (ms) =>
-          Number.isFinite(ms) &&
-          ms >= args.options.snapshotAt &&
-          ms < args.options.seasonEndAt
-      )
-      .sort((a, b) => a - b)
-
-    sessions.forEach((at, idx) => {
-      events.push({ at, playerId: player.playerId, sessionIndex: idx })
-    })
-  })
-
-  events.sort((a, b) => {
-    if (a.at !== b.at) return a.at - b.at
-    return a.playerId.localeCompare(b.playerId)
-  })
+  const events = seasonEvents(args.players, args.options)
 
   const plannedSessions: PlannedSession[] = []
 
@@ -281,22 +260,6 @@ export function planSeason(args: {
   let loopAdvances = 0
   let wastedTokensTotal = 0
   let wastedTicksTotal = 0
-
-  const sessionsByPlayer = new Map<string, number[]>()
-  args.players.forEach((player) => {
-    sessionsByPlayer.set(
-      player.playerId,
-      [...player.sessionsAt]
-        .map((ms) => Math.trunc(ms))
-        .filter(
-          (ms) =>
-            Number.isFinite(ms) &&
-            ms >= args.options.snapshotAt &&
-            ms < args.options.seasonEndAt
-        )
-        .sort((a, b) => a - b)
-    )
-  })
 
   // maxHp <= 0 means no prime or no HP data: never gets tokens or gates progression.
   const isEncounterActive = (encounter: EncounterState): boolean =>
@@ -390,8 +353,7 @@ export function planSeason(args: {
     wastedTokensTotal += advance.metrics.wastedTokens
     wastedTicksTotal += advance.metrics.wastedTicks
 
-    const sessions = sessionsByPlayer.get(event.playerId) ?? []
-    const nextAt = sessions[event.sessionIndex + 1] ?? args.options.seasonEndAt
+    const nextAt = event.nextAt
 
     const available = Math.max(0, Math.trunc(playerState.token.available))
 

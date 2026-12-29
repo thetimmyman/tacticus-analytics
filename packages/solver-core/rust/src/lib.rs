@@ -33,6 +33,7 @@ pub mod rotation;
 pub mod saved_history;
 pub mod season_trends;
 pub mod seasonal;
+pub mod session;
 pub mod strength;
 pub mod swaps;
 pub mod token_performance;

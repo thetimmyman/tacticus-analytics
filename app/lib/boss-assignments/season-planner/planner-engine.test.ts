@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { seasonEvents } from './season-events'
 import {
   planSeason,
   type EncounterId,
@@ -22,6 +23,48 @@ function collectActions(
 ): PlannedAction[] {
   return sessions.flatMap((s) => s.actions)
 }
+
+describe('season event ordering', () => {
+  const window = { snapshotAt: 1, seasonEndAt: 5 }
+  it('uses the next valid session even for simultaneous events', () => {
+    const players = [
+      { playerId: 'b', sessionsAt: [4.9, 1, 5, NaN] },
+      { playerId: 'a', sessionsAt: [1, 1] }
+    ]
+    expect(
+      seasonEvents(players, window, () => {
+        throw Error('small batch')
+      })
+    ).toEqual([
+      { playerId: 'a', at: 1, nextAt: 1 },
+      { playerId: 'a', at: 1, nextAt: 5 },
+      { playerId: 'b', at: 1, nextAt: 4 },
+      { playerId: 'b', at: 4, nextAt: 5 }
+    ])
+  })
+  it('falls back on incomplete, invalid or throwing batches and repeated IDs', () => {
+    const players = [{ playerId: 'a', sessionsAt: Array<number>(256).fill(2) }]
+    const expected = seasonEvents(players, window, null)
+    for (const run of [
+      () => new Float64Array([0, 2, 5]),
+      () => new Float64Array(768),
+      () => {
+        throw Error('unavailable')
+      }
+    ]) {
+      expect(seasonEvents(players, window, run)).toEqual(expected)
+    }
+    const duplicate = [...players, { playerId: 'a', sessionsAt: [3, 4] }]
+    let calls = 0
+    expect(
+      seasonEvents(duplicate, window, () => {
+        calls++
+        return new Float64Array()
+      })[0]?.nextAt
+    ).toBe(4)
+    expect(calls).toBe(0)
+  })
+})
 
 describe('planSeason — main-only regression guard', () => {
   it('matches the engine before the cap-boundary change on this main-only fixture (which does not straddle the cap boundary)', () => {
