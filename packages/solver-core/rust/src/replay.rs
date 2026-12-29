@@ -119,7 +119,7 @@ pub fn guild_replay(rows: &[f64], players: usize, start: Option<f64>, now: f64) 
     }
     let mut result = Vec::with_capacity(1 + players * 5);
     result.push(maximum as f64);
-    for (h, bank) in histories.iter().zip(banks.chunks_exact(2)) {
+    for (h, bank) in histories.iter().zip(banks.as_chunks::<2>().0) {
         let bomb = h.bomb.map_or(0., |t| (64_800. - (now - t)).max(0.));
         result.extend([
             h.used as f64,
