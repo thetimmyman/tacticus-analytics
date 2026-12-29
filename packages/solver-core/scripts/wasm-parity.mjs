@@ -1,3 +1,4 @@
+import { compareGuildAnalysis } from './guild-parity.mjs'
 import { compareAttempts } from './history-attempts-parity.mjs'
 import { comparePlanning } from './planning-history-parity.mjs'
 import { compareGroups } from './optimizer-groups-parity.mjs'
@@ -619,6 +620,7 @@ for (const [hits, refs, loops] of [
   )
 }
 
+compareGuildAnalysis()
 compareRosterBatches()
 compareSeasonTrace()
 

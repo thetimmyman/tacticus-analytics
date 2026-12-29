@@ -455,6 +455,10 @@ describe('solver-core WASM parity script', () => {
     __dirname,
     '../../../app/lib/boss-assignments/token-performance-fallback.ts'
   )
+  const guildReference = resolve(
+    __dirname,
+    '../../../packages/solver-core/scripts/guild-parity.mjs'
+  )
   const rosterReference = resolve(
     __dirname,
     '../../../packages/solver-core/scripts/roster-parity.mjs'
@@ -1022,6 +1026,7 @@ export ${playerTokenExport}
 export ${aggregateExport}
 export ${classifyExport}
 import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).href)}
+export { hourly_activity } from ${JSON.stringify(pathToFileURL(guildReference).href)}
 export { referenceRoster as roster_summaries, referenceTrace as season_trace, referenceProjection as roster_projection } from ${JSON.stringify(pathToFileURL(rosterReference).href)}
 export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileURL(economyReference).href)}
 export ${replayExport}
@@ -1081,6 +1086,7 @@ exports.stage_player_tokens = ${playerTokenExport}
 exports.aggregate_damage = ${aggregateExport}
 exports.classify_players = ${classifyExport}
 const {getTokenAvailability} = require(${JSON.stringify(calculator)})
+exports.hourly_activity = require(${JSON.stringify(guildReference)}).hourly_activity
 exports.roster_summaries = require(${JSON.stringify(rosterReference)}).referenceRoster
 exports.season_trace = require(${JSON.stringify(rosterReference)}).referenceTrace
 exports.roster_projection = require(${JSON.stringify(rosterReference)}).referenceProjection

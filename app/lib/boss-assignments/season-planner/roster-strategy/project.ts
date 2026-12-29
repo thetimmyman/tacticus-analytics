@@ -2,7 +2,7 @@ import 'server-only'
 import { batchFits } from './fit'
 import { batchProjection, batchSummaries } from './batch'
 
-import { inferHourlyAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
+import { guildAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
 import {
   generateSessions,
   pickSessionTemplates
@@ -70,12 +70,13 @@ function createSeasonProjector(
     )
   )
   const cache = new Map<string, ReturnType<typeof prepare>>()
+  const availabilityFor = guildAvailability(
+    context.events,
+    lookbackDays,
+    context.timeZone
+  )
   function prepare(playerId: string) {
-    const availability = inferHourlyAvailability({
-      timeZone: context.timeZone,
-      observedDays: lookbackDays,
-      eventTimestamps: context.events.get(playerId) ?? []
-    })
+    const availability = availabilityFor(playerId)
     const templates = pickSessionTemplates({
       windows: availability.windows,
       maxPerDay: sessionsPerDay

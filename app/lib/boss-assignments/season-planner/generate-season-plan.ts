@@ -32,7 +32,7 @@ import {
   computeRemainingBossSequence,
   type BossStageEntry
 } from '@/app/lib/boss-assignments/season-sequence'
-import { inferHourlyAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
+import { guildAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
 import {
   generateSessions,
   pickSessionTemplates
@@ -322,13 +322,14 @@ export async function generateSeasonPlanForGuild(args: {
     amountPerTick: 1
   }
 
+  const availabilityFor = guildAvailability(
+    availabilityEventsByPlayer,
+    args.lookbackDays,
+    time_zone ?? 'UTC'
+  )
   const players: PlannerPlayer[] = currentMembers.map((member) => {
     const tokenState = tokenStateFor(member.player_id)
-    const availability = inferHourlyAvailability({
-      timeZone: time_zone ?? 'UTC',
-      observedDays: args.lookbackDays,
-      eventTimestamps: availabilityEventsByPlayer.get(member.player_id) ?? []
-    })
+    const availability = availabilityFor(member.player_id)
 
     const templates = pickSessionTemplates({
       windows: availability.windows,

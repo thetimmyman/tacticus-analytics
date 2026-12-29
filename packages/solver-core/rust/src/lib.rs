@@ -14,6 +14,7 @@ pub mod economy;
 pub mod encounter;
 pub mod encounter_reliability;
 pub mod flow;
+pub mod guild_analysis;
 pub mod herald;
 pub mod historical;
 pub mod lineup;

@@ -378,7 +378,9 @@ describe('POST /api/meta/roster-roi', () => {
         { name: 'Beta', rank: null }
       ]
       mockParseRosterPayload.mockReturnValue({ roster, error: null })
-      mockBuildRosterLookup.mockImplementation(strength.buildRosterLookup)
+      const lookup = strength.buildRosterLookup(roster)
+      const find = vi.spyOn(lookup, 'find')
+      mockBuildRosterLookup.mockReturnValue(lookup)
       mockFetchStrengthThresholds.mockImplementation(
         strength.fetchStrengthThresholds
       )
@@ -422,6 +424,7 @@ describe('POST /api/meta/roster-roi', () => {
           { hero_name: 'Gamma', investment_state: 'Locked' }
         ])
         expect(body.message).toContain('missing')
+        expect(find).toHaveBeenCalledTimes(3)
         expect(run).toHaveBeenCalledTimes(1)
         expect(mockEvaluateStrengthState).not.toHaveBeenCalled()
       } finally {
