@@ -46,7 +46,7 @@ function fixture() {
 
 describe('Discord destinations', () => {
   it('changes reminder timing without replacing a saved address', async () => {
-    const reminder = { ...saved, webhook_type: 'season_end' }
+    const reminder = { ...saved, webhook_type: 'season_end', thread_id: '42' }
     const request = vi
       .fn()
       .mockResolvedValueOnce(
@@ -68,12 +68,14 @@ describe('Discord destinations', () => {
     })
     expect(lead).toHaveValue('90')
     fireEvent.change(lead, { target: { value: '120' } })
+    expect(button('Save changes')).toBeEnabled()
     fireEvent.click(button('Save changes'))
     await screen.findByText('Changes saved.')
-    const body = JSON.parse(request.mock.calls[1][1].body)
+    const body = JSON.parse(request.mock.calls[1]![1].body)
     expect(body).toMatchObject({
       guild_code: props.guildCode,
       webhook_type: 'season_end',
+      thread_id: '42',
       reminder_minutes: 120,
       reminder_role_id: null
     })
