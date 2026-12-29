@@ -365,9 +365,11 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           : null
       )
       for (const [unitId, teams] of Object.entries(bossTeams)) {
+        const first = teams[0]
+        if (!first) continue
         bossKeyToDisplayName[unitId] =
           bossDisplayNames[unitId] ||
-          getBossDisplayName(unitId, teams[0].boss_type)
+          getBossDisplayName(unitId, first.boss_type)
       }
     } else {
       for (const row of metaData || []) {

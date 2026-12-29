@@ -30,22 +30,33 @@ export function groupCandidates<T extends Candidate>(
       const packed = new Uint32Array(rows.length * 2)
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i]
+        if (!row) continue
         packed[2 * i] = slots.get(row.boss_unit_id ?? '') ?? 0
         packed[2 * i + 1] = kinds.get(row.boss_type) ?? 0
       }
       const hits = run(packed, expected, cap)
-      if (hits[0] === rows.length && hits.length <= 1 + keys.length * cap) {
+      if (
+        hits instanceof Uint32Array &&
+        hits[0] === rows.length &&
+        hits.length <= 1 + keys.length * cap
+      ) {
         const groups: Record<string, T[]> = Object.create(null)
         let last = -1
         for (let i = 1; i < hits.length; i++) {
           const index = hits[i]
-          if (index <= last || index >= rows.length * keys.length)
+          if (
+            index === undefined ||
+            index <= last ||
+            index >= rows.length * keys.length
+          )
             throw Error('Invalid candidate index')
           last = index
           const key = keys[index % keys.length]
+          const row = rows[Math.floor(index / keys.length)]
+          if (key === undefined || !row) throw Error('Missing candidate')
           const group = (groups[key] ??= [])
           if (group.length >= cap) throw Error('Candidate limit exceeded')
-          group.push(rows[Math.floor(index / keys.length)])
+          group.push(row)
         }
         return groups
       }
@@ -55,6 +66,7 @@ export function groupCandidates<T extends Candidate>(
   }
   const groups: Record<string, T[]> = Object.create(null)
   for (const row of rows) {
+    if (!row) continue
     for (const key of keys) {
       const expected = types[key]
       if (
