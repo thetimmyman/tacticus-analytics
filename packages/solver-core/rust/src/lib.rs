@@ -12,8 +12,8 @@ pub mod lineup;
 pub mod planner;
 pub mod progression;
 pub mod replay;
-pub mod rotation;
 pub mod roster;
+pub mod rotation;
 pub mod swaps;
 pub mod token_performance;
 pub mod war;
@@ -253,7 +253,112 @@ pub fn run_flow(
     )
 }
 
+#[cfg(test)]
+mod singleton_tests;
+
+fn edge_capacity(player: &SolverPlayer, boss: &SolverBoss) -> i64 {
+    let mut raw_cap = if player.max_tokens.is_nan() || boss.max_tokens.is_nan() {
+        0.0
+    } else {
+        player.max_tokens.min(boss.max_tokens)
+    };
+    if let Some(per_player_cap) = boss.max_tokens_per_player {
+        if per_player_cap > 0.0 {
+            raw_cap = raw_cap.min(per_player_cap);
+        }
+    }
+    trunc_non_negative_cap(raw_cap)
+}
+
 fn run_flow_normalized(
+    players: &[SolverPlayer],
+    bosses: &[SolverBoss],
+    scores: &ScoreMatrix,
+    player_caps: &[i64],
+    boss_caps: &[i64],
+) -> FlowRunResult {
+    if let [boss] = bosses {
+        let demand = boss_caps.first().copied().unwrap_or(0).max(0);
+        if let Some(result) = singleton_flow(players, boss, scores, player_caps, demand) {
+            return result;
+        }
+    }
+    run_graph(players, bosses, scores, player_caps, boss_caps)
+}
+
+// With one boss every augmentation exhausts a player, their edge, or demand.
+// Scan in vertex order each time: epsilon comparisons are not transitive.
+fn singleton_flow(
+    players: &[SolverPlayer],
+    boss: &SolverBoss,
+    scores: &ScoreMatrix,
+    player_caps: &[i64],
+    demand: i64,
+) -> Option<FlowRunResult> {
+    let candidates: Vec<_> = players
+        .iter()
+        .zip(player_caps)
+        .enumerate()
+        .filter_map(|(index, (player, &cap))| {
+            let available = cap.min(edge_capacity(player, boss));
+            if available <= 0 {
+                return None;
+            }
+            let score = normalize_non_negative_f64(lookup_score(scores, &player.id, &boss.id)?);
+            Some((index, available, score))
+        })
+        .collect();
+    let mut player_usage = vec![0; players.len()];
+    let mut remaining = demand;
+    let mut total_cost = 0.0;
+    let mut previous = f64::INFINITY;
+    while remaining > 0 {
+        let mut best = None;
+        let mut distance = f64::INFINITY;
+        for &(index, available, score) in &candidates {
+            if player_usage[index] == 0 && -score + flow::COST_EPSILON < distance {
+                best = Some((index, available, score));
+                distance = -score;
+            }
+        }
+        let Some((index, available, score)) = best else {
+            break;
+        };
+        // Reverse paths via previously used players cost prior_score - score.
+        // If a near tie inverts that order, defer to residual relaxation.
+        if score > previous {
+            return None;
+        }
+        previous = score;
+        let tokens = available.min(remaining);
+        player_usage[index] = tokens;
+        remaining -= tokens;
+        total_cost += tokens as f64 * distance;
+    }
+
+    let mut assignments = Vec::new();
+    for (index, _, score) in candidates {
+        let tokens = player_usage[index];
+        if tokens > 0 {
+            assignments.push(SolverAssignment {
+                player_id: players[index].id.clone(),
+                boss_id: boss.id.clone(),
+                tokens,
+                score,
+                reasoning: None,
+            });
+        }
+    }
+    Some(FlowRunResult {
+        assignments,
+        total_flow: demand - remaining,
+        total_cost,
+        player_usage,
+        boss_usage: vec![demand - remaining],
+    })
+}
+
+fn run_graph(
     players: &[SolverPlayer],
     bosses: &[SolverBoss],
     scores: &ScoreMatrix,
@@ -298,17 +403,7 @@ fn run_flow_normalized(
                 continue;
             };
             let score = normalize_non_negative_f64(raw_score);
-            let mut raw_cap = if player.max_tokens.is_nan() || boss.max_tokens.is_nan() {
-                0.0
-            } else {
-                player.max_tokens.min(boss.max_tokens)
-            };
-            if let Some(per_player_cap) = boss.max_tokens_per_player {
-                if per_player_cap > 0.0 {
-                    raw_cap = raw_cap.min(per_player_cap);
-                }
-            }
-            let capacity = trunc_non_negative_cap(raw_cap);
+            let capacity = edge_capacity(player, boss);
             if capacity <= 0 {
                 continue;
             }
@@ -391,6 +486,13 @@ pub fn merge_assignments(assignments: &[SolverAssignment]) -> Vec<SolverAssignme
 /// Solve raid token assignments across boss priority tiers in ascending
 /// `priority_rank` order.
 pub fn solve_raid_assignments(inputs: &SolverInputs) -> SolverResult {
+    solve_with_flow(inputs, run_flow_normalized)
+}
+
+fn solve_with_flow(
+    inputs: &SolverInputs,
+    run_tier: impl Fn(&[SolverPlayer], &[SolverBoss], &ScoreMatrix, &[i64], &[i64]) -> FlowRunResult,
+) -> SolverResult {
     if inputs.players.is_empty() || inputs.bosses.is_empty() {
         return SolverResult {
             assignments: Vec::new(),
@@ -443,7 +545,7 @@ pub fn solve_raid_assignments(inputs: &SolverInputs) -> SolverResult {
             continue;
         }
 
-        let first_run = run_flow_normalized(
+        let first_run = run_tier(
             &inputs.players,
             tier_bosses,
             &inputs.scores,

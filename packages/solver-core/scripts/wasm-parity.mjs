@@ -181,6 +181,52 @@ const cases = [
   }
 ]
 
+// The stage planner ranks primes before the main encounter. Exercise both
+// a standalone main and the residual budget after the first tier.
+for (const demand of [1.9, 4.9, 9.9]) {
+  const main = {
+    id: 'main',
+    name: 'Main',
+    level: 'L1',
+    isPrime: false,
+    requiredTokens: demand,
+    minTokens: 0,
+    maxTokens: 10,
+    priorityRank: 1,
+    maxTokensPerPlayer: 2.9
+  }
+  cases.push({
+    name: `ordered singleton with demand ${demand}`,
+    inputs: {
+      players: ['z', 'a', 'm', 'm', 'zero', 'absent', 'missing'].map((id) => ({
+        id,
+        name: id,
+        maxTokens: 3.8
+      })),
+      bosses:
+        demand < 2
+          ? [main]
+          : [
+              main,
+              {
+                ...main,
+                id: 'prime',
+                isPrime: true,
+                priorityRank: 0,
+                requiredTokens: 3.5
+              }
+            ],
+      scores: {
+        z: { main: 1, prime: 10 },
+        a: { main: 1.00000000075, prime: 5 },
+        m: { main: 1.0000000015 },
+        zero: { main: 0 },
+        absent: { main: null }
+      }
+    }
+  })
+}
+
 // 1. Verify fallback before WASM is loaded
 assert.equal(isWasmSolverLoaded(), false, 'WASM should not be loaded initially')
 assert.equal(reserveStrongTokensWithWasm([3], [1], 0.5), null)
