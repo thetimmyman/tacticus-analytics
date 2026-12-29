@@ -92,18 +92,22 @@ pub fn recap_stages(input: &[f64]) -> Vec<f64> {
         return vec![];
     };
     let (rows, tail) = data.as_chunks::<3>();
-    let n = size as usize;
-    if input.len() > 1_000_000
-        || !tail.is_empty()
-        || n == 0
-        || n > rows.len() * 2
-        || n as f64 != size
-    {
+    if input.len() > 1_000_000 || !tail.is_empty() {
         return vec![];
     }
+    stage_medians(size, rows.iter().copied())
+}
+
+fn stage_medians(size: f64, rows: impl Iterator<Item = [f64; 3]>) -> Vec<f64> {
+    let n = size as usize;
+    if n == 0 || n as f64 != size || n > rows.size_hint().1.unwrap_or(0) * 2 {
+        return vec![];
+    }
+    let mut battles = 0;
     let mut values = vec![Vec::<u32>::new(); n];
     let mut output = vec![0.; n * 2];
-    for &[target, stage, damage] in rows {
+    for [target, stage, damage] in rows {
+        battles += 1;
         if target < 0.
             || target == stage
             || damage.fract() != 0.
@@ -124,6 +128,9 @@ pub fn recap_stages(input: &[f64]) -> Vec<f64> {
                 values[index].push(damage as u32);
             }
         }
+    }
+    if n > battles * 2 {
+        return vec![];
     }
     for (pair, group) in output
         .as_chunks_mut::<2>()
@@ -147,8 +154,137 @@ pub fn recap_stages(input: &[f64]) -> Vec<f64> {
     output
 }
 
+/// Counts of stage slots, members, clocks and squads. Each event supplies
+/// target, pooled stage, damage, member, side flag, lap, clear, start, end,
+/// squad. A missing member denotes a non-battle, which still affects time.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn recap_activity(input: &[f64]) -> Vec<f64> {
+    let [slots, members, clocks, squads, data @ ..] = input else {
+        return vec![];
+    };
+    let (events, tail) = data.as_chunks::<10>();
+    let n = events.len();
+    let valid = |x: f64, limit: usize| x >= 0. && x.fract() == 0. && x < limit as f64;
+    if input.len() > 1_000_000
+        || !tail.is_empty()
+        || !valid(*slots, 2 * n + 1)
+        || !valid(*members, n + 1)
+        || !valid(*clocks, 2 * n + 1)
+        || !valid(*squads, n + 1)
+    {
+        return vec![];
+    }
+    let mut players = vec![[0.; 3]; *members as usize];
+    let mut times = vec![(0., f64::INFINITY, f64::NEG_INFINITY); *clocks as usize];
+    let mut counts = vec![0.; *squads as usize];
+    for &[target, stage, damage, member, side, lap, clear, start, end, team] in events {
+        let battle = member != -1.;
+        if battle {
+            if !valid(member, players.len())
+                || !valid(side, 2)
+                || damage.fract() != 0.
+                || !(-1.0..=4294967295.).contains(&damage)
+            {
+                return vec![];
+            }
+            let p = &mut players[member as usize];
+            p[0] += 1.;
+            p[1] += damage.max(0.);
+            p[2] += side;
+        } else if target != -1. || stage != -1. || team != -1. || damage != -1. {
+            return vec![];
+        }
+        if lap == -1. {
+            if !battle || clear != -1. || target != -1. || stage != -1. || team != -1. {
+                return vec![];
+            }
+            continue;
+        }
+        if lap == clear || !valid(lap, times.len()) || !valid(clear, times.len()) {
+            return vec![];
+        }
+        for index in [lap, clear] {
+            let (tokens, first, last) = &mut times[index as usize];
+            if battle {
+                *tokens += 1.;
+            }
+            if start.is_nan() || end.is_nan() {
+                *first = f64::NEG_INFINITY;
+            } else if start.fract() != 0.
+                || end.fract() != 0.
+                || start.abs() > 8.64e15
+                || end.abs() > 8.64e15
+            {
+                return vec![];
+            } else {
+                *first = first.min(start);
+                *last = last.max(end);
+            }
+        }
+        if battle {
+            if side != 0. && stage != -1. {
+                return vec![];
+            }
+            if team != -1. {
+                if side != 0. || !valid(team, counts.len()) {
+                    return vec![];
+                }
+                counts[team as usize] += 1.;
+            }
+        }
+    }
+    let mut out = stage_medians(
+        *slots,
+        events
+            .iter()
+            .filter(|row| row[3] != -1. && row[5] != -1.)
+            .map(|row| [row[0], row[1], row[2]]),
+    );
+    if out.is_empty() || counts.contains(&0.) {
+        return vec![];
+    }
+    for player in players {
+        if player[0] == 0. {
+            return vec![];
+        }
+        out.extend(player);
+    }
+    for (tokens, first, last) in times {
+        let duration = last - first;
+        out.extend([
+            tokens,
+            if duration.is_finite() && duration >= 0. {
+                duration
+            } else {
+                -1.
+            },
+        ]);
+    }
+    out.extend(counts);
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn activity_keeps_unindexed_members_and_bomb_times() {
+        use super::recap_activity;
+        let mut input = [
+            2., 2., 2., 1., 1., 0., 7., 0., 0., 0., 1., 4., 6., 0., -1., -1., -1., -1., 0., 0., 1.,
+            2., 8., -1., -1., -1., -1., 1., 1., -1., -1., 0., 0., -1.,
+        ];
+        assert_eq!(
+            recap_activity(&input),
+            [1., 7., 1., 7., 1., 7., 0., 1., 0., 1., 1., 6., 1., 6., 1.]
+        );
+        assert!(recap_activity(&input[..33]).is_empty());
+        for i in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] {
+            let old = input[i];
+            input[i] = f64::INFINITY;
+            assert!(recap_activity(&input).is_empty());
+            input[i] = old;
+        }
+    }
     #[test]
     fn stage_and_clear_medians() {
         use super::recap_stages;

@@ -86,7 +86,8 @@ function targets(rows: RaidHit[]) {
 export function seasonEncounters(
   battles: RaidHit[],
   loops: Loop[],
-  levels: readonly string[]
+  levels: readonly string[],
+  squadCache?: Map<string, string>
 ) {
   // Unindexed hits belong to the season even when no pass includes them.
   const byLevel = new Map<string, RaidHit[]>()
@@ -140,7 +141,7 @@ export function seasonEncounters(
       damage: damage(hits),
       best: best(hits),
       sides,
-      ...topSquad(hits),
+      ...topSquad(hits, squadCache),
       ...(scores?.get(hits) ?? { median: median(hits), ...performance(hits) })
     }
   }
@@ -162,7 +163,7 @@ export function seasonEncounters(
       median: scores?.get(bosses)?.median ?? median(bosses),
       best: best(bosses),
       sides,
-      ...topSquad(bosses)
+      ...topSquad(bosses, squadCache)
     }
   })
   const bosses = ordered.flatMap(({ level, groups, passes }) =>

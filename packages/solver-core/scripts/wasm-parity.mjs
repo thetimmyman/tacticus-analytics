@@ -799,6 +799,39 @@ await compareMemberGaps(plannerBatch('member_gaps'))
 const reliability = plannerBatch('encounter_reliability')
 const recapScores = plannerBatch('recap_scores')
 const recapStages = plannerBatch('recap_stages')
+const activity = plannerBatch('recap_activity')
+assert.ok(activity, 'Missing recap_activity')
+const events = Float64Array.of(
+  2,
+  1,
+  2,
+  1,
+  1,
+  0,
+  7,
+  0,
+  0,
+  0,
+  1,
+  4,
+  6,
+  0,
+  -1,
+  -1,
+  -1,
+  -1,
+  0,
+  0,
+  1,
+  2,
+  8,
+  -1
+)
+assert.deepEqual(
+  activity(events),
+  Float64Array.of(1, 7, 1, 7, 1, 7, 0, 1, 6, 1, 6, 1)
+)
+assert.equal(activity(events.subarray(1)).length, 0)
 assert.ok(recapStages, 'Missing recap_stages')
 assert.deepEqual(
   recapStages(Float64Array.of(4, 1, 0, 7, 2, -1, -1, 3, 0, 0)),

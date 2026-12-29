@@ -10,6 +10,7 @@ import {
   main,
   median,
   topSquad,
+  mostUsed,
   memberGroups,
   byPerformance,
   type RaidHit
@@ -57,13 +58,18 @@ function encounter(
   batch: ReturnType<typeof recapStages>
 ) {
   const clear = batch?.clears.get(hits)
+  const activity = batch?.summary?.clears.get(hits)
   const { bosses, ...totals } = clear
     ? clearSummary(clear)
     : encounterTotals(hits)
   return {
     ...totals,
-    minutes: cleared ? elapsed(hits) : null,
-    ...topSquad(bosses)
+    minutes: cleared
+      ? activity
+        ? activity.time.minutes
+        : elapsed(hits)
+      : null,
+    ...(activity ? mostUsed(activity.teams, bosses.length) : topSquad(bosses))
   }
 }
 
@@ -82,16 +88,26 @@ interface Comparison {
   avg_vs_guild: number | null
 }
 
-function memberTotals(battles: RaidHit[], comparisons: readonly Comparison[]) {
+function memberTotals(
+  battles: RaidHit[],
+  comparisons: readonly Comparison[],
+  batch: ReturnType<typeof recapStages>
+) {
   const byId = new Map(comparisons.map((row) => [row.playerId, row]))
-  return memberGroups(battles)
-    .map(({ id, name, damage, tokens, rows }) => {
+  const members =
+    batch?.summary?.players ??
+    memberGroups(battles).map(({ rows, ...p }) => ({
+      ...p,
+      primes: rows.filter((h) => !main(h)).length
+    }))
+  return members
+    .map(({ id, name, damage, tokens, primes }) => {
       const comparison = byId.get(id)
       return {
         name,
         damage,
         tokens,
-        primes: rows.filter((h) => !main(h)).length,
+        primes,
         relative:
           comparison &&
           comparison.total_battles > 0 &&
@@ -111,11 +127,15 @@ export function raidReport(
 ) {
   const levels = sequence.length ? sequence : observedLevels(hits)
   const battles = hits.filter(battle)
+  const excluded: RaidHit[] = []
   const buckets = new Map<number, Map<string, RaidHit[]>>()
   for (const hit of hits) {
     const level = levelCodeFrom(hit.rarity, hit.set)
     const loop = hit.loopIndex
-    if (!level || !levels.includes(level) || loop == null || loop < 0) continue
+    if (!level || !levels.includes(level) || loop == null || loop < 0) {
+      if (battle(hit)) excluded.push(hit)
+      continue
+    }
     const sets = buckets.get(loop) ?? new Map<string, RaidHit[]>()
     const group = sets.get(level) ?? []
     group.push(hit)
@@ -123,7 +143,7 @@ export function raidReport(
     buckets.set(loop, sets)
   }
   const passes = [...buckets.entries()].sort(([a], [b]) => a - b)
-  const loops = passes.map(([loop, sets], index) => {
+  const completion = passes.map(([loop, sets], index) => {
     const final = sets.get(levels[levels.length - 1]!) ?? []
     const cleared =
       index < passes.length - 1 ||
@@ -131,15 +151,27 @@ export function raidReport(
         final.some((hit) => main(hit) && hit.remainingHp === 0))
     const complete =
       cleared && levels.every((level) => sets.get(level)?.some(main))
-    const rows = [...sets.values()].flat()
+    return { number: loop + 1, complete }
+  })
+  const batch = recapStages(passes, completion, battles, excluded, hits.length)
+  const summary = batch?.summary
+  const loops = completion.map(({ number, complete }, i) => {
+    const clock = summary?.clocks[i]
+    if (clock)
+      return {
+        number,
+        complete,
+        tokens: clock.tokens,
+        minutes: complete ? clock.minutes : null
+      }
+    const rows = [...passes[i]![1].values()].flat()
     return {
-      number: loop + 1,
+      number,
       tokens: rows.filter(battle).length,
       complete,
       minutes: complete ? elapsed(rows) : null
     }
   })
-  const batch = recapStages(passes, loops, battles.length)
   const stages = levels.map((level) => {
     const groups = passes.map(([, sets]) => sets.get(level))
     const clears = groups.map((group, i) =>
@@ -182,11 +214,13 @@ export function raidReport(
     }
   })
   return {
-    ...seasonEncounters(battles, loops, levels),
-    players: memberTotals(battles, comparisons),
+    ...seasonEncounters(battles, loops, levels, summary?.cache),
+    players: memberTotals(battles, comparisons, batch),
     tokens: battles.length,
-    primes: battles.filter((hit) => !main(hit)).length,
-    damage: battles.reduce((sum, hit) => sum + (hit.damageDealt ?? 0), 0),
+    primes: summary?.primes ?? battles.filter((hit) => !main(hit)).length,
+    damage:
+      summary?.damage ??
+      battles.reduce((sum, hit) => sum + (hit.damageDealt ?? 0), 0),
     loops,
     stages,
     average: mean(

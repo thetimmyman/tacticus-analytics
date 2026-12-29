@@ -29,6 +29,85 @@ function hit(patch: Partial<RaidHit> = {}): RaidHit {
 }
 
 describe('Guild Raid recap', () => {
+  it('shares stage, member, squad and clock reductions across a complete loop', () => {
+    const hits = Array.from({ length: 512 }, (_, i) =>
+      hit({
+        startedOn: '2026-01-01T00:01:00Z',
+        completedOn: '2026-01-01T00:02:00Z',
+        heroDetails: JSON.stringify([{ unitId: i % 2 ? 'Alpha' : 'Zulu' }])
+      })
+    )
+    hits.push(
+      hit({
+        damageType: 'Bomb',
+        startedOn: '2026-01-01T00:00:00Z',
+        completedOn: '2026-01-01T00:03:00Z'
+      })
+    )
+    hits.push(
+      hit({
+        loopIndex: null,
+        userId: null,
+        displayName: 'Guest',
+        encounterId: 1,
+        damageDealt: null
+      })
+    )
+    const expected = raidReport(hits, ['L4'])
+    const batch = vi.fn((_rows: Float64Array) =>
+      Float64Array.of(
+        512,
+        400,
+        512,
+        400,
+        512,
+        204800,
+        0,
+        1,
+        0,
+        1,
+        512,
+        180000,
+        512,
+        180000,
+        256,
+        256
+      )
+    )
+    const oldStages = vi.fn(() => new Float64Array())
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      recap_stages: oldStages,
+      recap_activity: batch
+    })
+    try {
+      expect(raidReport(hits, ['L4'])).toEqual(expected)
+      expect(batch).toHaveBeenCalledTimes(1)
+      expect(oldStages).not.toHaveBeenCalled()
+      expect(expected.stages[0]?.clears[0]).toMatchObject({
+        minutes: 3,
+        squad: ['Alpha'],
+        usage: 50
+      })
+      expect(batch.mock.calls[0]![0].slice(4, 14)).toEqual(
+        Float64Array.of(-1, -1, -1, 1, 1, -1, -1, 0, 0, -1)
+      )
+      expect(batch.mock.calls[0]![0].slice(0, 4)).toEqual(
+        Float64Array.of(2, 2, 2, 2)
+      )
+      batch.mockReturnValueOnce(new Float64Array(16).fill(NaN))
+      expect(raidReport(hits, ['L4'])).toEqual(expected)
+      batch.mockImplementationOnce(() => {
+        throw Error('unavailable')
+      })
+      expect(raidReport(hits, ['L4'])).toEqual(expected)
+      batch.mockClear()
+      raidReport(hits.slice(0, 511), ['L4'])
+      expect(batch).not.toHaveBeenCalled()
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
   it('reduces complete stages and individual clears in one batch, retaining side order and names', () => {
     const hits = [
       ...Array.from({ length: 508 }, () => hit()),
