@@ -1,3 +1,4 @@
+import { compareHerald } from './herald-parity.mjs'
 import { compareEncounterMeans } from './encounter-parity.mjs'
 import { compareBossHourly } from './boss-hourly-parity.mjs'
 import {
@@ -929,12 +930,15 @@ if (!wasmSpecifier) {
   timeWarTeams(warTeam)
   const encounterMeans = plannerBatch('encounter_means')
   const hourly = plannerBatch('boss_hourly')
+  const herald = plannerBatch('herald_top')
   compareOfficerChoices(
     plannerBatch('officer_choices'),
     plannerBatch('lineup_missing')
   )
   registerWasmSolver(null)
   compareBossHourly(hourly)
+  registerWasmSolver(null)
+  compareHerald(herald)
   registerWasmSolver(null)
   compareEncounterMeans(encounterMeans)
   registerWasmSolver(null)
