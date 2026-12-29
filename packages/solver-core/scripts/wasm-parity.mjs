@@ -1,6 +1,6 @@
 import { comparePlayerHistory } from './player-history-parity.mjs'
 import { compareSavedHistory } from './saved-history-parity.mjs'
-import { compareSessions } from './session-parity.mjs'
+import { compareSessions, compareSpend } from './session-parity.mjs'
 import { compareProjectionTokens } from './projection-token-parity.mjs'
 import { compareWarActivity } from './war-activity-parity.mjs'
 import { compareReliability } from './reliability-parity.mjs'
@@ -68,9 +68,10 @@ import {
 } from '../src/wasmLoader.ts'
 import { referenceReservations } from './reservation-reference.mjs'
 
-const wasmSpecifier = process.argv[2]
-  ? pathToFileURL(resolve(process.argv[2])).href
-  : undefined
+const wasmSpecifier =
+  process.argv[2] && !process.argv[2].startsWith('--bench-')
+    ? pathToFileURL(resolve(process.argv[2])).href
+    : undefined
 
 /** @type {Array<{ name: string; inputs: import('../src/solver.ts').SolverInputs }>} */
 const cases = [
@@ -1075,6 +1076,7 @@ if (!wasmSpecifier) {
   comparePlayerHistory(plannerBatch('player_history'))
   compareSavedHistory(plannerBatch('saved_history'))
   compareSessions(plannerBatch('season_events'))
+  compareSpend(plannerBatch('spend_windows'))
   compareInvestments(plannerBatch('investment_scores'))
   compareProgressionChoices(plannerBatch('progression_choices'))
   compareReachablePaths(

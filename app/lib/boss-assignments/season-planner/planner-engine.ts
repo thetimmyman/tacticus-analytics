@@ -1,4 +1,4 @@
-import { seasonEvents } from './season-events.ts'
+import { seasonEvents, spendWindows, windowSpend } from './season-events.ts'
 import {
   type ProgressionConfig,
   nextStage as nextStageFromConfig
@@ -331,7 +331,8 @@ export function planSeason(args: {
 
   ensureActiveStage()
 
-  for (const event of events) {
+  const windows = spendWindows(events, args.options.stamina)
+  for (const [index, event] of events.entries()) {
     const player = playerById.get(event.playerId)
     if (!player) continue
 
@@ -357,12 +358,21 @@ export function planSeason(args: {
 
     const available = Math.max(0, Math.trunc(playerState.token.available))
 
-    const requiredResult = computeRequiredSpend({
-      state: playerState.token,
-      settings: args.options.stamina,
-      at: event.at,
-      nextAt
-    })
+    const requiredResult =
+      (windows &&
+        windowSpend(
+          windows,
+          index,
+          playerState.token,
+          event.at,
+          args.options.stamina.regenerationSeconds * 1000
+        )) ??
+      computeRequiredSpend({
+        state: playerState.token,
+        settings: args.options.stamina,
+        at: event.at,
+        nextAt
+      })
 
     if (requiredResult.unavoidableWaste) {
       warnings.push(

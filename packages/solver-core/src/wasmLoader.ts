@@ -1,6 +1,7 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
+  spend_windows?(rows: Float64Array, tick: number, max: number): Float64Array
   season_events?(
     rows: Float64Array,
     players: number,
@@ -787,6 +788,7 @@ export function plannerBatch<
     | 'player_history'
     | 'saved_history'
     | 'season_events'
+    | 'spend_windows'
     | 'boss_hourly'
     | 'boss_loops'
     | 'historical_performance'

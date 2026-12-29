@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { computeRequiredSpend } from '../../../app/lib/boss-assignments/season-planner/planner-engine.ts'
 import {
+  spendWindows,
+  windowSpend,
   seasonEvents,
   batchEvents
 } from '../../../app/lib/boss-assignments/season-planner/season-events.ts'
@@ -41,6 +44,58 @@ export function compareSessions(run) {
         return times.sort((a, b) => a - b)[25].toFixed(1)
       }
       console.log(size, median(original), median(native))
+    }
+  }
+}
+
+export function compareSpend(run) {
+  assert.equal(typeof run, 'function')
+  const settings = { max: 3, regenerationSeconds: 43200, amountPerTick: 1 }
+  const tick = settings.regenerationSeconds * 1000
+  for (const size of [255, 256, 1024, 4096]) {
+    const events = Array.from({ length: size }, (_, i) => {
+      const at = 1700000000000 + i * 1000
+      const available = i % 4
+      const phase = [1, tick / 2, tick][Math.floor(i / 4) % 3]
+      const gap = [0, tick - 1, tick, tick + 1, tick * 1.5, tick * 2, tick * 4][
+        Math.floor(i / 12) % 7
+      ]
+      return {
+        at,
+        nextAt: at + gap,
+        settings,
+        state: { available, nextRegenAt: available === 3 ? null : at + phase }
+      }
+    })
+    const original = () => events.map((event) => computeRequiredSpend(event))
+    const batch = () => {
+      const windows = spendWindows(events, settings, run)
+      if (!windows) return null
+      return events.map(({ state, at }, i) =>
+        windowSpend(windows, i, state, at, tick)
+      )
+    }
+    if (size < 256) {
+      assert.equal(batch(), null)
+      continue
+    }
+    assert.deepStrictEqual(batch(), original())
+    if (process.argv.includes('--bench-spend')) {
+      const median = (fn) => {
+        const times = []
+        for (let i = 0; i < 51; i++) {
+          const start = performance.now()
+          for (let j = 0; j < 10; j++) fn()
+          if (i >= 10) times.push((performance.now() - start) * 100)
+        }
+        return times.sort((a, b) => a - b)[20].toFixed(1)
+      }
+      console.log(
+        'spend sessions, simulator µs, packed batch µs',
+        size,
+        median(original),
+        median(batch)
+      )
     }
   }
 }

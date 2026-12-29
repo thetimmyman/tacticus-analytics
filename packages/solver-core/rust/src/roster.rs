@@ -1,5 +1,6 @@
 //! Summary-only season simulation for a batch of alternative guild rosters.
 //! The caller preorders events with the runtime's locale and resolves damage once.
+use crate::session::SpendWindow;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -61,7 +62,18 @@ impl Stamina {
         self.spent += count;
     }
 
-    fn required(&self, season: &Season, next: i64) -> usize {
+    fn required(&self, season: &Season, next: i64, window: Option<SpendWindow>) -> usize {
+        if let Some(w) = window {
+            // Imported clocks may be delayed by more than one period.
+            if self
+                .next
+                .is_none_or(|t| t <= self.at.saturating_add(season.tick))
+            {
+                let extra = self.next.is_some_and(|t| t <= w.cutoff);
+                let hold = (w.hold - i64::from(extra)).max(0) as usize;
+                return self.available.saturating_sub(hold);
+            }
+        }
         for count in 0..self.available {
             let mut trial = *self;
             trial.spend(season, count);
@@ -113,9 +125,10 @@ impl Raid {
         state: &mut Stamina,
         player: &Player,
         next: i64,
+        window: Option<SpendWindow>,
     ) -> Option<()> {
         let available = state.available;
-        let required = state.required(season, next);
+        let required = state.required(season, next, window);
         // Failed required attempts never increase the optional allowance.
         for (budget, mult) in [(required, 0.), (available - required, season.mult)] {
             for _ in 0..budget {
@@ -144,7 +157,25 @@ impl Raid {
 }
 
 impl Season {
+    fn windows(&self) -> Vec<SpendWindow> {
+        if self.groups.len() < 2
+            || self.events.len() < 16
+            || self.events.iter().any(|&(at, _, next)| at < 0 || next < at)
+        {
+            return vec![];
+        }
+        self.events
+            .iter()
+            .map(|&(at, _, next)| SpendWindow::new(at, next, self.tick, self.max))
+            .collect()
+    }
+
+    #[cfg(test)]
     fn project(&self, group: &[usize]) -> Option<[f64; 9]> {
+        self.project_group(group, &[])
+    }
+
+    fn project_group(&self, group: &[usize], windows: &[SpendWindow]) -> Option<[f64; 9]> {
         let mut states = vec![None; self.players.len()];
         for &id in group {
             let player = self.players.get(id)?;
@@ -160,7 +191,7 @@ impl Season {
             ..Raid::default()
         };
         raid.advance(self)?;
-        for &(at, id, next) in &self.events {
+        for (index, &(at, id, next)) in self.events.iter().enumerate() {
             let Some(state) = states.get_mut(id)? else {
                 continue;
             };
@@ -168,7 +199,13 @@ impl Season {
                 return None;
             }
             raid.waste += state.advance(self, at);
-            raid.session(self, state, &self.players[id], next)?;
+            raid.session(
+                self,
+                state,
+                &self.players[id],
+                next,
+                windows.get(index).copied(),
+            )?;
         }
         for state in states.iter_mut().flatten() {
             raid.waste += state.advance(self, self.end);
@@ -197,8 +234,9 @@ pub fn roster_summaries(input: &str) -> Vec<f64> {
         return vec![];
     }
     let mut result = Vec::with_capacity(season.groups.len() * 9);
+    let windows = season.windows();
     for group in &season.groups {
-        let Some(row) = season.project(group) else {
+        let Some(row) = season.project_group(group, &windows) else {
             return vec![];
         };
         result.extend(row);
@@ -228,6 +266,27 @@ mod tests {
             events: vec![(0, 0, 40)],
             hp: vec![[5., 0., 8.], [10., 0., 0.]],
             edges: vec![[Some((1, true)); 2]; 2],
+        }
+    }
+    #[test]
+    fn shared_windows_match_trials_across_regen_phases() {
+        let s = fixture();
+        for available in 0..=s.max {
+            for phase in 1..=12 {
+                let state = Stamina {
+                    at: 0,
+                    available,
+                    next: (available < s.max).then_some(phase),
+                    spent: 0,
+                };
+                for end in 0..=50 {
+                    let w = SpendWindow::new(0, end, s.tick, s.max);
+                    assert_eq!(
+                        state.required(&s, end, Some(w)),
+                        state.required(&s, end, None)
+                    );
+                }
+            }
         }
     }
     #[test]

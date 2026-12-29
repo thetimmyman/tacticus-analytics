@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { seasonEvents } from './season-events'
+import { seasonEvents, spendWindows, windowSpend } from './season-events'
 import {
   planSeason,
   type EncounterId,
@@ -481,5 +481,47 @@ describe('planSeason — officer-skipped prime from the sequence seam', () => {
       actions.some((a) => a.stageCode === 'L1' && a.encounterId === 1)
     ).toBe(true)
     expect(actions.some((a) => a.stageCode === 'L2')).toBe(true)
+  })
+})
+
+describe('session spend windows', () => {
+  it('leaves small, unsupported and invalid batches on the simulator', () => {
+    const events = Array.from({ length: 256 }, () => ({
+      at: 1000,
+      nextAt: 3500
+    }))
+    const settings = { max: 3, amountPerTick: 1, regenerationSeconds: 1 }
+    let calls = 0
+    const run = () => {
+      calls++
+      return new Float64Array(512)
+    }
+    expect(spendWindows(events.slice(1), settings, run)).toBeNull()
+    expect(
+      spendWindows(events, { ...settings, amountPerTick: 2 }, run)
+    ).toBeNull()
+    expect(calls).toBe(0)
+    expect(spendWindows(events, settings, run)).toBeNull()
+    expect(calls).toBe(1)
+    expect(
+      spendWindows(events, settings, () => {
+        throw Error('trap')
+      })
+    ).toBeNull()
+  })
+  it('counts the boundary tick and preserves unavoidable waste', () => {
+    const windows = new Float64Array([1, 1500, -1, 1000])
+    const state = { available: 2, nextRegenAt: 1500 }
+    expect(windowSpend(windows, 0, state, 1000, 1000)).toEqual({
+      required: 2,
+      unavoidableWaste: false
+    })
+    expect(windowSpend(windows, 1, state, 1000, 1000)).toEqual({
+      required: 2,
+      unavoidableWaste: true
+    })
+    expect(
+      windowSpend(windows, 0, { ...state, nextRegenAt: 2001 }, 1000, 1000)
+    ).toBeNull()
   })
 })

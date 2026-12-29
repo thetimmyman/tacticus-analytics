@@ -107,3 +107,73 @@ export function seasonEvents(
       sessionsByPlayer.get(playerId)?.[sessionIndex + 1] ?? options.seasonEndAt
   }))
 }
+
+// Spending changes the clock phase, so batch only the invariant part of each
+// interval. Resolve the live bank after earlier attacks have actually landed.
+export function spendWindows(
+  events: Pick<SeasonEvent, 'at' | 'nextAt'>[],
+  settings: PlannerOptions['stamina'],
+  run = plannerBatch('spend_windows')
+): Float64Array | null {
+  if (
+    !run ||
+    events.length < 256 ||
+    events.length > 200_000 ||
+    settings.amountPerTick !== 1 ||
+    !Number.isSafeInteger(settings.max) ||
+    settings.max < 1 ||
+    settings.max > 100 ||
+    !Number.isSafeInteger(settings.regenerationSeconds) ||
+    settings.regenerationSeconds < 1
+  )
+    return null
+  const tick = settings.regenerationSeconds * 1000
+  try {
+    const rows = new Float64Array(events.length * 2)
+    for (let i = 0; i < events.length; i++) {
+      rows[i * 2] = events[i]!.at
+      rows[i * 2 + 1] = events[i]!.nextAt
+    }
+    const out = run(rows, tick, settings.max)
+    if (out.length !== rows.length) return null
+    for (let i = 0; i < out.length; i += 2) {
+      const hold = out[i]!
+      const cutoff = out[i + 1]!
+      if (
+        !Number.isSafeInteger(hold) ||
+        hold > settings.max ||
+        !Number.isSafeInteger(cutoff) ||
+        cutoff < rows[i]! ||
+        cutoff >= rows[i]! + tick ||
+        cutoff + (settings.max - hold) * tick !== rows[i + 1]!
+      )
+        return null
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+export function windowSpend(
+  windows: Float64Array,
+  index: number,
+  state: PlannerPlayer['tokenState'],
+  at: number,
+  tick: number
+) {
+  const { available, nextRegenAt } = state
+  if (
+    nextRegenAt !== null &&
+    (!Number.isSafeInteger(nextRegenAt) ||
+      nextRegenAt <= at ||
+      nextRegenAt > at + tick)
+  )
+    return null
+  const extra = nextRegenAt !== null && nextRegenAt <= windows[index * 2 + 1]!
+  const hold = windows[index * 2]! - Number(extra)
+  return {
+    required: Math.max(0, available - Math.max(0, hold)),
+    unavoidableWaste: available > 0 && hold < 0
+  }
+}
