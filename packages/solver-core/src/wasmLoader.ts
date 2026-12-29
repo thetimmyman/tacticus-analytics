@@ -198,6 +198,11 @@ export interface SolverWasmModule {
   recap_stages?(rows: Float64Array): Float64Array
   recap_activity?(rows: Float64Array): Float64Array
   war_activity?(rows: Float64Array, team: number): Float64Array
+  atlas_rank?(
+    sizes: Uint32Array,
+    scores: Float64Array,
+    limit: number
+  ): Uint32Array
   atlas_best?(cells: Uint32Array, scores: Float64Array): Uint32Array
   atlas_cells?(
     cells: Uint32Array,
@@ -783,6 +788,7 @@ export function plannerBatch<
     | 'recap_stages'
     | 'recap_activity'
     | 'war_activity'
+    | 'atlas_rank'
     | 'atlas_best'
     | 'encounter_projections'
     | 'unified_encounters'

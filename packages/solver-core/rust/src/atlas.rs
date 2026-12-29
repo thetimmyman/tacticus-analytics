@@ -16,28 +16,76 @@ pub fn atlas_cells(cells: &[u32], scores: &[f64], groups: usize) -> Vec<u32> {
         };
         bucket.push(i as u32);
     }
-    // Source order breaks ties, including +0 and -0, even across the cutoff.
-    let compare = |&a: &u32, &b: &u32| {
-        let (i, j) = (2 * a as usize, 2 * b as usize);
-        scores[j]
-            .partial_cmp(&scores[i])
-            .unwrap()
-            .then_with(|| scores[j + 1].partial_cmp(&scores[i + 1]).unwrap())
-            .then(a.cmp(&b))
-    };
     let mut result = Vec::with_capacity(cells.len().min(groups * 50));
     for mut bucket in buckets {
         if bucket.is_empty() {
             return vec![];
         }
-        if bucket.len() > 50 {
-            bucket.select_nth_unstable_by(50, compare);
-            bucket.truncate(50);
-        }
-        bucket.sort_unstable_by(compare);
+        rank_prefix(&mut bucket, scores, 50);
         result.extend(bucket);
     }
     result
+}
+
+// Source order breaks ties, including +0 and -0, even across the cutoff.
+fn rank_prefix(bucket: &mut Vec<u32>, scores: &[f64], limit: usize) {
+    let by_score = |&a: &u32, &b: &u32| {
+        let (i, j) = (2 * a as usize, 2 * b as usize);
+        scores[j]
+            .partial_cmp(&scores[i])
+            .unwrap()
+            .then_with(|| scores[j + 1].partial_cmp(&scores[i + 1]).unwrap())
+    };
+    if bucket.len() <= limit {
+        bucket.sort_by(by_score);
+        return;
+    }
+    let compare = |a: &u32, b: &u32| by_score(a, b).then(a.cmp(b));
+    bucket.select_nth_unstable_by(limit, compare);
+    bucket.truncate(limit);
+    bucket.sort_unstable_by(compare);
+}
+
+/// Contiguous boss groups, each scored by descending P90 then optional mean.
+/// The live aggregate uses a zero secondary score and caps before deduplication.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn atlas_rank(sizes: &[u32], scores: &[f64], limit: usize) -> Vec<u32> {
+    if sizes.len() > 512
+        || scores.len() > 200_000
+        || limit == 0
+        || scores.iter().any(|v| !v.is_finite())
+    {
+        return vec![];
+    }
+    let mut result = Vec::new();
+    let mut start = 0;
+    for &size in sizes {
+        if size == 0 || size > 100_000 {
+            return vec![];
+        }
+        let end = start + size;
+        if end as usize * 2 > scores.len() {
+            return vec![];
+        }
+        let mut group = (start..end).collect();
+        rank_prefix(&mut group, scores, limit);
+        result.extend(group);
+        start = end;
+    }
+    if start as usize * 2 != scores.len() {
+        return vec![];
+    }
+    result
+}
+
+#[test]
+fn boss_prefix_preserves_source_ties_and_group_boundaries() {
+    let scores = [1., 2., 1., 3., 1., 2., -0., 0., 0., 0.];
+    assert_eq!(atlas_rank(&[3, 2], &scores, 2), [1, 0, 3, 4]);
+    assert_eq!(atlas_rank(&[3, 2], &scores, 5), [1, 0, 2, 3, 4]);
+    assert!(atlas_rank(&[4], &scores, 2).is_empty());
+    assert!(atlas_rank(&[u32::MAX], &scores, 2).is_empty());
+    assert!(atlas_rank(&[1], &[f64::NAN, 0.], 1).is_empty());
 }
 
 /// Winners in first-appearance order. Slot zero marks excluded rows.

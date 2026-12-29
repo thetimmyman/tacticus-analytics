@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { rankBossGroups } from '../../../app/lib/meta/boss-ranking.ts'
 import { registerWasmSolver } from '../src/wasmLoader.ts'
 import {
   topAtlasRows,
@@ -6,6 +7,69 @@ import {
   filterMetaAtlasRowsForCell,
   compareMetaAtlasRowsByStrength
 } from '../../../app/lib/meta/meta-atlas-compositions.ts'
+
+export function compareBossRanking(rank) {
+  let calls = 0
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    atlas_rank(...args) {
+      calls++
+      return rank(...args)
+    }
+  })
+  try {
+    for (const [count, bosses, limit] of [
+      [4096, 1, 60],
+      [20000, 1, 60],
+      [16384, 8, undefined],
+      [20000, 8, undefined]
+    ]) {
+      const groups = Array.from({ length: bosses }, (_, boss) =>
+        Array.from({ length: count / bosses }, (_, i) => ({
+          boss,
+          i,
+          damage_p90: i % 17 ? (i * 7919) % 503 : null,
+          damage_avg: i % 13 ? i % 97 : null
+        }))
+      )
+      const scalar = () =>
+        groups.map((group) =>
+          group
+            .slice()
+            .sort((a, b) =>
+              limit
+                ? (b.damage_p90 || 0) - (a.damage_p90 || 0)
+                : (b.damage_p90 ?? -1) - (a.damage_p90 ?? -1) ||
+                  (b.damage_avg ?? -1) - (a.damage_avg ?? -1)
+            )
+            .slice(0, limit)
+        )
+      const expected = scalar()
+      function median(run) {
+        const times = []
+        for (let j = 0; j < 11; j++) {
+          const start = performance.now()
+          const actual = run()
+          times.push(performance.now() - start)
+          assert.deepEqual(actual, expected)
+        }
+        return times.sort((a, b) => a - b)[5].toFixed(3)
+      }
+      console.log(
+        'Boss ranking including packing and index lookup, median ms',
+        {
+          count,
+          bosses,
+          baseline: median(scalar),
+          packed: median(() => rankBossGroups(groups, count, limit))
+        }
+      )
+    }
+    assert.equal(calls, 44)
+  } finally {
+    registerWasmSolver(null)
+  }
+}
 
 export function compareAtlasCells(rank) {
   assert.equal(typeof rank, 'function')

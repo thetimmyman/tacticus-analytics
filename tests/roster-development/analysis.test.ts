@@ -9,6 +9,43 @@ import {
 const buildRoster = (heroes: string[]) => new Set(heroes.map(normalizeUnitName))
 
 describe('analyzeRoster', () => {
+  it('ranks all bosses together and preserves coverage and close-team ties', () => {
+    const teams = Array.from({ length: 16384 }, (_, i) => ({
+      boss_type: 'Boss' + (i % 2),
+      team_composition: ['A, B', 'A, C', 'C, D', 'A, B, C'][i % 4]!,
+      damage_p90: i % 5 || null,
+      damage_avg: i % 7,
+      attack_count: i
+    }))
+    const input = {
+      teams,
+      roster: buildRoster(['A', 'B']),
+      memberRosters: [buildRoster(['A', 'B']), buildRoster(['C'])]
+    }
+    const expected = analyzeRoster(input)
+    const rank = vi.fn(() => {
+      // The two interleaved bosses are packed in first-appearance order.
+      return Uint32Array.from(
+        ['Boss0', 'Boss1'].flatMap((boss, g) =>
+          expected.recommendations_by_boss
+            .find((b) => b.boss_type === boss)!
+            .lineups.map((row) => g * 8192 + Math.floor(row.attack_count! / 2))
+        )
+      )
+    })
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      atlas_rank: rank
+    })
+    try {
+      expect(analyzeRoster(input)).toEqual(expected)
+      expect(rank).toHaveBeenCalledTimes(1)
+      rank.mockReturnValue(new Uint32Array(16384))
+      expect(analyzeRoster(input)).toEqual(expected)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
   it('ranks missing heroes by impact', () => {
     const roster = buildRoster(['Eldryon', 'Bellator', 'Calandis'])
     const teams: MetaAtlasTeam[] = [

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { eligibleBossRanking } from '@/app/lib/meta/boss-ranking'
 import { completeRows } from '@/app/lib/analytics/complete-rows'
 import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import { db, serviceDb } from '@/app/lib/db'
@@ -316,7 +317,11 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
       }
     }
 
-    if (memberRosters.length && selectedTeams.length) await initNodeSolver()
+    if (
+      (memberRosters.length && selectedTeams.length) ||
+      eligibleBossRanking(selectedTeams.length)
+    )
+      await initNodeSolver()
     const analysis = analyzeRoster({
       teams: selectedTeams,
       roster: rosterSet,

@@ -1,4 +1,5 @@
 import { lineupSummary } from '@/app/lib/meta/lineup-ownership'
+import { rankBossGroups } from '@/app/lib/meta/boss-ranking'
 import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import { normalizeIdentifier } from '@/app/lib/utils/normalize'
 
@@ -206,30 +207,33 @@ export function analyzeRoster({
   }
   const coverage: BossCoverage[] = []
   const recommendations: BossRecommendations[] = []
-  for (const [boss_type, lineups] of lineupsByBoss) {
-    lineups.sort(byBenchmark)
-    const available = lineups.filter((row) => row.complete_rosters > 0)
-    const close = lineups
-      .filter((row) => row.fewest_missing === 1 || row.fewest_missing === 2)
-      .sort(
-        (a, b) =>
-          (a.fewest_missing ?? 0) - (b.fewest_missing ?? 0) || byBenchmark(a, b)
-      )
+  const ranked = rankBossGroups([...lineupsByBoss.values()], rows.length)
+  for (const [boss_type, group] of lineupsByBoss) {
+    const lineups = ranked?.[coverage.length] ?? group.sort(byBenchmark)
+    const available: TeamRecommendation[] = []
+    const oneMissing: TeamRecommendation[] = []
+    const twoMissing: TeamRecommendation[] = []
+    let covered = 0
+    // Preserve benchmark order within each tier without a second sort.
+    for (const row of lineups) {
+      if (row.complete_rosters > 0) available.push(row)
+      if (row.fewest_missing === 1) oneMissing.push(row)
+      if (row.fewest_missing === 2) twoMissing.push(row)
+      if (row.fewest_missing !== null && !row.missing_units.length) covered++
+    }
     const coverage_pct = Math.round((100 * available.length) / lineups.length)
     coverage.push({
       boss_type,
       teams_analyzed: lineups.length,
       teams_available: available.length,
-      teams_covered: lineups.filter(
-        (row) => row.fewest_missing !== null && !row.missing_units.length
-      ).length,
+      teams_covered: covered,
       coverage_pct
     })
     recommendations.push({
       boss_type,
       lineups,
       available_teams: available.slice(0, maxRecommendationsPerBoss),
-      close_teams: close.slice(0, maxCloseTeamsPerBoss),
+      close_teams: oneMissing.concat(twoMissing).slice(0, maxCloseTeamsPerBoss),
       coverage_pct
     })
   }

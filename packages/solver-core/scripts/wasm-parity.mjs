@@ -3,7 +3,11 @@ import { compareSavedHistory } from './saved-history-parity.mjs'
 import { compareProjectionTokens } from './projection-token-parity.mjs'
 import { compareWarActivity } from './war-activity-parity.mjs'
 import { compareReliability } from './reliability-parity.mjs'
-import { compareAtlasCells, compareAtlasBest } from './atlas-parity.mjs'
+import {
+  compareAtlasCells,
+  compareAtlasBest,
+  compareBossRanking
+} from './atlas-parity.mjs'
 import { compareTrends } from './season-trends-parity.mjs'
 import { comparePrefixes } from './roster-prefix-parity.mjs'
 import {
@@ -892,6 +896,8 @@ assert.deepEqual(
 )
 const warActivity = plannerBatch('war_activity')
 assert.ok(warActivity, 'Missing war_activity')
+const atlasRank = plannerBatch('atlas_rank')
+assert.ok(atlasRank, 'Missing atlas_rank')
 const atlasBest = plannerBatch('atlas_best')
 assert.ok(atlasBest, 'Missing atlas_best')
 const atlasCells = plannerBatch('atlas_cells')
@@ -1293,6 +1299,7 @@ console.log(
 compareReliability(reliability)
 compareAtlasCells(atlasCells)
 compareAtlasBest(atlasBest)
+compareBossRanking(atlasRank)
 compareWarActivity(warActivity)
 async function compareBriefing(batch) {
   assert.deepEqual(
