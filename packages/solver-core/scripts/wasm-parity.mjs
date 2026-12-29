@@ -373,6 +373,24 @@ assert.equal(tokensAtWithWasm(2.5, 1, 10, 3, 10), 2.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 20, 3, 10), 3)
 assert.equal(tokensAtWithWasm(1, 3, 10, 3, 10), 0)
 
+const awardBatch = plannerBatch('award_totals')
+assert.ok(awardBatch, 'Missing award_totals')
+for (let players = 1; players <= 30; players++) {
+  const rows = [],
+    expected = []
+  for (let id = 0; id < players; id++) {
+    const hp = 100 + id
+    rows.push(id, 0, hp, id, -1, 0)
+    rows.push(id, hp - 1, hp, id, hp, hp)
+    rows.push(id, hp + 1, hp, id, 7, 0)
+    expected.push(2 * hp + 8, 3, 1, 2, 2)
+  }
+  assert.deepEqual(
+    awardBatch(Float64Array.from(rows), players),
+    Float64Array.from(expected)
+  )
+}
+
 const historicalBatch = plannerBatch('historical_sweeps')
 assert.ok(historicalBatch, 'Missing historical_sweeps')
 {

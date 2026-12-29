@@ -386,6 +386,16 @@ describe('solver-core WASM parity script', () => {
     __dirname,
     '../../../packages/solver-core/scripts/economy-reference.mjs'
   )
+  const awardExport = `function award_totals(rows, players) {
+    const out = new Float64Array(players * 5)
+    for (let i=0; i<rows.length; i+=3) {
+      const j=rows[i]*5, hit=rows[i+1], max=rows[i+2]
+      if (hit<=0) out[j+4]++
+      else if (hit<max) out[j+2]++
+      else {out[j]+=hit; out[j+1]++; if (max) out[j+3]++}
+    }
+    return out
+  }`
   const sweepExport = `function historical_sweeps(groups, hits) {
     const result = []
     let offset = 0
@@ -680,6 +690,7 @@ export { fallbackPerformance as token_performance } from ${JSON.stringify(pathTo
 export ${warExport}
 export ${swapExport}
 export ${sweepExport}
+export ${awardExport}
 export ${progressionExport}
 ${reservationExport}
 let initialized = false
@@ -726,6 +737,7 @@ exports.token_performance = require(${JSON.stringify(performanceReference)}).fal
 exports.war_ranking = ${warExport}
 exports.team_swaps = ${swapExport}
 exports.historical_sweeps = ${sweepExport}
+exports.award_totals = ${awardExport}
 exports.progression_edges = ${progressionExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
 exports.solve_raid_assignments_json = function (inputJson) {

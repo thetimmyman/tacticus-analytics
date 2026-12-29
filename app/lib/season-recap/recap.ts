@@ -1,4 +1,5 @@
 import 'server-only'
+import { awardTotals } from './award-totals'
 
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import {
@@ -181,7 +182,7 @@ export async function guildRecap(
 ): Promise<RecapMessage | null> {
   const id = String(season)
   const [awards, raid, style, labels] = await Promise.all([
-    loadVOTLWData(db, code, id),
+    loadVOTLWData(db, code, id, awardTotals),
     fetchRaid(db, code, id, levelsFor(season)),
     loadStyle(db, code),
     getMemberLabelMap()
@@ -224,7 +225,7 @@ async function clusterGuild(
 ): Promise<ClusterGuild> {
   const id = String(season)
   const [awards, raid] = await Promise.all([
-    loadVOTLWData(db, guild.guild_code, id),
+    loadVOTLWData(db, guild.guild_code, id, awardTotals),
     fetchRaid(db, guild.guild_code, id, levelsFor(season))
   ])
   const winner = awards.playerPoints[0]
