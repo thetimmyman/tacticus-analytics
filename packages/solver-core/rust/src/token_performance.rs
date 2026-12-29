@@ -75,9 +75,17 @@ fn add(totals: &mut [f64], index: usize, damage: f64) {
 /// Each group carries ordinary damage/count, cluster and guild references,
 /// then its length in the packed list of finishing hits.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
-pub fn historical_sweeps(groups: &[f64], mut finishes: &[f64]) -> Vec<f64> {
+pub fn historical_sweeps(groups: &[f64], finishes: &[f64]) -> Vec<f64> {
+    adjusted_attempts(groups, finishes, 1)
+}
+
+fn adjusted_attempts(groups: &[f64], mut finishes: &[f64], minimum: usize) -> Vec<f64> {
     let (groups, tail) = groups.as_chunks::<5>();
-    if !tail.is_empty() || groups.len() > finishes.len() || finishes.len() > 1_000_000 {
+    if !tail.is_empty()
+        || groups.len() > 1_000_000
+        || groups.len() * minimum > finishes.len()
+        || finishes.len() > 1_000_000
+    {
         return Vec::new();
     }
     let mut result = Vec::with_capacity(groups.len() * 4);
@@ -89,7 +97,7 @@ pub fn historical_sweeps(groups: &[f64], mut finishes: &[f64]) -> Vec<f64> {
             || count < 0.0
             || (count == 0.0 && total != 0.0)
             || length.fract() != 0.0
-            || !(1.0..=finishes.len() as f64).contains(&length)
+            || !(minimum as f64..=finishes.len() as f64).contains(&length)
         {
             return Vec::new();
         }
@@ -129,6 +137,78 @@ pub fn historical_sweeps(groups: &[f64], mut finishes: &[f64]) -> Vec<f64> {
     result
 }
 
+// Each length delimits one candidate or player in insertion order.
+fn valid_lengths(lengths: &[u32], rows: usize) -> bool {
+    rows <= 1_000_000
+        && lengths.len() <= 1_000_000
+        && lengths.iter().map(|&n| u64::from(n)).sum::<u64>() == rows as u64
+}
+
+/// Emit hits and weighted percentage followed by adjusted target pairs per sample.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn season_scores(lengths: &[u32], rows: &[f64], finishes: &[f64]) -> Vec<f64> {
+    let (targets, tail) = rows.as_chunks::<5>();
+    if !tail.is_empty() || !valid_lengths(lengths, targets.len()) {
+        return vec![];
+    }
+    let adjusted = adjusted_attempts(rows, finishes, 0);
+    if adjusted.is_empty() {
+        return vec![];
+    }
+    let mut out = Vec::with_capacity(lengths.len() * 2 + adjusted.len());
+    let mut start = 0;
+    for &length in lengths {
+        let end = start + length as usize;
+        let values = &adjusted[start * 4..end * 4];
+        let mut hits = 0.;
+        let mut weighted = 0.;
+        for (target, pair) in targets[start..end].iter().zip(values.chunks_exact(4)) {
+            let reference = target[2];
+            let count = pair[1];
+            if reference > 0. && count > 0. {
+                hits += count;
+                weighted += (pair[0] / count / reference - 1.) * count;
+            }
+        }
+        out.extend([
+            hits,
+            if hits > 0. {
+                weighted * 100. / hits
+            } else {
+                0.
+            },
+        ]);
+        out.extend_from_slice(values);
+        start = end;
+    }
+    out
+}
+
+/// Unscored targets carry zero weight. Preserve multiplication and addition order.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn target_scores(lengths: &[u32], rows: &[f64]) -> Vec<f64> {
+    let (mut targets, tail) = rows.as_chunks::<2>();
+    if !tail.is_empty() || !valid_lengths(lengths, targets.len()) {
+        return vec![];
+    }
+    let mut out = Vec::with_capacity(lengths.len() * 2);
+    for &length in lengths {
+        let (player, rest) = targets.split_at(length as usize);
+        targets = rest;
+        let mut weight = 0.;
+        let mut weighted = 0.;
+        for &[tokens, score] in player {
+            if !tokens.is_finite() || tokens < 0. || !score.is_finite() {
+                return vec![];
+            }
+            weight += tokens;
+            weighted += score * tokens;
+        }
+        out.extend([weight, if weight > 0. { weighted / weight } else { 0. }]);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{historical_sweeps, token_performance};
@@ -155,5 +235,26 @@ mod tests {
         );
         assert!(token_performance(&rows, &[10., 0.], 1).is_empty());
         assert!(token_performance(&rows, &[10.], 2).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod score_tests {
+    use super::*;
+    #[test]
+    fn independent_samples_and_missing_denominators() {
+        let rows = [20., 2., 8., 12., 3., 10., 1., 0., 5., 0.];
+        assert_eq!(
+            season_scores(&[1, 1], &rows, &[9., 10., 12.]),
+            [4., 31.25, 42., 4., 32., 3., 0., 0., 10., 1., 10., 1.]
+        );
+        assert!(season_scores(&[1], &rows, &[]).is_empty());
+        assert!(season_scores(&[2], &rows, &[9.]).is_empty());
+        assert_eq!(
+            target_scores(&[2, 0, 1], &[1., 2., 3., 0., 0., 0.]),
+            [4., 0.5, 0., 0., 0., 0.]
+        );
+        assert!(target_scores(&[u32::MAX, 2], &[1., 1.]).is_empty());
+        assert!(target_scores(&[1], &[1., f64::NAN]).is_empty());
     }
 }

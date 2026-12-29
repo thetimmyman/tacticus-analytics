@@ -1110,3 +1110,58 @@ if (!wasmSpecifier) {
 console.log(
   `solver-core WASM parity verified across ${cases.length} solver and ${reservationCases} reservation cases via ${wasmSpecifier ?? 'the Node planning initializer'}`
 )
+
+{
+  const { weightedTargets } =
+    await import('../../../app/lib/guild-trends/weighted-targets.ts')
+  const { aggregateByPlayer } =
+    await import('../../../app/lib/boss-assignments/performance-leaderboard-aggregate.ts')
+  const batch = plannerBatch('target_scores')
+  assert.ok(batch)
+  const data = Object.fromEntries(
+    Array.from({ length: 32 }, (_, i) => [
+      'member' + i,
+      Object.fromEntries(
+        Array.from({ length: 64 }, (_, j) => [
+          'target' + j,
+          {
+            playerId: ' member' + i + ' ',
+            tokensSpent: j % 5,
+            score: i === 0 ? null : j % 7 === 0 ? NaN : j / 11,
+            expectedTokens: 1,
+            expectedDamage: j % 4 ? 10 : null,
+            tier: 'per_boss'
+          }
+        ])
+      )
+    ])
+  )
+  const start = performance.now()
+  const scores = await weightedTargets(data, async () => batch)
+  const elapsed = performance.now() - start
+  assert.deepEqual(
+    scores,
+    aggregateByPlayer(data).map(
+      ({ playerId, playerKey, playerName, weightedScore }) => ({
+        playerId,
+        playerKey,
+        playerName,
+        weightedScore
+      })
+    )
+  )
+  console.log(
+    '2048 target scores including packing and player lookup (ms)',
+    elapsed
+  )
+  const seasons = plannerBatch('season_scores')
+  assert.ok(seasons)
+  assert.deepEqual(
+    seasons(
+      Uint32Array.of(1, 1),
+      Float64Array.of(20, 2, 8, 12, 3, 10, 1, 0, 5, 0),
+      Float64Array.of(9, 10, 12)
+    ),
+    Float64Array.of(4, 31.25, 42, 4, 32, 3, 0, 0, 10, 1, 10, 1)
+  )
+}

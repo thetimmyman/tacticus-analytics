@@ -2,6 +2,7 @@ import type { HistoricalPerformanceEntry } from './types'
 import {
   indexHistory,
   type Attempts,
+  type Sample,
   type AggregationInput
 } from './history-index'
 import { applyQualifyingSweepException } from '@/app/lib/calculations/utils/sweep-helpers'
@@ -50,12 +51,12 @@ function rankedSample(attempts: Map<string, Attempts>, guild: string) {
   return { guild, attempts, hits, score: hits ? (weighted * 100) / hits : 0 }
 }
 
-function seasonSample(
-  candidates: Map<string, { targets: Map<string, Attempts>; count: number }>
-) {
+function seasonSample(candidates: Map<string, Sample>) {
   return [...candidates]
-    .map(([guild, { targets, count }]) => ({
-      ...rankedSample(targets, guild),
+    .map(([guild, { targets, count, ranking }]) => ({
+      ...(ranking
+        ? { ...ranking, guild, attempts: targets }
+        : rankedSample(targets, guild)),
       count
     }))
     .sort((a, b) => {

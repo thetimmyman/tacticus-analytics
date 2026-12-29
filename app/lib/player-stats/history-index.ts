@@ -26,7 +26,11 @@ export type Attempts = {
 }
 
 type Targets = Map<string, Attempts>
-type Sample = { count: number; targets: Targets }
+export type Sample = {
+  count: number
+  targets: Targets
+  ranking?: { hits: number; score: number }
+}
 
 function bucket<K, V>(map: Map<K, V>, key: K, create: () => V): V {
   let value = map.get(key)

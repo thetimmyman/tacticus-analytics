@@ -1,5 +1,8 @@
 import 'server-only'
 
+import { weightedTargets } from './weighted-targets'
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
+import { initNodeSolver } from '../boss-assignments/init-node-solver'
 import { appCache } from '@tacticus/app-core/app-cache'
 import { getGuildTokenPerformance } from '@/app/lib/data/guild-token-performance'
 import { aggregateByPlayer } from '@/app/lib/boss-assignments/performance-leaderboard-aggregate'
@@ -12,7 +15,7 @@ import {
 import type { TargetScoreRow } from '@/app/lib/calculations/experimental/player-season-rankings'
 import { sleep } from '@/app/lib/utils/async-timeout'
 
-/** Computed in TS because boss HP is a TS constant; an in-flight sentinel coalesces cold misses. */
+/** An in-flight sentinel coalesces cold misses. */
 
 const logger = createComponentLogger('lib.guild-trends.target-scores-batch')
 
@@ -38,7 +41,10 @@ async function computeSeason(
     includeHistoricalPlayers: true
   })
   const out: TargetScoreRow[] = []
-  for (const row of aggregateByPlayer(data)) {
+  const scores = await weightedTargets(data, async () =>
+    (await initNodeSolver()) ? plannerBatch('target_scores') : undefined
+  )
+  for (const row of scores ?? aggregateByPlayer(data)) {
     // Must be the Tacticus player id so the client name-join lines up.
     const userId = (row.playerId ?? row.playerKey ?? '').trim()
     if (!userId) continue

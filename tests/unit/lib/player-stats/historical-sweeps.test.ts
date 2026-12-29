@@ -90,3 +90,47 @@ describe('historical sweep batch', () => {
     )
   })
 })
+
+it('scores all historical candidates in one ordered batch without sweeps', async () => {
+  const { prepareSeasonScores } =
+    await import('@/app/lib/player-stats/historical-sweeps')
+  const seasons = Array.from({ length: 64 }, (_, i) => String(i))
+  const fixture = {
+    ...input,
+    seasons,
+    playerData: seasons.map((Season) => ({
+      ...row,
+      Season,
+      remainingHp: 5,
+      damageDealt: 15
+    })),
+    clusterAvgData: seasons.map((Season) => ({
+      ...input.clusterAvgData[0]!,
+      Season
+    }))
+  }
+  const index = indexHistory(fixture)
+  const batch = vi.fn(() =>
+    Float64Array.from(seasons.flatMap(() => [1, 50, 15, 1, 15, 1]))
+  )
+  probe.mockReturnValue(batch)
+  await prepareSeasonScores(index)
+  expect(batch).toHaveBeenCalledTimes(1)
+  expect(index.samples.get('63')?.candidates.get('A')?.ranking).toEqual({
+    hits: 1,
+    score: 50
+  })
+  expect(aggregateSeasonPerformance(fixture, index)).toEqual(
+    aggregateSeasonPerformance(fixture)
+  )
+
+  const corrupt = batch()
+  corrupt[corrupt.length - 1] = 2
+  probe.mockReturnValue(() => corrupt)
+  const retry = indexHistory(fixture)
+  await prepareSeasonScores(retry)
+  expect(retry.samples.get('0')?.candidates.get('A')?.ranking).toBeUndefined()
+  expect(
+    retry.samples.get('0')?.all.values().next().value?.adjusted
+  ).toBeUndefined()
+})

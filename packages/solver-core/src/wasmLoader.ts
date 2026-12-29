@@ -110,6 +110,12 @@ export interface SolverWasmModule {
     now: number
   ): Float64Array
   award_totals?(rows: Float64Array, players: number): Float64Array
+  season_scores?(
+    lengths: Uint32Array,
+    rows: Float64Array,
+    finishes: Float64Array
+  ): Float64Array
+  target_scores?(lengths: Uint32Array, rows: Float64Array): Float64Array
   historical_sweeps?(groups: Float64Array, finishes: Float64Array): Float64Array
   weekly_improvement?(
     rows: Float64Array,
@@ -736,6 +742,8 @@ export function plannerBatch<
     | 'candidate_fits'
     | 'roster_summaries'
     | 'historical_sweeps'
+    | 'season_scores'
+    | 'target_scores'
     | 'award_totals'
     | 'achievement_stats'
     | 'weekly_improvement'
