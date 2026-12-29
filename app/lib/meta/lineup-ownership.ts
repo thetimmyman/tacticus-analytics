@@ -1,4 +1,4 @@
-import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
+import { plannerBatch } from '../../../packages/solver-core/src/wasmLoader.ts'
 
 // Unit IDs are local to this call. Only probe units mentioned by a lineup.
 function ownershipBatch(
@@ -7,9 +7,21 @@ function ownershipBatch(
   rosters: Set<string>[]
 ) {
   const batch = plannerBatch(name)
+  if (!batch) return null
+  const packed = packOwnership(lineups, rosters)
+  if (!packed) return null
+  try {
+    const result = batch(...packed)
+    return result instanceof Uint32Array ? result : null
+  } catch {
+    return null
+  }
+}
+
+export function packOwnership(lineups: string[][], rosters: Set<string>[]) {
   const width = rosters.length
   const cells = lineups.length * width
-  if (!batch || !cells || cells > 1_000_000) return null
+  if (!cells || cells > 1_000_000) return null
   const total = lineups.reduce((n, team) => n + team.length, 0)
   if (total * width > 6_000_000) return null
   const offsets = new Uint32Array(lineups.length + 1)
@@ -32,12 +44,7 @@ function ownershipBatch(
     for (let j = 0; j < width; j++)
       owned[id * width + j] = Number(rosters[j]!.has(unit))
   }
-  try {
-    const result = batch(offsets, units, owned, width)
-    return result instanceof Uint32Array ? result : null
-  } catch {
-    return null
-  }
+  return [offsets, units, owned, width] as const
 }
 
 function missing(team: string[], roster: Set<string>) {

@@ -10,6 +10,7 @@ pub mod capability;
 pub mod economy;
 pub mod flow;
 pub mod lineup;
+pub mod officer;
 pub mod planner;
 pub mod progression;
 pub mod replay;

@@ -3,7 +3,7 @@
 
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
-import { lineupMissing } from '@/app/lib/meta/lineup-ownership'
+import { selectTemplates } from './select-templates'
 import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import {
   buildHeroCatalog,
@@ -364,8 +364,9 @@ async function prepareVerdicts(
   guildCode: string,
   season: string,
   bossTypes: string[],
-  names: string[]
+  groupsByMember: Map<string, Group[]>
 ) {
+  const names = [...groupsByMember.keys()]
   const { buckets, lineups, unitIds } = await loadAnalysisContext(
     supabase,
     season,
@@ -373,17 +374,30 @@ async function prepareVerdicts(
   )
   const rosters = await loadGuildRoster(supabase, guildCode, unitIds)
   if (lineups.length && rosters.size) await initNodeSolver()
-  const missing = lineupMissing(
+  const requests = names.flatMap((name, member) =>
+    (groupsByMember.get(name) ?? []).map((group) => ({
+      group,
+      member,
+      usedHash: group.usedHash,
+      // Primes share the main's boss type but have distinct encounters.
+      templates:
+        buckets.get(
+          templateKey(group.bossType, group.encounterId, group.raritySet)
+        ) ?? []
+    }))
+  )
+  const selected = selectTemplates(
+    requests,
     lineups,
     names.map((name) => rosters.get(name)?.ownedUnits ?? new Set<string>())
   )
-  return { buckets, rosters, missing }
+  const choices = new Map(requests.map(({ group }, i) => [group, selected[i]!]))
+  return { rosters, choices }
 }
 
 function buildVerdicts(
   groups: Group[],
   ctx: Awaited<ReturnType<typeof prepareVerdicts>>,
-  member: number,
   displayName: string,
   nowMs: number
 ): {
@@ -398,29 +412,8 @@ function buildVerdicts(
 
   const verdicts: MemberBossVerdict[] = []
   for (const g of groups) {
-    // Primes share the main's boss_type; the main's templates would give an impossible target.
-    const templates =
-      ctx.buckets.get(templateKey(g.bossType, g.encounterId, g.raritySet)) ?? []
-
-    const usedTemplate = templates.find((t) => t.team_hash === g.usedHash)
+    const { usedTemplate, bestFieldable } = ctx.choices.get(g)!
     const expectedForUsedTeam = usedTemplate?.damage_avg ?? null
-
-    // The used team is always a candidate, so best-fieldable never ranks below it.
-    let bestFieldable: Template | null = usedTemplate ?? null
-    for (const t of templates) {
-      if (
-        t.lineup == null ||
-        t.damage_avg == null ||
-        ctx.missing(t.lineup, member)
-      )
-        continue
-      if (
-        !bestFieldable ||
-        (t.damage_avg ?? 0) > (bestFieldable.damage_avg ?? 0)
-      ) {
-        bestFieldable = t
-      }
-    }
     const expectedForBestFieldable = bestFieldable?.damage_avg ?? null
     const differs = Boolean(
       bestFieldable && bestFieldable.team_hash !== g.usedHash
@@ -517,14 +510,17 @@ export async function analyzeMember(
   const groups = buildGroupsFromUsage(usage)
   const bossTypes = [...new Set(groups.map((g) => g.bossType))]
 
-  const ctx = await prepareVerdicts(supabase, guildCode, season, bossTypes, [
-    displayName
-  ])
+  const ctx = await prepareVerdicts(
+    supabase,
+    guildCode,
+    season,
+    bossTypes,
+    new Map([[displayName, groups]])
+  )
 
   const { verdicts, headline, rosterSyncedAt } = buildVerdicts(
     groups,
     ctx,
-    0,
     displayName,
     nowMs
   )
@@ -631,10 +627,10 @@ export async function analyzeGuildMembers(args: {
     guildCode,
     season,
     [...bossTypes],
-    names
+    groupsByMember
   )
 
-  for (const [member, name] of names.entries()) {
+  for (const name of names) {
     const groups = groupsByMember.get(name) ?? []
     if (groups.length === 0) {
       result.set(name, {
@@ -648,7 +644,6 @@ export async function analyzeGuildMembers(args: {
     const { verdicts, headline, rosterSyncedAt } = buildVerdicts(
       groups,
       ctx,
-      member,
       name,
       nowMs
     )

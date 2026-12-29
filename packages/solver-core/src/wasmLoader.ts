@@ -15,6 +15,15 @@ export interface SolverWasmModule {
     members: number
   ): Uint32Array
   lineup_summary?: SolverWasmModule['lineup_missing']
+  officer_choices?(
+    offsets: Uint32Array,
+    units: Uint32Array,
+    owned: Uint8Array,
+    members: number,
+    templates: Uint32Array,
+    damage: Float64Array,
+    queries: Uint32Array
+  ): Uint32Array
   season_economy?(
     rows: Float64Array,
     regen: number,
@@ -637,6 +646,7 @@ export function plannerBatch<
     | 'team_swaps'
     | 'lineup_missing'
     | 'lineup_summary'
+    | 'officer_choices'
     | 'war_ranking'
     | 'playbook_capabilities'
     | 'war_team'

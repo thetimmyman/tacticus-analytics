@@ -4,6 +4,7 @@ import {
   timeWarTeams
 } from './war-team-parity.mjs'
 import { compareCapabilities } from './capability-parity.mjs'
+import { compareOfficerChoices } from './officer-parity.mjs'
 import { compareRosterBatches } from './roster-parity.mjs'
 import { weeklyImprovement } from '../../../app/lib/officer-briefing/weekly-improvement.ts'
 import { raidHistory } from '../../../app/lib/achievements/raid-history.ts'
@@ -924,6 +925,10 @@ if (!wasmSpecifier) {
   compareWarTeams(warTeam)
   await compareWarReader()
   timeWarTeams(warTeam)
+  compareOfficerChoices(
+    plannerBatch('officer_choices'),
+    plannerBatch('lineup_missing')
+  )
   registerWasmSolver(null)
   const explicitSpecifier = new URL(
     '../rust/pkg/solver_core.js',

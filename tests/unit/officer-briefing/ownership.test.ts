@@ -107,3 +107,44 @@ it('matches ordered wildcard and exact templates with a single guild batch', asy
     registerWasmSolver(null)
   }
 })
+
+it('selects the first used row and best fieldable row across a large guild in one call', async () => {
+  const { selectTemplates } =
+    await import('@/app/lib/officer-briefing/select-templates')
+  const used = { team_hash: 'used', lineup: null, damage_avg: 20 }
+  const other = { team_hash: 'other', lineup: 0, damage_avg: 20 }
+  const rows = [other, used, ...Array.from({ length: 510 }, () => other)]
+  const requests = Array.from({ length: 30 }, (_, member) => ({
+    member,
+    templates: rows,
+    usedHash: member ? 'missing' : 'used'
+  }))
+  const rosters = requests.map(() => new Set(['hero']))
+  const run = () => selectTemplates(requests, [['hero']], rosters)
+  const expected = run()
+  expect(expected[0]).toEqual({ usedTemplate: used, bestFieldable: used })
+  expect(expected[1]).toEqual({ usedTemplate: undefined, bestFieldable: other })
+  const batch = vi.fn(() =>
+    Uint32Array.from(requests.flatMap((_, i) => (i ? [0, 1] : [2, 2])))
+  )
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    officer_choices: batch
+  })
+  try {
+    expect(selectTemplates(requests.slice(0, 1), [['hero']], rosters)).toEqual(
+      expected.slice(0, 1)
+    )
+    expect(batch).not.toHaveBeenCalled()
+    expect(run()).toEqual(expected)
+    expect(batch).toHaveBeenCalledTimes(1)
+    batch.mockReturnValue(Uint32Array.of(1))
+    expect(run()).toEqual(expected)
+    batch.mockImplementation(() => {
+      throw new Error('trap')
+    })
+    expect(run()).toEqual(expected)
+  } finally {
+    registerWasmSolver(null)
+  }
+})
