@@ -13,7 +13,11 @@ type Row = {
   displayName: string | null
 }
 
-function replay(histories: History[], start: Date | undefined, snapshot: Date) {
+export function replayTokenBatch(
+  histories: (History | number[])[],
+  start: Date | undefined,
+  snapshot: Date
+) {
   const batch = plannerBatch('replay_tokens')
   if (!batch || histories.length > 10000) return null
   const seconds = (date: Date) => Math.floor(date.getTime() / 1000)
@@ -24,10 +28,15 @@ function replay(histories: History[], start: Date | undefined, snapshot: Date) {
   const times: number[] = []
   for (const [i, history] of histories.entries()) {
     for (const hit of history) {
-      if (hit.damageType === 'Bomb' || !hit.startedOn) continue
-      if (typeof hit.startedOn !== 'string') return null
-      const time = seconds(new Date(hit.startedOn))
-      if (!Number.isFinite(time) || times.length >= 200000) return null
+      let time: number
+      if (typeof hit === 'number') {
+        time = hit
+      } else {
+        if (hit.damageType === 'Bomb' || !hit.startedOn) continue
+        if (typeof hit.startedOn !== 'string') return null
+        time = seconds(new Date(hit.startedOn))
+      }
+      if (!Number.isInteger(time) || times.length >= 200000) return null
       times.push(time)
     }
     offsets[i + 1] = times.length
@@ -84,7 +93,7 @@ export function prepareTokenReplay(
       startedOn: row.startedOn
     })
   }
-  const result = replay(histories, start, snapshot)
+  const result = replayTokenBatch(histories, start, snapshot)
   const states = histories.map((history, i) => {
     const { tokensAvailable, tokenNextSeconds } = result
       ? {
