@@ -187,24 +187,51 @@ pub fn season_scores(lengths: &[u32], rows: &[f64], finishes: &[f64]) -> Vec<f64
 /// Unscored targets carry zero weight. Preserve multiplication and addition order.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn target_scores(lengths: &[u32], rows: &[f64]) -> Vec<f64> {
+    reduce_targets::<false>(lengths, rows)
+}
+
+/// Append player-local worst and best indices (-1 for no score). A boss can
+/// have a score but no eligible weight. Only a missing score uses NaN.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn briefing_targets(lengths: &[u32], rows: &[f64]) -> Vec<f64> {
+    reduce_targets::<true>(lengths, rows)
+}
+
+fn reduce_targets<const EXTREMES: bool>(lengths: &[u32], rows: &[f64]) -> Vec<f64> {
     let (mut targets, tail) = rows.as_chunks::<2>();
     if !tail.is_empty() || !valid_lengths(lengths, targets.len()) {
         return vec![];
     }
-    let mut out = Vec::with_capacity(lengths.len() * 2);
+    let mut out = Vec::with_capacity(lengths.len() * if EXTREMES { 4 } else { 2 });
     for &length in lengths {
         let (player, rest) = targets.split_at(length as usize);
         targets = rest;
         let mut weight = 0.;
         let mut weighted = 0.;
-        for &[tokens, score] in player {
+        let (mut worst, mut best) = (-1., -1.);
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for (index, &[tokens, score]) in player.iter().enumerate() {
+            if EXTREMES && score.is_nan() && tokens == 0. {
+                continue;
+            }
             if !tokens.is_finite() || tokens < 0. || !score.is_finite() {
                 return vec![];
+            }
+            if EXTREMES && score < low {
+                low = score;
+                worst = index as f64;
+            }
+            if EXTREMES && score > high {
+                high = score;
+                best = index as f64;
             }
             weight += tokens;
             weighted += score * tokens;
         }
         out.extend([weight, if weight > 0. { weighted / weight } else { 0. }]);
+        if EXTREMES {
+            out.extend([worst, best]);
+        }
     }
     out
 }
@@ -212,6 +239,19 @@ pub fn target_scores(lengths: &[u32], rows: &[f64]) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::{historical_sweeps, token_performance};
+
+    #[test]
+    fn briefing_preserves_first_extremes_independent_of_weight() {
+        use super::briefing_targets;
+        let rows = [0., f64::NAN, 0., -1., 3., 2., 1., 2., 4., 0., 0., 5.];
+        assert_eq!(
+            briefing_targets(&[5, 0, 1], &rows),
+            [8., 1., 1., 2., 0., 0., -1., -1., 0., 0., 0., 0.]
+        );
+        assert!(briefing_targets(&[1], &[1., f64::NAN]).is_empty());
+        assert!(briefing_targets(&[1], &[0., f64::INFINITY]).is_empty());
+        assert!(briefing_targets(&[5], &rows).is_empty());
+    }
 
     #[test]
     fn dual_thresholds_and_invalid_buffers() {

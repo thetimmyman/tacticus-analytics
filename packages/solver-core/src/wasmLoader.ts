@@ -123,6 +123,7 @@ export interface SolverWasmModule {
     finishes: Float64Array
   ): Float64Array
   target_scores?(lengths: Uint32Array, rows: Float64Array): Float64Array
+  briefing_targets?(lengths: Uint32Array, rows: Float64Array): Float64Array
   historical_sweeps?(groups: Float64Array, finishes: Float64Array): Float64Array
   weekly_improvement?(
     rows: Float64Array,
@@ -769,6 +770,7 @@ export function plannerBatch<
     | 'historical_sweeps'
     | 'season_scores'
     | 'target_scores'
+    | 'briefing_targets'
     | 'award_totals'
     | 'achievement_stats'
     | 'weekly_improvement'

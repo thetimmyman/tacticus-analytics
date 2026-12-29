@@ -1263,6 +1263,9 @@ console.log(
     '2048 target scores including packing and player lookup (ms)',
     elapsed
   )
+  const briefing = plannerBatch('briefing_targets')
+  assert.ok(briefing)
+  await compareBriefing(briefing)
   const seasons = plannerBatch('season_scores')
   assert.ok(seasons)
   assert.deepEqual(
@@ -1278,3 +1281,65 @@ compareReliability(reliability)
 compareAtlasCells(atlasCells)
 compareAtlasBest(atlasBest)
 compareWarActivity(warActivity)
+async function compareBriefing(batch) {
+  assert.deepEqual(
+    batch(Uint32Array.of(3, 0), Float64Array.of(0, NaN, 0, 0, 2, 1)),
+    Float64Array.of(2, 1, 1, 2, 0, 0, -1, -1)
+  )
+  const { briefingTargets } =
+    await import('../../../app/lib/officer-briefing/briefing-targets.ts')
+  for (const count of [16, 64]) {
+    const members = Array.from({ length: 32 }, (_, i) => ({
+      displayName: 'member' + i
+    }))
+    const data = Object.fromEntries(
+      members.map(({ displayName }, i) => [
+        displayName,
+        Object.fromEntries(
+          Array.from({ length: count }, (_, j) => [
+            'target' + ((j + i) % count) + '_L1',
+            {
+              displayName,
+              tokensSpent: j % 5,
+              score: i === 0 || j % 7 === 0 ? null : (j % 13) / 11,
+              expectedTokens: 1,
+              expectedDamage: j % 4 ? 10 : null,
+              tier: 'per_boss',
+              encounterId: j % 3
+            }
+          ])
+        )
+      ])
+    )
+    let calls = 0
+    const run =
+      async () =>
+      (...args) => {
+        calls++
+        return batch(...args)
+      }
+    const scalar = undefined
+    const expected = await briefingTargets(members, data, scalar)
+    const actual = await briefingTargets(members, data, run)
+    assert.equal(calls, 1)
+    assert.deepEqual(actual, expected)
+    const measure = async (load) => {
+      const samples = []
+      for (let i = -10; i < 51; i++) {
+        const start = performance.now()
+        const result = await briefingTargets(members, data, load)
+        for (const member of members) assert.ok(result.get(member.displayName))
+        if (i >= 0) samples.push(performance.now() - start)
+      }
+      return samples.sort((a, b) => a - b)[25]
+    }
+    console.log(
+      count * 32,
+      'briefing targets including packing and lookup, median ms',
+      {
+        scalar: await measure(scalar),
+        wasm: await measure(run)
+      }
+    )
+  }
+}

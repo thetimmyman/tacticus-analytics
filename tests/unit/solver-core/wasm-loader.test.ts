@@ -84,6 +84,7 @@ describe('solver-core WASM loader', () => {
     registerWasmSolver({ solve_raid_assignments_json: mockFn })
     expect(isWasmSolverLoaded()).toBe(true)
     expect(plannerBatch('target_scores')).toBeNull()
+    expect(plannerBatch('briefing_targets')).toBeNull()
     expect(plannerBatch('season_scores')).toBeNull()
     expect(plannerBatch('member_gaps')).toBeNull()
     expect(plannerBatch('encounter_reliability')).toBeNull()
@@ -488,6 +489,23 @@ function target_scores(lengths, rows) {
       weighted += count * rows[offset++]
     }
     result.push(tokens, tokens ? weighted / tokens : 0)
+  }
+  return Float64Array.from(result)
+}
+function briefing_targets(lengths, rows) {
+  let offset = 0
+  const result = []
+  for (const length of lengths) {
+    let tokens = 0, weighted = 0, low = Infinity, high = -Infinity, worst = -1, best = -1
+    for (let i = 0; i < length; i++) {
+      const weight = rows[offset++], score = rows[offset++]
+      if (Number.isNaN(score)) continue
+      tokens += weight
+      weighted += weight * score
+      if (score < low) { low = score; worst = i }
+      if (score > high) { high = score; best = i }
+    }
+    result.push(tokens, tokens ? weighted / tokens : 0, worst, best)
   }
   return Float64Array.from(result)
 }
@@ -925,7 +943,7 @@ export ${warExport}
 export ${swapExport}
 export ${sweepExport}
 ${scoreExports}
-export { target_scores, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, war_activity, recap_scores, recap_stages, recap_activity }
+export { target_scores, briefing_targets, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, war_activity, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
 export ${capabilityExport}
@@ -983,6 +1001,7 @@ ${sweepExport}
 exports.historical_sweeps = historical_sweeps
 ${scoreExports}
 exports.target_scores = target_scores
+exports.briefing_targets = briefing_targets
 exports.season_scores = season_scores
 exports.member_gaps = member_gaps
 exports.encounter_reliability = encounter_reliability
