@@ -172,6 +172,7 @@ export interface SolverWasmModule {
     guild: Float64Array,
     specific: Float64Array
   ): Float64Array
+  encounter_reliability?(rows: Uint32Array, groups: number): Uint32Array
   encounter_means?(
     overall: Float64Array,
     guild: Float64Array,
@@ -743,6 +744,7 @@ export function plannerBatch<
     | 'guild_replay'
     | 'herald_top'
     | 'encounter_means'
+    | 'encounter_reliability'
     | 'encounter_projections'
     | 'unified_encounters'
     | 'projection_signals'

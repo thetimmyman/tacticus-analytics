@@ -1,3 +1,4 @@
+import { compareReliability } from './reliability-parity.mjs'
 import { compareTrends } from './season-trends-parity.mjs'
 import { comparePrefixes } from './roster-prefix-parity.mjs'
 import {
@@ -793,6 +794,12 @@ assert.deepEqual(
 
 await compareCapabilities(plannerBatch('playbook_capabilities'))
 await compareMemberGaps(plannerBatch('member_gaps'))
+const reliability = plannerBatch('encounter_reliability')
+assert.ok(reliability, 'Missing encounter_reliability')
+assert.deepEqual(
+  reliability(Uint32Array.of(0, 65536, 1, 2, 1), 2),
+  Uint32Array.of(1, 2, 0, 1)
+)
 const seasonal = plannerBatch('seasonal_replays')
 assert.ok(seasonal, 'Missing seasonal_replays')
 for (let seed = 0; seed < 40; seed++) {
@@ -1166,3 +1173,4 @@ console.log(
     Float64Array.of(4, 31.25, 42, 4, 32, 3, 0, 0, 10, 1, 10, 1)
   )
 }
+compareReliability(reliability)

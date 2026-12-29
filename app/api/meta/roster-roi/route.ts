@@ -14,7 +14,6 @@ import {
 } from '@/app/lib/meta/current-team-input'
 import {
   buildRosterLookup,
-  evaluateStrengthState,
   fetchStrengthThresholds,
   type StrengthState
 } from '@/app/lib/meta/roster-strength'
@@ -330,8 +329,10 @@ export const POST = withErrorHandler(async (request: Request) => {
         bossType: progression.boss_type ?? null,
         raritySet: filters?.rarity_set ?? null,
         encounterIndex: filters?.encounter_index ?? null,
-        season: filters?.season ?? null
+        season: filters?.season ?? null,
+        rarityCache: batch.rarityCache
       })
+      const evaluate = await batch.evaluator(strengthThresholds)
 
       const compositions = new Set<string>()
       if (progression.current_team) {
@@ -357,8 +358,7 @@ export const POST = withErrorHandler(async (request: Request) => {
             resolvedState = 'Locked'
           } else {
             resolvedState =
-              evaluateStrengthState(rosterEntry.raw, strengthThresholds) ??
-              'Invalid'
+              evaluate(rosterEntry.raw, strengthThresholds) ?? 'Invalid'
           }
 
           if (resolvedState === 'Invalid') {

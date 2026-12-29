@@ -86,6 +86,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('target_scores')).toBeNull()
     expect(plannerBatch('season_scores')).toBeNull()
     expect(plannerBatch('member_gaps')).toBeNull()
+    expect(plannerBatch('encounter_reliability')).toBeNull()
 
     const result = solveAssignments(sampleInputs)
     expect(mockFn).toHaveBeenCalledTimes(1)
@@ -503,6 +504,14 @@ function season_scores(lengths, rows, finishes) {
   }
   return Float64Array.from(result)
 }
+function encounter_reliability(rows, count) {
+  const groups = Array.from({length: count}, () => new Map())
+  for (const row of rows) {
+    const group = groups[row >>> 16], key = (row & 65535) >>> 1
+    group.set(key, group.get(key) || (row & 1))
+  }
+  return Uint32Array.from(groups.flatMap(g => [[...g.values()].filter(Boolean).length, g.size]))
+}
 function member_gaps(heroes, gates, ends, width, global) {
   const result = []
   for (let base = 0; base < heroes.length; base += width * 4) {
@@ -859,7 +868,7 @@ export ${warExport}
 export ${swapExport}
 export ${sweepExport}
 ${scoreExports}
-export { target_scores, season_scores, member_gaps }
+export { target_scores, season_scores, member_gaps, encounter_reliability }
 export ${awardExport}
 export ${seasonalExport}
 export ${capabilityExport}
@@ -919,6 +928,7 @@ ${scoreExports}
 exports.target_scores = target_scores
 exports.season_scores = season_scores
 exports.member_gaps = member_gaps
+exports.encounter_reliability = encounter_reliability
 exports.award_totals = ${awardExport}
 exports.seasonal_replays = ${seasonalExport}
 exports.playbook_capabilities = ${capabilityExport}

@@ -11,6 +11,7 @@ pub mod capability;
 pub mod coverage;
 pub mod economy;
 pub mod encounter;
+pub mod encounter_reliability;
 pub mod flow;
 pub mod herald;
 pub mod historical;
