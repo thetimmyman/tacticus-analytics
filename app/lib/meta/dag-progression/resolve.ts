@@ -1,3 +1,4 @@
+import { MIN_CHOICE_TEAMS, progressionChoices } from './choices'
 import type { DagBatch } from './batch'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
@@ -180,6 +181,7 @@ export async function resolveDagProgression(
   }
 
   const teamEntries: TeamEntry[] = []
+  const choiceUnits: string[][] = []
   const compositionLookup = new Map<string, TeamEntry>()
   const knownMows = new Set<string>()
   for (const [hash, team] of teamLookup) {
@@ -195,6 +197,8 @@ export async function resolveDagProgression(
       compositionLookup.set(normalized, entry)
     }
     const parsed = parseTeamComposition(team.composition)
+    if (hasRosterEntries && teamLookup.size >= MIN_CHOICE_TEAMS)
+      choiceUnits.push(parsed.units)
     if (parsed.mow) {
       const normalizedMow = normalizeUnitName(parsed.mow)
       if (normalizedMow) {
@@ -262,7 +266,17 @@ export async function resolveDagProgression(
     ? await batch.evaluator(strengthThresholds)
     : evaluateStrengthState
   const metaTeamProgressions: MetaTeamProgression[] = []
+  let choices: ReturnType<typeof progressionChoices> = null
   if (rosterLookup.hasEntries) {
+    if (choiceUnits.length) {
+      await initNodeSolver()
+      choices = progressionChoices(
+        teamEntries,
+        choiceUnits,
+        rosterLookup.find,
+        plannerBatch('progression_choices')
+      )
+    }
     const metaTeamGroups = new Map<
       string | null,
       { metaTeam: string | null; teams: TeamEntry[] }
@@ -287,26 +301,29 @@ export async function resolveDagProgression(
       const { teams, metaTeam } = group
       if (teams.length === 0) continue
 
-      const targetTeam = findTopTeam(teams)
-      const buildableTeams: TeamEntry[] = []
+      const selected = choices?.byGroup.get(metaTeam)
+      const targetTeam = selected?.target ?? findTopTeam(teams)
+      let lowestBuildable: TeamEntry | null = selected?.low ?? null
+      let bestBuildable: TeamEntry | null = selected?.high ?? null
+      if (!selected) {
+        const buildableTeams: TeamEntry[] = []
 
-      for (const team of teams) {
-        const units = parseTeamComposition(team.composition).units
-        const allOwned =
-          units.length > 0 && units.every((unit) => rosterLookup.find(unit))
-        if (allOwned) {
-          buildableTeams.push(team)
+        for (const team of teams) {
+          const units = parseTeamComposition(team.composition).units
+          const allOwned =
+            units.length > 0 && units.every((unit) => rosterLookup.find(unit))
+          if (allOwned) {
+            buildableTeams.push(team)
+          }
         }
-      }
 
-      let lowestBuildable: TeamEntry | null = null
-      let bestBuildable: TeamEntry | null = null
-      for (const team of buildableTeams) {
-        if (!lowestBuildable || team.damageP90 < lowestBuildable.damageP90) {
-          lowestBuildable = team
-        }
-        if (!bestBuildable || team.damageP90 > bestBuildable.damageP90) {
-          bestBuildable = team
+        for (const team of buildableTeams) {
+          if (!lowestBuildable || team.damageP90 < lowestBuildable.damageP90) {
+            lowestBuildable = team
+          }
+          if (!bestBuildable || team.damageP90 > bestBuildable.damageP90) {
+            bestBuildable = team
+          }
         }
       }
 
@@ -429,15 +446,18 @@ export async function resolveDagProgression(
 
   if (rosterLookup.hasEntries) {
     // Ownership determines the winner. Suitability only annotates it.
-    const ownedTeams = teamEntries.filter((team) =>
-      parseTeamHeroes(team.composition).every(
-        (hero) => rosterLookup.find(hero) !== null
+    let topOwned = choices?.topOwned
+    if (!choices) {
+      const ownedTeams = teamEntries.filter((team) =>
+        parseTeamHeroes(team.composition).every(
+          (hero) => rosterLookup.find(hero) !== null
+        )
       )
-    )
-    // Keep the stable comparator for malformed damage values.
-    const topOwned = ownedTeams.some((team) => Number.isNaN(team.damageP90))
-      ? ownedTeams.sort((a, b) => b.damageP90 - a.damageP90)[0]
-      : findTopTeam(ownedTeams)
+      // Keep the stable comparator for malformed damage values.
+      topOwned = ownedTeams.some((team) => Number.isNaN(team.damageP90))
+        ? ownedTeams.sort((a, b) => b.damageP90 - a.damageP90)[0]
+        : findTopTeam(ownedTeams)
+    }
     if (topOwned) {
       const suitable = parseTeamHeroes(topOwned.composition).every(
         isUnitBuildable

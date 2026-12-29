@@ -1,3 +1,4 @@
+import { progressionChoices } from '@/app/lib/meta/dag-progression/choices'
 import { registerWasmSolver } from '@/packages/solver-core/src/wasmLoader'
 import {
   evaluateStrengthState,
@@ -478,6 +479,74 @@ it('scores all distinct cutoffs once and falls back on invalid or trapped batche
       expect.any(Float64Array)
     )
     expect(run.mock.calls[0][3]).toHaveLength(18)
+  } finally {
+    registerWasmSolver(null)
+  }
+})
+
+it('packs six slots per team and looks up each distinct name once', () => {
+  const teams = Array.from({ length: 1024 }, (_, i) => ({
+    team_hash: String(i),
+    composition: 'A, B, C, D, E + F',
+    metaTeam: null,
+    damageP90: i
+  }))
+  const names = teams.map(() => ['A', 'B', 'C', 'D', 'E', 'F'])
+  const find = vi.fn(() => true)
+  const run = vi.fn((rows: Uint32Array, damage: Float64Array) => {
+    expect(rows).toHaveLength(7168)
+    expect([...rows.slice(-7)]).toEqual([0, 2, 2, 2, 2, 2, 2])
+    expect(damage[1023]).toBe(1023)
+    return Uint32Array.of(1024, 1024, 1, 1024)
+  })
+  expect(progressionChoices(teams.slice(0, 255), names, find, run)).toBeNull()
+  expect(run).not.toHaveBeenCalled()
+  const result = progressionChoices(teams, names, find, run)
+  expect(result?.topOwned).toBe(teams[1023])
+  expect(result?.byGroup.get(null)?.low).toBe(teams[0])
+  expect(find).toHaveBeenCalledTimes(6)
+})
+
+it('keeps stable group and global ownership choices across a batch or trap', async () => {
+  const rows = Array.from({ length: 256 }, (_, i) =>
+    createTeamRow({
+      team_hash: 'team-' + i,
+      team_composition: i % 2 ? 'Beta + Missing' : 'Alpha + Machine',
+      meta_team: i % 2 ? null : 'Group',
+      damage_p90: i % 4
+    })
+  )
+  const db = createSupabaseMock({
+    meta_atlas_data: rows,
+    meta_atlas_dag_edges: []
+  })
+  const resolve = () =>
+    resolveDagProgression(db as never, {
+      bossType: 'boss-1',
+      encounterIndex: 1,
+      season: 'S1',
+      raritySet: 'L1',
+      roster: [{ name: 'Alpha Prime' }, { name: 'Machine' }, { name: 'Beta' }]
+    })
+  const baseline = await resolve()
+  expect(expectResult(baseline).best_buildable_info.id).toBe('team-2')
+  const run = vi
+    .fn()
+    .mockReturnValueOnce(Uint32Array.of(3, 3, 1, 3, 4, 0, 0))
+    .mockReturnValueOnce(Uint32Array.of(3, 3, 1, 3, 999, 0, 0))
+    .mockImplementationOnce(() => {
+      throw new Error('trap')
+    })
+  registerWasmSolver({
+    solve_raid_assignments_json: vi.fn(),
+    progression_choices: run
+  })
+  try {
+    for (let i = 0; i < 3; i++) expect(await resolve()).toEqual(baseline)
+    expect(run).toHaveBeenCalledTimes(3)
+    expect([...run.mock.calls[0]![0].slice(0, 14)]).toEqual([
+      0, 2, 2, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0
+    ])
   } finally {
     registerWasmSolver(null)
   }

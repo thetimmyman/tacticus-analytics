@@ -47,6 +47,7 @@ export interface SolverWasmModule {
     levels: Float64Array,
     thresholds: Float64Array
   ): Uint8Array
+  progression_choices?(rows: Uint32Array, damage: Float64Array): Uint32Array
   progression_edges?(
     offsets: Uint32Array,
     units: Uint32Array,
@@ -673,6 +674,7 @@ export function plannerBatch<
     | 'war_team'
     | 'seasonal_replays'
     | 'progression_strength'
+    | 'progression_choices'
     | 'progression_edges'
 >(name: K): NonNullable<SolverWasmModule[K]> | null {
   try {

@@ -68,9 +68,73 @@ pub fn progression_edges(offsets: &[u32], units: &[u32], damage: &[f64]) -> Vec<
     targets
 }
 
+/// Global owned winner, then target, lowest owned and highest owned per group.
+/// One-based indices keep zero available for a group with no buildable team.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn progression_choices(rows: &[u32], damage: &[f64]) -> Vec<u32> {
+    let (teams, tail) = rows.as_chunks::<7>();
+    if !tail.is_empty() || teams.len() != damage.len() || !(1..=10_000).contains(&teams.len()) {
+        return vec![];
+    }
+    let mut result = vec![0u32];
+    for (i, team) in teams.iter().enumerate() {
+        let group = team[0] as usize;
+        let units = &team[1..];
+        if group > result.len() / 3 || !damage[i].is_finite() || units.iter().any(|&v| v > 2) {
+            return vec![];
+        }
+        let start = 1 + 3 * group;
+        if start == result.len() {
+            result.extend([0; 3]);
+        }
+        let better = |old: u32| old == 0 || damage[i] > damage[old as usize - 1];
+        let row = i as u32 + 1;
+        if better(result[start]) {
+            result[start] = row;
+        }
+        // 0 padding, 1 missing, 2 owned. Only the global every() accepts empty teams.
+        if units.contains(&1) {
+            continue;
+        }
+        if better(result[0]) {
+            result[0] = row;
+        }
+        if units.contains(&2) {
+            let low = result[start + 1];
+            if low == 0 || damage[i] < damage[low as usize - 1] {
+                result[start + 1] = row;
+            }
+            if better(result[start + 2]) {
+                result[start + 2] = row;
+            }
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
-    use super::progression_edges;
+    use super::{progression_choices, progression_edges};
+
+    #[test]
+    fn stable_choices_keep_empty_and_locked_groups_separate() {
+        let rows = [
+            [0, 2, 2, 0, 0, 0, 0],
+            [1, 2, 1, 0, 0, 0, 0],
+            [0, 2, 0, 0, 0, 0, 0],
+            [0, 2, 2, 2, 2, 2, 2],
+            [1, 0, 0, 0, 0, 0, 0],
+        ]
+        .concat();
+        assert_eq!(
+            progression_choices(&rows, &[2., 10., -1., 2., 5.]),
+            [5, 1, 3, 1, 2, 0, 0]
+        );
+        assert!(progression_choices(&rows[..8], &[1.]).is_empty());
+        assert!(progression_choices(&rows[..7], &[f64::NAN]).is_empty());
+        assert!(progression_choices(&rows[7..14], &[1.]).is_empty());
+        assert!(progression_choices(&[0, 3, 0, 0, 0, 0, 0], &[1.]).is_empty());
+    }
 
     #[test]
     fn matches_first_stronger_set_difference() {
