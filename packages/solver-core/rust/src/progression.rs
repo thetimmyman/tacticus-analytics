@@ -112,9 +112,95 @@ pub fn progression_choices(rows: &[u32], damage: &[f64]) -> Vec<u32> {
     result
 }
 
+// Positive group, then six normalized IDs. Missing units have negative IDs
+// because they count towards overlap but never contribute to owned scores.
+fn score_rows<'a>(rows: &'a [i32], damage: &[f64]) -> Option<&'a [[i32; 7]]> {
+    let (teams, tail) = rows.as_chunks::<7>();
+    let n = damage.len();
+    (tail.is_empty()
+        && (1..=10_000).contains(&n)
+        && teams.len() == n
+        && damage.iter().all(|v| v.is_finite())
+        && teams.iter().all(|row| {
+            (1..=n as i32).contains(&row[0])
+                && row[1..]
+                    .iter()
+                    .all(|id| id.unsigned_abs() as usize <= n * 6)
+        }))
+    .then_some(teams)
+}
+
+/// Sparse triples of scope (zero for global), first packed slot and total.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn progression_scores(rows: &[i32], damage: &[f64]) -> Vec<f64> {
+    let Some(teams) = score_rows(rows, damage) else {
+        return vec![];
+    };
+    let mut offsets = HashMap::new();
+    let mut out = Vec::new();
+    for (i, row) in teams.iter().enumerate() {
+        for (j, &id) in row.iter().enumerate().skip(1) {
+            if id <= 0 {
+                continue;
+            }
+            for scope in [0, row[0]] {
+                match offsets.entry((scope, id)) {
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert(out.len() + 2);
+                        out.extend([f64::from(scope), (i * 7 + j) as f64, damage[i]]);
+                    }
+                    std::collections::hash_map::Entry::Occupied(entry) => {
+                        out[*entry.get()] += damage[i]
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// One-based closest team, with damage breaking ties in stable input order.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn progression_overlap(rows: &[i32], damage: &[f64], baseline: &[i32]) -> u32 {
+    let Some(teams) = score_rows(rows, damage) else {
+        return 0;
+    };
+    if baseline.len() > 6 || baseline.iter().any(|&id| id <= 0) {
+        return 0;
+    }
+    let mut best = 0;
+    let mut count = 0;
+    for (i, row) in teams.iter().enumerate() {
+        let overlap = row[1..]
+            .iter()
+            .filter(|id| baseline.contains(&id.abs()))
+            .count();
+        if overlap > count || (overlap == count && damage[i] > damage[best]) {
+            best = i;
+            count = overlap;
+        }
+    }
+    best as u32 + 1
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{progression_choices, progression_edges};
+    use super::{progression_choices, progression_edges, progression_overlap, progression_scores};
+
+    #[test]
+    fn scores_keep_first_slots_and_count_duplicates_in_input_order() {
+        let rows = [1, 1, 1, -2, 0, 0, 0, 2, 1, 2, 0, 0, 0, 0];
+        assert_eq!(
+            progression_scores(&rows, &[2., -1.]),
+            [0., 1., 3., 1., 1., 4., 2., 8., -1., 0., 9., -1., 2., 9., -1.]
+        );
+        assert!(progression_scores(&rows[..8], &[1.]).is_empty());
+        assert!(progression_scores(&rows, &[1., f64::NAN]).is_empty());
+        assert_eq!(progression_overlap(&rows, &[1., 20.], &[1]), 1);
+        assert_eq!(progression_overlap(&rows, &[1., 20.], &[2]), 2);
+        assert_eq!(progression_overlap(&rows, &[1., 1.], &[]), 1);
+        assert_eq!(progression_overlap(&rows, &[], &[]), 0);
+    }
 
     #[test]
     fn stable_choices_keep_empty_and_locked_groups_separate() {

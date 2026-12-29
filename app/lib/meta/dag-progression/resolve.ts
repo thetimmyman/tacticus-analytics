@@ -1,4 +1,5 @@
 import { MIN_CHOICE_TEAMS, progressionChoices } from './choices'
+import { progressionScores } from './scores'
 import type { DagBatch } from './batch'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
@@ -182,6 +183,7 @@ export async function resolveDagProgression(
 
   const teamEntries: TeamEntry[] = []
   const choiceUnits: string[][] = []
+  const heroCounts: number[] = []
   const compositionLookup = new Map<string, TeamEntry>()
   const knownMows = new Set<string>()
   for (const [hash, team] of teamLookup) {
@@ -197,8 +199,10 @@ export async function resolveDagProgression(
       compositionLookup.set(normalized, entry)
     }
     const parsed = parseTeamComposition(team.composition)
-    if (hasRosterEntries && teamLookup.size >= MIN_CHOICE_TEAMS)
+    if (hasRosterEntries && teamLookup.size >= MIN_CHOICE_TEAMS) {
       choiceUnits.push(parsed.units)
+      heroCounts.push(parsed.heroes.length)
+    }
     if (parsed.mow) {
       const normalizedMow = normalizeUnitName(parsed.mow)
       if (normalizedMow) {
@@ -214,7 +218,6 @@ export async function resolveDagProgression(
       : undefined
   const rosterLookup =
     batch?.rosterLookup() ?? buildRosterLookup(resolvedInput.roster)
-  const heroScores = buildHeroScores(teamEntries, rosterLookup)
   const topTeam = findTopTeam(teamEntries)
 
   const getEdgeGain = (edge: DagEdgeRow): number | null => {
@@ -267,16 +270,31 @@ export async function resolveDagProgression(
     : evaluateStrengthState
   const metaTeamProgressions: MetaTeamProgression[] = []
   let choices: ReturnType<typeof progressionChoices> = null
-  if (rosterLookup.hasEntries) {
-    if (choiceUnits.length) {
-      await initNodeSolver()
-      choices = progressionChoices(
-        teamEntries,
-        choiceUnits,
-        rosterLookup.find,
-        plannerBatch('progression_choices')
-      )
+  let scores: ReturnType<typeof progressionScores> = null
+  if (rosterLookup.hasEntries && choiceUnits.length) {
+    await initNodeSolver()
+    const owned = new Map<string, boolean>()
+    const find = (name: string) => {
+      if (!owned.has(name)) owned.set(name, Boolean(rosterLookup.find(name)))
+      return owned.get(name)
     }
+    choices = progressionChoices(
+      teamEntries,
+      choiceUnits,
+      find,
+      plannerBatch('progression_choices')
+    )
+    scores = progressionScores(
+      teamEntries,
+      choiceUnits,
+      heroCounts,
+      find,
+      plannerBatch('progression_scores')
+    )
+  }
+  const heroScores =
+    scores?.global ?? buildHeroScores(teamEntries, rosterLookup)
+  if (rosterLookup.hasEntries) {
     const metaTeamGroups = new Map<
       string | null,
       { metaTeam: string | null; teams: TeamEntry[] }
@@ -374,7 +392,9 @@ export async function resolveDagProgression(
         if (targetTeam && metaResult.finalHash !== targetTeam.team_hash) {
           const fallbackTeam =
             teamLookup.get(metaResult.finalHash) ?? lowestBuildable
-          const metaHeroScores = buildHeroScores(teams, rosterLookup)
+          const metaHeroScores =
+            scores?.byGroup.get(metaTeam) ??
+            buildHeroScores(teams, rosterLookup)
           const synthetic = buildSyntheticUpgradePath({
             baselineComposition: fallbackTeam.composition,
             baselineDamage: fallbackTeam.damageP90,
@@ -446,7 +466,7 @@ export async function resolveDagProgression(
 
   if (rosterLookup.hasEntries) {
     // Ownership determines the winner. Suitability only annotates it.
-    let topOwned = choices?.topOwned
+    let topOwned: TeamEntry | null = choices?.topOwned ?? null
     if (!choices) {
       const ownedTeams = teamEntries.filter((team) =>
         parseTeamHeroes(team.composition).every(
@@ -455,7 +475,7 @@ export async function resolveDagProgression(
       )
       // Keep the stable comparator for malformed damage values.
       topOwned = ownedTeams.some((team) => Number.isNaN(team.damageP90))
-        ? ownedTeams.sort((a, b) => b.damageP90 - a.damageP90)[0]
+        ? (ownedTeams.sort((a, b) => b.damageP90 - a.damageP90)[0] ?? null)
         : findTopTeam(ownedTeams)
     }
     if (topOwned) {
@@ -530,7 +550,12 @@ export async function resolveDagProgression(
         const normalizedBaseline = normalizeTeamComposition(baselineWithMow)
         const exactMatch = compositionLookup.get(normalizedBaseline) ?? null
         const closestMatch =
-          exactMatch ?? findClosestTeamByOverlap(teamEntries, baselineWithMow)
+          exactMatch ??
+          scores?.closest(
+            parseTeamComposition(baselineWithMow).units,
+            plannerBatch('progression_overlap')
+          ) ??
+          findClosestTeamByOverlap(teamEntries, baselineWithMow)
         const baselineDamage = closestMatch?.damageP90 ?? 0
         const baselineHash =
           exactMatch?.team_hash ?? `synthetic:${normalizedBaseline}`

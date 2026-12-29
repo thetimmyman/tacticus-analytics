@@ -48,6 +48,12 @@ export interface SolverWasmModule {
     thresholds: Float64Array
   ): Uint8Array
   progression_choices?(rows: Uint32Array, damage: Float64Array): Uint32Array
+  progression_scores?(rows: Int32Array, damage: Float64Array): Float64Array
+  progression_overlap?(
+    rows: Int32Array,
+    damage: Float64Array,
+    baseline: Int32Array
+  ): number
   progression_edges?(
     offsets: Uint32Array,
     units: Uint32Array,
@@ -683,6 +689,8 @@ export function plannerBatch<
     | 'seasonal_replays'
     | 'progression_strength'
     | 'progression_choices'
+    | 'progression_scores'
+    | 'progression_overlap'
     | 'progression_edges'
 >(name: K): NonNullable<SolverWasmModule[K]> | null {
   try {

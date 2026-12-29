@@ -1,6 +1,13 @@
 import { progressionChoices } from '@/app/lib/meta/dag-progression/choices'
+import { progressionScores } from '@/app/lib/meta/dag-progression/scores'
+import {
+  buildHeroScores,
+  findClosestTeamByOverlap
+} from '@/app/lib/meta/dag-progression/team-analysis'
+import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import { registerWasmSolver } from '@/packages/solver-core/src/wasmLoader'
 import {
+  buildRosterLookup,
   evaluateStrengthState,
   getStrengthThresholdsForRaritySet
 } from '@/app/lib/meta/roster-strength'
@@ -550,4 +557,54 @@ it('keeps stable group and global ownership choices across a batch or trap', asy
   } finally {
     registerWasmSolver(null)
   }
+})
+
+it('retains first owned aliases and machine roles per group, including duplicate overlap', () => {
+  const teams = Array.from({ length: 256 }, (_, i) => ({
+    team_hash: String(i),
+    composition: i % 2 ? 'A, A + B' : 'Missing + A-',
+    metaTeam: i % 2 ? 'group' : null,
+    damageP90: 1
+  }))
+  const lookup = buildRosterLookup(['A', 'A-', 'B'])
+  const units = teams.map((t) => parseTeamComposition(t.composition).units)
+  const counts = units.map((u) => u.length - 1)
+  const run = vi.fn((_rows: Int32Array) =>
+    Float64Array.of(0, 2, 384, 1, 2, 128, 2, 8, 256, 0, 10, 128, 2, 10, 128)
+  )
+  const find = vi.fn(lookup.find)
+  expect(progressionScores(teams.slice(1), units, counts, find, run)).toBeNull()
+  expect(run).not.toHaveBeenCalled()
+  const scores = progressionScores(teams, units, counts, find, run)!
+  expect(find).toHaveBeenCalledTimes(4)
+  expect([...run.mock.calls[0]![0].slice(0, 14)]).toEqual([
+    1, -1, 2, 0, 0, 0, 0, 2, 2, 2, 3, 0, 0, 0
+  ])
+  expect([...scores.global]).toEqual([...buildHeroScores(teams, lookup)])
+  for (const key of [null, 'group']) {
+    expect(scores.byGroup.get(key)).toEqual(
+      buildHeroScores(
+        teams.filter((t) => t.metaTeam === key),
+        lookup
+      )
+    )
+  }
+  const overlap = vi.fn(
+    (_rows: Int32Array, _damage: Float64Array, _baseline: Int32Array) => 2
+  )
+  expect(scores.closest(['A'], overlap)).toBe(
+    findClosestTeamByOverlap(teams, 'A')
+  )
+  expect(overlap.mock.calls[0]![2]).toEqual(Int32Array.of(2))
+  expect(scores.closest(['A'], () => 257)).toBeNull()
+  expect(
+    progressionScores(teams, units, counts, find, () =>
+      Float64Array.of(0, 1, 1)
+    )
+  ).toBeNull()
+  expect(
+    progressionScores(teams, units, counts, find, () => {
+      throw new Error('trap')
+    })
+  ).toBeNull()
 })

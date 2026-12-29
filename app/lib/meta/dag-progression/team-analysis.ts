@@ -19,11 +19,8 @@ import type {
   TeamEntry
 } from './types'
 
-// Module scope: normalizeUnitName is on a per-hero hot path.
-const NON_ALPHANUMERIC_PATTERN = /[^a-z0-9]/g
-
-export const normalizeUnitName = (value: string): string =>
-  value.trim().toLowerCase().replace(NON_ALPHANUMERIC_PATTERN, '')
+import { normalizeUnitName } from './scores'
+export { normalizeUnitName }
 
 const STRENGTH_STATE_PRIORITY: Record<StrengthState, number> = {
   Locked: 0,

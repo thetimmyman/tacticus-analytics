@@ -1,4 +1,7 @@
-import { compareProgressionChoices } from './progression-parity.mjs'
+import {
+  compareProgressionChoices,
+  compareProgressionScores
+} from './progression-parity.mjs'
 import { compareGuildReplay } from './guild-replay-parity.mjs'
 import { compareHerald } from './herald-parity.mjs'
 import { compareProjection } from './projection-parity.mjs'
@@ -930,6 +933,10 @@ assert.deepEqual(
 // Keep the explicit-specifier loader check in the standard CI invocation.
 if (!wasmSpecifier) {
   compareProgressionChoices(plannerBatch('progression_choices'))
+  compareProgressionScores(
+    plannerBatch('progression_scores'),
+    plannerBatch('progression_overlap')
+  )
   const warTeam = plannerBatch('war_team')
   compareWarTeams(warTeam)
   await compareWarReader()
