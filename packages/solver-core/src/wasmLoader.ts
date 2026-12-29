@@ -35,6 +35,7 @@ export interface SolverWasmModule {
     start: number | undefined,
     now: number
   ): Float64Array
+  historical_sweeps?(groups: Float64Array, finishes: Float64Array): Float64Array
   token_performance?(
     rows: Float64Array,
     references: Float64Array,
@@ -599,6 +600,7 @@ export function solveAssignmentsWithWasm(
 export function plannerBatch<
   K extends
     | 'aggregate_damage'
+    | 'historical_sweeps'
     | 'token_performance'
     | 'classify_players'
     | 'replay_tokens'

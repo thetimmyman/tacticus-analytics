@@ -626,3 +626,28 @@ describe('aggregateSeasonPerformance', () => {
     })
   })
 })
+
+it('reads each history once across ten seasons and keeps failed attempts in the mean', () => {
+  const seasons = Array.from({ length: 10 }, (_, i) => String(25 - i))
+  let reads = 0
+  const playerData = seasons.flatMap((Season) =>
+    Array.from({ length: 30 }, (_, i) =>
+      makeRow({ Season, Guild: 'GUILD' + ((i % 3) + 1) })
+    )
+  )
+  const playerTokenData = playerData.map((row, i) => ({
+    ...row,
+    damageDealt: i % 2 ? 0 : 100,
+    get Season() {
+      reads++
+      return row.Season
+    }
+  }))
+  const report = aggregateSeasonPerformance(
+    makeInput({ seasons, playerData, playerTokenData })
+  )
+  expect(report.historicalTotalDamage).toEqual(
+    Object.fromEntries(seasons.map((s) => [s, 50]))
+  )
+  expect(reads).toBe(playerTokenData.length)
+})

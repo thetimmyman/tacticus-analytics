@@ -8,6 +8,8 @@ import { generateSeasons } from './generate-seasons'
 import { resolveGuildScope } from './resolve-guild-scope'
 import { resolvePlayerIdentity } from './resolve-player-identity'
 import { executeBulkQueries } from './build-historical-queries'
+import { indexHistory } from './history-index'
+import { adjustHistoricalSweeps } from './historical-sweeps'
 import { aggregateSeasonPerformance } from './aggregate-season-performance'
 import { enrichWithRankingsAndReliability } from './enrich-rankings'
 
@@ -90,17 +92,10 @@ export async function fetchHistoricalPerformance(
       )
     }
 
-    const aggregation = aggregateSeasonPerformance({
-      seasons,
-      playerData: queryResult.playerData,
-      playerTokenData: queryResult.playerTokenData,
-      guildAvgRpcData: queryResult.guildAvgRpcData,
-      transferHistory: queryResult.transferHistory,
-      guildPlayerScoresData: queryResult.guildPlayerScoresData,
-      clusterAvgData: queryResult.clusterAvgData,
-      guildCode,
-      resolvedPlayerId
-    })
+    const input = { ...queryResult, seasons, guildCode, resolvedPlayerId }
+    const index = indexHistory(input, queryResult.battles)
+    await adjustHistoricalSweeps(index.sweeps)
+    const aggregation = aggregateSeasonPerformance(input, index)
     t.afterLocalProcessing = performance.now()
 
     const seasonsForEnrichment = seasons.filter((s) =>

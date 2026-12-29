@@ -1,3 +1,4 @@
+import { applyQualifyingSweepException } from '../../../app/lib/calculations/utils/sweep-helpers.ts'
 import { fallbackPerformance } from '../../../app/lib/boss-assignments/token-performance-fallback.ts'
 import { referenceEconomy } from './economy-reference.mjs'
 import { getTokenAvailability } from '../../../app/lib/calculations/token-calculation.ts'
@@ -371,6 +372,37 @@ assert.equal(tokensAtWithWasm(2.5, 1, 9.99, 3, 10), 1.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 10, 3, 10), 2.5)
 assert.equal(tokensAtWithWasm(2.5, 1, 20, 3, 10), 3)
 assert.equal(tokensAtWithWasm(1, 3, 10, 3, 10), 0)
+
+const historicalBatch = plannerBatch('historical_sweeps')
+assert.ok(historicalBatch, 'Missing historical_sweeps')
+{
+  const groups = [],
+    hits = [],
+    expected = []
+  for (const [total, count, cluster, guild, finishes] of [
+    [20, 2, 8, 12, [9, 10, 12]],
+    [0, 0, 0, 10, [10, 11]],
+    [40, 2, 30, 0, [29, 30, 31]],
+    [3, 2, 1, 2, [2 ** 53, 2 ** 53]]
+  ]) {
+    groups.push(total, count, cluster, guild, finishes.length)
+    hits.push(...finishes)
+    for (const reference of [cluster, guild]) {
+      const value = applyQualifyingSweepException(
+        total,
+        count,
+        finishes,
+        reference,
+        count ? total / count : 0
+      )
+      expected.push(value.adjustedDamage, value.adjustedCount)
+    }
+  }
+  assert.deepEqual(
+    historicalBatch(Float64Array.from(groups), Float64Array.from(hits)),
+    Float64Array.from(expected)
+  )
+}
 
 const performanceBatch = plannerBatch('token_performance')
 assert.ok(performanceBatch, 'Missing token_performance')

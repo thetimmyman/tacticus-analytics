@@ -386,6 +386,20 @@ describe('solver-core WASM parity script', () => {
     __dirname,
     '../../../packages/solver-core/scripts/economy-reference.mjs'
   )
+  const sweepExport = `function historical_sweeps(groups, hits) {
+    const result = []
+    let offset = 0
+    for (let i=0; i<groups.length; i+=5) {
+      const [total,count,cluster,guild,n] = groups.slice(i,i+5)
+      const slice = hits.slice(offset,offset+n)
+      offset += n
+      for (const ref of [cluster,guild]) {
+        const accepted = slice.filter(d=>ref>0 && d>=ref && d>=total/Math.max(count,1))
+        result.push(total+accepted.reduce((a,b)=>a+b,0),count+accepted.length)
+      }
+    }
+    return Float64Array.from(result)
+  }`
   const progressionExport = `function progression_edges(offsets, units, damage) {
     if (units.includes(0)) return new Uint32Array()
     const rows = Array.from(damage, (_, i) => new Set(units.slice(offsets[i], offsets[i+1])))
@@ -665,6 +679,7 @@ export ${summaryExport}
 export { fallbackPerformance as token_performance } from ${JSON.stringify(pathToFileURL(performanceReference).href)}
 export ${warExport}
 export ${swapExport}
+export ${sweepExport}
 export ${progressionExport}
 ${reservationExport}
 let initialized = false
@@ -710,6 +725,7 @@ exports.lineup_summary = ${summaryExport}
 exports.token_performance = require(${JSON.stringify(performanceReference)}).fallbackPerformance
 exports.war_ranking = ${warExport}
 exports.team_swaps = ${swapExport}
+exports.historical_sweeps = ${sweepExport}
 exports.progression_edges = ${progressionExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations
 exports.solve_raid_assignments_json = function (inputJson) {
