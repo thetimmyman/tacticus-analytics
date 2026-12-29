@@ -948,6 +948,22 @@ assert.deepEqual(
   bossActuals(Float64Array.of(0, 0, Infinity, 1, 0), Float64Array.of(1)),
   new Float64Array()
 )
+const targetHistory = plannerBatch('target_token_history')
+assert.ok(targetHistory, 'Missing target_token_history')
+const targetMeans = new Float64Array(36)
+targetMeans.set([6, 100, 25, 25, 25, 5, 12.5, 6])
+targetMeans[35] = 9
+assert.deepEqual(
+  targetHistory(
+    Float64Array.of(0, 100, 1, 10, 2, 25, 1, 40, 3, 25, 4, 5),
+    Float64Array.of(0, 500, 0, 500, 0, 0, 1, 150, 29, 45)
+  ),
+  targetMeans
+)
+assert.deepEqual(
+  targetHistory(Float64Array.of(0, 10), Float64Array.of(30, 10)),
+  new Float64Array()
+)
 const warActivity = plannerBatch('war_activity')
 assert.ok(warActivity, 'Missing war_activity')
 const captures = plannerBatch('war_zone_captures')

@@ -21,7 +21,12 @@ import {
   SEASON_NUMBER_OFFSET,
   ROTATION_INDEX_OFFSET
 } from '@/app/lib/loki/season-configs'
-import { isSweepRow } from '@/app/lib/calculations/utils/sweep-helpers'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import {
+  targetTokenHistory,
+  type SeedDamageRow
+} from '@/app/lib/boss-assignments/target-token-history'
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 import { createComponentLogger } from '@/app/lib/logging'
 import { parseSeasonParam } from '@/app/lib/boss-assignments/target-token-season'
 const logger = createComponentLogger('api.boss-assignments.target-tokens.seed')
@@ -101,23 +106,15 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     }
 
-    const { data: damageRows, error: damageErr } = await buildBattleRowsQuery<{
-      Name: string | null
-      set: number | null
-      damageDealt: number | null
-      remainingHp: number | null
-      maxHp: number | null
-      Season: string | null
-      rarity: string | null
-      encounterId: number | null
-    }>(supabase, {
-      select:
-        'Name, set, damageDealt, remainingHp, maxHp, Season, rarity, encounterId',
-      scope: { guild: guildCode },
-      seasons: seedSeasons,
-      rarities: ['Legendary', 'Mythic'],
-      encounters: 'main-and-primes'
-    })
+    const { data: damageRows, error: damageErr } =
+      await buildBattleRowsQuery<SeedDamageRow>(supabase, {
+        select:
+          'Name, set, damageDealt, remainingHp, maxHp, Season, rarity, encounterId',
+        scope: { guild: guildCode },
+        seasons: seedSeasons,
+        rarities: ['Legendary', 'Mythic'],
+        encounters: 'main-and-primes'
+      })
     if (damageErr) {
       logger.error(
         { guildCode, error: damageErr },
@@ -213,46 +210,26 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       return match?.boss_type ?? null
     }
 
-    type PerBossKey = string // `${mainBossType}__${rarity}__${set}__${encounter_id}`
-    const perBoss = new Map<
-      PerBossKey,
-      { totalDamage: number; totalAttacks: number }
-    >()
-
-    ;(damageRows ?? []).forEach((row) => {
-      if (!row.Name) return
-      const rarity = row.rarity === 'Mythic' ? 'Mythic' : 'Legendary'
-      const setOneIndexed = (row.set ?? 0) + 1
-      const eid = typeof row.encounterId === 'number' ? row.encounterId : 0
-      if (eid < 0 || eid > 2) return
-      const dmg = row.damageDealt ?? 0
-      // Skip killing blows on a pre-damaged boss; keep one-shots.
-      if (
-        isSweepRow({
-          remainingHp: row.remainingHp ?? null,
-          maxHp: row.maxHp ?? null,
-          damageDealt: row.damageDealt ?? null
-        })
-      ) {
-        return
-      }
-
-      let mainType: string | null = null
-      if (eid === 0) {
-        mainType = row.Name
-      } else {
-        const seasonNum = parseInt(row.Season ?? '', 10)
-        if (!Number.isFinite(seasonNum)) return
-        mainType = resolveMainBossType(seasonNum, rarity, setOneIndexed, eid)
-      }
-      if (!mainType) return
-
-      const pk = `${mainType}__${rarity}__${setOneIndexed}__${eid}`
-      const pb = perBoss.get(pk) ?? { totalDamage: 0, totalAttacks: 0 }
-      pb.totalDamage += dmg
-      pb.totalAttacks += 1
-      perBoss.set(pk, pb)
-    })
+    const slotHp = (name: string, level: string, encounter: number) =>
+      encounter === 0
+        ? lookupHp(name, level)
+        : lookupPrimeBossHp(
+            name,
+            level,
+            bossHpData.primes ?? {},
+            encounter as 1 | 2
+          )
+    const rows = damageRows ?? []
+    const batch =
+      rows.length >= 1024 && rows.length <= 10000 && (await initNodeSolver())
+        ? plannerBatch('target_token_history')
+        : null
+    const estimate = targetTokenHistory(
+      rows,
+      resolveMainBossType,
+      slotHp,
+      batch
+    )
 
     const firstSeedSeason = seedSeasons[0]
     const lastSeedSeason = seedSeasons[seedSeasons.length - 1]
@@ -263,67 +240,6 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     }
     const seededFromSeasons = `S${lastSeedSeason}-S${firstSeedSeason}`
-
-    // Same-rarity cohort mean: last-resort fallback, labeled in seeded_from_seasons.
-    type CohortKey = string // `${rarity}__${set}__${encounter_id}`
-    const cohortAccum = new Map<
-      CohortKey,
-      { tokenSum: number; bossCount: number; attackCount: number }
-    >()
-    perBoss.forEach((agg, pk) => {
-      if (agg.totalAttacks <= 0 || agg.totalDamage <= 0) return
-      const parts = pk.split('__')
-      if (parts.length !== 4) return
-      const bossType = parts[0]
-      const rarity = parts[1]
-      const setStr = parts[2]
-      const eidStr = parts[3]
-      if (
-        !bossType ||
-        (rarity !== 'Legendary' && rarity !== 'Mythic') ||
-        !setStr ||
-        !eidStr
-      ) {
-        return
-      }
-      const setOneIndexed = parseInt(setStr, 10)
-      const eid = parseInt(eidStr, 10)
-      if (!Number.isFinite(setOneIndexed) || !Number.isFinite(eid)) return
-      if (eid !== 0 && eid !== 1 && eid !== 2) return
-      const levelCode = `${rarity === 'Mythic' ? 'M' : 'L'}${setOneIndexed}`
-      const bossHp =
-        eid === 0
-          ? lookupHp(bossType, levelCode)
-          : lookupPrimeBossHp(
-              bossType,
-              levelCode,
-              bossHpData.primes ?? {},
-              eid as 1 | 2
-            )
-      if (!(bossHp > 0)) return
-      const avgDamagePerAttack = agg.totalDamage / agg.totalAttacks
-      const tokensToKill = bossHp / avgDamagePerAttack
-      if (!Number.isFinite(tokensToKill) || tokensToKill <= 0) return
-      const ck = `${rarity}__${setOneIndexed}__${eid}`
-      const existing = cohortAccum.get(ck) ?? {
-        tokenSum: 0,
-        bossCount: 0,
-        attackCount: 0
-      }
-      existing.tokenSum += tokensToKill
-      existing.bossCount += 1
-      existing.attackCount += agg.totalAttacks
-      cohortAccum.set(ck, existing)
-    })
-    const cohortMeanTokens = (
-      rarity: 'Legendary' | 'Mythic',
-      setOneIndexed: number,
-      eid: number
-    ): number | null => {
-      const c = cohortAccum.get(`${rarity}__${setOneIndexed}__${eid}`)
-      if (!c || c.bossCount <= 0) return null
-      return c.tokenSum / c.bossCount
-    }
 
     const rotationAnchor = getSeasonConfigIdForOffset(0)
     const seededConfig =
@@ -382,15 +298,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
 
     currentSlots.forEach((slot) => {
       const levelCode = `${slot.rarity === 'Mythic' ? 'M' : 'L'}${slot.set}`
-      const hp =
-        slot.encounter_id === 0
-          ? lookupHp(slot.main_boss_type, levelCode)
-          : lookupPrimeBossHp(
-              slot.main_boss_type,
-              levelCode,
-              bossHpData.primes ?? {},
-              slot.encounter_id as 1 | 2
-            )
+      const hp = slotHp(slot.main_boss_type, levelCode, slot.encounter_id)
       if (!(hp > 0)) {
         diagnostics.push({
           slot: `${slot.main_boss_type} ${levelCode} enc${slot.encounter_id}`,
@@ -413,34 +321,14 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         return
       }
 
-      // Exact set, then lower sets, then cohort mean, then placeholder; M never imports L averages.
-      let avgDamage: number | null = null
-      let fallbackFromSet: number | null = null
-      let cohortFallback = false
-      for (let trySet = slot.set; trySet >= 1; trySet--) {
-        const pb = perBoss.get(
-          `${slot.main_boss_type}__${slot.rarity}__${trySet}__${slot.encounter_id}`
-        )
-        if (pb && pb.totalAttacks > 0 && pb.totalDamage > 0) {
-          avgDamage = pb.totalDamage / pb.totalAttacks
-          if (trySet !== slot.set) fallbackFromSet = trySet
-          break
-        }
-      }
-
-      let cohortTokens: number | null = null
-      if (avgDamage === null) {
-        cohortTokens = cohortMeanTokens(
-          slot.rarity,
-          slot.set,
-          slot.encounter_id
-        )
-        if (cohortTokens !== null) {
-          cohortFallback = true
-        }
-      }
-
-      if (avgDamage === null && cohortTokens === null) {
+      const target = estimate(
+        slot.main_boss_type,
+        slot.rarity,
+        slot.set,
+        slot.encounter_id,
+        hp
+      )
+      if (!target) {
         diagnostics.push({
           slot: `${slot.main_boss_type} ${levelCode} enc${slot.encounter_id}`,
           reason: 'no_data_any_tier'
@@ -461,9 +349,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         return
       }
 
-      const expectedTokens = cohortFallback
-        ? Math.ceil(cohortTokens as number)
-        : Math.ceil(hp / (avgDamage as number))
+      const { tokens: expectedTokens, fromSet } = target
       if (!Number.isFinite(expectedTokens) || expectedTokens <= 0) {
         diagnostics.push({
           slot: `${slot.main_boss_type} ${levelCode} enc${slot.encounter_id}`,
@@ -472,11 +358,12 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         return
       }
 
-      const fallbackLabel = cohortFallback
-        ? ` (cohort ${levelCode} mean)`
-        : fallbackFromSet !== null
-          ? ` (fallback from ${slot.rarity === 'Mythic' ? 'M' : 'L'}${fallbackFromSet})`
-          : ''
+      const fallbackLabel =
+        fromSet === null
+          ? ` (cohort ${levelCode} mean)`
+          : fromSet !== slot.set
+            ? ` (fallback from ${slot.rarity === 'Mythic' ? 'M' : 'L'}${fromSet})`
+            : ''
 
       rowsToUpsert.push({
         guild_code: guildCode,

@@ -40,6 +40,7 @@ pub mod seasonal;
 pub mod session;
 pub mod strength;
 pub mod swaps;
+pub mod target_history;
 pub mod token_performance;
 pub mod war;
 pub mod war_activity;
