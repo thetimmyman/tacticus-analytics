@@ -1,4 +1,4 @@
-import { NUM_WARS_PER_SEASON } from '@/app/lib/war/guild-war-parser'
+export const NUM_WARS_PER_SEASON = 6
 
 export const WAR_TIMING = {
   PREP_PHASE_MS: 24 * 60 * 60 * 1000,

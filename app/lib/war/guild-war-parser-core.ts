@@ -1,3 +1,5 @@
+import { NUM_WARS_PER_SEASON } from './timing/constants'
+import { isNonEmptyString, normalizePlayerId } from './war-activity'
 import { zoneDisplayName } from '@/app/lib/war/war-naming'
 import type {
   BattlePayload,
@@ -15,11 +17,14 @@ import type {
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export const isNonEmptyString = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim().length > 0
-
-export const normalizePlayerId = (value: string): string =>
-  value.trim().toLowerCase()
+export {
+  isNonEmptyString,
+  normalizePlayerId,
+  calculateScoresFromZones,
+  calculateWarScores,
+  extractLogTimestamps,
+  extractBattlefieldLevelFromActivityLogs
+} from './war-activity'
 
 export const toNumberValue = (value: unknown): number | null => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
@@ -214,7 +219,7 @@ export const buildBattlePayload = (
   return { battleSummary, log }
 }
 
-export const NUM_WARS_PER_SEASON = 6
+export { NUM_WARS_PER_SEASON }
 
 export const TOTAL_WAR_DURATION_MS = 60 * 60 * 60 * 1000
 
@@ -550,141 +555,6 @@ export const buildZonesFromActivityLogs = (
   }
 
   return Array.from(zoneMap.values())
-}
-
-/** Backfills `battlefield_level` when the snapshot lacks it; the latest `battlefieldSelected` wins. */
-export const extractBattlefieldLevelFromActivityLogs = (
-  logs: GuildWarActivityLog[]
-): number | undefined => {
-  if (!Array.isArray(logs)) return undefined
-  let latest: { level: number; createdOn: number } | undefined
-  for (const log of logs) {
-    if (log?.type !== 'battlefieldSelected') continue
-    const candidate = (log as unknown as { battlefieldLevel?: unknown })
-      .battlefieldLevel
-    if (typeof candidate !== 'number' || !Number.isFinite(candidate)) continue
-    const createdOnRaw = (log as unknown as { createdOn?: unknown }).createdOn
-    const createdOn =
-      typeof createdOnRaw === 'number' && Number.isFinite(createdOnRaw)
-        ? createdOnRaw
-        : 0
-    if (!latest || createdOn >= latest.createdOn) {
-      latest = { level: candidate, createdOn }
-    }
-  }
-  return latest?.level
-}
-
-export const calculateScoresFromZones = (
-  zones: LokiZoneData[],
-  ourPlayerIds: Set<string>,
-  ourTeamIndex?: number,
-  logger?: ParserLogger
-): { ourScore: number; opponentScore: number } => {
-  let ourScore = 0
-  let opponentScore = 0
-
-  // Roster membership lags, and crediting a missing member to the opponent can flip a win, so prefer
-  // the attempt's teamIndex whenever ourTeamIndex is known (positive; 0/undefined means unknown).
-  const canUseTeamIndex =
-    typeof ourTeamIndex === 'number' &&
-    Number.isInteger(ourTeamIndex) &&
-    ourTeamIndex > 0
-
-  for (const zone of zones) {
-    for (const attempt of zone.attempts) {
-      const score = attempt.scoreEarned || 0
-      if (canUseTeamIndex && typeof attempt.teamIndex === 'number') {
-        if (attempt.teamIndex === ourTeamIndex) {
-          ourScore += score
-        } else {
-          opponentScore += score
-        }
-        continue
-      }
-      const normalizedPlayerId = isNonEmptyString(attempt.playerId)
-        ? normalizePlayerId(attempt.playerId)
-        : null
-      if (normalizedPlayerId && ourPlayerIds.has(normalizedPlayerId)) {
-        ourScore += score
-      } else if (normalizedPlayerId) {
-        opponentScore += score
-      }
-    }
-  }
-
-  logger?.info(
-    `Zones score calculation: ourScore=${ourScore}, opponentScore=${opponentScore}`
-  )
-  return { ourScore, opponentScore }
-}
-
-export const calculateWarScores = (
-  logs: GuildWarActivityLog[],
-  ourTeamIndex: number,
-  ourPlayerIds: Set<string>,
-  logger?: ParserLogger
-): { ourScore: number; opponentScore: number } => {
-  let ourScore = 0
-  let opponentScore = 0
-
-  if (!Array.isArray(logs)) {
-    return { ourScore, opponentScore }
-  }
-
-  for (const log of logs) {
-    if (log?.type === 'battleFinished' && typeof log?.score === 'number') {
-      const attackerUserId = log?.attacker?.userId ?? log?.userId
-      const teamIndex = log?.teamIndex
-
-      if (typeof teamIndex === 'number') {
-        if (teamIndex === ourTeamIndex) {
-          ourScore += log.score
-        } else {
-          opponentScore += log.score
-        }
-      } else if (
-        attackerUserId &&
-        ourPlayerIds.has(normalizePlayerId(attackerUserId))
-      ) {
-        ourScore += log.score
-      } else if (attackerUserId) {
-        opponentScore += log.score
-      }
-    }
-  }
-
-  logger?.info(
-    `Score calculation: ourScore=${ourScore}, opponentScore=${opponentScore} from ${logs.filter((l) => l?.type === 'battleFinished').length} battles`
-  )
-
-  return { ourScore, opponentScore }
-}
-
-export const extractLogTimestamps = (
-  logs: GuildWarActivityLog[]
-): { start?: string; end?: string } => {
-  if (!Array.isArray(logs)) {
-    return {}
-  }
-  let min: number | null = null
-  let max: number | null = null
-
-  for (const log of logs) {
-    if (typeof log?.createdOn === 'number') {
-      if (min === null || log.createdOn < min) {
-        min = log.createdOn
-      }
-      if (max === null || log.createdOn > max) {
-        max = log.createdOn
-      }
-    }
-  }
-
-  return {
-    start: min ? new Date(min).toISOString() : undefined,
-    end: max ? new Date(max).toISOString() : undefined
-  }
 }
 
 /** SHA-256 → UUID-shaped id matching the edge function's, so re-imports upsert the same ids. */

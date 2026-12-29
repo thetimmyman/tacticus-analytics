@@ -173,6 +173,7 @@ export interface SolverWasmModule {
     specific: Float64Array
   ): Float64Array
   encounter_reliability?(rows: Uint32Array, groups: number): Uint32Array
+  war_activity?(rows: Float64Array, team: number): Float64Array
   atlas_best?(cells: Uint32Array, scores: Float64Array): Uint32Array
   atlas_cells?(
     cells: Uint32Array,
@@ -752,6 +753,7 @@ export function plannerBatch<
     | 'encounter_means'
     | 'encounter_reliability'
     | 'atlas_cells'
+    | 'war_activity'
     | 'atlas_best'
     | 'encounter_projections'
     | 'unified_encounters'

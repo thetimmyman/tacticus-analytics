@@ -1,3 +1,4 @@
+import { compareWarActivity } from './war-activity-parity.mjs'
 import { compareReliability } from './reliability-parity.mjs'
 import { compareAtlasCells, compareAtlasBest } from './atlas-parity.mjs'
 import { compareTrends } from './season-trends-parity.mjs'
@@ -796,6 +797,8 @@ assert.deepEqual(
 await compareCapabilities(plannerBatch('playbook_capabilities'))
 await compareMemberGaps(plannerBatch('member_gaps'))
 const reliability = plannerBatch('encounter_reliability')
+const warActivity = plannerBatch('war_activity')
+assert.ok(warActivity, 'Missing war_activity')
 const atlasBest = plannerBatch('atlas_best')
 assert.ok(atlasBest, 'Missing atlas_best')
 const atlasCells = plannerBatch('atlas_cells')
@@ -1185,3 +1188,4 @@ console.log(
 compareReliability(reliability)
 compareAtlasCells(atlasCells)
 compareAtlasBest(atlasBest)
+compareWarActivity(warActivity)

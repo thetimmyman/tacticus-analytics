@@ -261,6 +261,7 @@ export type SnapshotGuildWarCandidate = {
 }
 
 export interface WarConvertContext {
+  warmSolver?: () => Promise<boolean>
   guildCode: string
   guildName: string
   /** Drives team detection and opponent selection. */

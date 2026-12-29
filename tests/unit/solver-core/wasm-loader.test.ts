@@ -88,6 +88,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('member_gaps')).toBeNull()
     expect(plannerBatch('encounter_reliability')).toBeNull()
     expect(plannerBatch('atlas_cells')).toBeNull()
+    expect(plannerBatch('war_activity')).toBeNull()
     expect(plannerBatch('atlas_best')).toBeNull()
 
     const result = solveAssignments(sampleInputs)
@@ -506,6 +507,30 @@ function season_scores(lengths, rows, finishes) {
   }
   return Float64Array.from(result)
 }
+function war_activity(rows, team) {
+  const result = Float64Array.of(0,0,0,0,0,Infinity,-Infinity,NaN)
+  let selected = -Infinity
+  for(let i=0;i<rows.length;i+=4){
+    const [time,value,index,kind]=rows.subarray(i,i+4)
+    if(Number.isFinite(time)){
+      result[5]=Math.min(result[5],time)
+      result[6]=Math.max(result[6],time)
+    }
+    if(kind===1 && Number.isFinite(value) && (time||0)>=selected){
+      selected=time||0
+      result[7]=value
+    }
+    if(kind<2)continue
+    result[4]++
+    const byTeam=index===team?1:2
+    const activity=Number.isNaN(index)?(kind-2)%3:byTeam
+    const zone=Math.floor((kind-2)/3)
+    if(activity)result[activity-1]+=value
+    if(zone)result[1+(team>0&&Number.isInteger(team)&&!Number.isNaN(index)?byTeam:zone)]+=value
+  }
+  if(result[5]===Infinity)result[5]=result[6]=0
+  return result
+}
 function atlas_best(cells, scores) {
   const winners = new Map()
   cells.forEach((cell,i) => {
@@ -885,7 +910,7 @@ export ${warExport}
 export ${swapExport}
 export ${sweepExport}
 ${scoreExports}
-export { target_scores, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best }
+export { target_scores, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, war_activity }
 export ${awardExport}
 export ${seasonalExport}
 export ${capabilityExport}
@@ -948,6 +973,7 @@ exports.member_gaps = member_gaps
 exports.encounter_reliability = encounter_reliability
 exports.atlas_cells = atlas_cells
 exports.atlas_best = atlas_best
+exports.war_activity = war_activity
 exports.award_totals = ${awardExport}
 exports.seasonal_replays = ${seasonalExport}
 exports.playbook_capabilities = ${capabilityExport}
