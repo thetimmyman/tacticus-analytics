@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { raidReport, type RaidHit } from '@/app/components/season-recap/raid'
 import {
   pagesFor,
@@ -229,4 +230,30 @@ it('shows only the five highest boss sets while every battle stays in the token 
   })
   expect(discordText(overall)).not.toMatch(/E5|L3 /)
   expect(discordText(overall)).toContain('Actus × 1')
+})
+
+it('batches season and lap scoring once and falls back on corrupt results', () => {
+  const rows = Array.from({ length: 512 }, () => attack('Quill', 100))
+  const expected = raidReport(rows, ['M1'])
+  const target = [100, 100, 512, 51200, 100, 512, 51200]
+  const batch = vi.fn(() => Float64Array.of(...target, ...target))
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    recap_scores: batch
+  })
+  try {
+    expect(raidReport(rows, ['M1'])).toEqual(expected)
+    expect(batch).toHaveBeenCalledTimes(1)
+    batch.mockReturnValueOnce(new Float64Array(14).fill(NaN))
+    expect(raidReport(rows, ['M1'])).toEqual(expected)
+    expect(batch).toHaveBeenCalledTimes(2)
+    batch.mockImplementationOnce(() => {
+      throw new Error('unavailable')
+    })
+    expect(raidReport(rows, ['M1'])).toEqual(expected)
+    raidReport(rows.slice(1), ['M1'])
+    expect(batch).toHaveBeenCalledTimes(3)
+  } finally {
+    registerWasmSolver(null)
+  }
 })

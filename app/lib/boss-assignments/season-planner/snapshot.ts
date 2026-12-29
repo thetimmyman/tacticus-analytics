@@ -28,8 +28,13 @@ import {
   getStageSequence,
   type ProgressionConfig
 } from '@/app/lib/boss-assignments/progression-config-shared'
+import {
+  ENCOUNTER_ROW_LIMIT,
+  selectAsOfEncounterRows,
+  type EncounterTimes
+} from './as-of-encounters'
 
-type RawEncounterRow = {
+type RawEncounterRow = EncounterTimes & {
   Name: string | null
   rarity: string | null
   set: number | null
@@ -37,9 +42,6 @@ type RawEncounterRow = {
   maxHp: number | null
   remainingHp: number | null
   encounterId: number | null
-  startedOn: string | null
-  completedOn: string | null
-  timestamp: string | null
 }
 
 const toNonNegativeInt = (value: unknown, fallback = 0): number => {
@@ -71,20 +73,7 @@ function findRotationBoss(
   return { bossName: match.canonical ?? match.boss_name }
 }
 
-const eventTimeMs = (row: RawEncounterRow): number => {
-  const raw = row.completedOn ?? row.timestamp ?? row.startedOn
-  if (!raw) return Number.NEGATIVE_INFINITY
-  const ms = new Date(raw).getTime()
-  return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY
-}
-
-const startedTimeMs = (row: RawEncounterRow): number => {
-  if (!row.startedOn) return Number.NEGATIVE_INFINITY
-  const ms = new Date(row.startedOn).getTime()
-  return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY
-}
-
-async function loadAsOfEncounterRow(args: {
+async function loadAsOfEncounterRows(args: {
   supabase: TypedSupabaseClient
   guildCode: string
   season: string
@@ -92,7 +81,7 @@ async function loadAsOfEncounterRow(args: {
   encounterId: number
   stageIdentity?: { rarity: 'Legendary' | 'Mythic'; set: number } | null
   loopIndex?: number
-}): Promise<{ row: RawEncounterRow | null; errorMessage: string | null }> {
+}): Promise<{ rows: RawEncounterRow[]; errorMessage: string | null }> {
   let query = args.supabase
     .from('EOT_GR_data')
     .select(
@@ -115,26 +104,14 @@ async function loadAsOfEncounterRow(args: {
 
   const { data, error } = await query
     .order('startedOn', { ascending: false, nullsFirst: false })
-    .limit(1000)
+    .limit(ENCOUNTER_ROW_LIMIT)
 
   if (error) {
-    return { row: null, errorMessage: error.message }
+    return { rows: [], errorMessage: error.message }
   }
 
-  const snapshotMs = new Date(args.snapshotAt).getTime()
-  if (!Number.isFinite(snapshotMs)) return { row: null, errorMessage: null }
-
   const rows = Array.isArray(data) ? (data as RawEncounterRow[]) : []
-  const row =
-    rows
-      .filter((candidate) => eventTimeMs(candidate) <= snapshotMs)
-      .sort((a, b) => {
-        const byEvent = eventTimeMs(b) - eventTimeMs(a)
-        if (byEvent !== 0) return byEvent
-        return startedTimeMs(b) - startedTimeMs(a)
-      })[0] ?? null
-
-  return { row, errorMessage: null }
+  return { rows, errorMessage: null }
 }
 
 function buildEncounterSnapshot(args: {
@@ -182,10 +159,11 @@ export async function buildPlanFromNowSnapshot(args: {
   progressionConfig: ProgressionConfig
 }): Promise<PlanFromNowSnapshot> {
   const warnings: string[] = []
+  const snapshotMs = new Date(args.snapshotAt).getTime()
   let mainRow: RawEncounterRow | null = null
 
   if (args.preferAsOfStatus) {
-    const { row, errorMessage } = await loadAsOfEncounterRow({
+    const { rows, errorMessage } = await loadAsOfEncounterRows({
       supabase: args.supabase,
       guildCode: args.guildCode,
       season: args.season,
@@ -196,7 +174,8 @@ export async function buildPlanFromNowSnapshot(args: {
     if (errorMessage) {
       warnings.push(`Failed to load as-of boss status: ${errorMessage}`)
     } else {
-      mainRow = row
+      const [row] = await selectAsOfEncounterRows([rows], snapshotMs)
+      mainRow = row ?? null
     }
   } else {
     // Same RPC as the client hook so both halves of the page agree on the current boss.
@@ -299,7 +278,7 @@ export async function buildPlanFromNowSnapshot(args: {
 
   if (mainRow && baseStageIdentity) {
     const [prime1Result, prime2Result] = await Promise.all([
-      loadAsOfEncounterRow({
+      loadAsOfEncounterRows({
         supabase: args.supabase,
         guildCode: args.guildCode,
         season: args.season,
@@ -308,7 +287,7 @@ export async function buildPlanFromNowSnapshot(args: {
         stageIdentity: baseStageIdentity,
         loopIndex: baseLoopIndex
       }),
-      loadAsOfEncounterRow({
+      loadAsOfEncounterRows({
         supabase: args.supabase,
         guildCode: args.guildCode,
         season: args.season,
@@ -319,12 +298,16 @@ export async function buildPlanFromNowSnapshot(args: {
       })
     ])
 
+    const [prime1, prime2] = await selectAsOfEncounterRows(
+      [prime1Result.rows, prime2Result.rows],
+      snapshotMs
+    )
     if (prime1Result.errorMessage) {
       warnings.push(
         `Failed to load prime1 snapshot: ${prime1Result.errorMessage}`
       )
     } else {
-      prime1Row = prime1Result.row
+      prime1Row = prime1 ?? null
     }
 
     if (prime2Result.errorMessage) {
@@ -332,7 +315,7 @@ export async function buildPlanFromNowSnapshot(args: {
         `Failed to load prime2 snapshot: ${prime2Result.errorMessage}`
       )
     } else {
-      prime2Row = prime2Result.row
+      prime2Row = prime2 ?? null
     }
   }
 

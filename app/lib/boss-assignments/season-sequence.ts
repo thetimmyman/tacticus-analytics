@@ -111,6 +111,12 @@ export interface CurrentStageHp {
   prime2RemainingHp?: number
 }
 
+interface LiveTarget {
+  stageCode: string
+  encounterId: 0 | 1 | 2
+  bossName: string
+}
+
 /** Per-encounter damage divisors avoid main/prime blended-mean bias. */
 export function computeRemainingBossSequence(args: {
   progressionConfig: ProgressionConfig
@@ -122,11 +128,8 @@ export function computeRemainingBossSequence(args: {
   currentStageHp?: CurrentStageHp
   maxStages?: number
   skippedPrimes?: ReadonlyMap<string, ReadonlySet<1 | 2>>
-  encounterDamagePerToken?: (target: {
-    stageCode: string
-    encounterId: 0 | 1 | 2
-    bossName: string
-  }) => number | null
+  encounterDamagePerToken?: (target: LiveTarget) => number | null
+  encounterMeans?: (targets: LiveTarget[]) => (number | null)[]
   officerTargets?: ReadonlyMap<string, ReadonlyMap<0 | 1 | 2, number>>
 }): BossStageEntry[] {
   const {
@@ -145,7 +148,8 @@ export function computeRemainingBossSequence(args: {
 
   const emitBudgets = officerTargets !== undefined && officerTargets.size > 0
 
-  const result: BossStageEntry[] = []
+  const stages = []
+  const targets: LiveTarget[] = []
   let stageCode = currentStageCode
   let loopIndex = currentLoopIndex
 
@@ -204,70 +208,17 @@ export function computeRemainingBossSequence(args: {
       }
     }
 
-    const stageTargets = emitBudgets
-      ? officerTargets?.get(stageCode)
-      : undefined
-
-    let estimatedTokensNeeded = 0
-    let fullyEstimable = true
-    let budgetTokensNeeded = 0
-    let budgetVarianceTokens = 0
-    let varianceObserved = false
-    for (const { encounter, encounterId } of liveEncounters) {
-      const rosterDamagePerToken = encounterDamagePerToken?.({
-        stageCode,
-        encounterId,
-        bossName: encounter.bossName
-      })
-      const divisor =
-        typeof rosterDamagePerToken === 'number' && rosterDamagePerToken > 0
-          ? rosterDamagePerToken
-          : guildAvgDamage
-      const modelEstimate =
-        divisor > 0 ? Math.ceil(encounter.remainingHp / divisor) : null
-      if (modelEstimate !== null) {
-        estimatedTokensNeeded += modelEstimate
-      } else {
-        fullyEstimable = false
-      }
-
-      if (!emitBudgets) continue
-
-      const rawTarget = stageTargets?.get(encounterId)
-      encounter.modelEstimateTokens = modelEstimate
-      if (typeof rawTarget === 'number' && rawTarget > 0) {
-        // Clamp so a glitched remainingHp > maxHp cannot exceed the target.
-        const scaledTarget = Math.ceil(
-          rawTarget * Math.min(1, encounter.remainingHp / encounter.maxHp)
-        )
-        encounter.budgetTokens = scaledTarget
-        encounter.budgetSource = 'officer_target'
-        budgetTokensNeeded += scaledTarget
-        if (modelEstimate !== null) {
-          budgetVarianceTokens += modelEstimate - scaledTarget
-          varianceObserved = true
-        }
-      } else if (modelEstimate !== null) {
-        encounter.budgetTokens = modelEstimate
-        encounter.budgetSource = 'model_estimate'
-        budgetTokensNeeded += modelEstimate
-      }
-    }
-
-    result.push({
+    stages.push({
       stageCode,
       loopIndex,
-      encounters: { main, prime1, prime2 },
-      estimatedTokensNeeded,
-      ...(emitBudgets
-        ? {
-            budgetTokensNeeded,
-            ...(varianceObserved ? { budgetVarianceTokens } : {})
-          }
-        : {}),
-      difficulty: classifyDifficulty(estimatedTokensNeeded, fullyEstimable),
-      isCurrentStage
+      main,
+      prime1,
+      prime2,
+      isCurrentStage,
+      liveEncounters
     })
+    for (const { encounter, encounterId } of liveEncounters)
+      targets.push({ stageCode, encounterId, bossName: encounter.bossName })
 
     const next = nextStage(progressionConfig, stageCode, loopIndex)
     stageCode = next.stageCode
@@ -277,5 +228,80 @@ export function computeRemainingBossSequence(args: {
     if (!sequence.includes(stageCode)) break
   }
 
-  return result
+  const means =
+    args.encounterMeans?.(targets) ??
+    targets.map((target) => encounterDamagePerToken?.(target))
+  let index = 0
+  return stages.map(
+    ({
+      stageCode,
+      loopIndex,
+      main,
+      prime1,
+      prime2,
+      isCurrentStage,
+      liveEncounters
+    }) => {
+      const stageTargets = emitBudgets
+        ? officerTargets?.get(stageCode)
+        : undefined
+
+      let estimatedTokensNeeded = 0
+      let fullyEstimable = true
+      let budgetTokensNeeded = 0
+      let budgetVarianceTokens = 0
+      let varianceObserved = false
+      for (const { encounter, encounterId } of liveEncounters) {
+        const rosterDamagePerToken = means[index++]
+        const divisor =
+          typeof rosterDamagePerToken === 'number' && rosterDamagePerToken > 0
+            ? rosterDamagePerToken
+            : guildAvgDamage
+        const modelEstimate =
+          divisor > 0 ? Math.ceil(encounter.remainingHp / divisor) : null
+        if (modelEstimate !== null) {
+          estimatedTokensNeeded += modelEstimate
+        } else {
+          fullyEstimable = false
+        }
+
+        if (!emitBudgets) continue
+
+        const rawTarget = stageTargets?.get(encounterId)
+        encounter.modelEstimateTokens = modelEstimate
+        if (typeof rawTarget === 'number' && rawTarget > 0) {
+          // Clamp so a glitched remainingHp > maxHp cannot exceed the target.
+          const scaledTarget = Math.ceil(
+            rawTarget * Math.min(1, encounter.remainingHp / encounter.maxHp)
+          )
+          encounter.budgetTokens = scaledTarget
+          encounter.budgetSource = 'officer_target'
+          budgetTokensNeeded += scaledTarget
+          if (modelEstimate !== null) {
+            budgetVarianceTokens += modelEstimate - scaledTarget
+            varianceObserved = true
+          }
+        } else if (modelEstimate !== null) {
+          encounter.budgetTokens = modelEstimate
+          encounter.budgetSource = 'model_estimate'
+          budgetTokensNeeded += modelEstimate
+        }
+      }
+
+      return {
+        stageCode,
+        loopIndex,
+        encounters: { main, prime1, prime2 },
+        estimatedTokensNeeded,
+        ...(emitBudgets
+          ? {
+              budgetTokensNeeded,
+              ...(varianceObserved ? { budgetVarianceTokens } : {})
+            }
+          : {}),
+        difficulty: classifyDifficulty(estimatedTokensNeeded, fullyEstimable),
+        isCurrentStage
+      }
+    }
+  )
 }

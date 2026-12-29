@@ -3,7 +3,7 @@
 //! Matches the exact graph layout, epsilon (`1e-9`), and deterministic tie-breaking
 //! order of the TypeScript `MinCostFlow` implementation.
 
-const COST_EPSILON: f64 = 1e-9;
+pub(crate) const COST_EPSILON: f64 = 1e-9;
 
 /// Directed edge in the residual flow network.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +31,8 @@ pub struct MinCostFlow {
 impl MinCostFlow {
     /// Create a new flow network with `node_count` vertices (`0..node_count`).
     pub fn new(node_count: usize) -> Self {
+        #[cfg(test)]
+        NETWORKS.set(NETWORKS.get() + 1);
         Self {
             graph: vec![Vec::new(); node_count],
         }
@@ -161,4 +163,9 @@ impl MinCostFlow {
 
         MinCostFlowResult { flow, cost }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static NETWORKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

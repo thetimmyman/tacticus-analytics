@@ -1,3 +1,8 @@
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import {
+  encounterReliability,
+  RELIABILITY_ROW_LIMIT
+} from '@/app/lib/calculations/encounter-reliability'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 import { NextResponse } from 'next/server'
 import { serviceDb } from '@/app/lib/db'
@@ -30,9 +35,6 @@ type BattleRow = Pick<
   EOTGRData,
   'userId' | 'displayName' | 'damageDealt' | 'encounterId'
 >
-
-// Bounds response size and aggregation cost (~2MB); fits 30 players × 5 seasons × 130 encounters.
-const RELIABILITY_ROW_LIMIT = 20000
 
 // Shared Redis appCache, so post-sync invalidation reaches every replica.
 const ENHANCED_DATA_TTL_MS = 10 * 60 * 1000
@@ -155,79 +157,8 @@ async function buildEnhancedDataPayload(
 
   const metaTeamRows: MetaTeamRecord[] = metaTeamData ?? []
 
-  // numeric columns can arrive as strings.
-  const parseDamage = (value: string | number | null): number => {
-    if (value === null || value === undefined) return 0
-    const n = typeof value === 'string' ? Number(value) : value
-    return Number.isFinite(n) ? n : 0
-  }
-
-  type EncounterKey = string | number
-  const encountersByUserId = new Map<
-    string,
-    { encounters: Map<EncounterKey, boolean>; displayName: string | null }
-  >()
-  const encountersByDisplayName = new Map<string, Map<EncounterKey, boolean>>()
-  // Rows without an encounterId count as their own encounter.
-  let syntheticEncounterCounter = 0
-
-  for (const row of battleRows ?? []) {
-    const isNonZero = parseDamage(row.damageDealt) > 0
-    const encounterKey: EncounterKey =
-      row.encounterId ?? `__row_${syntheticEncounterCounter++}`
-
-    if (row.userId) {
-      const agg = encountersByUserId.get(row.userId) ?? {
-        encounters: new Map<EncounterKey, boolean>(),
-        displayName: row.displayName
-      }
-      agg.encounters.set(
-        encounterKey,
-        (agg.encounters.get(encounterKey) ?? false) || isNonZero
-      )
-      if (!agg.displayName && row.displayName) agg.displayName = row.displayName
-      encountersByUserId.set(row.userId, agg)
-    } else if (row.displayName) {
-      const encs =
-        encountersByDisplayName.get(row.displayName) ??
-        new Map<EncounterKey, boolean>()
-      encs.set(encounterKey, (encs.get(encounterKey) ?? false) || isNonZero)
-      encountersByDisplayName.set(row.displayName, encs)
-    }
-  }
-
-  const scoreFromEncounters = (
-    encs: Map<EncounterKey, boolean>
-  ): number | null => {
-    if (encs.size === 0) return null
-    let nonZero = 0
-    for (const ok of encs.values()) if (ok) nonZero++
-    return (nonZero / encs.size) * 100
-  }
-
-  const userIdToCurrentDisplayName = new Map<string, string>()
-  for (const item of metaTeamRows) {
-    if (item.player_id && item.display_name) {
-      userIdToCurrentDisplayName.set(item.player_id, item.display_name)
-    }
-  }
-
-  const reliabilityMap: Record<string, number> = {}
-  for (const [userId, agg] of encountersByUserId) {
-    const score = scoreFromEncounters(agg.encounters)
-    if (score === null) continue
-    const currentName =
-      userIdToCurrentDisplayName.get(userId) ?? agg.displayName
-    if (currentName) {
-      reliabilityMap[currentName] = score
-    }
-  }
-  for (const [displayName, encs] of encountersByDisplayName) {
-    if (reliabilityMap[displayName] !== undefined) continue
-    const score = scoreFromEncounters(encs)
-    if (score === null) continue
-    reliabilityMap[displayName] = score
-  }
+  if (battleRows?.length) await initNodeSolver()
+  const reliabilityMap = encounterReliability(battleRows ?? [], metaTeamRows)
 
   const metaTeamMap: Record<
     string,

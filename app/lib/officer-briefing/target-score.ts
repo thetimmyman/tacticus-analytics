@@ -32,18 +32,26 @@ export function extremeTargetBoss(
       !out ||
       (extreme === 'worst' ? entry.score < out.score : entry.score > out.score)
     if (!isBetter) continue
-    const match = bossKey.match(/^(.*)_([LM]\d+)$/)
-    out = {
-      bossName: match ? (match[1] ?? bossKey) : bossKey,
-      raritySet: match ? (match[2] ?? null) : null,
-      encounterId: entry.encounterId ?? 0,
-      score: entry.score,
-      tokensSpent: entry.tokensSpent,
-      expectedPerAttack:
-        entry.expectedDamage != null && entry.tokensSpent > 0
-          ? entry.expectedDamage / entry.tokensSpent
-          : null
-    }
+    out = targetBoss(bossKey, entry)
   }
   return out
+}
+
+export function targetBoss(
+  bossKey: string,
+  entry: TokenPerformanceData[string][string]
+): TargetBoss | null {
+  if (entry.score == null) return null
+  const match = bossKey.match(/^(.*)_([LM]\d+)$/)
+  return {
+    bossName: match ? (match[1] ?? bossKey) : bossKey,
+    raritySet: match ? (match[2] ?? null) : null,
+    encounterId: entry.encounterId ?? 0,
+    score: entry.score,
+    tokensSpent: entry.tokensSpent,
+    expectedPerAttack:
+      entry.expectedDamage != null && entry.tokensSpent > 0
+        ? entry.expectedDamage / entry.tokensSpent
+        : null
+  }
 }

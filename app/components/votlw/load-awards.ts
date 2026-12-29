@@ -9,7 +9,8 @@ import type {
 import { formatGuildDisplayLabel } from '@/app/lib/format/guild'
 import type { AwardRuleSnapshot } from './award-settings'
 import {
-  calculateVOTLWPoints,
+  scoreSeason,
+  type AwardBatch,
   normalizeBattleEntry,
   type RawBattleEntry
 } from './utils/votlwCalculations'
@@ -93,7 +94,8 @@ type Improvement = { player?: string | null; improvementPct?: number | null }
 export async function loadVOTLWData(
   supabase: TypedSupabaseClient,
   selectedGuild: string,
-  selectedSeason: string
+  selectedSeason: string,
+  batch?: AwardBatch
 ): Promise<VOTLWData> {
   const [settings, calendar] = await Promise.all([
     supabase
@@ -183,18 +185,15 @@ export async function loadVOTLWData(
     typeof improved.improvementPct === 'number'
       ? { player: improved.player, improvementPct: improved.improvementPct }
       : undefined
-  const results = await calculateVOTLWPoints(
+  const results = await scoreSeason(
     battles,
     bombs,
     excluded,
-    usage,
-    selectedGuild,
-    selectedSeason,
-    cluster,
     {
       setWinnersOverride: winners.length ? winners : undefined,
       mostImprovedOverride
-    }
+    },
+    batch
   )
   return {
     ...results,
@@ -213,7 +212,8 @@ export async function loadVOTLWData(
     },
     missingUsage:
       active &&
-      [...battles, ...bombs].some((row) => !knownUsage.has(row.displayName)),
+      (battles.some((row) => !knownUsage.has(row.displayName)) ||
+        bombs.some((row) => !knownUsage.has(row.displayName))),
     improvementUnavailable:
       !!improvement.error ||
       !!(improved?.player && improved.improvementPct == null),

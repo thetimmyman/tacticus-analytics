@@ -1,3 +1,12 @@
+import { lineupSummary } from '@/app/lib/meta/lineup-ownership'
+import {
+  batchSamples,
+  collectSample,
+  sampleBatch,
+  type SampleRow,
+  type UnitSample
+} from './unit-samples'
+import { rankBossGroups } from '@/app/lib/meta/boss-ranking'
 import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import { normalizeIdentifier } from '@/app/lib/utils/normalize'
 
@@ -78,15 +87,6 @@ export interface AnalyzeRosterResult {
 export const normalizeUnitName = (value: string) => normalizeIdentifier(value)
 export { parseTeamComposition }
 
-interface UnitSample {
-  name: string
-  owned: boolean
-  appearances: number
-  bosses: Set<string>
-  total: number
-  measured: number
-}
-
 function rankedUnits(samples: Map<string, UnitSample>) {
   const gaps: RosterGap[] = []
   const development: RosterPriority[] = []
@@ -133,8 +133,11 @@ export function analyzeRoster({
   const canonical = (unit: string) =>
     canonicalNameByNormalized?.get(normalizeUnitName(unit)) ?? unit.trim()
   const samples = new Map<string, UnitSample>()
+  const batch = memberRosters.length ? sampleBatch(teams.length) : null
+  const pending: SampleRow[] = []
   const lineupsByBoss = new Map<string, TeamRecommendation[]>()
-  let teamsAnalyzed = 0
+  const requirements: string[][] = []
+  const rows: TeamRecommendation[] = []
 
   for (const team of teams) {
     if (!team.team_composition) continue
@@ -155,36 +158,13 @@ export function analyzeRoster({
     const missing: string[] = []
     const metric = team.damage_p90 ?? team.damage_avg
     if (memberRosters.length) {
-      for (const [key, name] of units) {
-        const sample = samples.get(key) ?? {
-          name,
-          owned: roster.has(key),
-          appearances: 0,
-          bosses: new Set<string>(),
-          total: 0,
-          measured: 0
-        }
-        if (!sample.owned) missing.push(name)
-        sample.appearances++
-        sample.bosses.add(team.boss_type)
-        if (metric != null) {
-          sample.total += metric
-          sample.measured++
-        }
-        samples.set(key, sample)
-      }
+      const entry = { units, boss: team.boss_type, damage: metric, missing }
+      if (batch) pending.push(entry)
+      else collectSample(samples, entry, roster)
     }
 
-    let complete = 0
-    let fewest: number | null = null
-    for (const member of memberRosters) {
-      let absent = 0
-      for (const key of units.keys()) if (!member.has(key)) absent++
-      if (absent === 0) complete++
-      if (fewest === null || absent < fewest) fewest = absent
-    }
     const lineups = lineupsByBoss.get(team.boss_type) ?? []
-    lineups.push({
+    const row: TeamRecommendation = {
       composition:
         [...heroes.values()].join(', ') + (machine ? ' + ' + machine : ''),
       damage_p90: team.damage_p90,
@@ -195,39 +175,54 @@ export function analyzeRoster({
       set_num: team.set_num ?? null,
       encounter_index: team.encounter_index ?? null,
       sub_boss_name: team.sub_boss_name ?? null,
-      complete_rosters: complete,
-      fewest_missing: fewest,
+      complete_rosters: 0,
+      fewest_missing: null,
       missing_units: missing
-    })
+    }
+    requirements.push([...units.keys()])
+    rows.push(row)
+    lineups.push(row)
     lineupsByBoss.set(team.boss_type, lineups)
-    teamsAnalyzed++
+  }
+  const reduced =
+    batch && batchSamples(batch, pending, requirements, roster, memberRosters)
+  if (!reduced)
+    for (const entry of pending) collectSample(samples, entry, roster)
+  const summary = lineupSummary(requirements, memberRosters, reduced?.packed)
+  for (const [i, row] of rows.entries()) {
+    const { complete, fewest } = summary(i)
+    row.complete_rosters = complete
+    row.fewest_missing = fewest
   }
   const coverage: BossCoverage[] = []
   const recommendations: BossRecommendations[] = []
-  for (const [boss_type, lineups] of lineupsByBoss) {
-    lineups.sort(byBenchmark)
-    const available = lineups.filter((row) => row.complete_rosters > 0)
-    const close = lineups
-      .filter((row) => row.fewest_missing === 1 || row.fewest_missing === 2)
-      .sort(
-        (a, b) =>
-          (a.fewest_missing ?? 0) - (b.fewest_missing ?? 0) || byBenchmark(a, b)
-      )
+  const ranked = rankBossGroups([...lineupsByBoss.values()], rows.length)
+  for (const [boss_type, group] of lineupsByBoss) {
+    const lineups = ranked?.[coverage.length] ?? group.sort(byBenchmark)
+    const available: TeamRecommendation[] = []
+    const oneMissing: TeamRecommendation[] = []
+    const twoMissing: TeamRecommendation[] = []
+    let covered = 0
+    // Preserve benchmark order within each tier without a second sort.
+    for (const row of lineups) {
+      if (row.complete_rosters > 0) available.push(row)
+      if (row.fewest_missing === 1) oneMissing.push(row)
+      if (row.fewest_missing === 2) twoMissing.push(row)
+      if (row.fewest_missing !== null && !row.missing_units.length) covered++
+    }
     const coverage_pct = Math.round((100 * available.length) / lineups.length)
     coverage.push({
       boss_type,
       teams_analyzed: lineups.length,
       teams_available: available.length,
-      teams_covered: lineups.filter(
-        (row) => row.fewest_missing !== null && !row.missing_units.length
-      ).length,
+      teams_covered: covered,
       coverage_pct
     })
     recommendations.push({
       boss_type,
       lineups,
       available_teams: available.slice(0, maxRecommendationsPerBoss),
-      close_teams: close.slice(0, maxCloseTeamsPerBoss),
+      close_teams: oneMissing.concat(twoMissing).slice(0, maxCloseTeamsPerBoss),
       coverage_pct
     })
   }
@@ -236,9 +231,9 @@ export function analyzeRoster({
     b: BossRecommendations | BossCoverage
   ) => a.coverage_pct - b.coverage_pct || a.boss_type.localeCompare(b.boss_type)
   return {
-    ...rankedUnits(samples),
+    ...rankedUnits(reduced?.samples ?? samples),
     coverage_by_boss: coverage.sort(byCoverage),
     recommendations_by_boss: recommendations.sort(byCoverage),
-    meta_teams_analyzed: teamsAnalyzed
+    meta_teams_analyzed: rows.length
   }
 }

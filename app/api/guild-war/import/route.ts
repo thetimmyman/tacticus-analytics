@@ -1,3 +1,4 @@
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 import { NextRequest, NextResponse } from 'next/server'
 import { createHash } from 'crypto'
@@ -453,6 +454,7 @@ async function handleRawLokiImport(
         guildId,
         previousWar: false,
         playerIndex,
+        warmSolver: initNodeSolver,
         logger: parserLogger
       }
     )

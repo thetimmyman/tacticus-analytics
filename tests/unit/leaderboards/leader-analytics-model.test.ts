@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   buildLeaderAnalyticsModel,
   type LeaderApiCoverageRow,
@@ -98,4 +98,42 @@ describe('leader analytics model', () => {
 
     expect(model.metrics[0]?.avgTokensPerPlayer).toBe(1.5)
   })
+})
+
+it('parses each completion once and keeps the first equal instant per guild', () => {
+  const now = Date.parse('2026-08-18T12:00:00Z')
+  const parse = vi.spyOn(Date, 'parse')
+  try {
+    const { metrics } = buildLeaderAnalyticsModel({
+      battles: [
+        battle({ Guild: 'A' }),
+        battle({ Guild: 'AB', completedOn: 'bad' }),
+        battle({ Guild: 'A', completedOn: '2026-08-18T12:00:00+02:00' }),
+        battle({
+          Guild: 'A',
+          damageType: 'Bomb',
+          userId: 'other',
+          completedOn: null
+        })
+      ],
+      guildConfigs: [],
+      playerMappings: [],
+      apiCoverage: [],
+      veteranCountByGuild: new Map(),
+      now
+    })
+    expect(metrics).toMatchObject([
+      {
+        guild: 'A',
+        avgTokensPerPlayer: 2,
+        totalPlayers: 2,
+        lastDataUpdate: '2026-08-18T10:00:00Z',
+        dataFreshness: 'stale'
+      },
+      { guild: 'AB', avgTokensPerPlayer: 1, dataFreshness: 'unknown' }
+    ])
+    expect(parse).toHaveBeenCalledTimes(3)
+  } finally {
+    parse.mockRestore()
+  }
 })

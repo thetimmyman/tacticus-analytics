@@ -222,3 +222,32 @@ describe('Season order and score explanations', () => {
     expect(visibleStages([one, ...setWinners], 'Bravo')).toEqual([one])
   })
 })
+
+it('keeps the first and last tied tokens without sorting the season', async () => {
+  const rows = Array.from({ length: 128 }, (_, i) => ({
+    ...hit,
+    displayName: 'Example' + i
+  }))
+  const sort = vi.spyOn(Array.prototype, 'sort')
+  let sorts
+  try {
+    const result = await calculateVOTLWPoints(
+      rows,
+      [],
+      new Set(),
+      [],
+      '',
+      '',
+      null,
+      { setWinnersOverride: [] }
+    )
+    sorts = sort.mock.instances.filter(
+      (a) => Array.isArray(a) && a.length === rows.length
+    ).length
+    expect(result.seasonAwards.firstToken.player).toBe('Example0')
+    expect(result.seasonAwards.lastToken.player).toBe('Example127')
+  } finally {
+    sort.mockRestore()
+  }
+  expect(sorts).toBe(0)
+})

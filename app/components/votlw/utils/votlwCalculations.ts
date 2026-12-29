@@ -19,7 +19,7 @@ interface PlayerBattleStats {
   crashCount: number
 }
 
-type PlayerStats = Record<string, PlayerBattleStats>
+export type PlayerStats = Record<string, PlayerBattleStats>
 
 export type RawBattleEntry = BattleEntry & {
   [key: string]: unknown
@@ -135,73 +135,104 @@ function nearMissStage(entry: BattleEntry) {
   return prefix + (stage + 1)
 }
 
+const tokenTime = (row: BattleEntry) => row.startedOn || row.completedOn || ''
+
+// Strict comparisons keep the first tied row, except for the last token.
+function tokenTimes(rows: BattleEntry[]) {
+  const earliest = new Map<string, { row: BattleEntry; time: number }>()
+  let first: BattleEntry | undefined
+  let last: BattleEntry | undefined
+  let min = Infinity,
+    max = -Infinity
+  for (const row of rows) {
+    const time = Date.parse(tokenTime(row))
+    if (!Number.isFinite(time)) {
+      // Keep the legacy stable-sort behavior for missing or malformed dates.
+      const compare = (a: BattleEntry, b: BattleEntry) =>
+        Date.parse(tokenTime(a)) - Date.parse(tokenTime(b))
+      const dated = rows.filter(tokenTime).sort(compare)
+      earliest.clear()
+      for (const entry of [...rows].sort(compare)) {
+        if (!earliest.has(entry.displayName) && tokenTime(entry))
+          earliest.set(entry.displayName, {
+            row: entry,
+            time: Date.parse(tokenTime(entry))
+          })
+      }
+      return { first: dated[0], last: dated.at(-1), earliest }
+    }
+    if (time < min) {
+      first = row
+      min = time
+    }
+    if (time >= max) {
+      last = row
+      max = time
+    }
+    const prev = earliest.get(row.displayName)
+    if (!prev || time < prev.time) earliest.set(row.displayName, { row, time })
+  }
+  return { first, last, earliest }
+}
+
 const calculateSeasonAwards = (
-  lastHitData: BattleEntry[],
+  times: ReturnType<typeof tokenTimes>,
   bombData: BattleEntry[],
   allBattleData: BattleEntry[],
   offenders: Set<string>,
   mostImprovedOverride?: SeasonResults['mostImproved']
 ): SeasonResults => {
-  const killerCounts: { [key: string]: number } = {}
-  lastHitData?.forEach((hit) => {
-    killerCounts[hit.displayName] = (killerCounts[hit.displayName] || 0) + 1
-  })
-  const killerEntries = Object.entries(killerCounts).sort((a, b) => b[1] - a[1])
-  const topKillerEntry =
-    killerEntries.find(([player]) => includePlayer(player, offenders)) ??
-    killerEntries[0]
-
-  const bombCandidates = (bombData ?? [])
-    .filter((bomb) => bomb.damageDealt > 0)
-    .sort((a, b) => b.damageDealt - a.damageDealt)
-  const bestBomb =
-    bombCandidates.find((bomb) => includePlayer(bomb.displayName, offenders)) ??
-    bombCandidates[0]
-
-  const worstBombCandidates = bombCandidates
-    .slice()
-    .sort((a, b) => a.damageDealt - b.damageDealt)
-  const worstBombResult =
-    worstBombCandidates.find((bomb) =>
-      includePlayer(bomb.displayName, offenders)
-    ) ?? worstBombCandidates[0]
-
-  const nearKills = (allBattleData ?? [])
-    .filter((battle) => battle.remainingHp > 0)
-    .sort((a, b) => (a.remainingHp ?? 0) - (b.remainingHp ?? 0))
-  const almostHadHimBattle =
-    nearKills.find((battle) => includePlayer(battle.displayName, offenders)) ??
-    nearKills[0]
-
-  let firstToken = { player: '', time: '' }
-  const sortedByTime = allBattleData
-    .filter((b) => b.startedOn || b.completedOn)
-    .sort((a, b) => {
-      const timeA = new Date(a.startedOn || a.completedOn || '').getTime()
-      const timeB = new Date(b.startedOn || b.completedOn || '').getTime()
-      return timeA - timeB
-    })
-  const firstBattle = sortedByTime[0]
-  if (firstBattle) {
-    firstToken = {
-      player: firstBattle.displayName,
-      time: firstBattle.startedOn || firstBattle.completedOn || ''
-    }
+  // Eligible players always outrank excluded ones. If everyone is
+  // excluded, keep the original overall winner.
+  function wins(player: string, current: string | undefined, better: boolean) {
+    if (current === undefined) return true
+    const eligible = includePlayer(player, offenders)
+    return eligible === includePlayer(current, offenders) ? better : eligible
   }
-
-  let lastToken = { player: '', time: '' }
-  const lastBattle = sortedByTime[sortedByTime.length - 1]
-  if (lastBattle) {
-    lastToken = {
-      player: lastBattle.displayName,
-      time: lastBattle.startedOn || lastBattle.completedOn || ''
-    }
+  let bestBomb: BattleEntry | undefined
+  let worstBombResult: BattleEntry | undefined
+  for (const bomb of bombData) {
+    if (!(bomb.damageDealt > 0)) continue
+    if (
+      wins(
+        bomb.displayName,
+        bestBomb?.displayName,
+        bomb.damageDealt > (bestBomb?.damageDealt ?? 0)
+      )
+    )
+      bestBomb = bomb
+    if (
+      wins(
+        bomb.displayName,
+        worstBombResult?.displayName,
+        bomb.damageDealt < (worstBombResult?.damageDealt ?? Infinity)
+      )
+    )
+      worstBombResult = bomb
   }
-
+  let almostHadHimBattle: BattleEntry | undefined
+  const killerCounts: Record<string, number> = {}
+  const token = (row?: BattleEntry) =>
+    row
+      ? { player: row.displayName, time: tokenTime(row) }
+      : { player: '', time: '' }
+  const firstToken = token(times.first)
+  const lastToken = token(times.last)
   const playerDamageStats: {
     [key: string]: { damage: number; tokens: number }
   } = {}
   allBattleData.forEach((b) => {
+    if (isLastHit(b))
+      killerCounts[b.displayName] = (killerCounts[b.displayName] || 0) + 1
+    if (
+      b.remainingHp > 0 &&
+      wins(
+        b.displayName,
+        almostHadHimBattle?.displayName,
+        b.remainingHp < (almostHadHimBattle?.remainingHp ?? Infinity)
+      )
+    )
+      almostHadHimBattle = b
     const stats =
       playerDamageStats[b.displayName] ??
       (playerDamageStats[b.displayName] = { damage: 0, tokens: 0 })
@@ -210,17 +241,26 @@ const calculateSeasonAwards = (
   })
 
   // One battle is no average, so this honor needs two, like the medals.
-  const efficiencyRatios = Object.entries(playerDamageStats)
-    .filter(([, stats]) => stats.tokens >= 2)
-    .map(([player, stats]) => ({
-      player,
-      ratio: Math.round(stats.damage / stats.tokens)
-    }))
-    .sort((a, b) => b.ratio - a.ratio)
-  const tokenEfficiency = efficiencyRatios.find((entry) =>
-    includePlayer(entry.player, offenders)
-  ) ??
-    efficiencyRatios[0] ?? { player: '', ratio: 0 }
+  let tokenEfficiency: SeasonResults['tokenEfficiency'] | undefined
+  for (const [player, stats] of Object.entries(playerDamageStats)) {
+    if (stats.tokens < 2) continue
+    const ratio = Math.round(stats.damage / stats.tokens)
+    if (
+      wins(
+        player,
+        tokenEfficiency?.player,
+        ratio > (tokenEfficiency?.ratio ?? 0)
+      )
+    )
+      tokenEfficiency = { player, ratio }
+  }
+  let topKillerEntry: [string, number] | undefined
+  for (const entry of Object.entries(killerCounts)) {
+    if (
+      wins(entry[0], topKillerEntry?.[0], entry[1] > (topKillerEntry?.[1] ?? 0))
+    )
+      topKillerEntry = entry
+  }
 
   return {
     topKiller: topKillerEntry
@@ -245,7 +285,7 @@ const calculateSeasonAwards = (
       : undefined,
     firstToken,
     lastToken,
-    tokenEfficiency,
+    tokenEfficiency: tokenEfficiency ?? { player: '', ratio: 0 },
     mostImproved: mostImprovedOverride ?? { player: '', improvementPct: 0 },
     mostDamage: { player: '', damage: 0 },
     bombMaster: { player: '', bombs: 0 },
@@ -295,8 +335,23 @@ export const calculateSetWinners = (
     )
   }
 
-  const legendaryData = nonCrashData.filter((d) => d.rarity === 'Legendary')
-  const mythicData = nonCrashData.filter((d) => d.rarity === 'Mythic')
+  // Main and side membership are independent in the RPC payload.
+  const buckets = new Map<string, BattleEntry[]>()
+  function add(key: string, row: BattleEntry) {
+    const group = buckets.get(key)
+    if (group) group.push(row)
+    else buckets.set(key, [row])
+  }
+  for (const row of nonCrashData) {
+    const set = typeof row.set === 'number' ? row.set : parseInt(row.set)
+    const key = row.rarity + set
+    if (row.encounterId === 0) add(key, row)
+    const side =
+      typeof row.encounterIndex === 'number'
+        ? row.encounterIndex
+        : row.encounterId
+    if (side === 1 || side === 2) add(key + '/' + side, row)
+  }
 
   const results: SetWinner[] = []
 
@@ -324,12 +379,11 @@ export const calculateSetWinners = (
       firstTokenTime?: string
     }
 
-    const sorted = [...rows].sort((a, b) => toTime(a) - toTime(b))
     const perPlayer: { [key: string]: EncounterPlayerStats } = {}
     let baselineTotal = 0
     let baselineCount = 0
 
-    sorted.forEach((d) => {
+    rows.forEach((d) => {
       const stats =
         perPlayer[d.displayName] ??
         (perPlayer[d.displayName] = {
@@ -392,11 +446,7 @@ export const calculateSetWinners = (
     return timeA - timeB
   }
 
-  const processRarity = (
-    data: BattleEntry[],
-    rarity: 'Legendary' | 'Mythic',
-    prefix: string
-  ) => {
+  const processRarity = (rarity: 'Legendary' | 'Mythic', prefix: string) => {
     const sets = [0, 1, 2, 3, 4]
     sets.forEach((setNum) => {
       // Single-pass bosses emit no row, matching the RPC.
@@ -404,11 +454,8 @@ export const calculateSetWinners = (
         return
       }
 
-      const setData = data.filter(
-        (d) =>
-          (typeof d.set === 'number' ? d.set : parseInt(d.set as string)) ===
-            setNum && d.encounterId === 0 // Main boss only for most calculations
-      )
+      const key = rarity + setNum
+      const setData = buckets.get(key) ?? []
 
       if (setData.length === 0) {
         results.push({
@@ -436,6 +483,8 @@ export const calculateSetWinners = (
 
       const bossName = setData[0]?.Name || 'Unknown Boss'
 
+      // Sort only the private bucket, after choosing the original boss name.
+      setData.sort((a, b) => toTime(a) - toTime(b))
       const adjustedMainPlayers = adjustPlayers(setData)
 
       // Medals need 2+ meaningful battles (non-sweeps plus qualifying sweeps).
@@ -493,32 +542,11 @@ export const calculateSetWinners = (
           return timeA - timeB
         })
 
-      const getEncounterIndex = (entry: BattleEntry): number | null => {
-        if (typeof entry.encounterIndex === 'number') {
-          return entry.encounterIndex
-        }
-        if (typeof entry.encounterId === 'number') {
-          return entry.encounterId
-        }
-        return null
-      }
-
-      const sideBoss1Data = data.filter((d) => {
-        const setNumber =
-          typeof d.set === 'number' ? d.set : parseInt(d.set as string)
-        const encounterValue = getEncounterIndex(d)
-        return setNumber === setNum && encounterValue === 1
-      })
-
-      const sideBoss2Data = data.filter((d) => {
-        const setNumber =
-          typeof d.set === 'number' ? d.set : parseInt(d.set as string)
-        const encounterValue = getEncounterIndex(d)
-        return setNumber === setNum && encounterValue === 2
-      })
+      const sideBoss1Data = buckets.get(key + '/1') ?? []
+      const sideBoss2Data = buckets.get(key + '/2') ?? []
 
       const getSideBossWinner = (sideBossData: BattleEntry[]) =>
-        adjustPlayers(sideBossData)
+        adjustPlayers(sideBossData.sort((a, b) => toTime(a) - toTime(b)))
           .filter(
             (entry) =>
               entry.adjCount > 1 &&
@@ -540,16 +568,13 @@ export const calculateSetWinners = (
           : undefined
 
       // Earliest hit wins ties (SQL `ORDER BY damage_dealt DESC, started_on ASC`).
-      const biggestHit = [...setData]
-        .sort((a, b) => toTime(a) - toTime(b))
-        .filter((d) => includePlayer(d.displayName, offenders))
-        .reduce(
-          (max, d) =>
-            d.damageDealt > max.damage
-              ? { player: d.displayName, damage: d.damageDealt }
-              : max,
-          { player: '', damage: 0 }
-        )
+      const biggestHit = setData.reduce(
+        (max, d) =>
+          includePlayer(d.displayName, offenders) && d.damageDealt > max.damage
+            ? { player: d.displayName, damage: d.damageDealt }
+            : max,
+        { player: '', damage: 0 }
+      )
 
       results.push({
         set: setNum,
@@ -574,9 +599,9 @@ export const calculateSetWinners = (
     })
   }
 
-  processRarity(legendaryData, 'Legendary', 'L')
+  processRarity('Legendary', 'L')
 
-  processRarity(mythicData, 'Mythic', 'M')
+  processRarity('Mythic', 'M')
 
   return results
 }
@@ -766,87 +791,96 @@ export async function calculateVOTLWPoints(
   void guild
   void season
   void clusterCode
-  const normalizedBattleData = allBattleData.map((entry) =>
-    normalizeBattleEntry(entry as RawBattleEntry)
+  return scoreSeason(
+    allBattleData.map((entry) => normalizeBattleEntry(entry as RawBattleEntry)),
+    bombData.map((entry) => normalizeBattleEntry(entry as RawBattleEntry)),
+    offenders,
+    options
   )
-  const normalizedBombData = bombData.map((entry) =>
-    normalizeBattleEntry(entry as RawBattleEntry)
-  )
+}
 
-  const lastHitData = normalizedBattleData.filter((entry) => isLastHit(entry))
-  const battleData = [...normalizedBattleData] // include last hits so one-shots stay in champion stats
+export type AwardBatch = (
+  rows: BattleEntry[],
+  offenders?: ReadonlySet<string>
+) => Promise<{ playerStats: PlayerStats; setWinners?: SetWinner[] } | undefined>
 
+export async function scoreSeason(
+  normalizedBattleData: BattleEntry[],
+  normalizedBombData: BattleEntry[],
+  offenders: Set<string>,
+  options?: Parameters<typeof calculateVOTLWPoints>[7],
+  batch?: AwardBatch
+): Promise<{
+  playerPoints: PlayerPoints[]
+  setWinners: SetWinner[]
+  seasonAwards: SeasonResults
+}> {
+  const times = tokenTimes(normalizedBattleData)
   const seasonAwards =
     options?.seasonAwardsOverride ??
     calculateSeasonAwards(
-      lastHitData,
+      times,
       normalizedBombData,
       normalizedBattleData,
       offenders,
       options?.mostImprovedOverride
     )
 
+  const summary = batch
+    ? await batch(
+        normalizedBattleData,
+        options?.setWinnersOverride ? undefined : offenders
+      )
+    : undefined
   const setWinners =
-    options?.setWinnersOverride ?? calculateSetWinners(battleData, offenders)
+    options?.setWinnersOverride ??
+    summary?.setWinners ??
+    calculateSetWinners(normalizedBattleData, offenders)
 
-  const playerStats: PlayerStats = {}
+  const totals = summary?.playerStats
+  const playerStats: PlayerStats = totals ?? {}
 
-  const ensurePlayerStats = (
-    player: string,
-    firstTokenTime?: string
-  ): PlayerBattleStats => {
+  const ensurePlayerStats = (player: string): PlayerBattleStats => {
     if (!playerStats[player]) {
       playerStats[player] = {
         totalDamage: 0,
         effectiveTokenCount: 0,
         battleTokenCount: 0,
-        firstTokenTime,
         sweepCount: 0,
         oneShotCount: 0,
         bombCount: 0,
         crashCount: 0
       }
-    } else if (!playerStats[player].firstTokenTime && firstTokenTime) {
-      playerStats[player].firstTokenTime = firstTokenTime
     }
     return playerStats[player]
   }
 
-  // Sorted by startedOn to find each player's first token.
-  const sortedByTime = [...normalizedBattleData].sort((a, b) => {
-    const timeA = new Date(a.startedOn || a.completedOn || '').getTime()
-    const timeB = new Date(b.startedOn || b.completedOn || '').getTime()
-    return timeA - timeB
-  })
+  for (const [player, { row }] of times.earliest) {
+    if (player) ensurePlayerStats(player).firstTokenTime = tokenTime(row)
+  }
+  if (!totals)
+    normalizedBattleData.forEach((entry) => {
+      if (!entry.displayName) return
+      const stats = ensurePlayerStats(entry.displayName)
+      stats.battleTokenCount += 1
 
-  sortedByTime.forEach((entry) => {
-    if (!entry.displayName) {
-      return
-    }
-    const stats = ensurePlayerStats(
-      entry.displayName,
-      entry.startedOn || entry.completedOn || undefined
-    )
+      if (isCrash(entry)) {
+        stats.crashCount += 1
+        return
+      }
 
-    stats.battleTokenCount += 1
+      const treatAsSweep = isSweep(entry) && !isOneShot(entry)
+      if (treatAsSweep) {
+        stats.sweepCount += 1
+      } else {
+        stats.totalDamage += entry.damageDealt || 0
+        stats.effectiveTokenCount += 1
+      }
 
-    if (isCrash(entry)) {
-      stats.crashCount += 1
-      return
-    }
-
-    const treatAsSweep = isSweep(entry) && !isOneShot(entry)
-    if (treatAsSweep) {
-      stats.sweepCount += 1
-    } else {
-      stats.totalDamage += entry.damageDealt || 0
-      stats.effectiveTokenCount += 1
-    }
-
-    if (isOneShot(entry)) {
-      stats.oneShotCount += 1
-    }
-  })
+      if (isOneShot(entry)) {
+        stats.oneShotCount += 1
+      }
+    })
 
   normalizedBombData?.forEach((entry) => {
     if (!entry.displayName) return

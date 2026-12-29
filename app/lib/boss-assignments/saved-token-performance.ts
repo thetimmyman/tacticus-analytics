@@ -1,6 +1,9 @@
 import 'server-only'
 
 import { createHash } from 'node:crypto'
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
+import { initNodeSolver } from './init-node-solver'
+import { indexSavedHistory } from './saved-history'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 import { db } from '@/app/lib/db'
@@ -15,10 +18,8 @@ import {
   getGuildTokenPerformance,
   type DamageRow
 } from '@/app/lib/data/guild-token-performance'
-import {
-  aggregateByPlayer,
-  summarizeGuild
-} from './performance-leaderboard-aggregate'
+import { summarizeGuild } from './performance-leaderboard-aggregate'
+import { savedLeaderboard, savedTier } from './saved-leaderboard'
 import { LEGACY_SEASON, selectSeasonScoped } from './target-token-season'
 import {
   applyQualifyingSweepException,
@@ -539,6 +540,25 @@ function validatePrimeIdentity(rows: DamageRow[], hp: BossHpData) {
       unavailable()
   }
 }
+
+function requireBucket(
+  data: TokenPerformanceData,
+  id: string,
+  key: string,
+  encounter: number,
+  count: number
+) {
+  if (count === 0) return
+  const entry = data[id]?.[key]
+  if (
+    !entry ||
+    entry.playerId !== id ||
+    entry.encounterId !== encounter ||
+    entry.tokensSpent !== count
+  )
+    unavailable()
+}
+
 /** Current eligible buckets must survive scoring; unqualified sweeps stay absent. */
 function requireCompleteCurrentBuckets(
   rows: DamageRow[],
@@ -593,16 +613,7 @@ function requireCompleteCurrentBuckets(
         reference,
         bucket.count > 0 ? bucket.total / bucket.count : 0
       )
-      if (eligible.adjustedCount > 0) {
-        const entry = data[id]?.[key]
-        if (
-          !entry ||
-          entry.playerId !== id ||
-          entry.encounterId !== boss.encounter ||
-          entry.tokensSpent !== eligible.adjustedCount
-        )
-          unavailable()
-      }
+      requireBucket(data, id, key, boss.encounter, eligible.adjustedCount)
     }
   }
 }
@@ -616,9 +627,7 @@ function validEntry(
     nullableFinite(entry.expectedTokens) &&
     finite(entry.actualDamage) &&
     nullableFinite(entry.expectedDamage) &&
-    ['officer_target', 'per_boss', 'rarity_set_guild', 'insufficient'].includes(
-      entry.tier
-    ) &&
+    savedTier(entry.tier) !== 0 &&
     integer(entry.encounterId, encounters === 'main' ? 0 : 2)
   )
 }
@@ -631,24 +640,11 @@ function present(
   players: SavedTokenPerformancePlayer[]
   summary: SavedTokenPerformance['summary']
 } {
-  const scoped: TokenPerformanceData = Object.fromEntries(
-    Object.entries(data)
-      .filter(
-        ([id, bosses]) =>
-          current.has(id) &&
-          Object.values(bosses).every((e) => e.playerId === id)
-      )
-      .map(([id, bosses]) => [
-        id,
-        Object.fromEntries(
-          Object.entries(bosses).map(([key, e]) => [
-            key,
-            { ...e, displayName: current.get(id)! }
-          ])
-        )
-      ])
+  const aggregates = savedLeaderboard(
+    data,
+    current,
+    plannerBatch('saved_leaderboard')
   )
-  const aggregates = aggregateByPlayer(scoped)
   const players = aggregates
     .map((a) => {
       const id = a.playerId
@@ -660,7 +656,7 @@ function present(
         !finite(a.expectedTokens)
       )
         unavailable()
-      const bosses = Object.entries(scoped[id] ?? {})
+      const bosses = Object.entries(data[id] ?? {})
         .map(([bossKey, e]) => {
           if (!validEntry(e, encounters)) unavailable()
           const match = /^(.+)_([ML])([1-5])$/.exec(bossKey)
@@ -780,8 +776,14 @@ export function readSavedTokenPerformance(args: {
       selected.encounters
     )
     const bossHpData = await getAllBossHp(c.guild)
+    const run =
+      damageData.length >= 512 && (await initNodeSolver())
+        ? plannerBatch('saved_history')
+        : null
+    const index = run ? indexSavedHistory(damageData, run) : null
+    const bossRows = index?.bosses ?? damageData
     if (selected.encounters === 'main-and-primes')
-      validatePrimeIdentity(damageData, bossHpData)
+      validatePrimeIdentity(bossRows, bossHpData)
     // The local relation predates generated application table typings.
     const targetRelation = c.client.from(
       'boss_target_tokens' as 'guild_config'
@@ -792,7 +794,7 @@ export function readSavedTokenPerformance(args: {
       string,
       { name: string; rarity: string; set: number; encounter: number }
     >()
-    for (const row of damageData) {
+    for (const row of bossRows) {
       const identity = {
         name: row.Name!,
         rarity: row.rarity!,
@@ -846,7 +848,7 @@ export function readSavedTokenPerformance(args: {
       prefetched: {
         damageData,
         mostRecentSeasonPerBoss: Object.fromEntries(
-          damageData.map((r) => [r.Name!, selected.season])
+          bossRows.map((r) => [r.Name!, selected.season])
         ),
         bossHpData,
         officerTargetsByBossKey: targets(
@@ -859,7 +861,11 @@ export function readSavedTokenPerformance(args: {
     })
     c.running()
     const current = await roster(c)
-    requireCompleteCurrentBuckets(damageData, data, current)
+    if (index) {
+      for (const { key, id, encounter, count } of index.buckets) {
+        if (current.has(id)) requireBucket(data, id, key, encounter, count)
+      }
+    } else requireCompleteCurrentBuckets(damageData, data, current)
     return {
       source: 'saved-local',
       season: selected.season,

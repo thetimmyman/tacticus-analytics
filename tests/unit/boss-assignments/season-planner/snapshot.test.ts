@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { buildPlanFromNowSnapshot } from '@/app/lib/boss-assignments/season-planner/snapshot'
 import {
   computeStageFromMainEncounter,
@@ -139,6 +140,8 @@ describe('plan-from-now snapshot stage logic', () => {
 })
 
 describe('buildPlanFromNowSnapshot', () => {
+  afterEach(() => registerWasmSolver(null))
+
   type QueryRow = Record<string, string | number | null>
   type QueryResult = { data: QueryRow | null; error: null }
 
@@ -179,7 +182,10 @@ describe('buildPlanFromNowSnapshot', () => {
         return query
       }),
       in: vi.fn((column: string, values: QueryValue[]) => {
-        filters.push((row) => values.includes(row[column]))
+        filters.push((row) => {
+          const current = row[column]
+          return current !== undefined && values.includes(current)
+        })
         return query
       }),
       lte: vi.fn((column: string, value: string) => {
@@ -293,6 +299,136 @@ describe('buildPlanFromNowSnapshot', () => {
       maxHp: 1000,
       remainingHp: 700,
       confidence: 'high'
+    })
+  })
+
+  it('selects the main first and batches both filtered prime histories by local row index', async () => {
+    const snapshotAt = '2026-07-08T12:00:00.000Z'
+    const start = '2026-07-08T11:55:00.000Z'
+    const future = '2026-07-08T12:00:00.001Z'
+    const rows = [0, 1, 2].flatMap((encounterId) =>
+      Array.from({ length: 1000 }, (_, i) => ({
+        Guild: 'SYN',
+        Season: '140',
+        damageType: i % 2 ? 'Bomb' : 'Battle',
+        Name: 'Avatar',
+        rarity: 'Legendary',
+        set: 0,
+        loopIndex: 0,
+        encounterId,
+        startedOn: start,
+        completedOn: i === 998 - encounterId ? snapshotAt : future,
+        timestamp: start,
+        remainingHp: i === 998 - encounterId ? 70 + encounterId : 0
+      }))
+    )
+    const read = () =>
+      buildPlanFromNowSnapshot({
+        supabase: { from: () => makeFilteringQuery(rows) } as never,
+        guildCode: 'SYN',
+        season: '140',
+        seasonId: 'test',
+        snapshotAt,
+        bossHpData,
+        rotationSnapshot: null,
+        progressionConfig: S107_CONFIG,
+        preferAsOfStatus: true
+      })
+    const solve_raid_assignments_json = () => '{}'
+    registerWasmSolver({ solve_raid_assignments_json })
+    const expected = await read()
+    expect(expected.encounters).toMatchObject({
+      main: { remainingHp: 70 },
+      prime1: { remainingHp: 71 },
+      prime2: { remainingHp: 72 }
+    })
+    const as_of_encounters = vi
+      .fn<(times: Float64Array, ends: Uint32Array, at: number) => Uint32Array>()
+      .mockReturnValueOnce(Uint32Array.of(999))
+      .mockReturnValueOnce(Uint32Array.of(998, 997))
+    registerWasmSolver({ solve_raid_assignments_json, as_of_encounters })
+    expect(await read()).toStrictEqual(expected)
+    expect(as_of_encounters).toHaveBeenCalledTimes(2)
+    const [main, primes] = as_of_encounters.mock.calls
+    expect(main![0]).toHaveLength(2000)
+    expect(main![1]).toEqual(Uint32Array.of(1000))
+    expect(main![2]).toBe(Date.parse(snapshotAt))
+    expect(primes![0]).toHaveLength(4000)
+    expect(primes![1]).toEqual(Uint32Array.of(1000, 2000))
+    expect(primes![0].slice(1994, 1998)).toEqual(
+      Float64Array.of(
+        Date.parse(snapshotAt),
+        Date.parse(start),
+        Date.parse(future),
+        -Infinity
+      )
+    )
+  })
+
+  it('keeps a failed prime read separate from a valid sibling after live main status', async () => {
+    const snapshotAt = '2026-07-08T12:00:00.000Z'
+    const at = Date.parse(snapshotAt)
+    const failed = makeQuery({ data: null, error: null })
+    failed.limit.mockResolvedValueOnce({
+      data: [{ Name: 'Ignored', remainingHp: 0 }],
+      error: { message: 'unavailable' }
+    })
+    const sibling = makeQuery({ data: null, error: null })
+    sibling.limit.mockResolvedValueOnce({
+      data: Array.from({ length: 256 }, (_, i) => ({
+        Name: 'Sibling',
+        startedOn: snapshotAt,
+        completedOn: at + (i === 255 ? 0 : 1),
+        remainingHp: i === 255 ? 47 : 0
+      })),
+      error: null
+    })
+    const as_of_encounters = vi.fn((_times: Float64Array, _ends: Uint32Array) =>
+      Uint32Array.of(0, 256)
+    )
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '{}',
+      as_of_encounters
+    })
+    const snapshot = await buildPlanFromNowSnapshot({
+      supabase: {
+        from: vi.fn().mockReturnValueOnce(failed).mockReturnValueOnce(sibling),
+        rpc: async () => ({
+          data: [
+            {
+              boss_name: 'Avatar',
+              rarity: 'Legendary',
+              set: 0,
+              encounter_id: 0,
+              remaining_hp: 100
+            }
+          ],
+          error: null
+        })
+      } as never,
+      guildCode: 'SYN',
+      season: '140',
+      seasonId: 'test',
+      snapshotAt,
+      bossHpData,
+      rotationSnapshot: null,
+      progressionConfig: S107_CONFIG
+    })
+    expect(as_of_encounters).toHaveBeenCalledOnce()
+    const [times, ends] = as_of_encounters.mock.calls[0]!
+    expect(ends).toEqual(Uint32Array.of(0, 256))
+    expect(times[0]).toBe(at + 1)
+    expect(times[510]).toBe(at)
+    expect(snapshot.warnings).toContain(
+      'Failed to load prime1 snapshot: unavailable'
+    )
+    expect(snapshot.encounters.prime1).toMatchObject({
+      seededFromMax: true,
+      remainingHp: 100
+    })
+    expect(snapshot.encounters.prime2).toMatchObject({
+      seededFromMax: false,
+      remainingHp: 47
     })
   })
 

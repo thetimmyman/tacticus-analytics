@@ -2,26 +2,12 @@ import { db } from '@/app/lib/db'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('lib.data.historical-boss-performance')
 import { getCurrentDisplayName } from '@/app/lib/utils/player-resolution'
-import type { EOTGRData } from '@tacticus/app-core/types'
-
-type BattleRow = Pick<
-  EOTGRData,
-  | 'Season'
-  | 'userId'
-  | 'displayName'
-  | 'Name'
-  | 'damageDealt'
-  | 'rarity'
-  | 'encounterId'
-  | 'damageType'
-  | 'remainingHp'
-  | 'maxHp'
->
-
-interface DamageStat {
-  total: number
-  count: number
-}
+import { initNodeSolver } from '../boss-assignments/init-node-solver'
+import {
+  eligibleHistory,
+  historicalPerformance,
+  type BattleRow
+} from './historical-performance-model'
 
 export interface HistoricalBossPerformance {
   player_id: string
@@ -62,11 +48,6 @@ export async function getComprehensiveHistoricalPerformance(
       return {}
     }
 
-    const playerBossSeasonData: Record<
-      string,
-      Record<string, Record<string, DamageStat>>
-    > = {}
-    const guildBossSeasonData: Record<string, Record<string, DamageStat>> = {}
     const playerIdToName: Record<string, string> = {}
     const allPlayerIds = new Set<string>()
 
@@ -126,85 +107,8 @@ export async function getComprehensiveHistoricalPerformance(
       }
     }
 
-    battleData.forEach((row) => {
-      const isSweep =
-        row.remainingHp === 0 &&
-        (row.maxHp ?? 0) > 0 &&
-        (row.damageDealt ?? 0) < (row.maxHp ?? 0)
-      if (isSweep) return
-
-      const playerId = row.userId
-      const playerName = row.displayName
-      const bossName = row.Name
-      const season = row.Season
-      const damage = row.damageDealt
-
-      if (!playerId || !playerName) return
-
-      if (!playerIdToName[playerId]) {
-        playerIdToName[playerId] = playerName
-      }
-
-      if (!bossName || !season || damage == null) return
-
-      if (!playerBossSeasonData[playerId]) {
-        playerBossSeasonData[playerId] = {}
-      }
-      if (!playerBossSeasonData[playerId][bossName]) {
-        playerBossSeasonData[playerId][bossName] = {}
-      }
-      if (!playerBossSeasonData[playerId][bossName][season]) {
-        playerBossSeasonData[playerId][bossName][season] = {
-          total: 0,
-          count: 0
-        }
-      }
-
-      playerBossSeasonData[playerId][bossName][season].total += damage
-      playerBossSeasonData[playerId][bossName][season].count += 1
-
-      if (!guildBossSeasonData[bossName]) {
-        guildBossSeasonData[bossName] = {}
-      }
-      if (!guildBossSeasonData[bossName][season]) {
-        guildBossSeasonData[bossName][season] = { total: 0, count: 0 }
-      }
-      guildBossSeasonData[bossName][season].total += damage
-      guildBossSeasonData[bossName][season].count += 1
-    })
-
-    const result: Record<string, Record<string, number>> = {}
-
-    Object.entries(playerBossSeasonData).forEach(([playerId, bosses]) => {
-      result[playerId] = {}
-
-      Object.entries(bosses).forEach(([bossName, seasons]) => {
-        const sortedSeasons = Object.keys(seasons).sort(
-          (a, b) => parseInt(b, 10) - parseInt(a, 10)
-        )
-        const mostRecentSeason = sortedSeasons[0]
-
-        if (mostRecentSeason) {
-          const playerData = seasons[mostRecentSeason]
-          if (!playerData || playerData.count === 0) return
-          const playerAvg = playerData.total / playerData.count
-
-          const guildData = guildBossSeasonData[bossName]?.[mostRecentSeason]
-          if (guildData && guildData.count > 0) {
-            const guildAvg = guildData.total / guildData.count
-
-            const avgVsGuildPct = (playerAvg / guildAvg - 1) * 100
-
-            const playerResult = result[playerId]
-            if (playerResult) {
-              playerResult[bossName] = avgVsGuildPct
-            }
-          }
-        }
-      })
-    })
-
-    return result
+    if (eligibleHistory(battleData.length)) await initNodeSolver()
+    return historicalPerformance(battleData, playerIdToName)
   } catch (error) {
     logger.error(
       { err: error },

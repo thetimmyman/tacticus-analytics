@@ -30,6 +30,30 @@ function runnerCopyDestinations(): string[] {
 }
 
 describe('production image carries the runtime data roots', () => {
+  it('ships the generated Node solver pair at the runtime loader path', () => {
+    const df = readFileSync(DOCKERFILE, 'utf8')
+    const pkg = 'packages/solver-core/rust/pkg'
+    const ignored = readFileSync('.dockerignore', 'utf8').split('\n')
+    expect(ignored).toContain(`${pkg}/`)
+    expect(ignored).toContain('packages/solver-core/rust/target/')
+
+    const bundle = df
+      .split('FROM scratch AS solver-wasm')[1]
+      ?.split('\nFROM ')[0]
+    expect(bundle?.trim()).toBe(
+      'COPY --from=solver-build /solver/pkg/solver_core.js /solver/pkg/solver_core_bg.wasm /'
+    )
+    const runner = df.split('FROM base AS runner')[1]
+    const packages = runner.indexOf('/app/packages ./packages')
+    expect(packages).toBeGreaterThan(-1)
+    expect(runner.slice(packages)).toContain(
+      `COPY --from=solver-wasm --chown=nextjs:nodejs / ./${pkg}/`
+    )
+    const smoke = runner.split('USER nextjs')[1]
+    expect(smoke).toContain(`require('./${pkg}/solver_core.js')`)
+    expect(smoke).toMatch(/^RUN node .*\.tokens_at\(/m)
+  })
+
   it('declares roots this test can actually see', () => {
     // An extractor matching nothing would make every assertion vacuous.
     const roots = declaredRuntimeRoots()

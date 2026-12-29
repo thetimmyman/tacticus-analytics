@@ -8,11 +8,13 @@ import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 
+import { damageHistoryTrends } from '@/app/lib/player-stats/damage-history'
 import {
-  damageHistoryTrends,
-  type SeasonPerformance,
-  type SeasonSummary
-} from '@/app/lib/player-stats/damage-history'
+  canBatchHistory,
+  summarizeHistory
+} from '@/app/lib/player-stats/history-batch'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 
 export const GET = withErrorHandler(async (request: Request) => {
   const { searchParams } = new URL(request.url)
@@ -78,78 +80,15 @@ export const GET = withErrorHandler(async (request: Request) => {
       })
     }
 
-    const seasonBossMap = new Map<
-      string,
-      Map<string, { damages: number[]; total: number }>
-    >()
-
-    for (const row of seasonData) {
-      const season = String(row.Season)
-      const boss = row.Name || 'Unknown'
-      const damage = row.damageDealt || 0
-
-      if (!seasonBossMap.has(season)) {
-        seasonBossMap.set(season, new Map())
-      }
-      const bossMap = seasonBossMap.get(season)!
-      if (!bossMap.has(boss)) {
-        bossMap.set(boss, { damages: [], total: 0 })
-      }
-      const bossData = bossMap.get(boss)!
-      bossData.damages.push(damage)
-      bossData.total += damage
-    }
-
-    const bossBreakdown: SeasonPerformance[] = []
-    const seasonSummaries: SeasonSummary[] = []
-
-    const sortedSeasons = Array.from(seasonBossMap.keys())
-      .sort((a, b) => parseInt(b) - parseInt(a))
-      .slice(0, limit)
-
-    for (const season of sortedSeasons) {
-      const bossMap = seasonBossMap.get(season)!
-      let seasonTotalDamage = 0
-      let seasonTotalAttacks = 0
-      let bestBoss: string | null = null
-      let bestBossDamage = 0
-
-      for (const [boss, data] of bossMap) {
-        const avgDamage =
-          data.damages.length > 0 ? data.total / data.damages.length : 0
-        const maxDamage = Math.max(...data.damages, 0)
-
-        bossBreakdown.push({
-          season,
-          boss_type: boss,
-          avg_damage: Math.round(avgDamage),
-          total_damage: Math.round(data.total),
-          total_attacks: data.damages.length,
-          best_damage: Math.round(maxDamage)
-        })
-
-        seasonTotalDamage += data.total
-        seasonTotalAttacks += data.damages.length
-
-        if (data.total > bestBossDamage) {
-          bestBossDamage = data.total
-          bestBoss = boss
-        }
-      }
-
-      seasonSummaries.push({
-        season,
-        total_damage: Math.round(seasonTotalDamage),
-        total_attacks: seasonTotalAttacks,
-        avg_damage_per_attack:
-          seasonTotalAttacks > 0
-            ? Math.round(seasonTotalDamage / seasonTotalAttacks)
-            : 0,
-        bosses_fought: bossMap.size,
-        best_boss: bestBoss,
-        best_boss_damage: Math.round(bestBossDamage)
-      })
-    }
+    const run =
+      canBatchHistory(seasonData.length) && (await initNodeSolver())
+        ? plannerBatch('player_history')
+        : null
+    const { seasonSummaries, bossBreakdown } = summarizeHistory(
+      seasonData,
+      limit,
+      run
+    )
 
     return NextResponse.json({
       player_name: playerName,

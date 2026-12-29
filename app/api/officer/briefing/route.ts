@@ -30,10 +30,11 @@ import {
   type MemberAgg,
   type NormRow
 } from '@/app/lib/officer-briefing/aggregate'
-import { aggregateByPlayer } from '@/app/lib/boss-assignments/performance-leaderboard-aggregate'
+import { briefingTargets } from '@/app/lib/officer-briefing/briefing-targets'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 import type { TokenPerformanceData } from '@/app/lib/boss-assignments/token-performance-types'
 import {
-  extremeTargetBoss,
   isNeedsReviewScore,
   isRecognitionScore,
   type TargetBoss
@@ -260,25 +261,12 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
 
   const members = [...agg.values()].filter((m) => m.battleCount >= MIN_ATTACKS)
 
-  const byPlayer = new Map(
-    aggregateByPlayer(tokenPerf).map((row) => [row.playerName, row])
+  const targetScoreByName = await briefingTargets(
+    members,
+    tokenPerf,
+    async () =>
+      (await initNodeSolver()) ? plannerBatch('briefing_targets') : undefined
   )
-  const targetScoreByName = new Map<
-    string,
-    {
-      targetScore: number | null
-      worst: TargetBoss | null
-      best: TargetBoss | null
-    }
-  >()
-  for (const m of members) {
-    const entries = tokenPerf[m.displayName]
-    targetScoreByName.set(m.displayName, {
-      targetScore: byPlayer.get(m.displayName)?.weightedScore ?? null,
-      worst: extremeTargetBoss(entries, 'worst'),
-      best: extremeTargetBoss(entries, 'best')
-    })
-  }
 
   // Full roster so "Team upgrades" is not limited to needs-review members.
   const displayNames = members.map((m) => m.displayName)

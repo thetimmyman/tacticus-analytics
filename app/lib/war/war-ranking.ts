@@ -45,13 +45,16 @@ const UNIT_LOST_PENALTY = 0.05
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
 
-export function scoreBattle(row: RankingBattleRow): BattleScore {
+export function scoreBattle(
+  row: RankingBattleRow,
+  failed?: boolean
+): BattleScore {
   if (row.attempt_result == null) {
     return { kind: 'excluded', reason: 'no-result' }
   }
   // Loss before NPC: a failed attack pays 1.00 whoever defended, else a wipe
   // against the NPC defense (1.25) would outrank a hard loss to a player.
-  if (isFailedAttack(row)) {
+  if (failed ?? isFailedAttack(row)) {
     return { kind: 'loss', multiplier: LOSS_MULTIPLIER }
   }
   if (isNpcDefenderBattle(row)) {
@@ -114,7 +117,8 @@ export type PlayerRankingResult = {
 export function buildPlayerRanking(
   rows: RankingBattleRow[],
   excludedWars: WarExclusion[],
-  capByWarId: ReadonlyMap<string, number> = new Map()
+  capByWarId: ReadonlyMap<string, number> = new Map(),
+  failedByRow?: readonly boolean[]
 ): PlayerRankingResult {
   const excludedWarIds = new Set(excludedWars.map((w) => w.warId))
   const excludedBattles: Record<BattleScoreExclusionReason, number> = {
@@ -123,22 +127,9 @@ export function buildPlayerRanking(
     'no-defenders-alive': 0
   }
 
-  type Acc = {
-    playerName: string | null
-    battles: number
-    scored: number
-    oneshots: number
-    cleanups: number
-    losses: number
-    npcHits: number
-    excluded: number
-    totalMultiplier: number
-    normalizedPoints: number
-  }
-  const byPlayer = new Map<string, Acc>()
-  let scoredBattles = 0
+  const byPlayer = new Map<string, RankingTotals>()
 
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     // Strict: a NULL flag must never put an opponent on the guild leaderboard.
     if (row.is_guild_member !== true) continue
     if (excludedWarIds.has(row.war_id)) continue
@@ -166,14 +157,13 @@ export function buildPlayerRanking(
     const rawScore = typeof row.score_earned === 'number' ? row.score_earned : 0
     acc.normalizedPoints += Math.min(rawScore, cap)
 
-    const score = scoreBattle(row)
+    const score = scoreBattle(row, failedByRow?.[index])
     if (score.kind === 'excluded') {
       acc.excluded += 1
       excludedBattles[score.reason] += 1
       continue
     }
     acc.scored += 1
-    scoredBattles += 1
     acc.totalMultiplier = round2(acc.totalMultiplier + score.multiplier)
     if (score.kind === 'oneshot') acc.oneshots += 1
     else if (score.kind === 'cleanup') acc.cleanups += 1
@@ -181,28 +171,43 @@ export function buildPlayerRanking(
     else acc.npcHits += 1
   }
 
-  const players: PlayerRankingRow[] = [...byPlayer.entries()]
-    .map(([playerId, acc]) => ({
-      playerId,
-      playerName: acc.playerName,
-      battles: acc.battles,
-      scored: acc.scored,
-      oneshots: acc.oneshots,
-      cleanups: acc.cleanups,
-      losses: acc.losses,
-      npcHits: acc.npcHits,
-      excluded: acc.excluded,
-      totalMultiplier: acc.totalMultiplier,
-      avgMultiplier:
-        acc.scored > 0 ? round2(acc.totalMultiplier / acc.scored) : 0,
-      normalizedPoints: acc.normalizedPoints
-    }))
-    .sort(
-      (a, b) =>
-        b.totalMultiplier - a.totalMultiplier ||
-        b.normalizedPoints - a.normalizedPoints ||
-        a.playerId.localeCompare(b.playerId)
-    )
+  return finishRanking(byPlayer, excludedWars, excludedBattles)
+}
+
+export type RankingTotals = Omit<PlayerRankingRow, 'playerId' | 'avgMultiplier'>
+
+export function finishRanking(
+  byPlayer: Iterable<[string, RankingTotals]>,
+  excludedWars: WarExclusion[],
+  excludedBattles: PlayerRankingResult['excludedBattles']
+): PlayerRankingResult {
+  let scoredBattles = 0
+  const players: PlayerRankingRow[] = Array.from(
+    byPlayer,
+    ([playerId, acc]) => {
+      scoredBattles += acc.scored
+      return {
+        playerId,
+        playerName: acc.playerName,
+        battles: acc.battles,
+        scored: acc.scored,
+        oneshots: acc.oneshots,
+        cleanups: acc.cleanups,
+        losses: acc.losses,
+        npcHits: acc.npcHits,
+        excluded: acc.excluded,
+        totalMultiplier: acc.totalMultiplier,
+        avgMultiplier:
+          acc.scored > 0 ? round2(acc.totalMultiplier / acc.scored) : 0,
+        normalizedPoints: acc.normalizedPoints
+      }
+    }
+  ).sort(
+    (a, b) =>
+      b.totalMultiplier - a.totalMultiplier ||
+      b.normalizedPoints - a.normalizedPoints ||
+      a.playerId.localeCompare(b.playerId)
+  )
 
   return {
     formulaVersion: WAR_RANKING_FORMULA_VERSION,

@@ -1,3 +1,4 @@
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/app/lib/db'
 import { createComponentLogger } from '@/app/lib/logging'
@@ -8,9 +9,9 @@ import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import {
   buildCompositionFromMetaAtlasRow,
-  compareMetaAtlasRowsByStrength,
-  fetchMetaAtlasSeasonRows,
-  type MetaAtlasAuthenticatedRow
+  pickBestRowPerCell,
+  eligibleRecommendations,
+  fetchMetaAtlasSeasonRows
 } from '@/app/lib/meta/meta-atlas-compositions'
 import { buildGlobalMetaAnalysisPayload } from '@/app/lib/meta/meta-analysis-scope'
 import { parseMetaAnalysisRarities } from '../_shared'
@@ -18,33 +19,6 @@ import {
   resolveMetaAnalysisAccessScope,
   withMetaAnalysisPrivateHeaders
 } from '../_scope'
-
-/** Best team per (rarity, set, encounter) from the global aggregate; guildFilter cannot scope it. */
-
-function pickBestRowPerCell(
-  rows: MetaAtlasAuthenticatedRow[],
-  rarities: string[]
-): MetaAtlasAuthenticatedRow[] {
-  const rarityAllowList = new Set(rarities)
-  const bestByCell = new Map<string, MetaAtlasAuthenticatedRow>()
-
-  for (const row of rows) {
-    const rarity = row.rarity ?? ''
-    const set = row.set_num ?? -1
-    const encounter = row.encounter_index ?? 0
-    if (!rarityAllowList.has(rarity)) continue
-    if (set < 0 || set > 4) continue
-    if (encounter < 0 || encounter > 2) continue
-
-    const cellKey = `${rarity}|${set}|${encounter}`
-    const incumbent = bestByCell.get(cellKey)
-    if (!incumbent || compareMetaAtlasRowsByStrength(row, incumbent) < 0) {
-      bestByCell.set(cellKey, row)
-    }
-  }
-
-  return [...bestByCell.values()]
-}
 
 const handler = async (request: NextRequest) => {
   const searchParams = request.nextUrl.searchParams
@@ -78,6 +52,9 @@ const handler = async (request: NextRequest) => {
 
     try {
       const seasonRows = await fetchMetaAtlasSeasonRows(supabase, season)
+      // Cold requests use the scalar path while the shared solver loads.
+      if (eligibleRecommendations(seasonRows.length, rarities.length))
+        void initNodeSolver()
       const bestRows = pickBestRowPerCell(seasonRows, rarities)
 
       const recommendations: RecommendedTeam[] = bestRows.map((row) => {

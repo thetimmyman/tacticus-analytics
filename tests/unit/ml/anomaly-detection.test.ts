@@ -2,6 +2,39 @@ import { describe, expect, it } from 'vitest'
 import { analyzeBossPerformanceAnomalies } from '@/app/lib/ml/anomaly-detection'
 
 describe('ML Anomaly Detection Service', () => {
+  it('keeps tied and missing loops stable without reordering the caller history', () => {
+    const historicalSamples = [
+      { damage: 100 },
+      { damage: 110, loopIndex: 2 },
+      { damage: 100, loopIndex: 1 },
+      { damage: 90, loopIndex: 2 },
+      { damage: 100, loopIndex: NaN },
+      { damage: 500 },
+      { damage: 200, durationMinutes: 0 }
+    ]
+    const original = [...historicalSamples]
+    const input = {
+      bossId: 'example',
+      averageDamagePerHit: 100,
+      hitCount: 6,
+      averageTimeToKill: null
+    }
+    const result = analyzeBossPerformanceAnomalies({
+      ...input,
+      historicalSamples
+    })
+    expect(result).toMatchObject({ sampleSize: 6, hasAnomalies: true })
+    expect(result).toEqual(
+      analyzeBossPerformanceAnomalies({
+        ...input,
+        historicalSamples: [100, 110, 90, 100, 100, 500].map((damage) => ({
+          damage
+        }))
+      })
+    )
+    expect(historicalSamples).toEqual(original)
+  })
+
   it('prefers historical samples when enough valid data exists', () => {
     const result = analyzeBossPerformanceAnomalies({
       bossId: 'L1-Mortarion-0',

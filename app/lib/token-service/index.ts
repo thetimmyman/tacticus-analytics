@@ -1,4 +1,6 @@
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
+import { initNodeSolver } from '../boss-assignments/init-node-solver'
+import { eligibleGuildReplay, guildReplay } from './guild-replay'
 import { resolveLokiIdentity } from '@/app/lib/loki/identity'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { rethrowIfAppError } from '@/app/lib/errors/AppError'
@@ -583,15 +585,8 @@ export async function loadGuildTokenStatuses(
     )
   }
 
-  const battles = [
-    ...(currentBattlesResult.data ?? []),
-    ...(prevBattlesResult.data ?? [])
-  ]
-    .filter(hasReplayIdentity)
-    .sort(
-      (a, b) =>
-        new Date(a.startedOn).getTime() - new Date(b.startedOn).getTime()
-    )
+  const currentRows = currentBattlesResult.data ?? []
+  const previousRows = prevBattlesResult.data ?? []
 
   // Anchor on the EARLIEST season in the window. 8-digit date-form ids give a far-future start that
   // min(anchor, first-battle) or the non-negative regen clamp neutralizes.
@@ -602,10 +597,32 @@ export async function loadGuildTokenStatuses(
       : undefined
   const results: PlayerTokenStatus[] = []
 
+  const liveTokenData = skipLiveOverlay
+    ? new Map<string, LiveTokenData>()
+    : await fetchLiveTokenDataForMembers(typedMembers, supabase)
+
+  const size = currentRows.length + previousRows.length
+  const replay =
+    eligibleGuildReplay(size) && (await initNodeSolver())
+      ? guildReplay(
+          typedMembers.map((m) => m.player_id),
+          currentRows,
+          previousRows,
+          seasonStartDate,
+          Math.floor(Date.now() / 1000)
+        )
+      : null
+  const battles = replay
+    ? []
+    : [...currentRows, ...previousRows]
+        .filter(hasReplayIdentity)
+        .sort(
+          (a, b) =>
+            new Date(a.startedOn).getTime() - new Date(b.startedOn).getTime()
+        )
+
   const tokenCountsByPlayer = new Map<string, number>()
-  for (const battle of (currentBattlesResult.data || []).filter(
-    hasReplayIdentity
-  )) {
+  for (const battle of replay ? [] : currentRows.filter(hasReplayIdentity)) {
     if (battle.damageType === 'Battle' && (battle.damageDealt ?? 0) > 0) {
       const playerId = battle.userId
       tokenCountsByPlayer.set(
@@ -614,14 +631,12 @@ export async function loadGuildTokenStatuses(
       )
     }
   }
-  const maxPossible = Math.max(0, ...Array.from(tokenCountsByPlayer.values()))
-
-  const liveTokenData = skipLiveOverlay
-    ? new Map<string, LiveTokenData>()
-    : await fetchLiveTokenDataForMembers(typedMembers, supabase)
+  const maxPossible =
+    replay?.maxPossible ?? Math.max(0, ...tokenCountsByPlayer.values())
 
   for (const member of typedMembers) {
     const liveData = liveTokenData.get(member.player_id)
+    const reading = replay?.players.get(member.player_id)
 
     const playerBattles = battles
       .filter((b) => b.userId === member.player_id)
@@ -633,13 +648,12 @@ export async function loadGuildTokenStatuses(
             : ('Battle' as const)
       }))
 
-    const currentSeasonBattles = (currentBattlesResult.data || []).filter(
-      (b) => b.userId === member.player_id
-    )
-    const battlesWithDamage = currentSeasonBattles.filter(
-      (b) => b.damageType === 'Battle'
-    )
-    const lastBattle = playerBattles[playerBattles.length - 1]
+    const used =
+      reading?.used ??
+      currentRows.filter(
+        (b) => b.userId === member.player_id && b.damageType === 'Battle'
+      ).length
+    const last = reading?.last ?? (playerBattles.at(-1)?.startedOn || null)
 
     if (liveData) {
       results.push({
@@ -657,11 +671,11 @@ export async function loadGuildTokenStatuses(
         token_cooldown: formatCooldownWithSeconds(liveData.tokenNextSeconds),
         bomb_cooldown: formatCooldownWithSeconds(liveData.bombNextSeconds),
         data_source: 'live',
-        last_battle_time: lastBattle?.startedOn || null,
-        battles_with_damage: battlesWithDamage.length,
+        last_battle_time: last,
+        battles_with_damage: used,
         burned_tokens: null,
         time_over_cap_seconds: null,
-        tokens_used: battlesWithDamage.length,
+        tokens_used: used,
         max_possible: maxPossible,
         token_next_in_seconds: liveData.tokenNextSeconds
       })
@@ -675,7 +689,8 @@ export async function loadGuildTokenStatuses(
           startedOn: b.startedOn
         }))
 
-      const calculated = calculateTokenAvailability(battleData, seasonStartDate)
+      const calculated =
+        reading ?? calculateTokenAvailability(battleData, seasonStartDate)
 
       results.push({
         display_name: member.display_name,
@@ -696,11 +711,11 @@ export async function loadGuildTokenStatuses(
           calculated.bombNextSeconds ?? null
         ),
         data_source: 'calculated',
-        last_battle_time: lastBattle?.startedOn || null,
-        battles_with_damage: battlesWithDamage.length,
+        last_battle_time: last,
+        battles_with_damage: used,
         burned_tokens: null,
         time_over_cap_seconds: null,
-        tokens_used: battlesWithDamage.length,
+        tokens_used: used,
         max_possible: maxPossible,
         token_next_in_seconds: calculated.tokenNextSeconds ?? null
       })
@@ -710,7 +725,7 @@ export async function loadGuildTokenStatuses(
   return {
     players: results,
     debug: {
-      total_battles: battles.length,
+      total_battles: replay ? size : battles.length,
       current_season_battles: (currentBattlesResult.data || []).length,
       previous_season_battles: (prevBattlesResult.data || []).length,
       seasons_checked: [currentSeason, previousSeason].filter(Boolean),

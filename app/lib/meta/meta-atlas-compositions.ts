@@ -2,6 +2,7 @@
 
 import type { TeamComposition } from '@tacticus/app-core/meta-analysis.types'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
+import { plannerBatch } from '../../../packages/solver-core/src/wasmLoader.ts'
 
 export interface MetaAtlasAuthenticatedRow {
   team_hash: string
@@ -138,6 +139,134 @@ function numberOrZero(value: unknown): number {
   return numberOrNull(value) ?? 0
 }
 
+export const DEFAULT_CELL_LIMIT = 50
+export function eligibleAtlasBatch(
+  size: number,
+  encounter: number | null,
+  limit: number
+) {
+  return (
+    size >= 1024 &&
+    size <= 100_000 &&
+    Number.isSafeInteger(encounter) &&
+    Number.isInteger(limit) &&
+    limit > 0 &&
+    limit <= DEFAULT_CELL_LIMIT
+  )
+}
+type CellIndex = Map<string, MetaAtlasAuthenticatedRow[]>
+// The RPC cache shares an immutable array across all concurrent boss requests.
+// A refreshed season gets a new array and cannot inherit the prior ranking.
+const rankedCells = new WeakMap<MetaAtlasAuthenticatedRow[], CellIndex | null>()
+
+function cellKey(rarity: string, set: number, encounter: number) {
+  return rarity + ':' + set + ':' + encounter
+}
+
+function indexCells(rows: MetaAtlasAuthenticatedRow[]): CellIndex | null {
+  const rank = plannerBatch('atlas_cells')
+  if (!rank) return null
+  const ids = new Map<string, number>()
+  const counts: number[] = []
+  const cells = new Uint32Array(rows.length)
+  const scores = new Float64Array(rows.length * 2)
+  for (const [i, row] of rows.entries()) {
+    const set = row.set_num ?? -1
+    const encounter = row.encounter_index ?? 0
+    const rarity = row.rarity ?? ''
+    if (
+      typeof rarity !== 'string' ||
+      !Number.isSafeInteger(set) ||
+      !Number.isSafeInteger(encounter)
+    )
+      return null
+    const key = cellKey(rarity, set, encounter)
+    let id = ids.get(key)
+    if (id === undefined) {
+      if (ids.size >= 512) return null
+      id = ids.size
+      ids.set(key, id)
+      counts.push(0)
+    }
+    counts[id] = Math.min(DEFAULT_CELL_LIMIT, counts[id]! + 1)
+    cells[i] = id
+    scores[2 * i] = numberOrZero(row.damage_p90)
+    scores[2 * i + 1] = numberOrZero(row.attack_count)
+  }
+  const result = rank(cells, scores, ids.size)
+  if (
+    !(result instanceof Uint32Array) ||
+    result.length !== counts.reduce((a, b) => a + b, 0)
+  )
+    return null
+  const index: CellIndex = new Map()
+  const last = new Uint32Array(ids.size)
+  const selected = new Uint8Array(rows.length)
+  let cursor = 0
+  for (const [key, id] of ids) {
+    const group: MetaAtlasAuthenticatedRow[] = []
+    let previous = -1
+    for (let j = 0; j < counts[id]!; j++) {
+      const i = result[cursor++]!
+      if (cells[i] !== id) return null
+      if (
+        previous >= 0 &&
+        (compareMetaAtlasRowsByStrength(rows[previous]!, rows[i]!) ||
+          previous - i) >= 0
+      )
+        return null
+      group.push(rows[i]!)
+      selected[i] = 1
+      previous = i
+    }
+    last[id] = previous
+    index.set(key, group)
+  }
+  // A sorted prefix can still omit a stronger row or an earlier tie.
+  for (let i = 0; i < cells.length; i++) {
+    if (selected[i]) continue
+    const cutoff = last[cells[i]!]!
+    if (
+      (scores[2 * cutoff]! - scores[2 * i]! ||
+        scores[2 * cutoff + 1]! - scores[2 * i + 1]! ||
+        i - cutoff) < 0
+    )
+      return null
+  }
+  return index
+}
+
+export function topAtlasRows(
+  rows: MetaAtlasAuthenticatedRow[],
+  cell: { rarity: string; set: number; encounterIndex: number | null },
+  limit: number
+) {
+  if (
+    cell.encounterIndex !== null &&
+    Number.isSafeInteger(cell.set) &&
+    eligibleAtlasBatch(rows.length, cell.encounterIndex, limit)
+  ) {
+    let index = rankedCells.get(rows)
+    if (index === undefined) {
+      try {
+        index = indexCells(rows)
+      } catch {
+        index = null
+      }
+      rankedCells.set(rows, index)
+    }
+    if (index)
+      return (
+        index
+          .get(cellKey(cell.rarity, cell.set, cell.encounterIndex))
+          ?.slice(0, limit) ?? []
+      )
+  }
+  return filterMetaAtlasRowsForCell(rows, cell)
+    .sort(compareMetaAtlasRowsByStrength)
+    .slice(0, limit)
+}
+
 export interface MetaAtlasCompositionOptions {
   minDamageMode: 'min-or-avg' | 'avg'
   standardDeviationMode: 'row-or-zero' | 'zero'
@@ -259,4 +388,82 @@ export function filterMetaAtlasRowsForCell(
     if (cell.encounterIndex === null) return true
     return (row.encounter_index ?? 0) === cell.encounterIndex
   })
+}
+/** Best team per (rarity, set, encounter) from the global aggregate; guildFilter cannot scope it. */
+
+export function pickBestRowPerCell(
+  rows: MetaAtlasAuthenticatedRow[],
+  rarities: string[]
+): MetaAtlasAuthenticatedRow[] {
+  if (eligibleRecommendations(rows.length, rarities.length)) {
+    try {
+      const winners = recommendationBatch(rows, rarities)
+      if (winners) return winners
+    } catch {
+      // A missing or incompatible optional solver must preserve the scalar result.
+    }
+  }
+  const rarityAllowList = new Set(rarities)
+  const bestByCell = new Map<string, MetaAtlasAuthenticatedRow>()
+
+  for (const row of rows) {
+    const rarity = row.rarity ?? ''
+    const set = row.set_num ?? -1
+    const encounter = row.encounter_index ?? 0
+    if (!rarityAllowList.has(rarity)) continue
+    if (set < 0 || set > 4) continue
+    if (encounter < 0 || encounter > 2) continue
+
+    const cellKey = `${rarity}|${set}|${encounter}`
+    const incumbent = bestByCell.get(cellKey)
+    if (!incumbent || compareMetaAtlasRowsByStrength(row, incumbent) < 0) {
+      bestByCell.set(cellKey, row)
+    }
+  }
+
+  return [...bestByCell.values()]
+}
+
+export function eligibleRecommendations(size: number, rarities: number) {
+  return size >= 4096 && size <= 100_000 && rarities > 0 && rarities <= 32
+}
+
+function recommendationBatch(
+  rows: MetaAtlasAuthenticatedRow[],
+  rarities: string[]
+) {
+  const best = plannerBatch('atlas_best')
+  if (!best) return null
+  const offsets = new Map(rarities.map((name, i) => [name, 1 + i * 15]))
+  const cells = new Uint32Array(rows.length)
+  const scores = new Float64Array(2 * rows.length)
+  const seen = new Uint8Array(1 + 15 * rarities.length)
+  const order: number[] = []
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!
+    const offset = offsets.get(row.rarity ?? '')
+    if (offset === undefined) continue
+    const set = row.set_num ?? -1
+    const encounter = row.encounter_index ?? 0
+    if (!Number.isInteger(set) || !Number.isInteger(encounter)) return null
+    if (set < 0 || set > 4 || encounter < 0 || encounter > 2) continue
+    const cell = offset + set * 3 + encounter
+    if (!seen[cell]) {
+      seen[cell] = 1
+      order.push(cell)
+    }
+    cells[i] = cell
+    scores[2 * i] = numberOrZero(row.damage_p90)
+    scores[2 * i + 1] = numberOrZero(row.attack_count)
+  }
+  const indices = best(cells, scores)
+  if (!(indices instanceof Uint32Array) || indices.length !== order.length)
+    return null
+  const winners: MetaAtlasAuthenticatedRow[] = []
+  for (let i = 0; i < indices.length; i++) {
+    const index = indices[i]!
+    if (index >= rows.length || cells[index] !== order[i]) return null
+    winners.push(rows[index]!)
+  }
+  return winners
 }

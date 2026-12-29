@@ -1,4 +1,9 @@
 import { NextResponse } from 'next/server'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import {
+  eligibleBossRanking,
+  rankBossGroups
+} from '@/app/lib/meta/boss-ranking'
 import { db, serviceDb } from '@/app/lib/db'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { resolveDagProgression } from '@/app/lib/meta/dag-progression'
@@ -444,33 +449,42 @@ async function fetchRecommendations(
     .map((candidate) => normalizeBossToken(candidate))
     .filter((candidate) => candidate.length > 0)
 
+  const matches = new Map<string, boolean>()
   let filteredData = ((liveData as unknown as LiveDataRow[]) || []).filter(
     (row) => {
-      const rowToken = normalizeBossToken(row.boss_type)
-      if (!rowToken) return false
-      return normalizedCandidates.some(
-        (candidate) =>
-          rowToken === candidate ||
-          rowToken.includes(candidate) ||
-          candidate.includes(rowToken)
+      if (
+        params.raritySet
+          ? row.rarity_set !== params.raritySet
+          : params.rarity && row.rarity !== params.rarity
       )
+        return false
+      if (!row.boss_type) return false
+      const cached = matches.get(row.boss_type)
+      if (cached !== undefined) return cached
+      const rowToken = normalizeBossToken(row.boss_type)
+      const match =
+        Boolean(rowToken) &&
+        normalizedCandidates.some(
+          (candidate) =>
+            rowToken === candidate ||
+            rowToken.includes(candidate) ||
+            candidate.includes(rowToken)
+        )
+      matches.set(row.boss_type, match)
+      return match
     }
   )
 
-  if (params.raritySet) {
-    filteredData = filteredData.filter(
-      (row) => row.rarity_set === params.raritySet
-    )
-  } else if (params.rarity) {
-    filteredData = filteredData.filter((row) => row.rarity === params.rarity)
-  }
-
-  filteredData.sort((a, b) => (b.damage_p90 || 0) - (a.damage_p90 || 0))
-  filteredData = filteredData.slice(0, Number(params.limit) * 3)
+  const cutoff = Number(params.limit) * 3
+  if (eligibleBossRanking(filteredData.length, true)) await initNodeSolver()
+  filteredData =
+    rankBossGroups([filteredData], filteredData.length, cutoff)?.[0] ??
+    filteredData
+      .sort((a, b) => (b.damage_p90 || 0) - (a.damage_p90 || 0))
+      .slice(0, cutoff)
 
   const uniqueTeams = new Map<string, BossRecommendation>()
   for (const row of filteredData) {
-    const encounterIndex = getEncounterIndex(bossMappings, params.bossType)
     const key = `${row.team_hash}-${row.rarity_set}-${row.sub_boss_name || 'main'}`
     if (row.team_hash && !uniqueTeams.has(key)) {
       uniqueTeams.set(key, {

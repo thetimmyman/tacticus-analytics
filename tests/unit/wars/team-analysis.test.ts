@@ -5,7 +5,12 @@ import {
   teamReport,
   validAttack
 } from '@/app/lib/war/team-analysis'
-import { summarizeTeam, type Attack } from '@/app/lib/war/read-team-analysis'
+import {
+  analyzeAttacks,
+  summarizeTeam,
+  type Attack
+} from '@/app/lib/war/read-team-analysis'
+import { registerWasmSolver } from '@/packages/solver-core/src/wasmLoader'
 
 const ids = ['alpha', 'bravo', 'charlie', 'delta', 'echo']
 const attack: Attack = {
@@ -150,4 +155,37 @@ describe('Guild attack history', () => {
       matchups: []
     })
   })
+})
+
+it('batches large histories once and falls back on invalid solver output', async () => {
+  const rows = Array.from({ length: 1024 }, (_, i) => ({
+    ...attack,
+    id: String(i),
+    attacker_units_json:
+      i === 0
+        ? ids.map((id) => ({ id, heroKey: 'other' }))
+        : attack.attacker_units_json
+  }))
+  rows.push({ ...attack, id: '0', score_earned: 1024 })
+  let calls = 0
+  registerWasmSolver({
+    solve_raid_assignments_json: String,
+    war_team: () => {
+      calls++
+      return new Float64Array(0)
+    }
+  })
+  try {
+    expect(await analyzeAttacks(ids, [attack])).toEqual(
+      summarizeTeam(ids, [attack])
+    )
+    expect(await analyzeAttacks(ids, rows)).toMatchObject({
+      totalUsed: 1024,
+      wins: 1024,
+      avgScore: 1
+    })
+    expect(calls).toBe(1)
+  } finally {
+    registerWasmSolver(null)
+  }
 })

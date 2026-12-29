@@ -1,3 +1,4 @@
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Deterministic BOSS_ID_LOOKUP, independent of the real GlobalConfig.json.
@@ -628,4 +629,36 @@ describe('fetchHeraldSeedFromMetaAtlas', () => {
     expect(result.seasonsTried).toEqual(['42'])
     expect(listSelectSpy).not.toHaveBeenCalledWith('season')
   })
+})
+
+it('batches large seed reads once and keeps the same winners on solver failure', async () => {
+  const rows = Array.from({ length: 512 }, (_, i) => ({
+    boss_type: 'Belisarius',
+    sub_boss_name: 'Main',
+    rarity: 'Legendary',
+    encounter_index: 0,
+    meta_team: 'team-' + (i % 3),
+    damage_p90: i,
+    attack_count: 5
+  }))
+  const read = (input: MetaAtlasRow[]) =>
+    fetchHeraldSeedFromMetaAtlas(makeSupabaseMock(input))
+  const expected = await read(rows)
+  expect(expected.teams.map((t) => t.meta_team)).toEqual(['team-0', 'team-1'])
+  const herald_top = vi.fn(() => Uint32Array.of(511, 510))
+  registerWasmSolver({ solve_raid_assignments_json: () => '', herald_top })
+  try {
+    await read(rows.slice(0, 4))
+    expect(herald_top).not.toHaveBeenCalled()
+    expect(await read(rows)).toEqual(expected)
+    expect(herald_top).toHaveBeenCalledTimes(1)
+    herald_top.mockReturnValueOnce(Uint32Array.of(rows.length))
+    expect(await read(rows)).toEqual(expected)
+    herald_top.mockImplementationOnce(() => {
+      throw new Error('unavailable')
+    })
+    expect(await read(rows)).toEqual(expected)
+  } finally {
+    registerWasmSolver(null)
+  }
 })

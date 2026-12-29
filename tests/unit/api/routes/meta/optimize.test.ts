@@ -27,10 +27,15 @@ describe('POST /api/meta/optimize', () => {
       createServiceClient: mockCreateServiceClient
     }))
 
-    vi.doMock('@/app/lib/meta/team-progression', () => ({
-      createTeamDAG: vi.fn().mockReturnValue(new Map()),
-      findUpgradePaths: vi.fn().mockReturnValue([])
-    }))
+    vi.doMock('@/app/lib/meta/team-progression', async (original) => {
+      const progression =
+        await original<typeof import('@/app/lib/meta/team-progression')>()
+      return {
+        ...progression,
+        createTeamDAG: vi.fn(),
+        scanTeamUpgrades: vi.fn(progression.scanTeamUpgrades)
+      }
+    })
 
     vi.doMock('@tacticus/app-core/logger', () => ({
       legacyConsoleLogger: {
@@ -210,6 +215,15 @@ describe('POST /api/meta/optimize', () => {
     })
 
     it('returns optimization results for valid roster', async () => {
+      mockSupabase.from.mockReturnValue(
+        createChainableQueryMock(
+          ['F', 'G'].map((m) => ({
+            ...mockMetaData[0],
+            boss_type: 'Sample',
+            team_composition: mockRoster.join(', ') + ' + ' + m
+          }))
+        )
+      )
       const request = new NextRequest('http://localhost/api/meta/optimize', {
         method: 'POST',
         body: JSON.stringify({
@@ -226,6 +240,10 @@ describe('POST /api/meta/optimize', () => {
       expect(body.roster_size).toBe(5)
       expect(body.assignments).toBeDefined()
       expect(Array.isArray(body.assignments)).toBe(true)
+      expect(body.assignments).toHaveLength(1)
+      const progression = await import('@/app/lib/meta/team-progression')
+      expect(progression.createTeamDAG).not.toHaveBeenCalled()
+      expect(progression.scanTeamUpgrades).toHaveBeenCalledTimes(1)
     })
 
     it('accepts roster as array of objects', async () => {

@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   db: vi.fn(),
   serviceDb: vi.fn(),
   getTokenUsage: vi.fn(),
-  getTokenUsageOverlay: vi.fn(),
+  getPersonalTokenAvailability: vi.fn(),
   getPlayerPerformanceSummaryRPC: vi.fn(),
   recordCalculationMetric: vi.fn(),
   getCurrentBossStatus: vi.fn(),
@@ -27,7 +27,7 @@ vi.mock('@/app/lib/data/token-usage', () => ({
   getTokenUsage: mocks.getTokenUsage
 }))
 vi.mock('@/app/lib/data/token-usage-overlay', () => ({
-  getTokenUsageOverlay: mocks.getTokenUsageOverlay
+  getPersonalTokenAvailability: mocks.getPersonalTokenAvailability
 }))
 vi.mock(
   '@/app/lib/calculations/experimental/player-performance-summary',
@@ -92,7 +92,7 @@ describe('getLandingPageRpcData progression degradation', () => {
         max_possible: 6
       }
     ])
-    mocks.getTokenUsageOverlay.mockResolvedValue([])
+    mocks.getPersonalTokenAvailability.mockResolvedValue(undefined)
     mocks.getPlayerPerformanceSummaryRPC.mockResolvedValue([])
     mocks.getGuildSeasonSummary.mockResolvedValue({
       recent_activity: 0,
@@ -173,12 +173,6 @@ describe('getLandingPageRpcData progression degradation', () => {
       tokens_used,
       max_possible: 6
     })
-    const balance = (player_id: string, tokens_available: number) => ({
-      player_id,
-      display_name: 'SameName',
-      tokens_available,
-      bombs_available_live: 0
-    })
     const load = (player_id: string) =>
       getLandingPageRpcData(
         {
@@ -197,13 +191,19 @@ describe('getLandingPageRpcData progression degradation', () => {
         usage('player-other', 9),
         usage('player-own', 4)
       ])
-      mocks.getTokenUsageOverlay.mockResolvedValue([
-        balance('player-other', 3),
-        balance('player-own', 1)
-      ])
+      mocks.getPersonalTokenAvailability.mockResolvedValue({
+        tokensAvailable: 1,
+        bombsAvailable: 0
+      })
 
       const result = await load('player-own')
 
+      expect(mocks.getTokenUsage).toHaveBeenCalledTimes(1)
+      expect(mocks.getPersonalTokenAvailability).toHaveBeenCalledWith(
+        mocks.getTokenUsage.mock.calls[0]![2],
+        'TEST',
+        usage('player-own', 4)
+      )
       expect(result.personalStats.tokensUsed).toBe(4)
       expect(result.tokenData?.guildRaid.current).toBe(1)
     })
@@ -215,10 +215,10 @@ describe('getLandingPageRpcData progression degradation', () => {
         { ...usage(own, 9), display_name: erased },
         usage(own, 4)
       ])
-      mocks.getTokenUsageOverlay.mockResolvedValue([
-        { ...balance(own, 3), display_name: erased },
-        balance(own, 1)
-      ])
+      mocks.getPersonalTokenAvailability.mockResolvedValue({
+        tokensAvailable: 1,
+        bombsAvailable: 0
+      })
       const current = await load(own)
       expect(current.personalStats.tokensUsed).toBe(4)
       expect(current.tokenData?.guildRaid.current).toBe(1)
@@ -227,29 +227,29 @@ describe('getLandingPageRpcData progression degradation', () => {
         usage(own, 4),
         { ...usage(own, 9), display_name: 'Earlier name' }
       ])
-      mocks.getTokenUsageOverlay.mockResolvedValue([balance(own, 1)])
       const ambiguous = await load(own)
       expect(ambiguous.personalStats.tokensUsed).toBeNull()
       expect(ambiguous.tokenData).toBeUndefined()
+      expect(mocks.getPersonalTokenAvailability).toHaveBeenCalledTimes(1)
     })
 
     it('does not match rows for a profile with no player ID', async () => {
       mocks.getTokenUsage.mockResolvedValue([usage('', 9)])
-      mocks.getTokenUsageOverlay.mockResolvedValue([balance('', 3)])
 
       const result = await load('')
 
       expect(result.personalStats.tokensUsed).toBeNull()
+      expect(mocks.getPersonalTokenAvailability).not.toHaveBeenCalled()
       expect(result.tokenData).toBeUndefined()
     })
 
     it('stay empty when only a namesake has token data', async () => {
       mocks.getTokenUsage.mockResolvedValue([usage('player-other', 9)])
-      mocks.getTokenUsageOverlay.mockResolvedValue([balance('player-other', 3)])
 
       const result = await load('player-own')
 
       expect(result.personalStats.tokensUsed).toBeNull()
+      expect(mocks.getPersonalTokenAvailability).not.toHaveBeenCalled()
       expect(result.tokenData).toBeUndefined()
     })
   })

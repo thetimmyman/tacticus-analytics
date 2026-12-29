@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { buildSavedStageKillDurationMedians } from '@/app/lib/boss-assignments/saved-stage-timing'
 
 const AS_OF = '2026-06-02T08:00:00.000Z'
@@ -21,6 +22,74 @@ function attempts(
 }
 
 describe('saved stage timing at an explicit as-of instant', () => {
+  it('packs admitted attempts once and preserves override order and exact loop indices', () => {
+    const large = Number.MAX_SAFE_INTEGER
+    const history = [
+      ...attempts('099', '2026-05-31', [2, 0, 1], 0, large),
+      ...attempts('100', '2026-05-31', [0, 1, 3], 4).map((row) => ({
+        ...row,
+        rarity: 'mYthic',
+        startedOn: row.startedOn.replace('.000Z', '.000000-01:00')
+      })),
+      ...attempts('101', '2026-06-01', [0, 1, 4], 0, large),
+      ...attempts('101', '2026-06-01', [5], 2)
+    ]
+    const rows = Array.from(
+      { length: 10000 },
+      (_, i) => history[i % history.length]!
+    )
+    const calculate = () => [
+      ...buildSavedStageKillDurationMedians({
+        season: '101',
+        asOf: AS_OF,
+        rows
+      })
+    ]
+    const expected = calculate()
+    expect(expected.map(([key]) => key)).toEqual([`L1|${large}`, 'M5|0'])
+    const saved_stage_medians = vi.fn((_input: Float64Array, _season: number) =>
+      Float64Array.of(10000, 0, 7200, 1, 3, 10800, 1, 6, 14400, 1)
+    )
+    registerWasmSolver({
+      solve_raid_assignments_json: String,
+      saved_stage_medians
+    })
+    try {
+      buildSavedStageKillDurationMedians({
+        season: '101',
+        asOf: AS_OF,
+        rows: history
+      })
+      expect(saved_stage_medians).not.toHaveBeenCalled()
+      expect(calculate()).toEqual(expected)
+      expect(saved_stage_medians).toHaveBeenCalledOnce()
+      const [packed, season] = saved_stage_medians.mock.calls[0]!
+      expect(season).toBe(101)
+      expect(packed.length).toBe(40000)
+      expect(packed.slice(12, 16)).toEqual(
+        Float64Array.of(100, 9, 0, Date.parse('2026-05-31T01:00:00Z'))
+      )
+      for (const broken of [
+        [],
+        [10000, 3, NaN, 1],
+        [10000, 0, 5, Infinity],
+        [10000, 10000, 1, 1],
+        [10000, 6, 1, 1, 3, 2, 1]
+      ]) {
+        saved_stage_medians.mockReturnValueOnce(Float64Array.from(broken))
+        expect(calculate()).toEqual(expected)
+      }
+      saved_stage_medians.mockImplementationOnce(() => {
+        throw new Error('trap')
+      })
+      expect(calculate()).toEqual(expected)
+      rows[9999] = { ...rows[0]!, startedOn: '2026-05-31T03:00:00.000001Z' }
+      expect(calculate).toThrow('Invalid saved stage timing inputs')
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
   it('uses the completed current occurrence median ahead of rolling history', () => {
     const medians = buildSavedStageKillDurationMedians({
       season: '101',
@@ -84,7 +153,7 @@ describe('saved stage timing at an explicit as-of instant', () => {
 
   it('uses only events through as-of and earlier seasons within the inclusive sixty-day window', () => {
     const cutoff = '2026-04-03T08:00:00.000Z'
-    const row = attempts('100', '2026-04-03', [8])[0]
+    const row = attempts('100', '2026-04-03', [8])[0]!
     const medians = buildSavedStageKillDurationMedians({
       season: '101',
       asOf: AS_OF,
@@ -180,7 +249,7 @@ describe('saved stage timing at an explicit as-of instant', () => {
   )
 
   it('bounds all history before grouping and leaves the input untouched', () => {
-    const row = attempts('100', '2026-05-31', [0])[0]
+    const row = attempts('100', '2026-05-31', [0])[0]!
     expect(() =>
       buildSavedStageKillDurationMedians({
         season: '101',
@@ -226,7 +295,7 @@ describe('saved stage timing at an explicit as-of instant', () => {
 
   it('refuses sub-millisecond history instead of rounding a duration median', () => {
     const rows = attempts('100', '2026-05-31', [0, 1, 2])
-    rows[1] = { ...rows[1], startedOn: '2026-05-31T01:00:00.000001Z' }
+    rows[1] = { ...rows[1]!, startedOn: '2026-05-31T01:00:00.000001Z' }
     expect(() =>
       buildSavedStageKillDurationMedians({ season: '101', asOf: AS_OF, rows })
     ).toThrow('Invalid saved stage timing inputs')

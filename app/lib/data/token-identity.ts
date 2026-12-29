@@ -1,3 +1,7 @@
+export function isErasedTokenName(name: string | null | undefined) {
+  return name?.startsWith('[DELETED_USER_') ?? false
+}
+
 // Erasure tombstones retain the game ID; they must not be rejoined to a named history.
 export function tokenIdentityKey(
   playerId: string | null | undefined,
@@ -6,7 +10,7 @@ export function tokenIdentityKey(
   if (!playerId) return null
   return JSON.stringify([
     playerId,
-    displayName?.startsWith('[DELETED_USER_') ? displayName : null
+    isErasedTokenName(displayName) ? displayName : null
   ])
 }
 

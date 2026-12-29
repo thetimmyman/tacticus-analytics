@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-export const teamSize = 5
-export const unitKeyPattern = /^[A-Za-z0-9_-]{1,96}$/
+import { teamSize, unitKeyPattern } from './team-keys'
+export { teamSize, unitKeyPattern }
 const key = z.string().regex(unitKeyPattern)
 const attack = z
   .array(key)

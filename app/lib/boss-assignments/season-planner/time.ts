@@ -1,3 +1,5 @@
+/// <reference lib="esnext.temporal" />
+
 export type LocalDate = {
   year: number
   month: number
@@ -56,6 +58,25 @@ const getFormatter = (timeZone: string): Intl.DateTimeFormat => {
 
   FORMATTER_CACHE.set(normalized, formatter)
   return formatter
+}
+
+// Include the local-day boundaries and all guesses made by zonedTimeToUtc.
+// Use the same resolved Intl zone, including its invalid-zone fallback.
+export function sessionOffsets(start: number, end: number, zone: string) {
+  const padding = 3 * 86_400_000
+  const timeZone = getFormatter(zone).resolvedOptions().timeZone
+  if (timeZone === 'UTC') return Float64Array.of(start - padding, 0)
+  const offsets: number[] = []
+  let cursor: Temporal.ZonedDateTime | null =
+    Temporal.Instant.fromEpochMilliseconds(start - padding).toZonedDateTimeISO(
+      timeZone
+    )
+  while (cursor && cursor.epochMilliseconds <= end + padding) {
+    if (offsets.length >= 32) return null
+    offsets.push(cursor.epochMilliseconds, cursor.offsetNanoseconds / 1_000_000)
+    cursor = cursor.getTimeZoneTransition('next')
+  }
+  return Float64Array.from(offsets)
 }
 
 export function getZonedParts(

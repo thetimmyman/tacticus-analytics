@@ -146,7 +146,14 @@ export function analyzeTrend(
 }
 
 export function calculateConsistencyScore(values: number[]): ConsistencyScore {
-  if (values.length === 0) {
+  return consistencyFromStats(calculateStats(values), values.length)
+}
+
+function consistencyFromStats(
+  stats: PerformanceStats,
+  count: number
+): ConsistencyScore {
+  if (count === 0) {
     return {
       score: 0,
       rating: 'poor',
@@ -154,12 +161,10 @@ export function calculateConsistencyScore(values: number[]): ConsistencyScore {
     }
   }
 
-  const stats = calculateStats(values)
-
   // Inverted coefficient of variation: higher score = more consistent.
   let score = Math.max(0, 100 - stats.coefficient_of_variation)
 
-  if (values.length < 5) {
+  if (count < 5) {
     score = score * 0.8
   }
 
@@ -187,6 +192,41 @@ export function calculateConsistencyScore(values: number[]): ConsistencyScore {
   }
 }
 
+// Evaluate one point against its peers in input order. Keep the two passes
+// separate to preserve rounding near the strict sample-deviation threshold.
+function isOutlierAt(values: number[], index: number, threshold: number) {
+  const value = values[index]!
+  if (
+    values.length < 3 ||
+    !Number.isFinite(threshold) ||
+    !Number.isFinite(value)
+  )
+    return false
+
+  let sum = 0
+  const first = values[index === 0 ? 1 : 0]!
+  let equal = true
+  for (let j = 0; j < values.length; j++) {
+    if (j === index) continue
+    const candidate = values[j]!
+    if (!Number.isFinite(candidate)) return false
+    if (candidate !== first) equal = false
+    sum += candidate
+  }
+  if (equal) return value !== first
+
+  const count = values.length - 1
+  const mean = sum / count
+  let squaredDiffSum = 0
+  for (let j = 0; j < values.length; j++) {
+    if (j === index) continue
+    const diff = values[j]! - mean
+    squaredDiffSum += diff * diff
+  }
+  const std = Math.sqrt(squaredDiffSum / (count - 1))
+  return std === 0 ? value !== mean : Math.abs(value - mean) / std > threshold
+}
+
 export function detectAnomalies(
   values: number[],
   threshold: number = 2
@@ -205,63 +245,12 @@ export function detectAnomalies(
 
   const outliers: number[] = []
   const outlierIndices: number[] = []
-  const baselineCount = values.length - 1
-
-  for (let index = 0; index < values.length; index += 1) {
-    const value = values[index]!
-    if (!Number.isFinite(value)) continue
-
-    let baselineSum = 0
-    let baselineFirst: number | null = null
-    let allBaselineEqual = true
-    let hasNonFiniteBaseline = false
-
-    for (let j = 0; j < values.length; j += 1) {
-      if (j === index) continue
-      const candidate = values[j]!
-      if (!Number.isFinite(candidate)) {
-        hasNonFiniteBaseline = true
-        break
-      }
-      if (baselineFirst === null) {
-        baselineFirst = candidate
-      } else if (candidate !== baselineFirst) {
-        allBaselineEqual = false
-      }
-      baselineSum += candidate
-    }
-
-    if (hasNonFiniteBaseline || baselineFirst === null) continue
-
-    if (allBaselineEqual) {
-      if (value !== baselineFirst) {
-        outliers.push(value)
-        outlierIndices.push(index)
-      }
-      continue
-    }
-
-    const baselineMean = baselineSum / baselineCount
-    let squaredDiffSum = 0
-    for (let j = 0; j < values.length; j += 1) {
-      if (j === index) continue
-      const diff = values[j]! - baselineMean
-      squaredDiffSum += diff * diff
-    }
-
-    // Bessel-corrected sample standard deviation over the n - 1 baseline points.
-    const baselineStd = Math.sqrt(squaredDiffSum / (baselineCount - 1))
-    const isOutlier =
-      baselineStd === 0
-        ? value !== baselineMean
-        : Math.abs(value - baselineMean) / baselineStd > threshold
-
-    if (isOutlier) {
-      outliers.push(value)
+  for (let index = 0; index < values.length; index++) {
+    if (isOutlierAt(values, index, threshold)) {
+      outliers.push(values[index]!)
       outlierIndices.push(index)
     }
   }
-
   const isCurrentAnomaly = outlierIndices.includes(values.length - 1)
 
   return {
@@ -331,12 +320,46 @@ export function calculateOptimalUsageTiming(
   }
 }
 
-export function generatePerformanceInsights(data: {
+interface PerformanceHistory {
   damageValues: number[]
   tokenUsage: number[]
-  timeToKill: number[]
   anomalyThreshold?: number
-}): {
+}
+
+export function analyzePerformanceRisk({
+  damageValues,
+  tokenUsage,
+  anomalyThreshold = 2
+}: PerformanceHistory) {
+  const performanceStats = calculateStats(damageValues)
+  const consistencyScore = consistencyFromStats(
+    performanceStats,
+    damageValues.length
+  )
+  const hasAnomalies = isOutlierAt(
+    damageValues,
+    damageValues.length - 1,
+    anomalyThreshold
+  )
+  const tokenTrend = analyzeTrend(tokenUsage)
+  let riskLevel: 'low' | 'medium' | 'high' = 'low'
+  if (tokenTrend.direction === 'improving' && tokenTrend.confidence > 70) {
+    riskLevel = 'high'
+  } else if (consistencyScore.score < 50 || hasAnomalies) {
+    riskLevel = 'medium'
+  }
+  return {
+    performanceStats,
+    consistencyScore,
+    hasAnomalies,
+    tokenTrend,
+    riskLevel
+  }
+}
+
+export function generatePerformanceInsights(
+  data: PerformanceHistory & { timeToKill: number[] }
+): {
   insights: string[]
   recommendations: string[]
   riskLevel: 'low' | 'medium' | 'high'
@@ -344,7 +367,12 @@ export function generatePerformanceInsights(data: {
   const insights: string[] = []
   const recommendations: string[] = []
 
-  const damageConsistency = calculateConsistencyScore(data.damageValues)
+  const {
+    consistencyScore: damageConsistency,
+    tokenTrend: rawTokenTrend,
+    hasAnomalies,
+    riskLevel
+  } = analyzePerformanceRisk(data)
   insights.push(
     `Damage consistency: ${damageConsistency.rating} (${damageConsistency.score}/100)`
   )
@@ -356,7 +384,6 @@ export function generatePerformanceInsights(data: {
   }
 
   // Lower token count is better, so invert raw slope direction for token efficiency.
-  const rawTokenTrend = analyzeTrend(data.tokenUsage)
   const tokenTrendDirection: TrendAnalysis['direction'] =
     rawTokenTrend.direction === 'improving'
       ? 'declining'
@@ -383,20 +410,11 @@ export function generatePerformanceInsights(data: {
     )
   }
 
-  const anomalies = detectAnomalies(data.damageValues, data.anomalyThreshold)
-  if (anomalies.isCurrentAnomaly) {
+  if (hasAnomalies) {
     insights.push('Recent performance shows unusual pattern')
     recommendations.push(
       'Investigate recent changes in team composition or strategy'
     )
-  }
-
-  let riskLevel: 'low' | 'medium' | 'high' = 'low'
-
-  if (isTokenUsageIncreasing && rawTokenTrend.confidence > 70) {
-    riskLevel = 'high'
-  } else if (damageConsistency.score < 50 || anomalies.isCurrentAnomaly) {
-    riskLevel = 'medium'
   }
 
   return {

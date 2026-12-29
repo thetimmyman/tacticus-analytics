@@ -16,6 +16,13 @@ import {
   HERO_MAPPINGS_SELECT
 } from '@/app/lib/catalogs/heroes'
 import { normalizeIdentifier } from '@/app/lib/utils/normalize'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
+import {
+  parseHeroesFromComposition,
+  rosterGaps,
+  shouldBatchGaps
+} from '@/app/lib/meta/roster-gaps'
 import { assertUnbannedAuthUser } from '@/app/lib/api/session-user'
 
 // Auth and feature access still run per request.
@@ -68,74 +75,6 @@ interface BossComparison {
     is_optimal: boolean
     your_percentile: number
   }
-}
-
-interface RosterGap {
-  hero_name: string
-  appears_in_meta_teams: number
-  damage_boost_potential: number
-  boss_types: string[]
-}
-
-function parseHeroesFromComposition(composition: string): {
-  heroes: string[]
-  mow: string | null
-} {
-  if (!composition) return { heroes: [], mow: null }
-  const parts = composition.split(' + ')
-  const herosPart = parts[0] || ''
-  const mow = parts[1]?.trim() || null
-  const heroes = herosPart
-    .split(', ')
-    .map((h) => h.trim())
-    .filter(Boolean)
-    .sort()
-  return { heroes, mow }
-}
-
-const normalizeHeroName = normalizeIdentifier
-
-/** Stripped so "Black Abaddon" matches "Abaddon". */
-const HERO_PREFIXES_TO_STRIP = ['black', 'shadowkeeper', 'tzeentchian']
-
-function getBaseHeroName(name: string): string {
-  const normalized = normalizeHeroName(name)
-
-  for (const prefix of HERO_PREFIXES_TO_STRIP) {
-    if (normalized.startsWith(prefix) && normalized.length > prefix.length) {
-      return normalized.slice(prefix.length)
-    }
-  }
-
-  return normalized
-}
-
-/** Exact normalized name, or either side's prefix-stripped base name. */
-function playerHasHero(
-  metaHeroName: string,
-  playerHeroesNormalized: Set<string>,
-  playerBaseNames: Set<string>
-): boolean {
-  const metaNormalized = normalizeHeroName(metaHeroName)
-  const metaBase = getBaseHeroName(metaHeroName)
-
-  if (playerHeroesNormalized.has(metaNormalized)) {
-    return true
-  }
-
-  if (playerHeroesNormalized.has(metaBase)) {
-    return true
-  }
-
-  if (playerBaseNames.has(metaNormalized)) {
-    return true
-  }
-
-  if (playerBaseNames.has(metaBase)) {
-    return true
-  }
-
-  return false
 }
 
 function getTeamChanges(
@@ -576,21 +515,9 @@ export const GET = withErrorHandler(async (request: Request) => {
       )
     }
 
-    const playerHeroesNormalized = new Set<string>()
-    const playerBaseNames = new Set<string>()
-    for (const heroName of playerHeroes) {
-      playerHeroesNormalized.add(normalizeHeroName(heroName))
-      playerBaseNames.add(getBaseHeroName(heroName))
-    }
-
     const bossesFought = [
       ...new Set((playerTeams as PlayerTeamUsage[]).map((t) => t.boss_type))
     ]
-    const heroMetaUsage = new Map<
-      string,
-      { count: number; bosses: Set<string>; totalDamageBoost: number }
-    >()
-
     const { data: topMetaTeamsForRoster } = await supabase
       .from('meta_atlas_data')
       .select('team_composition, damage_avg, damage_p90, boss_type')
@@ -616,50 +543,22 @@ export const GET = withErrorHandler(async (request: Request) => {
       }
     }
 
-    for (const boss of bossesFought) {
-      const topMetaTeams = topTeamsByBoss.get(boss) || []
-
-      for (const metaTeam of topMetaTeams) {
-        const parsed = parseHeroesFromComposition(metaTeam.team_composition)
-        const allUnits = [...parsed.heroes, parsed.mow].filter(
-          Boolean
-        ) as string[]
-
-        for (const unit of allUnits) {
-          if (playerHasHero(unit, playerHeroesNormalized, playerBaseNames))
-            continue
-
-          if (!heroMetaUsage.has(unit)) {
-            heroMetaUsage.set(unit, {
-              count: 0,
-              bosses: new Set(),
-              totalDamageBoost: 0
-            })
-          }
-          const data = heroMetaUsage.get(unit)!
-          data.count++
-          data.bosses.add(boss)
-          data.totalDamageBoost += metaTeam.damage_p90
-        }
-      }
-    }
-
-    const rosterGaps: RosterGap[] = Array.from(heroMetaUsage.entries())
-      .map(([hero, data]) => ({
-        hero_name: hero,
-        appears_in_meta_teams: data.count,
-        damage_boost_potential: Math.round(data.totalDamageBoost / data.count),
-        boss_types: Array.from(data.bosses)
-      }))
-      .sort((a, b) => b.appears_in_meta_teams - a.appears_in_meta_teams)
-      .slice(0, 10)
+    const gaps = rosterGaps(
+      bossesFought,
+      topTeamsByBoss,
+      playerHeroes,
+      normalizeIdentifier,
+      shouldBatchGaps(topTeamsByBoss) && (await initNodeSolver())
+        ? plannerBatch('roster_gaps')
+        : null
+    )
 
     const fullResponse = {
       player_name: playerName,
       guild_code: guildCode,
       season: resolvedSeason || 'current',
       boss_comparisons: bossComparisons,
-      roster_gaps: rosterGaps,
+      roster_gaps: gaps,
       summary: {
         bosses_analyzed: bossComparisons.length,
         optimal_teams: optimalTeams,

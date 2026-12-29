@@ -12,11 +12,12 @@ import {
   MIN_BENCHMARK_ATTACKS,
   MIN_LINEUP_ATTACKS,
   MIN_SHORTFALL,
-  compareLineups,
-  groupPlayerLineups,
+  eligibleLineups,
+  prepareLineups,
   playerLineupKey,
   type AtlasBenchmark
 } from '@/app/lib/meta/performance-comparison'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 
 const logger = createComponentLogger('api.meta.performance-gaps')
 
@@ -93,7 +94,8 @@ export const GET = withErrorHandler(async (request: Request) => {
       })
     }
     const selectedSeason = season
-    const teams = groupPlayerLineups(playerTeams)
+    if (eligibleLineups(playerTeams.length)) await initNodeSolver()
+    const { teams, compare } = prepareLineups(playerTeams)
     const hashes = [
       ...new Set(
         teams
@@ -132,7 +134,7 @@ export const GET = withErrorHandler(async (request: Request) => {
       player_name: playerName,
       guild_code: guildCode,
       season: selectedSeason,
-      ...compareLineups(teams, benchmarks, {
+      ...compare(benchmarks, {
         season: selectedSeason,
         minAttacks,
         minGapPct,

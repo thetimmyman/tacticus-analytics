@@ -1,3 +1,4 @@
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import type { MetaAtlasAuthenticatedRow } from '@/app/lib/meta/meta-atlas-compositions'
@@ -184,5 +185,46 @@ describe('GET /api/meta-analysis/recommendations (rebuild)', () => {
       guildFilterIgnored: false,
       data: []
     })
+  })
+
+  it('batches a season once and preserves first cell order on replacement and fallback', async () => {
+    const rows = [
+      row({ set_num: 2 }),
+      row({ rarity: 'Rare' }),
+      row({ team_hash: 'second', encounter_index: null }),
+      row({ team_hash: 'winner', set_num: 2, attack_count: 21 }),
+      ...Array.from({ length: 4096 }, () =>
+        row({ set_num: 2, attack_count: 21 })
+      )
+    ]
+    fetchRowsMock.mockResolvedValue(rows)
+    const best = vi
+      .fn()
+      .mockReturnValueOnce(Uint32Array.of(3, 2))
+      .mockReturnValueOnce(Uint32Array.of(2, 3))
+      .mockReturnValueOnce(Uint32Array.of(1, 2))
+      .mockImplementation(() => {
+        throw new Error('unavailable')
+      })
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      atlas_best: best
+    })
+    try {
+      const { GET } = await import('./route')
+      for (let i = 0; i < 4; i++) {
+        const response = await GET(request('?season=83&rarity=Legendary'))
+        const { data } = await response.json()
+        expect(
+          data.map(
+            (team: { composition: { compositionKey: string } }) =>
+              team.composition.compositionKey
+          )
+        ).toEqual(['winner', 'second'])
+      }
+      expect(best).toHaveBeenCalledTimes(4)
+    } finally {
+      registerWasmSolver(null)
+    }
   })
 })

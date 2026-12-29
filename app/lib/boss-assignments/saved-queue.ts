@@ -18,11 +18,12 @@ import { getActiveProgressionConfig } from './progression-config'
 import { buildPlanFromNowSnapshot } from './season-planner/snapshot'
 import { computeRemainingBossSequence } from './season-sequence'
 import { classifyPlayers } from './player-classifier'
+import { initNodeSolver } from './init-node-solver'
 import { orchestrateMultiStage } from './unified-orchestrator'
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
-  computeRosterEncounterDamagePerToken,
+  rosterEncounterMeans,
   type DamageRecord
 } from './season-planner/damage-model'
 import {
@@ -38,9 +39,13 @@ import {
 } from './target-token-season'
 import { deriveStageCodeFromSetAndRarity } from './season-planner/snapshot-logic'
 import { projectStageStartSeconds } from './stage-timing'
-import { buildSavedStageKillDurationMedians } from './saved-stage-timing'
 import {
-  initialSavedTokenState,
+  buildSavedStageKillDurationMedians,
+  type SavedStageTimingRow
+} from './saved-stage-timing'
+import {
+  historyTime,
+  savedTokenStates,
   verifySavedQueueTemporalAllocation
 } from './saved-queue-temporal'
 import {
@@ -49,11 +54,6 @@ import {
   record,
   type ReplacementBoss
 } from './saved-assignments-input'
-import {
-  SEASON_MAX_SPENDABLE_TOKENS,
-  TWELVE_HOURS_IN_SECONDS
-} from '@/app/lib/calculations/token-calculation'
-import { computeSeasonTokenAggregates } from '@/app/lib/season-forecast/season-token-economy'
 import type {
   SavedQueueCalculation,
   SavedQueuePageContext
@@ -571,12 +571,18 @@ export function computeSavedQueue(args: {
       ids.add(m.player_id)
       return { playerId: m.player_id, displayName: m.display_name! }
     })
-    const history = (rawHistory ?? []).map((row) => {
+    const hits = new Map(
+      roster.map((m) => [m.playerId, [] as number[]] as const)
+    )
+    const timingRows: SavedStageTimingRow[] = []
+    const damageRecords: DamageRecord[] = []
+    for (const row of rawHistory ?? []) {
+      const at =
+        typeof row.startedOn === 'string' ? Date.parse(row.startedOn) : NaN
       if (
         !stablePlayerId(row.userId) ||
-        typeof row.startedOn !== 'string' ||
-        !Number.isFinite(Date.parse(row.startedOn)) ||
-        Date.parse(row.startedOn) > asOfMs ||
+        !Number.isFinite(at) ||
+        at > asOfMs ||
         !['Battle', 'Bomb'].includes(row.damageType ?? '') ||
         typeof row.Season !== 'string' ||
         !/^[1-9]\d{0,5}$/.test(row.Season) ||
@@ -598,8 +604,34 @@ export function computeSavedQueue(args: {
         row.loopIndex! < 0
       )
         unavailable()
-      return row
-    })
+      const bucket = hits.get(row.userId)
+      if (bucket && row.Season === season && at >= seasonStartMs) {
+        if (historyTime(row.startedOn, at) === null)
+          throw new Error('Invalid saved token history')
+        if (row.damageType === 'Battle') bucket.push(Math.floor(at / 1000))
+      }
+      if (row.damageType !== 'Battle') continue
+      // Stage timing includes zero damage and players outside the current roster.
+      timingRows.push({
+        Season: row.Season,
+        damageType: row.damageType,
+        rarity: row.rarity!,
+        set: row.set!,
+        loopIndex: row.loopIndex!,
+        startedOn: row.startedOn!
+      })
+      if (row.damageDealt > 0 && ids.has(row.userId))
+        damageRecords.push({
+          playerId: row.userId,
+          bossName: row.Name,
+          encounterId: row.encounterId!,
+          rarity: row.rarity,
+          set: row.set,
+          startedOn: row.startedOn!,
+          startedMs: at,
+          damageDealt: row.damageDealt
+        })
+    }
     for (const row of targets as unknown[]) {
       if (
         !record(row) ||
@@ -689,22 +721,8 @@ export function computeSavedQueue(args: {
         )
         .map((r) => deriveStageCodeFromSetAndRarity(r.set! - 1, r.rarity!))
     )
-    const damageRecords: DamageRecord[] = history
-      .filter(
-        (row) =>
-          row.damageType === 'Battle' &&
-          row.damageDealt! > 0 &&
-          ids.has(row.userId!)
-      )
-      .map((row) => ({
-        playerId: row.userId!,
-        bossName: row.Name!,
-        encounterId: row.encounterId!,
-        rarity: row.rarity,
-        set: row.set,
-        startedOn: row.startedOn!,
-        damageDealt: row.damageDealt!
-      }))
+    await initNodeSolver()
+    c.running()
     const damageModel = buildDamageModel(damageRecords, { referenceAt: asOf })
     const fullSequence = computeRemainingBossSequence({
       progressionConfig,
@@ -721,20 +739,11 @@ export function computeSavedQueue(args: {
       maxStages: 50,
       skippedPrimes,
       officerTargets,
-      encounterDamagePerToken: (target) =>
-        computeRosterEncounterDamagePerToken(damageModel, [...ids], target)
+      encounterMeans: (target) =>
+        rosterEncounterMeans(damageModel, [...ids], target)
     }).filter((s) => !skippedStages.has(s.stageCode))
     const medians = buildSavedStageKillDurationMedians({
-      rows: history
-        .filter((row) => row.damageType === 'Battle')
-        .map((row) => ({
-          Season: row.Season!,
-          damageType: 'Battle' as const,
-          rarity: row.rarity!,
-          set: row.set!,
-          loopIndex: row.loopIndex!,
-          startedOn: row.startedOn!
-        })),
+      rows: timingRows,
       season,
       asOf
     })
@@ -758,33 +767,16 @@ export function computeSavedQueue(args: {
       damageModel,
       bossSequence: sequence
     })
-    const tokenStates = roster.map((member) => {
-      const battles = history
-        .filter(
-          (row) =>
-            row.userId === member.playerId &&
-            row.Season === season &&
-            Date.parse(row.startedOn!) >= seasonStartMs
-        )
-        .map((row) => ({
-          displayName: member.displayName,
-          damageType: row.damageType as 'Battle' | 'Bomb',
-          startedOn: row.startedOn!
-        }))
-      const state = initialSavedTokenState({ seasonStartMs, asOfMs, battles })
-      const used = battles.filter((b) => b.damageType === 'Battle').length
-      const budget = computeSeasonTokenAggregates({
-        players: [
-          { bank: state.available, usedThisSeason: used, recentBattleCount: 0 }
-        ],
-        regenToEnd: Math.floor(horizonSeconds / TWELVE_HOURS_IN_SECONDS),
-        daysRemaining: horizonSeconds / 86400,
-        rateWindowDays: 1,
-        seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS,
-        regenPerDay: 2
-      }).tokensRemaining
-      return { ...member, state, used, budget }
-    })
+    const states = savedTokenStates(
+      [...hits.values()],
+      seasonStartMs,
+      asOfMs,
+      seasonEndMs
+    )
+    const tokenStates = roster.map((member, i) => ({
+      ...member,
+      ...states[i]!
+    }))
     c.running()
     const result = orchestrateMultiStage({
       players: classified,
@@ -800,6 +792,19 @@ export function computeSavedQueue(args: {
         .slice(0, sequence.length)
         .map((s) => s.startSeconds)
     })
+    // Unsolved stages are omitted from the trace. Resolve each loop against the
+    // original sequence once so the replay and preview use the same instant.
+    const stageKey = (s: { stageCode: string; loopIndex: number }) =>
+      `${s.stageCode}:${s.loopIndex}`
+    const positions = new Map<string, number>()
+    for (const [i, stage] of sequence.entries()) {
+      const key = stageKey(stage)
+      if (!positions.has(key)) positions.set(key, i)
+    }
+    const timed = result.stageAssignments.map((stage) => {
+      const index = positions.get(stageKey(stage))!
+      return { stage, index, start: starts[index]! }
+    })
     const temporal = verifySavedQueueTemporalAllocation({
       asOfMs,
       seasonEndMs,
@@ -808,30 +813,19 @@ export function computeSavedQueue(args: {
         state: p.state,
         usedThisSeason: p.used
       })),
-      stages: result.stageAssignments.map((s) => ({
-        stageCode: s.stageCode,
-        loopIndex: s.loopIndex,
-        startSeconds:
-          starts[
-            sequence.findIndex(
-              (stage) =>
-                stage.stageCode === s.stageCode &&
-                stage.loopIndex === s.loopIndex
-            )
-          ]!.startSeconds,
-        allocations: s.assignments
+      stages: timed.map(({ stage, start }) => ({
+        stageCode: stage.stageCode,
+        loopIndex: stage.loopIndex,
+        startSeconds: start.startSeconds,
+        allocations: stage.assignments
       }))
     })
     if (!temporal.feasible)
       throw Errors.unprocessable(
         'Calculated queue is not token-feasible at projected starts'
       )
-    const stages: SavedQueueCalculation['stages'] = result.stageAssignments.map(
-      (sa) => {
-        const i = sequence.findIndex(
-          (s) => s.stageCode === sa.stageCode && s.loopIndex === sa.loopIndex
-        )
-        const start = starts[i]!
+    const stages: SavedQueueCalculation['stages'] = timed.map(
+      ({ stage: sa, index, start }) => {
         return {
           stageCode: sa.stageCode,
           loopIndex: sa.loopIndex,
@@ -840,7 +834,7 @@ export function computeSavedQueue(args: {
           ).toISOString(),
           inboundDurationSeconds: start.inboundDurationSeconds,
           inboundDurationSource: start.inboundDurationSource,
-          conditionalOnPriorClear: i > 0,
+          conditionalOnPriorClear: index > 0,
           assignments: sa.assignments.map((a) => ({
             playerId: a.playerId,
             encounter: a.bossId.endsWith('_prime1')
@@ -897,13 +891,10 @@ export function computeSavedQueue(args: {
       null
     const unsolved: SavedQueueCalculation['feasibility']['unsolvedRemainder'] =
       []
+    const solved = new Map(stages.map((stage) => [stageKey(stage), stage]))
     for (let i = 0; i < fullSequence.length; i++) {
       const original = fullSequence[i]!
-      const stage = stages.find(
-        (s) =>
-          s.stageCode === original.stageCode &&
-          s.loopIndex === original.loopIndex
-      )
+      const stage = solved.get(stageKey(original))
       const identity = {
         stageCode: original.stageCode,
         loopIndex: original.loopIndex

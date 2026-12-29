@@ -2,7 +2,9 @@ import { roleThresholds } from './role-tier-thresholds'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 import 'server-only'
 import { createComponentLogger } from '@/app/lib/logging'
-import { scoreRosterAgainstPlaybook } from '@/app/lib/services/strength-precedence'
+import { scoreCapabilities, type CapabilityPair } from './playbook-capability'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 import type { HeroRequirement } from '@/app/lib/meta/roster-strength'
 import { getRankIndexFromName } from '@/app/lib/tacticus/ranks'
 import { addGuildMemberRole } from './bot-rest-client'
@@ -513,7 +515,9 @@ export const reconcileGuildRoles = async (
     bestPct: number
   }
 
-  for (const member of members) {
+  const work: CapabilityPair[] = []
+  const plans = members.map((member) => {
+    const skips: AuditEvent[] = []
     const memberExisting = existing.get(member.user_id) ?? new Map()
     const roster = rosters.get(member.user_id)
     const memberEngagement =
@@ -542,7 +546,7 @@ export const reconcileGuildRoles = async (
         ['self', 'manual', 'leader_override'].includes(existingSource)
       ) {
         result.skipped_manual++
-        audit.push({
+        skips.push({
           ...auditBase,
           action: 'skipped_manual',
           reason: `existing source=${existingSource} (sacred)`
@@ -551,7 +555,7 @@ export const reconcileGuildRoles = async (
       }
       if (existingSource === 'auto') {
         result.skipped_already_present++
-        audit.push({
+        skips.push({
           ...auditBase,
           action: 'skipped_already_present',
           reason: 'auto-row already exists in player_meta_roles'
@@ -560,7 +564,7 @@ export const reconcileGuildRoles = async (
       }
       if (!member.discord_user_id) {
         result.skipped_no_discord_user++
-        audit.push({
+        skips.push({
           ...auditBase,
           action: 'skipped_no_discord_user',
           reason: 'no canonically verified Discord identity'
@@ -571,7 +575,7 @@ export const reconcileGuildRoles = async (
       const reqSet = requirements.get(mapping.meta_team_id)
       if (!reqSet || reqSet.boss_requirement_sets.length === 0) {
         result.skipped_threshold_not_met++
-        audit.push({
+        skips.push({
           ...auditBase,
           action: 'skipped_threshold_not_met',
           reason: 'no boss_playbook_team_requirements rows for meta_team'
@@ -580,7 +584,7 @@ export const reconcileGuildRoles = async (
       }
       if (!roster || roster.heroes.size === 0) {
         result.skipped_threshold_not_met++
-        audit.push({
+        skips.push({
           ...auditBase,
           action: 'skipped_threshold_not_met',
           reason: 'no player_roster rows available for evaluation'
@@ -588,15 +592,23 @@ export const reconcileGuildRoles = async (
         continue
       }
 
-      let bestPct = 0
-      for (const reqList of reqSet.boss_requirement_sets) {
-        const score = scoreRosterAgainstPlaybook(roster.heroes, reqList)
-        if (score.percentage > bestPct) bestPct = score.percentage
-      }
-
-      candidates.push({ mapping, auditBase, bestPct })
+      work.push({ roster: roster.heroes, sets: reqSet.boss_requirement_sets })
+      candidates.push({ mapping, auditBase, bestPct: 0 })
     }
-
+    return { member, memberEngagement, candidates, skips }
+  })
+  const scores = await scoreCapabilities(work, async () =>
+    (await initNodeSolver()) ? plannerBatch('playbook_capabilities') : null
+  )
+  let index = 0
+  for (const { member, memberEngagement, candidates, skips } of plans) {
+    audit.push(...skips)
+    for (const candidate of candidates) {
+      const score = scores[index++]
+      if (score === undefined)
+        throw new Error('Missing playbook capability score')
+      candidate.bestPct = score
+    }
     candidates.sort((a, b) => b.bestPct - a.bestPct)
 
     const aboveFloor = candidates.filter((c) => c.bestPct >= ctx.threshold_pct)

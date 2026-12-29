@@ -1,14 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import {
   calculateStats,
+  analyzePerformanceRisk,
   analyzeTrend,
   calculateConsistencyScore,
   detectAnomalies,
   calculateOptimalUsageTiming,
-  generatePerformanceInsights,
-  type PerformanceStats,
-  type TrendAnalysis,
-  type ConsistencyScore
+  generatePerformanceInsights
 } from '@/app/lib/analytics/performance-utils'
 
 describe('Performance Analytics Utilities', () => {
@@ -204,6 +202,40 @@ describe('Performance Analytics Utilities', () => {
   })
 
   describe('detectAnomalies', () => {
+    it('matches the last all-points verdict across ties, zero baselines and strict thresholds', () => {
+      const histories = [
+        [],
+        [0],
+        [0, 0],
+        [0, 0, 1],
+        [0, 0, 0],
+        [1, 2, 3, 4],
+        [0.1, 0.1, 0.1],
+        [NaN, 1, 2],
+        [1, 2, Infinity],
+        ...Array.from({ length: 40 }, (_, n) =>
+          Array.from({ length: n }, (_, i) => (i * i + n * i) % 11)
+        )
+      ]
+      for (const damageValues of histories) {
+        for (const anomalyThreshold of [-1, 0, 1.5, 2, Infinity, NaN]) {
+          const risk = analyzePerformanceRisk({
+            damageValues,
+            tokenUsage: [],
+            anomalyThreshold
+          })
+          expect(risk.hasAnomalies).toBe(
+            detectAnomalies(damageValues, anomalyThreshold).isCurrentAnomaly
+          )
+        }
+      }
+      // Baseline [1, 2, 3] has sample std 1. Exactly two deviations is a tie.
+      expect(
+        analyzePerformanceRisk({ damageValues: [1, 2, 3, 4], tokenUsage: [] })
+          .hasAnomalies
+      ).toBe(false)
+    })
+
     it('returns empty results for insufficient data', () => {
       const result = detectAnomalies([100, 200])
 
@@ -394,6 +426,28 @@ describe('Performance Analytics Utilities', () => {
   })
 
   describe('generatePerformanceInsights', () => {
+    it('reads damage a linear number of times for current risk', () => {
+      const history = Array.from({ length: 128 }, (_, i) => 100 + (i % 3))
+      history.push(200)
+      let reads = 0
+      const damageValues = new Proxy(history, {
+        get(target, key, receiver) {
+          if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+          return Reflect.get(target, key, receiver)
+        }
+      })
+      const result = generatePerformanceInsights({
+        damageValues,
+        tokenUsage: [],
+        timeToKill: []
+      })
+      expect(result.riskLevel).toBe('medium')
+      expect(result.insights).toContain(
+        'Recent performance shows unusual pattern'
+      )
+      expect(reads).toBeLessThanOrEqual(5 * history.length)
+    })
+
     it('returns insights array', () => {
       const data = {
         damageValues: [100000, 110000, 95000, 105000, 98000],

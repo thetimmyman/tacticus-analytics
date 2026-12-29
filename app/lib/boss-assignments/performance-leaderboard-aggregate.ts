@@ -59,21 +59,7 @@ export function aggregateByPlayer(
     const entries = Object.values(
       bosses as Record<string, TokenPerformanceEntry>
     )
-    const firstEntry = entries.find(
-      (entry) =>
-        typeof entry.displayName === 'string' ||
-        typeof entry.playerId === 'string'
-    )
-    const playerId =
-      typeof firstEntry?.playerId === 'string' &&
-      firstEntry.playerId.trim().length > 0
-        ? firstEntry.playerId.trim()
-        : undefined
-    const playerName =
-      typeof firstEntry?.displayName === 'string' &&
-      firstEntry.displayName.trim().length > 0
-        ? firstEntry.displayName.trim()
-        : playerKey
+    const { playerId, playerName } = playerIdentity(playerKey, entries)
 
     entries.forEach((entry) => {
       if (entry.tokensSpent <= 0) return
@@ -138,4 +124,25 @@ export function summarizeGuild(rows: PlayerAggregateRow[]): GuildSummary {
     median,
     pctAtOrAbove: (atOrAbove / sorted.length) * 100
   }
+}
+export function playerIdentity(
+  playerKey: string,
+  entries: TokenPerformanceEntry[]
+) {
+  const firstEntry = entries.find(
+    (entry) =>
+      typeof entry.displayName === 'string' ||
+      typeof entry.playerId === 'string'
+  )
+  const playerId =
+    typeof firstEntry?.playerId === 'string' &&
+    firstEntry.playerId.trim().length > 0
+      ? firstEntry.playerId.trim()
+      : undefined
+  const playerName =
+    typeof firstEntry?.displayName === 'string' &&
+    firstEntry.displayName.trim().length > 0
+      ? firstEntry.displayName.trim()
+      : playerKey
+  return { playerKey, playerId, playerName }
 }

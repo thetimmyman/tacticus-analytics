@@ -1,3 +1,5 @@
+import { plannerBatch } from '../../../packages/solver-core/src/wasmLoader.ts'
+
 type Fight = {
   team_hash: string
   boss_type: string
@@ -117,17 +119,205 @@ export type TeamPerformance = Omit<PlayerLineup, 'avg_damage'> & {
   improvement_potential: number
 }
 
+export function eligibleLineups(size: number) {
+  return size >= 256 && size <= 100_000
+}
+
+function packedGroups(rows: PlayerLineup[]) {
+  const group = plannerBatch('lineup_groups')
+  if (!group) return null
+  const ids = new Map<string, number>()
+  const input = new Float64Array(rows.length * 3)
+  for (const [i, row] of rows.entries()) {
+    if (
+      !Number.isSafeInteger(row.attack_count) ||
+      row.attack_count <= 0 ||
+      !Number.isFinite(row.avg_damage) ||
+      row.avg_damage < 0
+    )
+      return null
+    const key = playerLineupKey(row)
+    let id = ids.get(key)
+    if (id === undefined) {
+      id = ids.size
+      ids.set(key, id)
+    }
+    input[i * 3] = id
+    input[i * 3 + 1] = row.attack_count
+    input[i * 3 + 2] = row.avg_damage
+  }
+  const result = group(input)
+  if (result.length !== ids.size * 3) return null
+  const teams: PlayerLineup[] = []
+  for (let i = 0; i < result.length; i += 3) {
+    const first = result[i]!
+    const row = rows[first]
+    const attack_count = result[i + 1]!
+    const avg_damage = result[i + 2]!
+    if (
+      !row ||
+      input[first * 3] !== teams.length ||
+      !Number.isSafeInteger(attack_count) ||
+      attack_count <= 0 ||
+      !Number.isFinite(avg_damage) ||
+      avg_damage < 0
+    )
+      return null
+    teams.push({
+      ...row,
+      encounter_index: row.encounter_index ?? 0,
+      attack_count,
+      avg_damage
+    })
+  }
+  return { teams, ids }
+}
+
+function packedScores(
+  teams: PlayerLineup[],
+  ids: Map<string, number>,
+  benchmarks: AtlasBenchmark[],
+  { season, minGapPct }: Options
+) {
+  const score = plannerBatch('lineup_scores')
+  const rankBatch = teams.length >= 1024 && plannerBatch('lineup_rankings')
+  if (!score || benchmarks.length > 100_000) return null
+  const refs: AtlasBenchmark[] = []
+  const input = new Float64Array(benchmarks.length * 5)
+  for (const row of benchmarks) {
+    if (row.season !== season) continue
+    const id = ids.get(playerLineupKey(row))
+    if (id === undefined) continue
+    const offset = refs.length * 5
+    input[offset] = id
+    input[offset + 1] = row.attack_count ?? 0
+    input[offset + 2] = row.damage_avg ?? 0
+    input[offset + 3] = row.damage_p75 ?? NaN
+    input[offset + 4] = row.damage_p90 ?? NaN
+    refs.push(row)
+  }
+  const damage = Float64Array.from(teams, (row) => row.avg_damage)
+  const references = input.subarray(0, refs.length * 5)
+  const result = rankBatch
+    ? rankBatch(damage, references, MIN_BENCHMARK_ATTACKS, minGapPct)
+    : score(damage, references, MIN_BENCHMARK_ATTACKS)
+  const n = teams.length
+  if (
+    rankBatch
+      ? result.length < 4 * n || result.length > 5 * n
+      : result.length !== 3 * n
+  )
+    return null
+  for (let i = 0; i < teams.length; i++) {
+    const index = result[3 * i]!
+    const rank = result[3 * i + 1]!
+    if (
+      (index !== -1 && (!refs[index] || input[index * 5] !== i)) ||
+      !Number.isInteger(rank) ||
+      rank < 0 ||
+      rank > 99 ||
+      !Number.isFinite(result[3 * i + 2])
+    )
+      return null
+  }
+  const keys = [...ids.keys()]
+  if (!rankBatch) return { refs, result, keys, order: null, gaps: null }
+  const order = result.subarray(3 * n, 4 * n)
+  const gaps = result.subarray(4 * n)
+  const seen = new Uint8Array(n)
+  let count = 0
+  for (const i of order) {
+    if (seen[i] !== 0) return null
+    seen[i] = 1
+    if (-result[3 * i + 2]! + 100 * Number.EPSILON >= minGapPct) count++
+  }
+  if (count !== gaps.length) return null
+  for (const pos of gaps) {
+    if (
+      seen[pos] !== 1 ||
+      -result[3 * order[pos]! + 2]! + 100 * Number.EPSILON < minGapPct
+    )
+      return null
+    seen[pos] = 2
+  }
+  // Locale comparison stays in JS, confined to exact numeric ties. Gap
+  // positions remain valid because tied teams share the same delta.
+  for (let start = 0; start < n;) {
+    let end = start + 1
+    const offset = 3 * order[start]!
+    while (
+      end < n &&
+      result[3 * order[end]! + 1] === result[offset + 1] &&
+      result[3 * order[end]! + 2] === result[offset + 2]
+    )
+      end++
+    if (end > start + 1)
+      order
+        .subarray(start, end)
+        .sort((a, b) => keys[a]!.localeCompare(keys[b]!))
+    start = end
+  }
+  return { refs, result, keys, order, gaps }
+}
+
+// Keep the fight IDs request-local across the route's paginated benchmark fetch.
+export function prepareLineups(rows: PlayerLineup[]) {
+  let packed = null
+  if (eligibleLineups(rows.length)) {
+    try {
+      packed = packedGroups(rows)
+    } catch {
+      // Older or unavailable bundles use the scalar implementation.
+    }
+  }
+  const teams = packed?.teams ?? groupPlayerLineups(rows)
+  const ids = packed?.ids
+  return {
+    teams,
+    compare(benchmarks: AtlasBenchmark[], options: Options) {
+      let scores = null
+      if (ids) {
+        try {
+          scores = packedScores(teams, ids, benchmarks, options)
+        } catch {
+          // The grouped rows are also valid input to the scalar comparison.
+        }
+      }
+      return buildReport(teams, benchmarks, options, scores)
+    }
+  }
+}
+
 export function compareLineups(
   teams: PlayerLineup[],
   benchmarks: AtlasBenchmark[],
   options: Options
 ) {
-  const byFight = new Map(
-    benchmarks
-      .filter((row) => row.season === options.season)
-      .map((row) => [playerLineupKey(row), row])
-  )
+  return buildReport(teams, benchmarks, options, null)
+}
+
+function buildReport(
+  teams: PlayerLineup[],
+  benchmarks: AtlasBenchmark[],
+  options: Options,
+  scores: ReturnType<typeof packedScores>
+) {
+  const byFight = scores
+    ? null
+    : new Map(
+        benchmarks
+          .filter((row) => row.season === options.season)
+          .map((row) => [playerLineupKey(row), row])
+      )
   const all_teams: TeamPerformance[] = []
+  // Reuse the original key for locale-sensitive ties without adding report fields.
+  const sortKeys =
+    scores && !scores.order ? new Map<TeamPerformance, string>() : null
+  const ranked = scores?.order
+    ? new Array<TeamPerformance | undefined>(teams.length)
+    : null
+  const sortKey = (row: TeamPerformance) =>
+    sortKeys?.get(row) ?? playerLineupKey(row)
   const tier_distribution: Record<PerformanceTier, number> = {
     elite: 0,
     excellent: 0,
@@ -140,12 +330,16 @@ export function compareLineups(
   let teams_no_meta_match = 0
   let teams_estimated = 0
   let totalRanks = 0
-  for (const row of teams) {
+  for (let pos = 0; pos < teams.length; pos++) {
+    const i = scores?.order?.[pos] ?? pos
+    const row = teams[i]!
     if (row.attack_count < options.minAttacks) {
       teams_skipped_low_attacks++
       continue
     }
-    const reference = byFight.get(playerLineupKey(row))
+    const reference = scores
+      ? scores.refs[scores.result[3 * i]!]
+      : byFight?.get(playerLineupKey(row))
     if (
       !reference ||
       reference.attack_count == null ||
@@ -157,12 +351,9 @@ export function compareLineups(
       continue
     }
     const { damage_avg, damage_p75, damage_p90 } = reference
-    const percentile = estimatedRank(
-      row.avg_damage,
-      damage_avg,
-      damage_p75,
-      damage_p90
-    )
+    const percentile = scores
+      ? scores.result[3 * i + 1] || null
+      : estimatedRank(row.avg_damage, damage_avg, damage_p75, damage_p90)
     const tier = percentile == null ? null : getTier(percentile)
     if (tier && percentile != null) {
       tier_distribution[tier]++
@@ -170,10 +361,12 @@ export function compareLineups(
       totalRanks += percentile
     }
     const difference = row.avg_damage - damage_avg
-    const delta = (difference / damage_avg) * 100
+    const delta = scores
+      ? scores.result[3 * i + 2]!
+      : (difference / damage_avg) * 100
     // A boundary hit can land a few ulps below the threshold when averaged.
     const is_gap = -delta + 100 * Number.EPSILON >= options.minGapPct
-    all_teams.push({
+    const entry: TeamPerformance = {
       team_hash: row.team_hash,
       boss_name: row.boss_name,
       boss_type: row.boss_type,
@@ -195,17 +388,26 @@ export function compareLineups(
       vs_average_pct: delta,
       gap_percentage: Math.round(Math.max(0, -delta) * 10) / 10,
       improvement_potential: Math.max(0, Math.round(-difference))
-    })
+    }
+    if (scores) sortKeys?.set(entry, scores.keys[i]!)
+    if (ranked) ranked[pos] = entry
+    all_teams.push(entry)
   }
-  all_teams.sort(
-    (a, b) =>
-      (b.percentile ?? 0) - (a.percentile ?? 0) ||
-      b.vs_average_pct - a.vs_average_pct ||
-      playerLineupKey(a).localeCompare(playerLineupKey(b))
-  )
-  const shortfalls = all_teams
-    .filter((row) => row.is_gap)
-    .sort((a, b) => a.vs_average_pct - b.vs_average_pct)
+  if (!ranked)
+    all_teams.sort(
+      (a, b) =>
+        (b.percentile ?? 0) - (a.percentile ?? 0) ||
+        b.vs_average_pct - a.vs_average_pct ||
+        sortKey(a).localeCompare(sortKey(b))
+    )
+  const shortfalls =
+    ranked && scores?.gaps
+      ? Array.from(scores.gaps, (pos) => ranked[pos]).filter(
+          (row): row is TeamPerformance => !!row
+        )
+      : all_teams
+          .filter((row) => row.is_gap)
+          .sort((a, b) => a.vs_average_pct - b.vs_average_pct)
   const gaps = shortfalls.slice(0, options.limit)
   const overall_percentile = teams_estimated
     ? Math.round(totalRanks / teams_estimated)

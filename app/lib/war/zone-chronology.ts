@@ -4,6 +4,7 @@
  */
 
 import { isFailedAttack, type BattleSignalRow } from './battle-signals'
+import { batchZoneCaptures } from './zone-captures'
 
 export type ChronologyRow = BattleSignalRow & {
   war_id: string
@@ -67,7 +68,8 @@ export type ZoneEventsCrossCheck = {
  */
 export function crossCheckZoneEvents(
   rows: ChronologyRow[],
-  events: ZoneEventRow[]
+  events: ZoneEventRow[],
+  failedByRow?: boolean[]
 ): ZoneEventsCrossCheck {
   // zone_id is nullable (re-sync nulls it); with no checkable events report skipped, never clean.
   const destroyed = events.filter(
@@ -83,10 +85,22 @@ export function crossCheckZoneEvents(
     }
   }
 
+  const batch = batchZoneCaptures(rows, destroyed, failedByRow)
+  if (batch) {
+    return {
+      eventPopulation: events.length,
+      skipped: false,
+      checkedEvents: destroyed.length,
+      ...batch
+    }
+  }
+
   const capturedZones = new Set<string>()
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     if (!row.zone_id || row.attempt_result == null) continue
-    if (!isFailedAttack(row)) capturedZones.add(`${row.war_id}:${row.zone_id}`)
+    const failed = isFailedAttack(row)
+    if (failedByRow) failedByRow[index] = failed
+    if (!failed) capturedZones.add(`${row.war_id}:${row.zone_id}`)
   }
 
   const incomplete = new Set<string>()

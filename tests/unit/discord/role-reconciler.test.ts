@@ -1,3 +1,5 @@
+import * as solver from '@/app/lib/boss-assignments/init-node-solver'
+import * as loader from '@/packages/solver-core/src/wasmLoader'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   reconcileGuildRoles,
@@ -384,6 +386,40 @@ const opts = (over: Record<string, unknown> = {}) => ({
 })
 
 describe('role-reconciler', () => {
+  it('uses one guild batch and preserves the reference writes and audits', async () => {
+    const run = async () => {
+      const world = defaultWorld()
+      world.bossRequirements = Array.from({ length: 256 }, () => ({
+        meta_team_id: 'team-A',
+        hero_requirements: [
+          'MORTARION',
+          'absent',
+          'Mortarion',
+          'mortarion'
+        ].map(trivialReq)
+      }))
+      stubFetch()
+      const { duration_ms, ...result } = await reconcileGuildRoles(
+        makeSupabase(world),
+        'AAAA',
+        opts()
+      )
+      return {
+        result,
+        fetchCalls,
+        roles: world.insertedMetaRoles,
+        audit: world.auditEvents
+      }
+    }
+    const init = vi.spyOn(solver, 'initNodeSolver').mockResolvedValue(false)
+    const expected = await run()
+    expect(expected.result.roles_added).toBe(1)
+    init.mockResolvedValue(true)
+    const batch = vi.fn(() => Uint8Array.of(75))
+    vi.spyOn(loader, 'plannerBatch').mockReturnValue(batch)
+    expect(await run()).toEqual(expected)
+    expect(batch).toHaveBeenCalledTimes(1)
+  })
   beforeEach(() => {
     process.env.DISCORD_BOT_TOKEN = 'test-bot-token'
     __clearBotRestBuckets()

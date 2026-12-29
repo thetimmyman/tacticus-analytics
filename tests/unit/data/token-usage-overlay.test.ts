@@ -261,3 +261,85 @@ describe('getTokenUsageOverlay', () => {
     expect(not).not.toHaveBeenCalledWith('displayName', 'is', null)
   })
 })
+
+describe('personal token availability', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('replays only matching live history across midnight and refresh boundaries', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW_MS - 1)
+    const engine = await import('@/app/lib/calculations/token-calculation')
+    const replay = vi.spyOn(engine, 'calculateTokenAvailability')
+    const { getPersonalTokenAvailability } =
+      await import('@/app/lib/data/token-usage-overlay')
+    const member = { player_id: 'own', display_name: 'Current' }
+    const hit = {
+      userId: 'own',
+      displayName: 'Earlier',
+      damageType: 'Battle',
+      startedOn: isoMinusHours(12)
+    }
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      order: vi.fn().mockResolvedValue({
+        data: [
+          {
+            ...hit,
+            userId: 'other',
+            displayName: 'Current',
+            get startedOn(): string {
+              throw new Error('unrelated history')
+            }
+          },
+          {
+            ...hit,
+            displayName: '[DELETED_USER_123]',
+            startedOn: isoMinusHours(2)
+          },
+          { ...hit, displayName: null, startedOn: isoMinusHours(4) },
+          hit,
+          { ...hit, damageType: 'Bomb', startedOn: isoMinusHours(18) }
+        ]
+      })
+    }
+    const client = { from: vi.fn(() => query) }
+    const load = () =>
+      getPersonalTokenAvailability(client as never, 'TEST', member)
+    expect(await load()).toMatchObject({
+      tokensAvailable: 0,
+      tokenNextSeconds: 1,
+      bombsAvailable: 0,
+      bombNextSeconds: 1
+    })
+    expect(replay).toHaveBeenCalledTimes(1)
+    expect(replay.mock.calls[0]?.[0]).toHaveLength(3)
+    expect(query.eq.mock.calls).toEqual([['Guild', 'TEST']])
+    vi.setSystemTime(NOW_MS)
+    expect(await load()).toMatchObject({
+      tokensAvailable: 1,
+      tokenNextSeconds: null,
+      bombsAvailable: 1,
+      bombNextSeconds: null
+    })
+    expect(client.from).toHaveBeenCalledTimes(2)
+  })
+
+  it('skips history for an erased member', async () => {
+    const { getPersonalTokenAvailability } =
+      await import('@/app/lib/data/token-usage-overlay')
+    const client = { from: vi.fn() }
+    expect(
+      await getPersonalTokenAvailability(client as never, 'TEST', {
+        player_id: 'own',
+        display_name: '[DELETED_USER_123]'
+      })
+    ).toBeUndefined()
+    expect(client.from).not.toHaveBeenCalled()
+  })
+})

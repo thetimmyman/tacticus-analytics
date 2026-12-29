@@ -26,11 +26,11 @@ import {
   formatBoardLabel,
   normalizeBoard,
   normalizeKey,
-  normalizeSeason,
   portraitLookupNameForEncounter,
   resolvePlaybook,
   tacticusTableUrlFor
 } from './resolve'
+import { rankReplays, type ReplayBatch } from './replay-ranking'
 import { metaAtlasBenchmarkDamage } from './types'
 import type {
   SeasonalBossCardData,
@@ -74,68 +74,89 @@ const replayEncounterRole = (
   return null
 }
 
-const replayMatchesCard = (
-  replay: SeasonalHubReplayRow,
-  card: Pick<
-    SeasonalBossCardData,
-    | 'playbookId'
-    | 'playbookName'
-    | 'bossType'
-    | 'bossName'
-    | 'difficultyCode'
-    | 'boardId'
-    | 'boardLabel'
-    | 'seasonNumber'
-  > & {
-    encounterIndex: number
-    encounterType: string | null
+type Candidate = {
+  row: SeasonalHubReplayRow
+  order: number
+  role?: 'main' | 'side' | null
+  board?: string
+  title?: string
+  map?: string
+  created?: number
+}
+
+// Keep rows in source order within each alias. Only inspect tags and board
+// metadata after the boss and difficulty gates, as incomplete rows can occur.
+function indexReplays(rows: SeasonalHubReplayRow[]) {
+  const buckets = new Map<string, Candidate[]>()
+  rows.forEach((row, order) => {
+    const boss = normalizeKey(row.boss_id)
+    if (!boss) return
+    const difficulty = extractDifficultyCode(
+      row.rarity_set,
+      row.difficulty,
+      row.title
+    )
+    if (!difficulty) return
+    const key = boss + '|' + difficulty
+    const bucket = buckets.get(key) ?? []
+    bucket.push({ row, order })
+    buckets.set(key, bucket)
+  })
+  return (
+    card: Pick<
+      SeasonalBossCardData,
+      | 'playbookId'
+      | 'playbookName'
+      | 'bossType'
+      | 'bossName'
+      | 'difficultyCode'
+      | 'boardId'
+      | 'boardLabel'
+    > & { encounterIndex: number }
+  ) => {
+    const sideName = normalizeKey(card.bossName)
+    const aliases = new Set([
+      normalizeKey(card.playbookId),
+      normalizeKey(card.playbookName),
+      normalizeKey(card.bossType),
+      sideName
+    ])
+    const main = card.encounterIndex === 0
+    const board = normalizeBoard(card.boardId)
+    const map = extractMapNumber(card.boardId, card.boardLabel)
+    const matches: Candidate[] = []
+    let sources = 0
+    for (const alias of aliases) {
+      const bucket = buckets.get(alias + '|' + card.difficultyCode)
+      if (!bucket) continue
+      sources++
+      for (const candidate of bucket) {
+        const { row } = candidate
+        if (candidate.role === undefined)
+          candidate.role = replayEncounterRole(row)
+        let role = candidate.role
+        if (
+          !role &&
+          !main &&
+          sideName &&
+          (candidate.title ??= normalizeKey(row.title)).includes(sideName)
+        )
+          role = 'side'
+        if (role && role !== (main ? 'main' : 'side')) continue
+        const actual = (candidate.board ??= normalizeBoard(row.map_id))
+        if (!actual || actual !== board) {
+          if (actual.startsWith('gb_') || !role || !map) continue
+          if (
+            (candidate.map ??= extractMapNumber(row.map_id, row.title)) !== map
+          )
+            continue
+        }
+        matches.push(candidate)
+      }
+    }
+    if (sources > 1) matches.sort((a, b) => a.order - b.order)
+    return matches
   }
-) => {
-  const replayBossKey = normalizeKey(replay.boss_id)
-  const cardBossKeys = [
-    card.playbookId,
-    card.playbookName,
-    card.bossType,
-    card.bossName
-  ].map(normalizeKey)
-  if (!replayBossKey || !cardBossKeys.includes(replayBossKey)) return false
-
-  const replayDifficulty = extractDifficultyCode(
-    replay.rarity_set,
-    replay.difficulty,
-    replay.title
-  )
-  if (replayDifficulty !== card.difficultyCode) return false
-
-  const isMainEncounter = card.encounterIndex === 0
-  const titleKey = normalizeKey(replay.title)
-  const sideNameKey = normalizeKey(card.bossName)
-  const titleNamesSideEncounter = Boolean(
-    !isMainEncounter && sideNameKey && titleKey.includes(sideNameKey)
-  )
-  const role =
-    replayEncounterRole(replay) ?? (titleNamesSideEncounter ? 'side' : null)
-  if (isMainEncounter) {
-    if (role && role !== 'main') return false
-  } else {
-    if (role === 'main') return false
-  }
-
-  const replayBoard = normalizeBoard(replay.map_id)
-  const cardBoard = normalizeBoard(card.boardId)
-  if (replayBoard && replayBoard === cardBoard) return true
-
-  const replayHasExactBoard = replayBoard.startsWith('gb_')
-  if (replayHasExactBoard) return false
-
-  if (isMainEncounter && role !== 'main') return false
-  if (!isMainEncounter && role !== 'side') return false
-
-  const replayMapNumber = extractMapNumber(replay.map_id, replay.title)
-  const cardMapNumber = extractMapNumber(card.boardId, card.boardLabel)
-  return Boolean(
-    replayMapNumber && cardMapNumber && replayMapNumber === cardMapNumber
-  )
 }
 
 // Featured-pin map key, shared by the loader, the pins API route and buildEncounter.
@@ -143,22 +164,6 @@ export const guildFeaturedPinKey = (
   bossId: string | null | undefined,
   encounterRole: string
 ) => `${canonicalGuildPinBossKey(bossId)}|${encounterRole}`
-
-const replayScore = (
-  replay: SeasonalHubReplayRow,
-  seasonNumber: number,
-  pinnedReplayId?: string | null
-) => {
-  // A guild pin outranks everything; 10x the featured bonus keeps the bands disjoint.
-  const pinned =
-    pinnedReplayId && replay.id === pinnedReplayId ? 10_000_000_000 : 0
-  const featured = replay.is_featured ? 1_000_000_000 : 0
-  const currentSeason =
-    normalizeSeason(replay.season) === seasonNumber ? 100_000_000 : 0
-  const damage = typeof replay.damage === 'number' ? replay.damage : 0
-  const created = replay.created_at ? Date.parse(replay.created_at) || 0 : 0
-  return pinned + featured + currentSeason + damage + created / 100_000_000_000
-}
 
 const toHubReplay = (
   replay: SeasonalHubReplayRow,
@@ -188,6 +193,7 @@ export function buildSeasonalBossHubData({
   lineup,
   playbooks,
   replays = [],
+  replayBatch,
   mapImageUrlsByBoardId,
   bossMappings = [],
   battleMetricsBySlot = {},
@@ -204,6 +210,7 @@ export function buildSeasonalBossHubData({
   lineup: SeasonLineupEntry
   playbooks: PlaybooksData
   replays?: SeasonalHubReplayRow[]
+  replayBatch?: ReplayBatch | null
   mapImageUrlsByBoardId: Record<string, string | null>
   bossMappings?: SeasonalHubBossMappingRow[]
   battleMetricsBySlot?: Record<string, SeasonalHubBattleMetrics>
@@ -220,6 +227,7 @@ export function buildSeasonalBossHubData({
 }): SeasonalBossHubData {
   const playbookLookup = buildPlaybookLookup(playbooks.bosses)
   const bossMappingLookup = buildBossMappingLookup(bossMappings)
+  const matchesFor = indexReplays(replays)
   const cards: SeasonalBossCardData[] = []
 
   const groupsBySlot = new Map<
@@ -314,39 +322,6 @@ export function buildSeasonalBossHubData({
         if (pinnedReplayId) break
       }
 
-      const matchingReplays = replays
-        .filter((replay) => replayMatchesCard(replay, baseCard))
-        .sort(
-          (a, b) =>
-            replayScore(b, lineup.season, pinnedReplayId) -
-            replayScore(a, lineup.season, pinnedReplayId)
-        )
-
-      const topReplays = matchingReplays
-        .slice(0, 5)
-        .map((replay) => toHubReplay(replay, playbookHref, pinnedReplayId))
-      // Prefer a replay with units: the "Replay top team" panel would blank on an empty one.
-      const topReplay =
-        matchingReplays.find(
-          (replay) => Array.isArray(replay.units) && replay.units.some(Boolean)
-        ) ??
-        matchingReplays[0] ??
-        null
-      const highestDamageVideo =
-        matchingReplays.reduce<SeasonalHubReplayRow | null>((best, replay) => {
-          if (!best) return replay
-          return (replay.damage ?? -1) > (best.damage ?? -1) ? replay : best
-        }, null)
-      const highestDamageUnits = Array.isArray(highestDamageVideo?.units)
-        ? highestDamageVideo.units.filter(Boolean)
-        : []
-      const bestAvailableUnits =
-        highestDamageUnits.length > 0
-          ? highestDamageUnits
-          : Array.isArray(topReplay?.units)
-            ? topReplay.units.filter(Boolean)
-            : []
-      const bestAvailableDamage = highestDamageVideo?.damage ?? null
       const targetKey = seasonalTargetTokenKey({
         bossType: encounter.bossType,
         rarity,
@@ -385,15 +360,32 @@ export function buildSeasonalBossHubData({
           heraldConfig: config
         })
       const benchmarkDamage = metaAtlasBenchmarkDamage(metaAtlasTopTeam)
-      const availableReplayDamages = matchingReplays.flatMap((replay) =>
-        replay.damage == null ? [] : [replay.damage]
+      const matchingReplays = matchesFor(baseCard)
+      const {
+        top,
+        topReplay,
+        highestDamageVideo,
+        replaysAboveMetaAtlasBenchmark
+      } = rankReplays(
+        matchingReplays,
+        lineup.season,
+        pinnedReplayId,
+        benchmarkDamage,
+        replayBatch
       )
-      const replaysAboveMetaAtlasBenchmark =
-        benchmarkDamage == null
-          ? 0
-          : availableReplayDamages.filter((damage) => damage > benchmarkDamage)
-              .length
-
+      const topReplays = top.map((row) =>
+        toHubReplay(row, playbookHref, pinnedReplayId)
+      )
+      const highestDamageUnits = Array.isArray(highestDamageVideo?.units)
+        ? highestDamageVideo.units.filter(Boolean)
+        : []
+      const bestAvailableUnits =
+        highestDamageUnits.length > 0
+          ? highestDamageUnits
+          : Array.isArray(topReplay?.units)
+            ? topReplay.units.filter(Boolean)
+            : []
+      const bestAvailableDamage = highestDamageVideo?.damage ?? null
       return {
         key: `${lineup.season}-${encounter.bossType}-${rarity}-${setNumber}-${encounter.encounterIndex}`,
         bossId,

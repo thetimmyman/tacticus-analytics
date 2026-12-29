@@ -1,4 +1,7 @@
+import { eligibleLoopBatch } from './boss-loops'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
+import { initNodeSolver } from '../boss-assignments/init-node-solver'
+import { eligibleHourlyBatch } from './boss-hourly'
 
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('lib.dashboard.boss-metrics')
@@ -80,6 +83,7 @@ export const getBossCombatMetricsForEncounter = async (
       return null
     }
 
+    if (eligibleLoopBatch(data.length)) await initNodeSolver()
     return calculateBossCombatMetrics(data as unknown as BossBattleRecord[])
   } catch (error) {
     logger.warn(
@@ -452,9 +456,9 @@ export const calculateGuildAvgDamagePerHour = async (
       .gt('damageDealt', 0)
       .order('startedOn', { ascending: false })
 
-    return Array.isArray(data)
-      ? calculateAverageDamagePerHour(data as unknown as BossTimeRecord[])
-      : null
+    if (!Array.isArray(data)) return null
+    if (eligibleHourlyBatch(data.length)) await initNodeSolver()
+    return calculateAverageDamagePerHour(data as unknown as BossTimeRecord[])
   } catch (error) {
     logger.error(
       { error, guildCode, season },

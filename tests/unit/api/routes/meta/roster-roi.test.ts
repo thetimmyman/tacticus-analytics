@@ -49,7 +49,8 @@ describe('POST /api/meta/roster-roi', () => {
       parseRosterPayload: mockParseRosterPayload
     }))
 
-    vi.doMock('@/app/lib/meta/roster-strength', () => ({
+    vi.doMock('@/app/lib/meta/roster-strength', async (original) => ({
+      ...(await original<typeof import('@/app/lib/meta/roster-strength')>()),
       buildRosterLookup: mockBuildRosterLookup,
       fetchStrengthThresholds: mockFetchStrengthThresholds,
       evaluateStrengthState: mockEvaluateStrengthState
@@ -364,6 +365,71 @@ describe('POST /api/meta/roster-roi', () => {
       const response = await POST(request)
 
       expect(response.status).toBe(200)
+    })
+
+    it('shares DAG strength across compositions and counts each boss once', async () => {
+      const { registerWasmSolver } =
+        await import('@/packages/solver-core/src/wasmLoader')
+      const strength = await vi.importActual<
+        typeof import('@/app/lib/meta/roster-strength')
+      >('@/app/lib/meta/roster-strength')
+      const roster = [
+        { name: 'Alpha', rank: 1 },
+        { name: 'Beta', rank: null }
+      ]
+      mockParseRosterPayload.mockReturnValue({ roster, error: null })
+      const lookup = strength.buildRosterLookup(roster)
+      const find = vi.spyOn(lookup, 'find')
+      mockBuildRosterLookup.mockReturnValue(lookup)
+      mockFetchStrengthThresholds.mockImplementation(
+        strength.fetchStrengthThresholds
+      )
+      mockSupabase.rpc.mockResolvedValue({ data: '45', error: null })
+      const current = {
+        boss_type: 'Example',
+        current_team: 'Alpha, Beta',
+        rarity_set: 'L3',
+        encounter_index: 0
+      }
+      mockResolveDagProgression.mockImplementation(async (_, __, { batch }) => {
+        await batch.evaluator(strength.getStrengthThresholdsForRaritySet('L3'))
+        return {
+          ...current,
+          filters: current,
+          total_damage_increase: 50,
+          upgrade_path: [],
+          target_team: 'Alpha, Gamma'
+        }
+      })
+      const run = vi.fn(() => Uint8Array.of(1, 0))
+      registerWasmSolver({
+        solve_raid_assignments_json: vi.fn(),
+        progression_strength: run
+      })
+      try {
+        const response = await POST(
+          new Request('http://localhost/api/meta/roster-roi', {
+            method: 'POST',
+            body: JSON.stringify({ roster, current_teams: [current] })
+          })
+        )
+        const body = await response.json()
+        expect(body.results).toMatchObject([
+          {
+            hero_name: 'Alpha',
+            investment_state: 'Weak',
+            unlock_count: 1,
+            total_damage_gain: 50
+          },
+          { hero_name: 'Gamma', investment_state: 'Locked' }
+        ])
+        expect(body.message).toContain('missing')
+        expect(find).toHaveBeenCalledTimes(3)
+        expect(run).toHaveBeenCalledTimes(1)
+        expect(mockEvaluateStrengthState).not.toHaveBeenCalled()
+      } finally {
+        registerWasmSolver(null)
+      }
     })
 
     it('uses current_teams from request body', async () => {

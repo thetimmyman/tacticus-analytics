@@ -13,6 +13,7 @@ import {
   extractEntries,
   sanitizeRaidEntries,
   processRaidEntry,
+  projectRaidConflict,
   filterProcessedData,
   handleDuplicateDisplayNames,
   type LokiMember,
@@ -56,14 +57,20 @@ const logger = createComponentLogger('lib.sync.worker-jobs.raid-sync')
 
 const STORED_KEY_PAGE = 1000
 
-function battleKey(row: Record<string, unknown>): string {
+function timestampMs(value: unknown): number {
+  return typeof value === 'string' ? Date.parse(value) : NaN
+}
+
+function battleKey(
+  row: Record<string, unknown>,
+  completedMs = timestampMs(row.completedOn)
+): string {
   // NULLS DISTINCT: NULL gets its own token instead of collapsing into '' or 0.
   const NULL = '\u0000'
   const text = (v: unknown) => (v == null ? NULL : String(v))
   const num = (v: unknown) => (v == null ? NULL : String(Number(v)))
-  const ts = (v: unknown) => {
+  const ts = (v: unknown, ms = timestampMs(v)) => {
     if (v == null) return NULL
-    const ms = typeof v === 'string' ? Date.parse(v) : NaN
     return Number.isNaN(ms) ? String(v) : String(ms)
   }
   return [
@@ -72,7 +79,7 @@ function battleKey(row: Record<string, unknown>): string {
     text(row.userId),
     num(row.encounterId),
     ts(row.startedOn),
-    ts(row.completedOn),
+    ts(row.completedOn, completedMs),
     num(row.damageDealt),
     text(row.damageType)
   ].join('|')
@@ -289,60 +296,31 @@ async function runRaidSync(
   }
   result.snapshotEntries = entries.length
 
-  const [playerNameMap, bossMappings] = await timePhase(
-    result,
-    'mappings',
-    () =>
-      Promise.all([
-        loadExistingPlayerMappings(supabase, job.guild_code),
-        fetchBossMappings(supabase)
-      ])
-  )
-
-  const clusterCode = cleanNullString(config.cluster_code)
-  const clusterId = cleanNullString(config.cluster_id)
-
   // Incremental/realtime write only unstored conflict keys; full_sync writes everything to reconcile.
   let writeEntries = entries
   let allStored = false
   if (!options.deleteBeforeUpsert && entries.length > 0) {
-    const keyedEntries = await timePhase(result, 'transform', () =>
-      entries.map((entry) => ({
-        entry,
-        row: processRaidEntry(
-          entry,
-          job.guild_code,
-          String(currentSeason),
-          playerNameMap,
-          bossMappings,
-          clusterCode,
-          clusterId
-        )
-      }))
+    const season = String(currentSeason)
+    let minimum = Infinity
+    const keys = await timePhase(result, 'transform', () =>
+      entries.map((entry) => {
+        const row = projectRaidConflict(entry, job.guild_code, season)
+        const completed = timestampMs(row?.completedOn)
+        minimum = Math.min(minimum, completed)
+        return row ? battleKey(row, completed) : null
+      })
     )
-    const completedOnTimes = keyedEntries.map(({ row }) =>
-      row ? Date.parse(String(row.completedOn ?? '')) : NaN
-    )
-    const minCompletedOnMs = completedOnTimes.every(Number.isFinite)
-      ? completedOnTimes.reduce(
-          (minimum, completedOn) => Math.min(minimum, completedOn),
-          Infinity
-        )
-      : null
+    const minCompletedOnMs = Number.isFinite(minimum) ? minimum : null
     const stored = await timePhase(result, 'key_read', () =>
-      loadStoredBattleKeys(
-        supabase,
-        job.guild_code,
-        String(currentSeason),
-        minCompletedOnMs
-      )
+      loadStoredBattleKeys(supabase, job.guild_code, season, minCompletedOnMs)
     )
     if (stored) {
       result.storedKeys = stored.size
       writeEntries = await timePhase(result, 'diff', () =>
-        keyedEntries
-          .filter(({ row }) => !row || !stored.has(battleKey(row)))
-          .map(({ entry }) => entry)
+        entries.filter((_, index) => {
+          const key = keys[index]
+          return key == null || !stored.has(key)
+        })
       )
       result.newEntries = writeEntries.length
       allStored = writeEntries.length === 0
@@ -367,6 +345,19 @@ async function runRaidSync(
     return
   }
   result.syncPath = 'write'
+
+  const [playerNameMap, bossMappings] = await timePhase(
+    result,
+    'mappings',
+    () =>
+      Promise.all([
+        loadExistingPlayerMappings(supabase, job.guild_code),
+        fetchBossMappings(supabase)
+      ])
+  )
+
+  const clusterCode = cleanNullString(config.cluster_code)
+  const clusterId = cleanNullString(config.cluster_id)
 
   // Resolve identity BEFORE writing raid rows, or string-keyed joins break until
   // the next full sync. Tombstones only fill gaps and their ids are excluded from

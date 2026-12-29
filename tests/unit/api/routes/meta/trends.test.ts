@@ -84,6 +84,46 @@ describe('GET /api/meta/trends', () => {
       mockSupabase.rpc.mockResolvedValue({ data: [], error: null })
     })
 
+    it('batches both seasons once and falls back on a malformed result', async () => {
+      const batch = vi.fn(() => new Float64Array(1))
+      vi.doMock('@/app/lib/boss-assignments/init-node-solver', () => ({
+        initNodeSolver: async () => true
+      }))
+      vi.doMock('@/packages/solver-core/src/wasmLoader', () => ({
+        plannerBatch: () => batch
+      }))
+      vi.resetModules()
+      try {
+        const route = await import('@/app/api/meta/trends/route')
+        for (const damage of [150, 100]) {
+          mockSupabase.from.mockReturnValueOnce({
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            gte: vi.fn().mockReturnThis(),
+            not: async () => ({
+              data: Array(512).fill({
+                meta_team: 'Alpha',
+                damage_p90: damage,
+                attack_count: 30
+              })
+            })
+          })
+        }
+        const response = await route.GET(
+          new Request(
+            'http://localhost/api/meta/trends?current_season=45&previous_season=44'
+          )
+        )
+        expect((await response.json()).rising_stars).toMatchObject([
+          { meta_team: 'Alpha', damage_delta_pct: 50, current_lineups: 512 }
+        ])
+        expect(batch).toHaveBeenCalledOnce()
+      } finally {
+        vi.doUnmock('@/app/lib/boss-assignments/init-node-solver')
+        vi.doUnmock('@/packages/solver-core/src/wasmLoader')
+      }
+    })
+
     it('returns trends for valid seasons', async () => {
       mockSupabase.from.mockImplementation((table: string) => {
         if (table === 'meta_atlas_data') {

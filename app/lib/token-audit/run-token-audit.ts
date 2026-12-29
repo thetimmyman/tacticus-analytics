@@ -5,6 +5,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { EOTGRData } from '@tacticus/app-core/types'
 import { serviceDb } from '@/app/lib/db'
 import { calculateTokenAvailability } from '@/app/lib/calculations/token-calculation'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { replayTokenBatch } from '@/app/lib/boss-assignments/season-planner/token-replay'
 import { getSeasonTiming } from '@/app/lib/services/season-timing-service'
 import { tacticusAPI } from '@/app/lib/api/tacticus-client'
 import { settledMapWithConcurrency } from '@/app/lib/utils/bounded-fanout'
@@ -210,25 +212,58 @@ function writeBackLiveSnapshot(
   }
 }
 
-function replayReading(
-  playerBattles: BattleRow[],
+async function replayAuditHistories(
+  battles: BattleQueryRow[],
+  playerIds: string[],
+  season: string,
   now: Date,
   anchorStart: Date | null
-): EstimatorReading {
-  const result = calculateTokenAvailability(
-    playerBattles.map((b) => ({
-      displayName: b.displayName,
-      damageType:
-        b.damageType === 'Bomb' ? ('Bomb' as const) : ('Battle' as const),
-      startedOn: b.startedOn
-    })),
-    anchorStart ?? undefined,
-    now
-  )
-  return {
-    tokensAvailable: result.tokensAvailable,
-    tokenNextSeconds: result.tokenNextSeconds ?? null
+) {
+  type History = Parameters<typeof calculateTokenAvailability>[0]
+  const byPlayer = new Map<string, { history: History; currentRows: number }>()
+  const readings = new Map<
+    string,
+    { replay: EstimatorReading; currentRows: number }
+  >()
+  if (!playerIds.length) return readings
+  for (const id of playerIds) {
+    if (!byPlayer.has(id)) byPlayer.set(id, { history: [], currentRows: 0 })
   }
+  let hasBattles = false
+  for (const row of battles) {
+    if (!hasReplayIdentity(row)) continue
+    const player = byPlayer.get(row.userId)
+    if (!player) continue
+    if (row.Season === season) player.currentRows++
+    // Bombs count toward coverage but never spend raid tokens.
+    if (row.damageType === 'Bomb') continue
+    hasBattles = true
+    player.history.push({
+      displayName: row.displayName,
+      damageType: 'Battle',
+      startedOn: row.startedOn
+    })
+  }
+
+  const start = anchorStart ?? undefined
+  const histories = Array.from(byPlayer.values(), (player) => player.history)
+  if (hasBattles) await initNodeSolver()
+  const batch = hasBattles ? replayTokenBatch(histories, start, now) : null
+  let i = 0
+  for (const [id, { history, currentRows }] of byPlayer) {
+    const result = batch
+      ? { tokensAvailable: batch[i]!, tokenNextSeconds: batch[i + 1] || null }
+      : calculateTokenAvailability(history, start, now)
+    readings.set(id, {
+      currentRows,
+      replay: {
+        tokensAvailable: result.tokensAvailable,
+        tokenNextSeconds: result.tokenNextSeconds ?? null
+      }
+    })
+    i += 2
+  }
+  return readings
 }
 
 async function auditGuild(
@@ -331,7 +366,6 @@ async function auditGuild(
       reason: `battles_query_failed: ${battlesRes.error.message}`
     }
   }
-  const battles = (battlesRes.data ?? []).filter(hasReplayIdentity)
 
   const rpcByPlayerId = new Map<
     string,
@@ -388,18 +422,20 @@ async function auditGuild(
   const liveResults = await fetchLiveReadings(members, runBudget)
 
   const rows: AuditRow[] = []
-  let liveFetched = 0
-  for (const settled of liveResults) {
-    if (settled.status !== 'fulfilled' || !settled.value.live) continue
-    liveFetched += 1
-    const { member, live, fetchedAt } = settled.value
-
-    const playerReplayBattles = battles.filter(
-      (b) => b.userId === member.player_id
-    )
-    const currentSeasonRows = playerReplayBattles.filter(
-      (b) => b.Season === season
-    )
+  const samples = liveResults.flatMap((settled) =>
+    settled.status === 'fulfilled' && settled.value.live
+      ? [{ ...settled.value, live: settled.value.live }]
+      : []
+  )
+  const readings = await replayAuditHistories(
+    battlesRes.data ?? [],
+    samples.map(({ member }) => member.player_id),
+    season,
+    now,
+    anchorStartAt
+  )
+  for (const { member, live, fetchedAt } of samples) {
+    const { replay, currentRows } = readings.get(member.player_id)!
     const rpcReading = rpcByPlayerId.get(member.player_id) ?? null
     rows.push(
       buildAuditRow({
@@ -410,13 +446,13 @@ async function auditGuild(
         mode,
         live: live.tokens,
         liveBombs: live.bombs,
-        replay: replayReading(playerReplayBattles, now, anchorStartAt),
+        replay,
         rpc: rpcReading,
         cptaTokens: cptaByPlayerId.get(member.player_id) ?? null,
         rpcPostSnapshotSpends: rpcHasPostSnapshotSpends
           ? (rpcReading?.postSnapshotSpends ?? null)
           : undefined,
-        battleRowsSeen: currentSeasonRows.length
+        battleRowsSeen: currentRows
       })
     )
 
@@ -442,7 +478,7 @@ async function auditGuild(
       guild_code: guildCode,
       mode,
       live_eligible: members.length,
-      live_fetched: liveFetched,
+      live_fetched: samples.length,
       rows_inserted: rows.length
     }
   }
