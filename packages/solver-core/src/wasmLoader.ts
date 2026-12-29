@@ -1,6 +1,11 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
+  saved_history?(
+    rows: Float64Array,
+    bosses: number,
+    buckets: number
+  ): Float64Array
   player_history?(
     rows: Float64Array,
     seasons: number,
@@ -763,6 +768,7 @@ export function plannerBatch<
   K extends
     | 'aggregate_damage'
     | 'player_history'
+    | 'saved_history'
     | 'boss_hourly'
     | 'boss_loops'
     | 'historical_performance'

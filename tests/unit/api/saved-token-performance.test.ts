@@ -356,6 +356,34 @@ afterEach(() => {
 })
 
 describe('saved own-guild performance stable identity', () => {
+  it('checks large saved histories against fresh player buckets and falls back on invalid counts', async () => {
+    const solver = await import('@/app/lib/boss-assignments/init-node-solver')
+    const loader = await import('@tacticus/solver-core/wasmLoader')
+    const init = vi.spyOn(solver, 'initNodeSolver').mockResolvedValue(true)
+    const run = vi.fn(() => Float64Array.of(5000000, 256, 256))
+    const batch = vi
+      .spyOn(loader, 'plannerBatch')
+      .mockImplementation((name) => (name === 'saved_history' ? run : null))
+    try {
+      fixture.history = Array.from({ length: 512 }, (_, i) =>
+        attack(i % 2 ? A : B, 'Synthetic Twin', 1000000)
+      )
+      expect((await get()).status).toBe(200)
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(run).toHaveBeenCalledWith(expect.any(Float64Array), 1, 2)
+      run.mockReturnValue(Float64Array.of(5000000, 0, 0))
+      fixture.history = fixture.history.map((row) => ({
+        ...row,
+        Name: 'Synthetic unknown boss'
+      }))
+      expect((await get()).status).toBe(503)
+      expect(run).toHaveBeenCalledTimes(2)
+    } finally {
+      batch.mockRestore()
+      init.mockRestore()
+    }
+  })
+
   it('keeps distinct current player IDs with the same display name separate', async () => {
     const response = await get()
     expect(response.status).toBe(200)

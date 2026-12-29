@@ -30,6 +30,7 @@ pub mod roster;
 pub mod roster_gaps;
 pub mod roster_prefixes;
 pub mod rotation;
+pub mod saved_history;
 pub mod season_trends;
 pub mod seasonal;
 pub mod strength;
