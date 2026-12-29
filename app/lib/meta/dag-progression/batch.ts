@@ -30,31 +30,18 @@ type Scores = Map<RosterHeroInput, StrengthState | null>
 export class DagBatch {
   readonly rarityCache = new Map<string | null, StrengthThresholds>()
   readonly bossNames = new Map<string, string>()
-  private lookup?: RosterLookup
   private readonly scores = new Map<string, Scores>()
   private prepared = false
 
   constructor(
     readonly client: DagSupabaseClient,
     readonly roster: RosterInputEntry[] | null,
-    private readonly rarities: Iterable<string>
+    private readonly rarities: Iterable<string>,
+    private lookup?: RosterLookup
   ) {}
 
   rosterLookup() {
-    if (!this.lookup) {
-      const lookup = buildRosterLookup(this.roster)
-      const matches = new Map<string, ReturnType<RosterLookup['find']>>()
-      this.lookup = {
-        ...lookup,
-        find(name) {
-          const cached = matches.get(name)
-          if (cached !== undefined) return cached
-          const result = lookup.find(name)
-          matches.set(name, result)
-          return result
-        }
-      }
-    }
+    this.lookup ??= buildRosterLookup(this.roster)
     return this.lookup
   }
 

@@ -1,3 +1,4 @@
+import { comparePrefixes } from './roster-prefix-parity.mjs'
 import {
   compareProgressionChoices,
   compareProgressionScores
@@ -941,6 +942,7 @@ if (!wasmSpecifier) {
     plannerBatch('war_ranking')
   )
   compareCoverage(plannerBatch('roster_coverage'))
+  comparePrefixes(plannerBatch('roster_prefixes'))
   compareInvestments(plannerBatch('investment_scores'))
   compareProgressionChoices(plannerBatch('progression_choices'))
   compareProgressionScores(

@@ -273,11 +273,9 @@ export async function resolveDagProgression(
   let scores: ReturnType<typeof progressionScores> = null
   if (rosterLookup.hasEntries && choiceUnits.length) {
     await initNodeSolver()
-    const owned = new Map<string, boolean>()
-    const find = (name: string) => {
-      if (!owned.has(name)) owned.set(name, Boolean(rosterLookup.find(name)))
-      return owned.get(name)
-    }
+    const find =
+      rosterLookup.forTeams?.(choiceUnits, plannerBatch('roster_prefixes')) ??
+      rosterLookup.find
     choices = progressionChoices(
       teamEntries,
       choiceUnits,

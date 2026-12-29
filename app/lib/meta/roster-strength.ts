@@ -1,3 +1,4 @@
+import { rosterIndex } from './roster-prefix'
 import { getRankIndexFromName } from '@/app/lib/tacticus/ranks'
 import type { RosterHeroInput, RosterInputEntry } from './roster-input'
 import { normalizeIdentifier } from '@/app/lib/utils/normalize'
@@ -67,6 +68,7 @@ type NormalizedRosterEntry = {
 }
 
 export type RosterLookup = {
+  forTeams?: ReturnType<typeof rosterIndex<NormalizedRosterEntry>>['forTeams']
   entries: NormalizedRosterEntry[]
   hasEntries: boolean
   hasStrengthData: boolean
@@ -526,28 +528,11 @@ export const buildRosterLookup = (
     }
   }
 
-  const find = (name: string) => {
-    const normalized = normalizeToken(name)
-    if (!normalized) return null
-    const direct = tokenMap.get(normalized)
-    if (direct) return direct
-    for (const entry of entries) {
-      for (const token of entry.tokens) {
-        if (token === normalized) return entry
-        if (token.length < 4 || normalized.length < 4) continue
-        if (token.startsWith(normalized) || normalized.startsWith(token)) {
-          return entry
-        }
-      }
-    }
-    return null
-  }
-
   return {
     entries,
     hasEntries: entries.length > 0,
     hasStrengthData,
-    find
+    ...rosterIndex(entries, tokenMap, normalizeToken)
   }
 }
 

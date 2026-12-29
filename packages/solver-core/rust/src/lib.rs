@@ -22,6 +22,7 @@ pub mod progression;
 pub mod projection;
 pub mod replay;
 pub mod roster;
+pub mod roster_prefixes;
 pub mod seasonal;
 pub mod rotation;
 pub mod strength;

@@ -150,10 +150,10 @@ function packedGroups(rows: PlayerLineup[]) {
   if (result.length !== ids.size * 3) return null
   const teams: PlayerLineup[] = []
   for (let i = 0; i < result.length; i += 3) {
-    const first = result[i]
+    const first = result[i]!
     const row = rows[first]
-    const attack_count = result[i + 1]
-    const avg_damage = result[i + 2]
+    const attack_count = result[i + 1]!
+    const avg_damage = result[i + 2]!
     if (
       !row ||
       input[first * 3] !== teams.length ||
@@ -202,8 +202,8 @@ function packedScores(
   )
   if (result.length !== teams.length * 3) return null
   for (let i = 0; i < teams.length; i++) {
-    const index = result[3 * i]
-    const rank = result[3 * i + 1]
+    const index = result[3 * i]!
+    const rank = result[3 * i + 1]!
     if (
       (index !== -1 && (!refs[index] || input[index * 5] !== i)) ||
       !Number.isInteger(rank) ||
@@ -288,7 +288,7 @@ function buildReport(
       continue
     }
     const reference = scores
-      ? scores.refs[scores.result[3 * i]]
+      ? scores.refs[scores.result[3 * i]!]
       : byFight?.get(playerLineupKey(row))
     if (
       !reference ||
@@ -312,7 +312,7 @@ function buildReport(
     }
     const difference = row.avg_damage - damage_avg
     const delta = scores
-      ? scores.result[3 * i + 2]
+      ? scores.result[3 * i + 2]!
       : (difference / damage_avg) * 100
     // A boundary hit can land a few ulps below the threshold when averaged.
     const is_gap = -delta + 100 * Number.EPSILON >= options.minGapPct
@@ -339,7 +339,7 @@ function buildReport(
       gap_percentage: Math.round(Math.max(0, -delta) * 10) / 10,
       improvement_potential: Math.max(0, Math.round(-difference))
     }
-    if (scores) sortKeys?.set(entry, scores.keys[i])
+    if (scores) sortKeys?.set(entry, scores.keys[i]!)
     all_teams.push(entry)
   }
   all_teams.sort(

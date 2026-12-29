@@ -1,3 +1,4 @@
+import { DagBatch } from '@/app/lib/meta/dag-progression/batch'
 import { NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
 import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
@@ -273,6 +274,14 @@ export const POST = withErrorHandler(async (request: Request) => {
     const roiMap = new Map<string, RoiAccumulator>()
     let hasInvalidStrength = false
 
+    const batch = new DagBatch(
+      supabase,
+      rosterEntries,
+      Array.from(currentTeamsLookup.values(), (team) => team.rarity_set).filter(
+        (value): value is string => Boolean(value)
+      ),
+      rosterLookup
+    )
     const progressionResults = await Promise.all(
       Array.from(currentTeamsLookup.values()).map(async (currentTeam) => {
         if (!currentTeam.current_team && !currentTeam.current_team_hash)
@@ -289,7 +298,7 @@ export const POST = withErrorHandler(async (request: Request) => {
             roster: rosterEntries,
             minAttacks: resolvedMinAttacks
           },
-          { requireCurrentTeam: true }
+          { requireCurrentTeam: true, batch }
         )
 
         if ('error' in progression) {
