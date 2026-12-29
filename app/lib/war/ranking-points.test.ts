@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
+import {
+  registerWasmSolver,
+  type SolverWasmModule
+} from '@tacticus/solver-core/wasmLoader'
 import { rankBattles, rankingCaps } from './ranking-points'
 import { buildPlayerRanking, type RankingBattleRow } from './war-ranking'
 import { crossCheckZoneEvents } from './zone-chronology'
@@ -109,5 +112,46 @@ it('matches scalar mixed outcomes and falls back on a trap', () => {
   batch.mockImplementationOnce(() => {
     throw new Error('trap')
   })
+  expect(rankBattles(rows, [], [])).toEqual(expected)
+})
+
+it('packs eligible lineups once and preserves raw buff precedence and player ties', () => {
+  let keys = 0
+  const rows = Array.from({ length: 512 }, (_, i) => ({
+    ...member,
+    get player_id() {
+      keys++
+      return i % 2 ? 'alpha' : 'Zulu'
+    },
+    defender_units_json: [{ remainingHPBefore: 1 }, { remainingHPBefore: 0 }],
+    raw_loki_data: {
+      log: {
+        attacker: { units: [{ remainingHPAfter: 0 }, {}] },
+        buffs: [{ abilityId: 'EnvDefenderHealthBuff2' }, null]
+      }
+    },
+    buffs: i % 4 < 2 ? null : []
+  }))
+  const expected = buildPlayerRanking(rows, [], rankingCaps(rows))
+  keys = 0
+  const result = [25600, 403.2, 0, 256, 0, 0, 0, 0, 0]
+  const batch = vi.fn<NonNullable<SolverWasmModule['war_battle_ranking']>>(() =>
+    Float64Array.from([...result, ...result])
+  )
+  registerWasmSolver({
+    solve_raid_assignments_json: String,
+    war_battle_ranking: batch
+  })
+  expect(rankBattles(rows, [], [])).toEqual(expected)
+  expect(keys).toBe(512)
+  expect(batch).toHaveBeenCalledTimes(1)
+  const [indices, values, signals, wars, players] = batch.mock.calls[0]!
+  expect([wars, players]).toEqual([1, 2])
+  expect(indices.slice(0, 18)).toEqual(
+    Uint32Array.of(0, 0, 2, 2, 4, 6, 0, 1, 2, 8, 10, 12, 0, 0, 2, 14, 16, 16)
+  )
+  expect(values.slice(0, 2)).toEqual(Float64Array.of(100, 0))
+  expect(signals.slice(0, 6)).toEqual(Uint8Array.of(2, 1, 0, 1, 1, 0))
+  batch.mockReturnValueOnce(Float64Array.of(0))
   expect(rankBattles(rows, [], [])).toEqual(expected)
 })

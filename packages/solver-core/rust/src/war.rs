@@ -40,7 +40,97 @@ pub fn war_ranking(
     war_count: usize,
     player_count: usize,
 ) -> Vec<f64> {
-    let (rows, index_tail) = indices.as_chunks::<3>();
+    aggregate::<3>(
+        indices,
+        values,
+        war_count,
+        player_count,
+        |row, multiplier| Some((row[2], multiplier)),
+    )
+}
+
+// Defender low bits: missing, dead, alive. Bit 2 marks an unowned NPC.
+// Attackers mark missing after-HP, buffs mark Medicae.
+fn score(
+    status: u32,
+    defenders: &[u8],
+    attackers: &[u8],
+    buffs: &[u8],
+    stored: f64,
+) -> Option<(u32, f64)> {
+    match status {
+        0 => return Some((4, 0.0)),
+        1 => return Some((2, 1.0)),
+        2 => {}
+        _ => return None,
+    }
+    let mut npc = !defenders.is_empty();
+    let mut known = npc;
+    let mut alive = 0;
+    for &unit in defenders {
+        npc &= unit & 4 != 0;
+        match unit & !4 {
+            0 => known = false,
+            1 => {}
+            2 => alive += 1,
+            _ => return None,
+        }
+    }
+    if npc {
+        return Some((3, 1.25));
+    }
+    if !known {
+        return Some((5, 0.0));
+    }
+    if alive == 0 {
+        return Some((6, 0.0));
+    }
+    let missing = attackers.iter().filter(|&&v| v == 1).count();
+    let lost = if stored > 0.0 || missing == attackers.len() {
+        stored
+    } else {
+        missing as f64
+    };
+    let medicae = buffs.iter().filter(|&&v| v == 1).count() as f64;
+    let multiplier = 2.5 + 0.25 * medicae - 0.25 * (5.0 - f64::from(alive)) - 0.05 * lost;
+    Some((u32::from(alive < 5), round2(multiplier)))
+}
+
+/// (war, player, result, defender end, attacker end, buff end), paired with
+/// (points, stored losses). Reuse the same caps and ordered player reduction.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn war_battle_ranking(
+    indices: &[u32],
+    values: &[f64],
+    signals: &[u8],
+    war_count: usize,
+    player_count: usize,
+) -> Vec<f64> {
+    if signals.len() > 1_600_000 || indices.last().copied() != Some(signals.len() as u32) {
+        return Vec::new();
+    }
+    let mut start = 0;
+    aggregate::<6>(indices, values, war_count, player_count, |row, stored| {
+        let [_, _, status, d, a, b] = *row;
+        let defenders = signals.get(start..d as usize)?;
+        let attackers = signals.get(d as usize..a as usize)?;
+        let buffs = signals.get(a as usize..b as usize)?;
+        start = b as usize;
+        if attackers.iter().chain(buffs).any(|&v| v > 1) {
+            return None;
+        }
+        score(status, defenders, attackers, buffs, stored)
+    })
+}
+
+fn aggregate<const N: usize>(
+    indices: &[u32],
+    values: &[f64],
+    war_count: usize,
+    player_count: usize,
+    mut classify: impl FnMut(&[u32; N], f64) -> Option<(u32, f64)>,
+) -> Vec<f64> {
+    let (rows, index_tail) = indices.as_chunks::<N>();
     let (scores, value_tail) = values.as_chunks::<2>();
     if !index_tail.is_empty()
         || !value_tail.is_empty()
@@ -53,11 +143,16 @@ pub fn war_ranking(
     }
     let mut groups = vec![Vec::new(); war_count];
     let mut totals = vec![[0.0; 9]; player_count];
-    for (&[war, player, outcome], &[points, multiplier]) in rows.iter().zip(scores) {
+    for (row, &[points, value]) in rows.iter().zip(scores) {
+        let (war, player) = (row[0], row[1]);
+        let Some((outcome, multiplier)) = classify(row, value) else {
+            return Vec::new();
+        };
         if war as usize >= war_count
             || player as usize >= player_count
             || outcome > 6
             || !points.is_finite()
+            || !value.is_finite()
             || !multiplier.is_finite()
         {
             return Vec::new();
@@ -73,8 +168,8 @@ pub fn war_ranking(
     }
     let caps: Vec<_> = groups.iter_mut().map(|group| cap(group)).collect();
     // Excluded attacks still contribute to both the cap and personal points.
-    for (&[war, player, _], &[points, _]) in rows.iter().zip(scores) {
-        totals[player as usize][0] += points.min(caps[war as usize]);
+    for (row, &[points, _]) in rows.iter().zip(scores) {
+        totals[row[1] as usize][0] += points.min(caps[row[0] as usize]);
     }
     if totals.iter().all(|t| t[0].is_finite() && t[1].is_finite()) {
         totals.into_flattened()
@@ -85,7 +180,32 @@ pub fn war_ranking(
 
 #[cfg(test)]
 mod tests {
-    use super::{cap, war_ranking};
+    use super::{cap, score, war_battle_ranking, war_ranking};
+
+    #[test]
+    fn battle_precedence_and_casualties() {
+        assert_eq!(score(0, &[4], &[], &[], 0.), Some((4, 0.)));
+        assert_eq!(score(1, &[4], &[], &[], 0.), Some((2, 1.)));
+        assert_eq!(score(2, &[4, 6], &[], &[], 0.), Some((3, 1.25)));
+        assert_eq!(score(2, &[4, 2], &[], &[], 0.), Some((5, 0.)));
+        assert_eq!(score(2, &[1], &[], &[], 0.), Some((6, 0.)));
+        assert_eq!(score(2, &[2; 5], &[1, 1], &[1, 0, 1], 0.), Some((0, 3.)));
+        assert_eq!(score(2, &[2], &[0, 1], &[], 2.), Some((1, 1.4)));
+        assert_eq!(score(2, &[2], &[0, 1], &[], 0.), Some((1, 1.45)));
+    }
+
+    #[test]
+    fn battle_offsets_and_totals() {
+        let rank =
+            |rows: &[u32]| war_battle_ranking(rows, &[100., 0., 50., 0.], &[2, 0, 1, 1], 1, 1);
+        assert_eq!(
+            rank(&[0, 0, 2, 1, 3, 4, 0, 0, 1, 4, 4, 4]),
+            [150., 2.7, 0., 1., 1., 0., 0., 0., 0.]
+        );
+        assert!(rank(&[0, 0, 2, 1, 3, 4, 0, 0, 1, 3, 4, 4]).is_empty());
+        assert!(rank(&[0, 0, 2, 1, 5, 4, 0, 0, 1, 4, 4, 4]).is_empty());
+        assert!(rank(&[0, 0, 2, 1, 3, 3, 0, 0, 1, 3, 3, 3]).is_empty());
+    }
 
     #[test]
     fn gap_boundaries_and_first_blood() {

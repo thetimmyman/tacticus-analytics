@@ -1,6 +1,7 @@
 import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
 import { captureScoreCap } from '@/app/(dashboard)/wars/[warId]/board/board-utils'
 import { attemptPlayerId } from './zone-chronology'
+import { packBattle } from './battle-signals'
 import {
   buildPlayerRanking,
   finishRanking,
@@ -66,12 +67,16 @@ function nativeRanking(
   failed: readonly boolean[]
 ) {
   const batch = plannerBatch('war_ranking')
-  if (!batch || !rows.length) return null
+  const scoring = rows.length >= 256 ? plannerBatch('war_battle_ranking') : null
+  if ((!batch && !scoring) || !rows.length || rows.length > 100_000) return null
   const skip = new Set(excluded.map((w) => w.warId))
   const wars = new Map<string, number>()
   const players = new Map<string, number>()
   const labels: (string | null)[] = []
-  const indices = new Uint32Array(rows.length * 3)
+  const stride = scoring ? 6 : 3
+  const signals = scoring ? new Uint8Array(rows.length * 16) : null
+  let cursor = 0
+  const indices = new Uint32Array(rows.length * stride)
   const values = new Float64Array(rows.length * 2)
   let n = 0
   for (let i = 0; i < rows.length; i++) {
@@ -79,13 +84,20 @@ function nativeRanking(
     if (row.is_guild_member !== true || skip.has(row.war_id)) continue
     const player = ordinal(players, attemptPlayerId(row))
     if (player === labels.length) labels.push(row.player_name?.trim() || null)
-    const score = scoreBattle(row, failed[i])
-    indices[n * 3] = ordinal(wars, row.war_id)
-    indices[n * 3 + 1] = player
-    indices[n * 3 + 2] =
-      outcome[score.kind === 'excluded' ? score.reason : score.kind]
+    const offset = n * stride
+    indices[offset] = ordinal(wars, row.war_id)
+    indices[offset + 1] = player
     values[n * 2] = typeof row.score_earned === 'number' ? row.score_earned : 0
-    values[n * 2 + 1] = score.kind === 'excluded' ? 0 : score.multiplier
+    if (signals) {
+      cursor = packBattle(row, failed[i], indices, offset, signals, cursor)
+      if (cursor > signals.length) return null
+      values[n * 2 + 1] = row.attacker_units_lost ?? 0
+    } else {
+      const score = scoreBattle(row, failed[i])
+      indices[offset + 2] =
+        outcome[score.kind === 'excluded' ? score.reason : score.kind]
+      values[n * 2 + 1] = score.kind === 'excluded' ? 0 : score.multiplier
+    }
     n++
   }
   const reasons = { 'no-result': 0, 'no-before-hp': 0, 'no-defenders-alive': 0 }
@@ -93,12 +105,18 @@ function nativeRanking(
   if (!n) return finishRanking([], excluded, reasons)
   let totals: Float64Array
   try {
-    totals = batch(
-      indices.subarray(0, n * 3),
-      values.subarray(0, n * 2),
-      wars.size,
-      players.size
-    )
+    const ids = indices.subarray(0, n * stride)
+    const data = values.subarray(0, n * 2)
+    totals =
+      scoring && signals
+        ? scoring(
+            ids,
+            data,
+            signals.subarray(0, cursor),
+            wars.size,
+            players.size
+          )
+        : batch!(ids, data, wars.size, players.size)
   } catch {
     return null
   }

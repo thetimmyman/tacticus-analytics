@@ -1,6 +1,13 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
+  war_battle_ranking?(
+    indices: Uint32Array,
+    values: Float64Array,
+    signals: Uint8Array,
+    warCount: number,
+    playerCount: number
+  ): Float64Array
   roster_summaries?(input: string): Float64Array
   war_ranking?(
     indices: Uint32Array,
@@ -710,6 +717,7 @@ export function plannerBatch<
     | 'lineup_summary'
     | 'officer_choices'
     | 'war_ranking'
+    | 'war_battle_ranking'
     | 'playbook_capabilities'
     | 'war_team'
     | 'seasonal_replays'

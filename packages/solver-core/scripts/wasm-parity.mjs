@@ -3,6 +3,7 @@ import {
   compareProgressionScores
 } from './progression-parity.mjs'
 import { compareCoverage } from './coverage-parity.mjs'
+import { compareBattleRanking } from './war-ranking-parity.mjs'
 import { compareInvestments } from './investment-parity.mjs'
 import { compareGuildReplay } from './guild-replay-parity.mjs'
 import { compareHerald } from './herald-parity.mjs'
@@ -934,6 +935,10 @@ assert.deepEqual(
 
 // Keep the explicit-specifier loader check in the standard CI invocation.
 if (!wasmSpecifier) {
+  compareBattleRanking(
+    plannerBatch('war_battle_ranking'),
+    plannerBatch('war_ranking')
+  )
   compareCoverage(plannerBatch('roster_coverage'))
   compareInvestments(plannerBatch('investment_scores'))
   compareProgressionChoices(plannerBatch('progression_choices'))
