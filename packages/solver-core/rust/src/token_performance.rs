@@ -4,9 +4,10 @@
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
 pub fn token_performance(rows: &[f64], references: &[f64], loops: usize) -> Vec<f64> {
     let groups = references.len();
-    let n = rows.len() / 4;
+    let (hits, tail) = rows.as_chunks::<4>();
+    let n = hits.len();
     if n > 1_000_000
-        || n * 4 != rows.len()
+        || !tail.is_empty()
         || !(1..=n).contains(&groups)
         || loops > n
         || references.iter().any(|x| !x.is_finite() || *x < 0.0)
@@ -15,7 +16,7 @@ pub fn token_performance(rows: &[f64], references: &[f64], loops: usize) -> Vec<
     }
     let mut totals = vec![0.0; 2 * (groups + loops)];
     let mut sweeps = Vec::new();
-    for row in rows.chunks_exact(4) {
+    for row in hits {
         let (group, lap, damage, sweep) = (row[0], row[1], row[2], row[3]);
         if group.fract() != 0.0
             || !(0.0..groups as f64).contains(&group)
