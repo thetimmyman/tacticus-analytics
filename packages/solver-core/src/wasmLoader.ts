@@ -26,6 +26,7 @@ export interface SolverWasmModule {
     playerCount: number
   ): Float64Array
   roster_summaries?(input: string): Float64Array
+  season_trace?(input: string): Float64Array
   war_ranking?(
     indices: Uint32Array,
     values: Float64Array,
@@ -835,6 +836,7 @@ export function plannerBatch<
     | 'projection_signals'
     | 'candidate_fits'
     | 'roster_summaries'
+    | 'season_trace'
     | 'historical_sweeps'
     | 'history_attempts'
     | 'season_scores'

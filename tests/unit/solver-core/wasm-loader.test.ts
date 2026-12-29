@@ -1022,7 +1022,7 @@ export ${playerTokenExport}
 export ${aggregateExport}
 export ${classifyExport}
 import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).href)}
-export { referenceRoster as roster_summaries } from ${JSON.stringify(pathToFileURL(rosterReference).href)}
+export { referenceRoster as roster_summaries, referenceTrace as season_trace } from ${JSON.stringify(pathToFileURL(rosterReference).href)}
 export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileURL(economyReference).href)}
 export ${replayExport}
 export ${planningExport}
@@ -1082,6 +1082,7 @@ exports.aggregate_damage = ${aggregateExport}
 exports.classify_players = ${classifyExport}
 const {getTokenAvailability} = require(${JSON.stringify(calculator)})
 exports.roster_summaries = require(${JSON.stringify(rosterReference)}).referenceRoster
+exports.season_trace = require(${JSON.stringify(rosterReference)}).referenceTrace
 exports.season_economy = require(${JSON.stringify(economyReference)}).referenceEconomy
 ${replayExport}
 exports.replay_tokens = replay_tokens

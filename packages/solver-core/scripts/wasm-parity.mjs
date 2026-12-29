@@ -43,7 +43,7 @@ import {
 } from './war-team-parity.mjs'
 import { compareCapabilities, compareMemberGaps } from './capability-parity.mjs'
 import { compareOfficerChoices } from './officer-parity.mjs'
-import { compareRosterBatches } from './roster-parity.mjs'
+import { compareRosterBatches, compareSeasonTrace } from './roster-parity.mjs'
 import { weeklyImprovement } from '../../../app/lib/officer-briefing/weekly-improvement.ts'
 import { raidHistory } from '../../../app/lib/achievements/raid-history.ts'
 import { applyQualifyingSweepException } from '../../../app/lib/calculations/utils/sweep-helpers.ts'
@@ -620,6 +620,7 @@ for (const [hits, refs, loops] of [
 }
 
 compareRosterBatches()
+compareSeasonTrace()
 
 const aggregate = plannerBatch('aggregate_damage')
 const classify = plannerBatch('classify_players')

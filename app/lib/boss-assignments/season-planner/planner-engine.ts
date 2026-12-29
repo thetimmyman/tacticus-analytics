@@ -1,4 +1,5 @@
 import { seasonEvents, spendWindows, windowSpend } from './season-events.ts'
+import { seasonTrace } from './season-trace.ts'
 import {
   type ProgressionConfig,
   nextStage as nextStageFromConfig
@@ -211,8 +212,14 @@ export function planSeason(args: {
   stageTemplates: StageTemplate[]
   options: PlannerOptions
   estimateDamage: DamageEstimator
+  /** Opt in only for pure estimates independent of loop, time and remaining HP. */
+  staticDamage?: boolean
   progressionConfig: ProgressionConfig
 }): PlannerResult {
+  if (args.staticDamage) {
+    const result = seasonTrace(args, cloneRaidState, buildStageState)
+    if (result) return result
+  }
   const warnings: string[] = []
   const raidState = cloneRaidState(args.initialRaidState)
 

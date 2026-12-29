@@ -430,6 +430,7 @@ export async function generateSeasonPlanForGuild(args: {
       seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS
     },
     estimateDamage: damage.estimateDamage,
+    staticDamage: true,
     progressionConfig
   })
 

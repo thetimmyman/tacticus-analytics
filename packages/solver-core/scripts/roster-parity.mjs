@@ -152,7 +152,7 @@ export function compareRosterBatches() {
 
 // The web and CommonJS loader fixtures have no compiled binary. Decode the
 // numeric wire input back into a full plan, independently exercising packing.
-export function referenceRoster(input) {
+export function referenceRoster(input, trace = false) {
   const {
     hp,
     edges,
@@ -212,7 +212,7 @@ export function referenceRoster(input) {
           optionalSpendMinHpMultiplier: mult
         },
         players: group.map((i) => ({
-          playerId: String(i),
+          playerId: String(i).padStart(4, '0'),
           displayName: String(i),
           sessionsAt: events.filter((e) => e[1] === i).map((e) => e[0]),
           tokenState: {
@@ -222,8 +222,51 @@ export function referenceRoster(input) {
           seasonSpent: players[i].spent
         })),
         estimateDamage: ({ playerId, encounter }) =>
-          players[playerId].damage[encounter.stageCode][encounter.encounterId]
+          players[Number(playerId)].damage[encounter.stageCode][
+            encounter.encounterId
+          ]
       })
+      if (trace) {
+        const { finalRaidState: final, metrics } = plan
+        const warnings = new Set(plan.warnings)
+        return [
+          Number(final.stageCode),
+          final.loopIndex,
+          metrics.bossesDefeated,
+          metrics.wastedTokens,
+          metrics.overkillDamage,
+          ...[0, 1, 2].map((id) => final.encounters[id].remainingHp),
+          ...plan.sessions.flatMap((s) => {
+            const row = new Array(18).fill(0)
+            row[0] = s.tokensAvailable
+            row[1] = s.tokensSpent
+            row[2] =
+              Number(
+                warnings.has(
+                  `Unavoidable token waste for ${s.playerDisplayName} between sessions at ${s.at}`
+                )
+              ) +
+              2 *
+                Number(
+                  warnings.has(
+                    `No positive-damage target for ${s.playerDisplayName} at ${s.at}; holding required spend`
+                  )
+                )
+            s.actions.forEach((a, i) =>
+              row.splice(
+                3 + 5 * i,
+                5,
+                Number(a.stageCode),
+                a.loopIndex,
+                a.encounterId,
+                a.expectedDamage,
+                a.appliedDamage
+              )
+            )
+            return row
+          })
+        ]
+      }
       const hits = plan.sessions.flatMap((s) => s.actions)
       const sum = (key) => hits.reduce((n, a) => n + a[key], 0)
       return [
@@ -239,4 +282,81 @@ export function referenceRoster(input) {
       ]
     })
   )
+}
+
+export const referenceTrace = (input) => referenceRoster(input, true)
+
+// Include the production packing, damage lookup, locale ordering and trace decode.
+export function compareSeasonTrace() {
+  const players = Array.from({ length: 30 }, (_, i) => ({
+    playerId: 'member-' + (99 - i),
+    displayName: 'Member ' + i,
+    sessionsAt: Array.from(
+      { length: 24 },
+      (_, j) => start + Math.floor((j * day) / 2)
+    ),
+    tokenState: {
+      available: i % 4,
+      nextRegenAt: i % 2 ? start + day / 4 : null
+    },
+    seasonSpent: i === 3 ? 28 : 0
+  }))
+  const damage = new Map(
+    players.map((p, i) => [p.playerId, i % 7 ? 12.25 + i : 0])
+  )
+  const stageTemplates = codes.map((stageCode) => ({
+    stageCode,
+    encounters: [525, 75, 0].map((maxHp, i) => ({
+      maxHp,
+      bossName: stageCode + '-' + i
+    }))
+  }))
+  const initialRaidState = {
+    stageCode: codes[0],
+    loopIndex: 0,
+    encounters: stageTemplates[0].encounters.map((e, encounterId) => ({
+      ...e,
+      encounterId,
+      stageCode: codes[0],
+      loopIndex: 0,
+      remainingHp: e.maxHp / 2
+    }))
+  }
+  let lookups = 0
+  const args = {
+    players,
+    initialRaidState,
+    stageTemplates,
+    progressionConfig: {
+      firstPassSequence: codes,
+      loopSequence: codes.slice(1)
+    },
+    options: {
+      snapshotAt: start,
+      seasonEndAt: start + 13 * day,
+      stamina: { max: 3, amountPerTick: 1, regenerationSeconds: 43200 },
+      optionalSpendMinHpMultiplier: 1.25,
+      seasonMaxTokens: 28
+    },
+    estimateDamage: ({ playerId }) => {
+      lookups++
+      return damage.get(playerId)
+    }
+  }
+  const reference = planSeason(args)
+  const original = lookups
+  lookups = 0
+  const actual = planSeason({ ...args, staticDamage: true })
+  assert.deepEqual(actual, reference)
+  assert.ok(
+    lookups > 0 && lookups < original,
+    'one lookup per distinct active target and member'
+  )
+  assert.ok(reference.warnings.length && reference.metrics.loopAdvances)
+  console.log('Season trace', {
+    sessions: actual.sessions.length,
+    attacks: actual.metrics.tokensSpent,
+    original,
+    lookups
+  })
 }

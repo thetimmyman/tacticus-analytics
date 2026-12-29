@@ -13,14 +13,11 @@ const width = 9
 
 // One request per season. Only numeric indices cross the boundary, including
 // the distinct snapshot stage (its boss names and HP can differ from templates).
-export function batchSummaries(
+export function packSeason(
   season: Season,
-  guildCode: string,
   rosters: { playerId: string }[][],
   prepare: (id: string) => Prepared
-): StrategyPlanSummary[] | null {
-  const run = plannerBatch('roster_summaries')
-  if (!run || !rosters.length) return null
+) {
   try {
     const {
       options,
@@ -120,22 +117,48 @@ export function batchSummaries(
       }
     })
     events.sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!)
-    const output = run(
-      JSON.stringify({
-        players,
-        groups,
-        events,
-        hp,
-        edges,
-        start: snapshotAt,
-        end: seasonEndAt,
-        max: stamina.max,
-        tick: stamina.regenerationSeconds * 1000,
-        cap: options.seasonMaxTokens,
-        mult: options.optionalSpendMinHpMultiplier,
-        looping: initial.loopIndex !== 0
-      })
-    )
+    const input = JSON.stringify({
+      players,
+      groups,
+      events,
+      hp,
+      edges,
+      start: snapshotAt,
+      end: seasonEndAt,
+      max: stamina.max,
+      tick: stamina.regenerationSeconds * 1000,
+      cap: options.seasonMaxTokens,
+      mult: options.optionalSpendMinHpMultiplier,
+      looping: initial.loopIndex !== 0
+    })
+    return {
+      input,
+      groups,
+      stages,
+      prepared,
+      initial,
+      names,
+      events,
+      cap: options.seasonMaxTokens
+    }
+  } catch {
+    return null
+  }
+}
+
+export function batchSummaries(
+  season: Season,
+  guildCode: string,
+  rosters: { playerId: string }[][],
+  prepare: (id: string) => Prepared
+): StrategyPlanSummary[] | null {
+  const run = plannerBatch('roster_summaries')
+  if (!run || !rosters.length) return null
+  const packed = packSeason(season, rosters, prepare)
+  if (!packed) return null
+  const { input, groups, stages, prepared, initial, cap } = packed
+  try {
+    const output = run(input)
     if (
       !(output instanceof Float64Array) ||
       output.length !== width * groups.length ||
@@ -165,7 +188,7 @@ export function batchSummaries(
         ].every(Number.isSafeInteger) ||
         !stages[stage] ||
         loopAdvances > bossesDefeated ||
-        tokensSpent > row.length * options.seasonMaxTokens ||
+        tokensSpent > row.length * cap ||
         applied > expected
       )
         return null
