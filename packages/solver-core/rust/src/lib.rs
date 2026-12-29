@@ -4,6 +4,7 @@
 //! TypeScript `@tacticus/solver-core` package, plus optional `wasm-bindgen`
 //! exports behind the `wasm` Cargo feature.
 
+pub mod economy;
 pub mod flow;
 pub mod planner;
 pub mod progression;

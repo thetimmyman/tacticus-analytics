@@ -16,13 +16,12 @@ import {
   SEASON_MAX_SPENDABLE_TOKENS,
   TWELVE_HOURS_IN_SECONDS
 } from '@/app/lib/calculations/token-calculation'
-import { computeSeasonTokenAggregates } from '@/app/lib/season-forecast/season-token-economy'
+import { spendableCapacity } from '@/app/lib/season-forecast/season-token-economy'
 import {
   summarizeMemberContributions,
   summarizePlannerResult,
   type StrategyMemberContribution,
-  type StrategyPlanDelta,
-  type StrategyPlanSummary
+  type StrategyPlanDelta
 } from '@/app/lib/boss-assignments/season-planner/roster-strategy-core'
 import { OPTIMIZER_EVALUATION_MULTIPLIER, aggregateSummaries } from './shared'
 import { estimatePersonalDamage } from './projection-context'
@@ -32,124 +31,129 @@ import type {
   RosterStrategyProjection
 } from './types'
 
-const buildPlannerPlayers = (args: {
-  members: RosterStrategyMember[]
-  context: ProjectionContext
-  lookbackDays: number
-  sessionsPerDay: number
-}): PlannerPlayer[] => {
-  return args.members.map((member) => {
+type SeasonInputs = Pick<
+  ProjectionContext,
+  | 'season'
+  | 'seasonId'
+  | 'snapshotAt'
+  | 'seasonEndMs'
+  | 'seasonEndAt'
+  | 'timeZone'
+  | 'events'
+  | 'spent'
+  | 'tokenStateFor'
+  | 'raidState'
+  | 'stageTemplates'
+  | 'damageModel'
+  | 'progressionConfig'
+>
+
+// One closure per request, guild and season snapshot. Scheduling options and
+// histories are fixed here. Display names come from the current roster.
+function createSeasonProjector(
+  context: SeasonInputs,
+  lookbackDays: number,
+  sessionsPerDay: number,
+  guildCode: string
+) {
+  const snapshotMs = new Date(context.snapshotAt).getTime()
+  const regen = Math.max(
+    0,
+    Math.floor(
+      (context.seasonEndMs - snapshotMs) / 1000 / TWELVE_HOURS_IN_SECONDS
+    )
+  )
+  const cache = new Map<string, ReturnType<typeof prepare>>()
+  function prepare(playerId: string) {
     const availability = inferHourlyAvailability({
-      timeZone: args.context.timeZone,
-      observedDays: args.lookbackDays,
-      eventTimestamps: args.context.events.get(member.playerId) ?? []
+      timeZone: context.timeZone,
+      observedDays: lookbackDays,
+      eventTimestamps: context.events.get(playerId) ?? []
     })
     const templates = pickSessionTemplates({
       windows: availability.windows,
-      maxPerDay: args.sessionsPerDay
+      maxPerDay: sessionsPerDay
     })
     const sessions = generateSessions({
-      seasonStartAt: args.context.snapshotAt,
-      seasonEndAt: args.context.seasonEndAt,
-      timeZone: args.context.timeZone,
+      seasonStartAt: context.snapshotAt,
+      seasonEndAt: context.seasonEndAt,
+      timeZone: context.timeZone,
       templates
     })
 
+    const tokenState = Object.freeze(context.tokenStateFor(playerId))
+    const seasonSpent = context.spent.get(playerId) ?? 0
     return {
-      playerId: member.playerId,
-      displayName: member.displayName,
-      sessionsAt: sessions
-        .map((session) => new Date(session.at).getTime())
-        .filter((ms) => Number.isFinite(ms)),
-      tokenState: args.context.tokenStateFor(member.playerId),
-      seasonSpent: args.context.spent.get(member.playerId) ?? 0
+      sessionsAt: Object.freeze(
+        sessions
+          .map((session) => new Date(session.at).getTime())
+          .filter(Number.isFinite)
+      ),
+      tokenState,
+      seasonSpent,
+      capacity: spendableCapacity(
+        tokenState.available,
+        seasonSpent,
+        regen,
+        SEASON_MAX_SPENDABLE_TOKENS
+      )
     }
-  })
-}
+  }
 
-const computeTokenEconomy = (args: {
-  context: ProjectionContext
-  players: PlannerPlayer[]
-  lookbackDays: number
-}) => {
-  const snapshotMs = new Date(args.context.snapshotAt).getTime()
-  const secondsRemaining = Math.max(
-    0,
-    (args.context.seasonEndMs - snapshotMs) / 1000
-  )
-  const regenToEnd = Math.floor(secondsRemaining / TWELVE_HOURS_IN_SECONDS)
-  const seasonAgeDays = (snapshotMs - args.context.seasonStartMs) / 86_400_000
-  const rateWindowDays = Math.min(args.lookbackDays, Math.max(1, seasonAgeDays))
-
-  return computeSeasonTokenAggregates({
-    players: args.players.map((player) => ({
-      bank: player.tokenState.available,
-      usedThisSeason: args.context.spent.get(player.playerId) ?? 0,
-      recentBattleCount: args.context.recent.get(player.playerId) ?? 0
-    })),
-    regenToEnd,
-    daysRemaining: secondsRemaining / 86_400,
-    rateWindowDays,
-    seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS,
-    regenPerDay: 86_400 / TWELVE_HOURS_IN_SECONDS
-  })
-}
-
-const projectContext = (args: {
-  guildCode: string
-  context: ProjectionContext
-  members: RosterStrategyMember[]
-  lookbackDays: number
-  sessionsPerDay: number
-}): { result: PlannerResult; summary: StrategyPlanSummary } => {
-  const players = buildPlannerPlayers({
-    members: args.members,
-    context: args.context,
-    lookbackDays: args.lookbackDays,
-    sessionsPerDay: args.sessionsPerDay
-  })
-  const economy = computeTokenEconomy({
-    context: args.context,
-    players,
-    lookbackDays: args.lookbackDays
-  })
-
-  const result = planSeason({
-    players,
-    initialRaidState: args.context.raidState,
-    stageTemplates: args.context.stageTemplates,
-    options: {
-      snapshotAt: new Date(args.context.snapshotAt).getTime(),
-      seasonEndAt: args.context.seasonEndMs,
-      stamina: {
-        max: MAX_TOKENS,
-        regenerationSeconds: TWELVE_HOURS_IN_SECONDS,
-        amountPerTick: 1
-      },
-      optionalSpendMinHpMultiplier: 1.25,
-      seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS
-    },
-    estimateDamage: ({ playerId, encounter }) => {
-      // Full cascade: player_target alone projects 0 without per-boss history.
-      const est = estimateDamage(args.context.damageModel, {
+  return (members: RosterStrategyMember[]) => {
+    let remaining = 0
+    const players = members.map(({ playerId, displayName }): PlannerPlayer => {
+      let prepared = cache.get(playerId)
+      if (!prepared) {
+        prepared = prepare(playerId)
+        cache.set(playerId, prepared)
+      }
+      remaining += prepared.capacity
+      return {
         playerId,
-        bossName: encounter.bossName,
-        stageCode: encounter.stageCode,
-        encounterId: encounter.encounterId
-      })
-      return est.expectedDamage ?? 0
-    },
-    progressionConfig: args.context.progressionConfig
-  })
-
-  return {
-    result,
-    summary: summarizePlannerResult({
-      guildCode: args.guildCode,
-      memberCount: args.members.length,
-      result,
-      tokensRemainingSpendable: economy.tokensRemaining
+        displayName,
+        sessionsAt: [...prepared.sessionsAt],
+        tokenState: { ...prepared.tokenState },
+        seasonSpent: prepared.seasonSpent
+      }
     })
+    const result = planSeason({
+      players,
+      initialRaidState: context.raidState,
+      stageTemplates: context.stageTemplates,
+      options: {
+        snapshotAt: snapshotMs,
+        seasonEndAt: context.seasonEndMs,
+        stamina: {
+          max: MAX_TOKENS,
+          regenerationSeconds: TWELVE_HOURS_IN_SECONDS,
+          amountPerTick: 1
+        },
+        optionalSpendMinHpMultiplier: 1.25,
+        seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS
+      },
+      estimateDamage: ({ playerId, encounter }) => {
+        // Full cascade: player_target alone projects 0 without per-boss history.
+        const est = estimateDamage(context.damageModel, {
+          playerId,
+          bossName: encounter.bossName,
+          stageCode: encounter.stageCode,
+          encounterId: encounter.encounterId
+        })
+        return est.expectedDamage ?? 0
+      },
+      progressionConfig: context.progressionConfig
+    })
+
+    return {
+      result,
+      summary: summarizePlannerResult({
+        guildCode,
+        memberCount: members.length,
+        result,
+        tokensRemainingSpendable: Math.round(remaining)
+      })
+    }
   }
 }
 
@@ -160,39 +164,50 @@ export const summarizeProjectionContributions = (
   return allSessions.length > 0 ? summarizeMemberContributions(allSessions) : []
 }
 
-export const projectGuildWindow = (args: {
+export const createGuildProjector = (args: {
   guildCode: string
-  contexts: ProjectionContext[]
-  members: RosterStrategyMember[]
+  contexts: SeasonInputs[]
   lookbackDays: number
   sessionsPerDay: number
-}): RosterStrategyProjection => {
-  const seasonRows = args.contexts.map((context) => {
-    const projected = projectContext({
-      guildCode: args.guildCode,
+}) => {
+  const projectors = args.contexts.map((context) =>
+    createSeasonProjector(
       context,
-      members: args.members,
-      lookbackDays: args.lookbackDays,
-      sessionsPerDay: args.sessionsPerDay
-    })
-    return {
-      season: context.season,
-      seasonId: context.seasonId,
-      summary: projected.summary,
-      result: projected.result
-    }
-  })
-
-  return {
-    guildCode: args.guildCode,
-    aggregate: aggregateSummaries(
-      args.guildCode,
-      seasonRows.map((row) => row.summary)
-    ),
-    seasons: seasonRows.map(({ result: _result, ...row }) => row),
-    contributions: summarizeProjectionContributions(
-      seasonRows.map((row) => row.result)
+      args.lookbackDays,
+      args.sessionsPerDay,
+      args.guildCode
     )
+  )
+  return {
+    aggregate(members: RosterStrategyMember[]) {
+      return aggregateSummaries(
+        args.guildCode,
+        projectors.map((project) => project(members).summary)
+      )
+    },
+    full(members: RosterStrategyMember[]): RosterStrategyProjection {
+      const seasonRows = args.contexts.map((context, i) => {
+        const projected = projectors[i]!(members)
+        return {
+          season: context.season,
+          seasonId: context.seasonId,
+          summary: projected.summary,
+          result: projected.result
+        }
+      })
+
+      return {
+        guildCode: args.guildCode,
+        aggregate: aggregateSummaries(
+          args.guildCode,
+          seasonRows.map((row) => row.summary)
+        ),
+        seasons: seasonRows.map(({ result: _result, ...row }) => row),
+        contributions: summarizeProjectionContributions(
+          seasonRows.map((row) => row.result)
+        )
+      }
+    }
   }
 }
 

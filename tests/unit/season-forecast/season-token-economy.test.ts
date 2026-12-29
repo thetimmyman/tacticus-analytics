@@ -1,3 +1,4 @@
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { describe, it, expect } from 'vitest'
 import {
   computeSeasonTokenAggregates,
@@ -210,4 +211,128 @@ describe('computeSeasonTokenAggregates per-player emission', () => {
     expect(empty.players).toEqual([])
     expect(empty.memberCount).toBe(0)
   })
+})
+
+it('batches numeric inputs only and retains fractional rows and roster rounding', () => {
+  const args = {
+    ...BASE,
+    regenToEnd: 2.9,
+    daysRemaining: 0.375,
+    seasonMaxTokens: 4.5,
+    players: [
+      {
+        playerId: 'a',
+        displayName: 'Alpha',
+        bank: 0.25,
+        usedThisSeason: 1.9,
+        recentBattleCount: 0
+      },
+      {
+        playerId: 'b',
+        displayName: 'Beta',
+        bank: 0.25,
+        usedThisSeason: -1,
+        recentBattleCount: 0
+      },
+      { bank: 3, usedThisSeason: 4.9, recentBattleCount: 90 },
+      { bank: 3, usedThisSeason: 5, recentBattleCount: 0 }
+    ]
+  }
+  const expected = {
+    memberCount: 4,
+    tokensUsed: 10,
+    tokensRemaining: 5,
+    projectedWaste: 2,
+    playersAtCapRisk: 0,
+    players: [
+      {
+        playerId: 'a',
+        displayName: 'Alpha',
+        tokensUsed: 1,
+        tokensRemaining: 2.25,
+        projectedWaste: 0.75,
+        atCapRisk: false
+      },
+      {
+        playerId: 'b',
+        displayName: 'Beta',
+        tokensUsed: 0,
+        tokensRemaining: 2.25,
+        projectedWaste: 0.75,
+        atCapRisk: false
+      },
+      {
+        playerId: '',
+        displayName: '',
+        tokensUsed: 4,
+        tokensRemaining: 0.5,
+        projectedWaste: 0,
+        atCapRisk: false
+      },
+      {
+        playerId: '',
+        displayName: '',
+        tokensUsed: 5,
+        tokensRemaining: 0,
+        projectedWaste: 0,
+        atCapRisk: false
+      }
+    ]
+  }
+  expect(computeSeasonTokenAggregates(args)).toEqual(expected)
+  const calls: Float64Array[] = []
+  const valid = Float64Array.of(
+    10,
+    5,
+    1.5,
+    0,
+    1,
+    2.25,
+    0.75,
+    0,
+    2.25,
+    0.75,
+    4,
+    0.5,
+    0,
+    5,
+    0,
+    0
+  )
+  const solve_raid_assignments_json = () => ''
+  try {
+    registerWasmSolver({
+      solve_raid_assignments_json,
+      season_economy(rows) {
+        calls.push(rows)
+        return valid
+      }
+    })
+    expect(computeSeasonTokenAggregates(args)).toEqual(expected)
+    expect(calls).toEqual([
+      Float64Array.of(0.25, 1.9, 0, 0.25, -1, 0, 3, 4.9, 90, 3, 5, 0)
+    ])
+    const invalid = computeSeasonTokenAggregates({
+      ...args,
+      players: [
+        { bank: Infinity, usedThisSeason: NaN, recentBattleCount: Infinity }
+      ]
+    })
+    expect(invalid.tokensUsed).toBeNaN()
+    expect(invalid.players[0]?.tokensRemaining).toBeNaN()
+    expect(calls).toHaveLength(1)
+    for (const season_economy of [
+      () => valid.slice(1),
+      () => valid.slice().fill(0, 0, 1),
+      () => valid.slice().fill(NaN, 15),
+      () => {
+        throw Error('trap')
+      }
+    ]) {
+      registerWasmSolver({ solve_raid_assignments_json, season_economy })
+      expect(computeSeasonTokenAggregates(args)).toEqual(expected)
+    }
+  } finally {
+    registerWasmSolver(null)
+  }
 })

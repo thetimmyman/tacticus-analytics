@@ -1,6 +1,14 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
+  season_economy?(
+    rows: Float64Array,
+    regen: number,
+    days: number,
+    window: number,
+    cap: number,
+    daily: number
+  ): Float64Array
   progression_edges?(
     offsets: Uint32Array,
     units: Uint32Array,
@@ -575,6 +583,7 @@ export function plannerBatch<
     | 'aggregate_damage'
     | 'classify_players'
     | 'replay_tokens'
+    | 'season_economy'
     | 'team_swaps'
     | 'progression_edges'
 >(name: K): NonNullable<SolverWasmModule[K]> | null {

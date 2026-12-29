@@ -176,6 +176,7 @@ describe('generateSeasonPlanForGuild', () => {
   })
 
   it('passes current-season battle count into planner players as seasonSpent', async () => {
+    const economy = vi.fn(() => Float64Array.of(28, 0, 0, 0, 28, 0, 0))
     const replay = vi.fn(() => new Float64Array())
     const damage = vi.fn(() => new Float64Array())
     mocks.init.mockImplementationOnce(async () => {
@@ -183,6 +184,7 @@ describe('generateSeasonPlanForGuild', () => {
       registerWasmSolver({
         solve_raid_assignments_json: () => '',
         aggregate_damage: damage,
+        season_economy: economy,
         replay_tokens: replay
       })
       return true
@@ -233,7 +235,7 @@ describe('generateSeasonPlanForGuild', () => {
     const { generateSeasonPlanForGuild } =
       await import('@/app/lib/boss-assignments/season-planner/generate-season-plan')
 
-    await generateSeasonPlanForGuild({
+    const result = await generateSeasonPlanForGuild({
       guildCode: 'G1',
       season: '104',
       snapshotAt: '2026-07-08T12:00:00.000Z',
@@ -243,6 +245,17 @@ describe('generateSeasonPlanForGuild', () => {
     })
 
     expect(mocks.init).toHaveBeenCalledTimes(1)
+    expect(economy).toHaveBeenCalledTimes(1)
+    expect(result.per_player_pace).toEqual([
+      {
+        playerId: 'p1',
+        displayName: 'Player One',
+        tokensUsed: 28,
+        tokensRemaining: 0,
+        projectedWaste: 0,
+        atCapRisk: false
+      }
+    ])
     expect(damage).toHaveBeenCalledTimes(1)
     expect(replay).toHaveBeenCalledTimes(1)
     expect(mocks.planSeason).toHaveBeenCalled()
@@ -401,7 +414,41 @@ describe('generateSeasonPlanForGuild', () => {
     expect(JSON.stringify(planArgs?.options)).not.toContain('target')
   })
 
+  it('keeps the first equally beneficial replacement and formats its reasons', async () => {
+    const { generateRosterStrategy } =
+      await import('@/app/lib/boss-assignments/season-planner/roster-strategy')
+    mocks.planSeason.mockImplementation(({ players }) => ({
+      sessions: [],
+      finalRaidState: { stageCode: 'L1', loopIndex: 0 },
+      metrics: {
+        bossesDefeated: players.some(
+          (p: { playerId: string }) => p.playerId === 'c'
+        )
+          ? 1
+          : 0
+      }
+    }))
+    const result = await generateRosterStrategy({
+      targetGuildCode: 'G1',
+      season: '104',
+      snapshotAt: '2026-07-08T12:00:00.000Z',
+      includeInvestments: false
+    })
+    expect(result.optimizer).toMatchObject([
+      {
+        replacedPlayerId: 'a',
+        candidatePlayerId: 'c',
+        reasons: [
+          'Projected 1 additional clears',
+          '+0 damage/token',
+          expect.stringContaining('relevant recent samples')
+        ]
+      }
+    ])
+  })
+
   it('shares one cold batch across both guilds and optimizer swaps', async () => {
+    const economy = vi.fn(() => new Float64Array())
     const replay = vi.fn((_offsets: Uint32Array, _times: Float64Array) =>
       Float64Array.of(3, 0, 2, 39600)
     )
@@ -411,6 +458,7 @@ describe('generateSeasonPlanForGuild', () => {
       registerWasmSolver({
         solve_raid_assignments_json: () => '',
         aggregate_damage: damage,
+        season_economy: economy,
         replay_tokens: replay
       })
       return true
@@ -426,6 +474,7 @@ describe('generateSeasonPlanForGuild', () => {
     }
     const result = await generateRosterStrategy(request)
     expect(mocks.init).toHaveBeenCalledTimes(1)
+    expect(economy).not.toHaveBeenCalled()
     expect(damage).toHaveBeenCalledTimes(2)
     expect(replay).toHaveBeenCalledTimes(1)
     expect(replay.mock.calls[0]?.[1]).toHaveLength(1)

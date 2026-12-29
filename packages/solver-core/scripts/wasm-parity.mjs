@@ -1,3 +1,4 @@
+import { referenceEconomy } from './economy-reference.mjs'
 import { getTokenAvailability } from '../../../app/lib/calculations/token-calculation.ts'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
@@ -400,6 +401,23 @@ assert.deepEqual(
 assert.equal(classify(Float64Array.of(1, 2, 3), 2).length, 0)
 
 // Compare generated bindings with the app's independent date-based replay.
+const economy = plannerBatch('season_economy')
+assert.ok(economy)
+for (let i = 0; i < 100; i++) {
+  const input = Float64Array.from(
+    Array.from({ length: 1 + (i % 31) }, (_, j) => [
+      (j % 6) - 0.75,
+      ((i + j) % 33) - 0.1,
+      ((i * j) % 55) - 2
+    ]).flat()
+  )
+  const options = [i % 25, (i % 21) / 4, 1 + (i % 9), 28 + (i % 3) / 4, 2]
+  assert.deepEqual(
+    economy(input, ...options),
+    referenceEconomy(input, ...options)
+  )
+}
+
 const replay = plannerBatch('replay_tokens')
 assert.ok(replay)
 for (const start of [undefined, 0, 100]) {

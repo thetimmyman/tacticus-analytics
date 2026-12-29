@@ -28,7 +28,7 @@ import {
   candidateFit,
   isOptimizerDeltaBeneficial,
   optimizerEvaluationBudget,
-  projectGuildWindow,
+  createGuildProjector,
   replaceMember,
   summarizeProjectionContributions
 } from './project'
@@ -161,13 +161,14 @@ export async function generateRosterStrategy(args: {
     )
   )
 
-  const baseline = projectGuildWindow({
+  const target = createGuildProjector({
     guildCode: args.targetGuildCode,
     contexts: targetContexts,
-    members: targetMembers,
     lookbackDays,
     sessionsPerDay
   })
+
+  const baseline = target.full(targetMembers)
 
   let swap: RosterStrategySwapResult | null = null
   const outgoingPlayerId = normalizePlayerId(args.swap?.outgoingPlayerId)
@@ -222,27 +223,15 @@ export async function generateRosterStrategy(args: {
           incoming.playerId,
           outgoing
         )
-        const partnerBefore = projectGuildWindow({
+        const partner = createGuildProjector({
           guildCode: incoming.guildCode,
           contexts: partnerContexts,
-          members: partnerMembers,
           lookbackDays,
           sessionsPerDay
         })
-        const targetAfter = projectGuildWindow({
-          guildCode: args.targetGuildCode,
-          contexts: targetContexts,
-          members: targetAfterMembers,
-          lookbackDays,
-          sessionsPerDay
-        })
-        const partnerAfter = projectGuildWindow({
-          guildCode: incoming.guildCode,
-          contexts: partnerContexts,
-          members: partnerAfterMembers,
-          lookbackDays,
-          sessionsPerDay
-        })
+        const partnerBefore = partner.full(partnerMembers)
+        const targetAfter = target.full(targetAfterMembers)
+        const partnerAfter = partner.full(partnerAfterMembers)
         const targetDelta = diffStrategySummaries(
           targetAfter.aggregate,
           baseline.aggregate
@@ -295,39 +284,24 @@ export async function generateRosterStrategy(args: {
           break
         }
         evaluationCount += 1
-        const projected = projectGuildWindow({
-          guildCode: args.targetGuildCode,
-          contexts: targetContexts,
-          members: replaceMember(
-            targetMembers,
-            outgoing.playerId,
-            candidate.member
-          ),
-          lookbackDays,
-          sessionsPerDay
-        })
-        const delta = diffStrategySummaries(
-          projected.aggregate,
-          baseline.aggregate
+        const projected = target.aggregate(
+          replaceMember(targetMembers, outgoing.playerId, candidate.member)
         )
-        const row: StrategyOptimizerCandidate = {
+        const delta = diffStrategySummaries(projected, baseline.aggregate)
+        if (best && !(delta.score > best.delta.score)) continue
+        best = {
           candidatePlayerId: candidate.member.playerId,
           candidateDisplayName: candidate.member.displayName,
           candidateGuildCode: candidate.member.guildCode,
           replacedPlayerId: outgoing.playerId,
           replacedDisplayName: outgoing.displayName,
           baseline: baseline.aggregate,
-          projected: projected.aggregate,
+          projected,
           delta,
           fitDamage: candidate.fitDamage,
           sampleCount: candidate.sampleCount,
-          reasons: [
-            `Projected ${Math.max(0, delta.bossesDefeated)} additional clears`,
-            `+${Math.max(0, delta.tokenEfficiency).toLocaleString()} damage/token`,
-            `${candidate.sampleCount} relevant recent samples`
-          ]
+          reasons: []
         }
-        if (!best || row.delta.score > best.delta.score) best = row
       }
       if (best && isOptimizerDeltaBeneficial(best.delta)) evaluated.push(best)
       if (budgetExhausted) break
@@ -339,7 +313,16 @@ export async function generateRosterStrategy(args: {
       )
     }
 
-    optimizer = rankOptimizerCandidates(evaluated, optimizerLimit)
+    optimizer = rankOptimizerCandidates(evaluated, optimizerLimit).map(
+      (row) => ({
+        ...row,
+        reasons: [
+          `Projected ${Math.max(0, row.delta.bossesDefeated)} additional clears`,
+          `+${Math.max(0, row.delta.tokenEfficiency).toLocaleString()} damage/token`,
+          `${row.sampleCount} relevant recent samples`
+        ]
+      })
+    )
   }
 
   const investments =

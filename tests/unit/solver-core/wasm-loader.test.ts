@@ -378,6 +378,10 @@ describe('solver-core WASM parity script', () => {
     __dirname,
     '../../../app/lib/calculations/token-calculation.ts'
   )
+  const economyReference = resolve(
+    __dirname,
+    '../../../packages/solver-core/scripts/economy-reference.mjs'
+  )
   const progressionExport = `function progression_edges(offsets, units, damage) {
     if (units.includes(0)) return new Uint32Array()
     const rows = Array.from(damage, (_, i) => new Set(units.slice(offsets[i], offsets[i+1])))
@@ -597,6 +601,7 @@ export ${playerTokenExport}
 export ${aggregateExport}
 export ${classifyExport}
 import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).href)}
+export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileURL(economyReference).href)}
 export ${replayExport}
 export ${swapExport}
 export ${progressionExport}
@@ -636,6 +641,7 @@ exports.stage_player_tokens = ${playerTokenExport}
 exports.aggregate_damage = ${aggregateExport}
 exports.classify_players = ${classifyExport}
 const {getTokenAvailability} = require(${JSON.stringify(calculator)})
+exports.season_economy = require(${JSON.stringify(economyReference)}).referenceEconomy
 exports.replay_tokens = ${replayExport}
 exports.team_swaps = ${swapExport}
 exports.progression_edges = ${progressionExport}
