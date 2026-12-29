@@ -1,3 +1,4 @@
+import { eligibleLoopBatch } from './boss-loops'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { initNodeSolver } from '../boss-assignments/init-node-solver'
 import { eligibleHourlyBatch } from './boss-hourly'
@@ -82,6 +83,7 @@ export const getBossCombatMetricsForEncounter = async (
       return null
     }
 
+    if (eligibleLoopBatch(data.length)) await initNodeSolver()
     return calculateBossCombatMetrics(data as unknown as BossBattleRecord[])
   } catch (error) {
     logger.warn(

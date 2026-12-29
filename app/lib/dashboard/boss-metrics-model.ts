@@ -1,3 +1,4 @@
+import { buildLoopSummaries } from './boss-loops'
 import {
   getRarityPrefix,
   normalizeRarity
@@ -10,11 +11,9 @@ import type {
   LandingPageBossOverview
 } from './home-summary-types'
 import {
-  parseTimestampSafe,
   readNumericProp,
   readStringProp,
   toNonNegativeNumberOrNull,
-  toNullableNumber,
   toNumber,
   toPositiveNumberOrNull
 } from './_internal/coercion'
@@ -55,18 +54,6 @@ export type BossBattleRecord = Partial<
 
 export type BossTimeRecord = BossBattleRecord &
   Partial<Pick<EotGrRow, 'Name' | 'rarity' | 'encounterId'>>
-
-interface BossLoopSummary {
-  set: number
-  loopIndex: number
-  sequence: number
-  displayLoop: number
-  tokens: number
-  firstStart: number | null
-  lastEnd: number | null
-  defeated: boolean
-  totalDamage: number
-}
 
 export const buildBossOverview = (
   snapshotBoss?: Record<string, unknown> | null,
@@ -134,121 +121,6 @@ export const buildBossOverview = (
     encounterId
   }
 }
-
-const buildLoopSummaries = (records: BossBattleRecord[]): BossLoopSummary[] => {
-  if (records.length === 0) return []
-  const buckets = new Map<
-    string,
-    { set: number; loopIndex: number; records: BossBattleRecord[] }
-  >()
-  for (const record of records) {
-    const parsedLoop =
-      typeof record.loopIndex === 'number'
-        ? record.loopIndex
-        : typeof record.loopIndex === 'string'
-          ? Number.parseInt(record.loopIndex, 10)
-          : null
-    const loopIndex =
-      parsedLoop !== null && Number.isFinite(parsedLoop)
-        ? Math.trunc(parsedLoop)
-        : 0
-    const setCandidate = toNonNegativeNumberOrNull(record.set ?? null)
-    const set = setCandidate !== null ? Math.trunc(setCandidate) : 0
-    const key = `${set}|${loopIndex}`
-    const bucket = buckets.get(key)
-    if (bucket) bucket.records.push(record)
-    else buckets.set(key, { set, loopIndex, records: [record] })
-  }
-
-  const entries = [...buckets.values()].sort(
-    (a, b) => a.loopIndex - b.loopIndex || a.set - b.set
-  )
-  const loopsBySet = new Map<number, number[]>()
-  for (const entry of entries) {
-    loopsBySet.set(entry.set, [
-      ...(loopsBySet.get(entry.set) ?? []),
-      entry.loopIndex
-    ])
-  }
-  const normalizationBySet = new Map<
-    number,
-    { hasZeroBased: boolean; isSkipping: boolean }
-  >()
-  for (const [set, loops] of loopsBySet) {
-    const sorted = loops.filter(Number.isFinite).sort((a, b) => a - b)
-    normalizationBySet.set(set, {
-      hasZeroBased: sorted.includes(0),
-      // Some API tier values step by 2.
-      isSkipping:
-        sorted.length >= 2 &&
-        sorted.every(
-          (loop, index) => index === 0 || loop === sorted[index - 1]! + 2
-        )
-    })
-  }
-
-  return entries.map((entry, sequence) => {
-    const sorted = [...entry.records].sort(
-      (a, b) => timestampForSort(a) - timestampForSort(b)
-    )
-    const starts = sorted
-      .map(
-        (row) =>
-          parseTimestampSafe(row.startedOn) ??
-          parseTimestampSafe(row.timestamp) ??
-          parseTimestampSafe(row.completedOn)
-      )
-      .filter((value): value is number => value !== null)
-    const ends = sorted
-      .map(
-        (row) =>
-          parseTimestampSafe(row.completedOn) ??
-          parseTimestampSafe(row.timestamp) ??
-          parseTimestampSafe(row.startedOn)
-      )
-      .filter((value): value is number => value !== null)
-    const totalDamage = sorted.reduce(
-      (sum, row) => sum + toNumber(row.damageDealt),
-      0
-    )
-    const finalRemaining = toNullableNumber(sorted.at(-1)?.remainingHp ?? null)
-    // Includes 0: maxHp=0 rows must classify as defeated, or they become phantom current loops.
-    const maxHp = toNullableNumber(
-      sorted.find((row) => typeof row.maxHp === 'number')?.maxHp ?? null
-    )
-    const normalization = normalizationBySet.get(entry.set) ?? {
-      hasZeroBased: false,
-      isSkipping: false
-    }
-    const displayLoop = normalization.isSkipping
-      ? Math.floor(entry.loopIndex / 2) + 1
-      : normalization.hasZeroBased
-        ? entry.loopIndex + 1
-        : Math.max(entry.loopIndex, 0)
-    return {
-      set: entry.set,
-      loopIndex: entry.loopIndex,
-      sequence,
-      displayLoop,
-      tokens: sorted.length,
-      firstStart: starts.length > 0 ? Math.min(...starts) : null,
-      lastEnd: ends.length > 0 ? Math.max(...ends) : null,
-      defeated:
-        finalRemaining !== null
-          ? finalRemaining <= 0
-          : maxHp !== null
-            ? totalDamage >= maxHp
-            : false,
-      totalDamage
-    }
-  })
-}
-
-const timestampForSort = (row: BossBattleRecord): number =>
-  parseTimestampSafe(row.completedOn) ??
-  parseTimestampSafe(row.timestamp) ??
-  parseTimestampSafe(row.startedOn) ??
-  0
 
 export const calculateBossCombatMetrics = (
   records: BossBattleRecord[],

@@ -2,6 +2,7 @@ import { compareGuildReplay } from './guild-replay-parity.mjs'
 import { compareHerald } from './herald-parity.mjs'
 import { compareEncounterMeans } from './encounter-parity.mjs'
 import { compareBossHourly } from './boss-hourly-parity.mjs'
+import { compareBossLoops } from './boss-loops-parity.mjs'
 import {
   compareWarReader,
   compareWarTeams,
@@ -931,6 +932,7 @@ if (!wasmSpecifier) {
   timeWarTeams(warTeam)
   const encounterMeans = plannerBatch('encounter_means')
   const hourly = plannerBatch('boss_hourly')
+  const loopsBatch = plannerBatch('boss_loops')
   const herald = plannerBatch('herald_top')
   const guildReplayBatch = plannerBatch('guild_replay')
   compareOfficerChoices(
@@ -939,6 +941,8 @@ if (!wasmSpecifier) {
   )
   registerWasmSolver(null)
   compareBossHourly(hourly)
+  registerWasmSolver(null)
+  compareBossLoops(loopsBatch)
   registerWasmSolver(null)
   compareHerald(herald)
   registerWasmSolver(null)

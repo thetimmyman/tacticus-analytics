@@ -189,3 +189,63 @@ describe('boss metrics model', () => {
     ).toBe(200)
   })
 })
+
+describe('encounter loop batch', () => {
+  it('accepts a valid summary without re-parsing the history', () => {
+    const startedOn = '2025-01-01T00:00:00Z'
+    const time = Date.parse(startedOn)
+    const rows = Array(128).fill({ startedOn, damageDealt: 2, remainingHp: 0 })
+    const expected = calculateBossCombatMetrics(rows, time)
+    const boss_loops = vi.fn(
+      (_input: Float64Array) =>
+        new Float64Array([0, 0, 1, 128, time, time, 1, 256])
+    )
+    registerWasmSolver({ solve_raid_assignments_json: () => '', boss_loops })
+    const parse = vi.spyOn(Date, 'parse')
+    try {
+      expect(calculateBossCombatMetrics(rows, time)).toEqual(expected)
+      expect(parse).toHaveBeenCalledTimes(128)
+      expect(boss_loops).toHaveBeenCalledTimes(1)
+      expect(Array.from(boss_loops.mock.calls[0]![0].slice(-7))).toEqual([
+        0,
+        0,
+        time,
+        time,
+        2,
+        0,
+        NaN
+      ])
+    } finally {
+      parse.mockRestore()
+      registerWasmSolver(null)
+    }
+  })
+  it('uses one batch for a large history and retries invalid output locally', () => {
+    const hit = { damageDealt: 3, maxHp: 0, loopIndex: 2, set: 1 }
+    const rows = Array(128).fill(hit)
+    const expected = calculateBossCombatMetrics(rows)
+    expect(expected?.averageTokensToKill).toBe(128)
+    const boss_loops = vi.fn(
+      (_rows: Float64Array) =>
+        new Float64Array([1, 2, 2, 127, NaN, NaN, 1, 381])
+    )
+    registerWasmSolver({ solve_raid_assignments_json: () => '', boss_loops })
+    try {
+      calculateBossCombatMetrics([hit])
+      expect(boss_loops).not.toHaveBeenCalled()
+      expect(calculateBossCombatMetrics(rows)).toEqual(expected)
+      expect(boss_loops).toHaveBeenCalledTimes(1)
+      boss_loops.mockImplementation(() => {
+        throw new Error('trap')
+      })
+      expect(calculateBossCombatMetrics(rows)).toEqual(expected)
+      expect(
+        calculateBossCombatMetrics([...rows, { ...hit, damageDealt: 0.5 }])
+          ?.averageTokensToKill
+      ).toBe(129)
+      expect(boss_loops).toHaveBeenCalledTimes(2)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+})
