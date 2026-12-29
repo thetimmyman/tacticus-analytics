@@ -16,6 +16,13 @@ export interface SolverWasmModule {
   saved_stage_medians?(rows: Float64Array, season: number): Float64Array
   boss_actuals?(rows: Float64Array, hp: Float64Array): Float64Array
   target_token_history?(hits: Float64Array, slots: Float64Array): Float64Array
+  guild_token_performance?(
+    baseline: Float64Array,
+    slots: Float64Array,
+    players: Float64Array,
+    bosses: Uint32Array,
+    loops: number
+  ): Float64Array
   player_history?(
     rows: Float64Array,
     seasons: number,
@@ -839,6 +846,7 @@ export function plannerBatch<
     | 'saved_stage_medians'
     | 'boss_actuals'
     | 'target_token_history'
+    | 'guild_token_performance'
     | 'season_events'
     | 'spend_windows'
     | 'boss_hourly'

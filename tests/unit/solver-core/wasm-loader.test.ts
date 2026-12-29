@@ -103,6 +103,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('saved_stage_medians')).toBeNull()
     expect(plannerBatch('boss_actuals')).toBeNull()
     expect(plannerBatch('target_token_history')).toBeNull()
+    expect(plannerBatch('guild_token_performance')).toBeNull()
     expect(plannerBatch('recap_scores')).toBeNull()
     expect(plannerBatch('recap_stages')).toBeNull()
     expect(plannerBatch('recap_activity')).toBeNull()
@@ -584,6 +585,11 @@ function saved_stage_medians(rows, season) {
 function boss_actuals(rows, hp) {
   if (rows.length !== 25 || hp.length !== 2) return new Float64Array()
   return Float64Array.of(5, 1, 18, 1, 0, 8, 2)
+}
+function guild_token_performance(hits, slots, players, groups, loops) {
+  if (hits.length !== 24 || slots.length !== 16 || players.length !== 20 ||
+      groups.length !== 3 || loops !== 1) return new Float64Array()
+  return Float64Array.of(150,1,6,6,1,500,1,5,12.5,3,45,1,9,9,1,500,2,20,12.5,3,25,1,20,1,0,0,25,1)
 }
 function target_token_history(hits, slots) {
   if (hits.length !== 12 || slots.length !== 10) return new Float64Array()
@@ -1069,7 +1075,7 @@ export ${upgradeExport}
 export ${groupsExport}
 export ${sweepExport}
 ${scoreExports}
-export { saved_stage_medians, boss_actuals, target_token_history }
+export { saved_stage_medians, boss_actuals, target_token_history, guild_token_performance }
 export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
@@ -1150,6 +1156,7 @@ exports.war_zone_captures = war_zone_captures
 exports.saved_stage_medians = saved_stage_medians
 exports.boss_actuals = boss_actuals
 exports.target_token_history = target_token_history
+exports.guild_token_performance = guild_token_performance
 exports.recap_scores = recap_scores
 exports.recap_stages = recap_stages
 exports.recap_activity = recap_activity

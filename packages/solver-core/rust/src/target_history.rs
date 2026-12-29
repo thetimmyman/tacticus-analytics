@@ -1,5 +1,45 @@
 // Two rarities, five sets each, main and both prime encounters.
-const COHORTS: usize = 2 * 5 * 3;
+pub(super) const COHORTS: usize = 2 * 5 * 3;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Damage {
+    total: f64,
+    pub attacks: usize,
+}
+
+impl Damage {
+    pub fn add(&mut self, damage: f64) {
+        self.total += damage;
+        self.attacks += 1;
+    }
+
+    pub fn average(self) -> f64 {
+        self.total / self.attacks.max(1) as f64
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Cohort {
+    tokens: f64,
+    bosses: usize,
+    pub samples: usize,
+}
+
+impl Cohort {
+    // Every boss contributes once, regardless of its sample size. Keep
+    // division and insertion order stable before the caller rounds up.
+    pub fn include(&mut self, hp: f64, damage: Damage) -> Option<f64> {
+        let tokens = hp / damage.average();
+        self.tokens += tokens;
+        self.bosses += 1;
+        self.samples += damage.attacks;
+        (tokens > 0. && self.tokens.is_finite()).then_some(tokens)
+    }
+
+    pub fn mean(self) -> f64 {
+        self.tokens / self.bosses.max(1) as f64
+    }
+}
 
 /// Hits are (slot index, non-sweep damage). Slots are (cohort, HP) in
 /// first-hit order. Return the hit count, damage means, then cohort means.
@@ -16,49 +56,35 @@ pub fn target_token_history(hits: &[f64], slots: &[f64]) -> Vec<f64> {
         return vec![];
     }
 
-    let mut totals = vec![(0., 0usize); slots.len()];
+    let mut totals = vec![Damage::default(); slots.len()];
     for &[index, damage] in hits {
         let i = index as usize;
         if i >= slots.len() || index != i as f64 || !damage.is_finite() || damage <= 0. {
             return vec![];
         }
-        totals[i].0 += damage;
-        totals[i].1 += 1;
+        totals[i].add(damage);
     }
 
     let mut output = Vec::with_capacity(1 + slots.len() + COHORTS);
     output.push(hits.len() as f64);
-    let mut cohorts = [(0., 0usize); COHORTS];
-    for (&[cohort, hp], (damage, attacks)) in slots.iter().zip(totals) {
+    let mut cohorts = [Cohort::default(); COHORTS];
+    for (&[cohort, hp], damage) in slots.iter().zip(totals) {
         let i = cohort as usize;
         if i >= COHORTS
             || cohort != i as f64
             || !hp.is_finite()
             || hp < 0.
-            || attacks == 0
-            || !damage.is_finite()
+            || damage.attacks == 0
+            || !damage.average().is_finite()
         {
             return vec![];
         }
-        let average = damage / attacks as f64;
-        output.push(average);
-        if hp > 0. {
-            // Every boss contributes once, regardless of the size of its sample.
-            // Preserve division and insertion order before the caller rounds up.
-            let tokens = hp / average;
-            if !tokens.is_finite() || tokens <= 0. {
-                return vec![];
-            }
-            cohorts[i].0 += tokens;
-            cohorts[i].1 += 1;
-        }
-    }
-    for (sum, count) in cohorts {
-        if !sum.is_finite() {
+        output.push(damage.average());
+        if hp > 0. && cohorts[i].include(hp, damage).is_none() {
             return vec![];
         }
-        output.push(sum / count.max(1) as f64);
     }
+    output.extend(cohorts.map(Cohort::mean));
     output
 }
 

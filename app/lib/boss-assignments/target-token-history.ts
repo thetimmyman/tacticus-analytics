@@ -31,7 +31,7 @@ type Batch = NonNullable<SolverWasmModule['target_token_history']>
 // Three encounters per set, five sets per rarity. Unsupported input goes
 // through the original string keys, never an adjacent rarity or encounter.
 const COHORTS = 30
-function cohortIndex(rarity: Rarity, set: number, eid: number): number {
+export function cohortIndex(rarity: Rarity, set: number, eid: number): number {
   if (
     !Number.isInteger(set) ||
     set < 1 ||

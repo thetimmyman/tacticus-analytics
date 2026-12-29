@@ -13,6 +13,11 @@ import {
 } from '@/app/lib/boss-assignments/performance-score'
 import { buildPerLoopEntries } from '@/app/lib/boss-assignments/token-performance-loop'
 import { performanceTotals } from '@/app/lib/boss-assignments/token-performance-batch'
+import {
+  guildPerformanceBatch,
+  type PerformanceBaseline
+} from '@/app/lib/boss-assignments/guild-performance-batch'
+import { fallbackPerformance } from '@/app/lib/boss-assignments/token-performance-fallback'
 import { isSweepRow } from '@/app/lib/calculations/utils/sweep-helpers'
 import {
   selectSeasonScoped,
@@ -76,6 +81,68 @@ export interface GuildTokenPerformanceOptions {
     activeCurrentPlayers?: Set<string>
     officerTargetsByBossKey?: Record<string, number>
   }
+}
+
+interface BossAgg {
+  bossKey: string
+  rarity: 'Legendary' | 'Mythic'
+  set: number
+  encounterId: number
+  bossHp: number
+  totalDamage: number
+  totalAttacks: number
+}
+
+function referenceBaselines(bossAggByKey: Map<string, BossAgg>) {
+  const results = new Map<string, PerformanceBaseline>()
+  const cohortAccum = new Map<
+    string,
+    { tokenSum: number; bossCount: number; attackCount: number }
+  >()
+
+  bossAggByKey.forEach((agg) => {
+    const baseline: PerformanceBaseline = {
+      bossHp: agg.bossHp,
+      encounterId: agg.encounterId,
+      perBossTokens: null,
+      perBossSampleCount: 0,
+      guildCohort: null
+    }
+    results.set(agg.bossKey, baseline)
+    if (agg.totalAttacks <= 0 || agg.totalDamage <= 0) return
+    const guildAvgDamage = agg.totalDamage / agg.totalAttacks
+    const expectedTokens = agg.bossHp / guildAvgDamage
+    if (!Number.isFinite(expectedTokens) || expectedTokens <= 0) return
+
+    baseline.perBossTokens = expectedTokens
+    baseline.perBossSampleCount = agg.totalAttacks
+    // Encounter-scoped: primes have far lower HP than their main.
+    const cohortKey = `${agg.rarity}_${agg.set}_${agg.encounterId}`
+    const existing = cohortAccum.get(cohortKey) ?? {
+      tokenSum: 0,
+      bossCount: 0,
+      attackCount: 0
+    }
+    existing.tokenSum += expectedTokens
+    existing.bossCount += 1
+    existing.attackCount += agg.totalAttacks
+    cohortAccum.set(cohortKey, existing)
+  })
+
+  results.forEach((baseline, bossKey) => {
+    const match = bossKey.match(/_([ML])(\d+)$/)
+    if (!match) return
+    const value = cohortAccum.get(
+      `${match[1] === 'M' ? 'Mythic' : 'Legendary'}_${parseInt(match[2]!, 10)}_${baseline.encounterId}`
+    )
+    if (value) {
+      baseline.guildCohort = {
+        meanTokensToKill: value.tokenSum / value.bossCount,
+        sampleCount: value.attackCount
+      }
+    }
+  })
+  return results
 }
 
 export async function getGuildTokenPerformance(
@@ -236,20 +303,17 @@ export async function getGuildTokenPerformance(
       clusterDamageData = data as DamageRow[] | null
     }
 
-    interface BossAgg {
-      bossName: string
-      bossKey: string
-      rarity: 'Legendary' | 'Mythic'
-      set: number
-      encounterId: number
-      bossHp: number
-      totalDamage: number
-      totalAttacks: number
-    }
-
     const baselineDamageData: DamageRow[] | null | undefined = useCluster
       ? clusterDamageData
       : damageData
+    if (!baselineDamageData?.length || !damageData?.length) return {}
+
+    const matchesSeason = (
+      row: DamageRow
+    ): row is DamageRow & { Name: string } =>
+      !!row.Name &&
+      !!row.Season &&
+      row.Season === (seasonOverride || mostRecentSeasonPerBoss[row.Name])
 
     const lookupBossHp = (name: string, bossKey: string): number =>
       lookupBossHpByName(name, bossKey, bossHpData?.byBossName ?? {})
@@ -257,13 +321,9 @@ export async function getGuildTokenPerformance(
     // Primes use the max observed `maxHp`, else the constants keyed by the paired main.
     const rowMaxHpByBossKey = new Map<string, number>()
     const mainBossNameByRaritySet = new Map<string, string>()
-    if (includePrimes) {
-      baselineDamageData?.forEach((row) => {
-        if (!row.Name || !row.Season) return
-        const seasonMatch = seasonOverride
-          ? row.Season === seasonOverride
-          : row.Season === mostRecentSeasonPerBoss[row.Name]
-        if (!seasonMatch) return
+    const indexPrimeHp = () => {
+      baselineDamageData.forEach((row) => {
+        if (!matchesSeason(row)) return
         const rarity = row.rarity === 'Mythic' ? 'Mythic' : 'Legendary'
         const setNum = (row.set ?? 0) + 1
         const rarityPrefix = rarity === 'Mythic' ? 'M' : 'L'
@@ -283,6 +343,17 @@ export async function getGuildTokenPerformance(
       byBossName: {},
       primes: bossHpData?.primes ?? {}
     }
+    let batch = await guildPerformanceBatch(
+      baselineDamageData.length,
+      damageData.length,
+      lookupBossHp,
+      (name, level, encounter) =>
+        includePrimes
+          ? (getPrimeBossMaxHp(primeHpFallbackData, name, level, encounter) ??
+            0)
+          : 0
+    )
+    if (!batch && includePrimes) indexPrimeHp()
 
     const bossAggByKey = new Map<string, BossAgg>()
 
@@ -291,7 +362,7 @@ export async function getGuildTokenPerformance(
     const bossKeys: string[] = []
     const groupLimits: [number, number][] = []
     const loopLimits: [number, number][] = []
-    const rows = new Float64Array((damageData?.length ?? 0) * 4)
+    const rows = new Float64Array(damageData.length * 4)
     let offset = 0
     const playerMetaByKey = new Map<
       string,
@@ -335,7 +406,6 @@ export async function getGuildTokenPerformance(
       let agg = existing
       if (!agg) {
         agg = {
-          bossName: name,
           bossKey,
           rarity,
           set: setNum,
@@ -351,19 +421,28 @@ export async function getGuildTokenPerformance(
     }
 
     const visit = (row: DamageRow, baseline: boolean, player: boolean) => {
-      if (!row.Name || !row.Season) return
       if (!includePrimes && (row.encounterId ?? 0) !== 0) return
-      const seasonMatch = seasonOverride
-        ? row.Season === seasonOverride
-        : row.Season === mostRecentSeasonPerBoss[row.Name]
-      if (!seasonMatch) return
+      if (!matchesSeason(row)) return
 
       const damage = row.damageDealt ?? 0
       const sweep = isSweepRow(row)
       const rarity = row.rarity === 'Mythic' ? 'Mythic' : 'Legendary'
       const setNum = (row.set ?? 0) + 1
-      const bossKey = `${row.Name}_${rarity === 'Mythic' ? 'M' : 'L'}${setNum}`
-      if (baseline && !sweep)
+      const indexed =
+        baseline && batch
+          ? batch.add(
+              row.Name,
+              rarity,
+              setNum,
+              row.encounterId ?? 0,
+              row.maxHp ?? 0,
+              damage,
+              sweep
+            )
+          : null
+      const bossKey =
+        indexed ?? `${row.Name}_${rarity === 'Mythic' ? 'M' : 'L'}${setNum}`
+      if (baseline && !batch && !sweep)
         recordBaseline(
           row.Name,
           bossKey,
@@ -419,64 +498,51 @@ export async function getGuildTokenPerformance(
     }
 
     // Guild comparisons share the same pass. Cluster rows only supply baselines.
-    if (useCluster) clusterDamageData?.forEach((row) => visit(row, true, false))
-    damageData?.forEach((row) => visit(row, !useCluster, true))
-    if (!offset || !bossAggByKey.size) return {}
-    const references = Float64Array.from(bossKeys, (key) => {
-      const agg = bossAggByKey.get(key)
-      return agg && agg.totalDamage > 0 ? agg.totalDamage / agg.totalAttacks : 0
-    })
-    const totals = await performanceTotals(
-      rows.subarray(0, offset),
-      references,
-      groupLimits.concat(loopLimits)
-    )
-
-    const guildExpectedTokensByBoss = new Map<
-      string,
-      { tokens: number; sampleCount: number }
-    >()
-    const cohortAccum = new Map<
-      string,
-      { tokenSum: number; bossCount: number; attackCount: number }
-    >()
-
-    bossAggByKey.forEach((agg) => {
-      if (agg.totalAttacks <= 0 || agg.totalDamage <= 0) return
-      const guildAvgDamage = agg.totalDamage / agg.totalAttacks
-      const expectedTokens = agg.bossHp / guildAvgDamage
-      if (!Number.isFinite(expectedTokens) || expectedTokens <= 0) return
-
-      guildExpectedTokensByBoss.set(agg.bossKey, {
-        tokens: expectedTokens,
-        sampleCount: agg.totalAttacks
+    if (useCluster) baselineDamageData.forEach((row) => visit(row, true, false))
+    damageData.forEach((row) => visit(row, !useCluster, true))
+    if (!offset) return {}
+    const players = rows.subarray(0, offset)
+    const limits = groupLimits.concat(loopLimits)
+    let reduced = batch?.reduce(players, bossKeys, limits)
+    if (!reduced) {
+      const retry = !!batch
+      if (retry) {
+        // Rebuild only the comparison side. Never double-count player hits
+        // or try another WASM export after a bad result.
+        batch = null
+        if (includePrimes) indexPrimeHp()
+        baselineDamageData.forEach((row) => visit(row, true, false))
+      }
+      if (!bossAggByKey.size) return {}
+      const references = Float64Array.from(bossKeys, (key) => {
+        const agg = bossAggByKey.get(key)
+        return agg && agg.totalDamage > 0
+          ? agg.totalDamage / agg.totalAttacks
+          : 0
       })
-      // Encounter-scoped: primes have far lower HP than their main.
-      const cohortKey = `${agg.rarity}_${agg.set}_${agg.encounterId}`
-      const existing = cohortAccum.get(cohortKey) ?? {
-        tokenSum: 0,
-        bossCount: 0,
-        attackCount: 0
-      }
-      existing.tokenSum += expectedTokens
-      existing.bossCount += 1
-      existing.attackCount += agg.totalAttacks
-      cohortAccum.set(cohortKey, existing)
-    })
+      const totals = retry
+        ? fallbackPerformance(players, references, loopLimits.length)
+        : await performanceTotals(players, references, limits)
+      reduced = { totals, baselines: referenceBaselines(bossAggByKey) }
+    }
 
-    const cohortMeans = new Map<
+    const { totals, baselines } = reduced
+    const targets = new Map<
       string,
-      { meanTokensToKill: number; sampleCount: number }
-    >()
-    cohortAccum.forEach((value, key) => {
-      if (value.bossCount > 0) {
-        cohortMeans.set(key, {
-          meanTokensToKill: value.tokenSum / value.bossCount,
-          sampleCount: value.attackCount
-        })
+      {
+        bossHp: number
+        encounterId: number
+        resolved: ReturnType<typeof resolveExpectedTokens>
       }
+    >()
+    baselines.forEach(({ bossHp, encounterId, ...baseline }, key) => {
+      const resolved = resolveExpectedTokens({
+        ...baseline,
+        officerTargetTokens:
+          officerTargetsByBossKey[`${key}_${encounterId}`] ?? null
+      })
+      targets.set(key, { bossHp, encounterId, resolved })
     })
-
     const resultEntries: Array<[string, TokenPerformanceData[string]]> = []
     playerBuckets.forEach((bosses, playerKey) => {
       const playerMeta = playerMetaByKey.get(playerKey)
@@ -497,25 +563,9 @@ export async function getGuildTokenPerformance(
           count: totals[bucket.index * 2 + 1]!
         }
         if (data.count <= 0) return
-        const agg = bossAggByKey.get(bossKey)
+        const agg = targets.get(bossKey)
         if (!agg) return
-        const perBoss = guildExpectedTokensByBoss.get(bossKey)
-        const rarityMatch = bossKey.match(/_([ML])(\d+)$/)
-        const rarityPrefix = rarityMatch?.[1]
-        const setNumber = rarityMatch?.[2]
-        const cohortKey =
-          rarityPrefix && setNumber
-            ? `${rarityPrefix === 'M' ? 'Mythic' : 'Legendary'}_${parseInt(setNumber, 10)}_${agg.encounterId}`
-            : null
-        const cohort = cohortKey ? cohortMeans.get(cohortKey) : null
-
-        const resolved = resolveExpectedTokens({
-          officerTargetTokens:
-            officerTargetsByBossKey[`${bossKey}_${agg.encounterId}`] ?? null,
-          perBossTokens: perBoss?.tokens ?? null,
-          perBossSampleCount: perBoss?.sampleCount ?? 0,
-          guildCohort: cohort ?? null
-        })
+        const { resolved } = agg
 
         const scored = computePerformanceScoreAggregate({
           actualDamage: data.total,

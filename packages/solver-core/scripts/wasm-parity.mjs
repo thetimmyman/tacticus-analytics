@@ -1,4 +1,5 @@
 import { compareGuildAnalysis } from './guild-parity.mjs'
+import { checkGuildPerformance } from './guild-performance-parity.mjs'
 import { compareAttempts } from './history-attempts-parity.mjs'
 import { comparePlanning } from './planning-history-parity.mjs'
 import { compareGroups } from './optimizer-groups-parity.mjs'
@@ -948,6 +949,7 @@ assert.deepEqual(
   bossActuals(Float64Array.of(0, 0, Infinity, 1, 0), Float64Array.of(1)),
   new Float64Array()
 )
+checkGuildPerformance(plannerBatch('guild_token_performance'))
 const targetHistory = plannerBatch('target_token_history')
 assert.ok(targetHistory, 'Missing target_token_history')
 const targetMeans = new Float64Array(36)
