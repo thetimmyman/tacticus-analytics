@@ -44,19 +44,25 @@ function batchRanking(
   }
   try {
     const result = batch(input, benchmark ?? NaN)
+    if (!(result instanceof Uint32Array) || result.length !== 8) return null
+    const above = result[7]
     if (
-      !(result instanceof Uint32Array) ||
-      result.length !== 8 ||
-      result.subarray(0, 7).some((i) => i >= matches.length) ||
-      new Set(result.subarray(0, 5)).size !== 5 ||
-      result[7] > (benchmark == null ? 0 : matches.length)
+      above === undefined ||
+      above > (benchmark == null ? 0 : matches.length) ||
+      new Set(result.subarray(0, 5)).size !== 5
     )
       return null
+    const rows: SeasonalHubReplayRow[] = []
+    for (const index of result.subarray(0, 7)) {
+      const row = matches[index]?.row
+      if (!row) return null
+      rows.push(row)
+    }
     return {
-      top: Array.from(result.subarray(0, 5), (i) => matches[i].row),
-      topReplay: matches[result[5]].row,
-      highestDamageVideo: matches[result[6]].row,
-      replaysAboveMetaAtlasBenchmark: result[7]
+      top: rows.slice(0, 5),
+      topReplay: rows[5],
+      highestDamageVideo: rows[6],
+      replaysAboveMetaAtlasBenchmark: above
     }
   } catch {
     return null

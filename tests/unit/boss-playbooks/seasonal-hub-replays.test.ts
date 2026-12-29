@@ -244,6 +244,8 @@ it('matches the fallback for pins, damage ties, teams outside the top five and b
   expect(calls).toBe(1)
   for (const broken of [
     () => Uint32Array.of(0),
+    () => Uint32Array.of(0, 1, 2, 3, 4, 0, 150, 0),
+    () => Uint32Array.of(0, 1, 2, 3, 4, 0, 1, 151),
     () => Uint32Array.of(0, 1, 2, 3, 4, 150, 0, 0),
     () => {
       throw new Error('trap')
