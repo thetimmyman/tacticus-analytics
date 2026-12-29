@@ -162,7 +162,7 @@ pub fn season_scores(lengths: &[u32], rows: &[f64], finishes: &[f64]) -> Vec<f64
         let values = &adjusted[start * 4..end * 4];
         let mut hits = 0.;
         let mut weighted = 0.;
-        for (target, pair) in targets[start..end].iter().zip(values.chunks_exact(4)) {
+        for (target, pair) in targets[start..end].iter().zip(values.as_chunks::<4>().0) {
             let reference = target[2];
             let count = pair[1];
             if reference > 0. && count > 0. {

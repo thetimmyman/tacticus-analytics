@@ -2,6 +2,9 @@ import {
   type PrimarySource,
   readScoringConfig
 } from '@/app/lib/roster-development/scoring-config'
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { memberGapBatch } from '@/app/lib/roster-development/member-gap-batch'
 import { NextRequest, NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
 import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
@@ -480,6 +483,10 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
     }
 
     const memberGaps: MemberGapData[] = []
+    const pending: {
+      row: MemberGapData
+      roster: ReturnType<typeof memberRoster>['lookup']
+    }[] = []
     let liveLookupsUsed = 0
 
     for (const member of members) {
@@ -532,26 +539,35 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
         lookup_limited: hasApiKey && !underLiveLookupCap,
         performance_vs_guild_avg: performanceAvg
       }
-      if (!targets.length || !hasRoster || !snapshot) {
-        memberGaps.push({
-          ...profileRow,
-          overall_score: null,
-          status: !targets.length ? 'no-requirements' : 'no-roster',
-          target_scores: []
-        })
-        continue
+      const row: MemberGapData = {
+        ...profileRow,
+        overall_score: null,
+        status: targets.length && !hasRoster ? 'no-roster' : 'no-requirements',
+        target_scores: []
       }
-      const roster = snapshot.lookup
-      const targetScores: TargetScore[] = []
+      memberGaps.push(row)
+      if (targets.length && hasRoster && snapshot)
+        pending.push({ row, roster: snapshot.lookup })
+    }
+
+    const scores = await memberGapBatch(
+      pending.map((p) => p.roster),
+      targets,
+      globalThresholds,
+      async () =>
+        (await initNodeSolver()) ? plannerBatch('member_gaps') : null
+    )
+    for (const [i, { row, roster }] of pending.entries()) {
+      const targetScores = row.target_scores
       let totalScore = 0
       let scoreCount = 0
 
-      for (const target of targets) {
-        let score: RosterStrengthScore | null = null
+      for (const [j, target] of targets.entries()) {
+        let score: RosterStrengthScore | null = scores?.[i]?.[j] ?? null
 
-        if (target.hero_requirements) {
+        if (!score && target.hero_requirements) {
           score = scoreRosterAgainstPlaybook(roster, target.hero_requirements)
-        } else if (target.hero_names) {
+        } else if (!score && target.hero_names) {
           score = scoreRosterAgainstThresholds(
             roster,
             target.hero_names,
@@ -591,12 +607,8 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
           ? 'no-requirements'
           : resolveStatus(overallScore, scoringConfig.tiers)
 
-      memberGaps.push({
-        ...profileRow,
-        overall_score: overallScore,
-        status: overallStatus,
-        target_scores: targetScores
-      })
+      row.overall_score = overallScore
+      row.status = overallStatus
     }
 
     memberGaps.sort((a, b) => {

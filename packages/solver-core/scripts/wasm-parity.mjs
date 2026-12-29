@@ -24,7 +24,7 @@ import {
   compareWarTeams,
   timeWarTeams
 } from './war-team-parity.mjs'
-import { compareCapabilities } from './capability-parity.mjs'
+import { compareCapabilities, compareMemberGaps } from './capability-parity.mjs'
 import { compareOfficerChoices } from './officer-parity.mjs'
 import { compareRosterBatches } from './roster-parity.mjs'
 import { weeklyImprovement } from '../../../app/lib/officer-briefing/weekly-improvement.ts'
@@ -792,6 +792,7 @@ assert.deepEqual(
 )
 
 await compareCapabilities(plannerBatch('playbook_capabilities'))
+await compareMemberGaps(plannerBatch('member_gaps'))
 const seasonal = plannerBatch('seasonal_replays')
 assert.ok(seasonal, 'Missing seasonal_replays')
 for (let seed = 0; seed < 40; seed++) {

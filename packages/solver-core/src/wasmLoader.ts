@@ -40,6 +40,13 @@ export interface SolverWasmModule {
     daily: number
   ): Float64Array
   war_team?(rows: Float64Array): Float64Array
+  member_gaps?(
+    heroes: Float64Array,
+    gates: Float64Array,
+    ends: Uint32Array,
+    width: number,
+    global: boolean
+  ): Uint32Array
   playbook_capabilities?(
     heroes: Float64Array,
     requirements: Float64Array,
@@ -764,6 +771,7 @@ export function plannerBatch<
     | 'war_ranking'
     | 'war_battle_ranking'
     | 'playbook_capabilities'
+    | 'member_gaps'
     | 'war_team'
     | 'seasonal_replays'
     | 'investment_scores'
