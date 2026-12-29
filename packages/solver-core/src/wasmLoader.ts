@@ -23,6 +23,13 @@ export interface SolverWasmModule {
     cap: number,
     daily: number
   ): Float64Array
+  playbook_capabilities?(
+    heroes: Float64Array,
+    requirements: Float64Array,
+    ends: Uint32Array,
+    pairs: Uint32Array,
+    width: number
+  ): Uint8Array
   seasonal_replays?(rows: Float64Array, benchmark: number): Uint32Array
   progression_strength?(
     units: Float64Array,
@@ -630,6 +637,7 @@ export function plannerBatch<
     | 'lineup_missing'
     | 'lineup_summary'
     | 'war_ranking'
+    | 'playbook_capabilities'
     | 'seasonal_replays'
     | 'progression_strength'
     | 'progression_edges'

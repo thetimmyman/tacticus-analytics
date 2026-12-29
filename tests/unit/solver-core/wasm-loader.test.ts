@@ -465,6 +465,20 @@ describe('solver-core WASM parity script', () => {
     }
     return Float64Array.from(result)
   }`
+  const capabilityExport = `function playbook_capabilities(heroes,req,ends,pairs,width){
+    return Uint8Array.from({length:pairs.length/3},(_,i)=>{
+      let best=0
+      for(let s=pairs[3*i+1];s<pairs[3*i+2];s++){
+        let count=0
+        for(let r=ends[s];r<ends[s+1];r++){
+          const base=4*(width*pairs[3*i]+req[4*r])
+          if(heroes[base] && [1,2,3].every(k=>Number.isNaN(req[4*r+k]) || heroes[base+k]>=req[4*r+k])) count++
+        }
+        if(ends[s+1]>ends[s]) best=Math.max(best,Math.round(count/(ends[s+1]-ends[s])*100))
+      }
+      return best
+    })
+  }`
   const seasonalExport = `function seasonal_replays(input, benchmark) {
     const scores = [], damages = [], indices = []
     let above = 0
@@ -780,6 +794,7 @@ export ${swapExport}
 export ${sweepExport}
 export ${awardExport}
 export ${seasonalExport}
+export ${capabilityExport}
 export ${strengthExport}
 export ${progressionExport}
 ${reservationExport}
@@ -833,6 +848,7 @@ exports.team_swaps = ${swapExport}
 exports.historical_sweeps = ${sweepExport}
 exports.award_totals = ${awardExport}
 exports.seasonal_replays = ${seasonalExport}
+exports.playbook_capabilities = ${capabilityExport}
 exports.progression_strength = ${strengthExport}
 exports.progression_edges = ${progressionExport}
 exports.reserve_strong_tokens = require(${JSON.stringify(reservationReference)}).referenceReservations

@@ -1,3 +1,4 @@
+import { compareCapabilities } from './capability-parity.mjs'
 import { compareRosterBatches } from './roster-parity.mjs'
 import { weeklyImprovement } from '../../../app/lib/officer-briefing/weekly-improvement.ts'
 import { raidHistory } from '../../../app/lib/achievements/raid-history.ts'
@@ -763,6 +764,7 @@ assert.deepEqual(
   Uint32Array.from(expectedSwaps)
 )
 
+await compareCapabilities(plannerBatch('playbook_capabilities'))
 const seasonal = plannerBatch('seasonal_replays')
 assert.ok(seasonal, 'Missing seasonal_replays')
 for (let seed = 0; seed < 40; seed++) {

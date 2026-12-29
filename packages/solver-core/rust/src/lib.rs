@@ -6,6 +6,7 @@
 
 pub mod achievements;
 pub mod awards;
+pub mod capability;
 pub mod economy;
 pub mod flow;
 pub mod lineup;
