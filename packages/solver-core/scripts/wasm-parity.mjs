@@ -1,3 +1,4 @@
+import { compareTrends } from './season-trends-parity.mjs'
 import { comparePrefixes } from './roster-prefix-parity.mjs'
 import {
   compareProgressionChoices,
@@ -942,6 +943,7 @@ if (!wasmSpecifier) {
     plannerBatch('war_ranking')
   )
   compareCoverage(plannerBatch('roster_coverage'))
+  compareTrends(plannerBatch('season_trends'))
   comparePrefixes(plannerBatch('roster_prefixes'))
   compareInvestments(plannerBatch('investment_scores'))
   compareProgressionChoices(plannerBatch('progression_choices'))

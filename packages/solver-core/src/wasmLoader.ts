@@ -71,6 +71,11 @@ export interface SolverWasmModule {
     units: Uint32Array,
     damage: Float64Array
   ): Uint32Array
+  season_trends?(
+    rows: Float64Array,
+    current: number,
+    teams: number
+  ): Float64Array
   roster_prefixes?(
     text: Uint8Array,
     ends: Uint32Array,
@@ -727,6 +732,7 @@ export function plannerBatch<
     | 'team_swaps'
     | 'roster_coverage'
     | 'roster_prefixes'
+    | 'season_trends'
     | 'lineup_missing'
     | 'lineup_summary'
     | 'officer_choices'
