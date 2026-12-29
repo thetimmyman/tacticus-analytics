@@ -1,4 +1,5 @@
 import { compareReliability } from './reliability-parity.mjs'
+import { compareAtlasCells } from './atlas-parity.mjs'
 import { compareTrends } from './season-trends-parity.mjs'
 import { comparePrefixes } from './roster-prefix-parity.mjs'
 import {
@@ -795,6 +796,12 @@ assert.deepEqual(
 await compareCapabilities(plannerBatch('playbook_capabilities'))
 await compareMemberGaps(plannerBatch('member_gaps'))
 const reliability = plannerBatch('encounter_reliability')
+const atlasCells = plannerBatch('atlas_cells')
+assert.ok(atlasCells, 'Missing atlas_cells')
+assert.deepEqual(
+  atlasCells(Uint32Array.of(1, 0, 1), Float64Array.of(1, 2, 0, 0, 1, 3), 2),
+  Uint32Array.of(1, 2, 0)
+)
 assert.ok(reliability, 'Missing encounter_reliability')
 assert.deepEqual(
   reliability(Uint32Array.of(0, 65536, 1, 2, 1), 2),
@@ -1174,3 +1181,4 @@ console.log(
   )
 }
 compareReliability(reliability)
+compareAtlasCells(atlasCells)

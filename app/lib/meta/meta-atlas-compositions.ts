@@ -2,6 +2,7 @@
 
 import type { TeamComposition } from '@tacticus/app-core/meta-analysis.types'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
+import { plannerBatch } from '../../../packages/solver-core/src/wasmLoader.ts'
 
 export interface MetaAtlasAuthenticatedRow {
   team_hash: string
@@ -136,6 +137,134 @@ function numberOrNull(value: unknown): number | null {
 
 function numberOrZero(value: unknown): number {
   return numberOrNull(value) ?? 0
+}
+
+export const DEFAULT_CELL_LIMIT = 50
+export function eligibleAtlasBatch(
+  size: number,
+  encounter: number | null,
+  limit: number
+) {
+  return (
+    size >= 1024 &&
+    size <= 100_000 &&
+    Number.isSafeInteger(encounter) &&
+    Number.isInteger(limit) &&
+    limit > 0 &&
+    limit <= DEFAULT_CELL_LIMIT
+  )
+}
+type CellIndex = Map<string, MetaAtlasAuthenticatedRow[]>
+// The RPC cache shares an immutable array across all concurrent boss requests.
+// A refreshed season gets a new array and cannot inherit the prior ranking.
+const rankedCells = new WeakMap<MetaAtlasAuthenticatedRow[], CellIndex | null>()
+
+function cellKey(rarity: string, set: number, encounter: number) {
+  return rarity + ':' + set + ':' + encounter
+}
+
+function indexCells(rows: MetaAtlasAuthenticatedRow[]): CellIndex | null {
+  const rank = plannerBatch('atlas_cells')
+  if (!rank) return null
+  const ids = new Map<string, number>()
+  const counts: number[] = []
+  const cells = new Uint32Array(rows.length)
+  const scores = new Float64Array(rows.length * 2)
+  for (const [i, row] of rows.entries()) {
+    const set = row.set_num ?? -1
+    const encounter = row.encounter_index ?? 0
+    const rarity = row.rarity ?? ''
+    if (
+      typeof rarity !== 'string' ||
+      !Number.isSafeInteger(set) ||
+      !Number.isSafeInteger(encounter)
+    )
+      return null
+    const key = cellKey(rarity, set, encounter)
+    let id = ids.get(key)
+    if (id === undefined) {
+      if (ids.size >= 512) return null
+      id = ids.size
+      ids.set(key, id)
+      counts.push(0)
+    }
+    counts[id] = Math.min(DEFAULT_CELL_LIMIT, counts[id]! + 1)
+    cells[i] = id
+    scores[2 * i] = numberOrZero(row.damage_p90)
+    scores[2 * i + 1] = numberOrZero(row.attack_count)
+  }
+  const result = rank(cells, scores, ids.size)
+  if (
+    !(result instanceof Uint32Array) ||
+    result.length !== counts.reduce((a, b) => a + b, 0)
+  )
+    return null
+  const index: CellIndex = new Map()
+  const last = new Uint32Array(ids.size)
+  const selected = new Uint8Array(rows.length)
+  let cursor = 0
+  for (const [key, id] of ids) {
+    const group: MetaAtlasAuthenticatedRow[] = []
+    let previous = -1
+    for (let j = 0; j < counts[id]!; j++) {
+      const i = result[cursor++]!
+      if (cells[i] !== id) return null
+      if (
+        previous >= 0 &&
+        (compareMetaAtlasRowsByStrength(rows[previous]!, rows[i]!) ||
+          previous - i) >= 0
+      )
+        return null
+      group.push(rows[i]!)
+      selected[i] = 1
+      previous = i
+    }
+    last[id] = previous
+    index.set(key, group)
+  }
+  // A sorted prefix can still omit a stronger row or an earlier tie.
+  for (let i = 0; i < cells.length; i++) {
+    if (selected[i]) continue
+    const cutoff = last[cells[i]!]!
+    if (
+      (scores[2 * cutoff]! - scores[2 * i]! ||
+        scores[2 * cutoff + 1]! - scores[2 * i + 1]! ||
+        i - cutoff) < 0
+    )
+      return null
+  }
+  return index
+}
+
+export function topAtlasRows(
+  rows: MetaAtlasAuthenticatedRow[],
+  cell: { rarity: string; set: number; encounterIndex: number | null },
+  limit: number
+) {
+  if (
+    cell.encounterIndex !== null &&
+    Number.isSafeInteger(cell.set) &&
+    eligibleAtlasBatch(rows.length, cell.encounterIndex, limit)
+  ) {
+    let index = rankedCells.get(rows)
+    if (index === undefined) {
+      try {
+        index = indexCells(rows)
+      } catch {
+        index = null
+      }
+      rankedCells.set(rows, index)
+    }
+    if (index)
+      return (
+        index
+          .get(cellKey(cell.rarity, cell.set, cell.encounterIndex))
+          ?.slice(0, limit) ?? []
+      )
+  }
+  return filterMetaAtlasRowsForCell(rows, cell)
+    .sort(compareMetaAtlasRowsByStrength)
+    .slice(0, limit)
 }
 
 export interface MetaAtlasCompositionOptions {

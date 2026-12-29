@@ -87,6 +87,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('season_scores')).toBeNull()
     expect(plannerBatch('member_gaps')).toBeNull()
     expect(plannerBatch('encounter_reliability')).toBeNull()
+    expect(plannerBatch('atlas_cells')).toBeNull()
 
     const result = solveAssignments(sampleInputs)
     expect(mockFn).toHaveBeenCalledTimes(1)
@@ -504,6 +505,12 @@ function season_scores(lengths, rows, finishes) {
   }
   return Float64Array.from(result)
 }
+function atlas_cells(cells, scores, count) {
+  const groups = Array.from({length:count},()=>[])
+  cells.forEach((cell,i)=>groups[cell].push(i))
+  return Uint32Array.from(groups.flatMap(group=>group.sort((a,b)=>
+    scores[b*2]-scores[a*2] || scores[b*2+1]-scores[a*2+1]).slice(0,50)))
+}
 function encounter_reliability(rows, count) {
   const groups = Array.from({length: count}, () => new Map())
   for (const row of rows) {
@@ -868,7 +875,7 @@ export ${warExport}
 export ${swapExport}
 export ${sweepExport}
 ${scoreExports}
-export { target_scores, season_scores, member_gaps, encounter_reliability }
+export { target_scores, season_scores, member_gaps, encounter_reliability, atlas_cells }
 export ${awardExport}
 export ${seasonalExport}
 export ${capabilityExport}
@@ -929,6 +936,7 @@ exports.target_scores = target_scores
 exports.season_scores = season_scores
 exports.member_gaps = member_gaps
 exports.encounter_reliability = encounter_reliability
+exports.atlas_cells = atlas_cells
 exports.award_totals = ${awardExport}
 exports.seasonal_replays = ${seasonalExport}
 exports.playbook_capabilities = ${capabilityExport}

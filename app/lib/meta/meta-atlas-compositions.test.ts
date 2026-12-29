@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import {
   buildCompositionFromMetaAtlasRow,
   clearMetaAtlasRowsCacheForTests,
@@ -6,9 +7,41 @@ import {
   fetchMetaAtlasSeasonRows,
   filterMetaAtlasRowsForCell,
   parseTeamCompositionDisplay,
+  topAtlasRows,
   type MetaAtlasAuthenticatedRow
 } from './meta-atlas-compositions'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
+
+it('keeps scalar cell semantics for old modules, small inputs, traps and invalid rankings', () => {
+  const rows = Array.from({ length: 1024 }, (_, i) =>
+    row({ team_hash: 'team-' + i, damage_p90: i === 1000 ? '999' : null })
+  )
+  const cell = { rarity: 'Legendary', set: 1, encounterIndex: 0 }
+  const legacy = { solve_raid_assignments_json: () => '' }
+  const rank = vi.fn(() => Uint32Array.from({ length: 50 }, (_, i) => i))
+  registerWasmSolver(legacy)
+  try {
+    expect(topAtlasRows(rows.slice(), cell, 1)).toEqual([rows[1000]])
+    registerWasmSolver({ ...legacy, atlas_cells: rank })
+    expect(topAtlasRows(rows.slice(0, 2), cell, 1)).toEqual([rows[0]])
+    expect(
+      topAtlasRows(rows, { ...cell, encounterIndex: null }, 51)
+    ).toHaveLength(51)
+    expect(rank).not.toHaveBeenCalled()
+    rank
+      .mockImplementationOnce(() => {
+        throw Error('trap')
+      })
+      .mockReturnValueOnce(new Uint32Array(49))
+      .mockReturnValueOnce(new Uint32Array(50))
+      .mockReturnValueOnce(new Uint32Array(50).fill(1024))
+    for (let i = 0; i < 5; i++)
+      expect(topAtlasRows(rows.slice(), cell, 2)).toEqual([rows[1000], rows[0]])
+    expect(rank).toHaveBeenCalledTimes(5)
+  } finally {
+    registerWasmSolver(null)
+  }
+})
 
 const row = (
   overrides: Partial<MetaAtlasAuthenticatedRow> = {}

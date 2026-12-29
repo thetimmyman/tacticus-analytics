@@ -5,6 +5,7 @@
 //! exports behind the `wasm` Cargo feature.
 
 pub mod achievements;
+pub mod atlas;
 pub mod awards;
 pub mod boss_hourly;
 pub mod capability;
