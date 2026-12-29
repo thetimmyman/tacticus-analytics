@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { registerWasmSolver } from '../src/wasmLoader.ts'
-import { buildLoopSummaries } from '../../../app/lib/dashboard/boss-loops.ts'
+import {
+  buildLoopSummaries,
+  buildLoopSummariesWithSolver
+} from '../../../app/lib/dashboard/boss-loops.ts'
 
 export function compareBossLoops(batch) {
   assert.equal(typeof batch, 'function')
@@ -36,17 +39,17 @@ export function compareBossLoops(batch) {
         loop.totalDamage
       ])
     )
-    function measure() {
+    function measure(summarize) {
       const times = []
       for (let i = 0; i < 11; i++) {
         const start = performance.now()
-        const actual = buildLoopSummaries(rows)
+        const actual = summarize(rows)
         times.push(performance.now() - start)
         assert.deepEqual(actual, expected)
       }
       return times.sort((a, b) => a - b)[5].toFixed(3)
     }
-    const scalar = measure()
+    const scalar = measure(buildLoopSummaries)
     let calls = 0
     let result
     registerWasmSolver({
@@ -57,14 +60,21 @@ export function compareBossLoops(batch) {
         return result
       }
     })
-    const wasm = measure()
+    const small = rows.length < 512
+    if (small) {
+      assert.deepEqual(buildLoopSummaries(rows), expected)
+      assert.equal(calls, 0)
+    }
+    const wasm = measure(
+      small ? buildLoopSummariesWithSolver : buildLoopSummaries
+    )
     assert.equal(calls, 11)
     // Check the raw return too, so fallback cannot hide a broken export.
     assert.deepEqual(result, packed)
     console.log(
-      `Encounter summaries, ${rows.length} hits, median ms including date parsing, packing, index lookup and decoding: scalar ${scalar}, batch ${wasm}`
+      `Encounter summaries, ${rows.length} hits, ${expected.length} groups, median ms including date parsing, packing, index lookup and decoding: scalar ${scalar}, ${small ? 'forced batch' : 'batch'} ${wasm}`
     )
   }
   run([...tied, { damageDealt: 1, remainingHp: 1 }])
-  run(history)
+  for (const size of [256, 512, 1024, 2048]) run(history.slice(0, size))
 }

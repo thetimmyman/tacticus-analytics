@@ -20,7 +20,7 @@ interface BossLoopSummary {
 }
 
 export function eligibleLoopBatch(size: number) {
-  return size >= 128 && size <= 100_000
+  return size >= 512 && size <= 100_000
 }
 
 function loopNumber(record: BossBattleRecord) {
@@ -37,7 +37,16 @@ function setNumber(record: BossBattleRecord) {
 export function buildLoopSummaries(
   records: BossBattleRecord[]
 ): BossLoopSummary[] {
-  const batch = eligibleLoopBatch(records.length) && plannerBatch('boss_loops')
+  return eligibleLoopBatch(records.length)
+    ? buildLoopSummariesWithSolver(records)
+    : scalar(records)
+}
+
+// Keep the full binding cost measurable below the dashboard cutoff.
+export function buildLoopSummariesWithSolver(
+  records: BossBattleRecord[]
+): BossLoopSummary[] {
+  const batch = plannerBatch('boss_loops')
   if (!batch) return scalar(records)
   const rows = new Float64Array(records.length * 7)
   let offset = 0
