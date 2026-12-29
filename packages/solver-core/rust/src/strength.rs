@@ -10,21 +10,23 @@ pub fn progression_strength(
     levels: &[f64],
     thresholds: &[f64],
 ) -> Vec<u8> {
-    let count = units.len() / 2;
+    let (pairs, unit_tail) = units.as_chunks::<2>();
+    let (columns, threshold_tail) = thresholds.as_chunks::<6>();
+    let count = pairs.len();
     if !(1..=300).contains(&count)
-        || units.len() != 2 * count
+        || !unit_tail.is_empty()
         || offsets.len() != count + 1
         || offsets[0] != 0
         || offsets[count] as usize != levels.len()
         || !offsets.is_sorted()
         || !(6..=384).contains(&thresholds.len())
-        || !thresholds.chunks_exact(6).remainder().is_empty()
+        || !threshold_tail.is_empty()
         || !thresholds.iter().chain(levels).all(|x| x.is_finite())
     {
         return vec![];
     }
     let mut rows = Vec::with_capacity(count);
-    for (unit, bounds) in units.chunks_exact(2).zip(offsets.windows(2)) {
+    for (unit, bounds) in pairs.iter().zip(offsets.windows(2)) {
         let abilities = &levels[bounds[0] as usize..bounds[1] as usize];
         let (rank, minimum) = match unit[0] {
             1.0 => (
@@ -40,8 +42,8 @@ pub fn progression_strength(
         };
         rows.push((rank, minimum, unit[0] == 1.0));
     }
-    let mut output = Vec::with_capacity(count * (thresholds.len() / 6));
-    for gates in thresholds.chunks_exact(6) {
+    let mut output = Vec::with_capacity(count * columns.len());
+    for gates in columns {
         for &(rank, minimum, machine) in &rows {
             let state = match minimum {
                 None if machine => 0,
@@ -73,5 +75,7 @@ mod tests {
             [3, 1, 1, 0]
         );
         assert!(progression_strength(&units, &[0, 3, 8, 7, 7], &levels, &gates).is_empty());
+        assert!(progression_strength(&units[..3], &[0, 0], &[], &gates).is_empty());
+        assert!(progression_strength(&units[..2], &[0, 0], &[], &[0.; 7]).is_empty());
     }
 }
