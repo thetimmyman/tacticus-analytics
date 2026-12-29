@@ -3,10 +3,7 @@ import { batchFits } from './fit'
 import { batchProjection, batchSummaries } from './batch'
 
 import { guildAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
-import {
-  generateSessions,
-  pickSessionTemplates
-} from '@/app/lib/boss-assignments/season-planner/sessions'
+import { guildSessions } from '../guild-sessions'
 import {
   planSeason,
   type PlannerPlayer,
@@ -60,6 +57,7 @@ function createSeasonProjector(
   context: SeasonInputs,
   lookbackDays: number,
   sessionsPerDay: number,
+  playerIds: string[],
   guildCode: string
 ) {
   const snapshotMs = new Date(context.snapshotAt).getTime()
@@ -75,27 +73,17 @@ function createSeasonProjector(
     lookbackDays,
     context.timeZone
   )
+  const sessionsFor = guildSessions(playerIds, availabilityFor, {
+    seasonStartAt: context.snapshotAt,
+    seasonEndAt: context.seasonEndAt,
+    timeZone: context.timeZone,
+    sessionsPerDay
+  })
   function prepare(playerId: string) {
-    const availability = availabilityFor(playerId)
-    const templates = pickSessionTemplates({
-      windows: availability.windows,
-      maxPerDay: sessionsPerDay
-    })
-    const sessions = generateSessions({
-      seasonStartAt: context.snapshotAt,
-      seasonEndAt: context.seasonEndAt,
-      timeZone: context.timeZone,
-      templates
-    })
-
     const tokenState = Object.freeze(context.tokenStateFor(playerId))
     const seasonSpent = context.spent.get(playerId) ?? 0
     return {
-      sessionsAt: Object.freeze(
-        sessions
-          .map((session) => new Date(session.at).getTime())
-          .filter(Number.isFinite)
-      ),
+      sessionsAt: Object.freeze(sessionsFor(playerId)),
       tokenState,
       seasonSpent,
       capacity: spendableCapacity(
@@ -191,16 +179,26 @@ export const createGuildProjector = (args: {
   lookbackDays: number
   sessionsPerDay: number
 }) => {
-  const projectors = args.contexts.map((context) =>
-    createSeasonProjector(
-      context,
-      args.lookbackDays,
-      args.sessionsPerDay,
-      args.guildCode
+  // Seed the calendar with the baseline roster. New arrivals use the
+  // scalar path once and then share the existing per-season player cache.
+  let cached: ReturnType<typeof createSeasonProjector>[] | undefined
+  function forRoster(members: RosterStrategyMember[]) {
+    if (cached) return cached
+    const playerIds = members.map((m) => m.playerId)
+    cached = args.contexts.map((context) =>
+      createSeasonProjector(
+        context,
+        args.lookbackDays,
+        args.sessionsPerDay,
+        playerIds,
+        args.guildCode
+      )
     )
-  )
+    return cached
+  }
   return {
     batch(rosters: RosterStrategyMember[][]) {
+      const projectors = forRoster(rosters[0] ?? [])
       const seasons = projectors.map((project) => project.batch(rosters))
       return rosters.map((_, i) =>
         aggregateSummaries(
@@ -210,6 +208,7 @@ export const createGuildProjector = (args: {
       )
     },
     full(members: RosterStrategyMember[]): RosterStrategyProjection {
+      const projectors = forRoster(members)
       const projection = batchProjection(projectors, args.guildCode, members)
       if (projection)
         return {

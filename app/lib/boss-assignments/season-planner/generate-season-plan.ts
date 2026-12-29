@@ -33,10 +33,7 @@ import {
   type BossStageEntry
 } from '@/app/lib/boss-assignments/season-sequence'
 import { guildAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
-import {
-  generateSessions,
-  pickSessionTemplates
-} from '@/app/lib/boss-assignments/season-planner/sessions'
+import { guildSessions } from './guild-sessions'
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
@@ -327,28 +324,19 @@ export async function generateSeasonPlanForGuild(args: {
     args.lookbackDays,
     time_zone ?? 'UTC'
   )
+  const sessionsFor = guildSessions(rosterPlayerIds, availabilityFor, {
+    seasonStartAt: effectiveSnapshotAt,
+    seasonEndAt: season_end_at,
+    timeZone: time_zone ?? 'UTC',
+    sessionsPerDay: args.sessionsPerDay
+  })
   const players: PlannerPlayer[] = currentMembers.map((member) => {
     const tokenState = tokenStateFor(member.player_id)
-    const availability = availabilityFor(member.player_id)
-
-    const templates = pickSessionTemplates({
-      windows: availability.windows,
-      maxPerDay: args.sessionsPerDay
-    })
-
-    const sessions = generateSessions({
-      seasonStartAt: effectiveSnapshotAt,
-      seasonEndAt: season_end_at,
-      timeZone: time_zone ?? 'UTC',
-      templates
-    })
 
     return {
       playerId: member.player_id,
       displayName: member.display_name ?? member.player_id,
-      sessionsAt: sessions
-        .map((s) => new Date(s.at).getTime())
-        .filter((ms) => Number.isFinite(ms)),
+      sessionsAt: sessionsFor(member.player_id),
       tokenState,
       seasonSpent: usedByPlayer.get(member.player_id) ?? 0
     }

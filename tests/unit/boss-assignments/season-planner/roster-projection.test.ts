@@ -97,6 +97,68 @@ it('prepares each distinct player once per season across repeated swaps', () => 
   expect(tokenStateFor).toHaveBeenCalledTimes(14)
 })
 
+it('batches the original roster once per season and schedules late swaps separately', () => {
+  const day = 86_400_000
+  const start = Date.UTC(2025, 0, 1, 18)
+  const at = new Date(start).toISOString()
+  const context = {
+    timeZone: 'UTC',
+    season: '1',
+    seasonId: null,
+    snapshotAt: at,
+    seasonEndMs: start + 10 * day,
+    seasonEndAt: new Date(start + 10 * day).toISOString(),
+    tokenStateFor: () => ({ available: 3, nextRegenAt: null }),
+    spent: new Map(),
+    events: new Map(),
+    stageTemplates: buildStageTemplates(false),
+    raidState: buildInitialRaidState(false),
+    progressionConfig: FIXTURE_PROGRESSION,
+    damageModel: buildDamageModel([], { referenceAt: at })
+  }
+  const members = Array.from({ length: 16 }, (_, i) => ({
+    playerId: 'member-' + i,
+    displayName: 'Member ' + i,
+    mappingId: i,
+    guildCode: 'A',
+    role: null
+  }))
+  const options = {
+    guildCode: 'A',
+    contexts: [context],
+    lookbackDays: 30,
+    sessionsPerDay: 1
+  }
+  const expected = createGuildProjector(options).full(members)
+  const run = vi.fn(() =>
+    Float64Array.from([
+      ...members.map((_, i) => (i + 1) * 10),
+      ...members.flatMap(() =>
+        Array.from({ length: 10 }, (_, d) => start + d * day)
+      )
+    ])
+  )
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    guild_sessions: run
+  })
+  const scalar = vi.spyOn(sessions, 'generateSessions')
+  try {
+    const projector = createGuildProjector(options)
+    expect(projector.full(members)).toEqual(expected)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(scalar).not.toHaveBeenCalled()
+    const late = [{ ...members[0]!, playerId: 'late' }]
+    projector.full(late)
+    projector.full(late)
+    expect(scalar).toHaveBeenCalledTimes(1)
+    expect(run).toHaveBeenCalledTimes(1)
+  } finally {
+    scalar.mockRestore()
+    registerWasmSolver(null)
+  }
+})
+
 it('falls back as a whole for clipped, unsupported or trapped contribution batches', () => {
   const snapshotAt = new Date(MS0).toISOString()
   const seasonEndMs = MS0 + 12 * 86400000

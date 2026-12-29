@@ -28,6 +28,12 @@ export interface SolverWasmModule {
   roster_summaries?(input: string): Float64Array
   season_trace?(input: string): Float64Array
   hourly_activity?(hours: Uint32Array, ends: Uint32Array): Uint32Array
+  guild_sessions?(
+    masks: Uint32Array,
+    offsets: Float64Array,
+    start: number,
+    end: number
+  ): Float64Array
   roster_projection?(input: string): Float64Array
   war_ranking?(
     indices: Uint32Array,
@@ -840,6 +846,7 @@ export function plannerBatch<
     | 'roster_summaries'
     | 'season_trace'
     | 'hourly_activity'
+    | 'guild_sessions'
     | 'roster_projection'
     | 'historical_sweeps'
     | 'history_attempts'

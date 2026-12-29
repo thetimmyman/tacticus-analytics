@@ -104,6 +104,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('recap_activity')).toBeNull()
     expect(plannerBatch('atlas_rank')).toBeNull()
     expect(plannerBatch('atlas_best')).toBeNull()
+    expect(plannerBatch('guild_sessions')).toBeNull()
 
     const result = solveAssignments(sampleInputs)
     expect(mockFn).toHaveBeenCalledTimes(1)
@@ -1026,7 +1027,7 @@ export ${playerTokenExport}
 export ${aggregateExport}
 export ${classifyExport}
 import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).href)}
-export { hourly_activity } from ${JSON.stringify(pathToFileURL(guildReference).href)}
+export { hourly_activity, guild_sessions } from ${JSON.stringify(pathToFileURL(guildReference).href)}
 export { referenceRoster as roster_summaries, referenceTrace as season_trace, referenceProjection as roster_projection } from ${JSON.stringify(pathToFileURL(rosterReference).href)}
 export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileURL(economyReference).href)}
 export ${replayExport}
@@ -1087,6 +1088,7 @@ exports.aggregate_damage = ${aggregateExport}
 exports.classify_players = ${classifyExport}
 const {getTokenAvailability} = require(${JSON.stringify(calculator)})
 exports.hourly_activity = require(${JSON.stringify(guildReference)}).hourly_activity
+exports.guild_sessions = require(${JSON.stringify(guildReference)}).guild_sessions
 exports.roster_summaries = require(${JSON.stringify(rosterReference)}).referenceRoster
 exports.season_trace = require(${JSON.stringify(rosterReference)}).referenceTrace
 exports.roster_projection = require(${JSON.stringify(rosterReference)}).referenceProjection
