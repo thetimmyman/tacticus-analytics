@@ -231,3 +231,33 @@ describe('batched lineup reports', () => {
     }
   })
 })
+
+it('ranks a large report once and preserves locale ties in the gap shortlist', () => {
+  const rows = Array.from({ length: 1024 }, (_, i) => ({
+    ...lineup,
+    team_hash: 'Team-' + (1024 - i),
+    attack_count: i === 0 ? 1 : 3
+  }))
+  const refs = rows.map(({ team_hash }) => ({ ...benchmark, team_hash }))
+  const expected = report(rows, refs)
+  const ids = rows.map((_, i) => i)
+  const ranked = vi.fn(() =>
+    Float64Array.from([...ids.flatMap((i) => [i, 45, -10]), ...ids, ...ids])
+  )
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    lineup_groups: () =>
+      Float64Array.from(rows.flatMap((r, i) => [i, r.attack_count, 90])),
+    lineup_scores: () => Float64Array.from(ids.flatMap((i) => [i, 45, -10])),
+    lineup_rankings: ranked
+  })
+  try {
+    const prepared = prepareLineups(rows)
+    expect(prepared.compare(refs, options)).toEqual(expected)
+    expect(ranked).toHaveBeenCalledTimes(1)
+    ranked.mockReturnValueOnce(Float64Array.of(0))
+    expect(prepared.compare(refs, options)).toEqual(expected)
+  } finally {
+    registerWasmSolver(null)
+  }
+})

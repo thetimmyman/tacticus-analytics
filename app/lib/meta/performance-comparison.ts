@@ -177,9 +177,10 @@ function packedScores(
   teams: PlayerLineup[],
   ids: Map<string, number>,
   benchmarks: AtlasBenchmark[],
-  season: string
+  { season, minGapPct }: Options
 ) {
   const score = plannerBatch('lineup_scores')
+  const rankBatch = teams.length >= 1024 && plannerBatch('lineup_rankings')
   if (!score || benchmarks.length > 100_000) return null
   const refs: AtlasBenchmark[] = []
   const input = new Float64Array(benchmarks.length * 5)
@@ -195,12 +196,18 @@ function packedScores(
     input[offset + 4] = row.damage_p90 ?? NaN
     refs.push(row)
   }
-  const result = score(
-    Float64Array.from(teams, (row) => row.avg_damage),
-    input.subarray(0, refs.length * 5),
-    MIN_BENCHMARK_ATTACKS
+  const damage = Float64Array.from(teams, (row) => row.avg_damage)
+  const references = input.subarray(0, refs.length * 5)
+  const result = rankBatch
+    ? rankBatch(damage, references, MIN_BENCHMARK_ATTACKS, minGapPct)
+    : score(damage, references, MIN_BENCHMARK_ATTACKS)
+  const n = teams.length
+  if (
+    rankBatch
+      ? result.length < 4 * n || result.length > 5 * n
+      : result.length !== 3 * n
   )
-  if (result.length !== teams.length * 3) return null
+    return null
   for (let i = 0; i < teams.length; i++) {
     const index = result[3 * i]!
     const rank = result[3 * i + 1]!
@@ -213,7 +220,44 @@ function packedScores(
     )
       return null
   }
-  return { refs, result, keys: [...ids.keys()] }
+  const keys = [...ids.keys()]
+  if (!rankBatch) return { refs, result, keys, order: null, gaps: null }
+  const order = result.subarray(3 * n, 4 * n)
+  const gaps = result.subarray(4 * n)
+  const seen = new Uint8Array(n)
+  let count = 0
+  for (const i of order) {
+    if (seen[i] !== 0) return null
+    seen[i] = 1
+    if (-result[3 * i + 2]! + 100 * Number.EPSILON >= minGapPct) count++
+  }
+  if (count !== gaps.length) return null
+  for (const pos of gaps) {
+    if (
+      seen[pos] !== 1 ||
+      -result[3 * order[pos]! + 2]! + 100 * Number.EPSILON < minGapPct
+    )
+      return null
+    seen[pos] = 2
+  }
+  // Locale comparison stays in JS, confined to exact numeric ties. Gap
+  // positions remain valid because tied teams share the same delta.
+  for (let start = 0; start < n;) {
+    let end = start + 1
+    const offset = 3 * order[start]!
+    while (
+      end < n &&
+      result[3 * order[end]! + 1] === result[offset + 1] &&
+      result[3 * order[end]! + 2] === result[offset + 2]
+    )
+      end++
+    if (end > start + 1)
+      order
+        .subarray(start, end)
+        .sort((a, b) => keys[a]!.localeCompare(keys[b]!))
+    start = end
+  }
+  return { refs, result, keys, order, gaps }
 }
 
 // Keep the fight IDs request-local across the route's paginated benchmark fetch.
@@ -234,7 +278,7 @@ export function prepareLineups(rows: PlayerLineup[]) {
       let scores = null
       if (ids) {
         try {
-          scores = packedScores(teams, ids, benchmarks, options.season)
+          scores = packedScores(teams, ids, benchmarks, options)
         } catch {
           // The grouped rows are also valid input to the scalar comparison.
         }
@@ -267,7 +311,11 @@ function buildReport(
       )
   const all_teams: TeamPerformance[] = []
   // Reuse the original key for locale-sensitive ties without adding report fields.
-  const sortKeys = scores ? new Map<TeamPerformance, string>() : null
+  const sortKeys =
+    scores && !scores.order ? new Map<TeamPerformance, string>() : null
+  const ranked = scores?.order
+    ? new Array<TeamPerformance | undefined>(teams.length)
+    : null
   const sortKey = (row: TeamPerformance) =>
     sortKeys?.get(row) ?? playerLineupKey(row)
   const tier_distribution: Record<PerformanceTier, number> = {
@@ -282,7 +330,9 @@ function buildReport(
   let teams_no_meta_match = 0
   let teams_estimated = 0
   let totalRanks = 0
-  for (const [i, row] of teams.entries()) {
+  for (let pos = 0; pos < teams.length; pos++) {
+    const i = scores?.order?.[pos] ?? pos
+    const row = teams[i]!
     if (row.attack_count < options.minAttacks) {
       teams_skipped_low_attacks++
       continue
@@ -340,17 +390,24 @@ function buildReport(
       improvement_potential: Math.max(0, Math.round(-difference))
     }
     if (scores) sortKeys?.set(entry, scores.keys[i]!)
+    if (ranked) ranked[pos] = entry
     all_teams.push(entry)
   }
-  all_teams.sort(
-    (a, b) =>
-      (b.percentile ?? 0) - (a.percentile ?? 0) ||
-      b.vs_average_pct - a.vs_average_pct ||
-      sortKey(a).localeCompare(sortKey(b))
-  )
-  const shortfalls = all_teams
-    .filter((row) => row.is_gap)
-    .sort((a, b) => a.vs_average_pct - b.vs_average_pct)
+  if (!ranked)
+    all_teams.sort(
+      (a, b) =>
+        (b.percentile ?? 0) - (a.percentile ?? 0) ||
+        b.vs_average_pct - a.vs_average_pct ||
+        sortKey(a).localeCompare(sortKey(b))
+    )
+  const shortfalls =
+    ranked && scores?.gaps
+      ? Array.from(scores.gaps, (pos) => ranked[pos]).filter(
+          (row): row is TeamPerformance => !!row
+        )
+      : all_teams
+          .filter((row) => row.is_gap)
+          .sort((a, b) => a.vs_average_pct - b.vs_average_pct)
   const gaps = shortfalls.slice(0, options.limit)
   const overall_percentile = teams_estimated
     ? Math.round(totalRanks / teams_estimated)

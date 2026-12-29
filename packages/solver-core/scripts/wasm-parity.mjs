@@ -1101,6 +1101,7 @@ if (!wasmSpecifier) {
   const historyBatch = plannerBatch('historical_performance')
   const lineupGroups = plannerBatch('lineup_groups')
   const lineupScores = plannerBatch('lineup_scores')
+  const lineupRankings = plannerBatch('lineup_rankings')
   const herald = plannerBatch('herald_top')
   const guildReplayBatch = plannerBatch('guild_replay')
   compareOfficerChoices(
@@ -1113,7 +1114,7 @@ if (!wasmSpecifier) {
   compareBossLoops(loopsBatch)
   registerWasmSolver(null)
   compareHistory(historyBatch)
-  compareLineupReports(lineupGroups, lineupScores)
+  compareLineupReports(lineupGroups, lineupScores, lineupRankings)
   registerWasmSolver(null)
   compareHerald(herald)
   registerWasmSolver(null)

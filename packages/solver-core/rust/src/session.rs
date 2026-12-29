@@ -26,7 +26,7 @@ pub fn season_events(rows: &[f64], players: usize, start: f64, end: f64) -> Vec<
     events.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
     let mut next = vec![end; players];
     let mut out = vec![0.0; events.len() * 3];
-    for (row, (at, player)) in out.chunks_exact_mut(3).zip(events).rev() {
+    for (row, (at, player)) in out.as_chunks_mut::<3>().0.iter_mut().zip(events).rev() {
         row.copy_from_slice(&[player as f64, at, next[player]]);
         next[player] = at;
     }

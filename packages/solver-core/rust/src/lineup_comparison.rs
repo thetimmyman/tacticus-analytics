@@ -77,9 +77,46 @@ pub fn lineup_scores(damage: &[f64], references: &[f64], minimum: f64) -> Vec<f6
     scores.into_flattened()
 }
 
+/// Append source indices in report order, then positions in that order for gaps.
+/// Equal numeric scores can be reordered by locale without moving a gap boundary.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn lineup_rankings(damage: &[f64], references: &[f64], minimum: f64, gap: f64) -> Vec<f64> {
+    let mut out = lineup_scores(damage, references, minimum);
+    let scores = out.as_chunks::<3>().0;
+    if scores.len() != damage.len() || scores.iter().any(|s| !s[2].is_finite()) {
+        return vec![];
+    }
+    let mut order: Vec<_> = (0..scores.len()).collect();
+    order.sort_by(|&a, &b| {
+        scores[b][1]
+            .total_cmp(&scores[a][1])
+            .then_with(|| scores[b][2].partial_cmp(&scores[a][2]).unwrap())
+    });
+    let mut gaps: Vec<_> = (0..order.len())
+        .filter(|&i| -scores[order[i]][2] + 100.0 * f64::EPSILON >= gap)
+        .collect();
+    gaps.sort_by(|&a, &b| {
+        scores[order[a]][2]
+            .partial_cmp(&scores[order[b]][2])
+            .unwrap()
+    });
+    out.extend(order.into_iter().chain(gaps).map(|i| i as f64));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gaps_use_report_positions_and_keep_equal_deltas_stable() {
+        let refs: Vec<_> = (0..4)
+            .flat_map(|id| [id as f64, 20., 100., 120., 150.])
+            .collect();
+        let out = lineup_rankings(&[90., 50., 110., 90.], &refs, 20., 10.);
+        assert_eq!(&out[12..], &[2., 0., 3., 1., 3., 1., 2.]);
+        assert!(lineup_rankings(&[1.], &[0.], 20., 10.).is_empty());
+    }
 
     #[test]
     fn interleaved_fights_keep_first_order_and_weight() {

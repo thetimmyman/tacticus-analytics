@@ -30,7 +30,7 @@ export function compareSessions(run) {
       original()
     )
     assert.equal(calls, size >= 256 ? 1 : 0)
-    if (process.env.SOLVER_SESSION_BENCH === '1') {
+    if (process.argv.includes('--bench-sessions')) {
       const median = (fn) => {
         const times = []
         for (let i = 0; i < 61; i++) {

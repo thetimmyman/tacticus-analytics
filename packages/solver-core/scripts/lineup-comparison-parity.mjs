@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { registerWasmSolver } from '../src/wasmLoader.ts'
 import { prepareLineups } from '../../../app/lib/meta/performance-comparison.ts'
 
-export function compareLineupReports(group, score) {
+export function compareLineupReports(group, score, rank) {
+  assert.equal(typeof rank, 'function')
   assert.equal(typeof group, 'function')
   assert.equal(typeof score, 'function')
   const options = { season: '42', minAttacks: 3, minGapPct: 10, limit: 7 }
-  for (const size of [256, 1024, 8192]) {
+  for (const size of [256, 1024, 4096, 8192, 32768]) {
     const count = size / 4
     const rows = Array.from({ length: size }, (_, i) => {
       const id = i % count
@@ -22,7 +23,8 @@ export function compareLineupReports(group, score) {
         encounter_index: i < count ? null : 0,
         attack_count: 1 + Math.floor(i / count),
         avg_damage:
-          [90, 90, 100, 110, 120, 135, 150, 190][id % 8] + Math.floor(i / count)
+          (id % 11 < 3 ? 88 : ((id * 7919) % 12161) / 64) +
+          Math.floor(i / count)
       }
     })
     const refs = rows
@@ -48,18 +50,18 @@ export function compareLineupReports(group, score) {
     const expected = run()
     function measure() {
       const samples = []
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 15; i++) {
         const start = performance.now()
         const actual = run()
-        samples.push(performance.now() - start)
+        if (i >= 4) samples.push(performance.now() - start)
         assert.deepEqual(actual, expected)
       }
-      return samples.sort((a, b) => a - b)[4].toFixed(3)
+      return samples.sort((a, b) => a - b)[5].toFixed(3)
     }
     const scalar = measure()
     let groups, scores
     let calls = 0
-    registerWasmSolver({
+    const previous = {
       solve_raid_assignments_json: () => '',
       lineup_groups(input) {
         calls++
@@ -69,10 +71,21 @@ export function compareLineupReports(group, score) {
         calls++
         return (scores = score(...args))
       }
+    }
+    registerWasmSolver(previous)
+    const scoreOnly = measure()
+    let rankings = 0
+    registerWasmSolver({
+      ...previous,
+      lineup_rankings(...args) {
+        rankings++
+        return rank(...args)
+      }
     })
     const wasm = measure()
     registerWasmSolver(null)
-    assert.equal(calls, 18)
+    assert.equal(rankings, count >= 1024 ? 15 : 0)
+    assert.equal(calls + rankings, 60)
     assert.equal(groups.length, 3 * count)
     assert.equal(scores.length, 3 * count)
     const byHash = new Map(
@@ -93,7 +106,7 @@ export function compareLineupReports(group, score) {
       )
     }
     console.log(
-      `Lineup report, ${size} history rows, median ms including packing, index lookup and ordering: scalar ${scalar}, batch ${wasm}`
+      `Lineup report, ${size} history rows, median ms including packing, index lookup and ordering: scalar ${scalar}, score only ${scoreOnly}, ranked ${wasm}`
     )
   }
 }

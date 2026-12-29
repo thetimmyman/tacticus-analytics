@@ -168,6 +168,12 @@ export interface SolverWasmModule {
   boss_loops?(rows: Float64Array): Float64Array
   historical_performance?(rows: Float64Array): Float64Array
   lineup_groups?(rows: Float64Array): Float64Array
+  lineup_rankings?(
+    damage: Float64Array,
+    references: Float64Array,
+    minimum: number,
+    gap: number
+  ): Float64Array
   lineup_scores?(
     damage: Float64Array,
     references: Float64Array,
@@ -786,6 +792,7 @@ export function plannerBatch<
     | 'historical_performance'
     | 'lineup_groups'
     | 'lineup_scores'
+    | 'lineup_rankings'
     | 'guild_replay'
     | 'herald_top'
     | 'encounter_means'
