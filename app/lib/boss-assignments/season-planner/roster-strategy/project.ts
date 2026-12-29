@@ -1,4 +1,5 @@
 import 'server-only'
+import { batchFits } from './fit'
 import { batchSummaries } from './batch'
 
 import { inferHourlyAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
@@ -11,7 +12,10 @@ import {
   type PlannerPlayer,
   type PlannerResult
 } from '@/app/lib/boss-assignments/season-planner/planner-engine'
-import { estimateDamage } from '@/app/lib/boss-assignments/season-planner/damage-model'
+import {
+  estimateDamage,
+  makeDamageTargetKey
+} from '@/app/lib/boss-assignments/season-planner/damage-model'
 import {
   MAX_TOKENS,
   SEASON_MAX_SPENDABLE_TOKENS,
@@ -227,13 +231,9 @@ export const createGuildProjector = (args: {
   }
 }
 
-export const candidateFit = (
-  candidate: RosterStrategyMember,
-  contexts: ProjectionContext[]
-): { fitDamage: number; sampleCount: number } => {
-  let damageSum = 0
-  let sampleCount = 0
-
+function* fitTargets(
+  contexts: Pick<ProjectionContext, 'remainingBossSequence' | 'damageModel'>[]
+) {
   for (const context of contexts) {
     for (const stage of context.remainingBossSequence.slice(0, 10)) {
       for (const encounter of [
@@ -243,29 +243,60 @@ export const candidateFit = (
       ]) {
         if (!encounter) continue
         if (encounter.skipped) continue
-        const est = estimatePersonalDamage(context.damageModel, {
-          playerId: candidate.playerId,
-          bossName: encounter.bossName,
-          stageCode: stage.stageCode,
-          encounterId:
-            encounter === stage.encounters.main
-              ? 0
-              : encounter === stage.encounters.prime1
-                ? 1
-                : 2
-        })
-        if (est?.expectedDamage != null && est.expectedDamage > 0) {
-          damageSum += est.expectedDamage
-          sampleCount += est.sampleCount
+        yield {
+          model: context.damageModel,
+          target: {
+            bossName: encounter.bossName,
+            stageCode: stage.stageCode,
+            encounterId:
+              encounter === stage.encounters.main
+                ? 0
+                : encounter === stage.encounters.prime1
+                  ? 1
+                  : 2
+          }
         }
       }
     }
   }
+}
 
-  return {
-    fitDamage: Math.round(damageSum),
-    sampleCount
-  }
+export function candidateFits(
+  members: RosterStrategyMember[],
+  contexts: Pick<ProjectionContext, 'remainingBossSequence' | 'damageModel'>[]
+) {
+  const targets = Array.from(fitTargets(contexts))
+  const result =
+    members.length * targets.length >= 512
+      ? batchFits(
+          members,
+          targets.map(({ model, target }) => ({
+            model,
+            key: makeDamageTargetKey(target)
+          }))
+        )
+      : null
+  return members.map((member, i) => {
+    if (result)
+      return {
+        member,
+        fitDamage: result[2 * i]!,
+        sampleCount: result[2 * i + 1]!
+      }
+    let damageSum = 0
+    let sampleCount = 0
+    for (const { model, target } of targets) {
+      const est = estimatePersonalDamage(model, {
+        ...target,
+        playerId: member.playerId
+      })
+      if (est?.expectedDamage != null && est.expectedDamage > 0) {
+        damageSum += est.expectedDamage
+        sampleCount += est.sampleCount
+      }
+    }
+    return { member, fitDamage: Math.round(damageSum), sampleCount }
+  })
 }
 
 export const replaceMember = (

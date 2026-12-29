@@ -1,3 +1,5 @@
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
+import { prepareSignalHistory } from '@/app/lib/boss-assignments/season-planner/roster-strategy/signals'
 import { expect, it, vi } from 'vitest'
 import {
   buildInitialRaidState,
@@ -5,10 +7,14 @@ import {
   FIXTURE_PROGRESSION,
   MS0
 } from '@/app/lib/boss-assignments/season-planner/planner-fixtures'
-import { buildDamageModel } from '@/app/lib/boss-assignments/season-planner/damage-model'
+import {
+  buildDamageModel,
+  makeDamageTargetKey
+} from '@/app/lib/boss-assignments/season-planner/damage-model'
 import * as sessions from '@/app/lib/boss-assignments/season-planner/sessions'
 import {
   createGuildProjector,
+  candidateFits,
   replaceMember
 } from '@/app/lib/boss-assignments/season-planner/roster-strategy/project'
 import * as strategy from '@/app/lib/boss-assignments/season-planner/roster-strategy-core'
@@ -89,4 +95,110 @@ it('prepares each distinct player once per season across repeated swaps', () => 
     expect(fresh.contributions.map((row) => row.playerId)).toContain('p3')
   }
   expect(tokenStateFor).toHaveBeenCalledTimes(14)
+})
+
+it('shares signal models only within the same request and reference instant', () => {
+  const at = Date.parse('2025-02-03T00:00:00Z')
+  const row = {
+    userId: 'member',
+    Guild: null,
+    displayName: null,
+    Season: 1,
+    Name: null,
+    encounterId: null,
+    rarity: null,
+    set: null,
+    startedOn: '2025-02-02T01:00:00+01:00',
+    damageType: 'Battle',
+    damageDealt: 40
+  }
+  const rows = [
+    row,
+    { ...row, startedOn: 'invalid' },
+    { ...row, damageType: 'Bomb' },
+    { ...row, startedOn: new Date(at + 1).toISOString(), damageDealt: 60 }
+  ]
+  const history = prepareSignalHistory(rows, 1, buildDamageModel)
+  const before = history(at)
+  expect(history(at)).toBe(before)
+  expect(before.events.get('member')).toEqual([row.startedOn, row.startedOn])
+  expect(before.recent.get('member')).toBe(1)
+  expect(
+    before.damageModel.byPlayerOverall.get('member')?.expectedDamage
+  ).toBeCloseTo(40)
+  expect(history(at + 1).guildAvgTokenDamage).toBe(50)
+  expect(history(at + 1).recent.get('member')).toBe(1)
+  expect(prepareSignalHistory([], 1, buildDamageModel)(at).events.size).toBe(0)
+})
+
+it('keeps repeated personal targets, excludes skipped primes and ignores overall estimates', () => {
+  const members = Array.from({ length: 52 }, (_, i) => ({
+    playerId: 'p' + i,
+    mappingId: i,
+    displayName: 'Member',
+    guildCode: 'B',
+    role: null
+  }))
+  const model = buildDamageModel([])
+  const target = { bossName: 'Boss', stageCode: 'L1', encounterId: 0 }
+  const stat = { expectedDamage: 1.25, sampleCount: 2 }
+  model.byPlayerTarget.set(
+    'p0',
+    new Map([
+      [makeDamageTargetKey(target), stat],
+      [makeDamageTargetKey({ ...target, encounterId: 1 }), stat]
+    ])
+  )
+  model.byPlayerOverall.set('p1', stat)
+  const main = {
+    bossName: 'Boss',
+    bossType: 'Boss',
+    maxHp: 100,
+    remainingHp: 100
+  }
+  const stage = {
+    stageCode: 'L1',
+    loopIndex: 0,
+    estimatedTokensNeeded: 1,
+    difficulty: 'easy' as const,
+    isCurrentStage: false,
+    encounters: { main, prime1: { ...main, skipped: true }, prime2: null }
+  }
+  const contexts = [
+    {
+      damageModel: model,
+      remainingBossSequence: Array.from({ length: 11 }, () => stage)
+    }
+  ]
+  const expected = candidateFits(members, contexts)
+  expect(expected[0]).toMatchObject({ fitDamage: 13, sampleCount: 20 })
+  expect(expected[1]).toMatchObject({ fitDamage: 0, sampleCount: 0 })
+  const batch = vi.fn(
+    (_rows: Float64Array, _width: number) => new Float64Array()
+  )
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    candidate_fits: batch
+  })
+  try {
+    expect(candidateFits(members, contexts)).toEqual(expected)
+    expect(batch).toHaveBeenCalledTimes(1)
+    const [rows, width] = batch.mock.calls[0]!
+    expect(width).toBe(10)
+    expect(rows.slice(0, 22)).toEqual(
+      Float64Array.from([
+        ...Array.from({ length: 10 }, () => [1.25, 2]).flat(),
+        0,
+        0
+      ])
+    )
+    const output = new Float64Array(104)
+    output.set([13, 20])
+    batch.mockReturnValue(output)
+    expect(candidateFits(members, contexts)).toEqual(expected)
+    candidateFits(members.slice(0, 1), contexts)
+    expect(batch).toHaveBeenCalledTimes(2)
+  } finally {
+    registerWasmSolver(null)
+  }
 })

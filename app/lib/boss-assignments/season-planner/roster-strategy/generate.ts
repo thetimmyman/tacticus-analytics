@@ -1,4 +1,6 @@
 import 'server-only'
+import { buildDamageModel } from '../damage-model'
+import { prepareSignalHistory } from './signals'
 
 import { initNodeSolver } from '../../init-node-solver'
 import { serviceDb } from '@/app/lib/db'
@@ -25,7 +27,7 @@ import {
   resolveSignalReferenceMs
 } from './projection-context'
 import {
-  candidateFit,
+  candidateFits,
   isOptimizerDeltaBeneficial,
   optimizerEvaluationBudget,
   createGuildProjector,
@@ -150,16 +152,27 @@ export async function generateRosterStrategy(args: {
 
   const liveRotation = await ensureRotationSnapshot()
   await initNodeSolver()
+  const times = new Map<string, number>()
+  for (const row of battleRows) {
+    if (!times.has(row.startedOn))
+      times.set(row.startedOn, new Date(row.startedOn).getTime())
+  }
+  const signals = prepareSignalHistory(
+    signalRows,
+    lookbackDays,
+    buildDamageModel,
+    (row) => times.get(row.startedOn)!
+  )
   const targetContexts = await Promise.all(
     seasonSpecs.map((seasonSpec) =>
       buildProjectionContext({
         service,
         guild: targetGuild,
         seasonSpec,
-        snapshotAt,
+        snapshotMs,
         battleRows,
-        signalRows,
-        lookbackDays,
+        signals,
+        times,
         liveRotation
       })
     )
@@ -209,10 +222,10 @@ export async function generateRosterStrategy(args: {
               guild: partnerGuild,
               sharedSeason: targetContexts[index],
               seasonSpec,
-              snapshotAt,
+              snapshotMs,
               battleRows,
-              signalRows,
-              lookbackDays,
+              signals,
+              times,
               liveRotation
             })
           )
@@ -271,10 +284,10 @@ export async function generateRosterStrategy(args: {
   let optimizer: StrategyOptimizerCandidate[] = []
   if (args.includeOptimizer !== false) {
     const maxEvaluations = optimizerEvaluationBudget(optimizerLimit)
-    const candidates = members
-      .filter((member) => member.guildCode !== args.targetGuildCode)
-      .map((member) => ({ member, ...candidateFit(member, targetContexts) }))
-      .sort((a, b) => b.fitDamage - a.fitDamage)
+    const candidates = candidateFits(
+      members.filter((member) => member.guildCode !== args.targetGuildCode),
+      targetContexts
+    ).sort((a, b) => b.fitDamage - a.fitDamage)
     const totalEvaluationPairs = candidates.length * targetMembers.length
 
     const evaluated: StrategyOptimizerCandidate[] = []

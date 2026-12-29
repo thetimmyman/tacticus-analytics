@@ -17,6 +17,7 @@ pub mod lineup;
 pub mod officer;
 pub mod planner;
 pub mod progression;
+pub mod projection;
 pub mod replay;
 pub mod roster;
 pub mod seasonal;

@@ -10,6 +10,7 @@ export interface DamageRecord {
   rarity: string | null
   set: number | null
   startedOn: string
+  startedMs?: number
   damageDealt: number
 }
 
@@ -182,7 +183,7 @@ export function buildDamageModel(
     if (!record?.playerId) continue
     if (!record?.bossName) continue
 
-    const atMs = parseTimestamp(record.startedOn)
+    const atMs = record.startedMs ?? parseTimestamp(record.startedOn)
     if (!atMs) continue
 
     const damage = toNonNegative(record.damageDealt)

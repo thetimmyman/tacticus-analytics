@@ -18,7 +18,8 @@ type Row = {
 export function replayTokenBatch(
   histories: (History | number[])[],
   start: Date | undefined,
-  snapshot: Date
+  snapshot: Date,
+  timesByDate?: ReadonlyMap<string, number>
 ) {
   const batch = plannerBatch('replay_tokens')
   if (!batch || histories.length > 10000) return null
@@ -36,7 +37,10 @@ export function replayTokenBatch(
       } else {
         if (hit.damageType === 'Bomb' || !hit.startedOn) continue
         if (typeof hit.startedOn !== 'string') return null
-        time = seconds(new Date(hit.startedOn))
+        time = Math.floor(
+          (timesByDate?.get(hit.startedOn) ??
+            new Date(hit.startedOn).getTime()) / 1000
+        )
       }
       if (!Number.isInteger(time) || times.length >= 200000) return null
       times.push(time)
@@ -119,7 +123,8 @@ export function replayTokenBanks(
 export function prepareTokenReplay(
   rows: Row[],
   start: Date | undefined,
-  snapshot: Date
+  snapshot: Date,
+  timesByDate?: ReadonlyMap<string, number>
 ) {
   const index = new Map<string, number>()
   const histories: History[] = [[]]
@@ -135,7 +140,7 @@ export function prepareTokenReplay(
       startedOn: row.startedOn
     })
   }
-  const result = replayTokenBatch(histories, start, snapshot)
+  const result = replayTokenBatch(histories, start, snapshot, timesByDate)
   const states = histories.map((history, i) => {
     const { tokensAvailable, tokenNextSeconds } = result
       ? {

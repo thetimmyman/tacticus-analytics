@@ -1,6 +1,7 @@
 import { compareProgressionChoices } from './progression-parity.mjs'
 import { compareGuildReplay } from './guild-replay-parity.mjs'
 import { compareHerald } from './herald-parity.mjs'
+import { compareProjection } from './projection-parity.mjs'
 import { compareEncounterMeans } from './encounter-parity.mjs'
 import { compareBossHourly } from './boss-hourly-parity.mjs'
 import { compareBossLoops } from './boss-loops-parity.mjs'
@@ -933,6 +934,8 @@ if (!wasmSpecifier) {
   compareWarTeams(warTeam)
   await compareWarReader()
   timeWarTeams(warTeam)
+  const signals = plannerBatch('projection_signals')
+  const fits = plannerBatch('candidate_fits')
   const encounterMeans = plannerBatch('encounter_means')
   const hourly = plannerBatch('boss_hourly')
   const loopsBatch = plannerBatch('boss_loops')
@@ -955,6 +958,7 @@ if (!wasmSpecifier) {
   compareGuildReplay(guildReplayBatch)
   registerWasmSolver(null)
   compareEncounterMeans(encounterMeans)
+  compareProjection(signals, fits)
   registerWasmSolver(null)
   const explicitSpecifier = new URL(
     '../rust/pkg/solver_core.js',
