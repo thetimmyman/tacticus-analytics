@@ -13,6 +13,7 @@ pub mod planner;
 pub mod progression;
 pub mod replay;
 pub mod rotation;
+pub mod roster;
 pub mod swaps;
 pub mod token_performance;
 pub mod war;

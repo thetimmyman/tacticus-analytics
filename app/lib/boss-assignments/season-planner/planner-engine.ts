@@ -1,14 +1,14 @@
 import {
   type ProgressionConfig,
   nextStage as nextStageFromConfig
-} from '@/app/lib/boss-assignments/progression-config-shared'
+} from '../progression-config-shared.ts'
 import {
   advanceStamina,
   spendStamina,
   type StaminaSettings,
   type StaminaState
-} from '@/app/lib/boss-assignments/season-planner/stamina-simulator'
-import { SEASON_MAX_SPENDABLE_TOKENS } from '@/app/lib/calculations/token-calculation'
+} from './stamina-simulator.ts'
+import { SEASON_MAX_SPENDABLE_TOKENS } from '../../calculations/token-calculation.ts'
 
 export type EncounterId = 0 | 1 | 2
 

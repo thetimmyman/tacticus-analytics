@@ -37,7 +37,11 @@ import {
   describeInvestmentStep,
   stateForHeroDemand
 } from './investments'
-import type { RosterStrategyPayload, RosterStrategySwapResult } from './types'
+import type {
+  RosterStrategyMember,
+  RosterStrategyPayload,
+  RosterStrategySwapResult
+} from './types'
 
 export const __testing = {
   buildSeasonWindowSpecs,
@@ -274,19 +278,22 @@ export async function generateRosterStrategy(args: {
     const totalEvaluationPairs = candidates.length * targetMembers.length
 
     const evaluated: StrategyOptimizerCandidate[] = []
+    const rosters: RosterStrategyMember[][] = []
+    for (const { member } of candidates) {
+      for (const outgoing of targetMembers) {
+        if (rosters.length === maxEvaluations) break
+        rosters.push(replaceMember(targetMembers, outgoing.playerId, member))
+      }
+      if (rosters.length === maxEvaluations) break
+    }
+    const projections = target.batch(rosters)
     let evaluationCount = 0
-    let budgetExhausted = false
     for (const candidate of candidates) {
+      if (evaluationCount === projections.length) break
       let best: StrategyOptimizerCandidate | null = null
       for (const outgoing of targetMembers) {
-        if (evaluationCount >= maxEvaluations) {
-          budgetExhausted = true
-          break
-        }
-        evaluationCount += 1
-        const projected = target.aggregate(
-          replaceMember(targetMembers, outgoing.playerId, candidate.member)
-        )
+        if (evaluationCount === projections.length) break
+        const projected = projections[evaluationCount++]!
         const delta = diffStrategySummaries(projected, baseline.aggregate)
         if (best && !(delta.score > best.delta.score)) continue
         best = {
@@ -304,7 +311,6 @@ export async function generateRosterStrategy(args: {
         }
       }
       if (best && isOptimizerDeltaBeneficial(best.delta)) evaluated.push(best)
-      if (budgetExhausted) break
     }
 
     if (evaluationCount < totalEvaluationPairs) {

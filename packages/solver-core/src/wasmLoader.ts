@@ -1,6 +1,7 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
+  roster_summaries?(input: string): Float64Array
   war_ranking?(
     indices: Uint32Array,
     values: Float64Array,
@@ -608,6 +609,7 @@ export function solveAssignmentsWithWasm(
 export function plannerBatch<
   K extends
     | 'aggregate_damage'
+    | 'roster_summaries'
     | 'historical_sweeps'
     | 'award_totals'
     | 'achievement_stats'

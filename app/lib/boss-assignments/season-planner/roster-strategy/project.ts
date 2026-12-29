@@ -1,4 +1,5 @@
 import 'server-only'
+import { batchSummaries } from './batch'
 
 import { inferHourlyAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
 import {
@@ -100,14 +101,44 @@ function createSeasonProjector(
     }
   }
 
-  return (members: RosterStrategyMember[]) => {
+  function preparedFor(playerId: string) {
+    let value = cache.get(playerId)
+    if (!value) {
+      value = prepare(playerId)
+      cache.set(playerId, value)
+    }
+    return value
+  }
+  const season: Omit<Parameters<typeof planSeason>[0], 'players'> = {
+    initialRaidState: context.raidState,
+    stageTemplates: context.stageTemplates,
+    options: {
+      snapshotAt: snapshotMs,
+      seasonEndAt: context.seasonEndMs,
+      stamina: {
+        max: MAX_TOKENS,
+        regenerationSeconds: TWELVE_HOURS_IN_SECONDS,
+        amountPerTick: 1
+      },
+      optionalSpendMinHpMultiplier: 1.25,
+      seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS
+    },
+    estimateDamage: ({ playerId, encounter }) => {
+      // Full cascade: player_target alone projects 0 without per-boss history.
+      const est = estimateDamage(context.damageModel, {
+        playerId,
+        bossName: encounter.bossName,
+        stageCode: encounter.stageCode,
+        encounterId: encounter.encounterId
+      })
+      return est.expectedDamage ?? 0
+    },
+    progressionConfig: context.progressionConfig
+  }
+  function full(members: RosterStrategyMember[]) {
     let remaining = 0
     const players = members.map(({ playerId, displayName }): PlannerPlayer => {
-      let prepared = cache.get(playerId)
-      if (!prepared) {
-        prepared = prepare(playerId)
-        cache.set(playerId, prepared)
-      }
+      const prepared = preparedFor(playerId)
       remaining += prepared.capacity
       return {
         playerId,
@@ -117,34 +148,7 @@ function createSeasonProjector(
         seasonSpent: prepared.seasonSpent
       }
     })
-    const result = planSeason({
-      players,
-      initialRaidState: context.raidState,
-      stageTemplates: context.stageTemplates,
-      options: {
-        snapshotAt: snapshotMs,
-        seasonEndAt: context.seasonEndMs,
-        stamina: {
-          max: MAX_TOKENS,
-          regenerationSeconds: TWELVE_HOURS_IN_SECONDS,
-          amountPerTick: 1
-        },
-        optionalSpendMinHpMultiplier: 1.25,
-        seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS
-      },
-      estimateDamage: ({ playerId, encounter }) => {
-        // Full cascade: player_target alone projects 0 without per-boss history.
-        const est = estimateDamage(context.damageModel, {
-          playerId,
-          bossName: encounter.bossName,
-          stageCode: encounter.stageCode,
-          encounterId: encounter.encounterId
-        })
-        return est.expectedDamage ?? 0
-      },
-      progressionConfig: context.progressionConfig
-    })
-
+    const result = planSeason({ ...season, players })
     return {
       result,
       summary: summarizePlannerResult({
@@ -153,6 +157,15 @@ function createSeasonProjector(
         result,
         tokensRemainingSpendable: Math.round(remaining)
       })
+    }
+  }
+  return {
+    full,
+    batch(rosters: RosterStrategyMember[][]) {
+      return (
+        batchSummaries(season, guildCode, rosters, preparedFor) ??
+        rosters.map((members) => full(members).summary)
+      )
     }
   }
 }
@@ -179,15 +192,18 @@ export const createGuildProjector = (args: {
     )
   )
   return {
-    aggregate(members: RosterStrategyMember[]) {
-      return aggregateSummaries(
-        args.guildCode,
-        projectors.map((project) => project(members).summary)
+    batch(rosters: RosterStrategyMember[][]) {
+      const seasons = projectors.map((project) => project.batch(rosters))
+      return rosters.map((_, i) =>
+        aggregateSummaries(
+          args.guildCode,
+          seasons.map((rows) => rows[i]!)
+        )
       )
     },
     full(members: RosterStrategyMember[]): RosterStrategyProjection {
       const seasonRows = args.contexts.map((context, i) => {
-        const projected = projectors[i]!(members)
+        const projected = projectors[i]!.full(members)
         return {
           season: context.season,
           seasonId: context.seasonId,

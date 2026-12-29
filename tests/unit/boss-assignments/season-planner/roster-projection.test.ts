@@ -67,7 +67,7 @@ it('prepares each distinct player once per season across repeated swaps', () => 
   const swaps = roster.map((p) => replaceMember(roster, p.playerId, member(3)))
   const projector = createGuildProjector(options)
   const baseline = projector.full(roster)
-  const results = [...swaps, ...swaps].map(projector.aggregate)
+  const results = projector.batch([...swaps, ...swaps])
   expect(contributions).toHaveBeenCalledTimes(1)
   contributions.mockRestore()
   expect(baseline.aggregate.appliedDamage).toBeGreaterThan(0)

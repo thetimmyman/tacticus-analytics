@@ -433,6 +433,10 @@ describe('solver-core WASM parity script', () => {
     __dirname,
     '../../../app/lib/boss-assignments/token-performance-fallback.ts'
   )
+  const rosterReference = resolve(
+    __dirname,
+    '../../../packages/solver-core/scripts/roster-parity.mjs'
+  )
   const economyReference = resolve(
     __dirname,
     '../../../packages/solver-core/scripts/economy-reference.mjs'
@@ -733,6 +737,7 @@ export ${playerTokenExport}
 export ${aggregateExport}
 export ${classifyExport}
 import {getTokenAvailability} from ${JSON.stringify(pathToFileURL(calculator).href)}
+export { referenceRoster as roster_summaries } from ${JSON.stringify(pathToFileURL(rosterReference).href)}
 export { referenceEconomy as season_economy } from ${JSON.stringify(pathToFileURL(economyReference).href)}
 export ${replayExport}
 export ${lineupExport}
@@ -782,6 +787,7 @@ exports.stage_player_tokens = ${playerTokenExport}
 exports.aggregate_damage = ${aggregateExport}
 exports.classify_players = ${classifyExport}
 const {getTokenAvailability} = require(${JSON.stringify(calculator)})
+exports.roster_summaries = require(${JSON.stringify(rosterReference)}).referenceRoster
 exports.season_economy = require(${JSON.stringify(economyReference)}).referenceEconomy
 exports.replay_tokens = ${replayExport}
 ${lineupExport}

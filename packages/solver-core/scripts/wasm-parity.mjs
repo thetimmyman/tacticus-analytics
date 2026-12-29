@@ -1,3 +1,4 @@
+import { compareRosterBatches } from './roster-parity.mjs'
 import { weeklyImprovement } from '../../../app/lib/officer-briefing/weekly-improvement.ts'
 import { raidHistory } from '../../../app/lib/achievements/raid-history.ts'
 import { applyQualifyingSweepException } from '../../../app/lib/calculations/utils/sweep-helpers.ts'
@@ -525,6 +526,8 @@ for (const [hits, refs, loops] of [
     fallbackPerformance(rows, references, loops)
   )
 }
+
+compareRosterBatches()
 
 const aggregate = plannerBatch('aggregate_damage')
 const classify = plannerBatch('classify_players')
