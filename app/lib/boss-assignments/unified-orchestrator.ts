@@ -15,7 +15,11 @@ import {
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
 import type { ClassifiedPlayer } from '@/app/lib/boss-assignments/player-classifier'
 import type { DamageModel } from '@/app/lib/boss-assignments/season-planner/damage-model'
-import { estimateDamage } from '@/app/lib/boss-assignments/season-planner/damage-model'
+import {
+  estimateDamage,
+  makeDamageTargetKey
+} from '@/app/lib/boss-assignments/season-planner/damage-model'
+import { unifiedEncounters } from './season-planner/encounter-means'
 import { tokensAt } from '@/app/lib/boss-assignments/stage-timing'
 import {
   MAX_TOKENS,
@@ -141,6 +145,34 @@ function encounterTokenBudget(
   }
 }
 
+function activeEncounters(stage: BossStageEntry) {
+  if (stage.encounters.main.remainingHp <= 0) return []
+  const targets = []
+  for (const slot of ['main', 'prime1', 'prime2'] as const) {
+    const enc = stage.encounters[slot]
+    if (!enc || (slot !== 'main' && !(enc.remainingHp > 0))) continue
+    const isPrime = slot !== 'main'
+    targets.push({
+      enc,
+      slot,
+      isPrime,
+      id: `${stage.stageCode}_${slot}`,
+      bossName: enc.bossName,
+      stageCode: stage.stageCode,
+      // Both prime slots use the same history category in unified assignments.
+      encounterId: isPrime ? 1 : 0,
+      remainingHp: enc.remainingHp,
+      officerTarget:
+        enc.budgetSource === 'officer_target' &&
+        typeof enc.budgetTokens === 'number' &&
+        enc.budgetTokens > 0
+          ? enc.budgetTokens
+          : null
+    })
+  }
+  return targets
+}
+
 const PRIORITY_RANK_PRIME = 0
 const PRIORITY_RANK_MAIN = 1
 
@@ -256,6 +288,17 @@ export function orchestrateMultiStage(args: {
 
   const stageAssignments: StageAssignment[] = []
   let totalTokensPlanned = 0
+  const active = bossSequence.map(activeEncounters)
+  const projectionsByEncounter = unifiedEncounters(
+    damageModel,
+    players.map((p) => p.playerId),
+    active.flat(),
+    makeDamageTargetKey,
+    options.minTokensPerBoss,
+    KILL_ESTIMATE_PESSIMISM,
+    MAX_TOKEN_MULTIPLIER
+  )
+  let nextEncounter = 0
 
   for (let stageIdx = 0; stageIdx < bossSequence.length; stageIdx++) {
     const stage = bossSequence[stageIdx]!
@@ -325,82 +368,63 @@ export function orchestrateMultiStage(args: {
 
     const solverBosses: SolverBoss[] = []
     const targetCaps: StageTargetCapNote[] = []
-    const encounters: Array<{
-      enc: BossStageEntry['encounters']['main']
-      id: string
-      slot: 'main' | 'prime1' | 'prime2'
-      isPrime: boolean
-    }> = [
-      {
-        enc: stage.encounters.main,
-        id: `${stage.stageCode}_main`,
-        slot: 'main',
-        isPrime: false
-      },
-      ...(stage.encounters.prime1 && stage.encounters.prime1.remainingHp > 0
-        ? [
-            {
-              enc: stage.encounters.prime1,
-              id: `${stage.stageCode}_prime1`,
-              slot: 'prime1' as const,
-              isPrime: true
-            }
-          ]
-        : []),
-      ...(stage.encounters.prime2 && stage.encounters.prime2.remainingHp > 0
-        ? [
-            {
-              enc: stage.encounters.prime2,
-              id: `${stage.stageCode}_prime2`,
-              slot: 'prime2' as const,
-              isPrime: true
-            }
-          ]
-        : [])
-    ]
-
-    // Use the full roster for the mean, even when a player has no tokens left.
+    const encounters = active[stageIdx]!
+    // Include players without tokens in the mean. Missing damage omits an edge.
     const scores: Record<string, Record<string, number>> = Object.fromEntries(
       players.map(({ playerId }) => [playerId, {}])
     )
-    const rows = encounters.map(({ enc, id, isPrime }) => {
-      const damage = players.map(({ playerId }) => {
-        const { expectedDamage } = estimateDamage(damageModel, {
-          playerId,
-          bossName: enc.bossName,
-          stageCode: stage.stageCode,
-          encounterId: isPrime ? 1 : 0
-        })
-        // A missing score skips the edge. Zero is still a score.
-        if (expectedDamage != null) scores[playerId]![id] = expectedDamage
-        return expectedDamage ?? 0
-      })
-
-      // Only officer targets cap the solver; officer intent beats the minimum.
-      const officerTarget =
-        enc.budgetSource === 'officer_target' &&
-        typeof enc.budgetTokens === 'number' &&
-        enc.budgetTokens > 0
-          ? enc.budgetTokens
-          : null
-      return { damage, remainingHp: enc.remainingHp, officerTarget }
-    })
-
-    const encounterBudgets =
-      stageEncounterTokenBudgetsWithWasm(
-        rows,
-        options.minTokensPerBoss,
-        KILL_ESTIMATE_PESSIMISM,
-        MAX_TOKEN_MULTIPLIER
-      ) ??
-      rows.map(({ damage, remainingHp, officerTarget }) =>
-        encounterTokenBudget(
-          damage,
+    const encounterBudgets = []
+    if (projectionsByEncounter) {
+      for (const { id } of encounters) {
+        const row = projectionsByEncounter[nextEncounter++]!
+        encounterBudgets.push(row.budget)
+        for (const [column, { playerId }] of players.entries()) {
+          const value = row.damage[column]!
+          // estimateDamage selects strictly positive signals or returns null.
+          if (value > 0) scores[playerId]![id] = value
+        }
+      }
+    } else {
+      const rows = encounters.map(
+        ({
+          id,
+          bossName,
+          stageCode,
+          encounterId,
           remainingHp,
-          options.minTokensPerBoss,
           officerTarget
-        )
+        }) => {
+          const damage = players.map(({ playerId }) => {
+            const { expectedDamage } = estimateDamage(damageModel, {
+              playerId,
+              bossName,
+              stageCode,
+              encounterId
+            })
+            if (expectedDamage != null) scores[playerId]![id] = expectedDamage
+            return expectedDamage ?? 0
+          })
+          return { damage, remainingHp, officerTarget }
+        }
       )
+      encounterBudgets.push(
+        ...(stageEncounterTokenBudgetsWithWasm(
+          rows,
+          options.minTokensPerBoss,
+          KILL_ESTIMATE_PESSIMISM,
+          MAX_TOKEN_MULTIPLIER
+        ) ??
+          rows.map(({ damage, remainingHp, officerTarget }) =>
+            encounterTokenBudget(
+              damage,
+              remainingHp,
+              options.minTokensPerBoss,
+              officerTarget
+            )
+          ))
+      )
+    }
+
     for (const [i, { enc, id, slot, isPrime }] of encounters.entries()) {
       const {
         minTokens,

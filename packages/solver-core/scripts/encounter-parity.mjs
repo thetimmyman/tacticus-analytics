@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { registerWasmSolver } from '../src/wasmLoader.ts'
-import { batchEncounterMeans } from '../../../app/lib/boss-assignments/season-planner/encounter-means.ts'
+import {
+  batchEncounterMeans,
+  unifiedEncounters
+} from '../../../app/lib/boss-assignments/season-planner/encounter-means.ts'
 
-export function compareEncounterMeans(batch, projections) {
+export function compareEncounterMeans(batch, projections, unified) {
   assert.equal(typeof batch, 'function')
   assert.equal(typeof projections, 'function')
   const roster = Array.from({ length: 30 }, (_, i) => 'member-' + (i % 29))
@@ -101,6 +104,50 @@ export function compareEncounterMeans(batch, projections) {
   const shared = median(() => simulate(true), baseline)
   assert.equal(projected, 21)
   assert.equal(calls, 43)
+  assert.equal(typeof unified, 'function')
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    unified_encounters: unified
+  })
+  const occurrences = targets.map((target, i) => ({
+    ...target,
+    remainingHp: 100 + i,
+    officerTarget: i % 4 ? null : 1.9
+  }))
+  function scalarPlan() {
+    return occurrences.map((target) => {
+      const damage = roster.map((id) => resolve(id, target))
+      const hits = damage.filter(Boolean)
+      const mean = hits.reduce((sum, value) => sum + value, 0) / hits.length
+      const needed = mean ? Math.ceil(target.remainingHp / (mean * 0.7)) : 2
+      const cap = Math.trunc(target.officerTarget) || null
+      const limit = cap ?? Infinity
+      return {
+        damage,
+        budget: {
+          minTokens: Math.min(2, limit),
+          requiredTokens: Math.min(Math.max(2, needed), limit),
+          maxTokens: Math.min(Math.max(2, needed * 2), limit),
+          modelRequiredTokens: Math.max(2, needed),
+          officerCap: cap
+        }
+      }
+    })
+  }
+  const plan = scalarPlan()
+  const original = median(scalarPlan, plan)
+  const fused = median(() => {
+    const rows = unifiedEncounters(model, roster, occurrences, keyOf, 2, 0.7, 2)
+    assert.ok(rows)
+    return rows.map(({ damage, budget }) => ({
+      damage: Array.from(damage),
+      budget
+    }))
+  }, plan)
+  console.log(
+    'Unified 30 x 150, 45 distinct, median ms including packing and indexed scores',
+    { original, fused }
+  )
   console.log(
     'Season means and 1800 damage lookups including packing, median ms',
     { prior, shared }

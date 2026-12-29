@@ -51,9 +51,80 @@ fn resolve(overall: &[f64], guild: &[f64], specific: &[f64], retain: bool) -> Ve
     output
 }
 
+/// Resolve each distinct target once. Return occurrence budgets followed by
+/// the distinct score rows, so later loops can change HP and officer intent.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn unified_encounters(
+    overall: &[f64],
+    guild: &[f64],
+    specific: &[f64],
+    indices: &[u32],
+    limits: &[f64],
+    options: &[f64],
+) -> Vec<f64> {
+    let [minimum, pessimism, multiplier] = *options else {
+        return vec![];
+    };
+    let (pairs, tail) = limits.as_chunks::<2>();
+    if indices.is_empty()
+        || indices.len() > 100_000
+        || !tail.is_empty()
+        || pairs.len() != indices.len()
+        || !minimum.is_finite()
+        || minimum < 0.
+        || minimum.fract() != 0.
+        || !pessimism.is_finite()
+        || pessimism <= 0.
+        || !multiplier.is_finite()
+        || multiplier < 1.
+        || multiplier.fract() != 0.
+    {
+        return vec![];
+    }
+    let projected = encounter_projections(overall, guild, specific);
+    let Some((means, scores)) = projected.split_at_checked(guild.len()) else {
+        return vec![];
+    };
+    let mut result = Vec::with_capacity(indices.len() * 5 + scores.len());
+    for (&index, &[hp, cap]) in indices.iter().zip(pairs) {
+        let Some(&mean) = means.get(index as usize) else {
+            return vec![];
+        };
+        if !mean.is_finite() || !hp.is_finite() || hp <= 0. || !cap.is_finite() || cap < 0. {
+            return vec![];
+        }
+        result.extend(crate::encounter_token_budget(
+            mean, hp, minimum, pessimism, multiplier, cap,
+        ));
+    }
+    result.extend_from_slice(scores);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_scores_keep_occurrence_limits() {
+        let run = |indices: &[u32], limits: &[f64]| {
+            unified_encounters(
+                &[100., 0.],
+                &[0., 80.],
+                &[0., 0., 120., 0.],
+                indices,
+                limits,
+                &[2., 0.7, 2.],
+            )
+        };
+        assert_eq!(
+            run(&[1, 0, 1], &[281., 1.9, 70., 0., 141., 0.]),
+            vec![1., 1., 1., 5., 1., 2., 2., 2., 2., 0., 2., 3., 6., 3., 0., 100., 0., 120., 80.]
+        );
+        assert!(run(&[0, 2], &[1., 0., 1., 0.]).is_empty());
+        assert!(run(&[0], &[1., 0., 1.]).is_empty());
+        assert!(run(&[0], &[f64::NAN, 0.]).is_empty());
+    }
 
     #[test]
     fn projections_retain_zeroes_and_member_order() {

@@ -771,6 +771,44 @@ describe('orchestrateMultiStage — stage encounter budgets', () => {
     1, 1, 1, 5, 1, 2, 2, 4, 2, 0, 2, 2, 3, 2, 3
   ])
 
+  it('shares damage across loops but keeps separate caps and missing edges', () => {
+    const sequence = Array.from({ length: 30 }, (_, loopIndex) => ({
+      ...structuredClone(stage),
+      loopIndex
+    }))
+    sequence[1]!.encounters.main.remainingHp = 70
+    const plan = { ...args, bossSequence: sequence }
+    const solve = vi.fn((_input: string) => '{}')
+    const packed = new Float64Array(450 + 9)
+    for (let i = 0; i < 30; i++) packed.set(budgets, i * 15)
+    packed[18] = 2
+    packed.set([80, 120, 100, 85, 105, 0, 90, 90, 90], 450)
+    const unified_encounters = vi.fn(() => packed)
+    try {
+      registerWasmSolver({ solve_raid_assignments_json: solve })
+      const baseline = orchestrateMultiStage(plan)
+      const inputs = solve.mock.calls.slice()
+      solve.mockClear()
+      registerWasmSolver({
+        solve_raid_assignments_json: solve,
+        unified_encounters
+      })
+      const estimate = vi.spyOn(damage, 'estimateDamage')
+      expect(orchestrateMultiStage(plan)).toEqual(baseline)
+      expect(unified_encounters).toHaveBeenCalledTimes(1)
+      expect(estimate).not.toHaveBeenCalled()
+      expect(solve.mock.calls).toEqual(inputs)
+      packed[458] = NaN
+      expect(orchestrateMultiStage(plan)).toEqual(baseline)
+      expect(estimate).toHaveBeenCalledTimes(270)
+      orchestrateMultiStage(args)
+      expect(unified_encounters).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.restoreAllMocks()
+      registerWasmSolver(null)
+    }
+  })
+
   it('uses one batch for all active encounters in roster order', () => {
     const baseline = orchestrateMultiStage(args)
     const stage_encounter_token_budgets = vi.fn(() => budgets)

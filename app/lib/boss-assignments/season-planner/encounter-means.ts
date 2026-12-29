@@ -1,5 +1,91 @@
-import { plannerBatch } from '../../../../packages/solver-core/src/wasmLoader.ts'
+import {
+  plannerBatch,
+  readEncounterBudget
+} from '../../../../packages/solver-core/src/wasmLoader.ts'
 import type { DamageModel } from './damage-model'
+
+function packDamage(
+  model: DamageModel,
+  roster: readonly string[],
+  unique: Map<string, number>
+) {
+  const players = roster.map((id) => model.byPlayerTarget.get(id))
+  const overall = Float64Array.from(
+    roster,
+    (id) => model.byPlayerOverall.get(id)?.expectedDamage ?? 0
+  )
+  const guild = new Float64Array(unique.size)
+  const specific = new Float64Array(roster.length * unique.size)
+  let offset = 0
+  for (const [key, index] of unique) {
+    guild[index] = model.byGuildTarget.get(key)?.expectedDamage ?? 0
+    for (const player of players)
+      specific[offset++] = player?.get(key)?.expectedDamage ?? 0
+  }
+  return { overall, guild, specific }
+}
+
+export function unifiedEncounters<
+  T extends { remainingHp: number; officerTarget: number | null }
+>(
+  model: DamageModel,
+  roster: readonly string[],
+  targets: readonly T[],
+  keyOf: (target: T) => string,
+  minimum: number,
+  pessimism: number,
+  multiplier: number
+) {
+  const work = roster.length * targets.length
+  if (work < 256 || work > 100_000) return null
+  const batch = plannerBatch('unified_encounters')
+  if (!batch) return null
+  const unique = new Map<string, number>()
+  const limits = new Float64Array(targets.length * 2)
+  const indices = Uint32Array.from(targets, (target, i) => {
+    const key = keyOf(target)
+    if (!unique.has(key)) unique.set(key, unique.size)
+    limits[i * 2] = target.remainingHp
+    limits[i * 2 + 1] = target.officerTarget ?? 0
+    return unique.get(key)!
+  })
+  const { overall, guild, specific } = packDamage(model, roster, unique)
+  try {
+    const result = batch(
+      overall,
+      guild,
+      specific,
+      indices,
+      limits,
+      new Float64Array([minimum, pessimism, multiplier])
+    )
+    const start = targets.length * 5
+    if (
+      !(result instanceof Float64Array) ||
+      result.length !== start + specific.length ||
+      !result.subarray(start).every((n) => Number.isFinite(n) && n >= 0)
+    )
+      return null
+    const rows = []
+    for (const [i, target] of targets.entries()) {
+      const budget = readEncounterBudget(
+        result.subarray(i * 5, i * 5 + 5),
+        minimum,
+        multiplier,
+        target.officerTarget
+      )
+      if (!budget) return null
+      const offset = start + indices[i]! * roster.length
+      rows.push({
+        budget,
+        damage: result.subarray(offset, offset + roster.length)
+      })
+    }
+    return rows
+  } catch {
+    return null
+  }
+}
 
 /** Collapse repeated loops by normalized target, retaining roster order and multiplicity. */
 export function batchEncounterMeans<T extends object>(
@@ -25,19 +111,7 @@ export function batchEncounterMeans<T extends object>(
       ? plannerBatch(retain ? 'encounter_projections' : 'encounter_means')
       : null
   if (batch) {
-    const players = roster.map((id) => model.byPlayerTarget.get(id))
-    const overall = Float64Array.from(
-      roster,
-      (id) => model.byPlayerOverall.get(id)?.expectedDamage ?? 0
-    )
-    const guild = new Float64Array(rows.length)
-    const specific = new Float64Array(cells)
-    let offset = 0
-    for (const [key, index] of unique) {
-      guild[index] = model.byGuildTarget.get(key)?.expectedDamage ?? 0
-      for (const player of players)
-        specific[offset++] = player?.get(key)?.expectedDamage ?? 0
-    }
+    const { overall, guild, specific } = packDamage(model, roster, unique)
     try {
       const means = batch(overall, guild, specific)
       if (

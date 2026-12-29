@@ -108,6 +108,14 @@ export interface SolverWasmModule {
     end: number
   ): Float64Array
   candidate_fits?(rows: Float64Array, width: number): Float64Array
+  unified_encounters?(
+    overall: Float64Array,
+    guild: Float64Array,
+    specific: Float64Array,
+    indices: Uint32Array,
+    limits: Float64Array,
+    options: Float64Array
+  ): Float64Array
   encounter_projections?(
     overall: Float64Array,
     guild: Float64Array,
@@ -415,7 +423,7 @@ function validEncounter(remainingHp: number, officerTarget: number | null) {
 const BUDGET_WIDTH = 5
 
 /** Zero represents an absent officer target on the numeric WASM boundary. */
-function readEncounterBudget(
+export function readEncounterBudget(
   result: unknown,
   minimum: number,
   maxMultiplier: number,
@@ -683,6 +691,7 @@ export function plannerBatch<
     | 'herald_top'
     | 'encounter_means'
     | 'encounter_projections'
+    | 'unified_encounters'
     | 'projection_signals'
     | 'candidate_fits'
     | 'roster_summaries'
