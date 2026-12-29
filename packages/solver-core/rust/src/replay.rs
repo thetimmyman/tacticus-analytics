@@ -63,6 +63,75 @@ pub fn replay_tokens(
     output
 }
 
+/// Dense player slot, Unix milliseconds, kind (bomb, prior hit, current hit,
+/// current positive hit). Return guild maximum followed by each player's
+/// usage, one-based last row, bank and remaining token and bomb seconds.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn guild_replay(rows: &[f64], players: usize, start: Option<f64>, now: f64) -> Vec<f64> {
+    let (rows, tail) = rows.as_chunks::<3>();
+    if !tail.is_empty() || rows.len() > 200_000 || !(1..=10_000).contains(&players) {
+        return vec![];
+    }
+    #[derive(Default)]
+    struct History {
+        hits: Vec<f64>,
+        last: Option<usize>,
+        bomb: Option<f64>,
+        used: usize,
+        positive: usize,
+    }
+    let mut histories: Vec<_> = (0..players).map(|_| History::default()).collect();
+    let mut maximum = 0;
+    for (i, &[slot, ms, kind]) in rows.iter().enumerate() {
+        let at = (ms / 1000.).floor();
+        if slot.fract() != 0.
+            || slot < 0.
+            || slot >= players as f64
+            || ms.fract() != 0.
+            || !valid_time(at)
+            || kind.fract() != 0.
+            || !(0.0..=3.0).contains(&kind)
+        {
+            return vec![];
+        }
+        let h = &mut histories[slot as usize];
+        if h.last.is_none_or(|j| ms >= rows[j][1]) {
+            h.last = Some(i);
+        }
+        if kind == 0. {
+            h.bomb = Some(h.bomb.unwrap_or(0.).max(at));
+        } else {
+            h.hits.push(at);
+            h.used += usize::from(kind >= 2.);
+            h.positive += usize::from(kind == 3.);
+            maximum = maximum.max(h.positive);
+        }
+    }
+    let mut offsets = vec![0];
+    let mut times = Vec::with_capacity(rows.len());
+    for h in &mut histories {
+        times.append(&mut h.hits);
+        offsets.push(times.len() as u32);
+    }
+    let banks = replay_tokens(&offsets, times, start, now);
+    if banks.is_empty() {
+        return vec![];
+    }
+    let mut result = Vec::with_capacity(1 + players * 5);
+    result.push(maximum as f64);
+    for (h, bank) in histories.iter().zip(banks.chunks_exact(2)) {
+        let bomb = h.bomb.map_or(0., |t| (64_800. - (now - t)).max(0.));
+        result.extend([
+            h.used as f64,
+            h.last.map_or(0., |i| (i + 1) as f64),
+            bank[0],
+            bank[1],
+            bomb,
+        ]);
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +157,22 @@ mod tests {
         for time in [f64::NAN, f64::INFINITY, 1.5] {
             assert!(replay_tokens(&[0, 1], vec![time], None, 0.).is_empty());
         }
+    }
+}
+
+#[cfg(test)]
+mod guild_tests {
+    use super::*;
+
+    #[test]
+    fn separates_current_usage_positive_hits_and_latest_spend() {
+        let rows = [0., 2001., 0., 1., 0., 3., 0., 2000., 2., 0., 2001., 1.];
+        assert_eq!(
+            guild_replay(&rows, 3, None, 3.),
+            [1., 1., 4., 0., 43199., 64799., 1., 2., 1., 43197., 0., 0., 0., 3., 0., 0.]
+        );
+        assert!(guild_replay(&rows, 1, None, 3.).is_empty());
+        assert!(guild_replay(&rows[..11], 3, None, 3.).is_empty());
+        assert!(guild_replay(&rows, 3, None, f64::NAN).is_empty());
     }
 }

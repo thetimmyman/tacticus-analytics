@@ -76,6 +76,12 @@ export interface SolverWasmModule {
   ): Float64Array
   aggregate_damage?(rows: Float64Array, groups: number): Float64Array
   boss_hourly?(rows: Float64Array): Float64Array
+  guild_replay?(
+    rows: Float64Array,
+    players: number,
+    start: number | undefined,
+    now: number
+  ): Float64Array
   herald_top?(rows: Float64Array, limit: number): Uint32Array
   encounter_means?(
     overall: Float64Array,
@@ -641,6 +647,7 @@ export function plannerBatch<
   K extends
     | 'aggregate_damage'
     | 'boss_hourly'
+    | 'guild_replay'
     | 'herald_top'
     | 'encounter_means'
     | 'roster_summaries'
