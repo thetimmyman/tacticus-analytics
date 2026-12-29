@@ -1,6 +1,12 @@
 import type { SolverInputs, SolverResult } from './solver.ts'
 
 export interface SolverWasmModule {
+  lineup_missing?(
+    offsets: Uint32Array,
+    units: Uint32Array,
+    owned: Uint8Array,
+    members: number
+  ): Uint32Array
   season_economy?(
     rows: Float64Array,
     regen: number,
@@ -585,6 +591,7 @@ export function plannerBatch<
     | 'replay_tokens'
     | 'season_economy'
     | 'team_swaps'
+    | 'lineup_missing'
     | 'progression_edges'
 >(name: K): NonNullable<SolverWasmModule[K]> | null {
   try {

@@ -7,6 +7,7 @@ let mockCheckFeatureAccess: ReturnType<typeof vi.fn>
 let mockGetPlayerApiKey: ReturnType<typeof vi.fn>
 let mockTacticusAPI: any
 let mockAnalyzeRoster: ReturnType<typeof vi.fn>
+const initSolver = vi.fn()
 
 const createNextRequest = (params: Record<string, string> = {}) => {
   const url = new URL('http://localhost/api/roster-development/analysis')
@@ -21,6 +22,10 @@ describe('GET /api/roster-development/analysis', () => {
 
   beforeEach(async () => {
     vi.resetModules()
+    initSolver.mockReset().mockResolvedValue(false)
+    vi.doMock('@/app/lib/boss-assignments/init-node-solver', () => ({
+      initNodeSolver: initSolver
+    }))
 
     const authChain: any = {
       getUser: vi.fn()
@@ -91,6 +96,7 @@ describe('GET /api/roster-development/analysis', () => {
       const body = await response.json()
 
       expect(response.status).toBe(401)
+      expect(initSolver).not.toHaveBeenCalled()
       expect(body.error.message).toBe('Authentication required')
     })
   })
@@ -435,6 +441,7 @@ describe('GET /api/roster-development/analysis', () => {
       })
       expect(body.season).toBe('122')
       expect(range).toHaveBeenCalledTimes(2)
+      expect(initSolver).toHaveBeenCalledTimes(1)
       expect(mockAnalyzeRoster).toHaveBeenCalledWith(
         expect.objectContaining({
           memberRosters: [

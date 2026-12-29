@@ -1,3 +1,4 @@
+import { lineupMissing } from '@/app/lib/meta/lineup-ownership'
 import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import { normalizeIdentifier } from '@/app/lib/utils/normalize'
 
@@ -134,7 +135,8 @@ export function analyzeRoster({
     canonicalNameByNormalized?.get(normalizeUnitName(unit)) ?? unit.trim()
   const samples = new Map<string, UnitSample>()
   const lineupsByBoss = new Map<string, TeamRecommendation[]>()
-  let teamsAnalyzed = 0
+  const requirements: string[][] = []
+  const rows: TeamRecommendation[] = []
 
   for (const team of teams) {
     if (!team.team_composition) continue
@@ -175,16 +177,8 @@ export function analyzeRoster({
       }
     }
 
-    let complete = 0
-    let fewest: number | null = null
-    for (const member of memberRosters) {
-      let absent = 0
-      for (const key of units.keys()) if (!member.has(key)) absent++
-      if (absent === 0) complete++
-      if (fewest === null || absent < fewest) fewest = absent
-    }
     const lineups = lineupsByBoss.get(team.boss_type) ?? []
-    lineups.push({
+    const row: TeamRecommendation = {
       composition:
         [...heroes.values()].join(', ') + (machine ? ' + ' + machine : ''),
       damage_p90: team.damage_p90,
@@ -195,12 +189,23 @@ export function analyzeRoster({
       set_num: team.set_num ?? null,
       encounter_index: team.encounter_index ?? null,
       sub_boss_name: team.sub_boss_name ?? null,
-      complete_rosters: complete,
-      fewest_missing: fewest,
+      complete_rosters: 0,
+      fewest_missing: null,
       missing_units: missing
-    })
+    }
+    requirements.push([...units.keys()])
+    rows.push(row)
+    lineups.push(row)
     lineupsByBoss.set(team.boss_type, lineups)
-    teamsAnalyzed++
+  }
+  const missingCount = lineupMissing(requirements, memberRosters)
+  for (const [i, row] of rows.entries()) {
+    for (let j = 0; j < memberRosters.length; j++) {
+      const absent = missingCount(i, j)
+      if (!absent) row.complete_rosters++
+      if (row.fewest_missing === null || absent < row.fewest_missing)
+        row.fewest_missing = absent
+    }
   }
   const coverage: BossCoverage[] = []
   const recommendations: BossRecommendations[] = []
@@ -239,6 +244,6 @@ export function analyzeRoster({
     ...rankedUnits(samples),
     coverage_by_boss: coverage.sort(byCoverage),
     recommendations_by_boss: recommendations.sort(byCoverage),
-    meta_teams_analyzed: teamsAnalyzed
+    meta_teams_analyzed: rows.length
   }
 }

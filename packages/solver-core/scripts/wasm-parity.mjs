@@ -468,6 +468,36 @@ assert.equal(
   replay(Uint32Array.of(0, 2, 1), Float64Array.of(1), 0, 0).length,
   0
 )
+const lineupMissing = plannerBatch('lineup_missing')
+assert.ok(lineupMissing, 'Missing lineup_missing')
+const ownershipTeams = Array.from({ length: 100 }, (_, i) =>
+  Array.from({ length: 1 + (i % 6) }, (_, j) => (i + j) % 17)
+)
+const ownershipUnits = Array.from({ length: 17 }, (_, i) => i)
+const ownershipOffsets = [0]
+for (const team of ownershipTeams)
+  ownershipOffsets.push(ownershipOffsets.at(-1) + team.length)
+for (const width of [1, 30, 33]) {
+  const rosters = Array.from(
+    { length: width },
+    (_, i) => new Set(ownershipUnits.filter((id) => (id + i) % 7 !== 0))
+  )
+  const expected = ownershipTeams.flatMap((team) =>
+    rosters.map((roster) => team.filter((id) => !roster.has(id)).length)
+  )
+  assert.deepEqual(
+    lineupMissing(
+      Uint32Array.from(ownershipOffsets),
+      Uint32Array.from(ownershipTeams.flat()),
+      Uint8Array.from(
+        ownershipUnits.flatMap((id) => rosters.map((r) => Number(r.has(id))))
+      ),
+      width
+    ),
+    Uint32Array.from(expected)
+  )
+}
+
 // Compare the generated export with set differences, including every swap slot.
 const teamSwaps = plannerBatch('team_swaps')
 assert.ok(teamSwaps, 'Missing team_swaps')

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import {
   analyzeRoster,
   normalizeUnitName,
@@ -101,6 +102,53 @@ describe('lineup availability', () => {
       memberRosters: members.map(buildRoster)
     })
   }
+  it('packs shared units once including machines and rejects a corrupt batch', () => {
+    const teams = Array.from({ length: 100 }, () => sample)
+    const memberRosters = Array.from({ length: 30 }, (_, i) =>
+      buildRoster(i % 2 ? complete : complete.slice(0, 2))
+    )
+    const probes = memberRosters.map((member) => vi.spyOn(member, 'has'))
+    const probeCount = () =>
+      probes.reduce((sum, probe) => sum + probe.mock.calls.length, 0)
+    const run = () =>
+      analyzeRoster({ teams, memberRosters, roster: buildRoster(complete) })
+    const expected = run()
+    expect(probeCount()).toBe(9000)
+    for (const probe of probes) probe.mockClear()
+    const counts = Uint32Array.from({ length: 3000 }, (_, i) => (i % 2 ? 0 : 1))
+    const batch = vi.fn(
+      (
+        _offsets: Uint32Array,
+        _units: Uint32Array,
+        _owned: Uint8Array,
+        _width: number
+      ) => counts
+    )
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      lineup_missing: batch
+    })
+    try {
+      expect(run()).toEqual(expected)
+      expect(batch).toHaveBeenCalledTimes(1)
+      expect(probeCount()).toBe(90)
+      const [offsets, units, owned, width] = batch.mock.calls[0]!
+      expect(width).toBe(30)
+      expect([...owned.slice(60)]).toEqual(
+        Array.from({ length: 30 }, (_, i) => i % 2)
+      )
+      expect(offsets.byteLength + units.byteLength + owned.byteLength).toBe(
+        1694
+      )
+      expect(counts.byteLength).toBe(12000)
+      counts.fill(0)
+      counts[2999] = 4
+      expect(run()).toEqual(expected)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
   it('keeps collective ownership separate from lineups held by a single roster', () => {
     const report = withMembers([['Hero A', 'Hero B'], ['Example Engine']])
     expect(report.coverage_by_boss[0]).toMatchObject({
