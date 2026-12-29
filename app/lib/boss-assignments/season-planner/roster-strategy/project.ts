@@ -1,6 +1,6 @@
 import 'server-only'
 import { batchFits } from './fit'
-import { batchProjection, batchSummaries } from './batch'
+import { batchProjection, batchScenarios, batchSummaries } from './batch'
 
 import { guildAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
 import { guildSessions } from '../guild-sessions'
@@ -196,7 +196,50 @@ export const createGuildProjector = (args: {
     )
     return cached
   }
-  return {
+  function finalize(
+    projection: NonNullable<ReturnType<typeof batchProjection>>
+  ): RosterStrategyProjection {
+    return {
+      guildCode: args.guildCode,
+      aggregate: aggregateSummaries(args.guildCode, projection.summaries),
+      seasons: args.contexts.map(({ season, seasonId }, i) => ({
+        season,
+        seasonId,
+        summary: projection.summaries[i]!
+      })),
+      contributions: finalizeContributions(projection.contributions)
+    }
+  }
+  const projector = {
+    scenarios(
+      baseline: RosterStrategyMember[],
+      after?: RosterStrategyMember[],
+      alternatives: RosterStrategyMember[][] = []
+    ) {
+      const combined =
+        after || alternatives.length
+          ? batchScenarios(
+              forRoster(baseline),
+              args.guildCode,
+              after ? [baseline, after] : [baseline],
+              alternatives
+            )
+          : null
+      if (combined) {
+        return {
+          baseline: finalize(combined.full[0]!),
+          after: combined.full[1] ? finalize(combined.full[1]) : null,
+          projections: combined.alternatives.map((rows) =>
+            aggregateSummaries(args.guildCode, rows)
+          )
+        }
+      }
+      return {
+        baseline: projector.full(baseline),
+        after: after ? projector.full(after) : null,
+        projections: alternatives.length ? projector.batch(alternatives) : []
+      }
+    },
     batch(rosters: RosterStrategyMember[][]) {
       const projectors = forRoster(rosters[0] ?? [])
       const seasons = projectors.map((project) => project.batch(rosters))
@@ -210,17 +253,7 @@ export const createGuildProjector = (args: {
     full(members: RosterStrategyMember[]): RosterStrategyProjection {
       const projectors = forRoster(members)
       const projection = batchProjection(projectors, args.guildCode, members)
-      if (projection)
-        return {
-          guildCode: args.guildCode,
-          aggregate: aggregateSummaries(args.guildCode, projection.summaries),
-          seasons: args.contexts.map(({ season, seasonId }, i) => ({
-            season,
-            seasonId,
-            summary: projection.summaries[i]!
-          })),
-          contributions: finalizeContributions(projection.contributions)
-        }
+      if (projection) return finalize(projection)
       const seasonRows = args.contexts.map((context, i) => {
         const projected = projectors[i]!.full(members)
         return {
@@ -244,6 +277,7 @@ export const createGuildProjector = (args: {
       }
     }
   }
+  return projector
 }
 
 function* fitTargets(

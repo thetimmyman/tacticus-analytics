@@ -106,6 +106,7 @@ describe('solver-core WASM loader', () => {
     expect(plannerBatch('guild_token_performance')).toBeNull()
     expect(plannerBatch('as_of_encounters')).toBeNull()
     expect(plannerBatch('seasonal_battle_metrics')).toBeNull()
+    expect(plannerBatch('roster_scenarios')).toBeNull()
     expect(plannerBatch('recap_scores')).toBeNull()
     expect(plannerBatch('recap_stages')).toBeNull()
     expect(plannerBatch('recap_activity')).toBeNull()
@@ -597,6 +598,17 @@ function seasonal_battle_metrics(hits) {
   if (hits.length !== 30 || !Number.isFinite(hits[4])) return new Float64Array()
   return Float64Array.of(0,5,3,2,-1,1,5,2,1,4,1,1,0,1,3,8,1,1,0,1)
 }
+function roster_scenarios(input, full) {
+  const seasons = JSON.parse(input)
+  if (full !== 2 || seasons.length !== 2 || seasons[0].groups.length !== 3)
+    return new Float64Array()
+  const single = (damage) => [1,0,0,0,0,0,damage,damage,0]
+  return Float64Array.from([
+    1,1,0,0,0,0,12,12,0,...single(16),...single(12),
+    1,3,0,0,0,0,16,16,0,...single(16),...single(12),
+    1,12,12,1,16,16,0,0,0,2,32,32
+  ])
+}
 function guild_token_performance(hits, slots, players, groups, loops) {
   if (hits.length !== 24 || slots.length !== 16 || players.length !== 20 ||
       groups.length !== 3 || loops !== 1) return new Float64Array()
@@ -1086,7 +1098,7 @@ export ${upgradeExport}
 export ${groupsExport}
 export ${sweepExport}
 ${scoreExports}
-export { saved_stage_medians, boss_actuals, target_token_history, guild_token_performance, as_of_encounters, seasonal_battle_metrics }
+export { saved_stage_medians, boss_actuals, target_token_history, guild_token_performance, as_of_encounters, seasonal_battle_metrics, roster_scenarios }
 export { target_scores, briefing_targets, history_attempts, season_scores, member_gaps, encounter_reliability, atlas_cells, atlas_best, atlas_rank, war_activity, war_zone_captures, recap_scores, recap_stages, recap_activity }
 export ${awardExport}
 export ${seasonalExport}
@@ -1170,6 +1182,7 @@ exports.target_token_history = target_token_history
 exports.guild_token_performance = guild_token_performance
 exports.as_of_encounters = as_of_encounters
 exports.seasonal_battle_metrics = seasonal_battle_metrics
+exports.roster_scenarios = roster_scenarios
 exports.recap_scores = recap_scores
 exports.recap_stages = recap_stages
 exports.recap_activity = recap_activity

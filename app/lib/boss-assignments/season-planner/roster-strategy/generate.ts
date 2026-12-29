@@ -193,7 +193,23 @@ export async function generateRosterStrategy(args: {
     sessionsPerDay
   })
 
-  const baseline = target.full(targetMembers)
+  const candidates =
+    args.includeOptimizer === false
+      ? []
+      : candidateFits(
+          members.filter((member) => member.guildCode !== args.targetGuildCode),
+          targetContexts
+        ).sort((a, b) => b.fitDamage - a.fitDamage)
+  const maxEvaluations = optimizerEvaluationBudget(optimizerLimit)
+  const rosters: RosterStrategyMember[][] = []
+  for (const { member } of candidates) {
+    for (const outgoing of targetMembers) {
+      if (rosters.length === maxEvaluations) break
+      rosters.push(replaceMember(targetMembers, outgoing.playerId, member))
+    }
+    if (rosters.length === maxEvaluations) break
+  }
+  let projectedTarget: ReturnType<typeof target.scenarios> | undefined
 
   let swap: RosterStrategySwapResult | null = null
   const outgoingPlayerId = normalizePlayerId(args.swap?.outgoingPlayerId)
@@ -255,9 +271,19 @@ export async function generateRosterStrategy(args: {
           lookbackDays,
           sessionsPerDay
         })
-        const partnerBefore = partner.full(partnerMembers)
-        const targetAfter = target.full(targetAfterMembers)
-        const partnerAfter = partner.full(partnerAfterMembers)
+        projectedTarget = target.scenarios(
+          targetMembers,
+          targetAfterMembers,
+          rosters
+        )
+        const { baseline } = projectedTarget
+        const targetAfter = projectedTarget.after!
+        const partnerPlans = partner.scenarios(
+          partnerMembers,
+          partnerAfterMembers
+        )
+        const partnerBefore = partnerPlans.baseline
+        const partnerAfter = partnerPlans.after!
         const targetDelta = diffStrategySummaries(
           targetAfter.aggregate,
           baseline.aggregate
@@ -290,25 +316,13 @@ export async function generateRosterStrategy(args: {
     }
   }
 
+  const { baseline, projections } =
+    projectedTarget ?? target.scenarios(targetMembers, undefined, rosters)
   let optimizer: StrategyOptimizerCandidate[] = []
   if (args.includeOptimizer !== false) {
-    const maxEvaluations = optimizerEvaluationBudget(optimizerLimit)
-    const candidates = candidateFits(
-      members.filter((member) => member.guildCode !== args.targetGuildCode),
-      targetContexts
-    ).sort((a, b) => b.fitDamage - a.fitDamage)
     const totalEvaluationPairs = candidates.length * targetMembers.length
 
     const evaluated: StrategyOptimizerCandidate[] = []
-    const rosters: RosterStrategyMember[][] = []
-    for (const { member } of candidates) {
-      for (const outgoing of targetMembers) {
-        if (rosters.length === maxEvaluations) break
-        rosters.push(replaceMember(targetMembers, outgoing.playerId, member))
-      }
-      if (rosters.length === maxEvaluations) break
-    }
-    const projections = target.batch(rosters)
     let evaluationCount = 0
     for (const candidate of candidates) {
       if (evaluationCount === projections.length) break

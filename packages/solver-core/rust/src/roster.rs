@@ -1,5 +1,5 @@
 //! Season simulation for alternative guild rosters or one detailed plan.
-//! The caller preorders events with the runtime's locale and resolves damage once.
+//! The caller assigns player indices in locale order and resolves damage once.
 use crate::session::SpendWindow;
 use serde::Deserialize;
 
@@ -9,6 +9,8 @@ struct Player {
     next: Option<i64>,
     spent: usize,
     damage: Vec<[f64; 3]>,
+    // Compact scenario input. Legacy calls pass preordered events instead.
+    sessions: Option<Vec<i64>>,
 }
 
 #[derive(Deserialize)]
@@ -193,8 +195,8 @@ impl Raid {
 }
 
 impl Season {
-    fn windows(&self) -> Vec<SpendWindow> {
-        if self.groups.len() < 2
+    fn windows(&self, groups: usize) -> Vec<SpendWindow> {
+        if groups < 2
             || self.events.len() < 16
             || self.events.iter().any(|&(at, _, next)| at < 0 || next < at)
         {
@@ -386,7 +388,7 @@ pub fn roster_summaries(input: &str) -> Vec<f64> {
         return vec![];
     }
     let mut result = Vec::with_capacity(season.groups.len() * 9);
-    let windows = season.windows();
+    let windows = season.windows(season.groups.len());
     for group in &season.groups {
         let Some(row) = season.project_group(group, &windows) else {
             return vec![];
@@ -394,6 +396,94 @@ pub fn roster_summaries(input: &str) -> Vec<f64> {
         result.extend(row);
     }
     result
+}
+
+// A request has one guild, up to five seasons and 12 * 12 optimizer trials.
+// Only the baseline and an optional explicit swap need member contributions.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn roster_scenarios(input: &str, full: usize) -> Vec<f64> {
+    serde_json::from_str::<Vec<Season>>(input)
+        .ok()
+        .and_then(|seasons| scenarios(seasons, full))
+        .unwrap_or_default()
+}
+
+fn scenarios(mut seasons: Vec<Season>, full: usize) -> Option<Vec<f64>> {
+    let first = seasons.first_mut()?;
+    let count = first.players.len();
+    let groups = std::mem::take(&mut first.groups);
+    if !(1..=1024).contains(&count)
+        || seasons.len() > 5
+        || !(1..=2).contains(&full)
+        || !(2..=144 + full).contains(&groups.len())
+    {
+        return None;
+    }
+    for group in &groups {
+        let mut seen = vec![false; count];
+        for &id in group {
+            if std::mem::replace(seen.get_mut(id)?, true) {
+                return None;
+            }
+        }
+    }
+    let mut totals = vec![vec![[0.; 3]; count]; full];
+    let mut result = Vec::with_capacity(9 * groups.len() * seasons.len() + 3 * full * count);
+    let mut budget = 200_000usize;
+    for mut season in seasons {
+        if season.players.len() != count
+            || !season.groups.is_empty()
+            || !season.events.is_empty()
+            || season.max != 3
+            || season.tick != 43_200_000
+            || season.cap != 28
+            || season.start < 0
+            || season.end > 8_640_000_000_000_000
+            || season.end < season.start
+            || season.mult < 0.
+            || season.edges.len() != season.hp.len()
+            || season.hp.iter().flatten().any(|&hp| hp < 0.)
+            || season
+                .edges
+                .iter()
+                .flatten()
+                .flatten()
+                .any(|&(stage, _)| stage >= season.hp.len())
+        {
+            return None;
+        }
+        for (id, player) in season.players.iter_mut().enumerate() {
+            let times = player.sessions.take()?;
+            budget = budget.checked_sub(times.len())?;
+            if player.available > season.max
+                || player.damage.len() != season.hp.len()
+                || player.damage.iter().flatten().any(|&d| d < 0.)
+            {
+                return None;
+            }
+            for at in times {
+                if at < season.start || at >= season.end {
+                    return None;
+                }
+                season.events.push((at, id, season.end));
+            }
+        }
+        // Stable ties retain player index order, including duplicate instants.
+        // Each player's next session is independent of roster membership.
+        season.events.sort_by_key(|event| event.0);
+        let mut next = vec![season.end; count];
+        for (at, id, until) in season.events.iter_mut().rev() {
+            *until = std::mem::replace(&mut next[*id], *at);
+        }
+        let windows = season.windows(groups.len());
+        for (i, group) in groups.iter().enumerate() {
+            let contributions = totals.get_mut(i).map(Vec::as_mut_slice);
+            let raid = season.simulate(group, &windows, None, contributions)?;
+            result.extend(Season::summary(&raid));
+        }
+    }
+    result.extend(totals.into_iter().flatten().flatten());
+    Some(result)
 }
 
 #[cfg(test)]
@@ -409,6 +499,7 @@ mod tests {
             mult: 1.25,
             looping: false,
             players: vec![Player {
+                sessions: None,
                 available: 3,
                 next: None,
                 spent: 0,
@@ -433,6 +524,72 @@ mod tests {
         invalid.events[0].1 = 1;
         assert!(projection(&[fixture(), invalid]).is_none());
         assert!(roster_projection("[]").is_empty());
+    }
+
+    fn scheduled() -> Season {
+        let mut s = fixture();
+        s.tick = 43_200_000;
+        s.end = 3 * s.tick;
+        s.cap = 28;
+        s.hp[0][0] = 5.25;
+        s.events.clear();
+        s.groups = vec![vec![1, 0], vec![1], vec![0]];
+        s.players[0].sessions = Some(vec![s.tick, 0, 0]);
+        s.players.push(Player {
+            available: 1,
+            next: Some(s.tick / 2),
+            spent: 27,
+            damage: vec![[5.5, 0., 0.], [3.25; 3]],
+            sessions: Some(vec![0, s.tick / 2]),
+        });
+        s
+    }
+
+    #[test]
+    fn scenarios_share_successors_but_not_banks_or_damage_totals() {
+        let mut reference = scheduled();
+        let tick = reference.tick;
+        reference.events = vec![
+            (0, 0, 0),
+            (0, 0, tick),
+            (0, 1, tick / 2),
+            (tick / 2, 1, reference.end),
+            (tick, 0, reference.end),
+        ];
+        let mut expected = Vec::new();
+        let mut totals = [[[0.; 3]; 2]; 2];
+        for hp in [5.25, 11.75] {
+            reference.hp[0][0] = hp;
+            for (i, group) in reference.groups.iter().enumerate() {
+                let rows = totals.get_mut(i).map(|rows| rows.as_mut_slice());
+                let raid = reference.simulate(group, &[], None, rows).unwrap();
+                expected.extend(Season::summary(&raid));
+            }
+        }
+        assert_eq!(totals[1][0], [0.; 3]);
+        assert_eq!(totals[1][1][0], 2.);
+        expected.extend(totals.into_iter().flatten().flatten());
+        let mut second = scheduled();
+        second.groups.clear();
+        second.hp[0][0] = 11.75;
+        assert_eq!(scenarios(vec![scheduled(), second], 2), Some(expected));
+    }
+
+    #[test]
+    fn scenarios_reject_ambiguous_or_out_of_window_inputs_as_a_unit() {
+        assert!(roster_scenarios("[]", 1).is_empty());
+        assert!(scenarios(vec![scheduled()], 3).is_none());
+        assert!(scenarios(vec![scheduled(), scheduled()], 1).is_none());
+        for invalid in [vec![1, 1], vec![2]] {
+            let mut s = scheduled();
+            s.groups[2] = invalid;
+            assert!(scenarios(vec![s], 1).is_none());
+        }
+        for sessions in [None, Some(vec![-1]), Some(vec![3 * 43_200_000])] {
+            let mut s = scheduled();
+            s.players[1].sessions = sessions;
+            assert!(scenarios(vec![s], 1).is_none());
+        }
     }
 
     #[test]

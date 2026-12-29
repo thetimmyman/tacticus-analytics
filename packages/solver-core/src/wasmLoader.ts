@@ -46,6 +46,7 @@ export interface SolverWasmModule {
     playerCount: number
   ): Float64Array
   roster_summaries?(input: string): Float64Array
+  roster_scenarios?(input: string, full: number): Float64Array
   season_trace?(input: string): Float64Array
   hourly_activity?(hours: Uint32Array, ends: Uint32Array): Uint32Array
   guild_sessions?(
@@ -878,6 +879,7 @@ export function plannerBatch<
     | 'projection_signals'
     | 'candidate_fits'
     | 'roster_summaries'
+    | 'roster_scenarios'
     | 'season_trace'
     | 'hourly_activity'
     | 'guild_sessions'
