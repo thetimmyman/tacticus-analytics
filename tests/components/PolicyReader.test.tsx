@@ -1,4 +1,5 @@
 import {
+  cleanup,
   render,
   screen,
   within,
@@ -34,11 +35,24 @@ const pages = [
 const index = () => screen.getByRole('navigation', { name: 'On this page' })
 const menu = () => screen.getByRole('button', { name: /On this page/ })
 
+// Browsers send no hashchange for replaceState, but happy-dom sends one from a
+// timer. Wait for it here, or it closes the dialog the next test has open.
+async function leavePage() {
+  cleanup()
+  const settled =
+    window.location.hash &&
+    new Promise((resolve) =>
+      window.addEventListener('hashchange', resolve, { once: true })
+    )
+  window.history.replaceState(null, '', '/')
+  await settled
+}
+
 describe('Policy reading', () => {
   beforeEach(() => window.history.replaceState(null, '', '/privacy'))
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks()
-    window.history.replaceState(null, '', '/')
+    await leavePage()
   })
   it.each(
     pages.map(([Page, path, title, updated, count, li]) => ({
@@ -143,8 +157,9 @@ describe('Policy reading', () => {
   it('returns keyboard focus on Escape, closes on selection and follows section links', async () => {
     render(<PrivacyPolicy />)
     fireEvent.click(menu())
+    const dialog = await screen.findByRole('dialog')
     expect(menu().getAttribute('aria-expanded')).toBe('true')
-    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+    fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(menu().getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(menu())
     fireEvent.click(menu())
