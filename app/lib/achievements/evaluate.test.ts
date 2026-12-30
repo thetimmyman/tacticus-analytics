@@ -11,7 +11,7 @@ vi.mock('@tacticus/solver-core/wasmLoader', () => ({
   plannerBatch: () => batch
 }))
 vi.mock('@/app/lib/logging', () => ({
-  createComponentLogger: () => ({ info: vi.fn() })
+  createComponentLogger: () => ({ info: vi.fn(), warn: vi.fn() })
 }))
 vi.mock('@/app/lib/auth/verified-player-authority', () => ({}))
 afterEach(() => {
