@@ -748,6 +748,16 @@
       "file": "20261230020000_incremental_cluster_boss_averages.sql",
       "reason": "production-app-schema",
       "detail": "Replaces the hosted cluster boss averages materialized view with a table refreshed per season and cluster; the local desktop keeps its own view."
+    },
+    {
+      "file": "20261230030000_public_stats_season_totals.sql",
+      "reason": "production-app-schema",
+      "detail": "Keeps per-season raid totals for the hosted public stats; the local desktop has no public stats page."
+    },
+    {
+      "file": "20261230040000_guild_snapshot_veteran_probes.sql",
+      "reason": "production-app-schema",
+      "detail": "Speeds up the hosted Explore guild snapshot refresh; the local desktop has no veteran counting across guilds."
     }
   ]
 }

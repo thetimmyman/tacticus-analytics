@@ -6167,6 +6167,54 @@ export type Database = {
         }
         Relationships: []
       }
+      public_stats_dirty: {
+        Row: {
+          id: number
+          season: string | null
+        }
+        Insert: {
+          id?: number
+          season?: string | null
+        }
+        Update: {
+          id?: number
+          season?: string | null
+        }
+        Relationships: []
+      }
+      public_stats_season_totals: {
+        Row: {
+          battles: number
+          damage: number
+          season: string | null
+        }
+        Insert: {
+          battles: number
+          damage: number
+          season?: string | null
+        }
+        Update: {
+          battles?: number
+          damage?: number
+          season?: string | null
+        }
+        Relationships: []
+      }
+      public_stats_totals_state: {
+        Row: {
+          last_full_at: string | null
+          singleton: boolean
+        }
+        Insert: {
+          last_full_at?: string | null
+          singleton?: boolean
+        }
+        Update: {
+          last_full_at?: string | null
+          singleton?: boolean
+        }
+        Relationships: []
+      }
       raid_change_marks: {
         Row: {
           consumer: string
@@ -8742,6 +8790,13 @@ export type Database = {
         }
         Returns: number[]
       }
+      guild_veteran_counts: {
+        Args: { p_season: number }
+        Returns: {
+          guild_code: string
+          veteran_count: number
+        }[]
+      }
       meta_atlas_inputs_hash: { Args: never; Returns: string }
       persist_player_roster_snapshot: {
         Args: {
@@ -8753,6 +8808,11 @@ export type Database = {
           p_complete: boolean
         }
         Returns: Json
+      }
+      public_stats_from_totals: { Args: never; Returns: Json }
+      recompute_public_stats_season: {
+        Args: { p_season: string }
+        Returns: undefined
       }
       refresh_cluster_boss_averages: { Args: never; Returns: undefined }
       set_war_personal_defence_line: {
