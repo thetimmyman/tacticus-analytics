@@ -122,6 +122,7 @@ outbound_kill_switch_row.sql # 21
 
 monitoring_observation_retirement.sql # 110
 cluster_leaderboard_guild_scope.sql # 33
+cluster_rankings_incremental_refresh.sql # 16
 leave_guild_cluster.sql # 17
 
 partner_war_counters.sql # 11

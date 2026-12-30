@@ -20,6 +20,7 @@
 public._ha_state
 public.battle_row_erasures
 public.boss_tiers
+public.cluster_rankings_dirty
 public.cluster_rankings_refresh_state
 public.discord_token_reminders
 public.external_war_meta_cores

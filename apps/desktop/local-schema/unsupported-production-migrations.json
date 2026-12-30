@@ -733,6 +733,11 @@
       "file": "20261229230000_eot_gr_data_skip_unchanged_resync.sql",
       "reason": "production-app-schema",
       "detail": "Stops hosted guild syncs rewriting unchanged raid rows; the local desktop has no edge-function sync."
+    },
+    {
+      "file": "20261230000000_incremental_cluster_season_rankings.sql",
+      "reason": "production-app-schema",
+      "detail": "Replaces the hosted cluster rankings materialized view with a table refreshed per season and cluster; the local desktop has no cluster rankings."
     }
   ]
 }
