@@ -32,4 +32,17 @@ describe('Sentry source revision', () => {
       expect(init.mock.calls[0]?.[0]).toMatchObject({ release: revision })
     })
   }
+
+  for (const [runtime, load] of [
+    ['server', () => import('@/sentry.server.config')],
+    ['edge', () => import('@/sentry.edge.config')]
+  ] as const) {
+    it(`sends no report of dropped events from the ${runtime}`, async () => {
+      await load()
+
+      expect(init.mock.calls[0]?.[0]).toMatchObject({
+        sendClientReports: false
+      })
+    })
+  }
 })
