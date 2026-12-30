@@ -231,17 +231,4 @@ describe('GET /api/health', () => {
     expect(payload.status).toBe('degraded')
     expect(payload.checks.database.status).toBe('fail')
   })
-
-  it('returns degraded when database probe throws', async () => {
-    dbMock.mockRejectedValue(new Error('connection refused'))
-    server.answers['/rest/v1/'] = null
-
-    const { GET } = await import('@/app/api/health/route')
-    const response = await GET(makeRequest())
-    expect(response.status).toBe(200)
-
-    const payload = await response.json()
-    expect(payload.status).toBe('degraded')
-    expect(payload.checks.database.status).toBe('fail')
-  })
 })

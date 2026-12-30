@@ -202,12 +202,12 @@ describe('getDiskSpace', () => {
       bavail
     })
 
-  it('formats sizes like df -h and rounds the percentage up', async () => {
+  it('formats sizes like df -h and rounds the percentage to nearest', async () => {
     stats(57912320, 31691038, 31691038)
     expect(await getDiskSpace()).toEqual({
       used: '100.0G',
       available: '120.9G',
-      percent: '46%'
+      percent: '45%'
     })
   })
 

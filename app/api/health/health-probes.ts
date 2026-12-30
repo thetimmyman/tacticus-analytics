@@ -25,6 +25,7 @@ type RpcArrayProbeResult = {
 const PROBE_IDLE_TIMEOUT_MS = 3000
 const PROBE_DEADLINE_MS = 4000
 const PROBE_MAX_BODY_BYTES = 1024 * 1024
+const PROBE_MAX_HEADER_BYTES = 64 * 1024
 const PROBE_MAX_REDIRECTS = 5
 
 export type HttpProbeResult = { statusCode: number | null; body: string }
@@ -63,8 +64,10 @@ export function httpProbe(
           method: body === undefined ? 'GET' : 'POST',
           agent: false,
           timeout: PROBE_IDLE_TIMEOUT_MS,
+          maxHeaderSize: PROBE_MAX_HEADER_BYTES,
           headers: {
             'User-Agent': 'Wget',
+            Accept: '*/*',
             ...options.headers,
             ...(body === undefined
               ? {}
@@ -196,8 +199,8 @@ export async function getDiskSpace(): Promise<{
     return {
       used: humanSize(used * bsize),
       available: humanSize(bavail * bsize),
-      // Rounded up, like GNU df.
-      percent: `${usable > 0 ? Math.ceil((used * 100) / usable) : 0}%`
+      // Rounded to nearest, like the image's own BusyBox df.
+      percent: `${usable > 0 ? Math.floor((used * 100 + Math.floor(usable / 2)) / usable) : 0}%`
     }
   } catch {
     return null
