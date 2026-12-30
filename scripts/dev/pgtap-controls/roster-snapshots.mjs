@@ -23,6 +23,13 @@ const rollback = readFileSync(
   ),
   'utf8'
 )
+const changedRowsOnly = readFileSync(
+  new URL(
+    '../../../supabase/migrations/20261230070000_roster_snapshot_changed_rows_only.sql',
+    import.meta.url
+  ),
+  'utf8'
+)
 const owner = '00000000-0000-4000-8000-000000000001'
 const sqlString = (value) => `'${value.replaceAll("'", "''")}'`
 function docker(args, input) {
@@ -139,6 +146,7 @@ try {
     INSERT INTO public.player_mapping(id,user_id,player_id,player_power,last_sync_at) VALUES (1,'${owner}','synthetic-player',10,now());
     INSERT INTO public.hero_mappings VALUES (10),(11);`)
   sql(migration)
+  sql(changedRowsOnly)
   const candidates = (ids = [1]) =>
     JSON.parse(
       service(
@@ -308,6 +316,7 @@ try {
     'rollback retains observation and snapshot state'
   )
   sql(migration)
+  sql(changedRowsOnly)
   assert.equal(
     state(),
     current,

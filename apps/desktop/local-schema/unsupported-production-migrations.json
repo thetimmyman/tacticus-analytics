@@ -768,6 +768,11 @@
       "file": "20261230060000_global_leaderboard_totals_first.sql",
       "reason": "production-app-schema",
       "detail": "Speeds up the hosted public leaderboard; the local desktop has no public home page."
+    },
+    {
+      "file": "20261230070000_roster_snapshot_changed_rows_only.sql",
+      "reason": "production-app-schema",
+      "detail": "Stops hosted roster saves locking unchanged heroes; the local desktop keeps its own import path."
     }
   ]
 }

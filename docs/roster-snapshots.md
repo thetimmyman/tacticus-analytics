@@ -14,9 +14,11 @@ observation supersedes an older result, including during an account claim.
 
 `persist_player_roster_snapshot` validates the normalized payload, updates power
 and imported roster columns atomically, and retains a receipt. It updates only
-changed values; unchanged rows retain their `synced_at` and row version. Manual
-columns outside the imported projection are preserved. Replaying a receipt makes
-no further writes and cannot extend verification time.
+changed values; unchanged rows retain their `synced_at` and row version and are not
+locked, so saving an unchanged roster logs no roster writes. A direct edit or
+delete of a row that commits during such a save therefore stays until the next
+save. Manual columns outside the imported projection are preserved. Replaying a
+receipt makes no further writes and cannot extend verification time.
 
 Verification is dated from the observation, so a delayed save cannot make an old
 read look new. Complete mapping and equipment classification are required. Partial
