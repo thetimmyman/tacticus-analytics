@@ -1,19 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  jsonArrayLength,
-  latestHttpStatus
-} from '@/app/api/health/health-probes'
+import { jsonArrayLength } from '@/app/api/health/health-probes'
 import { sanitizeHealthSnapshot } from '@/app/api/health/health-snapshot-model'
 
 describe('health probe parsing', () => {
-  it('recognizes classic wget and wget2 status formats', () => {
-    expect(latestHttpStatus('HTTP/1.1 401 Unauthorized')).toBe(401)
-    expect(latestHttpStatus(':status: 200')).toBe(200)
-    expect(latestHttpStatus('HTTP ERROR response 503 [url]')).toBe(503)
-    expect(latestHttpStatus('no response')).toBeNull()
-  })
-
   it('extracts a JSON array body after response noise', () => {
     expect(
       jsonArrayLength('headers and noise\n[{"ok":true}, {"ok":false}]')

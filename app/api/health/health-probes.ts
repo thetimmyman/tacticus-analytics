@@ -1,8 +1,11 @@
-import { exec, execFile } from 'child_process'
+import { exec } from 'child_process'
+import { existsSync } from 'fs'
+import { statfs } from 'fs/promises'
+import http from 'http'
+import https from 'https'
 import { promisify } from 'util'
 
 const execAsync = promisify(exec)
-const execFileAsync = promisify(execFile)
 
 export type CheckResult = {
   status: 'pass' | 'fail'
@@ -17,54 +20,100 @@ type RpcArrayProbeResult = {
   statusCode: number | null
   rowCount: number | null
   validBody: boolean
-  error?: string
 }
 
-function execResultOutput(result: unknown): { stdout: string; stderr: string } {
-  if (typeof result === 'string') return { stdout: result, stderr: '' }
-  if (result && typeof result === 'object') {
-    const output = result as { stdout?: unknown; stderr?: unknown }
-    return {
-      stdout:
-        typeof output.stdout === 'string'
-          ? output.stdout
-          : String(output.stdout ?? ''),
-      stderr:
-        typeof output.stderr === 'string'
-          ? output.stderr
-          : String(output.stderr ?? '')
+const PROBE_IDLE_TIMEOUT_MS = 3000
+const PROBE_DEADLINE_MS = 4000
+const PROBE_MAX_BODY_BYTES = 1024 * 1024
+const PROBE_MAX_REDIRECTS = 5
+
+export type HttpProbeResult = { statusCode: number | null; body: string }
+
+// node:http with a fresh connection per probe, not Next's patched fetch or the shared undici pool,
+// which are unreliable in long-running containers. Never rejects: statusCode is null when nothing
+// answered. The body is read for 2xx only; redirects are followed on the same host only.
+export function httpProbe(
+  url: string,
+  options: {
+    headers?: Record<string, string>
+    body?: string
+    statusOnly?: boolean
+  } = {}
+): Promise<HttpProbeResult> {
+  const { body, statusOnly } = options
+  return new Promise((resolve) => {
+    let request: http.ClientRequest | undefined
+    let statusCode: number | null = null
+    let chunks: Buffer[] = []
+    let size = 0
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(deadline)
+      request?.destroy()
+      resolve({ statusCode, body: Buffer.concat(chunks).toString('utf8') })
     }
-  }
-  return { stdout: '', stderr: '' }
-}
+    const deadline = setTimeout(finish, PROBE_DEADLINE_MS)
 
-export async function execFileResultOutput(
-  file: string,
-  args: string[],
-  timeout: number
-): Promise<{ stdout: string; stderr: string }> {
-  try {
-    return execResultOutput(await execFileAsync(file, args, { timeout }))
-  } catch (error) {
-    const output = execResultOutput(error)
-    if (!output.stdout && !output.stderr) throw error
-    return output
-  }
-}
+    const send = (target: URL, redirectsLeft: number) => {
+      const current = (target.protocol === 'https:' ? https : http).request(
+        target,
+        {
+          method: body === undefined ? 'GET' : 'POST',
+          agent: false,
+          timeout: PROBE_IDLE_TIMEOUT_MS,
+          headers: {
+            'User-Agent': 'Wget',
+            ...options.headers,
+            ...(body === undefined
+              ? {}
+              : { 'Content-Length': Buffer.byteLength(body) })
+          }
+        }
+      )
+      request = current
+      let answered = false
+      current.on('response', (response) => {
+        answered = true
+        statusCode = response.statusCode ?? null
+        response.on('error', () => current === request && finish())
+        if (statusOnly || statusCode === null) return finish()
+        const { location } = response.headers
+        if ([300, 301, 302, 303, 307, 308].includes(statusCode) && location) {
+          const next = URL.parse(location, target)
+          if (next?.hostname !== target.hostname || redirectsLeft === 0) {
+            return finish()
+          }
+          current.destroy()
+          return attempt(next, redirectsLeft - 1)
+        }
+        if (statusCode < 200 || statusCode >= 300) return finish()
+        response.on('data', (chunk: Buffer) => {
+          size += chunk.length
+          if (size <= PROBE_MAX_BODY_BYTES) return void chunks.push(chunk)
+          chunks = []
+          finish()
+        })
+        response.on('close', finish)
+      })
+      current.on('timeout', finish)
+      // A replaced (redirected) request must not end the probe.
+      current.on('error', () => current === request && finish())
+      current.on('close', () => current === request && !answered && finish())
+      current.end(body)
+    }
 
-// Accepts `HTTP/1.1 200 OK` (GNU/BusyBox wget) and wget2's h2 forms.
-export function latestHttpStatus(output: unknown): number | null {
-  const text = typeof output === 'string' ? output : String(output ?? '')
-  // No line anchors: stdout + stderr concatenation can glue a JSON body onto a header line.
-  const matches = [
-    ...text.matchAll(
-      /(?:HTTP\/[0-9.]+\s+|:status:\s+|HTTP(?: ERROR)? response\s+)(\d{3})/g
-    )
-  ]
-  const last = matches[matches.length - 1]
-  if (!last?.[1]) return null
-  const parsed = Number(last[1])
-  return Number.isFinite(parsed) ? parsed : null
+    // request() throws synchronously on a bad protocol or header value.
+    const attempt = (target: string | URL, redirectsLeft: number) => {
+      try {
+        send(new URL(target), redirectsLeft)
+      } catch {
+        finish()
+      }
+    }
+    attempt(url, PROBE_MAX_REDIRECTS)
+  })
 }
 
 export function jsonArrayLength(value: unknown): number | null {
@@ -91,6 +140,10 @@ export function getSupabaseKongUrl(): string {
 export async function getDockerContainerStatus(): Promise<
   Record<string, string>
 > {
+  // Without a daemon to ask, don't start a shell to learn that.
+  if (!process.env.DOCKER_HOST && !existsSync('/var/run/docker.sock')) {
+    return {}
+  }
   try {
     const { stdout } = await execAsync(
       'docker ps --format "{{.Names}}:{{.Status}}" 2>/dev/null || echo ""',
@@ -112,21 +165,40 @@ export async function getDockerContainerStatus(): Promise<
   }
 }
 
+// As `df -h` prints sizes: 1024-based, one decimal, "0" for nothing.
+function humanSize(bytes: number): string {
+  if (bytes === 0) return '0'
+  const units = ['', 'K', 'M', 'G', 'T', 'P', 'E']
+  let unit = 0
+  let whole = bytes
+  let tenths = 0
+  while (whole >= 1024) {
+    tenths = Math.floor(((whole % 1024) * 10 + 512) / 1024)
+    whole = Math.floor(whole / 1024)
+    unit++
+  }
+  if (tenths >= 10) {
+    whole++
+    tenths = 0
+  }
+  return unit === 0 ? String(whole) : `${whole}.${tenths}${units[unit]}`
+}
+
 export async function getDiskSpace(): Promise<{
   used: string
   available: string
   percent: string
 } | null> {
   try {
-    const { stdout } = await execAsync(
-      'df -h / 2>/dev/null | tail -1 | awk \'{print $3","$4","$5}\' || echo ""',
-      { timeout: 5000 }
-    )
-    const [used, available, percent] = stdout.trim().split(',')
-    if (used && available && percent) {
-      return { used, available, percent }
+    const { bsize, blocks, bfree, bavail } = await statfs('/')
+    const used = blocks - bfree
+    const usable = used + bavail
+    return {
+      used: humanSize(used * bsize),
+      available: humanSize(bavail * bsize),
+      // Rounded up, like GNU df.
+      percent: `${usable > 0 ? Math.ceil((used * 100) / usable) : 0}%`
     }
-    return null
   } catch {
     return null
   }
@@ -166,56 +238,26 @@ async function runPostgrestArrayRpcProbe({
 }): Promise<RpcArrayProbeResult> {
   const start = Date.now()
   const endpoint = `${kongUrl}/rest/v1/rpc/${rpcName}`
-  try {
-    const { stdout, stderr } = await execFileResultOutput(
-      'wget',
-      [
-        '-S',
-        '-O',
-        '-',
-        '--timeout=3',
-        `--header=apikey: ${anonKey}`,
-        `--header=Authorization: Bearer ${anonKey}`,
-        '--header=Content-Type: application/json',
-        `--post-data=${JSON.stringify(body)}`,
-        endpoint
-      ],
-      4000
-    )
-    const output = stdout + stderr
-    const statusCode = latestHttpStatus(output)
-    const rowCount = jsonArrayLength(stdout)
-    const validBody = rowCount !== null
-    const passed =
-      statusCode !== null && statusCode >= 200 && statusCode < 300 && validBody
+  const { statusCode, body: responseBody } = await httpProbe(endpoint, {
+    headers: {
+      apikey: anonKey,
+      Authorization: `Bearer ${anonKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(body)
+  })
+  const rowCount = jsonArrayLength(responseBody)
+  const validBody = rowCount !== null
+  const passed =
+    statusCode !== null && statusCode >= 200 && statusCode < 300 && validBody
 
-    return {
-      status: passed ? 'pass' : 'fail',
-      responseTime: Date.now() - start,
-      probe,
-      statusCode,
-      rowCount,
-      validBody
-    }
-  } catch (error: unknown) {
-    const withOutput = error as {
-      stdout?: string
-      stderr?: string
-      message?: string
-    }
-    const output = `${withOutput.stdout ?? ''}${withOutput.stderr ?? ''}`
-    const statusCode = latestHttpStatus(output)
-    const rowCount = jsonArrayLength(withOutput.stdout)
-
-    return {
-      status: 'fail',
-      responseTime: Date.now() - start,
-      probe,
-      statusCode,
-      rowCount,
-      validBody: rowCount !== null,
-      error: withOutput.message ?? `${probe} failed`
-    }
+  return {
+    status: passed ? 'pass' : 'fail',
+    responseTime: Date.now() - start,
+    probe,
+    statusCode,
+    rowCount,
+    validBody
   }
 }
 
@@ -282,52 +324,18 @@ export async function checkAuthDependency(
     }
   }
 
-  const endpoint = `${kongUrl}/auth/v1/health`
-  try {
-    const { stdout, stderr } = await execFileResultOutput(
-      'wget',
-      [
-        '-S',
-        '-O',
-        '-',
-        '--timeout=3',
-        `--header=apikey: ${anonKey}`,
-        `--header=Authorization: Bearer ${anonKey}`,
-        endpoint
-      ],
-      4000
-    )
-    const output = stdout + stderr
-    const statusCode = latestHttpStatus(output)
-    const passed = statusCode !== null && statusCode >= 200 && statusCode < 300
+  const { statusCode } = await httpProbe(`${kongUrl}/auth/v1/health`, {
+    headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` }
+  })
+  const passed = statusCode !== null && statusCode >= 200 && statusCode < 300
 
-    return {
-      status: passed ? 'pass' : 'fail',
-      responseTime: Date.now() - start,
-      details: {
-        provider: 'supabase-auth',
-        probe: 'kong-auth-health',
-        statusCode
-      }
-    }
-  } catch (error: unknown) {
-    const withOutput = error as {
-      stdout?: string
-      stderr?: string
-      message?: string
-    }
-    const output = `${withOutput.stdout ?? ''}${withOutput.stderr ?? ''}`
-    const statusCode = latestHttpStatus(output)
-
-    return {
-      status: 'fail',
-      responseTime: Date.now() - start,
-      details: {
-        provider: 'supabase-auth',
-        probe: 'kong-auth-health',
-        statusCode,
-        error: withOutput.message ?? 'Auth health probe failed'
-      }
+  return {
+    status: passed ? 'pass' : 'fail',
+    responseTime: Date.now() - start,
+    details: {
+      provider: 'supabase-auth',
+      probe: 'kong-auth-health',
+      statusCode
     }
   }
 }
