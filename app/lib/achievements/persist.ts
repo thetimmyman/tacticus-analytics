@@ -7,6 +7,19 @@ import {
   type AchievementEvaluationOptions
 } from './evaluate'
 
+// Keys this process has already written, so an unchanged member sends no insert.
+// Rows are only removed with their account; the age limit restores any other
+// loss. Strict (desktop) refreshes always write.
+const REMEMBER_MS = 24 * 60 * 60 * 1000
+const written = new Map<string, { at: number; keys: Set<string> }>()
+
+function remembered(userId: string) {
+  const entry = written.get(userId)
+  if (entry && Date.now() - entry.at < REMEMBER_MS) return entry
+  written.delete(userId)
+  return undefined
+}
+
 interface PersistenceOptions extends AchievementEvaluationOptions {
   subjectUserId?: string
   signal?: AbortSignal
@@ -63,10 +76,14 @@ export async function evaluateAndPersistAchievements(
           strict: options.strict
         }
       )
-      if (unlocked.length === 0) continue
+      const known = options.strict ? undefined : remembered(member.user_id)
+      const fresh = known
+        ? unlocked.filter((a) => !known.keys.has(a.achievement_key))
+        : unlocked
+      if (fresh.length === 0) continue
       options.signal?.throwIfAborted()
 
-      const rows = unlocked.map((a) => ({
+      const rows = fresh.map((a) => ({
         user_id: member.user_id,
         achievement_key: a.achievement_key,
         value: a.value ?? null
@@ -89,7 +106,10 @@ export async function evaluateAndPersistAchievements(
           'Achievement persist failed for player'
         )
       } else {
-        persisted += unlocked.length
+        persisted += rows.length
+        const entry = known ?? { at: Date.now(), keys: new Set<string>() }
+        for (const row of rows) entry.keys.add(row.achievement_key)
+        written.set(member.user_id, entry)
       }
     } catch (error) {
       if (options.strict || options.signal?.aborted) throw error
