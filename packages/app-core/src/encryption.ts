@@ -138,7 +138,22 @@ async function getEncryptionKey(): Promise<CryptoKey> {
   return await deriveKeyFromString(keyString)
 }
 
-async function deriveKeyFromString(keyString: string): Promise<CryptoKey> {
+// The stretch is deliberately slow (tens of ms of CPU without SHA extensions), so do it once
+// per configured key, not once per stored value. Keyed by the string, so a changed key is
+// seen at once. Only the server's own keys get here; the result stays non-extractable.
+const derivedKeys = new Map<string, Promise<CryptoKey>>()
+
+function deriveKeyFromString(keyString: string): Promise<CryptoKey> {
+  let derived = derivedKeys.get(keyString)
+  if (!derived) {
+    derived = stretchKey(keyString)
+    derivedKeys.set(keyString, derived)
+    derived.catch(() => derivedKeys.delete(keyString))
+  }
+  return derived
+}
+
+async function stretchKey(keyString: string): Promise<CryptoKey> {
   const encoder = new TextEncoder()
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
