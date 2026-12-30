@@ -5,7 +5,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET search_path TO extensions, public, pg_catalog;
 
-SELECT plan(9);
+SELECT plan(10);
 
 -- Fixtures skip the ownership triggers, which are not under test here.
 SET LOCAL session_replication_role = replica;
@@ -37,9 +37,13 @@ VALUES ('TWAI', '1', 'twai-1', 0, 'Battle', 100, 1000, 900, '2026-01-01');
 SELECT pg_temp.look('battle');
 SELECT is(pg_temp.changed('empty', 'battle'), ARRAY[941501], 'a battle changes its player only');
 
+UPDATE public."EOT_GR_data" SET "remainingHp" = NULL WHERE "userId" = 'twai-1';
+SELECT pg_temp.look('unknown');
+SELECT is(pg_temp.changed('battle', 'unknown'), ARRAY[941501], 'corrected boss health counts');
+
 UPDATE public."EOT_GR_data" SET "remainingHp" = 0 WHERE "userId" = 'twai-1';
 SELECT pg_temp.look('corrected');
-SELECT is(pg_temp.changed('battle', 'corrected'), ARRAY[941501], 'corrected boss health counts');
+SELECT is(pg_temp.changed('unknown', 'corrected'), ARRAY[941501], 'unknown health becoming zero counts');
 
 UPDATE public."EOT_GR_data" SET "completedOn" = '2026-01-02' WHERE "userId" = 'twai-1';
 SELECT pg_temp.look('completed');

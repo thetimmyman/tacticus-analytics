@@ -27,7 +27,7 @@ AS $function$
   FROM public.player_mapping pm
   CROSS JOIN LATERAL (
     SELECT jsonb_build_array(count(*), sum(b."damageDealt"), sum(b."remainingHp"), sum(b."maxHp"),
-      count(b."completedOn"), extract(epoch FROM max(b."startedOn"))) AS stats
+      count(b."remainingHp"), count(b."completedOn"), extract(epoch FROM max(b."startedOn"))) AS stats
     FROM public."EOT_GR_data" b WHERE b."userId" = pm.player_id
   ) raid
   CROSS JOIN LATERAL (

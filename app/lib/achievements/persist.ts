@@ -118,7 +118,7 @@ export async function evaluateAndPersistAchievements(
         },
         {
           includeVotlwAwards: options.includeVotlwAwards ?? false,
-          // A failed read must not count as evaluated.
+          // A failed activity read must not count as evaluated.
           strict: options.strict || current !== undefined
         }
       )
@@ -161,7 +161,11 @@ export async function evaluateAndPersistAchievements(
       }
     } catch (error) {
       if (options.strict || options.signal?.aborted) throw error
-      // Non-fatal per player.
+      // Non-fatal per player; the next sync tries again.
+      logger.warn(
+        { err: error, player_id: member.player_id },
+        'Achievement evaluation failed for player'
+      )
     }
   }
 

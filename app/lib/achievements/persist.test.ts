@@ -17,7 +17,7 @@ afterEach(() => {
   evaluate.mockReset()
 })
 
-function fixture(userId: string) {
+function fixture(userId: string, ...others: string[]) {
   const upsert = vi.fn(async () => ({
     error: null as null | { code: string; message: string }
   }))
@@ -35,14 +35,12 @@ function fixture(userId: string) {
       table === 'player_mapping'
         ? {
             get data() {
-              return [
-                {
-                  id: 7,
-                  player_id: userId,
-                  user_id: userId,
-                  player_power: state.power
-                }
-              ]
+              return [userId, ...others].map((id, index) => ({
+                id: 7 + index,
+                player_id: id,
+                user_id: id,
+                player_power: state.power
+              }))
             },
             select() {
               return this
@@ -53,9 +51,12 @@ function fixture(userId: string) {
           }
         : { upsert }
   } as unknown as TypedSupabaseClient
-  const stored = (inputs: string) =>
+  const stored = (...inputs: string[]) =>
     state.inputs.mockResolvedValue({
-      data: [{ mapping_id: 7, inputs }],
+      data: inputs.map((text, index) => ({
+        mapping_id: 7 + index,
+        inputs: text
+      })),
       error: null
     })
   const evaluateGuild = (strict = false) =>
@@ -119,6 +120,17 @@ it('evaluates a member again only when something they are judged by changed', as
 
   vi.advanceTimersByTime(24 * 60 * 60 * 1000)
   expect(await run(['a'])).toEqual(['a'])
+})
+
+it('still evaluates the members after one it skips', async () => {
+  const { evaluateGuild, stored } = fixture('idle', 'busy')
+  evaluate.mockResolvedValue([{ achievement_key: 'a' }])
+  stored('same', 'one battle')
+  await evaluateGuild()
+  evaluate.mockClear()
+  stored('same', 'two battles')
+  await evaluateGuild()
+  expect(evaluate.mock.calls.map((call) => call[1])).toEqual(['busy'])
 })
 
 it('skips a member who has unlocked nothing yet', async () => {
