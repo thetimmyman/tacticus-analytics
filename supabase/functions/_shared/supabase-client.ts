@@ -6,7 +6,9 @@ import {
 
 export type { SupabaseClient }
 
-export function createServiceClient(): SupabaseClient {
+export function createServiceClient(
+  headers: Record<string, string> = {}
+): SupabaseClient {
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
   const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
 
@@ -24,7 +26,8 @@ export function createServiceClient(): SupabaseClient {
     global: {
       headers: {
         Authorization: 'Bearer ' + supabaseServiceKey,
-        apikey: supabaseServiceKey
+        apikey: supabaseServiceKey,
+        ...headers
       }
     }
   })

@@ -204,3 +204,36 @@ for (const retry of [false, true]) {
     }
   )
 }
+
+// With x-skip-unchanged-rows the database counts only the rows it wrote.
+for (const [count, upserted, errors] of [
+  [2, 2, 0],
+  [1, 2, 0],
+  [0, 2, 0],
+  [null, 0, 2],
+  [-1, 0, 2],
+  [3, 3, 1]
+] as const) {
+  Deno.test(`skipping writer: a count of ${count} for two rows`, async () => {
+    const quiet: Logger = {
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+      debug: () => {}
+    }
+    const result = await upsertDataBatches(
+      {
+        supabase: {
+          from: () => ({ upsert: async () => ({ error: null, count }) })
+        },
+        logger: quiet
+      },
+      { table: 'EOT_GR_data', batchSize: 100, skipsUnchanged: true },
+      'guild',
+      [{}, {}] as never,
+      () => true
+    )
+    assertEquals(result.upserted, upserted)
+    assertEquals(result.errors, errors)
+  })
+}

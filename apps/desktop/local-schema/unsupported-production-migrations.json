@@ -723,6 +723,11 @@
       "file": "20261229210000_player_cluster_standing_guild_index.sql",
       "reason": "production-app-schema",
       "detail": "Lets the hosted database find a cluster's raid rows by index; results are unchanged and the local desktop holds too little raid data to need it."
+    },
+    {
+      "file": "20261229230000_eot_gr_data_skip_unchanged_resync.sql",
+      "reason": "production-app-schema",
+      "detail": "Stops hosted guild syncs rewriting unchanged raid rows; the local desktop has no edge-function sync."
     }
   ]
 }
