@@ -778,6 +778,11 @@
       "file": "20261230080000_achievement_inputs.sql",
       "reason": "production-app-schema",
       "detail": "Lets a hosted raid sync skip members with nothing new; the local desktop evaluates one player on request."
+    },
+    {
+      "file": "20261230090000_veteran_counts.sql",
+      "reason": "production-app-schema",
+      "detail": "Speeds up the hosted cluster report; the local desktop has no cluster leaderboard."
     }
   ]
 }
