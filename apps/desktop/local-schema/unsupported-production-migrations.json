@@ -763,6 +763,11 @@
       "file": "20261230050000_sync_queue_provider_hold_index.sql",
       "reason": "production-app-schema",
       "detail": "Indexes the hosted sync queue rows that carry a provider hold; the local desktop has no queue worker."
+    },
+    {
+      "file": "20261230060000_global_leaderboard_totals_first.sql",
+      "reason": "production-app-schema",
+      "detail": "Speeds up the hosted public leaderboard; the local desktop has no public home page."
     }
   ]
 }
