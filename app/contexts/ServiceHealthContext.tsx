@@ -263,8 +263,22 @@ export function ServiceHealthProvider({
   useEffect(() => {
     if (pollingInterval <= 0) return
 
-    const interval = setInterval(checkHealth, pollingInterval)
-    return () => clearInterval(interval)
+    // A hidden tab stops asking; when it is shown again it catches up if due.
+    let lastPoll = Date.now()
+    const poll = () => {
+      if (document.hidden) return
+      lastPoll = Date.now()
+      void checkHealth()
+    }
+    const catchUp = () => {
+      if (Date.now() - lastPoll >= pollingInterval) poll()
+    }
+    const interval = setInterval(poll, pollingInterval)
+    document.addEventListener('visibilitychange', catchUp)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', catchUp)
+    }
   }, [checkHealth, pollingInterval])
 
   const getServiceStatus = useCallback(

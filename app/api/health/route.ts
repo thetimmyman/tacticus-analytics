@@ -29,11 +29,10 @@ export const dynamic = 'force-dynamic'
 import {
   checkAuthDependency,
   checkMetricsDataLayer,
-  execFileResultOutput,
   getDiskSpace,
   getDockerContainerStatus,
   getSupabaseKongUrl,
-  latestHttpStatus,
+  httpProbe,
   withTimeout,
   type CheckResult
 } from './health-probes'
@@ -42,7 +41,7 @@ import {
   type HealthSnapshot
 } from './health-snapshot-model'
 
-// Public, spawns probes and may trigger memory recovery, so snapshot-cache + single-flight it.
+// Public, runs probes and may trigger memory recovery, so snapshot-cache + single-flight it.
 let cachedSnapshot: { value: HealthSnapshot; expiresAt: number } | null = null
 let snapshotInFlight: Promise<HealthSnapshot> | null = null
 
@@ -198,34 +197,21 @@ async function computeHealthSnapshot(
     unit: 'MB'
   }
 
-  // wget child process: Next.js's patched fetch/undici pool is unreliable for this long-running.
   const kongUrl = getSupabaseKongUrl()
   const dbCheck = await withTimeout(
     (async (): Promise<CheckResult> => {
       const dbStart = Date.now()
-      try {
-        // --spider avoids downloading the schema (BusyBox wget lacks --method=HEAD).
-        const { stdout, stderr } = await execFileResultOutput(
-          'wget',
-          ['-S', '--spider', '--timeout=3', `${kongUrl}/rest/v1/`],
-          4000
-        )
-        const output = stdout + stderr
-        // Any HTTP status, even 401 without apikey, proves reachability.
-        const hasHttp = latestHttpStatus(output) !== null
-        return {
-          status: hasHttp ? 'pass' : 'fail',
-          responseTime: Date.now() - dbStart,
-          details: hasHttp
-            ? { connected: true }
-            : { error: 'No HTTP response from Kong' }
-        }
-      } catch {
-        return {
-          status: 'fail',
-          responseTime: Date.now() - dbStart,
-          details: { error: 'Database connectivity check failed' }
-        }
+      // Any HTTP status, even 401 without apikey, proves reachability. The schema body is not read.
+      const { statusCode } = await httpProbe(`${kongUrl}/rest/v1/`, {
+        statusOnly: true
+      })
+      const hasHttp = statusCode !== null
+      return {
+        status: hasHttp ? 'pass' : 'fail',
+        responseTime: Date.now() - dbStart,
+        details: hasHttp
+          ? { connected: true }
+          : { error: 'No HTTP response from Kong' }
       }
     })(),
     5000,
@@ -282,7 +268,7 @@ async function computeHealthSnapshot(
       details: {
         target: kongUrl,
         reachable: dbCheck.status === 'pass',
-        method: 'wget-child-process'
+        method: 'node-http'
       }
     }
     if (dbCheck.status === 'fail') {

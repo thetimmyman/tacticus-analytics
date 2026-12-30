@@ -1,74 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeAll,
+  beforeEach,
+  afterAll
+} from 'vitest'
 import { NextRequest } from 'next/server'
-
-const { mockExec, mockExecFile, mockExecState } = vi.hoisted(() => {
-  const state: {
-    stdout: string
-    stderr: string
-    error: Error | null
-    responses: Array<{ stdout?: string; stderr?: string; error?: Error | null }>
-    commands: string[]
-  } = {
-    stdout: 'HTTP/1.1 401 Unauthorized',
-    stderr: '',
-    error: null,
-    responses: [],
-    commands: []
-  }
-
-  const nextResponse = () => {
-    const response = state.responses.shift()
-    return {
-      stdout: response?.stdout ?? state.stdout,
-      stderr: response?.stderr ?? state.stderr,
-      error: response?.error ?? state.error
-    }
-  }
-
-  const execMock = vi.fn((cmd, opts, cb) => {
-    state.commands.push(String(cmd))
-    const callback = typeof opts === 'function' ? opts : cb
-    const response = nextResponse()
-    callback?.(response.error, response.stdout, response.stderr)
-  })
-
-  ;(execMock as unknown as Record<symbol, unknown>)[
-    Symbol.for('nodejs.util.promisify.custom')
-  ] = vi.fn(async (cmd) => {
-    state.commands.push(String(cmd))
-    const response = nextResponse()
-    if (response.error) throw response.error
-    return { stdout: response.stdout, stderr: response.stderr }
-  })
-
-  const execFileMock = vi.fn((file, args, opts, cb) => {
-    state.commands.push([file, ...(args ?? [])].join(' '))
-    const callback = typeof opts === 'function' ? opts : cb
-    const response = nextResponse()
-    callback?.(response.error, response.stdout, response.stderr)
-  })
-
-  ;(execFileMock as unknown as Record<symbol, unknown>)[
-    Symbol.for('nodejs.util.promisify.custom')
-  ] = vi.fn(async (file, args) => {
-    state.commands.push([file, ...(args ?? [])].join(' '))
-    const response = nextResponse()
-    if (response.error) throw response.error
-    return { stdout: response.stdout, stderr: response.stderr }
-  })
-
-  return {
-    mockExec: execMock,
-    mockExecFile: execFileMock,
-    mockExecState: state
-  }
-})
-
-vi.mock('child_process', () => ({
-  default: { exec: mockExec, execFile: mockExecFile },
-  exec: mockExec,
-  execFile: mockExecFile
-}))
+import { startProbeServer } from '@/tests/helpers/probe-server'
 
 vi.mock('@/app/lib/db', () => ({
   db: vi.fn(),
@@ -192,14 +132,16 @@ describe('GET /api/health', () => {
     auth: object | undefined
   }
 
+  let server: Awaited<ReturnType<typeof startProbeServer>>
+  beforeAll(async () => {
+    server = await startProbeServer()
+  })
+  afterAll(() => server.close())
+
   beforeEach(async () => {
     vi.clearAllMocks()
-    mockExecState.stdout = 'HTTP/1.1 401 Unauthorized'
-    mockExecState.stderr = ''
-    mockExecState.error = null
-    mockExecState.responses = []
-    mockExecState.commands = []
-    process.env.SUPABASE_INTERNAL_URL = 'http://internal-supabase.test'
+    server.reset()
+    process.env.SUPABASE_INTERNAL_URL = server.url
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'test-anon-key'
     // Snapshot cache is off because modules are not reset between tests.
     process.env.HEALTH_CHECK_SECRET = 'test-health-secret'
@@ -224,13 +166,6 @@ describe('GET /api/health', () => {
 
   it('returns 200 with auth and metrics data-layer checks', async () => {
     const { GET } = await import('@/app/api/health/route')
-    mockExecState.responses = [
-      { stdout: 'HTTP/1.1 401 Unauthorized' },
-      { stdout: 'HTTP/1.1 200 OK\n{\"version\":\"test\"}' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' }
-    ]
-
     mockSupabase.from.mockImplementation((table: string) => {
       if (table === 'guild_config') {
         return {
@@ -279,74 +214,17 @@ describe('GET /api/health', () => {
       })
     ])
     expect(
-      mockExecState.commands.some((command) =>
-        command.includes('http://internal-supabase.test/auth/v1/health')
-      )
-    ).toBe(true)
-    expect(
-      mockExecState.commands.some((command) =>
-        command.includes(
-          'http://internal-supabase.test/rest/v1/rpc/postgrest_anon_probe'
-        )
-      )
-    ).toBe(true)
-    expect(
-      mockExecState.commands.every(
-        (command) => !command.includes('/rest/v1/rpc/get_player_token_state')
-      )
-    ).toBe(true)
-  })
-
-  it('recognizes GNU wget2 output formats (dev workstations where wget is wget2)', async () => {
-    // Verbatim wget2 2.x output: HTTP/2 status comes as `:status: NNN` on stderr.
-    const { GET } = await import('@/app/api/health/route')
-    mockExecState.responses = [
-      {
-        stdout: '',
-        stderr:
-          'HTTP ERROR response 401  [http://internal-supabase.test/rest/v1/]'
-      },
-      {
-        stdout: '{"version":"test"}',
-        stderr:
-          ':status: 200\nHTTP response 200  [http://internal-supabase.test/auth/v1/health]'
-      },
-      { stdout: '[]', stderr: ':status: 200' },
-      { stdout: '[]', stderr: ':status: 200' }
-    ]
-
-    mockSupabase.from.mockImplementation((table: string) => {
-      if (table === 'player_with_cluster') {
-        return {
-          select: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({ data: [], error: null })
-          })
-        }
-      }
-      return {
-        select: vi.fn().mockResolvedValue({ data: null, error: null })
-      }
-    })
-
-    const response = await GET(createMockRequest())
-    const body = await response.json()
-
-    expect(response.status).toBe(200)
-    expect(body.checks.database.status).toBe('pass')
-    expect(body.checks.auth.status).toBe('pass')
-    expect(body.checks.auth.details.statusCode).toBe(200)
-    expect(body.checks.calculations.status).toBe('pass')
-    expect(body.checks.calculations.details.failedProbe).toBeNull()
+      server.requests.map(({ method, path }) => `${method} ${path}`).sort()
+    ).toEqual([
+      'GET /auth/v1/health',
+      'GET /rest/v1/',
+      'POST /rest/v1/rpc/postgrest_anon_probe'
+    ])
   })
 
   it('returns degraded status when database connectivity check fails', async () => {
     const { GET } = await import('@/app/api/health/route')
-    mockExecState.responses = [
-      { stdout: '' },
-      { stdout: 'HTTP/1.1 200 OK\n{\"version\":\"test\"}' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' }
-    ]
+    server.answers['/rest/v1/'] = null
 
     mockSupabase.from.mockImplementation((table: string) => {
       if (table === 'guild_config') {
@@ -384,12 +262,10 @@ describe('GET /api/health', () => {
 
   it('returns degraded status when metrics RPC probe fails', async () => {
     const { GET } = await import('@/app/api/health/route')
-    mockExecState.responses = [
-      { stdout: 'HTTP/1.1 401 Unauthorized' },
-      { stdout: 'HTTP/1.1 200 OK\n{\"version\":\"test\"}' },
-      { stdout: 'HTTP/1.1 404 Not Found\n{"message":"not found"}' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' }
-    ]
+    server.answers['/rest/v1/rpc/postgrest_anon_probe'] = {
+      status: 404,
+      body: '{"message":"not found"}'
+    }
 
     mockSupabase.from.mockImplementation((table: string) => {
       if (table === 'guild_config') {
@@ -431,12 +307,10 @@ describe('GET /api/health', () => {
 
   it('returns degraded status when metrics RPC probe returns a non-array body', async () => {
     const { GET } = await import('@/app/api/health/route')
-    mockExecState.responses = [
-      { stdout: 'HTTP/1.1 401 Unauthorized' },
-      { stdout: 'HTTP/1.1 200 OK\n{\"version\":\"test\"}' },
-      { stdout: 'HTTP/1.1 200 OK\n<html>not postgrest json</html>' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' }
-    ]
+    server.answers['/rest/v1/rpc/postgrest_anon_probe'] = {
+      status: 200,
+      body: '<html>not postgrest json</html>'
+    }
 
     mockSupabase.from.mockImplementation((table: string) => {
       if (table === 'guild_config') {
@@ -482,7 +356,6 @@ describe('GET /api/health', () => {
     const { GET } = await import('@/app/api/health/route')
     delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     delete process.env.SUPABASE_ANON_KEY
-    mockExecState.responses = [{ stdout: 'HTTP/1.1 401 Unauthorized' }]
 
     mockSupabase.from.mockImplementation((table: string) => {
       if (table === 'guild_config') {
@@ -518,12 +391,7 @@ describe('GET /api/health', () => {
 
   it('returns degraded status when auth health probe fails', async () => {
     const { GET } = await import('@/app/api/health/route')
-    mockExecState.responses = [
-      { stdout: 'HTTP/1.1 401 Unauthorized' },
-      { stdout: 'HTTP/1.1 502 Bad Gateway\n{"message":"bad gateway"}' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' }
-    ]
+    server.answers['/auth/v1/health'] = { status: 502, body: 'bad gateway' }
 
     const response = await GET(createMockRequest())
     const body = await response.json()
@@ -587,12 +455,7 @@ describe('GET /api/health', () => {
 
   it('returns 200 while marking auth failed when auth probe has no HTTP response', async () => {
     const { GET } = await import('@/app/api/health/route')
-    mockExecState.responses = [
-      { stdout: 'HTTP/1.1 401 Unauthorized' },
-      { stdout: '' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' },
-      { stdout: 'HTTP/1.1 200 OK\n[]' }
-    ]
+    server.answers['/auth/v1/health'] = null
 
     const response = await GET(createMockRequest())
     const body = await response.json()
