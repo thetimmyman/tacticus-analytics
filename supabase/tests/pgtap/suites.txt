@@ -123,6 +123,8 @@ outbound_kill_switch_row.sql # 21
 monitoring_observation_retirement.sql # 110
 cluster_leaderboard_guild_scope.sql # 33
 cluster_rankings_incremental_refresh.sql # 16
+public_stats_season_totals.sql # 14
+guild_snapshot_veteran_counts.sql # 5
 leave_guild_cluster.sql # 17
 
 partner_war_counters.sql # 11
