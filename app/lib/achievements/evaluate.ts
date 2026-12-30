@@ -85,29 +85,34 @@ function normalizeName(value: string | null | undefined): string {
 async function resolvePlayerContext(
   supabase: TypedSupabaseClient,
   playerId: string,
-  context?: Partial<AchievementPlayerContext>
+  context?: Partial<AchievementPlayerContext>,
+  strict = false
 ): Promise<AchievementPlayerContext | null> {
   if (context?.playerId) {
-    return canonicalizeDiscordContext(supabase, {
-      playerId: context.playerId,
-      mappingId: context.mappingId ?? null,
-      userId: context.userId ?? null,
-      displayName: context.displayName ?? null,
-      guildCode: context.guildCode ?? null,
-      clusterCode: context.clusterCode ?? null,
-      playerPower: context.playerPower ?? null,
-      playerLevel: context.playerLevel ?? null,
-      tacticusApiKeyEncrypted: context.tacticusApiKeyEncrypted ?? null,
-      tacticusShareUrl: context.tacticusShareUrl ?? null,
-      discordUserId: context.discordUserId ?? null,
-      timezone: context.timezone ?? null,
-      primaryBoss: context.primaryBoss ?? null,
-      secondaryBoss: context.secondaryBoss ?? null,
-      primaryTeam: context.primaryTeam ?? null,
-      secondaryTeam: context.secondaryTeam ?? null,
-      tertiaryTeam: context.tertiaryTeam ?? null,
-      isAppAdmin: context.isAppAdmin ?? null
-    })
+    return canonicalizeDiscordContext(
+      supabase,
+      {
+        playerId: context.playerId,
+        mappingId: context.mappingId ?? null,
+        userId: context.userId ?? null,
+        displayName: context.displayName ?? null,
+        guildCode: context.guildCode ?? null,
+        clusterCode: context.clusterCode ?? null,
+        playerPower: context.playerPower ?? null,
+        playerLevel: context.playerLevel ?? null,
+        tacticusApiKeyEncrypted: context.tacticusApiKeyEncrypted ?? null,
+        tacticusShareUrl: context.tacticusShareUrl ?? null,
+        discordUserId: context.discordUserId ?? null,
+        timezone: context.timezone ?? null,
+        primaryBoss: context.primaryBoss ?? null,
+        secondaryBoss: context.secondaryBoss ?? null,
+        primaryTeam: context.primaryTeam ?? null,
+        secondaryTeam: context.secondaryTeam ?? null,
+        tertiaryTeam: context.tertiaryTeam ?? null,
+        isAppAdmin: context.isAppAdmin ?? null
+      },
+      strict
+    )
   }
 
   const { data } = await supabase
@@ -121,38 +126,45 @@ async function resolvePlayerContext(
 
   if (!data?.player_id) return null
 
-  return canonicalizeDiscordContext(supabase, {
-    mappingId: data.id ?? null,
-    userId: data.user_id ?? null,
-    playerId: data.player_id,
-    displayName: data.display_name ?? null,
-    guildCode: data.guild_code ?? null,
-    clusterCode: data.cluster_code ?? null,
-    playerPower: data.player_power ?? null,
-    playerLevel: data.player_level ?? null,
-    tacticusApiKeyEncrypted: data.tacticus_api_key_encrypted ?? null,
-    tacticusShareUrl: data.tacticus_share_url ?? null,
-    discordUserId: data.discord_user_id ?? null,
-    timezone: data.timezone ?? null,
-    primaryBoss: data.primary_boss ?? null,
-    secondaryBoss: data.secondary_boss ?? null,
-    primaryTeam: data.primary_team ?? null,
-    secondaryTeam: data.secondary_team ?? null,
-    tertiaryTeam: data.tertiary_team ?? null,
-    isAppAdmin: data.is_app_admin ?? null
-  })
+  return canonicalizeDiscordContext(
+    supabase,
+    {
+      mappingId: data.id ?? null,
+      userId: data.user_id ?? null,
+      playerId: data.player_id,
+      displayName: data.display_name ?? null,
+      guildCode: data.guild_code ?? null,
+      clusterCode: data.cluster_code ?? null,
+      playerPower: data.player_power ?? null,
+      playerLevel: data.player_level ?? null,
+      tacticusApiKeyEncrypted: data.tacticus_api_key_encrypted ?? null,
+      tacticusShareUrl: data.tacticus_share_url ?? null,
+      discordUserId: data.discord_user_id ?? null,
+      timezone: data.timezone ?? null,
+      primaryBoss: data.primary_boss ?? null,
+      secondaryBoss: data.secondary_boss ?? null,
+      primaryTeam: data.primary_team ?? null,
+      secondaryTeam: data.secondary_team ?? null,
+      tertiaryTeam: data.tertiary_team ?? null,
+      isAppAdmin: data.is_app_admin ?? null
+    },
+    strict
+  )
 }
 
 async function canonicalizeDiscordContext(
   supabase: TypedSupabaseClient,
-  player: AchievementPlayerContext
+  player: AchievementPlayerContext,
+  strict: boolean
 ): Promise<AchievementPlayerContext> {
   if (!player.discordUserId || !player.mappingId || !player.userId) {
     return { ...player, discordUserId: null }
   }
-  const verified = await resolveVerifiedDiscordIdentities(supabase, [
-    player.discordUserId
-  ])
+  const verified = await resolveVerifiedDiscordIdentities(
+    supabase,
+    [player.discordUserId],
+    { strict }
+  )
   const match = findVerifiedDiscordForMapping(verified, {
     mappingId: player.mappingId,
     playerId: player.playerId,
@@ -413,7 +425,12 @@ export async function getAchievementEvaluation(
   context?: Partial<AchievementPlayerContext>,
   options: AchievementEvaluationOptions = {}
 ): Promise<AchievementEvaluation> {
-  const player = await resolvePlayerContext(supabase, playerId, context)
+  const player = await resolvePlayerContext(
+    supabase,
+    playerId,
+    context,
+    options.strict
+  )
   const resolvedPlayerId = player?.playerId ?? playerId
   const includeVotlwAwards = options.includeVotlwAwards ?? true
 

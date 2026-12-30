@@ -96,9 +96,14 @@ async function resolveInBatches<T extends VerifiedPlayerAuthority>(
   rpcName: string,
   argumentName: string,
   values: string[],
-  requireDiscord: boolean
+  requireDiscord: boolean,
+  strict = false
 ): Promise<T[]> {
   if (values.length === 0) return []
+  const failed = (): T[] => {
+    if (strict) throw new Error('Canonical authority lookup failed')
+    return []
+  }
 
   const client = supabase as unknown as UnregisteredRpcClient
   const resolved: T[] = []
@@ -111,11 +116,11 @@ async function resolveInBatches<T extends VerifiedPlayerAuthority>(
         { rpcName, code: error.code, error: error.message },
         'Canonical authority lookup failed closed'
       )
-      return []
+      return failed()
     }
     if (!Array.isArray(data)) {
       logger.warn({ rpcName }, 'Canonical authority lookup returned non-array')
-      return []
+      return failed()
     }
 
     for (const value of data) {
@@ -125,7 +130,7 @@ async function resolveInBatches<T extends VerifiedPlayerAuthority>(
           { rpcName },
           'Canonical authority lookup returned an invalid row'
         )
-        return []
+        return failed()
       }
       resolved.push(parsed as T)
     }
@@ -147,10 +152,14 @@ export async function resolveVerifiedPlayers(
   )
 }
 
-/** Authoritative only when player ownership and the live auth.identities row agree. */
+/**
+ * Authoritative only when player ownership and the live auth.identities row agree.
+ * `strict` throws on a failed lookup, so a caller can tell it from "not verified".
+ */
 export async function resolveVerifiedDiscordIdentities(
   supabase: TypedSupabaseClient,
-  discordUserIds: readonly string[]
+  discordUserIds: readonly string[],
+  options: { strict?: boolean } = {}
 ): Promise<VerifiedDiscordAuthority[]> {
   const candidates = uniqueNonEmpty(discordUserIds).filter((value) =>
     DISCORD_SNOWFLAKE.test(value)
@@ -160,7 +169,8 @@ export async function resolveVerifiedDiscordIdentities(
     'resolve_verified_discord_identities',
     'p_discord_user_ids',
     candidates,
-    true
+    true,
+    options.strict
   )
 }
 

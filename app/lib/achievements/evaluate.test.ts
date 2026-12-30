@@ -13,7 +13,11 @@ vi.mock('@tacticus/solver-core/wasmLoader', () => ({
 vi.mock('@/app/lib/logging', () => ({
   createComponentLogger: () => ({ info: vi.fn(), warn: vi.fn() })
 }))
-vi.mock('@/app/lib/auth/verified-player-authority', () => ({}))
+const discord = vi.hoisted(() => vi.fn())
+vi.mock('@/app/lib/auth/verified-player-authority', () => ({
+  resolveVerifiedDiscordIdentities: discord,
+  findVerifiedDiscordForMapping: () => null
+}))
 afterEach(() => {
   vi.restoreAllMocks()
   batch.mockReset()
@@ -52,12 +56,30 @@ function fixture(rows: unknown[]) {
         in() {
           return this
         },
+        or() {
+          return this
+        },
         upsert
       }
     }
   } as unknown as TypedSupabaseClient
   return { db, rpc, upsert, raidFilter }
 }
+
+it('passes strictness on to the Discord lookup', async () => {
+  const { db } = fixture([])
+  const linked = { ...player, mappingId: 1, userId: 'u', discordUserId: 'd' }
+  discord.mockResolvedValue([])
+  for (const strict of [true, false])
+    await getAchievementEvaluation(db, player.playerId, linked, {
+      includeVotlwAwards: false,
+      strict
+    })
+  expect(discord.mock.calls.map((call) => call[2])).toEqual([
+    { strict: true },
+    { strict: false }
+  ])
+})
 
 it('reads each lifetime season and parses each start once across guilds', async () => {
   const startedOn = '2025-01-02T02:00:00+02:00'
