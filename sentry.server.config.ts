@@ -124,6 +124,9 @@ Sentry.init({
   environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV,
 
   tracesSampleRate,
+  // The SDK would report its count of unsampled requests after each one, in a
+  // request of its own, and the backup collector cannot read those reports.
+  sendClientReports: false,
 
   // Keep automatic user and request data out of telemetry.
   dataCollection: {
