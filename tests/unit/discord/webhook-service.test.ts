@@ -1,9 +1,12 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   WebhookRateLimiter,
   postToWebhook
 } from '@/app/lib/discord/webhook-service'
 import type { DiscordWebhookPayload } from '@/app/lib/discord/types'
+import { getSharedFetch } from '@/app/lib/network/undici-agent'
 
 const createMockResponse = (
   status: number,
@@ -88,6 +91,42 @@ describe('postToWebhook', () => {
       ]
     })
     expect((body.get('files[0]') as File).name).toBe('awards.png')
+  })
+
+  it('delivers files intact through the fetch the server runs with', async () => {
+    let received: FormData | undefined
+    const discord = createServer(async (request, response) => {
+      const chunks: Buffer[] = []
+      for await (const chunk of request) chunks.push(chunk as Buffer)
+      const type = request.headers['content-type'] ?? ''
+      received = await new Response(new Uint8Array(Buffer.concat(chunks)), {
+        headers: { 'content-type': type }
+      })
+        .formData()
+        .catch(() => undefined)
+      response.writeHead(received ? 204 : 400).end()
+    })
+    await new Promise<void>((done) => discord.listen(0, '127.0.0.1', done))
+    const { port } = discord.address() as AddressInfo
+    vi.stubGlobal('fetch', (_: string, init: RequestInit) =>
+      getSharedFetch()(`http://127.0.0.1:${port}`, init)
+    )
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 255, 128])
+    try {
+      const result = await postToWebhook(webhookUrl, payload, {
+        rateLimit: false,
+        retries: 0,
+        files: [{ name: 'awards.png', data: new Blob([bytes]) }]
+      })
+      expect(result.ok).toBe(true)
+    } finally {
+      discord.close()
+    }
+    expect(JSON.parse(String(received!.get('payload_json')))).toMatchObject(
+      payload
+    )
+    const file = received!.get('files[0]') as File
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes)
   })
 
   it('retries on server errors and logs delivered role mentions', async () => {
