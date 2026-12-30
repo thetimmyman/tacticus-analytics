@@ -117,7 +117,8 @@ CREATE FUNCTION public.meta_atlas_inputs_hash() RETURNS text
     (SELECT string_agg(p.prosrc, ',' ORDER BY p.proname, p.oid)
      FROM pg_catalog.pg_proc AS p
      WHERE p.pronamespace = 'public'::regnamespace
-       AND p.proname IN ('_get_meta_atlas_aggregate_core', 'generate_team_hash',
+       AND p.proname IN ('_get_meta_atlas_aggregate_core',
+         'get_meta_atlas_anonymous', 'generate_team_hash',
          'get_team_display', 'get_meta_team', 'get_rarity_set',
          'extract_map_from_unit_id', 'refresh_meta_atlas_season'))
   ));
