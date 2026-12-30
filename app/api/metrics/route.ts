@@ -206,119 +206,163 @@ const edgeFunctionErrors = new Counter({
   registers: [register]
 })
 
+// Resolves false when any read failed, so that the next scrape reads again.
+async function readBusinessGauges(
+  supabase: ReturnType<typeof serviceDb>
+): Promise<boolean> {
+  const { count: guildCount, error: guildError } = await supabase
+    .from('guild_config')
+    .select('*', { count: 'exact', head: true })
+    .eq('enabled', true)
+
+  activeGuilds.set(guildCount || 0)
+
+  const { data: playerData, error: playerError } =
+    await supabase.rpc('get_public_stats')
+
+  if (
+    playerData &&
+    typeof playerData === 'object' &&
+    'active_players' in playerData
+  ) {
+    activePlayers.set(
+      (playerData as { active_players: number }).active_players || 0
+    )
+  }
+
+  const { data: syncHealthData, error: syncError } = await supabase
+    .from('sync_health')
+    .select(
+      'guild_code, health_status, total_syncs, avg_sync_time_ms, updated_at'
+    )
+    .order('updated_at', { ascending: false })
+    .limit(100)
+
+  if (syncHealthData && syncHealthData.length > 0) {
+    const latestSync = syncHealthData[0]
+    if (latestSync?.updated_at) {
+      lastDataUpdateTimestamp.set(
+        new Date(latestSync.updated_at).getTime() / 1000
+      )
+    }
+
+    const healthyCount = syncHealthData.filter(
+      (s) => s.health_status === 'healthy'
+    ).length
+    const totalCount = syncHealthData.length
+
+    syncStatus.labels('modular_workflow').set(healthyCount > 0 ? 1 : 0)
+    syncLastRunTimestamp
+      .labels('modular_workflow')
+      .set(
+        latestSync?.updated_at
+          ? new Date(latestSync.updated_at).getTime() / 1000
+          : 0
+      )
+
+    const avgSyncTime =
+      syncHealthData.reduce((sum, s) => sum + (s.avg_sync_time_ms || 0), 0) /
+      totalCount
+    syncDurationSeconds.labels('modular_workflow').set(avgSyncTime / 1000)
+
+    syncGuildsProcessed.set(totalCount)
+
+    syncStatus.labels('guild_raid').set(healthyCount > 0 ? 1 : 0)
+    syncLastRunTimestamp
+      .labels('guild_raid')
+      .set(
+        latestSync?.updated_at
+          ? new Date(latestSync.updated_at).getTime() / 1000
+          : 0
+      )
+    syncDurationSeconds.labels('guild_raid').set(avgSyncTime / 1000)
+  }
+
+  const { data: webhookLogs, error: logError } = await supabase
+    .from('discord_webhook_logs')
+    .select('webhook_type, created_at, status')
+    .eq('webhook_type', 'leaderboard')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (webhookLogs?.created_at) {
+    discordLeaderboardLastUpdate.set(
+      new Date(webhookLogs.created_at).getTime() / 1000
+    )
+    discordLeaderboardStatus.set(webhookLogs.status === 'delivered' ? 1 : 0)
+  } else {
+    discordLeaderboardStatus.set(0)
+    discordLeaderboardLastUpdate.set(0)
+  }
+
+  const { count: webhookCount, error: webhookError } = await supabase
+    .from('guild_config')
+    .select('*', { count: 'exact', head: true })
+    .not('discord_webhook_url', 'is', null)
+    .eq('discord_webhook_enabled', true)
+
+  discordWebhooksConfigured.set(webhookCount || 0)
+
+  const { count: metaTeamCount, error: metaError } = await supabase
+    .from('meta_teams')
+    .select('*', { count: 'exact', head: true })
+
+  metaAtlasTeamCount.set(metaTeamCount || 0)
+  metaAtlasStatus.set(metaTeamCount && metaTeamCount > 0 ? 1 : 0)
+
+  return ![
+    guildError,
+    playerError,
+    syncError,
+    logError,
+    webhookError,
+    metaError
+  ].some(Boolean)
+}
+
+// These numbers are the same in every process and move slowly. The random spread
+// stops the processes reading in step. Health probes still run on every scrape.
+const BUSINESS_REFRESH_MS = 5 * 60_000
+const BUSINESS_REFRESH_SPREAD_MS = 30_000
+let businessFreshUntil = 0
+let businessRead: Promise<void> | null = null
+
+function refreshBusinessGauges(
+  supabase: ReturnType<typeof serviceDb>
+): Promise<void> {
+  // Only a process with nothing to show waits for another scrape's read, so one
+  // stalled request cannot hold up every health probe after it.
+  if (businessRead) return businessFreshUntil ? Promise.resolve() : businessRead
+  if (Date.now() < businessFreshUntil) return Promise.resolve()
+  businessRead = readBusinessGauges(supabase)
+    .then((complete) => {
+      if (!complete) return
+      const spread = (Math.random() * 2 - 1) * BUSINESS_REFRESH_SPREAD_MS
+      businessFreshUntil = Date.now() + BUSINESS_REFRESH_MS + spread
+    })
+    .finally(() => {
+      businessRead = null
+    })
+  return businessRead
+}
+
 async function collectMetrics(): Promise<void> {
   const startTime = Date.now()
 
   try {
     const supabase = serviceDb()
+    // One row proves the database answers; an exact count scanned the whole table.
     const { error } = await supabase
       .from('guild_config')
-      .select('count', { count: 'exact', head: true })
+      .select('guild_code')
+      .limit(1)
 
     healthCheckDatabaseStatus.set(error ? 0 : 1)
 
     if (!error) {
-      const { count: guildCount } = await supabase
-        .from('guild_config')
-        .select('*', { count: 'exact', head: true })
-        .eq('enabled', true)
-
-      activeGuilds.set(guildCount || 0)
-
-      const { data: playerData } = await supabase.rpc('get_public_stats')
-
-      if (
-        playerData &&
-        typeof playerData === 'object' &&
-        'active_players' in playerData
-      ) {
-        activePlayers.set(
-          (playerData as { active_players: number }).active_players || 0
-        )
-      }
-
-      const { data: syncHealthData } = await supabase
-        .from('sync_health')
-        .select(
-          'guild_code, health_status, total_syncs, avg_sync_time_ms, updated_at'
-        )
-        .order('updated_at', { ascending: false })
-        .limit(100)
-
-      if (syncHealthData && syncHealthData.length > 0) {
-        const latestSync = syncHealthData[0]
-        if (latestSync?.updated_at) {
-          lastDataUpdateTimestamp.set(
-            new Date(latestSync.updated_at).getTime() / 1000
-          )
-        }
-
-        const healthyCount = syncHealthData.filter(
-          (s) => s.health_status === 'healthy'
-        ).length
-        const totalCount = syncHealthData.length
-
-        syncStatus.labels('modular_workflow').set(healthyCount > 0 ? 1 : 0)
-        syncLastRunTimestamp
-          .labels('modular_workflow')
-          .set(
-            latestSync?.updated_at
-              ? new Date(latestSync.updated_at).getTime() / 1000
-              : 0
-          )
-
-        const avgSyncTime =
-          syncHealthData.reduce(
-            (sum, s) => sum + (s.avg_sync_time_ms || 0),
-            0
-          ) / totalCount
-        syncDurationSeconds.labels('modular_workflow').set(avgSyncTime / 1000)
-
-        syncGuildsProcessed.set(totalCount)
-
-        syncStatus.labels('guild_raid').set(healthyCount > 0 ? 1 : 0)
-        syncLastRunTimestamp
-          .labels('guild_raid')
-          .set(
-            latestSync?.updated_at
-              ? new Date(latestSync.updated_at).getTime() / 1000
-              : 0
-          )
-        syncDurationSeconds.labels('guild_raid').set(avgSyncTime / 1000)
-      }
-
-      const { data: webhookLogs } = await supabase
-        .from('discord_webhook_logs')
-        .select('webhook_type, created_at, status')
-        .eq('webhook_type', 'leaderboard')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-
-      if (webhookLogs?.created_at) {
-        discordLeaderboardLastUpdate.set(
-          new Date(webhookLogs.created_at).getTime() / 1000
-        )
-        discordLeaderboardStatus.set(webhookLogs.status === 'delivered' ? 1 : 0)
-      } else {
-        discordLeaderboardStatus.set(0)
-        discordLeaderboardLastUpdate.set(0)
-      }
-
-      const { count: webhookCount } = await supabase
-        .from('guild_config')
-        .select('*', { count: 'exact', head: true })
-        .not('discord_webhook_url', 'is', null)
-        .eq('discord_webhook_enabled', true)
-
-      discordWebhooksConfigured.set(webhookCount || 0)
-
-      const { count: metaTeamCount } = await supabase
-        .from('meta_teams')
-        .select('*', { count: 'exact', head: true })
-
-      metaAtlasTeamCount.set(metaTeamCount || 0)
-      metaAtlasStatus.set(metaTeamCount && metaTeamCount > 0 ? 1 : 0)
+      await refreshBusinessGauges(supabase)
+      // Stamped on every healthy scrape, not when meta_teams was last read.
       metaAtlasLastRefresh.set(Date.now() / 1000)
     }
   } catch {

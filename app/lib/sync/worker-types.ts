@@ -122,6 +122,7 @@ export interface BattleValidationRow {
   userId: string | null
   encounterId: number | string | null
   startedOn: string | null
+  damageType: string | null
 }
 
 export interface RaidSyncOptions {

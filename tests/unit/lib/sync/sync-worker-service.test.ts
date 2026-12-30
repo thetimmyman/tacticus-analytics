@@ -136,6 +136,7 @@ function buildFromMock(
       update: () => chainable,
       insert: () => chainable,
       order: () => chainable,
+      limit: () => chainable,
       not: () => Promise.resolve({ error: overrides.deleteError ?? null })
     }
     return chainable
