@@ -134,6 +134,7 @@ roster_refresh_by_sync_tier.sql # 16
 sync_queue_provider_hold_index.sql # 3
 global_leaderboard_totals.sql # 2
 roster_snapshot_changed_rows.sql # 8
+achievement_inputs.sql # 10
 
 # === DARK ===
 # cluster_rankings_refresh_throttle.sql # RED -- ledger gate: the migration this suite judges is one of the 17 the throwaway cannot apply

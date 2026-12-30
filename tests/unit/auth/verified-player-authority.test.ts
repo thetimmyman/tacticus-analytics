@@ -62,6 +62,23 @@ describe('verified player authority resolvers', () => {
     ).resolves.toEqual([])
   })
 
+  it('reports a failed Discord lookup only to a strict caller', async () => {
+    const failed = client(
+      vi.fn().mockResolvedValue({
+        data: null,
+        error: { code: '57014', message: 'timeout' }
+      })
+    )
+    const ids = ['123456789012345678']
+
+    await expect(
+      resolveVerifiedDiscordIdentities(failed, ids)
+    ).resolves.toEqual([])
+    await expect(
+      resolveVerifiedDiscordIdentities(failed, ids, { strict: true })
+    ).rejects.toThrow('Canonical authority lookup failed')
+  })
+
   it('rejects malformed snowflake candidates before calling Postgres', async () => {
     const rpc = vi.fn()
 
