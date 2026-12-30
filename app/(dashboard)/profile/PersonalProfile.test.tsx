@@ -1,14 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getHrefWithSeason } from '@/app/lib/utils/navigation'
+import {
+  replaceProfileUrl,
+  settleProfileHistory
+} from '@/tests/helpers/profile-history'
 import { ProfileSections } from './ProfileSections'
 import { LifetimeStats } from './LifetimeStats'
 import { MentionsReceivedChart } from './MentionsReceivedChart'
 
-afterEach(() => {
+afterEach(async () => {
+  cleanup()
   vi.unstubAllGlobals()
-  window.history.replaceState(null, '', '/profile')
+  await replaceProfileUrl('/profile')
 })
 
 function settings({ local = false, required = false } = {}) {
@@ -39,11 +51,9 @@ function settings({ local = false, required = false } = {}) {
 describe('Personal settings', () => {
   it('opens the named section from a shortcut and preserves the selected season and unfinished edits', async () => {
     const user = userEvent.setup()
-    window.history.replaceState(
-      { season: '112' },
-      '',
-      '/profile?season=112#connected-accounts'
-    )
+    await replaceProfileUrl('/profile?season=112#connected-accounts', {
+      season: '112'
+    })
     render(settings())
     await waitFor(() =>
       expect(
@@ -56,6 +66,7 @@ describe('Personal settings', () => {
       'Connect accounts'
     )
     await user.click(screen.getByRole('tab', { name: /Game/ }))
+    await act(settleProfileHistory)
     await user.type(screen.getByLabelText('Draft preference'), 'keep')
     await user.click(screen.getByRole('tab', { name: /Theme/ }))
     expect(window.location.search).toBe('?season=112')
@@ -75,7 +86,7 @@ describe('Personal settings', () => {
     )
   })
   it('reveals and focuses the API key panel from another section with a selected season', async () => {
-    window.history.replaceState(null, '', '/profile?season=112#privacy')
+    await replaceProfileUrl('/profile?season=112#privacy')
     const user = userEvent.setup()
     render(
       <>
@@ -95,20 +106,20 @@ describe('Personal settings', () => {
     await waitFor(() => expect(document.activeElement?.id).toBe('api-key'))
     expect(screen.getByRole('tabpanel').textContent).toContain('API access')
   })
-  it('starts on required linking, and skips unavailable account screens in a local workspace', () => {
+  it('starts on required linking, and skips unavailable account screens in a local workspace', async () => {
     const { unmount } = render(settings({ required: true }))
     expect(screen.getByRole('tabpanel').textContent).toContain(
       'Connect accounts'
     )
     unmount()
-    window.history.replaceState({}, '', '/profile#two-factor')
+    await replaceProfileUrl('/profile#two-factor', {})
     render(settings({ local: true }))
     expect(screen.queryByRole('tab', { name: /Access/ })).toBeNull()
     expect(screen.getByRole('tabpanel').textContent).toContain('API access')
   })
   it('responds to direct account and API key links on the active page', async () => {
     const user = userEvent.setup()
-    window.history.replaceState(null, '', '/profile')
+    await replaceProfileUrl('/profile')
     render(
       <>
         <a href="#two-factor" onClick={(event) => event.preventDefault()}>
