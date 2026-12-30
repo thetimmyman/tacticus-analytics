@@ -7,26 +7,37 @@ import type {
   WorkerResult
 } from '../worker-types'
 
+// About a week and a half of battles for a very active guild, so each new one is
+// checked on many daily runs.
+const RECENT_BATTLES_CHECKED = 1000
+
 export async function processValidationSync(
   job: SyncJob,
   _config: GuildConfig,
   supabase: ServiceSupabaseClient,
   result: WorkerResult
 ) {
+  // Newest first: a duplicate can only arrive with newly written rows.
   const { data: battleData } = await supabase
     .from('EOT_GR_data')
-    .select('id, userId, encounterId, startedOn')
+    .select('id, userId, encounterId, startedOn, damageType')
     .eq('Guild', job.guild_code)
-    .order('id')
+    .order('timestamp', { ascending: false, nullsFirst: false })
+    .order('startedOn', { ascending: false, nullsFirst: false })
+    .limit(RECENT_BATTLES_CHECKED)
 
   const seen = new Set<string>()
   const duplicateIds: number[] = []
-  const validationRows = (battleData as BattleValidationRow[] | null) ?? []
+  // Oldest id first, so the first copy written is the one kept.
+  const validationRows = [
+    ...((battleData as BattleValidationRow[] | null) ?? [])
+  ].sort((a, b) => a.id - b.id)
 
   for (const row of validationRows) {
     const encounterId = toIntegerOrNull(row?.encounterId)
-    if (!row?.userId || encounterId === null) continue
-    const compositeKey = `${row.userId}-${encounterId}-${row.startedOn || ''}`
+    if (!row?.userId || encounterId === null || !row.startedOn) continue
+    // A battle and a bomb can share a start second; both are real.
+    const compositeKey = `${row.userId}-${encounterId}-${row.startedOn}-${row.damageType}`
     if (seen.has(compositeKey)) {
       duplicateIds.push(row.id)
     }
