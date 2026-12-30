@@ -25,7 +25,7 @@ const player = {
   displayName: 'Example'
 }
 function fixture(rows: unknown[]) {
-  const rpc = vi.fn(async () => ({ data: [] }))
+  const rpc = vi.fn(async (_name: string) => ({ data: [] }))
   const upsert = vi.fn(async () => ({ error: null }))
   const members = ['first', 'second'].map((id) => ({
     player_id: id,
@@ -172,7 +172,9 @@ it('persists in member order after a trap and isolates a failed write without aw
   upsert.mockRejectedValueOnce(new Error('write failed'))
   await evaluateAndPersistAchievements(db, 'current')
   expect(batch).toHaveBeenCalledTimes(2)
-  expect(rpc).not.toHaveBeenCalled()
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+    'get_achievement_inputs'
+  ])
   expect(upsert.mock.calls).toEqual(
     ['first', 'second'].map((user_id) => [
       expect.arrayContaining([expect.objectContaining({ user_id })]),

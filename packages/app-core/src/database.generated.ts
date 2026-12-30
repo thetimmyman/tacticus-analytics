@@ -9622,6 +9622,13 @@ export type Database = {
         Args: { p_guild_code?: string }
         Returns: number
       }
+      get_achievement_inputs: {
+        Args: { p_mapping_ids: number[] }
+        Returns: {
+          inputs: string
+          mapping_id: number
+        }[]
+      }
       get_active_clusters: {
         Args: never
         Returns: {

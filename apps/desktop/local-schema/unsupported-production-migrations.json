@@ -773,6 +773,11 @@
       "file": "20261230070000_roster_snapshot_changed_rows_only.sql",
       "reason": "production-app-schema",
       "detail": "Stops hosted roster saves locking unchanged heroes; the local desktop keeps its own import path."
+    },
+    {
+      "file": "20261230080000_achievement_inputs.sql",
+      "reason": "production-app-schema",
+      "detail": "Lets a hosted raid sync skip members with nothing new; the local desktop evaluates one player on request."
     }
   ]
 }

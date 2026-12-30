@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger('lib.achievements.persist')
@@ -7,17 +8,51 @@ import {
   type AchievementEvaluationOptions
 } from './evaluate'
 
-// Keys this process has already written, so an unchanged member sends no insert.
-// Rows are only removed with their account; the age limit restores any other
-// loss. Strict (desktop) refreshes always write.
+// What this process last evaluated: the inputs, so that an unchanged member is
+// skipped, and the keys already written, so that a changed one inserts only new
+// ones. The age limit catches a lost row or a change the inputs do not show.
+// Strict (desktop) refreshes always evaluate and write.
 const REMEMBER_MS = 24 * 60 * 60 * 1000
-const written = new Map<string, { at: number; keys: Set<string> }>()
+interface Evaluated {
+  at: number
+  keys: Set<string>
+  inputs?: string | undefined
+}
+const written = new Map<string, Evaluated>()
 
 function remembered(userId: string) {
   const entry = written.get(userId)
   if (entry && Date.now() - entry.at < REMEMBER_MS) return entry
   written.delete(userId)
   return undefined
+}
+
+/** A digest per member of all they are evaluated from; empty when unreadable. */
+async function readInputs(
+  supabase: TypedSupabaseClient,
+  guildCode: string,
+  members: readonly { id: number }[]
+): Promise<Map<number, string>> {
+  const { data, error } = await supabase.rpc('get_achievement_inputs', {
+    p_mapping_ids: members.map((member) => member.id)
+  })
+  if (error) {
+    logger.warn(
+      { error: error.message, guildCode },
+      'Achievement inputs unavailable; evaluating every member'
+    )
+    return new Map()
+  }
+  const stored = new Map(data.map((row) => [row.mapping_id, row.inputs]))
+  return new Map(
+    members.flatMap((member) => {
+      const inputs = stored.get(member.id)
+      if (inputs === undefined) return []
+      const digest = createHash('sha256')
+      digest.update(JSON.stringify([member, inputs]))
+      return [[member.id, digest.digest('base64')] as const]
+    })
+  )
 }
 
 interface PersistenceOptions extends AchievementEvaluationOptions {
@@ -42,10 +77,20 @@ export async function evaluateAndPersistAchievements(
 
   if (!members || members.length === 0) return
 
+  const registered = members.filter((m) => m.player_id && m.user_id)
+  const inputs =
+    options.strict || registered.length === 0
+      ? undefined
+      : await readInputs(supabase, guildCode, registered)
+
   let persisted = 0
   for (const member of members) {
     options.signal?.throwIfAborted()
     if (!member.player_id || !member.user_id) continue
+
+    const current = inputs?.get(member.id)
+    const known = options.strict ? undefined : remembered(member.user_id)
+    if (current && known?.inputs === current) continue
 
     try {
       const unlocked = await evaluateAchievements(
@@ -73,14 +118,17 @@ export async function evaluateAndPersistAchievements(
         },
         {
           includeVotlwAwards: options.includeVotlwAwards ?? false,
-          strict: options.strict
+          // A failed read must not count as evaluated.
+          strict: options.strict || current !== undefined
         }
       )
-      const known = options.strict ? undefined : remembered(member.user_id)
-      const fresh = known
-        ? unlocked.filter((a) => !known.keys.has(a.achievement_key))
-        : unlocked
-      if (fresh.length === 0) continue
+      const entry: Evaluated = known ?? { at: Date.now(), keys: new Set() }
+      const fresh = unlocked.filter((a) => !entry.keys.has(a.achievement_key))
+      if (fresh.length === 0) {
+        entry.inputs = current
+        written.set(member.user_id, entry)
+        continue
+      }
       options.signal?.throwIfAborted()
 
       const rows = fresh.map((a) => ({
@@ -107,8 +155,8 @@ export async function evaluateAndPersistAchievements(
         )
       } else {
         persisted += rows.length
-        const entry = known ?? { at: Date.now(), keys: new Set<string>() }
         for (const row of rows) entry.keys.add(row.achievement_key)
+        entry.inputs = current
         written.set(member.user_id, entry)
       }
     } catch (error) {
