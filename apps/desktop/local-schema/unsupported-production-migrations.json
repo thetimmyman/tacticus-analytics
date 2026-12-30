@@ -714,6 +714,11 @@
       "file": "20261226150000_season_recap_posts.sql",
       "reason": "production-app-schema",
       "detail": "Tracks hosted season recap posts to Discord; the local desktop sends no scheduled Discord messages."
+    },
+    {
+      "file": "20261229230000_eot_gr_data_skip_unchanged_resync.sql",
+      "reason": "production-app-schema",
+      "detail": "Stops hosted guild syncs rewriting unchanged raid rows; the local desktop has no edge-function sync."
     }
   ]
 }

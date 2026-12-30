@@ -108,9 +108,31 @@ export async function updateBombTracking(
   }
 }
 
+/**
+ * Rows now stored as sent, after an upsert without error. A writer that asks the
+ * database to skip unchanged rows gets a count of the rows written only, so any
+ * count from 0 to `sent` covers them all. Otherwise the count is the answer. A
+ * missing or impossible count proves nothing.
+ */
+function acknowledgedRows(
+  count: unknown,
+  sent: number,
+  skipsUnchanged: boolean
+): number {
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+    return 0
+  }
+  return skipsUnchanged && count <= sent ? sent : count
+}
+
 export async function upsertDataBatches(
   deps: DbWriterDeps,
-  config: { table: string; batchSize: number },
+  config: {
+    table: string
+    batchSize: number
+    /** The client sends x-skip-unchanged-rows. */
+    skipsUnchanged?: boolean
+  },
   guildCode: string,
   data: ProcessedRaidEntry[],
   validateData: (entry: ProcessedRaidEntry, guildCode: string) => boolean
@@ -195,28 +217,32 @@ export async function upsertDataBatches(
                 `Single-row retry failed, row dropped [${key}]: ${singleError.message}${codeSuffix}`
               )
             } else {
-              const affectedCount =
-                Number.isSafeInteger(singleCount) && singleCount >= 0
-                  ? singleCount
-                  : 0
-              if (affectedCount !== 1) errors += 1
-              upserted += affectedCount
-              inserted += affectedCount
+              const stored = acknowledgedRows(
+                singleCount,
+                1,
+                config.skipsUnchanged === true
+              )
+              if (stored !== 1) errors += 1
+              upserted += stored
+              inserted += stored
             }
           } catch {
             errors += 1
           }
         }
       } else {
-        const affectedCount =
-          Number.isSafeInteger(count) && count >= 0 ? count : 0
-        if (affectedCount !== batch.length)
-          errors += Math.max(1, batch.length - affectedCount)
-        upserted += affectedCount
-        inserted += affectedCount
+        const stored = acknowledgedRows(
+          count,
+          batch.length,
+          config.skipsUnchanged === true
+        )
+        if (stored !== batch.length)
+          errors += Math.max(1, batch.length - stored)
+        upserted += stored
+        inserted += stored
         deps.logger.info(
           guildCode,
-          `Batch ${batchNum}/${totalBatches} done (${batchDuration}ms): ${affectedCount} rows`
+          `Batch ${batchNum}/${totalBatches} done (${batchDuration}ms): ${stored} rows, database count ${count}`
         )
       }
     } catch (error) {

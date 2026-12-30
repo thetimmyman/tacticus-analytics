@@ -163,6 +163,9 @@ serve(async (req) => {
     }
 
     const supabase = createServiceClient()
+    // Raid rows only: every sync re-sends the season, so the database drops the
+    // rows that are unchanged instead of rewriting them.
+    const raidWriter = createServiceClient({ 'x-skip-unchanged-rows': '1' })
 
     const { data: guildConfig, error: configError } = await supabase
       .from(CONFIG.tables.guildConfig)
@@ -948,8 +951,12 @@ serve(async (req) => {
 
           if (batchData.length > 0) {
             const result = await upsertDataBatches(
-              { supabase, logger },
-              { table: CONFIG.tables.data, batchSize: CONFIG.batchSize },
+              { supabase: raidWriter, logger },
+              {
+                table: CONFIG.tables.data,
+                batchSize: CONFIG.batchSize,
+                skipsUnchanged: true
+              },
               guildCode,
               batchData,
               (e) => validateDataTypes(e as any, guildCode, logger)
