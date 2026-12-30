@@ -56,6 +56,7 @@ dead_function_retirement_ta_baseline.sql # 3
 port_war_room_shared_teams.sql # 40
 port_war_room_readiness.sql # 27
 war_personal_teams.sql # 25
+war_meta_insights_refresh.sql # 13
 saved_custom_teams.sql # 18
 season_start_claims.sql # 22
 season_recap_posts.sql # 21

@@ -7529,16 +7529,19 @@ export type Database = {
       war_meta_insights: {
         Row: {
           id: number
+          inputs: string | null
           refreshed_at: string
           snapshot: Json
         }
         Insert: {
           id?: number
+          inputs?: string | null
           refreshed_at?: string
           snapshot: Json
         }
         Update: {
           id?: number
+          inputs?: string | null
           refreshed_at?: string
           snapshot?: Json
         }
