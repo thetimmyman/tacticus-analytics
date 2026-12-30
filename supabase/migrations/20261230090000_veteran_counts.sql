@@ -55,8 +55,11 @@ AS $function$
     WHERE NOT EXISTS (
       SELECT 1 FROM unnest(r.seasons[2:]) AS older(season)
       WHERE NOT EXISTS (
+        -- OFFSET 0 keeps this one lookup per season. Without it the planner
+        -- reads everything the player ever did in the guild.
         SELECT 1 FROM "EOT_GR_data" d
         WHERE d."displayName" = newest.name AND d."Guild" = r.guild AND d."Season" = older.season
+        OFFSET 0
       ) AND NOT (newest.name = 'Unknown' AND EXISTS (
         SELECT 1 FROM "EOT_GR_data" d
         WHERE d."displayName" IS NULL AND d."Guild" = r.guild AND d."Season" = older.season
