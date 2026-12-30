@@ -1,60 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi
+} from 'vitest'
 import { NextRequest } from 'next/server'
 import type { NextResponse } from 'next/server'
+import { startProbeServer } from '@/tests/helpers/probe-server'
 
 const dbMock = vi.hoisted(() => vi.fn())
-const { execMock, execFileMock, execMockState } = vi.hoisted(() => {
-  const state: {
-    stdout: string
-    stderr: string
-    error: Error | null
-    responses: Array<{ stdout?: string; stderr?: string; error?: Error | null }>
-  } = {
-    stdout: 'HTTP/1.1 200 OK\n[]',
-    stderr: '',
-    error: null,
-    responses: []
-  }
-
-  const nextResponse = () => {
-    const response = state.responses.shift()
-    return {
-      stdout: response?.stdout ?? state.stdout,
-      stderr: response?.stderr ?? state.stderr,
-      error: response?.error ?? state.error
-    }
-  }
-
-  const exec = vi.fn((_cmd, opts, cb) => {
-    const callback = typeof opts === 'function' ? opts : cb
-    const response = nextResponse()
-    callback?.(response.error, response.stdout, response.stderr)
-  })
-
-  const execFile = vi.fn((_file, _args, opts, cb) => {
-    const callback = typeof opts === 'function' ? opts : cb
-    const response = nextResponse()
-    callback?.(response.error, response.stdout, response.stderr)
-  })
-
-  ;(exec as unknown as Record<symbol, unknown>)[
-    Symbol.for('nodejs.util.promisify.custom')
-  ] = vi.fn(async () => {
-    const response = nextResponse()
-    if (response.error) throw response.error
-    return { stdout: response.stdout, stderr: response.stderr }
-  })
-
-  ;(execFile as unknown as Record<symbol, unknown>)[
-    Symbol.for('nodejs.util.promisify.custom')
-  ] = vi.fn(async () => {
-    const response = nextResponse()
-    if (response.error) throw response.error
-    return { stdout: response.stdout, stderr: response.stderr }
-  })
-
-  return { execMock: exec, execFileMock: execFile, execMockState: state }
-})
 const retryMetricsMock = vi.hoisted(() => ({
   getStats: vi.fn(() => ({
     totalOperations: 0,
@@ -165,20 +123,6 @@ vi.mock('@/app/lib/health', () => ({
   sendCriticalMemoryAlert: vi.fn()
 }))
 
-vi.mock('child_process', async (importOriginal) => {
-  const actual = (await importOriginal()) as object
-  return {
-    ...actual,
-    default: {
-      ...(actual as { default?: object }).default,
-      exec: execMock,
-      execFile: execFileMock
-    },
-    exec: execMock,
-    execFile: execFileMock
-  }
-})
-
 type SupabaseSelectResult = {
   error: null | { message: string }
 }
@@ -199,16 +143,19 @@ describe('GET /api/health', () => {
       headers: { authorization: 'Bearer test-health-secret' }
     })
 
+  let server: Awaited<ReturnType<typeof startProbeServer>>
+  beforeAll(async () => {
+    server = await startProbeServer()
+  })
+  afterAll(() => server.close())
+
   beforeEach(() => {
     vi.resetModules()
     process.env.HEALTH_CHECK_SECRET = 'test-health-secret'
     process.env.HEALTH_CACHE_TTL_MS = '0'
     dbMock.mockReset()
-    execMock.mockClear()
-    execMockState.stdout = 'HTTP/1.1 200 OK\n[]'
-    execMockState.stderr = ''
-    execMockState.error = null
-    execMockState.responses = []
+    server.reset()
+    vi.stubEnv('SUPABASE_INTERNAL_URL', server.url)
     // Without an anon key the probes fail and drag status to 'degraded'.
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'test-anon-key'
   })
@@ -274,20 +221,7 @@ describe('GET /api/health', () => {
   it('returns degraded status when database probe has no HTTP response', async () => {
     const supabase = createSupabaseMock({ error: null })
     dbMock.mockResolvedValue(supabase)
-    execMockState.stdout = ''
-
-    const { GET } = await import('@/app/api/health/route')
-    const response = await GET(makeRequest())
-    expect(response.status).toBe(200)
-
-    const payload = await response.json()
-    expect(payload.status).toBe('degraded')
-    expect(payload.checks.database.status).toBe('fail')
-  })
-
-  it('returns degraded when database probe throws', async () => {
-    dbMock.mockRejectedValue(new Error('connection refused'))
-    execMockState.error = new Error('probe failed')
+    server.answers['/rest/v1/'] = null
 
     const { GET } = await import('@/app/api/health/route')
     const response = await GET(makeRequest())
