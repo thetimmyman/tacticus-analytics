@@ -723,6 +723,11 @@
       "file": "20261229210000_player_cluster_standing_guild_index.sql",
       "reason": "production-app-schema",
       "detail": "Lets the hosted database find a cluster's raid rows by index; results are unchanged and the local desktop holds too little raid data to need it."
+    },
+    {
+      "file": "20261229220000_war_meta_insights_skip_unchanged.sql",
+      "reason": "hosted-service-integration",
+      "detail": "Changes the hourly pg_cron rebuild of War Room meta counts, which the desktop bootstrap does not have."
     }
   ]
 }
