@@ -114,6 +114,86 @@ describe('httpFetch body framing', () => {
   })
 })
 
+describe('httpFetch body encoding', () => {
+  const receive = async () => {
+    const seen: { type?: string; length?: string; body?: Buffer } = {}
+    const endpoint = await listen((request, response) => {
+      seen.type = request.headers['content-type']
+      seen.length = request.headers['content-length']
+      const chunks: Buffer[] = []
+      request.on('data', (chunk: Buffer) => chunks.push(chunk))
+      request.on('end', () => {
+        seen.body = Buffer.concat(chunks)
+        response.end('ok')
+      })
+    })
+    return { endpoint, seen }
+  }
+  const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 255, 128, 13, 10])
+
+  it('sends a form with its files as multipart', async () => {
+    const { endpoint, seen } = await receive()
+    const form = new FormData()
+    form.append('payload_json', '{"content":"recap"}')
+    form.append(
+      'files[0]',
+      new Blob([image], { type: 'image/png' }),
+      'awards.png'
+    )
+
+    await getSharedFetch()(endpoint, { method: 'POST', body: form })
+
+    expect(seen.type).toMatch(/^multipart\/form-data; boundary=/)
+    expect(seen.length).toBe(String(seen.body!.length))
+    const received = await new Response(new Uint8Array(seen.body!), {
+      headers: { 'content-type': seen.type! }
+    }).formData()
+    expect(received.get('payload_json')).toBe('{"content":"recap"}')
+    const file = received.get('files[0]') as File
+    expect(file.name).toBe('awards.png')
+    expect(file.type).toBe('image/png')
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(image)
+  })
+
+  it.each([
+    ['bytes', () => image, undefined],
+    ['a buffer', () => image.buffer.slice(0), undefined],
+    ['a blob', () => new Blob([image], { type: 'image/png' }), 'image/png']
+  ])('sends %s unchanged', async (_, body, type) => {
+    const { endpoint, seen } = await receive()
+    await getSharedFetch()(endpoint, { method: 'POST', body: body() })
+    expect(new Uint8Array(seen.body!)).toEqual(image)
+    expect(seen.type).toBe(type)
+  })
+
+  it('keeps the content type the caller chose', async () => {
+    const { endpoint, seen } = await receive()
+    await getSharedFetch()(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: new Blob([image], { type: 'image/png' })
+    })
+    expect(seen.type).toBe('application/octet-stream')
+  })
+
+  it('stops before sending when aborted while the form is encoded', async () => {
+    let requests = 0
+    const endpoint = await listen((_request, response) => {
+      requests += 1
+      response.end()
+    })
+    const controller = new AbortController()
+    const pending = getSharedFetch()(endpoint, {
+      method: 'POST',
+      body: new FormData(),
+      signal: controller.signal
+    })
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(requests).toBe(0)
+  })
+})
+
 describe('desktop fetch authority', () => {
   it('adds main-process authority only to its configured local service', async () => {
     let requests = 0

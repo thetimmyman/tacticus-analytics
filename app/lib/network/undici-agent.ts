@@ -6,9 +6,25 @@ import {
 // fetch over node:http/https: Next's undici pool degrades in long-running containers and
 // undici.fetch hangs under Sentry/OTel. Modules are require()d for edge builds.
 
-function httpFetch(
+async function httpFetch(
   input: Parameters<typeof globalThis.fetch>[0],
   init?: Parameters<typeof globalThis.fetch>[1]
+): Promise<Response> {
+  const body = init?.body
+  if (body == null || typeof body === 'string')
+    return send(input, init, body ?? '')
+  // Forms, files and bytes: Response encodes them and names their type as
+  // fetch would. As plain strings they would arrive as "[object FormData]".
+  const encoded = new Response(body)
+  const type = encoded.headers.get('content-type') ?? undefined
+  return send(input, init, Buffer.from(await encoded.arrayBuffer()), type)
+}
+
+function send(
+  input: Parameters<typeof globalThis.fetch>[0],
+  init: Parameters<typeof globalThis.fetch>[1],
+  body: string | Buffer,
+  bodyType?: string
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
     let requestBody: import('node:stream').Readable | undefined
@@ -83,7 +99,10 @@ function httpFetch(
         headers['x-desktop-transport'] = key
       }
 
-      const bodyStr = init?.body != null ? String(init.body) : ''
+      const hasHeader = (...names: string[]) =>
+        Object.keys(headers).some((key) => names.includes(key.toLowerCase()))
+      if (bodyType && !hasHeader('content-type'))
+        headers['Content-Type'] = bodyType
       const finalMethod = init?.method ?? inputMethod ?? 'GET'
 
       if (init?.body == null && inputRequest?.body) {
@@ -98,18 +117,12 @@ function httpFetch(
 
       // node:http adds no Content-Length; an unframed body on a keep-alive
       // connection bleeds into the next request, corrupting both.
-      if (bodyStr || requestBody) {
-        const hasFramingHeader = Object.keys(headers).some((key) => {
-          const lower = key.toLowerCase()
-          return lower === 'content-length' || lower === 'transfer-encoding'
-        })
-        if (!hasFramingHeader) {
-          if (requestBody) headers['Transfer-Encoding'] = 'chunked'
-          else
-            headers['Content-Length'] = String(
-              Buffer.byteLength(bodyStr, 'utf-8')
-            )
-        }
+      if (
+        (body.length || requestBody) &&
+        !hasHeader('content-length', 'transfer-encoding')
+      ) {
+        if (requestBody) headers['Transfer-Encoding'] = 'chunked'
+        else headers['Content-Length'] = String(Buffer.byteLength(body))
       }
 
       const req = mod.request(
@@ -143,11 +156,11 @@ function httpFetch(
               // Response() throws on a non-null body for null-body statuses.
               const isNullBodyStatus =
                 status === 204 || status === 205 || status === 304
-              const body = isNullBodyStatus
+              const received = isNullBodyStatus
                 ? null
                 : new Uint8Array(Buffer.concat(chunks))
               resolve(
-                new Response(body, {
+                new Response(received, {
                   status,
                   statusText: res.statusMessage ?? '',
                   headers: responseHeaders
@@ -198,7 +211,7 @@ function httpFetch(
       }
       if (requestBody) requestBody.pipe(req)
       else {
-        if (bodyStr) req.write(bodyStr)
+        if (body.length) req.write(body)
         req.end()
       }
     } catch (err) {
