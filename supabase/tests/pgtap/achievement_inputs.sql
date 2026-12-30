@@ -51,7 +51,7 @@ SELECT is(pg_temp.changed('corrected', 'completed'), ARRAY[941501], 'a completed
 
 INSERT INTO public.guild_war_player_attempts
   (war_id, zone_id, guild_code, event_id, player_id, player_name, attempt_number, attempt_status)
-VALUES ('twai-war', gen_random_uuid(), 'TWAI', 'twai-event', 'twai-2', 'Inputs member 2', 1, 'completed');
+VALUES ('twai-war', gen_random_uuid(), 'TWAI', gen_random_uuid(), 'twai-2', 'Inputs member 2', 1, 'completed');
 SELECT pg_temp.look('war');
 SELECT is(pg_temp.changed('completed', 'war'), ARRAY[941502], 'a new war changes its player only');
 
