@@ -1,9 +1,9 @@
 {
   "namespace": "tacticus",
   "image": "ghcr.io/thetimmyman/tacticus-analytics-edge-runtime",
-  "tag": "ef4a166c",
-  "digest": "sha256:5a94ef936a3c3f1f25d0429f6a4917e1d61303b4b29e0af28adb23c7342b3eb7",
-  "commit": "ef4a166c8eced218e8ef60936315c2542f750c49",
-  "functions_tree": "8630c5cb4f007893385fc05a01172a9e11ad6db9",
+  "tag": "21181746",
+  "digest": "sha256:342791833f5e68eeda3a5c2b1a47640b27f9e1a64a8c31e50b584c1a1f56bc98",
+  "commit": "2118174694f09b995665dfd1833cbe28812c78f2",
+  "functions_tree": "679db782549501b8464fb08e86677659aa14f99b",
   "dockerfile_blob": "875f676807e524a35a7908cf495224a95e7e66aa"
 }
