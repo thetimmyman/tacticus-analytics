@@ -82,15 +82,16 @@ BEGIN
     SELECT * FROM b WHERE cardinality(atk) = 5 AND cardinality(def) = 5
   ),
   -- The type depends only on which heroes play, so each team is judged once.
-  teams AS MATERIALIZED (
-    SELECT units, public.war_meta_team_type(units) AS team_type
+  -- A lookup, not a join: the planner expects a single battle here and would
+  -- compare every battle with every team.
+  types AS MATERIALIZED (
+    SELECT jsonb_object_agg(units::text, public.war_meta_team_type(units)) AS of_team
     FROM (SELECT atk AS units FROM five UNION SELECT def FROM five) t
   )
-  SELECT five.season, five.lvl, five.held, five.am, five.dm,
-         a.team_type AS aa, d.team_type AS da
-  FROM five
-  JOIN teams a ON a.units = five.atk
-  JOIN teams d ON d.units = five.def;
+  SELECT season, lvl, held, am, dm,
+         (SELECT of_team FROM types) ->> atk::text AS aa,
+         (SELECT of_team FROM types) ->> def::text AS da
+  FROM five;
 
   SELECT jsonb_build_object(
     'version', 2,
