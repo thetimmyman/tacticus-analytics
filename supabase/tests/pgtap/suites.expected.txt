@@ -5,4 +5,4 @@
 # than quietly re-baseline itself. `suites` is the number of ROSTER lines;
 # `assertions` is the sum of their `# <count>` values.
 suites 85
-assertions 1512
+assertions 1513
