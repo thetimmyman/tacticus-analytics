@@ -29,8 +29,8 @@ SELECT is(
       AND attnum > 0
       AND NOT attisdropped
   ),
-  ARRAY['singleton', 'last_refreshed_at']::text[],
-  'refresh state exposes only the singleton key and success timestamp'
+  ARRAY['singleton', 'last_refreshed_at', 'last_full_at']::text[],
+  'refresh state exposes only the singleton key and success timestamps'
 );
 
 SELECT ok(

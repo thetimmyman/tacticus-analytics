@@ -83,7 +83,8 @@ FROM (VALUES
 ) AS fixture(guild, display_name, player_id, battles, damage)
 CROSS JOIN LATERAL generate_series(1, fixture.battles) AS g;
 
-REFRESH MATERIALIZED VIEW public.mv_cluster_season_rankings;
+DELETE FROM public.cluster_rankings_refresh_state;
+SELECT public.refresh_cluster_rankings();
 
 SELECT is(
   (SELECT count(*)::integer FROM public.mv_cluster_season_rankings WHERE season = '901' AND cluster_code = 'CLU' AND stable_key = 'mover-p1'),
@@ -292,8 +293,8 @@ SELECT is(
 );
 
 SELECT lives_ok(
-  'REFRESH MATERIALIZED VIEW CONCURRENTLY public.mv_cluster_season_rankings',
-  'materialized rankings support concurrent refresh'
+  'DELETE FROM public.cluster_rankings_refresh_state; SELECT public.refresh_cluster_rankings()',
+  'a full recompute over published rankings does not collide with them'
 );
 
 SELECT * FROM finish();

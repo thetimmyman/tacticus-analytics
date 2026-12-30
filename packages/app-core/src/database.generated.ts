@@ -900,16 +900,37 @@ export type Database = {
           },
         ]
       }
+      cluster_rankings_dirty: {
+        Row: {
+          cluster_code: string
+          id: number
+          season: string
+        }
+        Insert: {
+          cluster_code: string
+          id?: number
+          season: string
+        }
+        Update: {
+          cluster_code?: string
+          id?: number
+          season?: string
+        }
+        Relationships: []
+      }
       cluster_rankings_refresh_state: {
         Row: {
+          last_full_at: string | null
           last_refreshed_at: string
           singleton: boolean
         }
         Insert: {
+          last_full_at?: string | null
           last_refreshed_at: string
           singleton?: boolean
         }
         Update: {
+          last_full_at?: string | null
           last_refreshed_at?: string
           singleton?: boolean
         }
@@ -4885,6 +4906,39 @@ export type Database = {
         }
         Relationships: []
       }
+      mv_cluster_season_rankings: {
+        Row: {
+          battle_count: number | null
+          cluster_code: string | null
+          display_name: string | null
+          guild: string | null
+          percent_vs_cluster: number | null
+          season: string | null
+          season_rank: number | null
+          stable_key: string | null
+        }
+        Insert: {
+          battle_count?: number | null
+          cluster_code?: string | null
+          display_name?: string | null
+          guild?: string | null
+          percent_vs_cluster?: number | null
+          season?: string | null
+          season_rank?: number | null
+          stable_key?: string | null
+        }
+        Update: {
+          battle_count?: number | null
+          cluster_code?: string | null
+          display_name?: string | null
+          guild?: string | null
+          percent_vs_cluster?: number | null
+          season?: string | null
+          season_rank?: number | null
+          stable_key?: string | null
+        }
+        Relationships: []
+      }
       onboarding_jobs: {
         Row: {
           attempts: number
@@ -8347,19 +8401,6 @@ export type Database = {
         }
         Relationships: []
       }
-      mv_cluster_season_rankings: {
-        Row: {
-          battle_count: number | null
-          cluster_code: string | null
-          display_name: string | null
-          guild: string | null
-          percent_vs_cluster: number | null
-          season: string | null
-          season_rank: number | null
-          stable_key: string | null
-        }
-        Relationships: []
-      }
       mv_global_leaderboard: {
         Row: {
           avg_damage: number | null
@@ -8587,6 +8628,19 @@ export type Database = {
       begin_player_roster_refresh: {
         Args: { p_player_mapping_id: number | null; p_user_id: string | null }
         Returns: Json
+      }
+      cluster_season_ranking_rows: {
+        Args: { p_cluster_code: string; p_season: string }
+        Returns: {
+          battle_count: number
+          cluster_code: string
+          display_name: string
+          guild: string
+          percent_vs_cluster: number
+          season: string
+          season_rank: number
+          stable_key: string
+        }[]
       }
       get_player_roster_refresh_candidates: {
         Args: {
