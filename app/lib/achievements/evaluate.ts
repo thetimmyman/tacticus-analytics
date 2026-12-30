@@ -6,6 +6,7 @@ import {
   ACHIEVEMENT_CATALOG,
   getAchievementMetricValue,
   isAchievementUnlocked,
+  type AchievementDefinition,
   type AchievementStats
 } from './catalog'
 import {
@@ -394,13 +395,8 @@ async function calculateVotlwStats(
 
 function unlockedValue(
   stats: AchievementStats,
-  achievementKey: string
+  definition: AchievementDefinition
 ): Record<string, unknown> {
-  const definition = ACHIEVEMENT_CATALOG.find(
-    (item) => item.key === achievementKey
-  )
-  if (!definition) return {}
-
   const current = getAchievementMetricValue(stats, definition.metric)
   return {
     metric: definition.metric,
@@ -468,7 +464,7 @@ export async function getAchievementEvaluation(
     isAchievementUnlocked(definition, stats)
   ).map((definition) => ({
     achievement_key: definition.key,
-    value: unlockedValue(stats, definition.key)
+    value: unlockedValue(stats, definition)
   }))
 
   return { unlocked, stats, player }
