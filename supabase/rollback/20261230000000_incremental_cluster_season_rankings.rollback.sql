@@ -1,6 +1,7 @@
 -- Restores the materialized view and the full refresh. The view is built first,
--- under another name, so rankings stay readable and raid writes continue; the
--- locks that block them are taken only for the swap at the end.
+-- under another name, so rankings stay readable and raid writes continue. The
+-- swap at the end briefly blocks raid reads and writes; if a longer query holds
+-- the raid table, it stops after 5 s with nothing changed. Run it again then.
 BEGIN;
 
 DO $guard$
