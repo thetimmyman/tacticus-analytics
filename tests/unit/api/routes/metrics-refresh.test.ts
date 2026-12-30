@@ -5,6 +5,7 @@ const { db, health } = vi.hoisted(() => ({
   db: {
     reads: [] as string[],
     failing: new Set<string>(),
+    stalled: null as Promise<void> | null,
     enabledGuilds: 0
   },
   health: vi.fn(async () => ({ healthy: true, checked: true }))
@@ -22,6 +23,7 @@ vi.mock('@/app/lib/db', () => {
             : `guild_config.probe:${columns}`
           : table
       db.reads.push(name)
+      if (db.stalled && name === 'guild_config.enabled') await db.stalled
       return db.failing.has(name)
         ? { data: null, count: null, error: { message: 'down' } }
         : { data: null, count: db.enabledGuilds, error: null }
@@ -77,6 +79,7 @@ beforeEach(async () => {
   process.env.METRICS_SECRET = secret
   db.reads = []
   db.failing.clear()
+  db.stalled = null
   db.enabledGuilds = 3
   health.mockClear()
   ;({ GET } = await import('@/app/api/metrics/route'))
@@ -115,6 +118,23 @@ describe('metrics business reads', () => {
 
     expect(count(probe)).toBe(2)
     expect(count(business)).toBe(1)
+  })
+
+  it('does not make later scrapes wait for a stalled re-read', async () => {
+    await scrape()
+    let release = () => {}
+    db.stalled = new Promise((resolve) => (release = resolve))
+    db.enabledGuilds = 9
+    vi.advanceTimersByTime(6 * 60_000)
+    const stalled = scrape()
+    await vi.waitFor(() => expect(count(business)).toBe(2))
+
+    const next = await scrape()
+    expect(count(business)).toBe(2)
+    expect(gauge(next, 'tacticus_active_guilds')).toBe(3)
+
+    release()
+    expect(gauge(await stalled, 'tacticus_active_guilds')).toBe(9)
   })
 
   it('does not cache a failed read', async () => {

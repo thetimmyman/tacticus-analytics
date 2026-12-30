@@ -331,7 +331,9 @@ let businessRead: Promise<void> | null = null
 function refreshBusinessGauges(
   supabase: ReturnType<typeof serviceDb>
 ): Promise<void> {
-  if (businessRead) return businessRead
+  // Only a process with nothing to show waits for another scrape's read, so one
+  // stalled request cannot hold up every health probe after it.
+  if (businessRead) return businessFreshUntil ? Promise.resolve() : businessRead
   if (Date.now() < businessFreshUntil) return Promise.resolve()
   businessRead = readBusinessGauges(supabase)
     .then((complete) => {
