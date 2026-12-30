@@ -1,9 +1,10 @@
--- Index EOT_GR_data for the per-player raid history read by achievement evaluation
--- (app/lib/achievements/evaluate.ts). A lifetime history is spread over hundreds of
--- heap pages; with every selected column in the index, visible pages are not read.
+-- Covering index for the per-player raid history read by achievement evaluation
+-- (app/lib/achievements/evaluate.ts), so visible heap pages are not read.
 -- target-db: general
 -- No transaction: CONCURRENTLY cannot run in one, and a plain build blocks writes.
-SET lock_timeout = '5s';
+-- It waits for all older transactions without blocking anyone; a short lock_timeout
+-- would end that wait and leave an INVALID index.
+SET lock_timeout = '30min';
 SET statement_timeout = '30min';
 
 -- A failed CONCURRENTLY build leaves an INVALID index IF NOT EXISTS would skip.
