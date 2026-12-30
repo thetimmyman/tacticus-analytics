@@ -227,3 +227,45 @@ describe('getEncryptionKey hard-fail', () => {
     await expect(encrypt('x')).rejects.toThrow('Failed to encrypt data')
   })
 })
+
+describe('derived key reuse', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('stretches each configured key once, not once per value', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', 'reuse-key-one')
+    const derive = vi.spyOn(crypto.subtle, 'deriveKey')
+
+    const stored = await Promise.all(['a', 'b', 'c'].map((v) => encrypt(v)))
+    await expect(Promise.all(stored.map(decrypt))).resolves.toEqual([
+      'a',
+      'b',
+      'c'
+    ])
+
+    expect(derive).toHaveBeenCalledTimes(1)
+  })
+
+  it('follows a changed key without a restart', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', 'reuse-key-two')
+    const underOld = await encrypt('secret')
+
+    vi.stubEnv('ENCRYPTION_KEY', 'reuse-key-three')
+    await expect(decrypt(underOld)).rejects.toThrow()
+
+    vi.stubEnv('ENCRYPTION_KEY_PREVIOUS', 'reuse-key-two')
+    await expect(decrypt(underOld)).resolves.toBe('secret')
+  })
+
+  it('tries again after a failed derivation', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', 'reuse-key-four')
+    vi.spyOn(crypto.subtle, 'deriveKey').mockRejectedValueOnce(
+      new Error('derivation unavailable')
+    )
+
+    await expect(encrypt('secret')).rejects.toThrow('Failed to encrypt data')
+    await expect(encrypt('secret')).resolves.toMatch(/^[0-9a-f:]+$/)
+  })
+})
