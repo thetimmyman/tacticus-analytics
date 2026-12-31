@@ -1,10 +1,147 @@
 use std::collections::{BTreeMap, HashMap};
 
 use solver_core::{
-    merge_assignments, run_flow, solve_assignments, solve_raid_assignments,
-    solve_raid_assignments_json_str, MinCostFlow, ScoreMatrix, SolverAssignment, SolverBoss,
+    encounter_token_budget, merge_assignments, reserve_strong_tokens, run_flow, solve_assignments,
+    solve_raid_assignments, solve_raid_assignments_json_str, stage_encounter_token_budgets,
+    stage_player_tokens, tokens_at, MinCostFlow, ScoreMatrix, SolverAssignment, SolverBoss,
     SolverInputs, SolverPlayer, SolverResult,
 };
+
+#[test]
+fn reserves_in_stage_order_with_stable_ties_and_clamps_the_last_pick() {
+    let budgets = [5.0, 4.0, 0.0];
+    // The zero-budget player leads every row. The first and last rows repeat.
+    let damage = [90.0, 90.0, 100.0, 0.0, 40.0, 100.0, 90.0, 90.0, 100.0];
+    assert_eq!(
+        reserve_strong_tokens(&budgets, &damage, 0.5),
+        [5.0, 2.0, 0.0]
+    );
+    // Each stage starts in input order, even after the previous ranking reversed it.
+    assert_eq!(
+        reserve_strong_tokens(&[3.0, 3.0], &[1.0, 2.0, -0.0, 0.0], 0.5),
+        [2.0, 2.0]
+    );
+    // Once the leader is exhausted, the second row decides the next pick.
+    assert_eq!(
+        reserve_strong_tokens(&[1.0, 3.0, 2.0], &[3.0, 2.0, 1.0, 3.0, 1.0, 2.0], 0.6),
+        [1.0, 0.0, 2.0]
+    );
+}
+
+#[test]
+fn counts_players_per_stage_and_skips_exhausted_budgets() {
+    let budgets = [1.0, 5.0, 3.0, 4.0];
+    let damage = [5.0, 4.0, 3.0, 2.0, 5.0, 2.0, 3.0, 4.0];
+    // Two picks per row. The first player is exhausted before the second row.
+    assert_eq!(
+        reserve_strong_tokens(&budgets, &damage, 0.6),
+        [1.0, 3.0, 2.0, 3.0]
+    );
+    assert_eq!(reserve_strong_tokens(&budgets, &damage, 0.0), [0.0; 4]);
+    assert_eq!(reserve_strong_tokens(&budgets, &damage, 1.0), budgets);
+    assert_eq!(reserve_strong_tokens(&budgets, &[], 0.5), [0.0; 4]);
+    assert!(reserve_strong_tokens(&[], &[], 0.5).is_empty());
+}
+
+#[test]
+fn rejects_invalid_reservation_inputs_without_partial_results() {
+    for invalid in [-1.0, 0.5, f64::NAN, f64::INFINITY, 9_007_199_254_740_992.0] {
+        assert!(reserve_strong_tokens(&[1.0, invalid], &[1.0, 2.0], 0.5).is_empty());
+    }
+    for invalid in [-0.1, 1.1, f64::NAN, f64::INFINITY] {
+        assert!(reserve_strong_tokens(&[2.0], &[1.0], invalid).is_empty());
+    }
+    assert!(reserve_strong_tokens(&[2.0], &[1.0, f64::NAN], 0.5).is_empty());
+    assert!(reserve_strong_tokens(&[1.0, 2.0], &[3.0], 0.5).is_empty());
+}
+
+#[test]
+fn encounter_token_budget_preserves_the_model_before_capping() {
+    assert_eq!(
+        encounter_token_budget(100.0, 281.0, 2.0, 0.7, 2.0, 1.9),
+        [1.0, 1.0, 1.0, 5.0, 1.0]
+    );
+    assert_eq!(
+        encounter_token_budget(0.0, 281.0, 3.0, 0.7, 2.0, 0.0),
+        [3.0, 3.0, 6.0, 3.0, 0.0]
+    );
+    // The maximum scales the raw estimate before applying the minimum.
+    assert_eq!(
+        encounter_token_budget(100.0, 70.0, 3.0, 0.7, 2.0, 0.0),
+        [3.0, 3.0, 3.0, 3.0, 0.0]
+    );
+    // 90 * 0.7 is just below 63. Dividing before scaling would change the ceiling.
+    assert_eq!(
+        encounter_token_budget(90.0, 63.0, 1.0, 0.7, 2.0, 3.0),
+        [1.0, 2.0, 3.0, 2.0, 3.0]
+    );
+}
+
+#[test]
+fn stage_budgets_use_positive_means_and_keep_each_encounters_cap() {
+    let damage = [80.0, 0.0, 120.0, -2.0, 0.0, 0.0, 80.0, 100.0, 0.0];
+    assert_eq!(
+        stage_encounter_token_budgets(
+            &damage,
+            &[281.0, 70.0, 63.0],
+            &[1.9, 0.0, 3.0],
+            2.0,
+            0.7,
+            2.0,
+        ),
+        [
+            1.0, 1.0, 1.0, 5.0, 1.0, // mean 100, capped below minimum
+            2.0, 2.0, 4.0, 2.0, 0.0, // no signal
+            2.0, 2.0, 3.0, 2.0, 3.0, // mean 90, only the maximum binds
+        ]
+    );
+    assert_eq!(
+        stage_encounter_token_budgets(&[100.0], &[70.0], &[0.0], 3.0, 0.7, 2.0),
+        [3.0, 3.0, 3.0, 3.0, 0.0]
+    );
+}
+
+#[test]
+fn stage_budgets_reject_invalid_rows_without_a_partial_result() {
+    let batch = |damage: &[f64], hp: &[f64], targets: &[f64]| {
+        stage_encounter_token_budgets(damage, hp, targets, 2.0, 0.7, 2.0)
+    };
+    assert!(batch(&[], &[], &[]).is_empty());
+    assert!(batch(&[], &[10.0], &[0.0]).is_empty());
+    assert!(batch(&[1.0; 3], &[10.0; 2], &[0.0; 2]).is_empty());
+    assert!(batch(&[1.0; 2], &[10.0; 2], &[0.0]).is_empty());
+    assert!(batch(&[1.0; 2], &[10.0, 0.0], &[0.0; 2]).is_empty());
+    assert!(batch(&[1.0; 2], &[10.0; 2], &[0.0, -1.0]).is_empty());
+    assert!(batch(&[1.0, f64::NAN], &[10.0; 2], &[0.0; 2]).is_empty());
+    assert!(batch(&[f64::MAX; 2], &[10.0], &[0.0]).is_empty());
+}
+
+#[test]
+fn stage_tokens_preserve_fractional_budgets_and_roster_order() {
+    let rows = [0.25, 1.5, 2.5, 1.0, -1.0, 0.5, 3.0, 0.0, 9.0, 0.0, 0.0, 1.0];
+    assert_eq!(
+        stage_player_tokens(&rows, false, -1.0, 3.0, 10.0),
+        [0.25, 0.0, 0.0]
+    );
+    assert_eq!(
+        stage_player_tokens(&rows, true, 9.99, 3.0, 10.0),
+        [1.5, 0.0, 0.0]
+    );
+    assert_eq!(
+        stage_player_tokens(&rows, true, 50.0, 3.0, 10.0),
+        [1.75, 0.0, 3.0]
+    );
+    assert!(stage_player_tokens(&rows[..5], true, 0.0, 3.0, 10.0).is_empty());
+}
+
+#[test]
+fn tokens_at_accounts_for_regen_allocation_and_caps() {
+    assert_eq!(tokens_at(2.5, 1.0, -1.0, 3.0, 10.0), 1.5);
+    assert_eq!(tokens_at(2.5, 1.0, 9.99, 3.0, 10.0), 1.5);
+    assert_eq!(tokens_at(2.5, 1.0, 10.0, 3.0, 10.0), 2.5);
+    assert_eq!(tokens_at(2.5, 1.0, 20.0, 3.0, 10.0), 3.0);
+    assert_eq!(tokens_at(1.0, 3.0, 10.0, 3.0, 10.0), 0.0);
+}
 
 fn make_player(id: &str, max_tokens: f64) -> SolverPlayer {
     SolverPlayer {

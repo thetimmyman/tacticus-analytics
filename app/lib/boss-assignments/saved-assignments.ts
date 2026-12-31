@@ -18,12 +18,8 @@ import {
   clearSummary,
   SAVED_ASSIGNMENTS_BODY_BYTES
 } from './saved-assignments-input'
-import {
-  getTokenAvailability,
-  SEASON_MAX_SPENDABLE_TOKENS,
-  TWELVE_HOURS_IN_SECONDS
-} from '@/app/lib/calculations/token-calculation'
-import { computeSeasonTokenAggregates } from '@/app/lib/season-forecast/season-token-economy'
+import { initNodeSolver } from './init-node-solver'
+import { savedTokenStates } from './saved-queue-temporal'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import type {
   SavedAssignmentResult,
@@ -285,45 +281,42 @@ export async function savedAssignmentRequest(args: {
             throw Errors.external('Saved roster unavailable', 503)
           ids.add(member.player_id)
         }
-        for (const assignment of replacement.assignments) {
+        // Validate history only after the first roster check, preserving error
+        // precedence and the empty replacement path.
+        let states: ReturnType<typeof savedTokenStates> | undefined
+        for (const [i, assignment] of replacement.assignments.entries()) {
           if (!ids.has(assignment.player_id))
             throw Errors.validation(
               'Assignment player is not in the current active guild roster'
             )
-          const battles = history
-            .filter((row) => {
+          if (!states) {
+            const hits = new Map(
+              replacement.assignments.map(
+                (a) => [a.player_id, [] as number[]] as const
+              )
+            )
+            for (const row of history) {
               if (
                 !record(row) ||
                 typeof row.userId !== 'string' ||
                 typeof row.startedOn !== 'string' ||
-                !Number.isFinite(Date.parse(row.startedOn)) ||
                 row.damageType !== 'Battle'
               )
                 throw Errors.external('Saved token history unavailable', 503)
-              return row.userId === assignment.player_id
-            })
-            .map((row) => ({
-              displayName: '',
-              damageType: 'Battle' as const,
-              startedOn: (row as Record<string, string>).startedOn!
-            }))
-          const bank = getTokenAvailability(
-            null,
-            battles,
-            new Date(seasonStartMs),
-            new Date(replacement.asOf)
-          ).tokensAvailable
-          const seconds = (seasonEndMs - replacement.asOfMs) / 1000
-          const budget = computeSeasonTokenAggregates({
-            players: [
-              { bank, usedThisSeason: battles.length, recentBattleCount: 0 }
-            ],
-            regenToEnd: Math.floor(seconds / TWELVE_HOURS_IN_SECONDS),
-            daysRemaining: seconds / 86400,
-            rateWindowDays: 1,
-            seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS,
-            regenPerDay: 2
-          }).tokensRemaining
+              const at = Date.parse(row.startedOn)
+              if (!Number.isFinite(at))
+                throw Errors.external('Saved token history unavailable', 503)
+              hits.get(row.userId)?.push(Math.floor(at / 1000))
+            }
+            await initNodeSolver()
+            states = savedTokenStates(
+              [...hits.values()],
+              seasonStartMs,
+              replacement.asOfMs,
+              seasonEndMs
+            )
+          }
+          const { budget } = states[i]!
           const total = Object.values(assignment.token_allocations).reduce(
             (sum, value) => sum + value,
             0

@@ -1,6 +1,7 @@
 /** Time-phased token availability so solver allocations respect regen, not a scalar pool. */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { tokensAtWithWasm } from '@tacticus/solver-core/wasmLoader'
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
 import {
   MAX_TOKENS,
@@ -137,6 +138,15 @@ export function tokensAt(args: {
 }): number {
   const max = args.maxTokens ?? MAX_TOKENS
   const regen = args.regenSeconds ?? TWELVE_HOURS_IN_SECONDS
+  const wasm = tokensAtWithWasm(
+    args.currentTokens,
+    args.allocatedBefore,
+    args.elapsedSeconds,
+    max,
+    regen
+  )
+  if (wasm !== null) return wasm
+
   const elapsed = Math.max(0, args.elapsedSeconds)
   const regenAccrued = Math.floor(elapsed / regen)
   const remaining = args.currentTokens - args.allocatedBefore + regenAccrued

@@ -356,6 +356,34 @@ afterEach(() => {
 })
 
 describe('saved own-guild performance stable identity', () => {
+  it('checks large saved histories against fresh player buckets and falls back on invalid counts', async () => {
+    const solver = await import('@/app/lib/boss-assignments/init-node-solver')
+    const loader = await import('@tacticus/solver-core/wasmLoader')
+    const init = vi.spyOn(solver, 'initNodeSolver').mockResolvedValue(true)
+    const run = vi.fn(() => Float64Array.of(5000000, 256, 256))
+    const batch = vi
+      .spyOn(loader, 'plannerBatch')
+      .mockImplementation((name) => (name === 'saved_history' ? run : null))
+    try {
+      fixture.history = Array.from({ length: 512 }, (_, i) =>
+        attack(i % 2 ? A : B, 'Synthetic Twin', 1000000)
+      )
+      expect((await get()).status).toBe(200)
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(run).toHaveBeenCalledWith(expect.any(Float64Array), 1, 2)
+      run.mockReturnValue(Float64Array.of(5000000, 0, 0))
+      fixture.history = fixture.history.map((row) => ({
+        ...row,
+        Name: 'Synthetic unknown boss'
+      }))
+      expect((await get()).status).toBe(503)
+      expect(run).toHaveBeenCalledTimes(2)
+    } finally {
+      batch.mockRestore()
+      init.mockRestore()
+    }
+  })
+
   it('keeps distinct current player IDs with the same display name separate', async () => {
     const response = await get()
     expect(response.status).toBe(200)
@@ -1295,6 +1323,68 @@ describe('explicit saved prime encounter scope', () => {
     )
   }
   const query = `season=101&asOf=${AS_OF}&encounters=main-and-primes`
+  it('packs only the rechecked roster and returns current labels for a dense season', async () => {
+    const solver = await import('@/app/lib/boss-assignments/init-node-solver')
+    const loader = await import('@tacticus/solver-core/wasmLoader')
+    const init = vi.spyOn(solver, 'initNodeSolver').mockResolvedValue(true)
+    const run = vi.fn(() =>
+      Float64Array.from(
+        Array(26).fill([20, 20, 20, 40, 1, 2, 20, 0, 0, 0, 0, 0, 0]).flat()
+      )
+    )
+    const batch = vi
+      .spyOn(loader, 'plannerBatch')
+      .mockImplementation((name) => (name === 'saved_leaderboard' ? run : null))
+    try {
+      const ids = [
+        A,
+        ...Array.from({ length: 26 }, (_, i) => 'SYN-PLAYER-' + i)
+      ]
+      fixture.roster = ids.map((id) => member(id, 'Former'))
+      fixture.finalRoster = ids.slice(0, 26).map((id) => member(id, 'Current'))
+      const primes = Array.from({ length: 20 }, (_, i) => ({
+        rarity: i < 10 ? 'Legendary' : 'Mythic',
+        set: Math.floor((i % 10) / 2),
+        encounterId: 1 + (i % 2),
+        Name: 'SyntheticPrime' + (i % 2),
+        maxHp: 2000000,
+        remainingHp: 1000000
+      }))
+      fixture.history = ids.flatMap((id) =>
+        primes.map((prime) => attack(id, 'Former', 1000000, prime))
+      )
+      fixture.targets = primes.map((prime) =>
+        target(2, {
+          boss_name: prime.Name,
+          rarity: prime.rarity,
+          set: prime.set + 1,
+          encounter_id: prime.encounterId
+        })
+      )
+      const response = await get(query)
+      expect(response.status).toBe(200)
+      const result = await response.json()
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(run).toHaveBeenCalledWith(
+        new Uint32Array(26).fill(20),
+        expect.any(Float64Array)
+      )
+      expect(result.players).toHaveLength(26)
+      expect(result.players).toEqual(
+        Array(26).fill(
+          expect.objectContaining({
+            name: 'Current',
+            weightedScore: 1,
+            tierCounts: { officer_target: 20 }
+          })
+        )
+      )
+      expect(JSON.stringify(result)).not.toMatch(/SYN-PLAYER-|Former/)
+    } finally {
+      batch.mockRestore()
+      init.mockRestore()
+    }
+  })
   it('explicitly includes prime HP, target and loop scores without merging duplicate current labels', async () => {
     primes()
     const response = await get(query)

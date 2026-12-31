@@ -445,7 +445,8 @@ describe('/api/sync/worker', () => {
             data: { guild_code: 'GUILD1', cluster_code: 'EOT' },
             error: null
           }),
-          order: vi.fn().mockResolvedValue({ data: [], error: null }),
+          order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockResolvedValue({ data: [], error: null }),
           upsert: vi.fn().mockResolvedValue({ error: null })
         })
 

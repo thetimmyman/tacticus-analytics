@@ -900,16 +900,67 @@ export type Database = {
           },
         ]
       }
+      cluster_boss_averages_guilds: {
+        Row: {
+          cluster_code: string
+          guild_code: string
+        }
+        Insert: {
+          cluster_code: string
+          guild_code: string
+        }
+        Update: {
+          cluster_code?: string
+          guild_code?: string
+        }
+        Relationships: []
+      }
+      cluster_boss_averages_state: {
+        Row: {
+          last_full_at: string
+          singleton: boolean
+        }
+        Insert: {
+          last_full_at: string
+          singleton?: boolean
+        }
+        Update: {
+          last_full_at?: string
+          singleton?: boolean
+        }
+        Relationships: []
+      }
+      cluster_rankings_dirty: {
+        Row: {
+          cluster_code: string
+          id: number
+          season: string
+        }
+        Insert: {
+          cluster_code: string
+          id?: number
+          season: string
+        }
+        Update: {
+          cluster_code?: string
+          id?: number
+          season?: string
+        }
+        Relationships: []
+      }
       cluster_rankings_refresh_state: {
         Row: {
+          last_full_at: string | null
           last_refreshed_at: string
           singleton: boolean
         }
         Insert: {
+          last_full_at?: string | null
           last_refreshed_at: string
           singleton?: boolean
         }
         Update: {
+          last_full_at?: string | null
           last_refreshed_at?: string
           singleton?: boolean
         }
@@ -4849,6 +4900,24 @@ export type Database = {
         }
         Relationships: []
       }
+      meta_atlas_refresh_state: {
+        Row: {
+          inputs_hash: string
+          refreshed_at: string
+          season: string
+        }
+        Insert: {
+          inputs_hash: string
+          refreshed_at: string
+          season: string
+        }
+        Update: {
+          inputs_hash?: string
+          refreshed_at?: string
+          season?: string
+        }
+        Relationships: []
+      }
       meta_teams: {
         Row: {
           created_at: string
@@ -4882,6 +4951,72 @@ export type Database = {
           team_name?: string
           trigger_heroes?: Json | null
           updated_at?: string
+        }
+        Relationships: []
+      }
+      mv_cluster_boss_averages: {
+        Row: {
+          battle_count: number | null
+          boss_name: string | null
+          cluster_avg: number | null
+          cluster_code: string | null
+          encounterId: number | null
+          rarity: string | null
+          Season: string | null
+          set: number | null
+        }
+        Insert: {
+          battle_count?: number | null
+          boss_name?: string | null
+          cluster_avg?: number | null
+          cluster_code?: string | null
+          encounterId?: number | null
+          rarity?: string | null
+          Season?: string | null
+          set?: number | null
+        }
+        Update: {
+          battle_count?: number | null
+          boss_name?: string | null
+          cluster_avg?: number | null
+          cluster_code?: string | null
+          encounterId?: number | null
+          rarity?: string | null
+          Season?: string | null
+          set?: number | null
+        }
+        Relationships: []
+      }
+      mv_cluster_season_rankings: {
+        Row: {
+          battle_count: number | null
+          cluster_code: string | null
+          display_name: string | null
+          guild: string | null
+          percent_vs_cluster: number | null
+          season: string | null
+          season_rank: number | null
+          stable_key: string | null
+        }
+        Insert: {
+          battle_count?: number | null
+          cluster_code?: string | null
+          display_name?: string | null
+          guild?: string | null
+          percent_vs_cluster?: number | null
+          season?: string | null
+          season_rank?: number | null
+          stable_key?: string | null
+        }
+        Update: {
+          battle_count?: number | null
+          cluster_code?: string | null
+          display_name?: string | null
+          guild?: string | null
+          percent_vs_cluster?: number | null
+          season?: string | null
+          season_rank?: number | null
+          stable_key?: string | null
         }
         Relationships: []
       }
@@ -6029,6 +6164,75 @@ export type Database = {
           votlw_champions?: Json | null
           votlw_count?: number | null
           war_rank?: number | null
+        }
+        Relationships: []
+      }
+      public_stats_dirty: {
+        Row: {
+          id: number
+          season: string | null
+        }
+        Insert: {
+          id?: number
+          season?: string | null
+        }
+        Update: {
+          id?: number
+          season?: string | null
+        }
+        Relationships: []
+      }
+      public_stats_season_totals: {
+        Row: {
+          battles: number
+          damage: number
+          season: string | null
+        }
+        Insert: {
+          battles: number
+          damage: number
+          season?: string | null
+        }
+        Update: {
+          battles?: number
+          damage?: number
+          season?: string | null
+        }
+        Relationships: []
+      }
+      public_stats_totals_state: {
+        Row: {
+          last_full_at: string | null
+          singleton: boolean
+        }
+        Insert: {
+          last_full_at?: string | null
+          singleton?: boolean
+        }
+        Update: {
+          last_full_at?: string | null
+          singleton?: boolean
+        }
+        Relationships: []
+      }
+      raid_change_marks: {
+        Row: {
+          consumer: string
+          guild_code: string | null
+          id: number
+          season: string
+        }
+        Insert: {
+          consumer: string
+          guild_code?: string | null
+          id?: number
+          season: string
+        }
+        Update: {
+          consumer?: string
+          guild_code?: string | null
+          id?: number
+          season?: string
         }
         Relationships: []
       }
@@ -7535,16 +7739,19 @@ export type Database = {
       war_meta_insights: {
         Row: {
           id: number
+          inputs: string | null
           refreshed_at: string
           snapshot: Json
         }
         Insert: {
           id?: number
+          inputs?: string | null
           refreshed_at?: string
           snapshot: Json
         }
         Update: {
           id?: number
+          inputs?: string | null
           refreshed_at?: string
           snapshot?: Json
         }
@@ -8343,32 +8550,6 @@ export type Database = {
         }
         Relationships: []
       }
-      mv_cluster_boss_averages: {
-        Row: {
-          battle_count: number | null
-          boss_name: string | null
-          cluster_avg: number | null
-          cluster_code: string | null
-          encounterId: number | null
-          rarity: string | null
-          Season: string | null
-          set: number | null
-        }
-        Relationships: []
-      }
-      mv_cluster_season_rankings: {
-        Row: {
-          battle_count: number | null
-          cluster_code: string | null
-          display_name: string | null
-          guild: string | null
-          percent_vs_cluster: number | null
-          season: string | null
-          season_rank: number | null
-          stable_key: string | null
-        }
-        Relationships: []
-      }
       mv_global_leaderboard: {
         Row: {
           avg_damage: number | null
@@ -8597,6 +8778,19 @@ export type Database = {
         Args: { p_player_mapping_id: number | null; p_user_id: string | null }
         Returns: Json
       }
+      cluster_season_ranking_rows: {
+        Args: { p_cluster_code: string; p_season: string }
+        Returns: {
+          battle_count: number
+          cluster_code: string
+          display_name: string
+          guild: string
+          percent_vs_cluster: number
+          season: string
+          season_rank: number
+          stable_key: string
+        }[]
+      }
       get_player_roster_refresh_candidates: {
         Args: {
           p_mapping_ids: number[]
@@ -8608,6 +8802,14 @@ export type Database = {
         }
         Returns: number[]
       }
+      guild_veteran_counts: {
+        Args: { p_season: number }
+        Returns: {
+          guild_code: string
+          veteran_count: number
+        }[]
+      }
+      meta_atlas_inputs_hash: { Args: never; Returns: string }
       persist_player_roster_snapshot: {
         Args: {
           p_player_mapping_id: number
@@ -8619,6 +8821,12 @@ export type Database = {
         }
         Returns: Json
       }
+      public_stats_from_totals: { Args: never; Returns: Json }
+      recompute_public_stats_season: {
+        Args: { p_season: string }
+        Returns: undefined
+      }
+      refresh_cluster_boss_averages: { Args: never; Returns: undefined }
       set_war_personal_defence_line: {
         Args: { p_team_ids: string[] }
         Returns: undefined
@@ -9436,6 +9644,13 @@ export type Database = {
       get_accurate_battle_count: {
         Args: { p_guild_code?: string }
         Returns: number
+      }
+      get_achievement_inputs: {
+        Args: { p_mapping_ids: number[] }
+        Returns: {
+          inputs: string
+          mapping_id: number
+        }[]
       }
       get_active_clusters: {
         Args: never

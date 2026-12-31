@@ -9,7 +9,6 @@ import { isFeatureEnabled } from '@/app/lib/utils/feature-flags'
 import {
   WAR_RANKING_MAX_WARS,
   WAR_RANKING_FORMULA_VERSION,
-  buildPlayerRanking,
   type RankingBattleRow,
   type WarExclusion
 } from '@/app/lib/war/war-ranking'
@@ -17,7 +16,8 @@ import {
   crossCheckZoneEvents,
   type ZoneEventRow
 } from '@/app/lib/war/zone-chronology'
-import { captureScoreCap } from '@/app/(dashboard)/wars/[warId]/board/board-utils'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { rankBattles } from '@/app/lib/war/ranking-points'
 
 const logger = createComponentLogger('api.wars.analytics.player-ranking')
 
@@ -148,8 +148,10 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       (row) => row.id
     )) as unknown as ZoneEventRow[]
 
+    await initNodeSolver()
     // Always log the examined population: a clean report over 0 rows checked nothing.
-    const crossCheck = crossCheckZoneEvents(battles, events)
+    const failedByRow: boolean[] = []
+    const crossCheck = crossCheckZoneEvents(battles, events, failedByRow)
     logger.info(
       {
         guildCode,
@@ -171,21 +173,7 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
       })
     )
 
-    const capByWarId = new Map<string, number>()
-    for (const warId of warIds) {
-      const scores = battles
-        .filter(
-          (b) =>
-            b.war_id === warId &&
-            b.is_guild_member === true &&
-            typeof b.score_earned === 'number' &&
-            b.score_earned > 0
-        )
-        .map((b) => b.score_earned as number)
-      capByWarId.set(warId, captureScoreCap(scores))
-    }
-
-    const ranking = buildPlayerRanking(battles, excludedWars, capByWarId)
+    const ranking = rankBattles(battles, excludedWars, failedByRow)
 
     return NextResponse.json({
       ...ranking,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { signInWithPassword } from '@/app/lib/auth'
+import { createRouteAuthClient } from '@/app/lib/auth/server'
 import { Errors } from '@/app/lib/errors/AppError'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import {
@@ -114,10 +115,17 @@ export const POST = withErrorHandler(
       })
     }
 
-    const result = await signInWithPassword({
-      email,
-      password
-    })
+    const { client: authClient, applyCookies } = await createRouteAuthClient(
+      request,
+      { guardMfa: true }
+    )
+    const result = await signInWithPassword(
+      {
+        email,
+        password
+      },
+      authClient
+    )
 
     if (!result.user || result.error) {
       const code =
@@ -173,7 +181,7 @@ export const POST = withErrorHandler(
         mfaRequired: true
       })
       challengeResponse.headers.set('x-request-id', requestId)
-      return challengeResponse
+      return applyCookies(challengeResponse)
     }
 
     // Tokens in the body would leak into logs and captures.
@@ -182,7 +190,6 @@ export const POST = withErrorHandler(
       user: result.user
     })
     response.headers.set('x-request-id', requestId)
-
-    return response
+    return applyCookies(response)
   }
 )

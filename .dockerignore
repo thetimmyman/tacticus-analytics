@@ -5,6 +5,8 @@ yarn-debug.log*
 yarn-error.log*
 
 # Build outputs
+packages/solver-core/rust/pkg/
+packages/solver-core/rust/target/
 .next
 out
 dist

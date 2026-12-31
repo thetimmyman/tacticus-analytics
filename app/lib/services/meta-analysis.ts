@@ -1,19 +1,19 @@
 import { db } from '@/app/lib/db'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { createComponentLogger } from '@/app/lib/logging'
 import {
   buildCompositionFromMetaAtlasRow,
-  compareMetaAtlasRowsByStrength,
+  DEFAULT_CELL_LIMIT,
+  eligibleAtlasBatch,
   fetchMetaAtlasSeasonRows,
-  filterMetaAtlasRowsForCell,
+  topAtlasRows,
   type MetaAtlasComposition
 } from '@/app/lib/meta/meta-atlas-compositions'
 
 const logger = createComponentLogger('lib.services.meta-analysis')
 
 type SupabaseClient = TypedSupabaseClient
-
-const DEFAULT_CELL_LIMIT = 50
 
 /** From the global (unscoped) meta atlas; callers must authenticate/authorize. */
 export async function analyzeTeamCompositions(
@@ -39,27 +39,36 @@ export async function analyzeTeamCompositions(
     throw error
   }
 
-  const cellRows = filterMetaAtlasRowsForCell(rows, {
-    rarity,
-    set,
-    encounterIndex: encounterId ?? null
-  })
-
-  return cellRows
-    .sort(compareMetaAtlasRowsByStrength)
-    .slice(0, limit ?? DEFAULT_CELL_LIMIT)
-    .map((row) =>
-      buildCompositionFromMetaAtlasRow(
-        row,
-        { rarity, set, season },
-        {
-          minDamageMode: 'min-or-avg',
-          standardDeviationMode: 'row-or-zero',
-          coefficientFallback: null,
-          bossNameFallback: 'Unknown'
-        }
-      )
+  if (
+    eligibleAtlasBatch(
+      rows.length,
+      encounterId ?? null,
+      limit ?? DEFAULT_CELL_LIMIT
     )
+  )
+    await initNodeSolver()
+  const cellRows = topAtlasRows(
+    rows,
+    {
+      rarity,
+      set,
+      encounterIndex: encounterId ?? null
+    },
+    limit ?? DEFAULT_CELL_LIMIT
+  )
+
+  return cellRows.map((row) =>
+    buildCompositionFromMetaAtlasRow(
+      row,
+      { rarity, set, season },
+      {
+        minDamageMode: 'min-or-avg',
+        standardDeviationMode: 'row-or-zero',
+        coefficientFallback: null,
+        bossNameFallback: 'Unknown'
+      }
+    )
+  )
 }
 
 export async function getRecommendedTeams(

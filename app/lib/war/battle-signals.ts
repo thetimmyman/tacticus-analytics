@@ -30,16 +30,15 @@ export const readBuffList = (raw: unknown): unknown[] | null => {
   return null
 }
 
+const isMedicae = (b: unknown): boolean => {
+  const id = (b as Record<string, unknown> | null)?.abilityId
+  return typeof id === 'string' && id.startsWith('EnvDefenderHealthBuff')
+}
+
 export const countMedicaeBuff = (raw: unknown): number => {
   const buffs = readBuffList(raw)
   if (!buffs) return 0
-  return buffs.filter((b) => {
-    const buff = b as Record<string, unknown>
-    return (
-      typeof buff?.abilityId === 'string' &&
-      buff.abilityId.startsWith('EnvDefenderHealthBuff')
-    )
-  }).length
+  return buffs.filter(isMedicae).length
 }
 
 /** Same source preference as War Points scoring: `buffs` column, else raw log. */
@@ -116,7 +115,8 @@ export function countDefendersAliveAtStart(
 }
 
 /** NPC default-defender unit id prefix (GlobalConfig `zoneTiers[].npcUnitId`). */
-const NPC_UNIT_ID_PREFIX = 'templNpc1Initiate'
+const isNpcUnit = (unitId: unknown): boolean =>
+  typeof unitId === 'string' && unitId.startsWith('templNpc1Initiate')
 
 /** Needs both: no defending player and all-NPC units, since player-defended zones can field NPCs. */
 export function isNpcDefenderBattle(row: BattleSignalRow): boolean {
@@ -127,6 +127,47 @@ export function isNpcDefenderBattle(row: BattleSignalRow): boolean {
   if (!defenders || defenders.length === 0) return false
   return defenders.every((u) => {
     const unitId = (u as Record<string, unknown>).unitId
-    return typeof unitId === 'string' && unitId.startsWith(NPC_UNIT_ID_PREFIX)
+    return isNpcUnit(unitId)
   })
+}
+
+// Three consecutive slices per battle, delimited by absolute end offsets.
+// No identifiers or raw logs cross the WASM boundary.
+export function packBattle(
+  row: BattleSignalRow,
+  failed: boolean | undefined,
+  indices: Uint32Array,
+  offset: number,
+  signals: Uint8Array,
+  cursor: number
+) {
+  const status =
+    row.attempt_result == null ? 0 : (failed ?? isFailedAttack(row)) ? 1 : 2
+  indices[offset + 2] = status
+  if (status === 2 && Array.isArray(row.defender_units_json)) {
+    for (const unit of row.defender_units_json) {
+      const hp = unit.remainingHPBefore
+      const state = typeof hp !== 'number' ? 0 : hp > 0 ? 2 : 1
+      signals[cursor++] =
+        state |
+        (row.defender_player_id == null && isNpcUnit(unit.unitId) ? 4 : 0)
+    }
+  }
+  indices[offset + 3] = cursor
+  if (status === 2 && (row.attacker_units_lost ?? 0) <= 0) {
+    for (const unit of getAttackerLineup(row) ?? []) {
+      signals[cursor++] = Number(
+        (unit as Record<string, unknown> | null)?.remainingHPAfter == null
+      )
+    }
+  }
+  indices[offset + 4] = cursor
+  if (status === 2) {
+    const buffs = row.buffs ?? readBuffList(row.raw_loki_data)
+    if (Array.isArray(buffs)) {
+      for (const buff of buffs) signals[cursor++] = Number(isMedicae(buff))
+    }
+  }
+  indices[offset + 5] = cursor
+  return cursor
 }

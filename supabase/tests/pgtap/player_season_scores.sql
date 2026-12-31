@@ -1,7 +1,7 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SET LOCAL search_path TO extensions, public, pg_catalog;
-SELECT plan(16);
+SELECT plan(17);
 
 INSERT INTO public.clusters (id, cluster_code, display_name)
 VALUES ('00000000-0000-0000-0000-00000000aabb', 'SYNQ', 'Synthetic group');
@@ -80,6 +80,22 @@ SELECT ok((SELECT cluster_rank = 1 AND total_players_in_cluster = 3
 SELECT ok((SELECT cluster_rank = 3 AND total_players_in_cluster = 3
            FROM positions WHERE player_name = 'synthetic-other'),
           'a transfer cannot inflate the size of the ranked field');
+
+-- A guild outside any cluster is not in the cluster's guild list, but keeps its own scores.
+INSERT INTO public.guild_config (guild_code, display_name) VALUES ('SYNQ3', 'Unaffiliated guild');
+INSERT INTO public."EOT_GR_data"
+  ("Guild", "Season", "userId", "displayName", "Name", rarity, set,
+   "encounterId", "damageType", "damageDealt", "maxHp", "remainingHp", "loopIndex")
+VALUES ('SYNQ3','9902','synthetic-alone','Alone','Sample','Legendary',2,0,'Battle',70,500,430,0);
+
+SET LOCAL ROLE service_role;
+CREATE TEMP TABLE alone ON COMMIT DROP AS
+SELECT * FROM public.get_player_performance_in_cluster('synthetic-alone', 'SYNQ3', '', '9902');
+RESET ROLE;
+SELECT ok((SELECT guild_rank = 1 AND total_players_in_guild = 1 AND total_damage = 70
+                  AND cluster_rank = 0 AND total_players_in_cluster = 0
+           FROM alone),
+          'a guild without a cluster is ranked on its own attacks only');
 
 SELECT * FROM finish();
 ROLLBACK;

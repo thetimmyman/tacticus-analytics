@@ -38,7 +38,7 @@
 
 # === ROSTER ===
 guild_season_lookup.sql # 8
-player_season_scores.sql # 16
+player_season_scores.sql # 17
 public_stats_lookup.sql # 6
 adversarial_progression_and_meta_hardening.sql # 29
 bootstrap_authority_canonical_guild_code.sql # 12
@@ -56,6 +56,7 @@ dead_function_retirement_ta_baseline.sql # 3
 port_war_room_shared_teams.sql # 40
 port_war_room_readiness.sql # 27
 war_personal_teams.sql # 25
+war_meta_insights_refresh.sql # 13
 saved_custom_teams.sql # 18
 season_start_claims.sql # 22
 season_end_reminders.sql # 6
@@ -117,14 +118,24 @@ season_summary_stats_rpc.sql # 8
 token_burn_player_order.sql # 9
 transfer_roster_confirmed_players.sql # 16
 raid_rows_follow_guild_cluster.sql # 11
+raid_resync_skips_unchanged_rows.sql # 20
 outbound_kill_switch_row.sql # 21
 
 monitoring_observation_retirement.sql # 110
 cluster_leaderboard_guild_scope.sql # 33
+cluster_rankings_incremental_refresh.sql # 16
+meta_atlas_change_tracking.sql # 14
+cluster_boss_averages_incremental_refresh.sql # 12
+public_stats_season_totals.sql # 14
+guild_snapshot_veteran_counts.sql # 5
 leave_guild_cluster.sql # 17
 
 partner_war_counters.sql # 11
 roster_refresh_by_sync_tier.sql # 16
+sync_queue_provider_hold_index.sql # 3
+global_leaderboard_totals.sql # 2
+roster_snapshot_changed_rows.sql # 8
+achievement_inputs.sql # 10
 
 # === DARK ===
 # cluster_rankings_refresh_throttle.sql # RED -- ledger gate: the migration this suite judges is one of the 17 the throwaway cannot apply

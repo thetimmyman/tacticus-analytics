@@ -3,6 +3,23 @@ FROM node:26-alpine AS base
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 
+# WASM is portable. Compile once on the builder's native architecture.
+FROM --platform=$BUILDPLATFORM rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS solver-build
+WORKDIR /solver
+RUN rustup target add wasm32-unknown-unknown
+COPY packages/solver-core/rust/Cargo.lock ./
+# Cache the matching CLI independently of solver source changes.
+RUN version="$(awk -F '"' '/^name = "wasm-bindgen"$/ {getline; print $2}' Cargo.lock)" \
+  && test -n "$version" \
+  && cargo install --locked wasm-bindgen-cli --version "=$version"
+COPY packages/solver-core/rust/Cargo.toml ./
+COPY packages/solver-core/rust/src ./src
+RUN cargo build --locked --release --target wasm32-unknown-unknown --features wasm \
+  && wasm-bindgen --target nodejs --out-dir pkg target/wasm32-unknown-unknown/release/solver_core.wasm
+
+FROM scratch AS solver-wasm
+COPY --from=solver-build /solver/pkg/solver_core.js /solver/pkg/solver_core_bg.wasm /
+
 FROM base AS deps
 RUN apk add --no-cache libc6-compat
 COPY package.json package-lock.json ./
@@ -85,6 +102,7 @@ COPY --from=runtime-deps --chown=nextjs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nextjs:nodejs /app/package.json ./package.json
 COPY --from=builder --chown=nextjs:nodejs /app/next.config.js ./next.config.js
 COPY --from=builder --chown=nextjs:nodejs /app/packages ./packages
+COPY --from=solver-wasm --chown=nextjs:nodejs / ./packages/solver-core/rust/pkg/
 COPY --from=builder --chown=nextjs:nodejs /app/.app-identity.json ./.app-identity.json
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/dev/verify-app-identity.mjs ./scripts/dev/verify-app-identity.mjs
 
@@ -94,6 +112,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/data/loki-api ./data/loki-api
 COPY --from=builder --chown=nextjs:nodejs /app/data/boss-playbooks ./data/boss-playbooks
 
 USER nextjs
+RUN node -e "const solver = require('./packages/solver-core/rust/pkg/solver_core.js'); require('node:assert/strict').equal(solver.tokens_at(2, 1, 60, 5, 30), 3)"
 EXPOSE 3000
 
 CMD ["sh", "-c", "APP_IDENTITY_RUNTIME=1 node scripts/dev/verify-app-identity.mjs && exec ./node_modules/.bin/next start"]

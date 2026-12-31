@@ -33,10 +33,15 @@ describe('POST /api/meta/hero-impact', () => {
       getUserAccessLevels: mockGetUserAccessLevels
     }))
 
-    vi.doMock('@/app/lib/meta/team-progression', () => ({
-      createTeamDAG: vi.fn().mockReturnValue(new Map()),
-      findUpgradePaths: vi.fn().mockReturnValue([])
-    }))
+    vi.doMock('@/app/lib/meta/team-progression', async (original) => {
+      const progression =
+        await original<typeof import('@/app/lib/meta/team-progression')>()
+      return {
+        ...progression,
+        createTeamDAG: vi.fn(),
+        scanTeamUpgrades: vi.fn(progression.scanTeamUpgrades)
+      }
+    })
 
     vi.doMock('@tacticus/app-core/logger', () => ({
       legacyConsoleLogger: {
@@ -241,9 +246,12 @@ describe('POST /api/meta/hero-impact', () => {
           unitId: 'GuildBoss1HiveTyrant',
           heroDetails: JSON.stringify([
             { unitId: 'Hero1' },
-            { unitId: 'Hero2' }
+            { unitId: 'Hero2' },
+            { unitId: 'C' },
+            { unitId: 'D' },
+            { unitId: 'E' }
           ]),
-          machineOfWarDetails: null,
+          machineOfWarDetails: JSON.stringify({ unitId: 'F' }),
           damageDealt: 450000,
           tier: 3,
           set: 'L'
@@ -272,7 +280,15 @@ describe('POST /api/meta/hero-impact', () => {
             select: vi.fn().mockReturnThis(),
             or: vi.fn().mockReturnThis(),
             gte: vi.fn().mockReturnThis(),
-            order: vi.fn().mockResolvedValue({ data: [], error: null })
+            order: vi.fn().mockResolvedValue({
+              data: ['F', 'G'].map((m, i) => ({
+                boss_unit_id: 'GuildBoss1HiveTyrant',
+                rarity_set: 'L3',
+                team_composition: 'Hero1, Hero2, C, D, E + ' + m,
+                damage_p90: 100 + i
+              })),
+              error: null
+            })
           }
         }
         return { select: vi.fn().mockReturnThis() }
@@ -291,6 +307,12 @@ describe('POST /api/meta/hero-impact', () => {
       const body = await response.json()
 
       expect(response.status).toBe(200)
+      expect(body.hero_impacts).toMatchObject([
+        { hero_name: 'g', total_damage_increase: 1 }
+      ])
+      const progression = await import('@/app/lib/meta/team-progression')
+      expect(progression.createTeamDAG).not.toHaveBeenCalled()
+      expect(progression.scanTeamUpgrades).toHaveBeenCalledTimes(1)
       expect(body.player_name).toBe('TestPlayer')
     })
   })

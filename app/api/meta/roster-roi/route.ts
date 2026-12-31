@@ -1,3 +1,4 @@
+import { DagBatch } from '@/app/lib/meta/dag-progression/batch'
 import { NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
 import { CURRENT_USER_PLAYER_MAPPING } from '@/app/lib/player-mapping-relations'
@@ -13,7 +14,6 @@ import {
 } from '@/app/lib/meta/current-team-input'
 import {
   buildRosterLookup,
-  evaluateStrengthState,
   fetchStrengthThresholds,
   type StrengthState
 } from '@/app/lib/meta/roster-strength'
@@ -273,6 +273,14 @@ export const POST = withErrorHandler(async (request: Request) => {
     const roiMap = new Map<string, RoiAccumulator>()
     let hasInvalidStrength = false
 
+    const batch = new DagBatch(
+      supabase,
+      rosterEntries,
+      Array.from(currentTeamsLookup.values(), (team) => team.rarity_set).filter(
+        (value): value is string => Boolean(value)
+      ),
+      rosterLookup
+    )
     const progressionResults = await Promise.all(
       Array.from(currentTeamsLookup.values()).map(async (currentTeam) => {
         if (!currentTeam.current_team && !currentTeam.current_team_hash)
@@ -289,7 +297,7 @@ export const POST = withErrorHandler(async (request: Request) => {
             roster: rosterEntries,
             minAttacks: resolvedMinAttacks
           },
-          { requireCurrentTeam: true }
+          { requireCurrentTeam: true, batch }
         )
 
         if ('error' in progression) {
@@ -321,8 +329,10 @@ export const POST = withErrorHandler(async (request: Request) => {
         bossType: progression.boss_type ?? null,
         raritySet: filters?.rarity_set ?? null,
         encounterIndex: filters?.encounter_index ?? null,
-        season: filters?.season ?? null
+        season: filters?.season ?? null,
+        rarityCache: batch.rarityCache
       })
+      const evaluate = await batch.evaluator(strengthThresholds)
 
       const compositions = new Set<string>()
       if (progression.current_team) {
@@ -337,9 +347,14 @@ export const POST = withErrorHandler(async (request: Request) => {
         compositions.add(progression.target_team)
       }
 
+      // A progression uses one set of thresholds. Keep distinct aliases and
+      // evaluate the same spelling again on the next progression.
+      const seenUnits = new Set<string>()
       for (const composition of compositions) {
         const units = parseTeamUnits(composition)
         for (const unit of units) {
+          if (seenUnits.has(unit)) continue
+          seenUnits.add(unit)
           const key = normalizeUnitKey(unit)
           if (!key) continue
           const rosterEntry = rosterLookup.find(unit)
@@ -348,8 +363,7 @@ export const POST = withErrorHandler(async (request: Request) => {
             resolvedState = 'Locked'
           } else {
             resolvedState =
-              evaluateStrengthState(rosterEntry.raw, strengthThresholds) ??
-              'Invalid'
+              evaluate(rosterEntry.raw, strengthThresholds) ?? 'Invalid'
           }
 
           if (resolvedState === 'Invalid') {

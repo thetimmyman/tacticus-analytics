@@ -1,4 +1,6 @@
 import 'server-only'
+import { initNodeSolver } from '../boss-assignments/init-node-solver'
+import { awardTotals } from './award-totals'
 
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import {
@@ -96,19 +98,23 @@ async function draw(...args: Parameters<typeof drawAll>): Promise<Poster[]> {
 const podiumText = ({ podium }: AwardsPage) =>
   podium.map(({ name, points }) => `${name}, ${points}`).join('; ')
 
-function standingsPages(board: ReturnType<typeof seasonBoard>) {
-  const pages = pagesFor(board)
+/** One picture per page. Only the first explains what they show. */
+function series(
+  pages: RecapPage[],
+  file: string,
+  heading: string,
+  note: string,
+  where: string
+): Drawing[] {
   return pages.map((page, i) => {
     const part = pages.length > 1 ? ` (${i + 1} of ${pages.length})` : ''
-    const title = 'Member standings' + part
+    const title = heading + part
     return {
       page,
-      name: `standings-${i + 1}.png`,
+      name: `${file}-${i + 1}.png`,
       title,
-      note: i
-        ? undefined
-        : 'How each member’s hits compare with the guild average. Open the picture to find your row.',
-      alt: `${title} for ${board.guild}, ${board.period}`
+      note: i ? undefined : note,
+      alt: `${title} for ${where}`
     }
   })
 }
@@ -168,7 +174,20 @@ function guildPages(
           }
         ]
       : []),
-    ...standingsPages(board)
+    ...series(
+      raidPages(board, raid, 'loops'),
+      'loops',
+      'Tokens by loop',
+      'How many tokens the guild spent on each boss, loop by loop.',
+      where
+    ),
+    ...series(
+      pagesFor(board),
+      'standings',
+      'Member standings',
+      'How each member’s hits compare with the guild average. Open the picture to find your row.',
+      where
+    )
   ]
 }
 
@@ -181,8 +200,8 @@ export async function guildRecap(
 ): Promise<RecapMessage | null> {
   const id = String(season)
   const [awards, raid, style, labels] = await Promise.all([
-    loadVOTLWData(db, code, id),
-    fetchRaid(db, code, id, levelsFor(season)),
+    loadVOTLWData(db, code, id, awardTotals),
+    fetchRaid(db, code, id, levelsFor(season), undefined, initNodeSolver),
     loadStyle(db, code),
     getMemberLabelMap()
   ])
@@ -224,8 +243,15 @@ async function clusterGuild(
 ): Promise<ClusterGuild> {
   const id = String(season)
   const [awards, raid] = await Promise.all([
-    loadVOTLWData(db, guild.guild_code, id),
-    fetchRaid(db, guild.guild_code, id, levelsFor(season))
+    loadVOTLWData(db, guild.guild_code, id, awardTotals),
+    fetchRaid(
+      db,
+      guild.guild_code,
+      id,
+      levelsFor(season),
+      undefined,
+      initNodeSolver
+    )
   ])
   const winner = awards.playerPoints[0]
   const top = raid.players.reduce<(typeof raid.players)[number] | undefined>(

@@ -205,7 +205,7 @@ async function loadRoute(
     buildDamageModel: vi.fn(() => ({})),
     // Must be exported or the route throws.
     computeMeanDamagePerBattle: vi.fn(() => 0),
-    computeRosterEncounterDamagePerToken: vi.fn(() => null)
+    rosterEncounterMeans: vi.fn(() => [])
   }))
 
   vi.doMock('@/app/lib/boss-assignments/target-ids', () => ({
@@ -301,6 +301,46 @@ describe('/api/guild-raid/unified-assignments', () => {
     vi.restoreAllMocks()
   })
 
+  it('waits for a shared WASM attempt before planning and keeps planning when unavailable', async () => {
+    let finishAttempt!: (loaded: boolean) => void
+    const attempt = new Promise<boolean>((resolve) => {
+      finishAttempt = resolve
+    })
+    const initWasmSolver = vi.fn(() => attempt)
+    vi.doMock('@tacticus/solver-core/wasmLoader', () => ({
+      initWasmSolver,
+      isWasmSolverLoaded: () => false
+    }))
+    try {
+      const { POST } = await loadRoute('officer')
+      const { orchestrateMultiStage } =
+        await import('@/app/lib/boss-assignments/unified-orchestrator')
+      const { buildDamageModel } =
+        await import('@/app/lib/boss-assignments/season-planner/damage-model')
+      const { classifyPlayers } =
+        await import('@/app/lib/boss-assignments/player-classifier')
+      expect(initWasmSolver).not.toHaveBeenCalled()
+      const requests = [POST(createRequest()), POST(createRequest())]
+      try {
+        await vi.waitFor(() => expect(initWasmSolver).toHaveBeenCalledTimes(1))
+        expect(buildDamageModel).not.toHaveBeenCalled()
+        expect(classifyPlayers).not.toHaveBeenCalled()
+        expect(orchestrateMultiStage).not.toHaveBeenCalled()
+      } finally {
+        finishAttempt(false)
+        const responses = await Promise.all(requests)
+        expect(responses.map((response) => response.status)).toEqual([200, 200])
+      }
+      expect(buildDamageModel).toHaveBeenCalledTimes(2)
+      expect(classifyPlayers).toHaveBeenCalledTimes(2)
+      expect(orchestrateMultiStage).toHaveBeenCalledTimes(2)
+      expect((await POST(createRequest())).status).toBe(200)
+      expect(initWasmSolver).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.doUnmock('@tacticus/solver-core/wasmLoader')
+    }
+  })
+
   it('hides debug payload from member role', async () => {
     const { POST } = await loadRoute('member')
 
@@ -350,7 +390,7 @@ describe('/api/guild-raid/unified-assignments', () => {
 
     const seqArgs = mockComputeRemainingBossSequence.mock.calls[0]?.[0]
     expect(seqArgs.skippedPrimes).toBe(skippedPrimesFixture)
-    expect(typeof seqArgs.encounterDamagePerToken).toBe('function')
+    expect(typeof seqArgs.encounterMeans).toBe('function')
   })
 
   it('threads the officer targets into the sequence computation', async () => {

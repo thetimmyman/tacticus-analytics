@@ -1,7 +1,7 @@
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { getAllBossHp, lookupBossHpByName } from '@/app/lib/data/boss-hp'
 import { lookupPrimeBossHp } from '@/app/lib/data/prime-boss-hp'
-import { getBossCombatMetricsForEncounter } from '@/app/lib/dashboard/boss-metrics'
+import { rotationCombat } from './rotation-combat'
 import {
   getSeasonConfigById,
   getSeasonConfigIdForOffset
@@ -38,47 +38,34 @@ export async function getCurrentRotationBossStats(
     const byBossName = bossHpData.byBossName ?? {}
     const primes = bossHpData.primes ?? {}
 
-    const entries = await Promise.all(
-      slots.map(async (slot) => {
-        const rarity = slot.rarity as 'Legendary' | 'Mythic'
-        const setOneIndexed = slot.set + 1
-        const level = `${rarity === 'Mythic' ? 'M' : 'L'}${setOneIndexed}`
-        const bossHp =
-          slot.encounter_id === 0
-            ? lookupBossHpByName(
-                slot.boss_type,
-                `${slot.boss_type}_${level}`,
-                byBossName
-              )
-            : lookupPrimeBossHp(
-                slot.boss_type,
-                level,
-                primes,
-                slot.encounter_id as 1 | 2
-              )
-
-        const metrics = await getBossCombatMetricsForEncounter(
-          supabase,
-          guildCode,
-          season,
-          slot.encounter_id,
-          slot.set,
-          rarity
-        )
-
-        const key = `${slot.boss_type}__${rarity}__${setOneIndexed}__${slot.encounter_id}`
-        const entry: BossRotationStatEntry = {
-          bossHp: bossHp > 0 ? bossHp : null,
-          avgDamagePerHit: metrics?.averageDamagePerHit ?? null,
-          avgTokensPerLoop: metrics?.averageTokensToKill ?? null,
-          tokensLastLoop: metrics?.previousLoopTokens ?? null
-        }
-        return [key, entry] as const
-      })
-    )
-
+    const combat = await rotationCombat(supabase, guildCode, season, slots)
     const result: BossRotationStatsByKey = {}
-    entries.forEach(([key, entry]) => {
+    slots.forEach((slot, index) => {
+      const rarity = slot.rarity as 'Legendary' | 'Mythic'
+      const setOneIndexed = slot.set + 1
+      const level = `${rarity === 'Mythic' ? 'M' : 'L'}${setOneIndexed}`
+      const bossHp =
+        slot.encounter_id === 0
+          ? lookupBossHpByName(
+              slot.boss_type,
+              `${slot.boss_type}_${level}`,
+              byBossName
+            )
+          : lookupPrimeBossHp(
+              slot.boss_type,
+              level,
+              primes,
+              slot.encounter_id as 1 | 2
+            )
+
+      const metrics = combat[index]
+      const key = `${slot.boss_type}__${rarity}__${setOneIndexed}__${slot.encounter_id}`
+      const entry: BossRotationStatEntry = {
+        bossHp: bossHp > 0 ? bossHp : null,
+        avgDamagePerHit: metrics?.averageDamagePerHit ?? null,
+        avgTokensPerLoop: metrics?.averageTokensToKill ?? null,
+        tokensLastLoop: metrics?.previousLoopTokens ?? null
+      }
       result[key] = entry
     })
     return result

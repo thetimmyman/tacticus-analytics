@@ -267,6 +267,138 @@ describe('POST /api/wars/analytics/player-ranking', () => {
     }
   })
 
+  it('initializes the solver before checking a last-page opponent capture and scoring members', async () => {
+    const count = 4096
+    const flags = new Uint8Array(count + 1).fill(1)
+    flags[count - 1] = 2
+    const captures = vi.fn(() => flags)
+    let ready = false
+    vi.doMock('@/app/lib/boss-assignments/init-node-solver', () => ({
+      initNodeSolver: async () => {
+        ready = true
+      }
+    }))
+    vi.doMock('@tacticus/solver-core/wasmLoader', () => ({
+      plannerBatch: (name: string) =>
+        ready && name === 'war_zone_captures' ? captures : null
+    }))
+    try {
+      mockRequireMembership.mockResolvedValue({
+        profile: { guild_code: 'AAAA' }
+      })
+      const zone = { war_id: 'w1', zone_id: 'z1' }
+      const battles = Array.from({ length: count }, (_, i) => ({
+        ...zone,
+        player_id: 'member',
+        is_guild_member: i === 0,
+        attempt_result: i === count - 1 ? 'win' : 'loss'
+      }))
+      mockServiceDb.mockReturnValue(
+        buildSupabaseMock(
+          {
+            guild_war_matches: { data: [{ war_id: 'w1' }], error: null },
+            guild_war_zone_events: {
+              data: [{ ...zone, event_type: 'zoneDestroyed' }],
+              error: null
+            },
+            guild_war_battles: { data: battles, error: null }
+          },
+          queryCalls
+        )
+      )
+      const body = await (await postRanking()).json()
+      expect(captures).toHaveBeenCalledTimes(1)
+      expect(body.excludedWars).toEqual([])
+      expect(body.scoredBattles).toBe(1)
+      expect(body.players[0].losses).toBe(1)
+    } finally {
+      vi.doUnmock('@/app/lib/boss-assignments/init-node-solver')
+      vi.doUnmock('@tacticus/solver-core/wasmLoader')
+    }
+  })
+
+  it('batches member points across pages, including excluded attacks', async () => {
+    const initNodeSolver = vi.fn().mockResolvedValue(true)
+    const totals = [525, 0, 0, 0, 0, 0, 5, 0, 0, 9000, 0, 0, 0, 0, 0, 1, 0, 0]
+    const batch = vi.fn().mockReturnValue(new Float64Array(totals))
+    vi.doMock('@/app/lib/boss-assignments/init-node-solver', () => ({
+      initNodeSolver
+    }))
+    vi.doMock('@tacticus/solver-core/wasmLoader', () => ({
+      plannerBatch: () => batch
+    }))
+    try {
+      mockRequireMembership.mockResolvedValue({
+        profile: { guild_code: 'AAAA' }
+      })
+      mockServiceDb.mockReturnValue(
+        buildSupabaseMock(
+          {
+            guild_war_matches: {
+              data: [{ war_id: 'w1' }, { war_id: 'w2' }],
+              error: null
+            },
+            guild_war_zone_events: {
+              data: [
+                { war_id: 'w1', zone_id: 'z1', event_type: 'zoneDestroyed' }
+              ],
+              error: null
+            },
+            guild_war_battles: {
+              data: [50, 100, 125, 126, 5000, 9000, 7000].map(
+                (score_earned, i) => ({
+                  war_id: i === 5 ? 'w2' : 'w1',
+                  player_id: i === 5 ? 'P2' : 'P1',
+                  is_guild_member: i !== 6,
+                  zone_id: 'z1',
+                  attempt_result: i === 6 ? 'win' : null,
+                  score_earned
+                })
+              ),
+              error: null
+            }
+          },
+          queryCalls,
+          2
+        )
+      )
+      const result = await (await postRanking()).json()
+      expect(initNodeSolver).toHaveBeenCalledTimes(1)
+      expect(batch).toHaveBeenCalledExactlyOnceWith(
+        Uint32Array.of(0, 0, 4, 0, 0, 4, 0, 0, 4, 0, 0, 4, 0, 0, 4, 1, 1, 4),
+        Float64Array.of(50, 0, 100, 0, 125, 0, 126, 0, 5000, 0, 9000, 0),
+        2,
+        2
+      )
+      expect(
+        result.players.map(
+          (p: { normalizedPoints: number }) => p.normalizedPoints
+        )
+      ).toEqual([9000, 525])
+      batch.mockReturnValueOnce(
+        Float64Array.from(totals, (v, i) => (i === 9 ? 456 : i === 0 ? 123 : v))
+      )
+      expect(
+        (await (await postRanking()).json()).players[0].normalizedPoints
+      ).toBe(456)
+      const replace = (slot: number, value: number) =>
+        totals.map((v, i) => (i === slot ? value : v))
+      for (const invalid of [
+        [1],
+        replace(0, Infinity),
+        replace(1, NaN),
+        replace(6, 4),
+        replace(6, 0.5),
+        replace(7, -1)
+      ]) {
+        batch.mockReturnValueOnce(new Float64Array(invalid))
+        expect(await (await postRanking()).json()).toEqual(result)
+      }
+    } finally {
+      vi.doUnmock('@/app/lib/boss-assignments/init-node-solver')
+      vi.doUnmock('@tacticus/solver-core/wasmLoader')
+    }
+  })
   it('scores battles and reports exclusions with visible reasons', async () => {
     mockRequireMembership.mockResolvedValue({ profile: { guild_code: 'AAAA' } })
     const win = {

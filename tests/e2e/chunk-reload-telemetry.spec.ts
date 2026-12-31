@@ -78,13 +78,29 @@ function failureScript(failure: Failure): string {
   }
 }
 
+const GLOBAL_FIRST_PRE_STARTUP = `(() => {
+  const origAdd = window.addEventListener.bind(window);
+  const origRemove = window.removeEventListener.bind(window);
+  let first = null;
+  window.addEventListener = function (type, listener, options) {
+    if (type === 'unhandledrejection') {
+      if (!first) {
+        first = [listener, options];
+      } else {
+        window.addEventListener = origAdd;
+        origRemove('unhandledrejection', first[0], first[1]);
+        origAdd(type, listener, options);
+        origAdd('unhandledrejection', first[0], first[1]);
+        return;
+      }
+    }
+    return origAdd(type, listener, options);
+  };
+})()`
+
 function pageHtml(scenario: Scenario, fail: boolean): string {
   const preStartup =
-    scenario.order === 'global-first'
-      ? // A rejection handler set before client startup keeps its earlier
-        // listener slot when the SDK replaces it, so the SDK runs first.
-        `window.onunhandledrejection = function () {}`
-      : ''
+    scenario.order === 'global-first' ? GLOBAL_FIRST_PRE_STARTUP : ''
   const prompt = scenario.beforeUnloadPrompt
     ? `window.addEventListener('beforeunload', (event) => { event.preventDefault(); event.returnValue = '' })`
     : ''
@@ -258,16 +274,15 @@ async function readGuard(page: Page): Promise<string | null> {
   return page.evaluate((key) => sessionStorage.getItem(key), GUARD_KEY)
 }
 
-test('a rejection handler set before startup keeps running before later listeners', async ({
+test('global-first pre-startup puts the second rejection listener ahead of the first', async ({
   page
 }) => {
   await page.goto(`${origin}/client.js`)
-  const calls = await page.evaluate(() => {
+  const calls = await page.evaluate((preStartup) => {
     const seen: string[] = []
-    window.onunhandledrejection = () => seen.push('early-property')
-    window.addEventListener('unhandledrejection', () => seen.push('listener'))
-    // The SDK replaces the property handler during init; its slot stays first.
-    window.onunhandledrejection = () => seen.push('replaced-property')
+    ;(0, eval)(preStartup)
+    window.addEventListener('unhandledrejection', () => seen.push('chunk'))
+    window.addEventListener('unhandledrejection', () => seen.push('sdk'))
     window.dispatchEvent(
       new PromiseRejectionEvent('unhandledrejection', {
         promise: Promise.resolve(),
@@ -275,8 +290,8 @@ test('a rejection handler set before startup keeps running before later listener
       })
     )
     return seen
-  })
-  expect(calls).toEqual(['replaced-property', 'listener'])
+  }, GLOBAL_FIRST_PRE_STARTUP)
+  expect(calls).toEqual(['sdk', 'chunk'])
 })
 
 for (const order of ['chunk-first', 'global-first'] as const) {

@@ -91,3 +91,19 @@ it('drops late history when an officer changes players before the request settle
   expect(first.dispatch).not.toHaveBeenCalled()
   expect(result.current.historyStatus).toBe('success')
 })
+it('takes placements from the history instead of asking again by login ID', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(empty()))
+  const rpc = vi.fn((_name: string) => ({
+    single: async () => ({ data: null, error: null })
+  }))
+  const args = report()
+  args.state.context!.mapping = {
+    user_id: 'synthetic-login'
+  } as NonNullable<typeof args.state.context>['mapping']
+  args.supabaseRef = { current: { rpc } as unknown as ReportClient }
+  const { result } = renderHook(() => useFetchPlayerStats(args))
+  await waitFor(() => expect(result.current.historyStatus).toBe('success'))
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+    'calculate_player_reliability'
+  ])
+})

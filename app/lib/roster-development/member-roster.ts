@@ -5,6 +5,7 @@ import type {
   RosterStrengthScore
 } from '@/app/lib/services/strength-precedence'
 import { normalizeUnitName } from './analysis'
+import { reportThreshold } from './member-gap-batch'
 
 type UnitInput = Pick<TacticusUnit, 'id' | 'name' | 'rank' | 'abilities'>
 type MemberUnit = {
@@ -126,11 +127,7 @@ export const scoreRosterAgainstThresholds = (
   heroNames: string[],
   thresholds: GlobalThreshold[]
 ): RosterStrengthScore => {
-  const strongThreshold =
-    thresholds.find((t) => t.strength_level === 'Strong') ||
-    thresholds.find((t) => t.strength_level === 'Suitable') ||
-    thresholds[0] ||
-    null
+  const strongThreshold = reportThreshold(thresholds)
 
   const details: RosterStrengthScore['details'] = []
   let passing = 0

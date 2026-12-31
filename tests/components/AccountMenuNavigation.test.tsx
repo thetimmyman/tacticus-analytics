@@ -11,6 +11,7 @@ import { UserMenu } from '@/app/components/navigation/UserMenu'
 import { PageFinder } from '@/app/components/navigation/PageFinder'
 import { resolveActiveWorkspace } from '@/app/components/navigation/workspaces'
 import { ProfileSections } from '@/app/(dashboard)/profile/ProfileSections'
+import { replaceProfileUrl } from '@/tests/helpers/profile-history'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/profile' }))
 vi.mock('next/link', async () => {
@@ -34,13 +35,13 @@ vi.mock('next/link', async () => {
   }
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
-  window.history.replaceState(null, '', '/')
+  await replaceProfileUrl('/')
 })
 
-function setup() {
-  window.history.replaceState(null, '', '/profile?season=107#privacy')
+async function setup() {
+  await replaceProfileUrl('/profile?season=107#privacy')
   const onLogout = vi.fn()
   render(
     <>
@@ -78,7 +79,7 @@ function setup() {
 
 describe('keyboard travel from account navigation', () => {
   it('keeps the menu in one keyboard sequence and restores focus on Escape', async () => {
-    const { user, onLogout } = setup()
+    const { user, onLogout } = await setup()
     const trigger = screen.getByRole('button', { name: /Open account menu/i })
     await waitFor(() => expect(document.activeElement?.id).toBe('privacy'))
     trigger.focus()
@@ -102,7 +103,7 @@ describe('keyboard travel from account navigation', () => {
     expect(onLogout).not.toHaveBeenCalled()
   })
   it('returns to the search control without scrolling a long report on Escape', async () => {
-    const { user } = setup()
+    const { user } = await setup()
     const trigger = screen.getByRole('button', { name: /Find a page/ })
     await user.click(trigger)
     await screen.findByRole('dialog')
@@ -114,7 +115,7 @@ describe('keyboard travel from account navigation', () => {
   it.each(['menu', 'search'])(
     'leaves focus at the requested panel after closing the %s',
     async (source) => {
-      const { user } = setup()
+      const { user } = await setup()
       expect(
         await screen.findByRole('heading', { name: 'Privacy settings' })
       ).toBeTruthy()

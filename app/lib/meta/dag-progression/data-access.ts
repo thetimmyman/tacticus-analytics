@@ -11,9 +11,13 @@ export const logger = createComponentLogger('lib.meta.dag-progression')
 export async function resolveBossName(
   supabase: DagSupabaseClient,
   bossType: string | null,
-  encounterIndex: number
+  encounterIndex: number,
+  cache?: Map<string, string>
 ): Promise<string | null> {
   if (!bossType) return null
+  const key = JSON.stringify([bossType, encounterIndex])
+  const cached = cache?.get(key)
+  if (cached !== undefined) return cached
   const { data, error } = await supabase
     .from('boss_mapping')
     .select('boss_name')
@@ -26,6 +30,7 @@ export async function resolveBossName(
     return bossType
   }
 
+  if (data?.boss_name != null) cache?.set(key, data.boss_name)
   return data?.boss_name ?? bossType
 }
 

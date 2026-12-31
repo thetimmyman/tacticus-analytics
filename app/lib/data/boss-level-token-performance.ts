@@ -16,10 +16,8 @@ import {
 } from '@/app/lib/boss-assignments/target-token-season'
 import { getSkippedPrimeEncounters } from '@/app/lib/dashboard/skipped-primes'
 import { normalizeDisplayName } from '@/app/lib/utils/normalize'
-import {
-  applyQualifyingSweepException,
-  isSweepRow
-} from '@/app/lib/calculations/utils/sweep-helpers'
+import { performanceTotals } from '@/app/lib/boss-assignments/token-performance-batch'
+import { isSweepRow } from '@/app/lib/calculations/utils/sweep-helpers'
 import {
   getSeasonConfigById,
   getSeasonConfigIdForOffset
@@ -44,43 +42,6 @@ type DamageRow = Pick<
 >
 
 type TokenPerformanceEntry = TokenPerformanceData[string][string]
-
-interface QualifiedSweepResult {
-  adjustedDamage: number
-  adjustedCount: number
-  qualifyingSweepIndices: number[]
-}
-
-export function qualifyBossLevelSweeps(args: {
-  nonSweepDamage: number
-  nonSweepCount: number
-  sweepDamages: number[]
-  referenceAvg: number
-}): QualifiedSweepResult {
-  const playerNonSweepAvg =
-    args.nonSweepCount > 0
-      ? args.nonSweepDamage / args.nonSweepCount
-      : undefined
-  const adjusted = applyQualifyingSweepException(
-    args.nonSweepDamage,
-    args.nonSweepCount,
-    args.sweepDamages,
-    args.referenceAvg,
-    playerNonSweepAvg
-  )
-  const qualifyingSweepIndices = args.sweepDamages.flatMap((damage, index) => {
-    const candidate = applyQualifyingSweepException(
-      0,
-      0,
-      [damage],
-      args.referenceAvg,
-      playerNonSweepAvg
-    )
-    return candidate.adjustedCount > 0 ? [index] : []
-  })
-
-  return { ...adjusted, qualifyingSweepIndices }
-}
 
 export function materializeBossLevelTokenPerformance(
   players: ReadonlyMap<string, ReadonlyMap<string, TokenPerformanceEntry>>
@@ -300,58 +261,66 @@ export async function getBossLevelTokenPerformance(
     encounterAgg.set(1, { totalDamage: 0, totalAttacks: 0, hp: prime1Hp })
     encounterAgg.set(2, { totalDamage: 0, totalAttacks: 0, hp: prime2Hp })
 
-    interface PerEncounterBucket {
-      total: number
-      count: number
-      sweepDamages: number[]
-      sweepLoopIndices: number[]
-      perLoop: Map<number, { total: number; count: number }>
-    }
-    const perPlayer = new Map<string, Map<number, PerEncounterBucket>>()
+    type Bucket = { index: number; perLoop: Map<number, number> }
+    const perPlayer = new Map<string, Map<number, Bucket>>()
+    const encounters: number[] = []
+    const groupLimits: [number, number][] = []
+    const loopLimits: [number, number][] = []
+    const rows = new Float64Array(damageRows.length * 4)
+    let offset = 0
 
-    damageRows.forEach((row) => {
-      if (!row.displayName || typeof row.encounterId !== 'number') return
+    for (const row of damageRows) {
       const eid = row.encounterId
-      if (eid < 0 || eid > 2) return
+      if (!row.displayName || typeof eid !== 'number') continue
+      const agg = encounterAgg.get(eid)
+      if (!agg || agg.hp <= 0) continue
       const damage = row.damageDealt ?? 0
+      const sweep = isSweepRow(row)
+      // Former members still contribute to the sweep-free guild baseline.
+      if (!sweep) {
+        agg.totalDamage += damage
+        agg.totalAttacks++
+      }
       let playerMap = perPlayer.get(row.displayName)
       if (!playerMap) {
+        if (!activeCurrentPlayers.has(normalizeDisplayName(row.displayName)))
+          continue
         playerMap = new Map()
         perPlayer.set(row.displayName, playerMap)
       }
-      const bucket = playerMap.get(eid) ?? {
-        total: 0,
-        count: 0,
-        sweepDamages: [],
-        sweepLoopIndices: [],
-        perLoop: new Map<number, { total: number; count: number }>()
+      let bucket = playerMap.get(eid)
+      if (!bucket) {
+        bucket = { index: encounters.length, perLoop: new Map() }
+        playerMap.set(eid, bucket)
+        encounters.push(eid)
+        groupLimits.push([0, 0])
       }
+      groupLimits[bucket.index]![1]++
+      if (!sweep) groupLimits[bucket.index]![0]++
 
-      const loopIdx = typeof row.loopIndex === 'number' ? row.loopIndex : null
-
-      if (isSweepRow(row)) {
-        bucket.sweepDamages.push(damage)
-        bucket.sweepLoopIndices.push(loopIdx ?? -1)
-      } else {
-        const agg = encounterAgg.get(eid)
-        if (agg) {
-          agg.totalDamage += damage
-          agg.totalAttacks += 1
+      let loop = -1
+      const index = row.loopIndex
+      // Only ordinary attacks historically counted negative loop indices.
+      if (
+        includePerLoop &&
+        typeof index === 'number' &&
+        Number.isFinite(index) &&
+        (!sweep || index >= 0)
+      ) {
+        loop = bucket.perLoop.get(index) ?? loopLimits.length
+        if (loop === loopLimits.length) {
+          bucket.perLoop.set(index, loop)
+          loopLimits.push([0, 0])
         }
-        bucket.total += damage
-        bucket.count += 1
-        if (includePerLoop && loopIdx !== null) {
-          const loopBucket = bucket.perLoop.get(loopIdx) ?? {
-            total: 0,
-            count: 0
-          }
-          loopBucket.total += damage
-          loopBucket.count += 1
-          bucket.perLoop.set(loopIdx, loopBucket)
-        }
+        loopLimits[loop]![1]++
+        if (!sweep) loopLimits[loop]![0]++
       }
-      playerMap.set(eid, bucket)
-    })
+      rows[offset++] = bucket.index
+      rows[offset++] = loop
+      rows[offset++] = damage
+      rows[offset++] = Number(sweep)
+    }
+    if (!offset) return {}
 
     const guildAvgPerEncounter = new Map<number, number | null>()
     const expectedTokensPerEncounter = new Map<number, number | null>()
@@ -370,40 +339,17 @@ export async function getBossLevelTokenPerformance(
       )
     })
 
-    perPlayer.forEach((encounterMap) => {
-      encounterMap.forEach((bucket, eid) => {
-        const baseline = guildAvgPerEncounter.get(eid)
-        if (
-          baseline === null ||
-          baseline === undefined ||
-          bucket.sweepDamages.length === 0
-        )
-          return
-        const qualified = qualifyBossLevelSweeps({
-          nonSweepDamage: bucket.total,
-          nonSweepCount: bucket.count,
-          sweepDamages: bucket.sweepDamages,
-          referenceAvg: baseline
-        })
-        bucket.total = qualified.adjustedDamage
-        bucket.count = qualified.adjustedCount
-        if (includePerLoop) {
-          qualified.qualifyingSweepIndices.forEach((index) => {
-            const loopIdx = bucket.sweepLoopIndices[index]
-            const damage = bucket.sweepDamages[index]
-            if (loopIdx !== undefined && loopIdx >= 0 && damage !== undefined) {
-              const loopBucket = bucket.perLoop.get(loopIdx) ?? {
-                total: 0,
-                count: 0
-              }
-              loopBucket.total += damage
-              loopBucket.count += 1
-              bucket.perLoop.set(loopIdx, loopBucket)
-            }
-          })
-        }
-      })
-    })
+    const totals = await performanceTotals(
+      rows.subarray(0, offset),
+      Float64Array.from(
+        encounters,
+        (eid) => guildAvgPerEncounter.get(eid) ?? 0
+      ),
+      groupLimits.concat(loopLimits)
+    )
+    function readTotals(index: number) {
+      return { total: totals[index * 2]!, count: totals[index * 2 + 1]! }
+    }
 
     const encounterKey = (eid: number): string => {
       const name = eid === 0 ? 'Main' : eid === 1 ? 'Prime1' : 'Prime2'
@@ -412,10 +358,10 @@ export async function getBossLevelTokenPerformance(
 
     const result = new Map<string, Map<string, TokenPerformanceEntry>>()
     perPlayer.forEach((encounterMap, playerName) => {
-      if (!activeCurrentPlayers.has(normalizeDisplayName(playerName))) return
       const entry = new Map<string, TokenPerformanceEntry>()
 
-      encounterMap.forEach((data, eid) => {
+      encounterMap.forEach((bucket, eid) => {
+        const data = readTotals(bucket.index)
         if (data.count <= 0) return
         const agg = encounterAgg.get(eid)
         if (!agg || agg.hp <= 0) return
@@ -456,9 +402,15 @@ export async function getBossLevelTokenPerformance(
           expectedDamage
         }
 
-        if (includePerLoop && data.perLoop.size > 0) {
+        if (includePerLoop && bucket.perLoop.size > 0) {
           const perLoop = buildPerLoopEntries(
-            data.perLoop.entries(),
+            Array.from(
+              bucket.perLoop,
+              ([loop, index]): [number, ReturnType<typeof readTotals>] => [
+                loop,
+                readTotals(encounters.length + index)
+              ]
+            ),
             agg.hp,
             resolved.expectedTokens
           )

@@ -1,3 +1,6 @@
+import { plannerBatch } from '@tacticus/solver-core/wasmLoader'
+import { computeSeasonTokenAggregates } from '@/app/lib/season-forecast/season-token-economy'
+import { replayTokenBanks } from './season-planner/token-replay'
 import {
   calculateTokenAvailability,
   MAX_TOKENS,
@@ -47,6 +50,7 @@ const MAX_HISTORY_ROWS = 10000
 const MAX_PLAYERS = 30
 const MAX_STAGES = 50
 const MAX_ALLOCATIONS_PER_STAGE = MAX_PLAYERS * 3
+const MIN_BATCH_ALLOCATIONS = 128
 const REGEN_MS = TWELVE_HOURS_IN_SECONDS * 1000
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -66,7 +70,7 @@ function integer(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value)
 }
 
-function historyTime(value: unknown): number | null {
+export function historyTime(value: unknown, parsed?: number): number | null {
   if (typeof value !== 'string' || value.length > 64) return null
   const parts =
     /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(
@@ -82,10 +86,10 @@ function historyTime(value: unknown): number | null {
   )
     return null
   const calendar = new Date(`${parts[1]}T00:00:00Z`)
-  const at = Date.parse(value)
+  const at = parsed ?? Date.parse(value)
   if (
     !Number.isFinite(calendar.getTime()) ||
-    calendar.toISOString().slice(0, 10) !== parts[1] ||
+    calendar.getUTCDate() !== Number(parts[1]!.slice(-2)) ||
     !instant(at)
   )
     return null
@@ -100,6 +104,38 @@ function playerId(value: unknown): value is string {
     value.trim() === value &&
     !/[\u0000-\u001f\u007f]/u.test(value)
   )
+}
+
+/** Both saved routes supply owned battle buckets in caller order. */
+export function savedTokenStates(
+  histories: number[][],
+  seasonStartMs: number,
+  asOfMs: number,
+  seasonEndMs: number
+) {
+  const states = replayTokenBanks(
+    histories,
+    new Date(seasonStartMs),
+    new Date(asOfMs)
+  )
+  const seconds = (seasonEndMs - asOfMs) / 1000
+  const { players } = computeSeasonTokenAggregates({
+    players: states.map((state, i) => ({
+      bank: state.available,
+      usedThisSeason: histories[i]!.length,
+      recentBattleCount: 0
+    })),
+    regenToEnd: Math.floor(seconds / TWELVE_HOURS_IN_SECONDS),
+    daysRemaining: seconds / 86400,
+    rateWindowDays: 1,
+    seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS,
+    regenPerDay: 2
+  })
+  return states.map((state, i) => ({
+    state,
+    used: histories[i]!.length,
+    budget: players[i]!.tokensRemaining
+  }))
 }
 
 /** Preserve the canonical replay clock, including the no-battle branch. */
@@ -168,6 +204,65 @@ export function verifySavedQueueTemporalAllocation(
     args.stages.length > MAX_STAGES
   )
     return invalid
+  const replay = plannerBatch('replay_allocations')
+  if (replay) {
+    let count = 0
+    for (const stage of args.stages) {
+      if (
+        !Array.isArray(stage?.allocations) ||
+        stage.allocations.length > MAX_ALLOCATIONS_PER_STAGE
+      )
+        return checkSchedule(args, null)
+      count += stage.allocations.length
+    }
+    if (count >= MIN_BATCH_ALLOCATIONS) {
+      const packed = {
+        banks: new Float64Array(args.players.length * 3),
+        spends: new Float64Array(count * 3),
+        totals: new Uint32Array(args.players.length)
+      }
+      // Accept only complete replays. A rejected or malformed batch takes the
+      // original path to preserve the first failure in stage and player order.
+      if (checkSchedule(args, packed).feasible) {
+        try {
+          const totals = replay(
+            packed.banks,
+            packed.spends,
+            MAX_TOKENS,
+            REGEN_MS,
+            SEASON_MAX_SPENDABLE_TOKENS
+          )
+          if (
+            totals instanceof Uint32Array &&
+            totals.length === packed.totals.length &&
+            totals.every(
+              (n, i) =>
+                n === packed.totals[i] && n <= SEASON_MAX_SPENDABLE_TOKENS
+            )
+          )
+            return { feasible: true }
+        } catch {
+          // Retry with the unchanged model below.
+        }
+      }
+    }
+  }
+  return checkSchedule(args, null)
+}
+
+function checkSchedule(
+  args: SavedQueueTemporalInput,
+  packed: {
+    banks: Float64Array
+    spends: Float64Array
+    totals: Uint32Array
+  } | null
+): SavedQueueTemporalResult {
+  const invalid: SavedQueueTemporalResult = {
+    feasible: false,
+    reason: 'invalid-model'
+  }
+  let offset = 0
   const settings = {
     max: MAX_TOKENS,
     regenerationSeconds: TWELVE_HOURS_IN_SECONDS,
@@ -175,7 +270,7 @@ export function verifySavedQueueTemporalAllocation(
   }
   const players = new Map<
     string,
-    { state: StaminaState; at: number; spent: number }
+    { index: number; state: StaminaState; at: number; spent: number }
   >()
   for (const player of args.players) {
     if (
@@ -209,7 +304,16 @@ export function verifySavedQueueTemporalAllocation(
     }
     if (player.usedThisSeason > SEASON_MAX_SPENDABLE_TOKENS)
       return { feasible: false, reason: 'season-token-limit' }
+    const index = players.size
+    if (packed) {
+      packed.banks[index * 3] = state.available
+      packed.banks[index * 3 + 1] =
+        state.nextRegenAt === null ? 0 : state.nextRegenAt - args.asOfMs
+      packed.banks[index * 3 + 2] = player.usedThisSeason
+      packed.totals[index] = player.usedThisSeason
+    }
     players.set(player.playerId, {
+      index,
       state,
       at: args.asOfMs,
       spent: player.usedThisSeason
@@ -240,22 +344,31 @@ export function verifySavedQueueTemporalAllocation(
       return { feasible: false, reason: 'outside-season' }
     previousAt = at
     identities.add(identity)
-    const totals = new Map<string, number>()
+    const totals = packed ? null : new Map<string, number>()
     for (const allocation of stage.allocations) {
       if (
         !record(allocation) ||
         !playerId(allocation.playerId) ||
-        !players.has(allocation.playerId) ||
         !integer(allocation.tokens) ||
         allocation.tokens < 0 ||
         allocation.tokens > SEASON_MAX_SPENDABLE_TOKENS
       )
         return invalid
-      totals.set(
-        allocation.playerId,
-        (totals.get(allocation.playerId) ?? 0) + allocation.tokens
-      )
+      const player = players.get(allocation.playerId)
+      if (!player) return invalid
+      if (packed) {
+        packed.spends[offset++] = player.index
+        packed.spends[offset++] = allocation.tokens
+        packed.spends[offset++] = at - args.asOfMs
+        packed.totals[player.index]! += allocation.tokens
+      } else if (totals) {
+        totals.set(
+          allocation.playerId,
+          (totals.get(allocation.playerId) ?? 0) + allocation.tokens
+        )
+      }
     }
+    if (!totals) continue
     for (const [playerId, amount] of totals) {
       const player = players.get(playerId)!
       player.state = advanceStamina({

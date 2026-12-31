@@ -6,14 +6,18 @@ const logger = createComponentLogger(
 )
 import { decryptApiKey } from '@tacticus/app-core/encryption'
 import {
-  normalizeGuildRaidEntryTimestamps,
+  normalizeUnixTimestampSeconds,
   tacticusAPI,
   type GuildRaidEntry
 } from '@/app/lib/api/tacticus-client'
 import {
   calculateTokenAvailability,
+  replaySortedBattles,
+  secondsToString,
   MAX_TOKENS
 } from '@/app/lib/calculations/token-calculation'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { replayTokenBatch } from '@/app/lib/boss-assignments/season-planner/token-replay'
 import {
   MAX_BOMBS,
   BOMB_COOLDOWN_SECONDS,
@@ -54,84 +58,86 @@ export function computeTokensFromGuildRaid(
 ): GuildRaidTokenStatus[] {
   const nowDate = now ?? new Date()
   const nowSec = Math.floor(nowDate.getTime() / 1000)
-  const normalizedCurrentEntries = currentEntries.map(
-    normalizeGuildRaidEntryTimestamps
-  )
-  const normalizedPrevEntries = prevEntries.map(
-    normalizeGuildRaidEntryTimestamps
-  )
-
   const currentMembers = new Set(guildMemberIds)
-
-  const prevUsers = new Set<string>()
-  for (const e of normalizedPrevEntries) {
-    if (e.damageType !== 'Bomb') {
-      prevUsers.add(e.userId)
-    }
-  }
-
-  const formerMembers = new Set(
-    Array.from(prevUsers).filter((id) => !currentMembers.has(id))
-  )
-
-  const combinedEntries = normalizedCurrentEntries.concat(normalizedPrevEntries)
-
-  const currentBattlesByUser = new Map<string, number>()
-  for (const e of normalizedCurrentEntries) {
-    if (e.damageType !== 'Bomb' && !formerMembers.has(e.userId)) {
-      currentBattlesByUser.set(
-        e.userId,
-        (currentBattlesByUser.get(e.userId) ?? 0) + 1
-      )
-    }
+  const formerMembers = new Set<string>()
+  for (const e of prevEntries) {
+    if (e.damageType !== 'Bomb' && !currentMembers.has(e.userId))
+      formerMembers.add(e.userId)
   }
 
   const byUser = new Map<
     string,
-    { username: string; battles: GuildRaidEntry[]; bombs: GuildRaidEntry[] }
+    { username: string; battles: number[]; used: number; lastBomb?: number }
   >()
-  for (const e of combinedEntries) {
-    if (formerMembers.has(e.userId)) continue
+  function collect(entries: GuildRaidEntry[], current: boolean) {
+    for (const e of entries) {
+      if (formerMembers.has(e.userId)) continue
 
-    let bucket = byUser.get(e.userId)
-    if (!bucket) {
-      bucket = { username: e.username, battles: [], bombs: [] }
-      byUser.set(e.userId, bucket)
-    }
-    if (e.username) bucket.username = e.username
-    if (e.damageType === 'Bomb') {
-      bucket.bombs.push(e)
-    } else {
-      bucket.battles.push(e)
+      let bucket = byUser.get(e.userId)
+      if (!bucket) {
+        bucket = { username: e.username, battles: [], used: 0 }
+        byUser.set(e.userId, bucket)
+      }
+      if (e.username) bucket.username = e.username
+      const startedOn = normalizeUnixTimestampSeconds(e.startedOn)
+      if (e.damageType === 'Bomb') {
+        if (bucket.lastBomb === undefined || startedOn > bucket.lastBomb)
+          bucket.lastBomb = startedOn
+      } else {
+        if (current) bucket.used++
+        // Preserve the invalid-date failure caught by the fast path.
+        if (!Number.isFinite(startedOn) || Math.abs(startedOn) > 8640000000000)
+          throw new RangeError('Invalid time value')
+        bucket.battles.push(startedOn)
+      }
     }
   }
+  collect(currentEntries, true)
+  collect(prevEntries, false)
 
   const results: GuildRaidTokenStatus[] = []
 
   // Roster members with no entries regen from the anchor, or get full tokens without one.
   const fullTokenState = calculateTokenAvailability([], anchorStart, nowDate)
 
-  for (const [userId, { username, battles, bombs }] of byUser) {
-    const tokenBattles = battles
-      .filter((b) => b.startedOn !== null)
-      .map((b) => ({
-        displayName: username,
-        damageType: 'Battle' as const,
-        startedOn: new Date((b.startedOn as number) * 1000).toISOString()
-      }))
-    const tokenResult = calculateTokenAvailability(
-      tokenBattles,
-      anchorStart,
-      nowDate
-    )
+  const histories = Array.from(
+    byUser.values(),
+    (member) => member.battles
+  ).filter((times) => times.length)
+  const batch = histories.length
+    ? replayTokenBatch(histories, anchorStart, nowDate)
+    : null
+  let cursor = 0
+  for (const [
+    userId,
+    { username, battles, used, lastBomb: lastBombTime }
+  ] of byUser) {
+    let tokenResult: Pick<
+      typeof fullTokenState,
+      'tokensAvailable' | 'tokenCooldown' | 'tokenNextSeconds'
+    > = fullTokenState
+    if (battles.length && batch) {
+      const tokensAvailable = batch[cursor++]!
+      const tokenNextSeconds = batch[cursor++] || null
+      tokenResult = {
+        tokensAvailable,
+        tokenNextSeconds,
+        tokenCooldown: tokenNextSeconds
+          ? secondsToString(tokenNextSeconds)
+          : null
+      }
+    } else if (battles.length) {
+      tokenResult = replaySortedBattles(
+        battles.sort((a, b) => a - b),
+        anchorStart,
+        nowSec
+      )
+    }
 
     let bombsAvailable = MAX_BOMBS
     let bombCooldown: string | null = null
 
-    if (bombs.length > 0) {
-      bombs.sort((a, b) => b.startedOn - a.startedOn) // newest first
-      const lastBombTime = bombs[0]?.startedOn
-      if (lastBombTime === undefined) continue
+    if (lastBombTime !== undefined) {
       const bomb = computeBombAvailability(lastBombTime, nowSec)
 
       if (!bomb.available) {
@@ -148,7 +154,7 @@ export function computeTokensFromGuildRaid(
       userId,
       username,
       tokensAvailable: tokenResult.tokensAvailable,
-      tokensUsed: currentBattlesByUser.get(userId) ?? 0,
+      tokensUsed: used,
       bombsAvailable,
       tokenCooldown: tokenResult.tokenCooldown,
       tokenNextSeconds: tokenResult.tokenNextSeconds ?? null,
@@ -242,11 +248,13 @@ export async function fetchGuildTokensFast(
       )
     }
 
+    const now = new Date()
+    if (raidData.entries.length || prevEntries.length) await initNodeSolver()
     const statuses = computeTokensFromGuildRaid(
       raidData.entries,
       prevEntries,
       guildMemberIds,
-      undefined,
+      now,
       anchorStart
     )
 

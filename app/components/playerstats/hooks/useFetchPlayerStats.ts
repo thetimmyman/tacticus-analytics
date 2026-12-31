@@ -240,23 +240,6 @@ export function useFetchPlayerStats({
         ? (async (userId: string) => {
             try {
               const res = await supabaseClient
-                .rpc('get_player_performance_in_cluster', {
-                  p_user_id: userId,
-                  p_guild_code: resolvedGuild,
-                  p_cluster_code: resolvedClusterCode ?? '',
-                  p_season: season
-                })
-                .maybeSingle()
-              return { data: res.data, error: res.error }
-            } catch (err) {
-              return { data: null, error: err as Error }
-            }
-          })(mapping.user_id)
-        : Promise.resolve({ data: null, error: null }),
-      mapping?.user_id
-        ? (async (userId: string) => {
-            try {
-              const res = await supabaseClient
                 .rpc('calculate_player_reliability', {
                   p_user_id: userId,
                   p_guild_code: resolvedGuild,
@@ -291,139 +274,124 @@ export function useFetchPlayerStats({
           })()
         : Promise.resolve({ data: null, error: null })
     ])
-      .then(
-        ([
-          historicalData,
-          playerPerfResult,
-          reliabilityResult,
-          bossAssignmentsResult
-        ]) => {
-          if (abort.signal.aborted) return
+      .then(([historicalData, reliabilityResult, bossAssignmentsResult]) => {
+        if (abort.signal.aborted) return
 
-          let reliabilityData: PlayerReliability | null = null
-          const standings = playerPlacements(
-            historicalData.performance[season],
-            resolvedGuild,
-            playerPerfResult.error ? null : (playerPerfResult.data ?? null)
+        let reliabilityData: PlayerReliability | null = null
+        // Placements come with the history, which asks by the game player ID.
+        const standings = playerPlacements(
+          historicalData.performance[season],
+          resolvedGuild,
+          null
+        )
+        if (standings.season)
+          historicalData.performance[season] = standings.season
+        if (!reliabilityResult.error && reliabilityResult.data) {
+          reliabilityData = parseReliabilityRpc(
+            reliabilityResult.data as ReliabilityRpcResult
           )
-          if (standings.season)
-            historicalData.performance[season] = standings.season
-          if (playerPerfResult.error) {
-            logger.warn(
-              { data: playerPerfResult.error },
-              'Unable to fetch player performance ranking:'
+        }
+        if (!reliabilityData) {
+          const fallbackScore = historicalData.reliability[season]
+          if (typeof fallbackScore === 'number') {
+            reliabilityData = calculateFallbackReliability(
+              fallbackScore,
+              historicalData.performance[season],
+              historicalData.tokens[season] ?? 0,
+              season
             )
-          }
-
-          if (!reliabilityResult.error && reliabilityResult.data) {
-            reliabilityData = parseReliabilityRpc(
-              reliabilityResult.data as ReliabilityRpcResult
-            )
-          }
-          if (!reliabilityData) {
-            const fallbackScore = historicalData.reliability[season]
-            if (typeof fallbackScore === 'number') {
-              reliabilityData = calculateFallbackReliability(
-                fallbackScore,
-                historicalData.performance[season],
-                historicalData.tokens[season] ?? 0,
-                season
-              )
-            }
-          }
-
-          const currentStats = stateRef.current.stats
-          if (
-            !currentStats ||
-            (currentStats.playerKey &&
-              currentStats.playerKey !== playerStatsKey)
-          )
-            return
-          setHistory({ key: historyKey, status: failed ? 'error' : 'success' })
-
-          const appliedVsGuildAvg =
-            weightedAveragesRef.current[playerStatsKey]?.vsGuild ??
-            currentStats.vsGuildAvg ??
-            0
-          const appliedVsClusterAvg =
-            weightedAveragesRef.current[playerStatsKey]?.vsCluster ??
-            currentStats.vsClusterAvg ??
-            0
-
-          const nextStats = {
-            ...currentStats,
-            playerKey: playerStatsKey,
-            historicalPerformance: historicalData.performance,
-            historicalTokens: historicalData.tokens,
-            historicalTotalDamage: historicalData.totalDamage,
-            historicalReliability: historicalData.reliability,
-            ...standings.summary,
-            reliability:
-              reliabilityData ?? currentStats.reliability ?? undefined,
-            vsGuildAvg: appliedVsGuildAvg,
-            vsClusterAvg: appliedVsClusterAvg
-          }
-
-          weightedAveragesRef.current[playerStatsKey] = {
-            vsGuild: nextStats.vsGuildAvg ?? 0,
-            vsCluster: nextStats.vsClusterAvg ?? 0
-          }
-
-          dispatch({
-            type: 'MERGE_STATS',
-            payload: { stats: nextStats, key: playerStatsKey }
-          })
-          dispatch({ type: 'INCREMENT_RANKINGS' })
-
-          let assignments: BossAssignmentDetails | null = null
-          if (
-            bossAssignmentsResult.data &&
-            bossAssignmentsResult.data.length > 0
-          ) {
-            const bossData = bossAssignmentsResult.data as Array<{
-              Name: string
-              set: number
-              rarity: string
-            }>
-            const details: BossAssignmentDetails = {}
-            if (mapping?.primary_boss) {
-              const primaryData = bossData.find(
-                (b) => b.Name === mapping.primary_boss
-              )
-              if (primaryData) {
-                details.primary = {
-                  name: primaryData.Name || '',
-                  set: primaryData.set || 0,
-                  rarity: primaryData.rarity || 'Legendary'
-                }
-              }
-            }
-            if (mapping?.secondary_boss) {
-              const secondaryData = bossData.find(
-                (b) => b.Name === mapping.secondary_boss
-              )
-              if (secondaryData) {
-                details.secondary = {
-                  name: secondaryData.Name || '',
-                  set: secondaryData.set || 0,
-                  rarity: secondaryData.rarity || 'Legendary'
-                }
-              }
-            }
-            assignments = Object.keys(details).length > 0 ? details : null
-          }
-
-          if (assignments) {
-            const prevContext = stateRef.current.context
-            if (prevContext) {
-              dispatch({
-                type: 'SET_CONTEXT',
-                payload: { ...prevContext, assignments, status: 'success' }
-              })
-            }
           }
         }
-      )
+
+        const currentStats = stateRef.current.stats
+        if (
+          !currentStats ||
+          (currentStats.playerKey && currentStats.playerKey !== playerStatsKey)
+        )
+          return
+        setHistory({ key: historyKey, status: failed ? 'error' : 'success' })
+
+        const appliedVsGuildAvg =
+          weightedAveragesRef.current[playerStatsKey]?.vsGuild ??
+          currentStats.vsGuildAvg ??
+          0
+        const appliedVsClusterAvg =
+          weightedAveragesRef.current[playerStatsKey]?.vsCluster ??
+          currentStats.vsClusterAvg ??
+          0
+
+        const nextStats = {
+          ...currentStats,
+          playerKey: playerStatsKey,
+          historicalPerformance: historicalData.performance,
+          historicalTokens: historicalData.tokens,
+          historicalTotalDamage: historicalData.totalDamage,
+          historicalReliability: historicalData.reliability,
+          ...standings.summary,
+          reliability: reliabilityData ?? currentStats.reliability ?? undefined,
+          vsGuildAvg: appliedVsGuildAvg,
+          vsClusterAvg: appliedVsClusterAvg
+        }
+
+        weightedAveragesRef.current[playerStatsKey] = {
+          vsGuild: nextStats.vsGuildAvg ?? 0,
+          vsCluster: nextStats.vsClusterAvg ?? 0
+        }
+
+        dispatch({
+          type: 'MERGE_STATS',
+          payload: { stats: nextStats, key: playerStatsKey }
+        })
+        dispatch({ type: 'INCREMENT_RANKINGS' })
+
+        let assignments: BossAssignmentDetails | null = null
+        if (
+          bossAssignmentsResult.data &&
+          bossAssignmentsResult.data.length > 0
+        ) {
+          const bossData = bossAssignmentsResult.data as Array<{
+            Name: string
+            set: number
+            rarity: string
+          }>
+          const details: BossAssignmentDetails = {}
+          if (mapping?.primary_boss) {
+            const primaryData = bossData.find(
+              (b) => b.Name === mapping.primary_boss
+            )
+            if (primaryData) {
+              details.primary = {
+                name: primaryData.Name || '',
+                set: primaryData.set || 0,
+                rarity: primaryData.rarity || 'Legendary'
+              }
+            }
+          }
+          if (mapping?.secondary_boss) {
+            const secondaryData = bossData.find(
+              (b) => b.Name === mapping.secondary_boss
+            )
+            if (secondaryData) {
+              details.secondary = {
+                name: secondaryData.Name || '',
+                set: secondaryData.set || 0,
+                rarity: secondaryData.rarity || 'Legendary'
+              }
+            }
+          }
+          assignments = Object.keys(details).length > 0 ? details : null
+        }
+
+        if (assignments) {
+          const prevContext = stateRef.current.context
+          if (prevContext) {
+            dispatch({
+              type: 'SET_CONTEXT',
+              payload: { ...prevContext, assignments, status: 'success' }
+            })
+          }
+        }
+      })
       .catch((err) => {
         if (abort.signal.aborted) return
         setHistory({ key: historyKey, status: 'error' })

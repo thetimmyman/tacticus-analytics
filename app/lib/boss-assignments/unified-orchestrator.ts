@@ -5,10 +5,22 @@ import {
   type SolverResult,
   type Assignment
 } from '@tacticus/solver-core'
+import {
+  encounterTokenBudgetWithWasm,
+  isWasmSolverLoaded,
+  reserveStrongTokensWithWasm,
+  stageEncounterTokenBudgetsWithWasm,
+  stagePlayerTokensWithWasm
+} from '@tacticus/solver-core/wasmLoader'
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
 import type { ClassifiedPlayer } from '@/app/lib/boss-assignments/player-classifier'
 import type { DamageModel } from '@/app/lib/boss-assignments/season-planner/damage-model'
-import { estimateDamage } from '@/app/lib/boss-assignments/season-planner/damage-model'
+import {
+  estimateDamage,
+  makeDamageTargetKey
+} from '@/app/lib/boss-assignments/season-planner/damage-model'
+import { unifiedEncounters } from './season-planner/encounter-means'
+import { solveProjectedStages } from './stage-solves'
 import { tokensAt } from '@/app/lib/boss-assignments/stage-timing'
 import {
   MAX_TOKENS,
@@ -79,6 +91,88 @@ const DEFAULT_OPTIONS: OrchestratorOptions = {
 
 // avgDamage is a mean; scale down so the plan still kills when attackers under-perform.
 const KILL_ESTIMATE_PESSIMISM = 0.7
+const MAX_TOKEN_MULTIPLIER = 2
+
+function encounterTokenBudget(
+  damage: readonly number[],
+  remainingHp: number,
+  minimum: number,
+  officerTarget: number | null
+) {
+  // Counting no-history players as zero inflates requiredTokens.
+  let sum = 0
+  let count = 0
+  for (const value of damage) {
+    if (value > 0) {
+      sum += value
+      count++
+    }
+  }
+  const avgDamage = count > 0 ? sum / count : 0
+  const budget = encounterTokenBudgetWithWasm(
+    avgDamage,
+    remainingHp,
+    minimum,
+    KILL_ESTIMATE_PESSIMISM,
+    MAX_TOKEN_MULTIPLIER,
+    officerTarget
+  )
+  if (budget) return budget
+
+  const conservativeAvgDamage = avgDamage * KILL_ESTIMATE_PESSIMISM
+  const tokensNeeded =
+    conservativeAvgDamage > 0
+      ? Math.ceil(remainingHp / conservativeAvgDamage)
+      : minimum
+  const modelRequiredTokens = Math.max(minimum, tokensNeeded)
+  const officerCap =
+    officerTarget === null ? null : Math.max(1, Math.trunc(officerTarget))
+  const uncappedMaxTokens = Math.max(
+    minimum,
+    tokensNeeded * MAX_TOKEN_MULTIPLIER
+  )
+  return {
+    minTokens: officerCap === null ? minimum : Math.min(minimum, officerCap),
+    requiredTokens:
+      officerCap === null
+        ? modelRequiredTokens
+        : Math.min(modelRequiredTokens, officerCap),
+    maxTokens:
+      officerCap === null
+        ? uncappedMaxTokens
+        : Math.min(uncappedMaxTokens, officerCap),
+    modelRequiredTokens,
+    officerCap
+  }
+}
+
+function activeEncounters(stage: BossStageEntry) {
+  if (stage.encounters.main.remainingHp <= 0) return []
+  const targets = []
+  for (const slot of ['main', 'prime1', 'prime2'] as const) {
+    const enc = stage.encounters[slot]
+    if (!enc || (slot !== 'main' && !(enc.remainingHp > 0))) continue
+    const isPrime = slot !== 'main'
+    targets.push({
+      enc,
+      slot,
+      isPrime,
+      id: `${stage.stageCode}_${slot}`,
+      bossName: enc.bossName,
+      stageCode: stage.stageCode,
+      // Both prime slots use the same history category in unified assignments.
+      encounterId: isPrime ? 1 : 0,
+      remainingHp: enc.remainingHp,
+      officerTarget:
+        enc.budgetSource === 'officer_target' &&
+        typeof enc.budgetTokens === 'number' &&
+        enc.budgetTokens > 0
+          ? enc.budgetTokens
+          : null
+    })
+  }
+  return targets
+}
 
 const PRIORITY_RANK_PRIME = 0
 const PRIORITY_RANK_MAIN = 1
@@ -138,7 +232,30 @@ export function orchestrateMultiStage(args: {
   const strongPlayers = players.filter((p) => p.tier === 'strong')
   const hardStages = bossSequence.filter((s) => s.difficulty === 'hard')
 
-  if (strongPlayers.length > 0 && hardStages.length > 0) {
+  const shouldReserve = strongPlayers.length > 0 && hardStages.length > 0
+  // Duplicate player IDs share a budget in the TypeScript pass.
+  const reservations =
+    shouldReserve &&
+    isWasmSolverLoaded() &&
+    Object.keys(budgets).length === players.length
+      ? reserveStrongTokensWithWasm(
+          strongPlayers.map((p) => budgets[p.playerId]!.totalTokens),
+          hardStages.flatMap(({ stageCode }) =>
+            strongPlayers.map(
+              (p) => p.avgDamageByStage[stageCode] ?? p.overallAvgDamage
+            )
+          ),
+          options.strongReservationFraction
+        )
+      : null
+
+  if (reservations) {
+    for (const [i, player] of strongPlayers.entries()) {
+      const budget = budgets[player.playerId]!
+      budget.reserved = reservations[i]!
+      budget.available -= budget.reserved
+    }
+  } else if (shouldReserve) {
     const reservationPerStage = Math.ceil(
       (strongPlayers.length * options.strongReservationFraction) /
         hardStages.length
@@ -172,6 +289,31 @@ export function orchestrateMultiStage(args: {
 
   const stageAssignments: StageAssignment[] = []
   let totalTokensPlanned = 0
+  const active = bossSequence.map(activeEncounters)
+  const projectionsByEncounter = unifiedEncounters(
+    damageModel,
+    players.map((p) => p.playerId),
+    active.flat(),
+    makeDamageTargetKey,
+    options.minTokensPerBoss,
+    KILL_ESTIMATE_PESSIMISM,
+    MAX_TOKEN_MULTIPLIER
+  )
+  const stageSolves =
+    projectionsByEncounter && currentTokensByPlayer && stageStartSecondsByIndex
+      ? solveProjectedStages(
+          players,
+          budgets,
+          currentTokensByPlayer,
+          bossSequence,
+          stageStartSecondsByIndex,
+          active,
+          projectionsByEncounter,
+          MAX_TOKENS_PER_PLAYER_PER_BOSS
+        )
+      : null
+  const fallbackPlayers = stageSolves ? [] : players
+  let nextEncounter = 0
 
   for (let stageIdx = 0; stageIdx < bossSequence.length; stageIdx++) {
     const stage = bossSequence[stageIdx]!
@@ -182,11 +324,38 @@ export function orchestrateMultiStage(args: {
       ? (stageStartSecondsByIndex![stageIdx] ?? 0)
       : 0
 
-    const solverPlayers: SolverPlayer[] = players
-      .map((player) => {
+    const isHardStage = stage.difficulty === 'hard'
+    const stageTokens =
+      !stageSolves && physicalCapEnabled
+        ? stagePlayerTokensWithWasm(
+            () => {
+              const rows = new Float64Array(players.length * 4)
+              players.forEach(({ playerId }, i) => {
+                const budget = budgets[playerId]
+                rows[4 * i] = budget?.available ?? 0
+                rows[4 * i + 1] = budget?.reserved ?? 0
+                rows[4 * i + 2] = currentTokensByPlayer![playerId] ?? 0
+                rows[4 * i + 3] = budget?.allocated ?? 0
+              })
+              return rows
+            },
+            isHardStage,
+            stageStartSeconds,
+            MAX_TOKENS,
+            TWELVE_HOURS_IN_SECONDS
+          )
+        : null
+
+    const solverPlayers: SolverPlayer[] = fallbackPlayers
+      .map((player, i) => {
+        if (stageTokens)
+          return {
+            id: player.playerId,
+            name: player.displayName,
+            maxTokens: stageTokens[i]!
+          }
         const budget = budgets[player.playerId]
         const available = budget?.available ?? 0
-        const isHardStage = stage.difficulty === 'hard'
         const effectiveTokens = isHardStage
           ? available + (budget?.reserved ?? 0)
           : available
@@ -215,94 +384,72 @@ export function orchestrateMultiStage(args: {
 
     const solverBosses: SolverBoss[] = []
     const targetCaps: StageTargetCapNote[] = []
-    const encounters: Array<{
-      enc: BossStageEntry['encounters']['main']
-      id: string
-      slot: 'main' | 'prime1' | 'prime2'
-      isPrime: boolean
-    }> = [
-      {
-        enc: stage.encounters.main,
-        id: `${stage.stageCode}_main`,
-        slot: 'main',
-        isPrime: false
-      },
-      ...(stage.encounters.prime1 && stage.encounters.prime1.remainingHp > 0
-        ? [
-            {
-              enc: stage.encounters.prime1,
-              id: `${stage.stageCode}_prime1`,
-              slot: 'prime1' as const,
-              isPrime: true
-            }
-          ]
-        : []),
-      ...(stage.encounters.prime2 && stage.encounters.prime2.remainingHp > 0
-        ? [
-            {
-              enc: stage.encounters.prime2,
-              id: `${stage.stageCode}_prime2`,
-              slot: 'prime2' as const,
-              isPrime: true
-            }
-          ]
-        : [])
-    ]
-
-    for (const { enc, id, slot, isPrime } of encounters) {
-      if (enc.remainingHp <= 0) continue
-      // Counting no-history players as zero inflates requiredTokens.
-      let damageSum = 0
-      let damageCount = 0
-      for (const p of players) {
-        const est = estimateDamage(damageModel, {
-          playerId: p.playerId,
-          bossName: enc.bossName,
-          stageCode: stage.stageCode,
-          encounterId: isPrime ? 1 : 0
-        })
-        if (est.expectedDamage != null && est.expectedDamage > 0) {
-          damageSum += est.expectedDamage
-          damageCount += 1
+    const encounters = active[stageIdx]!
+    // Include players without tokens in the mean. Missing damage omits an edge.
+    const scores: Record<string, Record<string, number>> = Object.fromEntries(
+      fallbackPlayers.map(({ playerId }) => [playerId, {}])
+    )
+    const encounterBudgets = []
+    if (projectionsByEncounter) {
+      for (const { id } of encounters) {
+        const row = projectionsByEncounter[nextEncounter++]!
+        encounterBudgets.push(row.budget)
+        if (stageSolves) continue
+        for (const [column, { playerId }] of players.entries()) {
+          const value = row.damage[column]!
+          // estimateDamage selects strictly positive signals or returns null.
+          if (value > 0) scores[playerId]![id] = value
         }
       }
-      const avgDamage = damageCount > 0 ? damageSum / damageCount : 0
-
-      const conservativeAvgDamage = avgDamage * KILL_ESTIMATE_PESSIMISM
-      const tokensNeeded =
-        conservativeAvgDamage > 0
-          ? Math.ceil(enc.remainingHp / conservativeAvgDamage)
-          : options.minTokensPerBoss
-
-      const modelRequiredTokens = Math.max(
-        options.minTokensPerBoss,
-        tokensNeeded
+    } else {
+      const rows = encounters.map(
+        ({
+          id,
+          bossName,
+          stageCode,
+          encounterId,
+          remainingHp,
+          officerTarget
+        }) => {
+          const damage = players.map(({ playerId }) => {
+            const { expectedDamage } = estimateDamage(damageModel, {
+              playerId,
+              bossName,
+              stageCode,
+              encounterId
+            })
+            if (expectedDamage != null) scores[playerId]![id] = expectedDamage
+            return expectedDamage ?? 0
+          })
+          return { damage, remainingHp, officerTarget }
+        }
       )
-
-      // Only officer targets cap the solver; officer intent beats the minimum.
-      const officerCap =
-        enc.budgetSource === 'officer_target' &&
-        typeof enc.budgetTokens === 'number' &&
-        enc.budgetTokens > 0
-          ? Math.max(1, Math.trunc(enc.budgetTokens))
-          : null
-
-      const requiredTokens =
-        officerCap !== null
-          ? Math.min(modelRequiredTokens, officerCap)
-          : modelRequiredTokens
-      const minTokens =
-        officerCap !== null
-          ? Math.min(options.minTokensPerBoss, officerCap)
-          : options.minTokensPerBoss
-      const uncappedMaxTokens = Math.max(
-        options.minTokensPerBoss,
-        tokensNeeded * 2
+      encounterBudgets.push(
+        ...(stageEncounterTokenBudgetsWithWasm(
+          rows,
+          options.minTokensPerBoss,
+          KILL_ESTIMATE_PESSIMISM,
+          MAX_TOKEN_MULTIPLIER
+        ) ??
+          rows.map(({ damage, remainingHp, officerTarget }) =>
+            encounterTokenBudget(
+              damage,
+              remainingHp,
+              options.minTokensPerBoss,
+              officerTarget
+            )
+          ))
       )
-      const maxTokens =
-        officerCap !== null
-          ? Math.min(uncappedMaxTokens, officerCap)
-          : uncappedMaxTokens
+    }
+
+    for (const [i, { enc, id, slot, isPrime }] of encounters.entries()) {
+      const {
+        minTokens,
+        requiredTokens,
+        maxTokens,
+        modelRequiredTokens,
+        officerCap
+      } = encounterBudgets[i]!
 
       if (officerCap !== null && officerCap < modelRequiredTokens) {
         targetCaps.push({
@@ -314,6 +461,7 @@ export function orchestrateMultiStage(args: {
         })
       }
 
+      if (stageSolves) continue
       solverBosses.push({
         id,
         name: enc.bossName,
@@ -327,44 +475,41 @@ export function orchestrateMultiStage(args: {
       })
     }
 
-    // Null must be absent (not zero) so the solver skips the edge.
-    const scores: Record<string, Record<string, number | null>> = {}
-    for (const player of players) {
-      scores[player.playerId] = {}
-      for (const boss of solverBosses) {
-        const estimate = estimateDamage(damageModel, {
-          playerId: player.playerId,
-          bossName: boss.name,
-          stageCode: stage.stageCode,
-          encounterId: boss.isPrime ? 1 : 0
-        })
-        if (estimate.expectedDamage != null) {
-          const playerScores = scores[player.playerId]
-          if (playerScores) {
-            playerScores[boss.id] = estimate.expectedDamage
-          }
-        }
-      }
-    }
-
-    if (solverPlayers.length === 0 || solverBosses.length === 0) {
+    if (
+      stageSolves
+        ? !stageSolves[stageIdx]
+        : solverPlayers.length === 0 || solverBosses.length === 0
+    ) {
       warnings.push(
         `No players or bosses for stage ${stage.stageCode} loop ${stage.loopIndex}`
       )
       continue
     }
 
-    const solverResult = solveAssignments({
-      players: solverPlayers,
-      bosses: solverBosses,
-      scores
-    })
+    const solverResult =
+      stageSolves?.[stageIdx] ??
+      solveAssignments({
+        players: solverPlayers,
+        bosses: solverBosses,
+        scores
+      })
 
+    const totals = new Map<
+      string,
+      { projectedDamage: number; tokensPlanned: number }
+    >()
     for (const assignment of solverResult.assignments) {
+      const sum = totals.get(assignment.bossId) ?? {
+        projectedDamage: 0,
+        tokensPlanned: 0
+      }
+      sum.projectedDamage += assignment.tokens * assignment.score
+      sum.tokensPlanned += assignment.tokens
+      totals.set(assignment.bossId, sum)
+
       const budget = budgets[assignment.playerId]
       if (!budget) continue
 
-      const isHardStage = stage.difficulty === 'hard'
       if (isHardStage && budget.reserved > 0) {
         const fromReserved = Math.min(assignment.tokens, budget.reserved)
         budget.reserved -= fromReserved
@@ -386,14 +531,10 @@ export function orchestrateMultiStage(args: {
       isPrime: boolean
     ): StageEncounterProjection | null => {
       if (!enc || enc.remainingHp <= 0) return null
-      const encAssignments = solverResult.assignments.filter(
-        (a) => a.bossId === solverBossId
-      )
-      const projectedDamage = encAssignments.reduce(
-        (sum, a) => sum + a.tokens * a.score,
-        0
-      )
-      const tokensPlanned = encAssignments.reduce((sum, a) => sum + a.tokens, 0)
+      const { projectedDamage, tokensPlanned } = totals.get(solverBossId) ?? {
+        projectedDamage: 0,
+        tokensPlanned: 0
+      }
       return {
         bossName: enc.bossName,
         startingHp: enc.remainingHp,

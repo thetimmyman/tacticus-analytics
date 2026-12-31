@@ -3,6 +3,7 @@ import { fetchGuildTokensFast } from '@/app/api/discord/interactions/command-han
 import type { Supabase } from '@/app/api/discord/interactions/command-handlers/types'
 
 const mocks = vi.hoisted(() => ({
+  initNodeSolver: vi.fn().mockResolvedValue(false),
   decryptApiKey: vi.fn(),
   getCurrentGuildRaid: vi.fn(),
   getGuildRaidBySeason: vi.fn(),
@@ -26,7 +27,11 @@ vi.mock('@/app/lib/api/tacticus-client', () => ({
     getGuildRaidBySeason: mocks.getGuildRaidBySeason,
     getGuild: mocks.getGuild
   },
-  normalizeGuildRaidEntryTimestamps: <T>(entry: T) => entry
+  normalizeUnixTimestampSeconds: (seconds: number) => seconds
+}))
+
+vi.mock('@/app/lib/boss-assignments/init-node-solver', () => ({
+  initNodeSolver: mocks.initNodeSolver
 }))
 
 type SupabaseRow = Record<string, string | null> | null
@@ -67,6 +72,30 @@ describe('fetchGuildTokensFast empty-statuses fallback', () => {
     vi.clearAllMocks()
     mocks.decryptApiKey.mockResolvedValue('key')
     mocks.getGuildRaidBySeason.mockResolvedValue({ entries: [] })
+  })
+
+  it('initializes only after authorization and falls back before mapping invalid hits', async () => {
+    const blocked = supabaseWithTables({
+      guild_config: null,
+      player_mapping: []
+    })
+    expect(await fetchGuildTokensFast(blocked, 'TEST')).toBeNull()
+    expect(mocks.initNodeSolver).not.toHaveBeenCalled()
+    expect(mocks.getCurrentGuildRaid).not.toHaveBeenCalled()
+
+    const allowed = supabaseWithTables({
+      guild_config: { api_key_encrypted: 'enc' },
+      player_mapping: []
+    })
+    mocks.getCurrentGuildRaid.mockResolvedValue({
+      season: 1,
+      entries: [{ userId: 'a', startedOn: NaN }]
+    })
+    mocks.getGuild.mockResolvedValue({ members: [{ userId: 'a' }] })
+    expect(await fetchGuildTokensFast(allowed, 'TEST')).toBeNull()
+    expect(mocks.initNodeSolver).toHaveBeenCalledTimes(1)
+    expect(mocks.getGuildRaidBySeason).not.toHaveBeenCalled()
+    expect(allowed.from).toHaveBeenCalledTimes(1)
   })
 
   it('returns null (falls back) when computed statuses are empty', async () => {

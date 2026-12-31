@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { getSwapBatch } from '@/app/lib/meta/server-swaps'
+import { registerWasmSolver } from '@/packages/solver-core/src/wasmLoader'
 import {
+  scanTeamUpgrades,
   calculateCommonMembers,
   calculateSimilarityScore,
   buildCommonMembersMatrix,
@@ -592,5 +595,134 @@ describe('team-progression', () => {
       expect(json.edges[0]).toHaveLength(2)
       expect(json.edges[0]).toEqual([2, 1])
     })
+  })
+})
+
+describe('direct one-swap search', () => {
+  const current = 'A, B, C, D, E + F'
+  const row = (team_composition: string, damage_p90 = 150) => ({
+    team_composition,
+    damage_p90,
+    attack_count: 7,
+    meta_team: 'Sample'
+  })
+  const teams = [
+    row(current, 50),
+    row(current, 100),
+    row('a, B, c, D, G, g + F'),
+    row('A, B, C, D, E + H'),
+    row('a,b,c,d,e'),
+    row('a,b,c,d,e,g,h'),
+    row('a,b,c,d,e,f,g'),
+    row('a,b,c,d,e,z', 100),
+    row('a,b,c,d,e,x', 90),
+    row('a,b,c,d,x,y')
+  ]
+  it('keeps sorted metadata, exact first baseline, ties and deduplicated swaps', () => {
+    const paths = scanTeamUpgrades(teams, current)
+    expect(paths).toEqual(findUpgradePaths(createTeamDAG(teams), current))
+    expect(paths).toMatchObject([
+      {
+        from: { damageP90: 100 },
+        to: {
+          id: 1,
+          heroes: ['a', 'B', 'c', 'D', 'G', 'g'],
+          mow: 'F',
+          attackCount: 7,
+          metaTeam: 'Sample'
+        },
+        swappedOut: 'e',
+        swappedIn: 'g',
+        damageIncrease: 50,
+        percentIncrease: 50
+      },
+      { to: { id: 2 }, swappedOut: 'f', swappedIn: 'h' }
+    ])
+    expect(scanTeamUpgrades(teams, 'a,b,c,d,e + f')[0]).toMatchObject({
+      from: { id: 0, heroes: ['a', 'b', 'c', 'd', 'f'], mow: null },
+      damageIncrease: 150,
+      percentIncrease: 0
+    })
+    expect(scanTeamUpgrades(teams, 'a,b,c,d,e')).toEqual([])
+  })
+
+  afterEach(() => registerWasmSolver(null))
+
+  it('keeps the original node ranks across duplicate baselines and cutoff ties', async () => {
+    const sample = [
+      row('irrelevant', 100),
+      ...teams,
+      ...Array.from({ length: 512 }, (_, i) => row('other' + i, i % 90))
+    ]
+    const rank = vi.fn(() => new Uint32Array([8, 3, 4, 5, 6, 7, 10]))
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      upgrade_candidates: rank
+    })
+    const batch = await getSwapBatch()
+    expect(scanTeamUpgrades(teams, current, batch)).toEqual(
+      scanTeamUpgrades(teams, current)
+    )
+    expect(rank).not.toHaveBeenCalled()
+    const expected = scanTeamUpgrades(sample, current)
+    expect(scanTeamUpgrades(sample, current, batch)).toEqual(expected)
+    expect(rank).toHaveBeenCalledWith(
+      Float64Array.from(sample, (t) => t.damage_p90),
+      2
+    )
+    rank.mockReturnValue(new Uint32Array([8, 3, 3, 5, 6, 7, 10]))
+    expect(scanTeamUpgrades(sample, current, batch)).toEqual(expected)
+  })
+
+  it('compares 100 candidates in one numeric batch and matches the DAG result', async () => {
+    const sample = Array.from({ length: 100 }, (_, i) =>
+      row('A, B, C, D, E + Unit' + i)
+    )
+    const run = vi.fn((offsets: Uint32Array, units: Uint32Array) => {
+      expect(offsets).toEqual(
+        Uint32Array.from({ length: 101 }, (_, i) => 6 * i)
+      )
+      expect(units).toEqual(
+        Uint32Array.from(sample.flatMap((_, i) => [1, 2, 3, 4, 5, 7 + i]))
+      )
+      return Uint32Array.from(sample.flatMap((_, i) => [6, 7 + i]))
+    })
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      team_swaps: run
+    })
+    const batch = vi.fn(await getSwapBatch())
+    const result = scanTeamUpgrades(sample, current, batch)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(batch.mock.results[0]?.value).toHaveLength(100)
+    expect(result).toEqual(findUpgradePaths(createTeamDAG(sample), current))
+    expect(result).toHaveLength(100)
+  })
+
+  it.each([
+    [
+      'trap',
+      () => {
+        throw new WebAssembly.RuntimeError('trap')
+      }
+    ],
+    ['short', () => new Uint32Array([5, 7])],
+    ['invalid later pair', () => new Uint32Array([5, 7, 6, 99])],
+    ['wrong member', () => new Uint32Array([5, 7, 1, 8])],
+    ['missing swap', () => new Uint32Array([5, 7, 0, 0])],
+    ['wrong buffer', () => [5, 7, 6, 8] as unknown as Uint32Array]
+  ] as const)('falls back for the entire batch on %s', async (_, reply) => {
+    const run = vi.fn(reply)
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      team_swaps: run
+    })
+    const sample = teams.slice(0, 4)
+    const batch = vi.fn(await getSwapBatch())
+    expect(scanTeamUpgrades(sample, current, batch)).toEqual(
+      scanTeamUpgrades(sample, current)
+    )
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(batch.mock.results[0]?.value).toBeNull()
   })
 })

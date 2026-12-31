@@ -93,10 +93,15 @@ describe('server-side session cookie writers enforce Secure and SameSite', () =>
         getSession: vi.fn(async () => ({
           data: { session: { access_token: 'live' } }
         })),
-        getUser: vi.fn(async () => ({
-          data: { user: { id: 'user-1', user_metadata: {} } },
-          error: null
-        }))
+        getUser: vi.fn(async () => {
+          captured!.cookies.setAll([
+            { name: 'sb-session', value: 'v', options: { httpOnly: false } }
+          ])
+          return {
+            data: { user: { id: 'user-1', user_metadata: {} } },
+            error: null
+          }
+        })
       }
     }
     vi.mocked(
@@ -107,18 +112,18 @@ describe('server-side session cookie writers enforce Secure and SameSite', () =>
     })
 
     const { GET } = await import('@/app/(auth)/auth/callback/route')
-    await GET(
+    const response = await GET(
       new Request('https://tacticusanalytics.com/auth/callback?next=%2Fhome')
     )
 
-    captured!.cookies.setAll([
-      { name: 'sb-session', value: 'v', options: { httpOnly: false } }
-    ])
-
-    expect(cookieStoreSet).toHaveBeenCalledWith(
-      'sb-session',
-      'v',
-      expect.objectContaining(HARDENED)
+    // Writes directly to response headers (never mutating Next.js's name-keyed cookieStore).
+    expect(cookieStoreSet).not.toHaveBeenCalled()
+    expect(response.headers.getSetCookie()).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /^sb-session=v;.*Domain=\.tacticusanalytics\.com.*Secure.*SameSite=Lax$/i
+        )
+      ])
     )
   })
 })

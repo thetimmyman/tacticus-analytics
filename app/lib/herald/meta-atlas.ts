@@ -1,4 +1,6 @@
 import 'server-only'
+import { initNodeSolver } from '../boss-assignments/init-node-solver'
+import { eligibleSeedBatch, selectSeedRows } from './seed-selection'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { SEASON_CONFIGS } from '@/app/lib/loki/season-configs'
 import { createComponentLogger } from '@/app/lib/logging'
@@ -93,7 +95,7 @@ const listCandidateSeasonsDesc = async (
   return sortSeasonsDesc(Array.from(seen)).slice(0, maxSeasons)
 }
 
-interface MultiSeasonRow extends MetaAtlasRow {
+export interface MultiSeasonRow extends MetaAtlasRow {
   season: string
 }
 
@@ -178,15 +180,7 @@ export const fetchHeraldSeedFromMetaAtlas = async (
     rarities
   )
 
-  // Each slot is a different fight: never pool a boss's L3 data into L2.
-  const groups = new Map<string, MultiSeasonRow[]>()
-  for (const row of rows) {
-    const key = `${row.boss_type}|${row.encounter_index}|${row.rarity}|${row.set_num}`
-    const list = groups.get(key) ?? []
-    list.push(row)
-    groups.set(key, list)
-  }
-
+  if (eligibleSeedBatch(rows.length, topN)) await initNodeSolver()
   const seasonIdx = seasonOrderIndex(seasonsToTry)
 
   const teamToBossIds = new Map<string, Set<string>>()
@@ -194,44 +188,19 @@ export const fetchHeraldSeedFromMetaAtlas = async (
   const seasonsWithData = new Set<string>()
   let sampledRowsTotal = 0
 
-  for (const bossRows of groups.values()) {
-    bossRows.sort((a, b) => {
-      const aIdx = seasonIdx.get(a.season) ?? Number.MAX_SAFE_INTEGER
-      const bIdx = seasonIdx.get(b.season) ?? Number.MAX_SAFE_INTEGER
-      if (aIdx !== bIdx) return aIdx - bIdx
-      const ap = a.damage_p90 ?? -1
-      const bp = b.damage_p90 ?? -1
-      if (bp !== ap) return bp - ap
-      return (b.attack_count ?? 0) - (a.attack_count ?? 0)
-    })
-
-    const newestSeason = bossRows[0]?.season
-    if (!newestSeason) continue
-    const newestRows = bossRows.filter((r) => r.season === newestSeason)
-
-    // Dedupe by meta_team (rows are per team_hash); rows are sorted, so first-seen is best.
-    const bestRowPerTeam = new Map<string, MultiSeasonRow>()
-    for (const row of newestRows) {
-      if (!bestRowPerTeam.has(row.meta_team))
-        bestRowPerTeam.set(row.meta_team, row)
+  for (const row of selectSeedRows(rows, seasonIdx, topN)) {
+    seasonsWithData.add(row.season)
+    const bossId = buildHeraldBossId(row.boss_type, row.encounter_index)
+    if (!KNOWN_BOSS_IDS.has(bossId)) {
+      aggregatedUnmapped.add(
+        `${row.boss_type}_E${row.encounter_index} (${row.sub_boss_name})`
+      )
+      continue
     }
-    const topRows = Array.from(bestRowPerTeam.values()).slice(0, topN)
-
-    seasonsWithData.add(newestSeason)
-
-    for (const row of topRows) {
-      const bossId = buildHeraldBossId(row.boss_type, row.encounter_index)
-      if (!KNOWN_BOSS_IDS.has(bossId)) {
-        aggregatedUnmapped.add(
-          `${row.boss_type}_E${row.encounter_index} (${row.sub_boss_name})`
-        )
-        continue
-      }
-      const set = teamToBossIds.get(row.meta_team) ?? new Set<string>()
-      set.add(bossId)
-      teamToBossIds.set(row.meta_team, set)
-      sampledRowsTotal += 1
-    }
+    const set = teamToBossIds.get(row.meta_team) ?? new Set<string>()
+    set.add(bossId)
+    teamToBossIds.set(row.meta_team, set)
+    sampledRowsTotal += 1
   }
 
   const teams: HeraldSeededTeam[] = Array.from(teamToBossIds.entries())

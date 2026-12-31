@@ -1,3 +1,7 @@
+import {
+  plannerBatch,
+  type SolverWasmModule
+} from '@tacticus/solver-core/wasmLoader'
 import type { StageKillDurationMedian } from './stage-timing'
 
 export interface SavedStageTimingRow {
@@ -20,7 +24,7 @@ function integer(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value)
 }
 
-function historyTime(value: unknown): number | null {
+function historyTime(value: unknown, days: Set<string>): number | null {
   if (typeof value !== 'string' || value.length > 64) return null
   const parts =
     /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(
@@ -37,16 +41,87 @@ function historyTime(value: unknown): number | null {
     Number(parts[6] ?? 0) > 59
   )
     return null
-  const calendar = new Date(`${parts[1]}T00:00:00Z`)
+  // Calendar validity depends on the local date text, not the UTC offset.
+  const day = parts[1]!
+  if (!days.has(day)) {
+    const calendar = new Date(`${day}T00:00:00Z`)
+    if (
+      !Number.isFinite(calendar.getTime()) ||
+      calendar.toISOString().slice(0, 10) !== day
+    )
+      return null
+    days.add(day)
+  }
   const at = Date.parse(value)
+  return Number.isSafeInteger(at) && at >= 0 ? at : null
+}
+
+function stageName(stage: number) {
+  return `${stage >= 5 ? 'M' : 'L'}${(stage % 5) + 1}`
+}
+
+function batchMedians(
+  run: NonNullable<SolverWasmModule['saved_stage_medians']>,
+  rows: Float64Array,
+  current: number,
+  asOf: number
+) {
+  let output: Float64Array
+  try {
+    output = run(rows, current)
+  } catch {
+    return null
+  }
+  const count = rows.length / 4
   if (
-    !Number.isFinite(calendar.getTime()) ||
-    calendar.toISOString().slice(0, 10) !== parts[1] ||
-    !Number.isSafeInteger(at) ||
-    at < 0
+    !(output instanceof Float64Array) ||
+    output[0] !== count ||
+    output.length > count + 1 ||
+    (output.length - 1) % 3
   )
     return null
-  return at
+  const medians = new Map<string, StageKillDurationMedian>()
+  let samples = 0
+  let previous = -1
+  let active = false
+  for (let i = 1; i < output.length; i += 3) {
+    const index = output[i]!
+    const medianSeconds = output[i + 1]!
+    const sampleCount = output[i + 2]!
+    if (!Number.isInteger(index) || index < 0 || index >= count) return null
+    const isCurrent = rows[index * 4] === current
+    if (isCurrent && !active) {
+      previous = -1
+      active = true
+    }
+    samples += sampleCount
+    if (
+      active !== isCurrent ||
+      index <= previous ||
+      !Number.isFinite(medianSeconds) ||
+      medianSeconds <= 0 ||
+      medianSeconds > (isCurrent ? asOf : WINDOW_MS) / 1000 ||
+      !Number.isInteger(sampleCount) ||
+      sampleCount < 1 ||
+      (isCurrent && sampleCount !== 1) ||
+      samples * 3 > count
+    )
+      return null
+    previous = index
+    const stageCode = stageName(rows[index * 4 + 1]!)
+    const loopIndex = rows[index * 4 + 2]!
+    const key = `${stageCode}|${loopIndex}`
+    const source = isCurrent ? 'current_season' : 'rolling_window'
+    if (medians.get(key)?.source === source) return null
+    medians.set(key, {
+      stageCode,
+      loopIndex,
+      medianSeconds,
+      sampleCount,
+      source
+    })
+  }
+  return medians
 }
 
 /** Mirrors the canonical duration-median grouping, using supplied signed rows
@@ -72,9 +147,14 @@ export function buildSavedStageKillDurationMedians(args: {
   )
     return invalid()
   const currentSeason = Number(args.season)
-  const asOfMs = historyTime(args.asOf)
+  const days = new Set<string>()
+  const asOfMs = historyTime(args.asOf, days)
   if (asOfMs === null) return invalid()
   const windowStart = asOfMs - WINDOW_MS
+  const batch =
+    args.rows.length >= 1024 ? plannerBatch('saved_stage_medians') : null
+  const packed = batch ? new Float64Array(args.rows.length * 4) : null
+  let offset = 0
   const occurrences = new Map<
     string,
     {
@@ -87,6 +167,25 @@ export function buildSavedStageKillDurationMedians(args: {
     }
   >()
   const latest = new Map<number, number>()
+  function add(season: number, stage: number, loopIndex: number, at: number) {
+    const stageCode = stageName(stage)
+    const key = `${season}:${stageCode}:${loopIndex}`
+    const occurrence = occurrences.get(key)
+    if (occurrence) {
+      occurrence.first = Math.min(occurrence.first, at)
+      occurrence.last = Math.max(occurrence.last, at)
+      occurrence.attempts++
+    } else
+      occurrences.set(key, {
+        season,
+        stageCode,
+        loopIndex,
+        first: at,
+        last: at,
+        attempts: 1
+      })
+    latest.set(season, Math.max(latest.get(season) ?? at, at))
+  }
   for (const row of args.rows) {
     if (
       !record(row) ||
@@ -104,7 +203,7 @@ export function buildSavedStageKillDurationMedians(args: {
     )
       return invalid()
     const season = Number(row.Season)
-    const at = historyTime(row.startedOn)
+    const at = historyTime(row.startedOn, days)
     if (at === null) return invalid()
     if (
       at > asOfMs ||
@@ -112,23 +211,24 @@ export function buildSavedStageKillDurationMedians(args: {
       (season < currentSeason && at < windowStart)
     )
       continue
-    const stageCode = `${row.rarity.toLowerCase().startsWith('mythic') ? 'M' : 'L'}${row.set + 1}`
-    const key = `${season}:${stageCode}:${row.loopIndex}`
-    const occurrence = occurrences.get(key)
-    if (occurrence) {
-      occurrence.first = Math.min(occurrence.first, at)
-      occurrence.last = Math.max(occurrence.last, at)
-      occurrence.attempts++
-    } else
-      occurrences.set(key, {
-        season,
-        stageCode,
-        loopIndex: row.loopIndex,
-        first: at,
-        last: at,
-        attempts: 1
-      })
-    latest.set(season, Math.max(latest.get(season) ?? at, at))
+    const stage = row.set + (/^m/i.test(row.rarity) ? 5 : 0)
+    if (packed) {
+      packed[offset++] = season
+      packed[offset++] = stage
+      packed[offset++] = row.loopIndex
+      packed[offset++] = at
+    } else add(season, stage, row.loopIndex, at)
+  }
+  if (packed && batch) {
+    const result = batchMedians(
+      batch,
+      packed.subarray(0, offset),
+      currentSeason,
+      asOfMs
+    )
+    if (result) return result
+    for (let i = 0; i < offset; i += 4)
+      add(packed[i]!, packed[i + 1]!, packed[i + 2]!, packed[i + 3]!)
   }
   const groups = new Map<
     string,

@@ -1,13 +1,10 @@
+import { summarizeWarActivity } from './war-activity'
 import {
   TOTAL_WAR_DURATION_MS,
   buildBattlePayload,
   buildZonesFromActivityLogs,
-  calculateScoresFromZones,
-  calculateWarScores,
   computeSeasonAndWarNumber,
   computeSeasonAndWarNumberFromStart,
-  extractBattlefieldLevelFromActivityLogs,
-  extractLogTimestamps,
   formatZoneDisplayName,
   generateDeterministicId,
   isNonEmptyString,
@@ -308,7 +305,20 @@ export async function convertSnapshotPayload(
     }
   }
 
-  const timestamps = extractLogTimestamps(activityLogs)
+  const {
+    timestamps,
+    activityScores,
+    zoneScores,
+    battlefieldLevel: activityLevel
+  } = summarizeWarActivity(
+    activityLogs,
+    zones,
+    ourPlayerIds,
+    ourTeamIndex,
+    !rebuiltFromActivityLogs,
+    logger,
+    ctx.warmSolver
+  )
 
   const startDate = toIsoFromEpochMs(snapshot.startsOn) ?? timestamps.start
 
@@ -319,20 +329,6 @@ export async function convertSnapshotPayload(
   }
 
   endDate = endDate ?? timestamps.end
-
-  const activityScores = calculateWarScores(
-    activityLogs,
-    ourTeamIndex,
-    ourPlayerIds,
-    logger
-  )
-
-  const zoneScores = calculateScoresFromZones(
-    zones,
-    ourPlayerIds,
-    ourTeamIndex,
-    logger
-  )
 
   const computedScores = {
     ourScore: Math.max(activityScores.ourScore, zoneScores.ourScore),
@@ -363,7 +359,7 @@ export async function convertSnapshotPayload(
   const battlefieldLevel =
     typeof ourTeam?.desiredBattlefieldLevel === 'number'
       ? ourTeam.desiredBattlefieldLevel
-      : extractBattlefieldLevelFromActivityLogs(activityLogs)
+      : activityLevel
 
   let lastGuildWarEventId: number | undefined =
     typeof moduleData.lastGuildWarEventId === 'number'

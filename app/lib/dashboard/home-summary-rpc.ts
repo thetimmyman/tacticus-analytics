@@ -1,5 +1,5 @@
 import { getTokenUsage } from '@/app/lib/data/token-usage'
-import { getTokenUsageOverlay } from '@/app/lib/data/token-usage-overlay'
+import { getPersonalTokenAvailability } from '@/app/lib/data/token-usage-overlay'
 import {
   tokenIdentityKey,
   uniqueTokenRows
@@ -289,22 +289,27 @@ export async function getLandingPageRpcData(
       20 + (profile.display_name ? 20 : 0) + (hasPlayerApiKey ? 20 : 0)
   }
 
-  const overlay = await measure('home-rpc.getTokenUsageOverlay', () =>
-    getTokenUsageOverlay(profile.guild_code!, season)
-  )
-  const personalOverlay = uniqueTokenRows(overlay).get(personalKey ?? '')
+  const personalOverlay = personalEntry
+    ? await measure('home-rpc.getTokenUsageOverlay', () =>
+        getPersonalTokenAvailability(
+          supabase,
+          profile.guild_code!,
+          personalEntry
+        )
+      )
+    : undefined
   const tokenData: LandingPageData['tokenData'] =
     personalEntry && personalOverlay
       ? {
           guildRaid: {
-            current: personalOverlay.tokens_available ?? 0,
+            current: personalOverlay.tokensAvailable ?? 0,
             max: 3,
-            nextInSeconds: personalOverlay.token_next_in_seconds ?? null
+            nextInSeconds: personalOverlay.tokenNextSeconds ?? null
           },
           bombs: {
-            current: personalOverlay.bombs_available_live ?? 0,
+            current: personalOverlay.bombsAvailable ?? 0,
             max: 1,
-            nextInSeconds: personalOverlay.bomb_next_in_seconds ?? null
+            nextInSeconds: personalOverlay.bombNextSeconds ?? null
           }
         }
       : undefined

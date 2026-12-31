@@ -716,9 +716,73 @@
       "detail": "Tracks hosted season recap posts to Discord; the local desktop sends no scheduled Discord messages."
     },
     {
+      "file": "20261229120000_eot_gr_data_user_history_covering_index.sql",
+      "reason": "hosted-service-integration"
+    },
+    {
       "file": "20261229143000_season_end_reminders.sql",
       "reason": "production-app-schema",
       "detail": "Only the hosted scheduler posts season end reminders to Discord."
+    },
+    {
+      "file": "20261229210000_player_cluster_standing_guild_index.sql",
+      "reason": "production-app-schema",
+      "detail": "Lets the hosted database find a cluster's raid rows by index; results are unchanged and the local desktop holds too little raid data to need it."
+    },
+    {
+      "file": "20261229220000_war_meta_insights_skip_unchanged.sql",
+      "reason": "hosted-service-integration",
+      "detail": "Changes the hourly pg_cron rebuild of War Room meta counts, which the desktop bootstrap does not have."
+    },
+    {
+      "file": "20261229230000_eot_gr_data_skip_unchanged_resync.sql",
+      "reason": "production-app-schema",
+      "detail": "Stops hosted guild syncs rewriting unchanged raid rows; the local desktop has no edge-function sync."
+    },
+    {
+      "file": "20261230000000_incremental_cluster_season_rankings.sql",
+      "reason": "production-app-schema",
+      "detail": "Replaces the hosted cluster rankings materialized view with a table refreshed per season and cluster; the local desktop has no cluster rankings."
+    },
+    {
+      "file": "20261230010000_refresh_meta_atlas_only_when_changed.sql",
+      "reason": "production-app-schema",
+      "detail": "Tracks changed raid rows so the hosted Meta Atlas job recomputes only changed seasons; the local desktop has no Meta Atlas refresh."
+    },
+    {
+      "file": "20261230020000_incremental_cluster_boss_averages.sql",
+      "reason": "production-app-schema",
+      "detail": "Replaces the hosted cluster boss averages materialized view with a table refreshed per season and cluster; the local desktop keeps its own view."
+    },
+    {
+      "file": "20261230030000_public_stats_season_totals.sql",
+      "reason": "production-app-schema",
+      "detail": "Keeps per-season raid totals for the hosted public stats; the local desktop has no public stats page."
+    },
+    {
+      "file": "20261230040000_guild_snapshot_veteran_probes.sql",
+      "reason": "production-app-schema",
+      "detail": "Speeds up the hosted Explore guild snapshot refresh; the local desktop has no veteran counting across guilds."
+    },
+    {
+      "file": "20261230050000_sync_queue_provider_hold_index.sql",
+      "reason": "production-app-schema",
+      "detail": "Indexes the hosted sync queue rows that carry a provider hold; the local desktop has no queue worker."
+    },
+    {
+      "file": "20261230060000_global_leaderboard_totals_first.sql",
+      "reason": "production-app-schema",
+      "detail": "Speeds up the hosted public leaderboard; the local desktop has no public home page."
+    },
+    {
+      "file": "20261230070000_roster_snapshot_changed_rows_only.sql",
+      "reason": "production-app-schema",
+      "detail": "Stops hosted roster saves locking unchanged heroes; the local desktop keeps its own import path."
+    },
+    {
+      "file": "20261230080000_achievement_inputs.sql",
+      "reason": "production-app-schema",
+      "detail": "Lets a hosted raid sync skip members with nothing new; the local desktop evaluates one player on request."
     }
   ]
 }

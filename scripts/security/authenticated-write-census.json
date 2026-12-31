@@ -111,7 +111,7 @@
         },
         {
           "file": "app/lib/sync/worker-jobs/validation-sync.ts",
-          "line": 39,
+          "line": 50,
           "verb": "delete",
           "client": "SERVICE(param-type)"
         },
@@ -2724,7 +2724,7 @@
       "committed_write_sites": [
         {
           "file": "app/lib/sync/worker-jobs/validation-sync.ts",
-          "line": 58,
+          "line": 69,
           "verb": "upsert",
           "client": "SERVICE(param-type)"
         }

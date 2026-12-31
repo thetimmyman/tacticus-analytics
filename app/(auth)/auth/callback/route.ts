@@ -3,7 +3,13 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { serverEnv } from '@tacticus/app-core/server-env'
 import { authConfig } from '@/app/lib/auth/config'
-import { hardenSessionCookieOptions } from '@/app/lib/auth/session-cookies'
+import {
+  createServerSessionCookieHandler,
+  parseCookieEntries,
+  reconcileSessionCookies,
+  resolveSessionCookieDomainFromUrl,
+  serializeSessionCookie
+} from '@/app/lib/auth/session-cookies'
 import { featureFlags } from '@/app/lib/utils/feature-flags'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
 import { createComponentLogger, generateRequestId } from '@/app/lib/logging'
@@ -73,7 +79,8 @@ async function ensureDiscordProfileSynced(
   user: User | null,
   options: {
     freshDiscordOAuth?: boolean
-    cookieStore?: Awaited<ReturnType<typeof cookies>>
+    sealedRelinkState?: string
+    onClearRelinkState?: () => void
   } = {}
 ): Promise<void> {
   if (!featureFlags.discordAuth || !user) return
@@ -81,28 +88,27 @@ async function ensureDiscordProfileSynced(
   const claims = extractDiscordIdentityClaims(user)
   if (!claims?.discordUserId) return
 
-  if (options.freshDiscordOAuth && options.cookieStore) {
-    const sealedState = options.cookieStore.get(
-      DISCORD_RELINK_STATE_COOKIE
-    )?.value
-    if (sealedState) {
-      try {
-        await activatePendingDiscordRelink(supabase, user, sealedState)
-        options.cookieStore.delete(DISCORD_RELINK_STATE_COOKIE)
-      } catch (activationError) {
-        // Discard state only when proven invalid, expired or stale; transient failures keep it.
-        if (
-          activationError instanceof DiscordRelinkActivationError &&
-          activationError.discardState
-        ) {
-          options.cookieStore.delete(DISCORD_RELINK_STATE_COOKIE)
-        }
-        logger.error(
-          { activationError, userId: user.id },
-          '[Auth Callback] Discord generation activation failed'
-        )
-        throw activationError
+  if (options.freshDiscordOAuth && options.sealedRelinkState) {
+    try {
+      await activatePendingDiscordRelink(
+        supabase,
+        user,
+        options.sealedRelinkState
+      )
+      options.onClearRelinkState?.()
+    } catch (activationError) {
+      // Discard state only when proven invalid, expired or stale; transient failures keep it.
+      if (
+        activationError instanceof DiscordRelinkActivationError &&
+        activationError.discardState
+      ) {
+        options.onClearRelinkState?.()
       }
+      logger.error(
+        { activationError, userId: user.id },
+        '[Auth Callback] Discord generation activation failed'
+      )
+      throw activationError
     }
   }
 
@@ -173,14 +179,34 @@ const NO_STORE_HEADERS: Record<string, string> = {
 }
 
 export async function GET(request: Request) {
-  const response = await handleCallback(request)
+  const extraSetCookies: string[] = []
+  let getSessionSetCookies: () => string[] = () => []
+  const response = await handleCallback(request, {
+    extraSetCookies,
+    registerSessionCookieSource: (getter) => {
+      getSessionSetCookies = getter
+    }
+  })
   for (const [key, value] of Object.entries(NO_STORE_HEADERS)) {
     response.headers.set(key, value)
+  }
+  const existing = new Set(response.headers.getSetCookie())
+  for (const serialized of [...getSessionSetCookies(), ...extraSetCookies]) {
+    if (!existing.has(serialized)) {
+      response.headers.append('Set-Cookie', serialized)
+      existing.add(serialized)
+    }
   }
   return response
 }
 
-async function handleCallback(request: Request) {
+async function handleCallback(
+  request: Request,
+  cookieHooks: {
+    extraSetCookies: string[]
+    registerSessionCookieSource: (getter: () => string[]) => void
+  }
+): Promise<NextResponse> {
   let callbackSupabase: SupabaseClient | null = null
   let sessionCreatedByCallback = false
 
@@ -249,10 +275,42 @@ async function handleCallback(request: Request) {
     }
 
     const cookieStore = await cookies()
-    // Cookie domain only in production (cross-subdomain auth); localhost uses the origin.
-    const isLocalhost =
-      origin.includes('localhost') || origin.includes('127.0.0.1')
-    const cookieDomain = isLocalhost ? undefined : '.tacticusanalytics.com'
+    // Cookie domain only when the origin belongs to the configured apex (cross-subdomain auth).
+    const cookieDomain = resolveSessionCookieDomainFromUrl(origin)
+    const storageKey = authConfig.session.storageKey
+    const rawCookieHeader = request.headers.get('cookie')
+    const rawEntries = rawCookieHeader
+      ? parseCookieEntries(rawCookieHeader)
+      : cookieStore.getAll()
+    const initialReconciled = reconcileSessionCookies(rawEntries, storageKey)
+    const cookieHandler = createServerSessionCookieHandler({
+      storageKey,
+      initialReconciled,
+      cookieDomain,
+      hostOrOrigin: origin
+    })
+    cookieHooks.registerSessionCookieSource(() =>
+      cookieHandler.getPendingSetCookies()
+    )
+
+    const readRequestCookie = (name: string): string | undefined =>
+      rawEntries.find((entry) => entry.name === name)?.value ??
+      cookieStore.get(name)?.value
+    const sealedRelinkState = readRequestCookie(DISCORD_RELINK_STATE_COOKIE)
+    const onClearRelinkState = () => {
+      // Emit deletion directly on response.headers rather than mutating Next.js's
+      // mutable cookie store, which would collapse same-name session Set-Cookie headers.
+      cookieHooks.extraSetCookies.push(
+        serializeSessionCookie(DISCORD_RELINK_STATE_COOKIE, '', {
+          path: '/',
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: process.env.NODE_ENV === 'production',
+          maxAge: 0,
+          expires: new Date(0)
+        })
+      )
+    }
 
     // Internal URL keeps traffic on the Docker network (avoids external DNS).
     const supabase = createServerClient(
@@ -260,26 +318,15 @@ async function handleCallback(request: Request) {
       serverEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
       {
         auth: {
-          storageKey: authConfig.session.storageKey
+          storageKey
         },
+        ...(cookieDomain ? { cookieOptions: { domain: cookieDomain } } : {}),
         cookies: {
           getAll() {
-            return cookieStore.getAll()
+            return cookieHandler.getAll()
           },
-          setAll(cookiesToSet) {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(
-                name,
-                value,
-                hardenSessionCookieOptions(
-                  {
-                    ...options,
-                    ...(cookieDomain && { domain: cookieDomain })
-                  },
-                  origin
-                )
-              )
-            )
+          setAll(cookiesToSet, responseHeaders) {
+            cookieHandler.applySetAll(cookiesToSet, responseHeaders)
           }
         }
       }
@@ -325,7 +372,8 @@ async function handleCallback(request: Request) {
         // A manual Discord link from /profile arrives with a session and skips the sync below.
         await ensureDiscordProfileSynced(supabase, user, {
           freshDiscordOAuth: Boolean(code && provider === 'discord'),
-          cookieStore
+          sealedRelinkState,
+          onClearRelinkState
         })
         return postSignInRedirect(supabase, user, origin, finalNext)
       }
@@ -358,9 +406,7 @@ async function handleCallback(request: Request) {
     sessionCreatedByCallback = Boolean(exchangeData.session)
 
     if (sessionError) {
-      const hasCodeVerifier = Boolean(
-        cookieStore.get('sb-code-verifier')?.value
-      )
+      const hasCodeVerifier = Boolean(readRequestCookie('sb-code-verifier'))
       telemetryLogger.warn(
         {
           event: 'session_exchange_failed',
@@ -409,7 +455,8 @@ async function handleCallback(request: Request) {
         if (!isRecovery) {
           await ensureDiscordProfileSynced(supabase, user, {
             freshDiscordOAuth: Boolean(code && provider === 'discord'),
-            cookieStore
+            sealedRelinkState,
+            onClearRelinkState
           })
         }
         return postSignInRedirect(supabase, user, origin, finalNext)
@@ -420,7 +467,7 @@ async function handleCallback(request: Request) {
         sessionError.message?.includes('validation_failed')
       ) {
         // Email links opened outside the PKCE flow; try a stored verifier.
-        const codeVerifier = cookieStore.get('sb-code-verifier')?.value
+        const codeVerifier = readRequestCookie('sb-code-verifier')
 
         if (!codeVerifier) {
           // No verifier: likely an expired or re-clicked email link.
@@ -467,7 +514,8 @@ async function handleCallback(request: Request) {
           if (!isRecovery) {
             await ensureDiscordProfileSynced(supabase, user, {
               freshDiscordOAuth: Boolean(code && provider === 'discord'),
-              cookieStore
+              sealedRelinkState,
+              onClearRelinkState
             })
           }
           return postSignInRedirect(supabase, user, origin, finalNext)
@@ -530,7 +578,8 @@ async function handleCallback(request: Request) {
       // In-process so the access token never crosses a fetch boundary that logs could capture.
       await ensureDiscordProfileSynced(supabase, user, {
         freshDiscordOAuth: Boolean(code && provider === 'discord'),
-        cookieStore
+        sealedRelinkState,
+        onClearRelinkState
       })
     }
 

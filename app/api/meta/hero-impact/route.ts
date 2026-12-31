@@ -2,10 +2,10 @@ import { NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import {
-  createTeamDAG,
-  findUpgradePaths,
+  scanTeamUpgrades,
   type TeamData
 } from '@/app/lib/meta/team-progression'
+import { getSwapBatch } from '@/app/lib/meta/server-swaps'
 import { getUserAccessLevels } from '@/app/lib/services/feature-release-service'
 import { requireFeatureAccess } from '@/app/lib/services/feature-access-gate'
 import { createComponentLogger } from '@/app/lib/logging'
@@ -242,6 +242,7 @@ export const POST = withErrorHandler(async (request: Request) => {
 
     const heroImpactMap = new Map<string, BossImpact[]>()
 
+    let swapBatch: Awaited<ReturnType<typeof getSwapBatch>>
     for (const [bossKey, playerTeam] of playerTeamsByBoss) {
       const metaTeams = metaByBoss.get(bossKey) || []
       const displayName =
@@ -249,8 +250,12 @@ export const POST = withErrorHandler(async (request: Request) => {
 
       if (metaTeams.length < 2) continue
 
-      const dag = createTeamDAG(metaTeams, { minCommonMembers: 5 })
-      const upgrades = findUpgradePaths(dag, playerTeam.composition)
+      swapBatch ??= await getSwapBatch()
+      const upgrades = scanTeamUpgrades(
+        metaTeams,
+        playerTeam.composition,
+        swapBatch
+      )
 
       for (const upgrade of upgrades) {
         const heroName = upgrade.swappedIn

@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 import { NextRequest, NextResponse } from 'next/server'
@@ -14,11 +16,12 @@ import {
 import { getActiveProgressionConfig } from '@/app/lib/boss-assignments/progression-config'
 import { computeRemainingBossSequence } from '@/app/lib/boss-assignments/season-sequence'
 import { classifyPlayers } from '@/app/lib/boss-assignments/player-classifier'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { orchestrateMultiStage } from '@/app/lib/boss-assignments/unified-orchestrator'
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
-  computeRosterEncounterDamagePerToken,
+  rosterEncounterMeans,
   type DamageRecord
 } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import {
@@ -58,6 +61,7 @@ import {
 } from '@/app/lib/boss-assignments/target-token-season'
 
 export const dynamic = 'force-dynamic'
+export const runtime = 'nodejs'
 
 // Whole-raid token floor for recently synced players: MAX_TOKENS + one regen per 12h (~28-29),
 // default 28 without Loki config. Read once at module load: a duration change needs a restart.
@@ -284,9 +288,9 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         damageDealt: row.damageDealt ?? 0
       }))
 
-    const damageModel = buildDamageModel(damageRecords, {
-      referenceAt: new Date().toISOString()
-    })
+    const referenceAt = new Date().toISOString()
+    await initNodeSolver()
+    const damageModel = buildDamageModel(damageRecords, { referenceAt })
 
     const guildAvgTokenDamage = computeMeanDamagePerBattle(damageRecords)
 
@@ -307,12 +311,8 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         prime2RemainingHp: snapshot.encounters.prime2.remainingHp
       },
       skippedPrimes,
-      encounterDamagePerToken: (target) =>
-        computeRosterEncounterDamagePerToken(
-          damageModel,
-          rosterPlayerIds,
-          target
-        ),
+      encounterMeans: (target) =>
+        rosterEncounterMeans(damageModel, rosterPlayerIds, target),
       officerTargets
     })
 

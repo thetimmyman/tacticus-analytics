@@ -66,11 +66,11 @@ const WEBHOOK_TYPES: Destination[] = [
   {
     type: 'season_summary',
     name: 'Season summary',
-    description: 'Post awards and member standings when a season ends.',
+    description: 'Post awards and recap images when a season ends.',
     icon: Award,
     thread: true,
     testMessage: (guildName) =>
-      `[Test] ${guildName} season summary webhook is connected. Awards, boss results and member standings will post here after each season ends.`
+      `[Test] ${guildName} season summary webhook is connected. Images of the awards, bosses, loops and member standings will post here after each season ends.`
   },
   {
     type: 'boss_assignments',

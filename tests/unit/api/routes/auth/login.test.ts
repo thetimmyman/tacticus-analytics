@@ -27,6 +27,13 @@ vi.mock('@/app/lib/auth', () => {
   }
 })
 
+vi.mock('@/app/lib/auth/server', () => ({
+  createRouteAuthClient: vi.fn(async () => ({
+    client: { auth: {} },
+    applyCookies: <T>(response: T) => response
+  }))
+}))
+
 vi.mock(
   '@tacticus/app-core/logger',
   () => import('@/tests/helpers/logger-mock')
@@ -151,10 +158,13 @@ describe('POST /api/auth/login', () => {
       })
       await POST(request)
 
-      expect(signInWithPassword).toHaveBeenCalledWith({
-        email: 'test@example.com',
-        password: 'password123'
-      })
+      expect(signInWithPassword).toHaveBeenCalledWith(
+        {
+          email: 'test@example.com',
+          password: 'password123'
+        },
+        expect.anything()
+      )
     })
 
     it('ignores legacy rememberMe field in request body', async () => {
@@ -171,10 +181,13 @@ describe('POST /api/auth/login', () => {
       })
       await POST(request)
 
-      expect(signInWithPassword).toHaveBeenCalledWith({
-        email: 'test@example.com',
-        password: 'password123'
-      })
+      expect(signInWithPassword).toHaveBeenCalledWith(
+        {
+          email: 'test@example.com',
+          password: 'password123'
+        },
+        expect.anything()
+      )
     })
   })
 

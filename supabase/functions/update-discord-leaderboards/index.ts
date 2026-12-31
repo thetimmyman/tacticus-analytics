@@ -27,10 +27,9 @@ import { normalizeGuildCode } from '../_shared/guild-code.ts'
 import {
   delay,
   formatLeaderboardTimestamp,
-  formatTeam,
+  topFive,
   getSortedBossKeys,
-  groupBattlesByBoss,
-  type LeaderboardBattleRow
+  indexLeaderboards
 } from './leaderboard-helpers.ts'
 import {
   buildClusterWebhookMap,
@@ -296,6 +295,12 @@ serve(async (req) => {
         }
         const { emojiMap, bossMap, playerNameMap, labelMap } =
           await (references ??= loadReferences())
+        const boards = indexLeaderboards(
+          battleData,
+          activeGuilds,
+          currentCluster,
+          emojiMap
+        )
         const guildResults = new Map()
         let clusterSkipped = 0
         let clusterUpdated = 0
@@ -320,11 +325,7 @@ serve(async (req) => {
           console.log(
             `\n🔄 Processing guild ${guildCode} (${guildData.name}) in cluster ${clusterLabel}`
           )
-          const bossBattles = groupBattlesByBoss(
-            battleData,
-            guildCode,
-            currentCluster
-          )
+          const bossBattles = boards.guilds.get(guildCode)!
           const sortedBossKeys = getSortedBossKeys(bossBattles)
           // Throw on error: an empty map makes every boss look new, reposting the set
           // and orphaning the old one in Discord. The work_queue retries instead.
@@ -419,9 +420,7 @@ serve(async (req) => {
             }
             const battles = bossBattles.get(bossKey)
             if (!battles) continue
-            const sortedBattles = Array.from(battles.values())
-              .sort((a, b) => b.damageDealt - a.damageDealt)
-              .slice(0, 5) // Top 5
+            const sortedBattles = topFive(battles)
             if (sortedBattles.length === 0) continue
             const firstEntry = sortedBattles[0]
             const mappingKey = `${firstEntry.type}_${firstEntry.encounterIndex}`
@@ -460,7 +459,7 @@ serve(async (req) => {
               )
               contentForHash += `${rankPrefix} ${entry.damageDealt.toLocaleString()}**`
               contentForHash += ` - ${resolvedName}\n`
-              contentForHash += `Team: ${formatTeam(entry.heroDetails, entry.machineOfWarDetails, emojiMap)}\n`
+              contentForHash += `Team: ${boards.team(entry)}\n`
             }
             const contentHash = await crypto.subtle.digest(
               'SHA-256',
@@ -694,11 +693,7 @@ serve(async (req) => {
             logger.info(
               `[update-discord-leaderboards] Processing cluster-wide leaderboards for ${clusterDisplayName}`
             )
-            const clusterBossBattles = groupBattlesByBoss(
-              battleData,
-              null,
-              currentCluster
-            )
+            const clusterBossBattles = boards.cluster
             const sortedClusterBossKeys = getSortedBossKeys(clusterBossBattles)
             // Throw on error, as in the per-guild path.
             const {
@@ -795,9 +790,7 @@ serve(async (req) => {
               }
               const battles = clusterBossBattles.get(bossKey)
               if (!battles) continue
-              const sortedBattles = Array.from(battles.values())
-                .sort((a, b) => b.damageDealt - a.damageDealt)
-                .slice(0, 5) // Top 5 for cluster-wide (same as guild)
+              const sortedBattles = topFive(battles)
               if (sortedBattles.length === 0) continue
               const firstEntry = sortedBattles[0]
               const mappingKey = `${firstEntry.type}_${firstEntry.encounterIndex}`
@@ -828,7 +821,7 @@ serve(async (req) => {
                   labelMap
                 )
                 contentForHash += `${rankPrefix} ${entry.damageDealt.toLocaleString()}** - ${guildName} - ${resolvedName}\n`
-                contentForHash += `Team: ${formatTeam(entry.heroDetails, entry.machineOfWarDetails, emojiMap)}\n`
+                contentForHash += `Team: ${boards.team(entry)}\n`
               }
               const contentHash = await crypto.subtle.digest(
                 'SHA-256',

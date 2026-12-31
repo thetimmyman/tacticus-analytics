@@ -1,3 +1,4 @@
+import { groupBattles } from './history-index'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createComponentLogger } from '@/app/lib/logging'
 const logger = createComponentLogger(
@@ -11,6 +12,7 @@ import type {
 } from './types'
 
 export interface BulkQueryResult {
+  battles: ReturnType<typeof groupBattles>['battles']
   playerData: HistoricalDataRow[]
   guildAvgRpcData: GuildAvgRpcRow[]
   guildPlayerScoresData: GuildScoreRpcRow[]
@@ -129,13 +131,7 @@ export async function executeBulkQueries(
   }
 
   // Neither batch result includes its guild. Keep both with their query scope.
-  const seasonsByGuild = new Map<string, Set<string>>()
-  for (const { Guild, Season } of playerData) {
-    const code = Guild?.trim()
-    if (!Season || !code || code === guildCode) continue
-    if (!seasonsByGuild.has(code)) seasonsByGuild.set(code, new Set())
-    seasonsByGuild.get(code)?.add(Season)
-  }
+  const { battles, seasonsByGuild } = groupBattles(playerData, guildCode)
   const transferHistory = await Promise.all(
     [...seasonsByGuild].map(
       async ([code, played]): Promise<GuildHistoryRows> => {
@@ -164,6 +160,7 @@ export async function executeBulkQueries(
   const playerTokenData: HistoricalDataRow[] = playerTokenResult.data || []
 
   return {
+    battles,
     playerData,
     guildAvgRpcData,
     guildPlayerScoresData,

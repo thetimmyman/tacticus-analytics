@@ -1,15 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi
+} from 'vitest'
 
 // Drives the real client module and the locked Sentry SDK's own global
 // rejection handler (not a hand-set mechanism) in both listener orders.
-// happy-dom always runs property handlers such as window.onunhandledrejection
-// after addEventListener listeners, so the global-first order calls the SDK's
-// installed handler before dispatching to the app listeners. The native
-// browser spec covers the same orders in Chromium.
+// Sentry registers its global rejection handler via addEventListener after
+// initChunkReloadListeners(); for global-first, move the chunk listener behind
+// the SDK listener so native dispatch runs the SDK first. The native browser
+// spec covers the same orders in Chromium.
 
-const { sentEvents, processedOrder } = vi.hoisted(() => ({
+const { sentEvents, processedOrder, sdkInitState } = vi.hoisted(() => ({
   sentEvents: [] as Array<Record<string, unknown>>,
-  processedOrder: [] as string[]
+  processedOrder: [] as string[],
+  sdkInitState: { active: false }
 }))
 
 vi.mock('@sentry/nextjs', async () => {
@@ -18,28 +27,34 @@ vi.mock('@sentry/nextjs', async () => {
   return {
     ...actual,
     captureRouterTransitionStart: vi.fn(),
-    init: (options: Parameters<typeof actual.init>[0]) =>
-      actual.init({
-        ...options,
-        transport: () => ({
-          send: async (envelope) => {
-            for (const item of envelope[1]) {
-              if (
-                Array.isArray(item) &&
-                item[0] &&
-                typeof item[0] === 'object' &&
-                (item[0] as { type?: unknown }).type === 'event' &&
-                item[1] &&
-                typeof item[1] === 'object'
-              ) {
-                sentEvents.push(item[1] as Record<string, unknown>)
+    init: (options: Parameters<typeof actual.init>[0]) => {
+      sdkInitState.active = true
+      try {
+        return actual.init({
+          ...options,
+          transport: () => ({
+            send: async (envelope) => {
+              for (const item of envelope[1]) {
+                if (
+                  Array.isArray(item) &&
+                  item[0] &&
+                  typeof item[0] === 'object' &&
+                  (item[0] as { type?: unknown }).type === 'event' &&
+                  item[1] &&
+                  typeof item[1] === 'object'
+                ) {
+                  sentEvents.push(item[1] as Record<string, unknown>)
+                }
               }
-            }
-            return { statusCode: 200 }
-          },
-          flush: async () => true
+              return { statusCode: 200 }
+            },
+            flush: async () => true
+          })
         })
-      })
+      } finally {
+        sdkInitState.active = false
+      }
+    }
   }
 })
 
@@ -53,10 +68,18 @@ const BUILD = 'build-order-test'
 const GUARD_KEY = `tacticus_chunk_reload_${BUILD}`
 
 describe('chunk reload telemetry at the window event boundary', () => {
+  type TrackedListener = [
+    string,
+    EventListenerOrEventListenerObject,
+    boolean | AddEventListenerOptions | undefined
+  ]
   const originalLocation = window.location
   const originalAddEventListener = window.addEventListener.bind(window)
-  const trackedListeners: Array<[string, EventListenerOrEventListenerObject]> =
-    []
+  const originalRemoveEventListener = window.removeEventListener.bind(window)
+  const appListeners: TrackedListener[] = []
+  // Sentry's global instrumentation registers window listeners once per process
+  // via maybeInstrument(); keep them across tests and remove them in afterAll.
+  const sdkListeners: TrackedListener[] = []
   let reloadMock: ReturnType<typeof vi.fn>
   let navigateController: AbortController | null = null
   let cancelPendingFallback: (() => void) | undefined
@@ -67,11 +90,12 @@ describe('chunk reload telemetry at the window event boundary', () => {
     sentEvents.length = 0
     processedOrder.length = 0
     sessionStorage.clear()
-    // Track every window listener the fresh module instances add so each test
-    // starts with no listeners from an earlier module instance.
+    // Track window listeners so app listeners are removed between tests while
+    // Sentry's one-time global instrumentation listeners stay registered.
     vi.spyOn(window, 'addEventListener').mockImplementation(
       (type: string, listener: EventListenerOrEventListenerObject, opts) => {
-        trackedListeners.push([type, listener])
+        const target = sdkInitState.active ? sdkListeners : appListeners
+        target.push([type, listener, opts])
         originalAddEventListener(type, listener, opts)
       }
     )
@@ -92,8 +116,8 @@ describe('chunk reload telemetry at the window event boundary', () => {
     const sentry = await import('@sentry/nextjs')
     await sentry.getClient()?.close(0)
     vi.mocked(window.addEventListener).mockRestore()
-    for (const [type, listener] of trackedListeners.splice(0)) {
-      window.removeEventListener(type, listener)
+    for (const [type, listener, opts] of appListeners.splice(0)) {
+      originalRemoveEventListener(type, listener, opts)
     }
     delete (window as { navigation?: unknown }).navigation
     navigateController = null
@@ -102,6 +126,12 @@ describe('chunk reload telemetry at the window event boundary', () => {
       configurable: true,
       value: originalLocation
     })
+  })
+
+  afterAll(() => {
+    for (const [type, listener, opts] of sdkListeners.splice(0)) {
+      originalRemoveEventListener(type, listener, opts)
+    }
   })
 
   function installReloadBehaviour(behaviour: ReloadBehaviour) {
@@ -129,11 +159,22 @@ describe('chunk reload telemetry at the window event boundary', () => {
     })
   }
 
-  let listenerOrder: ListenerOrder = 'chunk-first'
-
   async function loadClient(order: ListenerOrder) {
-    listenerOrder = order
     await import('@/instrumentation-client')
+    const appRejectionListeners = appListeners.filter(
+      ([type]) => type === 'unhandledrejection'
+    )
+    const sdkRejectionListeners = sdkListeners.filter(
+      ([type]) => type === 'unhandledrejection'
+    )
+    expect(appRejectionListeners.length).toBeGreaterThanOrEqual(1)
+    expect(sdkRejectionListeners.length).toBeGreaterThanOrEqual(1)
+    const trailing =
+      order === 'chunk-first' ? sdkRejectionListeners : appRejectionListeners
+    for (const [type, listener, opts] of trailing) {
+      originalRemoveEventListener(type, listener, opts)
+      originalAddEventListener(type, listener, opts)
+    }
     const sentry = await import('@sentry/nextjs')
     const chunkReload = await import('@/app/lib/client/chunk-reload')
     cancelPendingFallback = chunkReload.cancelUnrecoveredReloadFallback
@@ -150,19 +191,7 @@ describe('chunk reload telemetry at the window event boundary', () => {
   function dispatchRejection(reason: unknown) {
     const event = new Event('unhandledrejection')
     Object.defineProperty(event, 'reason', { value: reason })
-    if (listenerOrder === 'chunk-first') {
-      window.dispatchEvent(event)
-      return
-    }
-    const sdkHandler = window.onunhandledrejection
-    expect(typeof sdkHandler).toBe('function')
-    sdkHandler?.call(window, event as PromiseRejectionEvent)
-    window.onunhandledrejection = null
-    try {
-      window.dispatchEvent(event)
-    } finally {
-      window.onunhandledrejection = sdkHandler
-    }
+    window.dispatchEvent(event)
   }
 
   function staleChunkError(name = 'stale') {

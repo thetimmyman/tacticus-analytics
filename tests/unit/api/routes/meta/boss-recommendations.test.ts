@@ -114,6 +114,53 @@ describe('/api/meta/boss-recommendations', () => {
       })
     })
 
+    it('takes the stable live prefix before dropping duplicate or empty hashes', async () => {
+      const { registerWasmSolver } =
+        await import('@tacticus/solver-core/wasmLoader')
+      const rank = vi.fn(() => Uint32Array.of(0, 1, 2))
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '',
+        atlas_rank: rank
+      })
+      try {
+        mockSupabase.from.mockReturnValue({
+          select: vi.fn().mockReturnThis(),
+          ilike: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          gte: vi.fn().mockReturnThis(),
+          order: vi.fn().mockReturnThis(),
+          limit: vi.fn().mockResolvedValue({ data: [] }),
+          maybeSingle: vi.fn().mockResolvedValue({ data: null })
+        })
+        mockSupabase.rpc.mockResolvedValue({
+          data: Array.from({ length: 4097 }, (_, i) => ({
+            boss_type: i === 0 ? 'Other' : 'Sample Boss',
+            team_hash: i === 3 ? null : i < 3 ? 'same' : 'later',
+            damage_p90: 100,
+            damage_avg: i,
+            rarity_set: 'L1'
+          }))
+        })
+        const response = await GET(
+          new Request(
+            'http://localhost/api/meta/boss-recommendations?boss_type=SampleBoss&limit=1'
+          )
+        )
+        const body = await response.json()
+        expect(body.source).toBe('live_aggregation')
+        expect(body.recommendations).toMatchObject([
+          { team_hash: 'same', damage_avg: 1 }
+        ])
+        expect(rank).toHaveBeenCalledWith(
+          Uint32Array.of(4096),
+          expect.any(Float64Array),
+          3
+        )
+      } finally {
+        registerWasmSolver(null)
+      }
+    })
+
     it('returns recommendations for valid boss_type', async () => {
       const request = new Request(
         'http://localhost/api/meta/boss-recommendations?boss_type=Hive_Tyrant'

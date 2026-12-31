@@ -59,7 +59,7 @@ function evaluateToken(
   return token
 }
 
-function secondsToString(seconds: number): string {
+export function secondsToString(seconds: number): string {
   const hours = Math.floor(seconds / 3600)
   const minutes = Math.floor((seconds % 3600) / 60)
 
@@ -108,15 +108,8 @@ export function calculateTokenAvailability(
     }
   }
 
-  const sortedTokenBattles = [...tokenBattles].sort((a, b) => {
-    const aTime = new Date(a.startedOn).getTime()
-    const bTime = new Date(b.startedOn).getTime()
-    return aTime - bTime
-  })
-
-  let tokenStatus: TokenStatus
-
-  if (sortedTokenBattles.length === 0) {
+  if (tokenBattles.length === 0) {
+    let tokenStatus: TokenStatus
     if (seasonStart) {
       const seasonStartTimestamp = Math.floor(seasonStart.getTime() / 1000)
 
@@ -157,23 +150,45 @@ export function calculateTokenAvailability(
     }
   }
 
+  const sortedTokenBattles = tokenBattles.sort((a, b) => {
+    const aTime = new Date(a.startedOn).getTime()
+    const bTime = new Date(b.startedOn).getTime()
+    return aTime - bTime
+  })
+  return {
+    ...replaySortedBattles(
+      sortedTokenBattles.map((battle) =>
+        Math.floor(new Date(battle.startedOn).getTime() / 1000)
+      ),
+      seasonStart,
+      now
+    ),
+    bombsAvailable,
+    bombCooldown,
+    bombNextSeconds,
+    dataSource: 'calculated',
+    lastBattleTime:
+      sortedTokenBattles[sortedTokenBattles.length - 1]?.startedOn || undefined
+  }
+}
+
+/** Nonempty battle history in ascending whole Unix seconds. */
+export function replaySortedBattles(
+  times: number[],
+  seasonStart: Date | undefined,
+  now: number
+) {
   // Battles predating seasonStart move the anchor back so regen never runs negative.
-  const firstBattleTimestamp = Math.floor(
-    new Date(sortedTokenBattles[0]?.startedOn ?? currentTime).getTime() / 1000
-  )
+  const firstBattleTimestamp = times[0]!
   const anchorTimestamp = seasonStart
     ? Math.min(Math.floor(seasonStart.getTime() / 1000), firstBattleTimestamp)
     : firstBattleTimestamp
-  tokenStatus = {
+  let tokenStatus = {
     count: INITIAL_TOKENS,
     refreshTime: anchorTimestamp
   }
 
-  sortedTokenBattles.forEach((battle) => {
-    const battleTimestamp = Math.floor(
-      new Date(battle.startedOn).getTime() / 1000
-    )
-
+  for (const battleTimestamp of times) {
     tokenStatus = evaluateToken(tokenStatus, battleTimestamp)
 
     // Spending never resets the regen timer; a reset would diverge from the SQL replay.
@@ -181,7 +196,7 @@ export function calculateTokenAvailability(
     if (tokenStatus.count < 0) {
       tokenStatus.count = 0
     }
-  })
+  }
 
   tokenStatus = evaluateToken(tokenStatus, now)
 
@@ -202,14 +217,8 @@ export function calculateTokenAvailability(
 
   return {
     tokensAvailable: Math.min(Math.max(0, tokenStatus.count), MAX_TOKENS),
-    bombsAvailable,
     tokenCooldown,
-    bombCooldown,
     tokenNextSeconds,
-    bombNextSeconds,
-    dataSource: 'calculated',
-    lastBattleTime:
-      sortedTokenBattles[sortedTokenBattles.length - 1]?.startedOn || undefined,
     tokenStatus
   }
 }

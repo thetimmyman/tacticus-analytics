@@ -1,3 +1,4 @@
+import { MIN_RECAP_BATTLES, recapScores } from './recap-scores'
 import {
   ladderOrdinal,
   levelCodeFrom
@@ -9,7 +10,6 @@ import {
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import {
   byPerformance,
-  main,
   median,
   memberGroups,
   topSquad,
@@ -73,104 +73,130 @@ function performance(hits: RaidHit[]) {
   return { players, avg }
 }
 
-function targetStats(id: number, set: RaidHit[]) {
-  const hits = set.filter((h) => h.encounterId === id)
-  const sides =
-    id === 0
-      ? [...new Set(set.filter((h) => !main(h)).map((h) => h.encounterId))]
-          .sort((a, b) => a - b)
-          .map((side) => {
-            const rows = set.filter((h) => h.encounterId === side)
-            return { name: identity(rows, side).name, tokens: rows.length }
-          })
-      : []
-  return {
-    tokens: hits.length,
-    damage: damage(hits),
-    median: median(hits),
-    best: best(hits),
-    sides,
-    ...topSquad(hits),
-    ...performance(hits)
+function targets(rows: RaidHit[]) {
+  const groups = new Map<number, RaidHit[]>()
+  for (const row of rows) {
+    const group = groups.get(row.encounterId)
+    if (group) group.push(row)
+    else groups.set(row.encounterId, [row])
   }
+  return new Map([...groups].sort(([a], [b]) => a - b))
 }
 
 export function seasonEncounters(
   battles: RaidHit[],
   loops: Loop[],
-  levels: readonly string[]
+  levels: readonly string[],
+  squadCache?: Map<string, string>
 ) {
-  // A first-pass fight may have no loop index. Group on the level first and
-  // only narrow to a pass after the overall totals have been established.
+  // Unindexed hits belong to the season even when no pass includes them.
   const byLevel = new Map<string, RaidHit[]>()
+  let hasSquadData = false
   for (const hit of battles) {
     const level = levelCodeFrom(hit.rarity, hit.set)
     if (!level) continue
+    hasSquadData ||= Boolean(hit.heroDetails)
     const group = byLevel.get(level) ?? []
     group.push(hit)
     byLevel.set(level, group)
   }
-  const ordered = [...byLevel].sort(
-    ([a], [b]) => (ladderOrdinal(b) ?? 0) - (ladderOrdinal(a) ?? 0)
-  )
-  const sets = ordered.map(([level, hits]) => {
-    const bosses = hits.filter(main)
-    const sides = [
-      ...new Set(hits.filter((h) => !main(h)).map((h) => h.encounterId))
-    ]
-      .sort((a, b) => a - b)
-      .map((id) => {
-        const rows = hits.filter((h) => h.encounterId === id)
-        return {
-          name: identity(rows, id).name,
-          tokens: rows.length,
-          median: median(rows)
+  const ordered = [...byLevel]
+    .sort(([a], [b]) => (ladderOrdinal(b) ?? 0) - (ladderOrdinal(a) ?? 0))
+    .map(([level, hits]) => {
+      const laps = new Map<number, RaidHit[]>()
+      if (levels.includes(level)) {
+        for (const hit of hits) {
+          if (hit.loopIndex == null) continue
+          const lap = laps.get(hit.loopIndex)
+          if (lap) lap.push(hit)
+          else laps.set(hit.loopIndex, [hit])
         }
+      }
+      const passes = loops.flatMap((loop) => {
+        const rows = laps.get(loop.number - 1)
+        return rows ? [{ ...loop, groups: targets(rows) }] : []
       })
+      return { level, hits, groups: targets(hits), passes }
+    })
+  const scores =
+    battles.length >= MIN_RECAP_BATTLES
+      ? recapScores(
+          ordered.flatMap(({ groups, passes }) => [
+            ...groups.values(),
+            ...passes.flatMap((pass) => [...pass.groups.values()])
+          ]),
+          squadCache,
+          hasSquadData
+        )
+      : null
+  function targetStats(id: number, groups: Map<number, RaidHit[]>) {
+    const hits = groups.get(id)!
+    const score = scores?.get(hits)
+    const sides =
+      id === 0
+        ? [...groups]
+            .filter(([side]) => side !== 0)
+            .map(([side, rows]) => ({
+              name: identity(rows, side).name,
+              tokens: rows.length
+            }))
+        : []
+    return {
+      tokens: hits.length,
+      damage: score?.damage ?? damage(hits),
+      best: score ? score.best : best(hits),
+      sides,
+      ...(score?.team ?? topSquad(hits, squadCache)),
+      ...(score?.performance ?? { median: median(hits), ...performance(hits) })
+    }
+  }
+  const sets = ordered.map(({ level, hits, groups }) => {
+    const bosses = groups.get(0) ?? []
+    const score = scores?.get(bosses)
+    const sides = [...groups]
+      .filter(([id]) => id !== 0)
+      .map(([id, rows]) => ({
+        name: identity(rows, id).name,
+        tokens: rows.length,
+        median: scores ? scores.get(rows)!.performance.median : median(rows)
+      }))
     return {
       level,
       ...identity(bosses, 0),
       main: bosses.length,
       side: hits.length - bosses.length,
-      damage: damage(hits),
-      median: median(bosses),
-      best: best(bosses),
+      damage: scores
+        ? [...groups.values()].reduce(
+            (n, rows) => n + scores.get(rows)!.damage,
+            0
+          )
+        : damage(hits),
+      median: score ? score.performance.median : median(bosses),
+      best: score ? score.best : best(bosses),
       sides,
-      ...topSquad(bosses)
+      ...(score?.team ?? topSquad(bosses, squadCache))
     }
   })
-  const bosses = ordered.flatMap(([level, hits]) => {
-    const ids = [...new Set(hits.map((h) => h.encounterId))].sort(
-      (a, b) => a - b
-    )
-    const passes = levels.includes(level)
-      ? loops.map((loop) => ({
-          ...loop,
-          hits: hits.filter((h) => h.loopIndex === loop.number - 1)
-        }))
-      : []
-    return ids.map((id) => ({
+  const bosses = ordered.flatMap(({ level, groups, passes }) =>
+    [...groups].map(([id, rows]) => ({
       key: level + ':' + id,
       level,
       id,
-      ...identity(
-        hits.filter((h) => h.encounterId === id),
-        id
-      ),
-      season: targetStats(id, hits),
+      ...identity(rows, id),
+      season: targetStats(id, groups),
       loops: passes.flatMap((pass) =>
-        pass.hits.some((h) => h.encounterId === id)
+        pass.groups.has(id)
           ? [
               {
                 number: pass.number,
                 complete: pass.complete,
-                stats: targetStats(id, pass.hits)
+                stats: targetStats(id, pass.groups)
               }
             ]
           : []
       )
     }))
-  })
+  )
   return { sets, bosses }
 }
 

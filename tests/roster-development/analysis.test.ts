@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import {
   analyzeRoster,
   normalizeUnitName,
@@ -8,6 +9,43 @@ import {
 const buildRoster = (heroes: string[]) => new Set(heroes.map(normalizeUnitName))
 
 describe('analyzeRoster', () => {
+  it('ranks all bosses together and preserves coverage and close-team ties', () => {
+    const teams = Array.from({ length: 16384 }, (_, i) => ({
+      boss_type: 'Boss' + (i % 2),
+      team_composition: ['A, B', 'A, C', 'C, D', 'A, B, C'][i % 4]!,
+      damage_p90: i % 5 || null,
+      damage_avg: i % 7,
+      attack_count: i
+    }))
+    const input = {
+      teams,
+      roster: buildRoster(['A', 'B']),
+      memberRosters: [buildRoster(['A', 'B']), buildRoster(['C'])]
+    }
+    const expected = analyzeRoster(input)
+    const rank = vi.fn(() => {
+      // The two interleaved bosses are packed in first-appearance order.
+      return Uint32Array.from(
+        ['Boss0', 'Boss1'].flatMap((boss, g) =>
+          expected.recommendations_by_boss
+            .find((b) => b.boss_type === boss)!
+            .lineups.map((row) => g * 8192 + Math.floor(row.attack_count! / 2))
+        )
+      )
+    })
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      atlas_rank: rank
+    })
+    try {
+      expect(analyzeRoster(input)).toEqual(expected)
+      expect(rank).toHaveBeenCalledTimes(1)
+      rank.mockReturnValue(new Uint32Array(16384))
+      expect(analyzeRoster(input)).toEqual(expected)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
   it('ranks missing heroes by impact', () => {
     const roster = buildRoster(['Eldryon', 'Bellator', 'Calandis'])
     const teams: MetaAtlasTeam[] = [
@@ -94,6 +132,50 @@ describe('lineup availability', () => {
     sub_boss_name: 'Abraxas'
   }
   const complete = ['Hero A', 'Hero B', 'Example Engine']
+  it('batches unit samples and preserves missing names and first boss order', () => {
+    const teams = Array.from({ length: 2048 }, (_, i) => ({
+      ...sample,
+      boss_type: i % 2 ? 'A' : 'B',
+      team_composition:
+        i % 2 ? 'Hero A, HERO B + Example Engine' : sample.team_composition,
+      damage_p90: i % 2 ? null : 0,
+      damage_avg: i % 4 === 1 ? 1.5 : null
+    }))
+    const roster = buildRoster(['Hero A', 'Example Engine'])
+    const member = new Set(roster)
+    const run = () => analyzeRoster({ teams, roster, memberRosters: [member] })
+    const expected = run()
+    const probes = vi.spyOn(member, 'has')
+    const record = [0, 2048, 1536, 768, 2, 0, 1]
+    const output = Float64Array.from([
+      ...record,
+      ...record,
+      ...record,
+      ...teams.map((_, i) => 3 * i + 1)
+    ])
+    const batch = vi.fn(() => output)
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      roster_samples: batch,
+      lineup_summary: () => Uint32Array.from({ length: 4096 }, (_, i) => i % 2)
+    })
+    try {
+      withMembers([complete])
+      withMembers([], teams)
+      expect(batch).not.toHaveBeenCalled()
+      expect(run()).toEqual(expected)
+      expect(batch).toHaveBeenCalledTimes(1)
+      expect(probes).toHaveBeenCalledTimes(3)
+      batch.mockReturnValueOnce(output.slice(0, -1))
+      expect(run()).toEqual(expected)
+      batch.mockImplementationOnce(() => {
+        throw new Error('trap')
+      })
+      expect(run()).toEqual(expected)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
   function withMembers(members: string[][], teams = [sample]) {
     return analyzeRoster({
       teams,
@@ -101,6 +183,103 @@ describe('lineup availability', () => {
       memberRosters: members.map(buildRoster)
     })
   }
+  it('packs shared units once including machines and rejects a corrupt batch', () => {
+    const teams = Array.from({ length: 100 }, () => sample)
+    const memberRosters = Array.from({ length: 30 }, (_, i) =>
+      buildRoster(i % 2 ? complete : complete.slice(0, 2))
+    )
+    const probes = memberRosters.map((member) => vi.spyOn(member, 'has'))
+    const probeCount = () =>
+      probes.reduce((sum, probe) => sum + probe.mock.calls.length, 0)
+    const run = () =>
+      analyzeRoster({ teams, memberRosters, roster: buildRoster(complete) })
+    const expected = run()
+    expect(probeCount()).toBe(9000)
+    for (const probe of probes) probe.mockClear()
+    const counts = Uint32Array.from({ length: 200 }, (_, i) => (i % 2 ? 0 : 15))
+    const batch = vi.fn(
+      (
+        _offsets: Uint32Array,
+        _units: Uint32Array,
+        _owned: Uint8Array,
+        _width: number
+      ) => counts
+    )
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      lineup_summary: batch
+    })
+    try {
+      expect(run()).toEqual(expected)
+      expect(batch).toHaveBeenCalledTimes(1)
+      expect(probeCount()).toBe(90)
+      const [offsets, units, owned, width] = batch.mock.calls[0]!
+      expect(width).toBe(30)
+      expect([...owned.slice(60)]).toEqual(
+        Array.from({ length: 30 }, (_, i) => i % 2)
+      )
+      expect(offsets.byteLength + units.byteLength + owned.byteLength).toBe(
+        1694
+      )
+      expect(counts.byteLength).toBe(800)
+      for (const invalid of [
+        [31, 0],
+        [0, 4],
+        [0, 0],
+        [1, 1]
+      ]) {
+        counts.set(invalid, 198)
+        expect(run()).toEqual(expected)
+      }
+      batch.mockReturnValueOnce(counts.slice(0, -1))
+      expect(run()).toEqual(expected)
+      batch.mockImplementationOnce(() => {
+        throw new Error('trap')
+      })
+      expect(run()).toEqual(expected)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('uses only the summary for tied teams and skips native work without readable rosters', () => {
+    const teams = [sample, { ...sample, team_composition: 'Hero B' }]
+    const members = [['Hero A', 'Hero B'], ['Example Engine'], []]
+    const expected = withMembers(members, teams)
+    const matrix = vi.fn(() => new Uint32Array())
+    const summary = vi.fn(() => Uint32Array.of(0, 1, 1, 0))
+    const legacy = {
+      solve_raid_assignments_json: () => '',
+      lineup_missing: matrix
+    }
+    registerWasmSolver(legacy)
+    try {
+      expect(withMembers(members, teams)).toEqual(expected)
+      registerWasmSolver({ ...legacy, lineup_summary: summary })
+      expect(
+        withMembers([], teams).recommendations_by_boss[0]?.lineups
+      ).toMatchObject([
+        { complete_rosters: 0, fewest_missing: null },
+        { complete_rosters: 0, fewest_missing: null }
+      ])
+      expect(summary).not.toHaveBeenCalled()
+      const report = withMembers(members, teams)
+      expect(report).toEqual(expected)
+      expect(report.recommendations_by_boss[0]?.lineups).toMatchObject([
+        {
+          composition: sample.team_composition,
+          complete_rosters: 0,
+          fewest_missing: 1
+        },
+        { composition: 'Hero B', complete_rosters: 1, fewest_missing: 0 }
+      ])
+      expect(summary).toHaveBeenCalledTimes(1)
+      expect(matrix).not.toHaveBeenCalled()
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
   it('keeps collective ownership separate from lineups held by a single roster', () => {
     const report = withMembers([['Hero A', 'Hero B'], ['Example Engine']])
     expect(report.coverage_by_boss[0]).toMatchObject({

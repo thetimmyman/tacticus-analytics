@@ -5,7 +5,7 @@ import {
   normalizeTimeZone,
   zonedTimeToUtc,
   type LocalDate
-} from '@/app/lib/boss-assignments/season-planner/time'
+} from './time.ts'
 import type { AvailabilityWindow } from '@/app/lib/boss-assignments/season-planner/availability'
 
 export interface SessionTemplate {

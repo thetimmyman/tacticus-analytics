@@ -1,11 +1,21 @@
+import {
+  groupCandidates,
+  shouldBatchGroups
+} from '@/app/lib/meta/optimizer-groups'
 import { NextRequest, NextResponse } from 'next/server'
 import { serviceDb } from '@/app/lib/db'
 import {
-  findUpgradePaths,
-  createTeamDAG,
+  scanTeamUpgrades,
   type TeamData
 } from '@/app/lib/meta/team-progression'
+import { getSwapBatch } from '@/app/lib/meta/server-swaps'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 import {
+  coverageIndex,
+  shouldBatchSelection,
+  selectLineups,
+  MIN_COVERAGE_COMPARISONS,
   parseTeamComposition,
   calculateCoverage
 } from '@/app/lib/meta/team-coverage'
@@ -339,29 +349,30 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
 
     if (metaError) throw metaError
 
-    const bossTeams: Record<string, typeof metaData> = {}
+    let bossTeams: Record<string, typeof metaData> = Object.create(null)
     const bossKeyToDisplayName: Record<string, string> = {}
 
-    for (const row of metaData || []) {
-      if (hasBossUnitIds) {
-        for (const unitId of requestedBossUnitIds) {
-          const expectedBossType = unitIdToBossType[unitId]
-          if (
-            row.boss_unit_id === unitId ||
-            (expectedBossType && row.boss_type === expectedBossType)
-          ) {
-            if (!bossTeams[unitId]) {
-              bossTeams[unitId] = []
-              bossKeyToDisplayName[unitId] =
-                bossDisplayNames[unitId] ||
-                getBossDisplayName(unitId, row.boss_type)
-            }
-            if (bossTeams[unitId].length < OPTIMIZER_LIMITS.maxTeamsPerBoss) {
-              bossTeams[unitId].push(row)
-            }
-          }
-        }
-      } else {
+    if (hasBossUnitIds) {
+      const rows = metaData ?? []
+      bossTeams = groupCandidates(
+        rows,
+        requestedBossUnitIds,
+        unitIdToBossType,
+        OPTIMIZER_LIMITS.maxTeamsPerBoss,
+        shouldBatchGroups(rows.length, requestedBossUnitIds.length) &&
+          (await initNodeSolver())
+          ? plannerBatch('optimizer_groups')
+          : null
+      )
+      for (const [unitId, teams] of Object.entries(bossTeams)) {
+        const first = teams[0]
+        if (!first) continue
+        bossKeyToDisplayName[unitId] =
+          bossDisplayNames[unitId] ||
+          getBossDisplayName(unitId, first.boss_type)
+      }
+    } else {
+      for (const row of metaData || []) {
         const bossKey = row.boss_type
         if (!bossTeams[bossKey]) {
           bossTeams[bossKey] = []
@@ -383,57 +394,75 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
         : Object.keys(bossTeams)
 
     const assignments: OptimizedAssignment[] = []
-    const usedHeroes = new Set<string>()
     const unassignedBosses: string[] = []
-
-    for (const bossKey of requestedBosses) {
-      const teamsForBoss = bossTeams[bossKey] || []
-      let bestTeam: OptimizedAssignment | null = null
-      let bestScore = -1
-
-      for (const team of teamsForBoss) {
-        if (!team.team_composition || !team.damage_p90) continue
-
-        const { heroes, mow } = parseTeamComposition(team.team_composition)
-        const allUnits = mow ? [...heroes, mow] : heroes
-
-        const hasConflict =
-          !allow_hero_reuse &&
-          allUnits.some((h) => usedHeroes.has(h.toLowerCase()))
-        if (hasConflict) continue
-
-        const { score, missing } = calculateCoverage(allUnits, rosterSet)
-
-        if (score < min_coverage) continue
-
-        const weightedScore = score * 0.3 + (team.damage_p90 / 1000000) * 0.7
-
-        if (weightedScore > bestScore) {
-          bestScore = weightedScore
-          bestTeam = {
-            boss_type: bossKeyToDisplayName[bossKey] || team.boss_type,
-            boss_unit_id: team.boss_unit_id,
-            rarity_set: team.rarity_set || '',
-            recommended_team: {
-              composition: team.team_composition,
-              heroes,
-              mow,
-              meta_team: team.meta_team
-            },
-            expected_damage_p90: Math.round(team.damage_p90),
-            expected_damage_avg: Math.round(team.damage_avg || 0),
-            attack_count: team.attack_count || 0,
-            coverage_score: Math.round(score),
-            missing_heroes: missing
-          }
-        }
+    const compositions = new Map<
+      string,
+      ReturnType<typeof parseTeamComposition>
+    >()
+    const units = new Set<string>()
+    for (const teams of Object.values(bossTeams)) {
+      for (const team of teams) {
+        const composition = team.team_composition
+        if (!composition || !team.damage_p90 || compositions.has(composition))
+          continue
+        const parsed = parseTeamComposition(composition)
+        compositions.set(composition, parsed)
+        for (const unit of parsed.units) units.add(unit)
       }
+    }
+    const lookup = coverageIndex(
+      rosterSet,
+      units,
+      units.size * rosterSet.size >= MIN_COVERAGE_COMPARISONS &&
+        (await initNodeSolver())
+        ? plannerBatch('roster_coverage')
+        : null
+    )
 
-      if (bestTeam) {
-        const { heroes, mow } = bestTeam.recommended_team
-        const allUnits = mow ? [...heroes, mow] : heroes
-        allUnits.forEach((h) => usedHeroes.add(h.toLowerCase()))
-        assignments.push(bestTeam)
+    const groups = requestedBosses.map((key) => bossTeams[key] ?? [])
+    const picks = selectLineups(
+      groups,
+      compositions,
+      lookup,
+      min_coverage,
+      allow_hero_reuse,
+      shouldBatchSelection(
+        groups.reduce((n, g) => n + g.length, 0),
+        compositions.size
+      ) && (await initNodeSolver())
+        ? plannerBatch('optimizer_choices')
+        : null
+    )
+    for (const [i, bossKey] of requestedBosses.entries()) {
+      const team = groups[i]?.[(picks[i] ?? 0) - 1]
+      const parsed = team?.team_composition
+        ? compositions.get(team.team_composition)
+        : undefined
+      if (parsed && team?.team_composition && team.damage_p90) {
+        const { heroes, mow, units: allUnits } = parsed
+
+        const { score, missing } = calculateCoverage(
+          allUnits,
+          rosterSet,
+          lookup
+        )
+
+        assignments.push({
+          boss_type: bossKeyToDisplayName[bossKey] || team.boss_type,
+          boss_unit_id: team.boss_unit_id,
+          rarity_set: team.rarity_set || '',
+          recommended_team: {
+            composition: team.team_composition,
+            heroes,
+            mow,
+            meta_team: team.meta_team
+          },
+          expected_damage_p90: Math.round(team.damage_p90),
+          expected_damage_avg: Math.round(team.damage_avg || 0),
+          attack_count: team.attack_count || 0,
+          coverage_score: Math.round(score),
+          missing_heroes: missing
+        })
       } else {
         const displayName = bossKeyToDisplayName[bossKey] || bossKey
         if (!unassignedBosses.includes(displayName)) {
@@ -444,12 +473,13 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
 
     assignments.sort((a, b) => b.expected_damage_p90 - a.expected_damage_p90)
 
+    let swapBatch: Awaited<ReturnType<typeof getSwapBatch>>
     for (const assignment of assignments) {
       try {
         const bossKey = assignment.boss_unit_id || assignment.boss_type
-        const bossTeamsForDAG =
+        const bossCandidates =
           bossTeams[bossKey] || bossTeams[assignment.boss_type] || []
-        const teamData: TeamData[] = bossTeamsForDAG
+        const teamData: TeamData[] = bossCandidates
           .filter(
             (
               t
@@ -466,23 +496,14 @@ export const POST = withErrorHandler(async (request: NextRequest) => {
           }))
 
         if (teamData.length > 1) {
-          const dag = createTeamDAG(teamData, { minCommonMembers: 5 })
-          const upgrades = findUpgradePaths(
-            dag,
-            assignment.recommended_team.composition
+          swapBatch ??= await getSwapBatch()
+          const upgrades = scanTeamUpgrades(
+            teamData,
+            assignment.recommended_team.composition,
+            swapBatch
           )
 
-          const feasibleUpgrade = upgrades.find((u) => {
-            const newHero = u.swappedIn.toLowerCase()
-            return (
-              rosterSet.has(newHero) ||
-              [...rosterSet].some(
-                (r) =>
-                  r.toLowerCase().includes(newHero) ||
-                  newHero.includes(r.toLowerCase())
-              )
-            )
-          })
+          const feasibleUpgrade = upgrades.find((u) => lookup(u.swappedIn))
 
           if (feasibleUpgrade) {
             assignment.next_upgrade = {

@@ -2,6 +2,8 @@
 // FIELDABLE meta template. Keys on rarity_set ('L4'); the `rarity` word matches no template.
 
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { selectTemplates } from './select-templates'
 import { parseTeamComposition } from '@/app/lib/meta/team-coverage'
 import {
   buildHeroCatalog,
@@ -76,12 +78,7 @@ function teamSummary(
   return { composition, heroes, mow, metaTeam }
 }
 
-function computeSwaps(
-  usedComposition: string,
-  bestComposition: string
-): SwapStep[] {
-  const used = parseTeamComposition(usedComposition)
-  const best = parseTeamComposition(bestComposition)
+function computeSwaps(used: TeamSummary, best: TeamSummary): SwapStep[] {
   const usedAll = used.mow ? [...used.heroes, used.mow] : used.heroes
   const bestAll = best.mow ? [...best.heroes, best.mow] : best.heroes
   const usedLower = new Set(usedAll.map((h) => h.toLowerCase()))
@@ -94,21 +91,6 @@ function computeSwaps(
     swaps.push({ out: out[i] ?? '—', in: incoming[i] ?? '—' })
   }
   return swaps
-}
-
-/** Heroes only: the roster does not track MoWs. */
-function isFieldable(
-  composition: string,
-  catalog: HeroCatalog,
-  ownedUnits: Set<string>
-): boolean {
-  const { heroes } = parseTeamComposition(composition)
-  if (heroes.length === 0) return false
-  for (const h of heroes) {
-    const unit = catalog.getByName(h)?.unitId
-    if (!unit || !ownedUnits.has(unit)) return false
-  }
-  return true
 }
 
 interface AnalyzeArgs {
@@ -132,9 +114,9 @@ export interface Group {
   dominantAttacks: number
 }
 
-interface AnalysisContext {
-  metaRows: MetaRow[]
-  catalog: HeroCatalog
+interface Template extends MetaRow {
+  summary: TeamSummary | null
+  lineup: number | null
 }
 
 interface MemberRoster {
@@ -194,9 +176,9 @@ async function loadAnalysisContext(
   supabase: TypedSupabaseClient,
   season: string,
   bossTypes: string[]
-): Promise<AnalysisContext> {
+) {
   if (bossTypes.length === 0) {
-    return { metaRows: [], catalog: buildHeroCatalog([]) }
+    return indexTemplates([], buildHeroCatalog([]))
   }
 
   const metaRes = await supabase
@@ -234,23 +216,64 @@ async function loadAnalysisContext(
     .select(HERO_MAPPINGS_SELECT)
   const catalog = buildHeroCatalog(heroMapRes.data)
 
-  return { metaRows, catalog }
+  return indexTemplates(metaRows, catalog)
 }
 
-function unitIdsFromContext(ctx: AnalysisContext): string[] {
-  const heroNames = new Set<string>()
-  for (const m of ctx.metaRows) {
-    if (!m.team_composition) continue
-    const { heroes } = parseTeamComposition(m.team_composition)
-    for (const h of heroes) heroNames.add(h)
+function templateKey(boss: string, encounter: number, rarity: string | null) {
+  return JSON.stringify([boss, encounter, rarity])
+}
+
+function indexTemplates(rows: MetaRow[], catalog: HeroCatalog) {
+  const buckets = new Map<string, Template[]>()
+  const ids = new Map<string, string | undefined>()
+  const lineups: string[][] = []
+  const compositions = new Map<
+    string,
+    { parsed: ReturnType<typeof parseTeamComposition>; lineup: number | null }
+  >()
+  for (const row of rows) {
+    const composition = row.team_composition ?? ''
+    let entry = compositions.get(composition)
+    if (!entry) {
+      const parsed = parseTeamComposition(composition)
+      // Machines are displayed in swaps but absent from the officer roster.
+      const units = parsed.heroes.map((name) => {
+        if (!ids.has(name)) ids.set(name, catalog.getByName(name)?.unitId)
+        return ids.get(name)
+      })
+      const lineup =
+        units.length && units.every((id): id is string => Boolean(id))
+          ? lineups.push(units) - 1
+          : null
+      entry = { parsed, lineup }
+      compositions.set(composition, entry)
+    }
+    const template = {
+      ...row,
+      lineup: entry.lineup,
+      summary: composition
+        ? {
+            composition,
+            heroes: entry.parsed.heroes,
+            mow: entry.parsed.mow,
+            metaTeam: row.meta_team
+          }
+        : null
+    }
+    // A null usage rarity sees every row in Atlas order, including null rows once.
+    for (const rarity of row.rarity_set == null
+      ? [null]
+      : [null, row.rarity_set]) {
+      const key = templateKey(row.boss_type, row.encounter_index, rarity)
+      const bucket = buckets.get(key) ?? []
+      bucket.push(template)
+      buckets.set(key, bucket)
+    }
   }
-  return [
-    ...new Set(
-      [...heroNames]
-        .map((n) => ctx.catalog.getByName(n)?.unitId)
-        .filter((u): u is string => Boolean(u))
-    )
+  const unitIds = [
+    ...new Set([...ids.values()].filter((id): id is string => Boolean(id)))
   ]
+  return { buckets, lineups, unitIds }
 }
 
 async function loadGuildRoster(
@@ -336,46 +359,61 @@ async function loadGuildRoster(
   return out
 }
 
+async function prepareVerdicts(
+  supabase: TypedSupabaseClient,
+  guildCode: string,
+  season: string,
+  bossTypes: string[],
+  groupsByMember: Map<string, Group[]>
+) {
+  const names = [...groupsByMember.keys()]
+  const { buckets, lineups, unitIds } = await loadAnalysisContext(
+    supabase,
+    season,
+    bossTypes
+  )
+  const rosters = await loadGuildRoster(supabase, guildCode, unitIds)
+  if (lineups.length && rosters.size) await initNodeSolver()
+  const requests = names.flatMap((name, member) =>
+    (groupsByMember.get(name) ?? []).map((group) => ({
+      group,
+      member,
+      usedHash: group.usedHash,
+      // Primes share the main's boss type but have distinct encounters.
+      templates:
+        buckets.get(
+          templateKey(group.bossType, group.encounterId, group.raritySet)
+        ) ?? []
+    }))
+  )
+  const selected = selectTemplates(
+    requests,
+    lineups,
+    names.map((name) => rosters.get(name)?.ownedUnits ?? new Set<string>())
+  )
+  const choices = new Map(requests.map(({ group }, i) => [group, selected[i]!]))
+  return { rosters, choices }
+}
+
 function buildVerdicts(
   groups: Group[],
-  ctx: AnalysisContext,
-  roster: MemberRoster | undefined,
+  ctx: Awaited<ReturnType<typeof prepareVerdicts>>,
+  displayName: string,
   nowMs: number
 ): {
   verdicts: MemberBossVerdict[]
   headline: MemberBossVerdict | null
   rosterSyncedAt: string | null
 } {
-  const ownedUnits = roster?.ownedUnits ?? new Set<string>()
+  const roster = ctx.rosters.get(displayName)
   const rosterSyncedAt = roster?.rosterSyncedAt ?? null
   const rosterStale =
     !rosterSyncedAt || nowMs - Date.parse(rosterSyncedAt) > ROSTER_FRESH_MS
 
   const verdicts: MemberBossVerdict[] = []
   for (const g of groups) {
-    // Primes share the main's boss_type; the main's templates would give an impossible target.
-    const templates = ctx.metaRows.filter(
-      (m) =>
-        m.boss_type === g.bossType &&
-        m.encounter_index === g.encounterId &&
-        (g.raritySet == null || m.rarity_set === g.raritySet)
-    )
-
-    const usedTemplate = templates.find((t) => t.team_hash === g.usedHash)
+    const { usedTemplate, bestFieldable } = ctx.choices.get(g)!
     const expectedForUsedTeam = usedTemplate?.damage_avg ?? null
-
-    // The used team is always a candidate, so best-fieldable never ranks below it.
-    let bestFieldable: MetaRow | null = usedTemplate ?? null
-    for (const t of templates) {
-      if (!t.team_composition || t.damage_avg == null) continue
-      if (!isFieldable(t.team_composition, ctx.catalog, ownedUnits)) continue
-      if (
-        !bestFieldable ||
-        (t.damage_avg ?? 0) > (bestFieldable.damage_avg ?? 0)
-      ) {
-        bestFieldable = t
-      }
-    }
     const expectedForBestFieldable = bestFieldable?.damage_avg ?? null
     const differs = Boolean(
       bestFieldable && bestFieldable.team_hash !== g.usedHash
@@ -397,6 +435,7 @@ function buildVerdicts(
       differs &&
       Boolean(bestFieldable?.team_hash)
 
+    const teamUsed = teamSummary(g.usedComposition, g.usedMetaTeam)
     verdicts.push({
       bossName: g.bossName,
       bossType: g.bossType,
@@ -410,18 +449,15 @@ function buildVerdicts(
       executionGap: verdict.executionGap,
       selectionGap: verdict.selectionGap,
       readyNowUpside: verdict.readyNowUpside,
-      teamUsed: teamSummary(g.usedComposition, g.usedMetaTeam),
-      bestFieldable:
-        bestFieldable && bestFieldable.team_composition
-          ? teamSummary(bestFieldable.team_composition, bestFieldable.meta_team)
-          : null,
+      teamUsed,
+      bestFieldable: bestFieldable?.summary ?? null,
       usedTeamHash: g.usedHash,
       recommendedTeamHash: hasActionableSwap
         ? (bestFieldable?.team_hash ?? null)
         : null,
       swaps:
-        hasActionableSwap && bestFieldable?.team_composition
-          ? computeSwaps(g.usedComposition, bestFieldable.team_composition)
+        hasActionableSwap && bestFieldable?.summary
+          ? computeSwaps(teamUsed, bestFieldable.summary)
           : [],
       battleCount: g.battleCount,
       recommendation: verdict.recommendation
@@ -474,17 +510,18 @@ export async function analyzeMember(
   const groups = buildGroupsFromUsage(usage)
   const bossTypes = [...new Set(groups.map((g) => g.bossType))]
 
-  const ctx = await loadAnalysisContext(supabase, season, bossTypes)
-  const rosterByMember = await loadGuildRoster(
+  const ctx = await prepareVerdicts(
     supabase,
     guildCode,
-    unitIdsFromContext(ctx)
+    season,
+    bossTypes,
+    new Map([[displayName, groups]])
   )
 
   const { verdicts, headline, rosterSyncedAt } = buildVerdicts(
     groups,
     ctx,
-    rosterByMember.get(displayName),
+    displayName,
     nowMs
   )
   const rosterStale =
@@ -585,11 +622,12 @@ export async function analyzeGuildMembers(args: {
     for (const g of groups) bossTypes.add(g.bossType)
   }
 
-  const ctx = await loadAnalysisContext(supabase, season, [...bossTypes])
-  const rosterByMember = await loadGuildRoster(
+  const ctx = await prepareVerdicts(
     supabase,
     guildCode,
-    unitIdsFromContext(ctx)
+    season,
+    [...bossTypes],
+    groupsByMember
   )
 
   for (const name of names) {
@@ -606,7 +644,7 @@ export async function analyzeGuildMembers(args: {
     const { verdicts, headline, rosterSyncedAt } = buildVerdicts(
       groups,
       ctx,
-      rosterByMember.get(name),
+      name,
       nowMs
     )
     result.set(name, { displayName: name, verdicts, headline, rosterSyncedAt })

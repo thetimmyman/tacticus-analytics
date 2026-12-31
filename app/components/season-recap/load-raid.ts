@@ -1,3 +1,4 @@
+import { MIN_RECAP_BATTLES } from './recap-scores'
 import { RARITY_HIERARCHY } from '@tacticus/app-core/rarity-utils'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { completeRows } from '@/app/lib/analytics/complete-rows'
@@ -36,7 +37,8 @@ export async function fetchRaid(
   guild: string,
   season: string,
   levels: readonly string[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  warmSolver?: () => Promise<boolean>
 ) {
   // Preserve unscored comparisons as null instead of displaying them as parity.
   const scores = db.rpc('get_player_performance_summary', {
@@ -49,6 +51,13 @@ export async function fetchRaid(
     signal ? scores.abortSignal(signal) : scores
   ])
   if (error) throw error
+  if (
+    warmSolver &&
+    hits.length >= MIN_RECAP_BATTLES &&
+    hits.filter((h) => h.damageType === 'Battle').length >= MIN_RECAP_BATTLES
+  ) {
+    await warmSolver().catch(() => false)
+  }
   return raidReport(
     hits,
     levels,

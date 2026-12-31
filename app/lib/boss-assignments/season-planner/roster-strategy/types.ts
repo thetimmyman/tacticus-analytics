@@ -1,3 +1,4 @@
+import type { prepareTokenReplay } from '../token-replay'
 import type { serviceDb } from '@/app/lib/db'
 import type { SeasonBoss } from '@/app/lib/loki/season-configs'
 import type { getActiveProgressionConfig } from '@/app/lib/boss-assignments/progression-config'
@@ -112,12 +113,10 @@ export type ProjectionContext = {
   stageTemplates: StageTemplate[]
   raidState: RaidState
   damageModel: DamageModel
-  battleRows: StrategyBattleRow[]
-  signalRows: StrategyBattleRow[]
-  tokenRows: StrategyBattleRow[]
-  lookbackStartMs: number
-  signalLookbackStartMs: number
-  signalReferenceMs: number
+  tokenStateFor: ReturnType<typeof prepareTokenReplay>
+  spent: ReadonlyMap<string, number>
+  recent: ReadonlyMap<string, number>
+  events: ReadonlyMap<string, string[]>
   progressionConfig: Awaited<ReturnType<typeof getActiveProgressionConfig>>
 }
 

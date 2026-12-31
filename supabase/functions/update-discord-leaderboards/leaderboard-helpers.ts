@@ -28,12 +28,13 @@ export { formatTimestamp as formatLeaderboardTimestamp } from '../_shared/format
 
 export function createTeamHash(
   heroDetails: string | null | undefined,
-  machineOfWarDetails: string | null | undefined
+  machineOfWarDetails: string | null | undefined,
+  parse = JSON.parse
 ) {
   let heroString = 'null'
   if (heroDetails) {
     try {
-      const heroes = JSON.parse(heroDetails)
+      const heroes = parse(heroDetails)
       if (Array.isArray(heroes)) {
         heroString = heroes
           .map((hero) => hero.unitId || hero.name || '')
@@ -52,7 +53,7 @@ export function createTeamHash(
   let mowString = 'null'
   if (machineOfWarDetails) {
     try {
-      const mow = JSON.parse(machineOfWarDetails)
+      const mow = parse(machineOfWarDetails)
       mowString = mow.unitId || mow.name || 'null'
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
@@ -67,14 +68,15 @@ export function createTeamHash(
 export function formatTeam(
   heroDetails: string | null | undefined,
   machineOfWarDetails: string | null | undefined,
-  emojiMap: EmojiMap
+  emojiMap: EmojiMap,
+  parse = JSON.parse
 ) {
   const teamParts: string[] = []
   if (heroDetails) {
     try {
-      const heroes = JSON.parse(heroDetails)
+      const heroes = parse(heroDetails)
       if (Array.isArray(heroes)) {
-        const heroEmojis = heroes
+        const heroEmojis = [...heroes]
           .sort((a, b) => {
             const aId = a.unitId || a.name || ''
             const bId = b.unitId || b.name || ''
@@ -94,7 +96,7 @@ export function formatTeam(
 
   try {
     if (machineOfWarDetails) {
-      const mow = JSON.parse(machineOfWarDetails)
+      const mow = parse(machineOfWarDetails)
       const mowId = mow.unitId || mow.name
       const mowEmoji = emojiMap.get(mowId) || mowId
       if (mowEmoji) teamParts.push(mowEmoji)
@@ -108,60 +110,88 @@ export function formatTeam(
 export const delay = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms))
 
-export function groupBattlesByBoss(
-  battles: LeaderboardBattleRow[],
-  guildFilter: string | null = null,
-  clusterCode: string | null = null
-) {
-  const bossBattles = new Map<string, Map<string, ProcessedBattle>>()
-  let filteredBattles = battles
-  if (clusterCode !== null && clusterCode !== undefined) {
-    filteredBattles = filteredBattles.filter(
-      (battle) => battle.cluster_code === clusterCode
-    )
-  } else if (clusterCode === null) {
-    // Independent guilds: battles without a cluster_code.
-    filteredBattles = filteredBattles.filter(
-      (battle) => !battle.cluster_code || battle.cluster_code === null
-    )
-  }
-  if (guildFilter) {
-    filteredBattles = filteredBattles.filter(
-      (battle) => battle.Guild === guildFilter
-    )
-  }
+type Board = Map<string, Map<string, ProcessedBattle>>
 
-  for (const entry of filteredBattles) {
+// Update both scopes in query order. Merging finished guild boards would
+// lose the first insertion order of players who moved between guilds.
+export function indexLeaderboards(
+  battles: LeaderboardBattleRow[],
+  activeGuilds: string[],
+  clusterCode: string | null,
+  emojiMap: EmojiMap
+) {
+  const guilds = new Map<string, Board>()
+  for (const guild of activeGuilds) guilds.set(guild, new Map())
+  const cluster: Board = new Map()
+  const decoded = new Map<string, ReturnType<typeof JSON.parse>>()
+  const parse = (raw: string) => {
+    if (!decoded.has(raw)) decoded.set(raw, JSON.parse(raw))
+    return decoded.get(raw)
+  }
+  const hashes = new Map<string, Map<string, string>>()
+  for (const entry of battles) {
+    if (
+      clusterCode === null
+        ? entry.cluster_code
+        : entry.cluster_code !== clusterCode
+    )
+      continue
+    const guild = entry.Guild == null ? undefined : guilds.get(entry.Guild)
+    if (!guild && clusterCode === null) continue
     const setNum = parseInt(String(entry.set)) || 0
     const encounterIndex = parseInt(String(entry.encounterIndex)) || 0
     const bossCode = `${entry.rarity === 'Mythic' ? 'M' : 'L'}${setNum + 1}`
     const position = encounterIndex === 0 ? 'Main' : `Prime${encounterIndex}`
     const bossKey = `${bossCode}_${position}`
     // Key on userId so a renamed player stays one entry.
-    const teamHash = createTeamHash(
-      entry.heroDetails,
-      entry.machineOfWarDetails
-    )
+    const heroes = entry.heroDetails || ''
+    const machine = entry.machineOfWarDetails || ''
+    const machines = hashes.get(heroes) ?? new Map<string, string>()
+    let teamHash = machines.get(machine)
+    if (teamHash === undefined) {
+      teamHash = createTeamHash(heroes, machine, parse)
+      machines.set(machine, teamHash)
+      hashes.set(heroes, machines)
+    }
     const stablePlayerId =
       entry.userId ??
       `${(entry.Guild || '').trim().toUpperCase()}::${(entry.displayName || '').trim().toLowerCase()}`
     const uniqueKey = `${stablePlayerId}_${teamHash}`
-    if (!bossBattles.has(bossKey)) bossBattles.set(bossKey, new Map())
-    const battleMap = bossBattles.get(bossKey)!
-    if (
-      !battleMap.has(uniqueKey) ||
-      battleMap.get(uniqueKey)!.damageDealt < entry.damageDealt
-    ) {
-      battleMap.set(uniqueKey, {
-        ...entry,
-        bossCode,
-        position,
-        encounterIndex,
-        teamHash
-      })
+    const hit = { ...entry, bossCode, position, encounterIndex, teamHash }
+    if (guild) record(guild, bossKey, uniqueKey, hit)
+    if (clusterCode !== null) record(cluster, bossKey, uniqueKey, hit)
+  }
+  return {
+    guilds,
+    cluster,
+    team: (hit: ProcessedBattle) =>
+      formatTeam(hit.heroDetails, hit.machineOfWarDetails, emojiMap, parse)
+  }
+}
+
+function record(board: Board, boss: string, key: string, hit: ProcessedBattle) {
+  const players = board.get(boss) ?? new Map<string, ProcessedBattle>()
+  const prior = players.get(key)
+  if (!prior || prior.damageDealt < hit.damageDealt) players.set(key, hit)
+  board.set(boss, players)
+}
+
+export function topFive(battles: Map<string, ProcessedBattle>) {
+  const best: ProcessedBattle[] = []
+  for (const hit of battles.values()) {
+    if (!Number.isFinite(hit.damageDealt)) {
+      return [...battles.values()]
+        .sort((a, b) => b.damageDealt - a.damageDealt)
+        .slice(0, 5)
+    }
+    let i = best.length
+    while (i && best[i - 1]!.damageDealt < hit.damageDealt) i--
+    if (i < 5) {
+      best.splice(i, 0, hit)
+      if (best.length > 5) best.pop()
     }
   }
-  return bossBattles
+  return best
 }
 
 export function getSortedBossKeys(

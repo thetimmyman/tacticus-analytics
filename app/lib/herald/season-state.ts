@@ -60,11 +60,45 @@ export const isPrimeSkipped = (
   (set.has(primeSkipSubKey(level, sub)) ||
     set.has(primeSkipBossKey(bossType, level, sub)))
 
+// One reader per preparation. The detector and predictor can request the
+// same set in different orders, or the predictor can request a subset.
+export function createSeasonReader(
+  supabase: SupabaseClient,
+  guildCode: string
+) {
+  const query = async (seasons: string[]) =>
+    await supabase
+      .from('upcoming_season_bosses')
+      .select('season_number, level, sub_bosses')
+      .eq('guild_code', guildCode)
+      .in('season_number', seasons)
+
+  let cached:
+    | { ids: Set<string>; response: Awaited<ReturnType<typeof query>> }
+    | undefined
+  return async (seasons: string[]) => {
+    const ids = new Set(seasons)
+    const previous = cached
+    if (
+      previous &&
+      previous.ids.size === ids.size &&
+      seasons.every((id) => previous.ids.has(id))
+    ) {
+      return previous.response
+    }
+    const response = await query(seasons)
+    if (!response.error && Array.isArray(response.data))
+      cached = { ids, response }
+    return response
+  }
+}
+
 // Union of planner skip flags and boss_target_tokens.skip; reading only one lets a skipped prime announce.
 export const loadSkippedPrimesForSeasons = async (
   supabase: SupabaseClient,
   guildCode: string,
-  seasons: string[]
+  seasons: string[],
+  readRows = createSeasonReader(supabase, guildCode)
 ): Promise<Map<string, Set<string>>> => {
   const result = new Map<string, Set<string>>()
   if (seasons.length === 0) return result
@@ -77,11 +111,7 @@ export const loadSkippedPrimesForSeasons = async (
   }
 
   try {
-    const { data, error } = await supabase
-      .from('upcoming_season_bosses')
-      .select('season_number, level, sub_bosses')
-      .eq('guild_code', guildCode)
-      .in('season_number', seasons)
+    const { data, error } = await readRows(seasons)
     if (error) {
       logger.warn(
         {
@@ -183,16 +213,13 @@ export const loadSkippedPrimesForSeasons = async (
 export const loadPingModesForSeasons = async (
   supabase: SupabaseClient,
   guildCode: string,
-  seasons: string[]
+  seasons: string[],
+  readRows = createSeasonReader(supabase, guildCode)
 ): Promise<Map<string, HeraldPingMode>> => {
   const result = new Map<string, HeraldPingMode>()
   if (seasons.length === 0) return result
   try {
-    const { data, error } = await supabase
-      .from('upcoming_season_bosses')
-      .select('season_number, level, sub_bosses')
-      .eq('guild_code', guildCode)
-      .in('season_number', seasons)
+    const { data, error } = await readRows(seasons)
     if (error) {
       logger.warn(
         {
@@ -232,16 +259,13 @@ export const loadPingModesForSeasons = async (
 export const loadKillThresholdsForSeasons = async (
   supabase: SupabaseClient,
   guildCode: string,
-  seasons: string[]
+  seasons: string[],
+  readRows = createSeasonReader(supabase, guildCode)
 ): Promise<Map<string, number>> => {
   const result = new Map<string, number>()
   if (seasons.length === 0) return result
   try {
-    const { data, error } = await supabase
-      .from('upcoming_season_bosses')
-      .select('season_number, level, sub_bosses')
-      .eq('guild_code', guildCode)
-      .in('season_number', seasons)
+    const { data, error } = await readRows(seasons)
     if (error) {
       logger.warn(
         {

@@ -1,11 +1,8 @@
+import { summarizeWarActivity } from './war-activity'
 import {
   TOTAL_WAR_DURATION_MS,
   buildZonesFromActivityLogs,
-  calculateScoresFromZones,
-  calculateWarScores,
   computeSeasonAndWarNumberFromStart,
-  extractBattlefieldLevelFromActivityLogs,
-  extractLogTimestamps,
   generateDeterministicId,
   isNonEmptyString,
   normalizePlayerId
@@ -127,20 +124,19 @@ export async function convertActivityLogPayload(
     logger
   )
 
-  const timestamps = extractLogTimestamps(activityLogs)
-
-  const activityScores = calculateWarScores(
+  const {
+    timestamps,
+    activityScores,
+    zoneScores,
+    battlefieldLevel: activityLevel
+  } = summarizeWarActivity(
     activityLogs,
-    ourTeamIndex,
-    ourPlayerIds,
-    logger
-  )
-
-  const zoneScores = calculateScoresFromZones(
     zones,
     ourPlayerIds,
     ourTeamIndex,
-    logger
+    false,
+    logger,
+    ctx.warmSolver
   )
 
   const scores = {
@@ -188,7 +184,7 @@ export async function convertActivityLogPayload(
     endDate: timestamps.end,
     season: seasonInfo.season,
     warNumber: seasonInfo.warNumber,
-    battlefieldLevel: extractBattlefieldLevelFromActivityLogs(activityLogs),
+    battlefieldLevel: activityLevel,
     zones,
     activityLogs,
     playerNameMap,

@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import {
   buildZonesFromActivityLogs,
   calculateWarScores,
@@ -105,7 +106,7 @@ describe('score calculation', () => {
     expect(opponentScore).toBe(800)
   })
 
-  it('prefers teamIndex over roster in calculateScoresFromZones (LQTTH 2026-07-25)', () => {
+  it('prefers teamIndex over roster in calculateScoresFromZones', () => {
     // A roster-lagged own player with our teamIndex must not be credited to the opponent.
     const zones = buildZonesFromActivityLogs(
       logs,
@@ -297,6 +298,78 @@ describe('convertRawWarPayload', () => {
       playerNameMap: new Map([[OUR.toLowerCase(), 'OurPlayer']])
     }
   }
+
+  it('batches duplicate battles without changing either converter or snapshot overrides', async () => {
+    const activityLogs = Array.from({ length: 1024 }, () => ({
+      type: 'battleFinished',
+      id: 'duplicate',
+      userId: OUR,
+      attacker: { userId: THEM },
+      score: 3,
+      zone: { id: 'a' },
+      createdOn: 1000
+    }))
+    const payloads = [
+      { eventResults: [{ eventResponseData: { activityLogs } }] },
+      ...[[], [[{ zoneId: 'a', warZoneType: 'Trenches1' }]]].map(
+        (warZones) => ({
+          player: {
+            hero: {
+              liveEvents: {
+                liveEvents: [
+                  {
+                    startsOn: 4000000,
+                    endsOn: 6000000,
+                    modules: [
+                      {
+                        module: {
+                          moduleType: 'guildWarEvent',
+                          personalState: { teamIndex: 1 },
+                          team1: {
+                            currentScore: 42,
+                            guildWarGuildData: {
+                              guildId: 'g-ours',
+                              members: [{ userId: OUR }]
+                            },
+                            defendingFrontLine: { warZones }
+                          },
+                          team2: { guildWarGuildData: { guildId: 'g-them' } },
+                          activityLogs
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        })
+      )
+    ] as LokiGuildWarResponse[]
+    const convert = () =>
+      Promise.all(
+        payloads.map((payload) =>
+          convertRawWarPayload(payload, { ...baseCtx, previousWar: false })
+        )
+      )
+    const expected = await convert()
+    expect(expected.map((wars) => wars.length)).toEqual([1, 1, 1])
+    const war_activity = vi.fn(() =>
+      Float64Array.of(0, 3072, 3072, 0, 1024, 1000, 1000, NaN)
+    )
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '',
+        war_activity
+      })
+      expect(await convert()).toEqual(expected)
+      expect(war_activity).toHaveBeenCalledTimes(3)
+      war_activity.mockReturnValue(new Float64Array())
+      expect(await convert()).toEqual(expected)
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
 
   it('legacy path: assembles a war from eventResults activity logs', async () => {
     const payload: LokiGuildWarResponse = {

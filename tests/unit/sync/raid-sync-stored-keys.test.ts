@@ -41,26 +41,6 @@ vi.mock('@/app/lib/herald/from-db', () => ({
 vi.mock('@/app/lib/data/guild-roster', () => ({
   guildRosterQuery: vi.fn().mockResolvedValue({ data: [], error: null })
 }))
-vi.mock('@/app/lib/sync/transformers', () => ({
-  extractEntries: (data: { entries: unknown[] }) => data.entries,
-  sanitizeRaidEntries: (entries: unknown[]) => ({
-    sanitized: entries,
-    dropped: 0
-  }),
-  processRaidEntry: (
-    entry: Record<string, unknown>,
-    guild: string,
-    season: string
-  ) => ({
-    ...entry,
-    Guild: guild,
-    Season: season,
-    encounterId: 1,
-    damageType: 'physical'
-  }),
-  filterProcessedData: (rows: unknown[]) => rows.filter(Boolean),
-  handleDuplicateDisplayNames: (members: unknown[]) => members
-}))
 
 import { runRaidSyncWithOptionalExecutionLock } from '@/app/lib/sync/worker-jobs/raid-sync'
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
@@ -79,6 +59,9 @@ const NEW = '2026-01-01T02:01:00.000Z'
 const entry = (completedOn?: string, userId = 'TestPlayerA') => ({
   userId,
   username: 'TestPlayerA',
+  encounterIndex: 1,
+  type: 'SyntheticBoss',
+  damageType: 'physical',
   startedOn: START,
   completedOn,
   damageDealt: 100
@@ -225,12 +208,28 @@ describe('raid sync stored keys', () => {
     expect(calls.gte).toEqual([['completedOn', '2025-12-31T23:01:00.000Z']])
   })
 
-  it('reads without a bound when any completed time is missing', async () => {
+  it('bounds missing completion by the fallback timestamp', async () => {
     const { calls } = await run(
-      [entry(NEW), entry(undefined, 'TestPlayerB')],
+      [entry(NEW), { ...entry(undefined, 'TestPlayerB'), timestamp: OLD }],
       []
     )
-    expect(calls.gte).toEqual([])
+    expect(calls.gte).toEqual([['completedOn', '2025-12-31T23:01:00.000Z']])
+  })
+
+  it('skips detail serialization and both mapping loads on a stored snapshot', async () => {
+    const toJSON = vi.fn(() => 'x'.repeat(4096))
+    const target = {
+      ...entry(NEW),
+      heroDetails: { toJSON },
+      machineOfWarDetails: { toJSON }
+    }
+    const { result } = await run(Array(100).fill(target), [
+      [storedRow(entry(NEW), 1)]
+    ])
+    expect(result.syncPath).toBe('quiet')
+    expect(toJSON).not.toHaveBeenCalled()
+    expect(loadExistingPlayerMappings).not.toHaveBeenCalled()
+    expect(fetchBossMappings).not.toHaveBeenCalled()
   })
 
   it('requests the second page by id and honors its stored key', async () => {
@@ -246,6 +245,75 @@ describe('raid sync stored keys', () => {
     expect(calls.writes).toEqual([])
     expect(result.syncPath).toBe('quiet')
     expect(result.storedKeys).toBe(1001)
+  })
+
+  it('matches whole seconds and coerced fields but keeps null distinct from zero', async () => {
+    const target = {
+      ...entry(NEW),
+      userId: ' TestPlayerA ',
+      encounterIndex: '1.9',
+      damageType: '',
+      damageDealt: -3,
+      startedOn: Date.parse(START) + 777,
+      completedOn: '2026-01-01T03:01:00.999+01:00'
+    }
+    const stored = {
+      ...storedRow(entry(NEW), 1),
+      damageType: 'Battle',
+      damageDealt: 0
+    }
+    expect((await run([target], [[stored]])).result.syncPath).toBe('quiet')
+    const { calls } = await run([target], [[{ ...stored, damageDealt: null }]])
+    expect(calls.writes[0]).toMatchObject({
+      userId: 'TestPlayerA',
+      encounterId: 1,
+      startedOn: START,
+      completedOn: NEW,
+      damageDealt: 0,
+      damageType: 'Battle',
+      Guild: 'TESTGUILD',
+      Season: '1'
+    })
+  })
+
+  it('preserves duplicate misses and input order, serializing only writes', async () => {
+    const toJSON = vi.fn(() => 'detail')
+    const fresh = { ...entry(NEW), heroDetails: { toJSON } }
+    const old = { ...entry(OLD), heroDetails: { toJSON } }
+    const { calls, result } = await run(
+      [fresh, old, entry(NEW, 'TestPlayerB'), fresh],
+      [[storedRow(old, 1)]]
+    )
+    expect(result.newEntries).toBe(3)
+    expect(calls.writes.map((row) => row.userId)).toEqual([
+      'TestPlayerA',
+      'TestPlayerB',
+      'TestPlayerA'
+    ])
+    expect(toJSON).toHaveBeenCalledTimes(2)
+  })
+
+  it('processes the full snapshot if a stored page is unreadable', async () => {
+    const target = entry(NEW)
+    const page = Array(1000).fill({ ...storedRow(target, 1), id: null })
+    const { calls, result } = await run([target], [page])
+    expect(result.syncPath).toBe('write')
+    expect(calls.writes).toHaveLength(1)
+  })
+
+  it('does not mark a partially invalid snapshot quiet', async () => {
+    const target = entry(NEW)
+    await expect(
+      run(
+        [
+          target,
+          { ...target, encounterIndex: null },
+          { userId: 'TestPlayerB' }
+        ],
+        [[storedRow(target, 1)]]
+      )
+    ).rejects.toThrow('Raid ingest incomplete')
+    expect(runPostSyncHooks).not.toHaveBeenCalled()
   })
 
   it('writes an older unstored battle and skips a fully stored snapshot', async () => {

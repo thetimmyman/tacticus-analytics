@@ -4,7 +4,53 @@
 //! TypeScript `@tacticus/solver-core` package, plus optional `wasm-bindgen`
 //! exports behind the `wasm` Cargo feature.
 
+pub mod achievements;
+pub mod as_of;
+pub mod atlas;
+pub mod awards;
+pub mod boss_actuals;
+pub mod boss_hourly;
+pub mod capability;
+pub mod coverage;
+pub mod economy;
+pub mod encounter;
+pub mod encounter_reliability;
 pub mod flow;
+pub mod guild_analysis;
+pub mod guild_performance;
+pub mod herald;
+pub mod historical;
+pub mod lineup;
+pub mod lineup_comparison;
+pub mod officer;
+pub mod optimizer;
+pub mod optimizer_groups;
+pub mod planner;
+pub mod player_history;
+pub mod progression;
+pub mod projection;
+pub mod recap;
+pub mod replay;
+pub mod roster;
+pub mod roster_gaps;
+pub mod roster_prefixes;
+pub mod rotation;
+pub mod saved_history;
+pub mod saved_stage;
+pub mod season_trends;
+pub mod seasonal;
+pub mod session;
+pub mod stages;
+pub mod stamina;
+pub mod strength;
+pub mod swaps;
+pub mod target_history;
+pub mod token_performance;
+pub mod war;
+pub mod war_activity;
+pub mod war_team;
+pub mod weekly;
+pub mod zone_captures;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
@@ -240,7 +286,112 @@ pub fn run_flow(
     )
 }
 
+#[cfg(test)]
+mod singleton_tests;
+
+fn edge_capacity(player: &SolverPlayer, boss: &SolverBoss) -> i64 {
+    let mut raw_cap = if player.max_tokens.is_nan() || boss.max_tokens.is_nan() {
+        0.0
+    } else {
+        player.max_tokens.min(boss.max_tokens)
+    };
+    if let Some(per_player_cap) = boss.max_tokens_per_player {
+        if per_player_cap > 0.0 {
+            raw_cap = raw_cap.min(per_player_cap);
+        }
+    }
+    trunc_non_negative_cap(raw_cap)
+}
+
 fn run_flow_normalized(
+    players: &[SolverPlayer],
+    bosses: &[SolverBoss],
+    scores: &ScoreMatrix,
+    player_caps: &[i64],
+    boss_caps: &[i64],
+) -> FlowRunResult {
+    if let [boss] = bosses {
+        let demand = boss_caps.first().copied().unwrap_or(0).max(0);
+        if let Some(result) = singleton_flow(players, boss, scores, player_caps, demand) {
+            return result;
+        }
+    }
+    run_graph(players, bosses, scores, player_caps, boss_caps)
+}
+
+// With one boss every augmentation exhausts a player, their edge, or demand.
+// Scan in vertex order each time: epsilon comparisons are not transitive.
+fn singleton_flow(
+    players: &[SolverPlayer],
+    boss: &SolverBoss,
+    scores: &ScoreMatrix,
+    player_caps: &[i64],
+    demand: i64,
+) -> Option<FlowRunResult> {
+    let candidates: Vec<_> = players
+        .iter()
+        .zip(player_caps)
+        .enumerate()
+        .filter_map(|(index, (player, &cap))| {
+            let available = cap.min(edge_capacity(player, boss));
+            if available <= 0 {
+                return None;
+            }
+            let score = normalize_non_negative_f64(lookup_score(scores, &player.id, &boss.id)?);
+            Some((index, available, score))
+        })
+        .collect();
+    let mut player_usage = vec![0; players.len()];
+    let mut remaining = demand;
+    let mut total_cost = 0.0;
+    let mut previous = f64::INFINITY;
+    while remaining > 0 {
+        let mut best = None;
+        let mut distance = f64::INFINITY;
+        for &(index, available, score) in &candidates {
+            if player_usage[index] == 0 && -score + flow::COST_EPSILON < distance {
+                best = Some((index, available, score));
+                distance = -score;
+            }
+        }
+        let Some((index, available, score)) = best else {
+            break;
+        };
+        // Reverse paths via previously used players cost prior_score - score.
+        // If a near tie inverts that order, defer to residual relaxation.
+        if score > previous {
+            return None;
+        }
+        previous = score;
+        let tokens = available.min(remaining);
+        player_usage[index] = tokens;
+        remaining -= tokens;
+        total_cost += tokens as f64 * distance;
+    }
+
+    let mut assignments = Vec::new();
+    for (index, _, score) in candidates {
+        let tokens = player_usage[index];
+        if tokens > 0 {
+            assignments.push(SolverAssignment {
+                player_id: players[index].id.clone(),
+                boss_id: boss.id.clone(),
+                tokens,
+                score,
+                reasoning: None,
+            });
+        }
+    }
+    Some(FlowRunResult {
+        assignments,
+        total_flow: demand - remaining,
+        total_cost,
+        player_usage,
+        boss_usage: vec![demand - remaining],
+    })
+}
+
+fn run_graph(
     players: &[SolverPlayer],
     bosses: &[SolverBoss],
     scores: &ScoreMatrix,
@@ -285,17 +436,7 @@ fn run_flow_normalized(
                 continue;
             };
             let score = normalize_non_negative_f64(raw_score);
-            let mut raw_cap = if player.max_tokens.is_nan() || boss.max_tokens.is_nan() {
-                0.0
-            } else {
-                player.max_tokens.min(boss.max_tokens)
-            };
-            if let Some(per_player_cap) = boss.max_tokens_per_player {
-                if per_player_cap > 0.0 {
-                    raw_cap = raw_cap.min(per_player_cap);
-                }
-            }
-            let capacity = trunc_non_negative_cap(raw_cap);
+            let capacity = edge_capacity(player, boss);
             if capacity <= 0 {
                 continue;
             }
@@ -378,6 +519,13 @@ pub fn merge_assignments(assignments: &[SolverAssignment]) -> Vec<SolverAssignme
 /// Solve raid token assignments across boss priority tiers in ascending
 /// `priority_rank` order.
 pub fn solve_raid_assignments(inputs: &SolverInputs) -> SolverResult {
+    solve_with_flow(inputs, run_flow_normalized)
+}
+
+fn solve_with_flow(
+    inputs: &SolverInputs,
+    run_tier: impl Fn(&[SolverPlayer], &[SolverBoss], &ScoreMatrix, &[i64], &[i64]) -> FlowRunResult,
+) -> SolverResult {
     if inputs.players.is_empty() || inputs.bosses.is_empty() {
         return SolverResult {
             assignments: Vec::new(),
@@ -430,7 +578,7 @@ pub fn solve_raid_assignments(inputs: &SolverInputs) -> SolverResult {
             continue;
         }
 
-        let first_run = run_flow_normalized(
+        let first_run = run_tier(
             &inputs.players,
             tier_bosses,
             &inputs.scores,
@@ -494,6 +642,213 @@ pub fn solve_raid_assignments(inputs: &SolverInputs) -> SolverResult {
 /// Alias matching the TypeScript `solveAssignments` function name.
 pub fn solve_assignments(inputs: &SolverInputs) -> SolverResult {
     solve_raid_assignments(inputs)
+}
+
+/// Return reserved tokens in strong-player order. Each damage row is one hard
+/// stage, including repeats. Invalid inputs yield no reservation vector.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn reserve_strong_tokens(budgets: &[f64], stage_damage: &[f64], fraction: f64) -> Vec<f64> {
+    let players = budgets.len();
+    if players == 0
+        || !stage_damage.len().is_multiple_of(players)
+        || !(0.0..=1.0).contains(&fraction)
+        || budgets
+            .iter()
+            .any(|n| !(0.0..=MAX_SAFE_INT_F64).contains(n) || n.fract() != 0.0)
+        || stage_damage.iter().any(|n| !n.is_finite())
+    {
+        return Vec::new();
+    }
+
+    let mut reserved = vec![0.0; players];
+    if stage_damage.is_empty() || fraction == 0.0 {
+        return reserved;
+    }
+    let stages = stage_damage.chunks_exact(players);
+    let per_stage = (players as f64 * fraction / stages.len() as f64).ceil() as usize;
+    let mut ranked: Vec<_> = (0..players).collect();
+    for damage in stages {
+        // Break ties by input index, never by a previous stage's ranking.
+        ranked.sort_unstable_by(|&a, &b| {
+            damage[b]
+                .partial_cmp(&damage[a])
+                .unwrap_or(Ordering::Equal)
+                .then(a.cmp(&b))
+        });
+        let mut picks = 0;
+        for &i in &ranked {
+            if picks >= per_stage {
+                break;
+            }
+            let available = budgets[i] - reserved[i];
+            if available > 0.0 {
+                reserved[i] += (budgets[i] * fraction).ceil().min(available);
+                picks += 1;
+            }
+        }
+    }
+    reserved
+}
+
+/// Returns minimum, required, maximum, uncapped model requirement and officer cap.
+/// A zero target (and cap) denotes an encounter without an officer target.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn encounter_token_budget(
+    avg_damage: f64,
+    remaining_hp: f64,
+    minimum: f64,
+    pessimism: f64,
+    max_multiplier: f64,
+    officer_target: f64,
+) -> Vec<f64> {
+    let conservative_damage = avg_damage * pessimism;
+    let needed = if conservative_damage > 0.0 {
+        (remaining_hp / conservative_damage).ceil()
+    } else {
+        minimum
+    };
+    let model_required = minimum.max(needed);
+    let cap = if officer_target > 0.0 {
+        officer_target.trunc().max(1.0)
+    } else {
+        0.0
+    };
+    let maximum = minimum.max(needed * max_multiplier);
+    let limit = if cap > 0.0 { cap } else { f64::INFINITY };
+    vec![
+        minimum.min(limit),
+        model_required.min(limit),
+        maximum.min(limit),
+        model_required,
+        cap,
+    ]
+}
+
+/// One roster-ordered damage row per encounter. Concatenate the scalar budgets
+/// in encounter order, or return an empty vector for an unsupported stage.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn stage_encounter_token_budgets(
+    damage: &[f64],
+    remaining_hp: &[f64],
+    officer_targets: &[f64],
+    minimum: f64,
+    pessimism: f64,
+    max_multiplier: f64,
+) -> Vec<f64> {
+    let encounters = remaining_hp.len();
+    if encounters == 0
+        || officer_targets.len() != encounters
+        || damage.is_empty()
+        || !damage.len().is_multiple_of(encounters)
+        || !(0.0..=MAX_SAFE_INT_F64).contains(&minimum)
+        || minimum.fract() != 0.0
+        || !pessimism.is_finite()
+        || pessimism <= 0.0
+        || !(1.0..=MAX_SAFE_INT_F64).contains(&max_multiplier)
+        || max_multiplier.fract() != 0.0
+    {
+        return Vec::new();
+    }
+
+    let mut budgets = Vec::with_capacity(encounters * 5);
+    for (i, row) in damage.chunks_exact(damage.len() / encounters).enumerate() {
+        let hp = remaining_hp[i];
+        let target = officer_targets[i];
+        if !hp.is_finite() || hp <= 0.0 || !target.is_finite() || target < 0.0 {
+            return Vec::new();
+        }
+        let mut sum = 0.0;
+        let mut count = 0_usize;
+        for &value in row {
+            if !value.is_finite() {
+                return Vec::new();
+            }
+            if value > 0.0 {
+                sum += value;
+                count += 1;
+            }
+        }
+        if !sum.is_finite() {
+            return Vec::new();
+        }
+        let mean = sum / count.max(1) as f64;
+        budgets.extend(encounter_token_budget(
+            mean,
+            hp,
+            minimum,
+            pessimism,
+            max_multiplier,
+            target,
+        ));
+    }
+    budgets
+}
+
+/// Token bank at a projected stage start, after prior allocations and whole regen intervals.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn tokens_at(
+    current_tokens: f64,
+    allocated_before: f64,
+    elapsed_seconds: f64,
+    max_tokens: f64,
+    regen_seconds: f64,
+) -> f64 {
+    token_bank(
+        current_tokens,
+        allocated_before,
+        accrued_tokens(elapsed_seconds, regen_seconds),
+        max_tokens,
+    )
+}
+
+fn accrued_tokens(elapsed_seconds: f64, regen_seconds: f64) -> f64 {
+    let elapsed = if elapsed_seconds <= 0.0 {
+        0.0
+    } else {
+        elapsed_seconds
+    };
+    (elapsed / regen_seconds).floor()
+}
+
+fn token_bank(
+    current_tokens: f64,
+    allocated_before: f64,
+    regen_accrued: f64,
+    max_tokens: f64,
+) -> f64 {
+    let remaining = current_tokens - allocated_before + regen_accrued;
+    if remaining <= 0.0 {
+        0.0
+    } else if remaining >= max_tokens {
+        max_tokens
+    } else {
+        remaining
+    }
+}
+
+/// One row per player: available, reserved, current bank, prior allocations.
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen)]
+pub fn stage_player_tokens(
+    rows: &[f64],
+    hard: bool,
+    elapsed_seconds: f64,
+    max_tokens: f64,
+    regen_seconds: f64,
+) -> Vec<f64> {
+    let (players, remainder) = rows.as_chunks::<4>();
+    if !remainder.is_empty() {
+        return Vec::new();
+    }
+    let accrued = accrued_tokens(elapsed_seconds, regen_seconds);
+    players
+        .iter()
+        .map(|row| {
+            let available = if hard { row[0] + row[1] } else { row[0] };
+            available
+                .max(0.0)
+                .min(token_bank(row[2], row[3], accrued, max_tokens))
+        })
+        .collect()
 }
 
 /// JSON string entrypoint usable from FFI, CLI, or WASM boundaries.

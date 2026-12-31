@@ -11,7 +11,7 @@ import {
   tacticusAPI,
   type GuildRaidEntry
 } from '@/app/lib/api/tacticus-client'
-import { calculateTokenAvailability } from '@/app/lib/calculations/token-calculation'
+import { replayTokenBanks } from './season-planner/token-replay'
 import { getSeasonTiming } from '@/app/lib/services/season-timing-service'
 
 export type LiveTokensSource =
@@ -150,32 +150,32 @@ export function derivePlayerTokensFromEntries(args: {
   seasonStart?: Date
   currentTime?: Date
 }): Record<string, number> {
-  const grouped = new Map<string, GuildRaidEntry[]>()
-  for (const entry of args.entries) {
-    const list = grouped.get(entry.userId)
-    if (list) list.push(entry)
-    else grouped.set(entry.userId, [entry])
+  const grouped = new Map<string, number[]>()
+  for (const raw of args.entries) {
+    const entry = normalizeGuildRaidEntryTimestamps(raw)
+    // Preserve Date.toISOString's range check even for unused completions and bombs.
+    if (
+      !(Math.abs(entry.startedOn * 1000) <= 8.64e15) ||
+      !(Math.abs(entry.completedOn * 1000) <= 8.64e15)
+    )
+      throw new RangeError('Invalid time value')
+    let hits = grouped.get(entry.userId)
+    if (!hits) {
+      hits = []
+      grouped.set(entry.userId, hits)
+    }
+    if (entry.damageType === 'Battle') hits.push(entry.startedOn)
   }
 
   const out: Record<string, number> = {}
-  for (const [userId, userEntries] of grouped) {
-    // The API sends epoch seconds; calculateTokenAvailability expects ISO strings.
-    const battles = userEntries.map((rawEntry) => {
-      const e = normalizeGuildRaidEntryTimestamps(rawEntry)
-      return {
-        displayName: e.username,
-        damageType: e.damageType,
-        startedOn: new Date(e.startedOn * 1000).toISOString(),
-        completedOn: new Date(e.completedOn * 1000).toISOString()
-      }
-    })
-    const result = calculateTokenAvailability(
-      battles,
-      args.seasonStart,
-      args.currentTime
-    )
-    out[userId] = result.tokensAvailable
-  }
+  if (!grouped.size) return out
+  const banks = replayTokenBanks(
+    [...grouped.values()],
+    args.seasonStart,
+    args.currentTime ?? new Date()
+  )
+  let i = 0
+  for (const userId of grouped.keys()) out[userId] = banks[i++]!.available
 
   return out
 }

@@ -12,6 +12,7 @@ import {
   detectDefeatTransitions
 } from './detect'
 import {
+  createSeasonReader,
   loadAvailabilitySnapshot,
   loadKillThresholdsForSeasons,
   loadPingModesForSeasons,
@@ -65,13 +66,19 @@ export async function prepareHeraldTransitions({
   }
 
   const seasons = [...detectorSeasons]
+  const readRows = createSeasonReader(supabase, guildCode)
   const killThresholdMap =
     seasons.length > 0
-      ? await loadKillThresholdsForSeasons(supabase, guildCode, seasons)
+      ? await loadKillThresholdsForSeasons(
+          supabase,
+          guildCode,
+          seasons,
+          readRows
+        )
       : new Map<string, number>()
   const pingModesPerSeason =
     seasons.length > 0
-      ? await loadPingModesForSeasons(supabase, guildCode, seasons)
+      ? await loadPingModesForSeasons(supabase, guildCode, seasons, readRows)
       : new Map<string, HeraldPingMode>()
   const defeatTransitions = detectDefeatTransitions(detectorBattles, {
     nowMs,
@@ -115,9 +122,12 @@ export async function prepareHeraldTransitions({
 
   const skippedPrimesForPredict =
     predictorSeasons.size > 0
-      ? await loadSkippedPrimesForSeasons(supabase, guildCode, [
-          ...predictorSeasons
-        ])
+      ? await loadSkippedPrimesForSeasons(
+          supabase,
+          guildCode,
+          [...predictorSeasons],
+          readRows
+        )
       : new Map<string, Set<string>>()
   const existingKeys = new Set(availabilityTransitions.map(availabilityKey))
   const mergePredicted = (predicted: AvailabilityTransition[]) => {

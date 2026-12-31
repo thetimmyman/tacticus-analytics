@@ -1,8 +1,22 @@
 import { describe, it, expect, vi } from 'vitest'
+import { planSeason } from './planner-engine'
+import {
+  buildInitialRaidState,
+  buildPlayers,
+  buildStageTemplates,
+  FIXTURE_PROGRESSION,
+  FIXTURE_STAMINA,
+  MS0,
+  PER_TOKEN_DAMAGE,
+  runFixturePlan
+} from './planner-fixtures'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
   computeRosterEncounterDamagePerToken,
+  rosterEncounterMeans,
+  seasonDamage,
   type DamageRecord
 } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import { computeRemainingBossSequence } from '@/app/lib/boss-assignments/season-sequence'
@@ -220,6 +234,31 @@ describe('computeRemainingBossSequence skip + roster-divisor semantics', () => {
     expect(sequence[0]!.difficulty).toBe('easy')
     expect(sequence[1]!.estimatedTokensNeeded).toBe(30)
     expect(sequence[1]!.difficulty).toBe('medium')
+  })
+
+  it('batches live targets in order without changing scaled budgets or rounding', () => {
+    const args = {
+      ...baseArgs,
+      skippedPrimes: new Map([['L1', new Set<1 | 2>([1])]]),
+      officerTargets: new Map([['L1', new Map<0 | 1 | 2, number>([[0, 5]])]]),
+      currentStageHp: { mainRemainingHp: 201, prime2RemainingHp: 49 }
+    }
+    const scalar = ({ encounterId }: { encounterId: number }) =>
+      encounterId === 0 ? 100.25 : null
+    const expected = computeRemainingBossSequence({
+      ...args,
+      encounterDamagePerToken: scalar
+    })
+    const encounterMeans = vi.fn((targets: { encounterId: number }[]) =>
+      targets.map(scalar)
+    )
+    expect(computeRemainingBossSequence({ ...args, encounterMeans })).toEqual(
+      expected
+    )
+    expect(encounterMeans).toHaveBeenCalledOnce()
+    expect(
+      encounterMeans.mock.calls[0]![0].slice(0, 2).map((t) => t.encounterId)
+    ).toEqual([0, 2])
   })
 
   it('never consults the callback for a skipped (zeroed) encounter', () => {
@@ -521,4 +560,140 @@ describe('computeRosterEncounterDamagePerToken', () => {
     })
     expect(estimate).toBeNull()
   })
+})
+
+it('retains repeated targets, duplicate members and missing signal in sequence order', () => {
+  const referenceAt = '2026-07-01T00:00:00Z'
+  const model = buildDamageModel([], { referenceAt })
+  const main = { stageCode: 'L1', bossName: 'BossA', encounterId: 0 }
+  const prime = { ...main, encounterId: 1 }
+  model.byPlayerOverall.set('a', { expectedDamage: 4, sampleCount: 1 })
+  model.byGuildTarget.set('bossa|L1|0', { expectedDamage: 9, sampleCount: 1 })
+  expect(
+    rosterEncounterMeans(model, ['a', 'a', 'b'], [main, prime, main])
+  ).toEqual([17 / 3, 4, 17 / 3])
+  expect(rosterEncounterMeans(model, ['b'], [prime])).toEqual([null])
+})
+
+it('skips small batches and recovers from a malformed or throwing solver', () => {
+  const model = buildDamageModel([], { referenceAt: '2026-07-01T00:00:00Z' })
+  model.byPlayerOverall.set('a', { expectedDamage: 10, sampleCount: 1 })
+  const targets = Array.from({ length: 16 }, (_, i) => ({
+    stageCode: 'L' + i,
+    bossName: 'BossA',
+    encounterId: 0
+  }))
+  const batch = vi.fn(() => new Float64Array(1))
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    encounter_means: batch
+  })
+  try {
+    expect(rosterEncounterMeans(model, ['a'], targets)).toEqual(
+      Array(16).fill(10)
+    )
+    expect(batch).not.toHaveBeenCalled()
+    const roster = Array<string>(16).fill('a')
+    expect(rosterEncounterMeans(model, roster, targets)).toEqual(
+      Array(16).fill(10)
+    )
+    batch.mockImplementation(() => {
+      throw new Error('unavailable')
+    })
+    expect(rosterEncounterMeans(model, roster, targets)).toEqual(
+      Array(16).fill(10)
+    )
+    expect(batch).toHaveBeenCalledTimes(2)
+  } finally {
+    registerWasmSolver(null)
+  }
+})
+
+it('shares the sequence projection with token decisions and falls back for snapshot differences', () => {
+  const model = buildDamageModel([], { referenceAt: '2026-07-01T00:00:00Z' })
+  const roster = Array.from({ length: 16 }, (_, i) => 'member-' + i)
+  const targets = roster.map((stageCode) => ({
+    stageCode,
+    bossName: 'BossA',
+    encounterId: 0
+  }))
+  model.byPlayerOverall.set('member-1', { expectedDamage: 7, sampleCount: 1 })
+  model.byPlayerOverall.set('extra', { expectedDamage: 3, sampleCount: 1 })
+  const result = new Float64Array(16 + 256)
+  result.fill(7, 0, 16)
+  for (let i = 0; i < 16; i++) result[16 + i * 16 + 1] = 7
+  const run = vi.fn(() => result)
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    encounter_projections: run
+  })
+  try {
+    const plan = seasonDamage(model, roster)
+    expect(plan.encounterMeans(targets)).toEqual(Array(16).fill(7))
+    const read = vi.spyOn(model.byPlayerOverall, 'get')
+    const encounter = { ...targets[2]! }
+    for (const playerId of ['member-1', 'member-0', 'member-1'])
+      expect(plan.estimateDamage({ playerId, encounter })).toBe(
+        playerId === 'member-1' ? 7 : 0
+      )
+    expect(read).not.toHaveBeenCalled()
+    expect(plan.estimateDamage({ playerId: 'extra', encounter })).toBe(3)
+    expect(
+      plan.estimateDamage({
+        playerId: 'member-1',
+        encounter: { ...encounter, bossName: 'BossB' }
+      })
+    ).toBe(7)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(run).toHaveBeenCalledOnce()
+    read.mockRestore()
+    run.mockReturnValue(new Float64Array([NaN]))
+    expect(plan.encounterMeans(targets)).toEqual(Array(16).fill(7))
+    expect(plan.estimateDamage({ playerId: 'member-1', encounter })).toBe(7)
+  } finally {
+    registerWasmSolver(null)
+  }
+})
+
+it('preserves the complete season across stage and loop changes', () => {
+  const model = buildDamageModel([], {
+    referenceAt: new Date(MS0).toISOString()
+  })
+  const players = buildPlayers()
+  const roster = Array.from({ length: 30 }, (_, i) => 'p' + (i + 1))
+  const stageTemplates = buildStageTemplates(true)
+  const targets = stageTemplates.flatMap(({ stageCode, encounters }) =>
+    Object.values(encounters).map(({ bossName }, encounterId) => ({
+      stageCode,
+      bossName,
+      encounterId
+    }))
+  )
+  const run = vi.fn(() => new Float64Array(9 + 270).fill(PER_TOKEN_DAMAGE))
+  registerWasmSolver({
+    solve_raid_assignments_json: () => '',
+    encounter_projections: run
+  })
+  try {
+    const damage = seasonDamage(model, roster)
+    damage.encounterMeans(targets)
+    expect(
+      planSeason({
+        players,
+        initialRaidState: buildInitialRaidState(true),
+        stageTemplates,
+        options: {
+          snapshotAt: MS0,
+          seasonEndAt: MS0 + 10 * 86400000,
+          stamina: FIXTURE_STAMINA,
+          optionalSpendMinHpMultiplier: 1.25
+        },
+        estimateDamage: damage.estimateDamage,
+        progressionConfig: FIXTURE_PROGRESSION
+      })
+    ).toEqual(runFixturePlan(true))
+    expect(run).toHaveBeenCalledOnce()
+  } finally {
+    registerWasmSolver(null)
+  }
 })

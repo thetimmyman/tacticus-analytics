@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core'
 import {
   DEFAULT_STAGE_DURATION_SECONDS,
   projectStageStartSeconds,
@@ -81,6 +82,32 @@ describe('projectStageStartSeconds', () => {
 })
 
 describe('tokensAt', () => {
+  it('uses the registered token export with TS defaults and falls back safely', () => {
+    const args = { currentTokens: 2, allocatedBefore: 1, elapsedSeconds: 60 }
+    const legacy = { solve_raid_assignments_json: () => '{}' }
+    const tokens_at = vi.fn(() => 2)
+    try {
+      registerWasmSolver({ ...legacy, tokens_at })
+      expect(tokensAt(args)).toBe(2)
+      expect(tokens_at).toHaveBeenCalledWith(2, 1, 60, 3, TWELVE_H)
+
+      expect(tokensAt({ ...args, elapsedSeconds: NaN })).toBeNaN()
+      expect(tokensAt({ ...args, regenSeconds: 0 })).toBe(3)
+      expect(tokens_at).toHaveBeenCalledTimes(1)
+
+      tokens_at.mockImplementationOnce(() => {
+        throw new Error('simulated trap')
+      })
+      expect(tokensAt({ ...args, maxTokens: 5, regenSeconds: 20 })).toBe(4)
+      expect(tokens_at).toHaveBeenLastCalledWith(2, 1, 60, 5, 20)
+      registerWasmSolver(legacy)
+      expect(tokensAt(args)).toBe(1)
+    } finally {
+      registerWasmSolver(null)
+    }
+    expect(tokensAt(args)).toBe(1)
+  })
+
   it('returns currentTokens when elapsed = 0 and nothing allocated', () => {
     expect(
       tokensAt({ currentTokens: 2, allocatedBefore: 0, elapsedSeconds: 0 })

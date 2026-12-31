@@ -1,5 +1,9 @@
 import 'server-only'
+import { buildDamageModel } from '../damage-model'
+import { prepareSignalHistory } from './signals'
+import { projectionTokens } from './projection-tokens'
 
+import { initNodeSolver } from '../../init-node-solver'
 import { serviceDb } from '@/app/lib/db'
 import { ensureRotationSnapshot } from '@/app/lib/loki/rotation-cache'
 import { getLatestSeason } from '@/app/lib/utils/season'
@@ -18,16 +22,17 @@ import {
 import { loadBattleRows, loadGuilds, loadMembers } from './loaders'
 import {
   buildProjectionContext,
+  projectionWindow,
   filterBattleRowsForProjection,
   filterSignalRowsForProjection,
   filterTokenRowsForProjection,
   resolveSignalReferenceMs
 } from './projection-context'
 import {
-  candidateFit,
+  candidateFits,
   isOptimizerDeltaBeneficial,
   optimizerEvaluationBudget,
-  projectGuildWindow,
+  createGuildProjector,
   replaceMember,
   summarizeProjectionContributions
 } from './project'
@@ -36,7 +41,11 @@ import {
   describeInvestmentStep,
   stateForHeroDemand
 } from './investments'
-import type { RosterStrategyPayload, RosterStrategySwapResult } from './types'
+import type {
+  RosterStrategyMember,
+  RosterStrategyPayload,
+  RosterStrategySwapResult
+} from './types'
 
 export const __testing = {
   buildSeasonWindowSpecs,
@@ -144,28 +153,63 @@ export async function generateRosterStrategy(args: {
   )
 
   const liveRotation = await ensureRotationSnapshot()
+  await initNodeSolver()
+  const times = new Map<string, number>()
+  for (const row of battleRows) {
+    if (!times.has(row.startedOn))
+      times.set(row.startedOn, new Date(row.startedOn).getTime())
+  }
+  const signals = prepareSignalHistory(
+    signalRows,
+    lookbackDays,
+    buildDamageModel,
+    (row) => times.get(row.startedOn)!
+  )
+  const windows = seasonSpecs.map((spec) =>
+    projectionWindow(spec.season, snapshotMs)
+  )
+  const tokens = projectionTokens(windows, battleRows, times)
   const targetContexts = await Promise.all(
-    seasonSpecs.map((seasonSpec) =>
+    seasonSpecs.map((seasonSpec, index) =>
       buildProjectionContext({
+        window: windows[index]!,
+        sharedSeason: tokens?.[index],
         service,
         guild: targetGuild,
         seasonSpec,
-        snapshotAt,
+        snapshotMs,
         battleRows,
-        signalRows,
-        lookbackDays,
+        signals,
+        times,
         liveRotation
       })
     )
   )
 
-  const baseline = projectGuildWindow({
+  const target = createGuildProjector({
     guildCode: args.targetGuildCode,
     contexts: targetContexts,
-    members: targetMembers,
     lookbackDays,
     sessionsPerDay
   })
+
+  const candidates =
+    args.includeOptimizer === false
+      ? []
+      : candidateFits(
+          members.filter((member) => member.guildCode !== args.targetGuildCode),
+          targetContexts
+        ).sort((a, b) => b.fitDamage - a.fitDamage)
+  const maxEvaluations = optimizerEvaluationBudget(optimizerLimit)
+  const rosters: RosterStrategyMember[][] = []
+  for (const { member } of candidates) {
+    for (const outgoing of targetMembers) {
+      if (rosters.length === maxEvaluations) break
+      rosters.push(replaceMember(targetMembers, outgoing.playerId, member))
+    }
+    if (rosters.length === maxEvaluations) break
+  }
+  let projectedTarget: ReturnType<typeof target.scenarios> | undefined
 
   let swap: RosterStrategySwapResult | null = null
   const outgoingPlayerId = normalizePlayerId(args.swap?.outgoingPlayerId)
@@ -196,15 +240,17 @@ export async function generateRosterStrategy(args: {
           (member) => member.guildCode === incoming.guildCode
         )
         const partnerContexts = await Promise.all(
-          seasonSpecs.map((seasonSpec) =>
+          seasonSpecs.map((seasonSpec, index) =>
             buildProjectionContext({
               service,
               guild: partnerGuild,
+              sharedSeason: targetContexts[index],
+              window: windows[index]!,
               seasonSpec,
-              snapshotAt,
+              snapshotMs,
               battleRows,
-              signalRows,
-              lookbackDays,
+              signals,
+              times,
               liveRotation
             })
           )
@@ -219,27 +265,25 @@ export async function generateRosterStrategy(args: {
           incoming.playerId,
           outgoing
         )
-        const partnerBefore = projectGuildWindow({
+        const partner = createGuildProjector({
           guildCode: incoming.guildCode,
           contexts: partnerContexts,
-          members: partnerMembers,
           lookbackDays,
           sessionsPerDay
         })
-        const targetAfter = projectGuildWindow({
-          guildCode: args.targetGuildCode,
-          contexts: targetContexts,
-          members: targetAfterMembers,
-          lookbackDays,
-          sessionsPerDay
-        })
-        const partnerAfter = projectGuildWindow({
-          guildCode: incoming.guildCode,
-          contexts: partnerContexts,
-          members: partnerAfterMembers,
-          lookbackDays,
-          sessionsPerDay
-        })
+        projectedTarget = target.scenarios(
+          targetMembers,
+          targetAfterMembers,
+          rosters
+        )
+        const { baseline } = projectedTarget
+        const targetAfter = projectedTarget.after!
+        const partnerPlans = partner.scenarios(
+          partnerMembers,
+          partnerAfterMembers
+        )
+        const partnerBefore = partnerPlans.baseline
+        const partnerAfter = partnerPlans.after!
         const targetDelta = diffStrategySummaries(
           targetAfter.aggregate,
           baseline.aggregate
@@ -272,62 +316,37 @@ export async function generateRosterStrategy(args: {
     }
   }
 
+  const { baseline, projections } =
+    projectedTarget ?? target.scenarios(targetMembers, undefined, rosters)
   let optimizer: StrategyOptimizerCandidate[] = []
   if (args.includeOptimizer !== false) {
-    const maxEvaluations = optimizerEvaluationBudget(optimizerLimit)
-    const candidates = members
-      .filter((member) => member.guildCode !== args.targetGuildCode)
-      .map((member) => ({ member, ...candidateFit(member, targetContexts) }))
-      .sort((a, b) => b.fitDamage - a.fitDamage)
     const totalEvaluationPairs = candidates.length * targetMembers.length
 
     const evaluated: StrategyOptimizerCandidate[] = []
     let evaluationCount = 0
-    let budgetExhausted = false
     for (const candidate of candidates) {
+      if (evaluationCount === projections.length) break
       let best: StrategyOptimizerCandidate | null = null
       for (const outgoing of targetMembers) {
-        if (evaluationCount >= maxEvaluations) {
-          budgetExhausted = true
-          break
-        }
-        evaluationCount += 1
-        const projected = projectGuildWindow({
-          guildCode: args.targetGuildCode,
-          contexts: targetContexts,
-          members: replaceMember(
-            targetMembers,
-            outgoing.playerId,
-            candidate.member
-          ),
-          lookbackDays,
-          sessionsPerDay
-        })
-        const delta = diffStrategySummaries(
-          projected.aggregate,
-          baseline.aggregate
-        )
-        const row: StrategyOptimizerCandidate = {
+        if (evaluationCount === projections.length) break
+        const projected = projections[evaluationCount++]!
+        const delta = diffStrategySummaries(projected, baseline.aggregate)
+        if (best && !(delta.score > best.delta.score)) continue
+        best = {
           candidatePlayerId: candidate.member.playerId,
           candidateDisplayName: candidate.member.displayName,
           candidateGuildCode: candidate.member.guildCode,
           replacedPlayerId: outgoing.playerId,
           replacedDisplayName: outgoing.displayName,
           baseline: baseline.aggregate,
-          projected: projected.aggregate,
+          projected,
           delta,
           fitDamage: candidate.fitDamage,
           sampleCount: candidate.sampleCount,
-          reasons: [
-            `Projected ${Math.max(0, delta.bossesDefeated)} additional clears`,
-            `+${Math.max(0, delta.tokenEfficiency).toLocaleString()} damage/token`,
-            `${candidate.sampleCount} relevant recent samples`
-          ]
+          reasons: []
         }
-        if (!best || row.delta.score > best.delta.score) best = row
       }
       if (best && isOptimizerDeltaBeneficial(best.delta)) evaluated.push(best)
-      if (budgetExhausted) break
     }
 
     if (evaluationCount < totalEvaluationPairs) {
@@ -336,7 +355,16 @@ export async function generateRosterStrategy(args: {
       )
     }
 
-    optimizer = rankOptimizerCandidates(evaluated, optimizerLimit)
+    optimizer = rankOptimizerCandidates(evaluated, optimizerLimit).map(
+      (row) => ({
+        ...row,
+        reasons: [
+          `Projected ${Math.max(0, row.delta.bossesDefeated)} additional clears`,
+          `+${Math.max(0, row.delta.tokenEfficiency).toLocaleString()} damage/token`,
+          `${row.sampleCount} relevant recent samples`
+        ]
+      })
+    )
   }
 
   const investments =

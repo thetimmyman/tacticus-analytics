@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { PostgrestClient } from '@supabase/postgrest-js'
 import { Errors } from '@/app/lib/errors/AppError'
+import * as wasmLoader from '@tacticus/solver-core/wasmLoader'
 
 const fixture = vi.hoisted(() => ({
   user: { id: '11111111-1111-4111-8111-111111111111' } as { id: string } | null,
@@ -13,6 +14,7 @@ const fixture = vi.hoisted(() => ({
   timezone: 'UTC',
   seasons: ['101', '102'],
   extraMember: false,
+  additionalPlayers: 0,
   membershipReads: 0,
   finalRole: null as string | null,
   finalActive: null as boolean | null,
@@ -170,7 +172,14 @@ function rowsFor(table: string): unknown {
               is_active: true
             }
           ]
-        : [])
+        : []),
+      ...Array.from({ length: fixture.additionalPlayers }, (_, i) => ({
+        player_id: 'synthetic-member-' + i,
+        display_name: fixture.displayName,
+        guild_code: 'TEST',
+        is_current: true,
+        is_active: true
+      }))
     ]
   if (table === 'raid_progression_config')
     return [
@@ -395,6 +404,7 @@ beforeEach(() => {
     timezone: 'UTC',
     seasons: ['101', '102'],
     extraMember: false,
+    additionalPlayers: 0,
     membershipReads: 0,
     finalRole: null,
     finalActive: null,
@@ -433,6 +443,100 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 describe('caller-bound saved current queue', () => {
+  it('still calculates the saved queue when the Node WASM bundle fails to load', async () => {
+    fixture.realHp = false
+    const load = wasmLoader.initWasmSolver
+    const init = vi
+      .spyOn(wasmLoader, 'initWasmSolver')
+      .mockImplementationOnce(() =>
+        load('data:text/javascript,throw%20new%20Error()')
+      )
+    try {
+      const { POST } =
+        await import('@/app/api/guild-raid/unified-assignments/route')
+      const response = await POST(request())
+      expect(response.status).toBe(200)
+      expect(init).toHaveBeenCalledOnce()
+      expect(wasmLoader.isWasmSolverLoaded()).toBe(false)
+      expect((await response.json()).replacement.assignments).toEqual([
+        { player_id: 'synthetic-player', token_allocations: { L1: 3 } }
+      ])
+    } finally {
+      init.mockRestore()
+    }
+  })
+
+  it('batches saved queue replay and budgets and recovers from malformed results', async () => {
+    fixture.realHp = false
+    const solver = await import('@/app/lib/boss-assignments/init-node-solver')
+    const aggregate_damage = vi.fn(() => new Float64Array())
+    const classify_players = vi.fn(() => new Float64Array())
+    const replay_tokens = vi.fn(() => new Float64Array())
+    const season_economy = vi.fn(() => new Float64Array())
+    const init = vi
+      .spyOn(solver, 'initNodeSolver')
+      .mockImplementationOnce(async () => {
+        wasmLoader.registerWasmSolver({
+          solve_raid_assignments_json: () => '',
+          aggregate_damage,
+          replay_tokens,
+          season_economy,
+          classify_players
+        })
+        return true
+      })
+    try {
+      const { POST } =
+        await import('@/app/api/guild-raid/unified-assignments/route')
+      const response = await POST(request())
+      expect(response.status).toBe(200)
+      expect(aggregate_damage).toHaveBeenCalledOnce()
+      expect(classify_players).toHaveBeenCalledOnce()
+      expect(replay_tokens).toHaveBeenCalledOnce()
+      expect(season_economy).toHaveBeenCalledOnce()
+    } finally {
+      wasmLoader.registerWasmSolver(null)
+      init.mockRestore()
+    }
+  })
+
+  it('times the full battle history independently of damage eligibility at the read cap', async () => {
+    const prior = {
+      ...(rowsFor('EOT_GR_data') as Row[])[0]!,
+      Season: '100',
+      userId: 'synthetic-former-member',
+      damageDealt: 0,
+      startedOn: '2026-05-15T09:00:00.000Z'
+    }
+    fixture.extraBattles = Array.from({ length: 9997 }, () => prior)
+    const saved_stage_medians = vi.fn((_rows: Float64Array, _season: number) =>
+      Float64Array.of(9998)
+    )
+    wasmLoader.registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      saved_stage_medians
+    })
+    try {
+      const { POST } =
+        await import('@/app/api/guild-raid/unified-assignments/route')
+      const response = await POST(request())
+      expect(response.status).toBe(200)
+      expect(saved_stage_medians).toHaveBeenCalledOnce()
+      const [rows, season] = saved_stage_medians.mock.calls[0]!
+      expect(season).toBe(101)
+      // The other two history rows are bombs.
+      expect(rows.length).toBe(9998 * 4)
+      expect(rows.slice(0, 4)).toEqual(
+        Float64Array.of(100, 0, 0, Date.parse(prior.startedOn))
+      )
+      expect(
+        (await response.json()).stages[0].projections.main.projectedDamage
+      ).toBe(300)
+    } finally {
+      wasmLoader.registerWasmSolver(null)
+    }
+  })
+
   it.each(['target', 'snapshot'])(
     'refuses malformed %s model data instead of canonical fallback',
     async (kind) => {
@@ -717,6 +821,80 @@ describe('saved queue admission, completeness and cancellation', () => {
 })
 
 describe('canonical calculation integration', () => {
+  it.each([
+    [30, '2026-05-28T08:00:00.000Z', 11],
+    [16, '2026-05-24T08:00:00.000Z', 19]
+  ] as const)(
+    'keeps saved intent and replay identical for %i players at %s',
+    async (size, asOf, loops) => {
+      fixture.realHp = false
+      fixture.additionalPlayers = size - 1
+      const at = '2026-05-22T09:00:00.000Z'
+      fixture.customHistory = (rowsFor('EOT_GR_data') as Row[]).map((row) => ({
+        ...row,
+        startedOn: at,
+        completedOn: at,
+        timestamp: at,
+        damageDealt: row.encounterId === 0 ? 128 : 0
+      }))
+      const { computeSavedQueue } =
+        await import('@/app/lib/boss-assignments/saved-queue')
+      const calculate = () => {
+        const req = request(JSON.stringify({ season_number: '101', asOf }))
+        return computeSavedQueue({
+          body: req.body,
+          contentType: req.headers.get('content-type'),
+          params: req.nextUrl.searchParams,
+          signal: req.signal
+        })
+      }
+      // One main per loop. Each bank opens full, then earns one token every 12h.
+      const ids = Array.from({ length: size }, (_, i) => i)
+      const trace = Uint32Array.from(
+        Array.from({ length: loops }, (_, i) => [
+          size + 1,
+          ...ids.flatMap((p) => [p, 0, i ? 1 : 3])
+        ]).flat()
+      )
+      const unified_encounters = () =>
+        Float64Array.from([
+          ...Array.from({ length: loops }, (_, i) =>
+            i ? [2, 112, 224, 112, 0] : [2, 111, 222, 111, 0]
+          ).flat(),
+          ...ids.map(() => 128)
+        ])
+      const solve_stages = vi.fn(() => trace)
+      const replay_allocations = vi.fn(() =>
+        Uint32Array.from(ids, (p) => loops + 2 + Number(p === 0))
+      )
+      const solve_raid_assignments_json = vi.fn(() => '')
+      try {
+        wasmLoader.registerWasmSolver({ solve_raid_assignments_json: () => '' })
+        const baseline = await calculate()
+        expect(baseline.metrics).toEqual({
+          totalTokensPlanned: size * (loops + 2),
+          projectedStages: loops
+        })
+        wasmLoader.registerWasmSolver({
+          solve_raid_assignments_json,
+          unified_encounters,
+          solve_stages,
+          replay_allocations
+        })
+        expect(await calculate()).toEqual(baseline)
+        expect(solve_stages).toHaveBeenCalledOnce()
+        expect(replay_allocations).toHaveBeenCalledOnce()
+        expect(solve_raid_assignments_json).not.toHaveBeenCalled()
+        trace[trace.length - 1] = 2
+        replay_allocations.mockReturnValueOnce(new Uint32Array())
+        expect(await calculate()).toEqual(baseline)
+        expect(solve_raid_assignments_json).toHaveBeenCalledTimes(loops)
+      } finally {
+        wasmLoader.registerWasmSolver(null)
+      }
+    }
+  )
+
   it('refuses the whole queue when canonical output reuses regeneration lost at cap', async () => {
     fixture.threeStages = true
     const base = {

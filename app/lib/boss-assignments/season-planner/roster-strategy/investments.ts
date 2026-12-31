@@ -1,4 +1,10 @@
 import 'server-only'
+import { normalizeIdentifier } from '@/app/lib/utils/normalize'
+import { investmentBatch } from './investment-batch'
+import {
+  plannerBatch,
+  type SolverWasmModule
+} from '@/packages/solver-core/src/wasmLoader'
 
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import { getRankIndexFromName, RANK_NAMES } from '@/app/lib/tacticus/ranks'
@@ -227,8 +233,43 @@ export const buildInvestments = async (args: {
 
   if (demand.length === 0) return []
 
-  return args.members.flatMap((member) => {
-    const heroStates = heroStatesByMapping.get(String(member.mappingId)) ?? []
+  return rankMemberInvestments(
+    args.members.map((member) => ({
+      playerId: member.playerId,
+      displayName: member.displayName,
+      heroStates: heroStatesByMapping.get(String(member.mappingId)) ?? []
+    })),
+    demand,
+    args.limitPerMember,
+    plannerBatch('investment_scores'),
+    plannerBatch('investment_top')
+  )
+}
+
+export function rankMemberInvestments(
+  members: {
+    playerId: string
+    displayName: string
+    heroStates: InvestmentHeroState[]
+  }[],
+  demand: InvestmentDemand[],
+  limit: number,
+  run: SolverWasmModule['investment_scores'] | null,
+  top?: SolverWasmModule['investment_top'] | null
+) {
+  const batch = investmentBatch(
+    members,
+    demand,
+    limit,
+    run,
+    normalizeIdentifier,
+    getStrengthThresholdsForRaritySet,
+    describeInvestmentStep,
+    top
+  )
+  if (batch) return batch
+  return members.flatMap((member) => {
+    const heroStates = member.heroStates
     return rankInvestmentRecommendations({
       playerId: member.playerId,
       displayName: member.displayName,
@@ -236,7 +277,7 @@ export const buildInvestments = async (args: {
       demand,
       resolveState: stateForHeroDemand,
       describeNextStep: describeInvestmentStep,
-      limit: args.limitPerMember
+      limit
     })
   })
 }

@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import { orchestrateMultiStage } from '@/app/lib/boss-assignments/unified-orchestrator'
 import { buildDamageModel } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import type { BossStageEntry } from '@/app/lib/boss-assignments/season-sequence'
 import {
   initialSavedTokenState,
+  savedTokenStates,
   verifySavedQueueTemporalAllocation,
   type SavedQueueTemporalInput
 } from '@/app/lib/boss-assignments/saved-queue-temporal'
@@ -12,7 +14,12 @@ const AS_OF_MS = Date.parse('2026-06-02T08:00:00.000Z')
 const SEASON_START_MS = Date.parse('2026-05-20T10:00:00.000Z')
 const HOUR_MS = 3_600_000
 
-function model(): SavedQueueTemporalInput {
+type ExamplePlayer = SavedQueueTemporalInput['players'][number]
+type ExampleStage = SavedQueueTemporalInput['stages'][number]
+function model(): SavedQueueTemporalInput & {
+  players: [ExamplePlayer]
+  stages: [ExampleStage, ...ExampleStage[]]
+} {
   return {
     asOfMs: AS_OF_MS,
     seasonEndMs: AS_OF_MS + 72 * HOUR_MS,
@@ -57,6 +64,132 @@ function stage(code: string, hp: number, cap: number): BossStageEntry {
 }
 
 describe('saved queue token feasibility at projected stage starts', () => {
+  it('checks a guild of repeated main and prime spends in one ordered replay', () => {
+    const players = Array.from({ length: 16 }, (_, index) => ({
+      playerId: 'synthetic-' + index,
+      state: { available: 2, nextRegenAt: AS_OF_MS + 1 },
+      usedThisSeason: 20
+    }))
+    const stages = Array.from({ length: 4 }, (_, loopIndex) => ({
+      stageCode: 'L1',
+      loopIndex,
+      startSeconds: loopIndex * 24 * 3600 + 0.001,
+      allocations: [0, 1].flatMap(() =>
+        players.map(({ playerId }) => ({ playerId, tokens: 1 }))
+      )
+    }))
+    const plan = {
+      ...model(),
+      seasonEndMs: AS_OF_MS + 73 * HOUR_MS,
+      players,
+      stages
+    }
+    const replay_allocations = vi.fn(
+      (_banks: Float64Array, _rows: Float64Array) =>
+        new Uint32Array(16).fill(28)
+    )
+    const expected = verifySavedQueueTemporalAllocation(plan)
+    expect(expected).toEqual({ feasible: true })
+    try {
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '',
+        replay_allocations
+      })
+      expect(verifySavedQueueTemporalAllocation(plan)).toEqual(expected)
+      expect(replay_allocations).toHaveBeenCalledOnce()
+      const [banks, rows] = replay_allocations.mock.calls[0]!
+      expect(banks.slice(0, 3)).toEqual(Float64Array.of(2, 1, 20))
+      expect(rows.slice(-3)).toEqual(Float64Array.of(15, 1, 72 * HOUR_MS + 1))
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('preserves the earliest failure after a rejected, malformed or trapped replay', () => {
+    const plan = model()
+    const { playerId } = plan.players[0]
+    const row = (loopIndex: number) => ({
+      ...plan.stages[0],
+      loopIndex,
+      allocations: Array.from({ length: 64 }, (_, i) => ({
+        playerId,
+        tokens: Number(i < 2)
+      }))
+    })
+    plan.stages = [row(0), row(1)]
+    const expected = verifySavedQueueTemporalAllocation(plan)
+    expect(expected).toEqual({ feasible: false, reason: 'insufficient-tokens' })
+    try {
+      for (const result of [
+        () => new Uint32Array(),
+        () => Uint32Array.of(3),
+        () => Uint32Array.of(4, 0),
+        () => {
+          throw new Error('trap')
+        }
+      ]) {
+        const replay_allocations = vi.fn(result)
+        registerWasmSolver({
+          solve_raid_assignments_json: () => '',
+          replay_allocations
+        })
+        expect(verifySavedQueueTemporalAllocation(plan)).toEqual(expected)
+        expect(replay_allocations).toHaveBeenCalledOnce()
+        // The first impossible spend still wins over a later invalid stage.
+        expect(
+          verifySavedQueueTemporalAllocation({
+            ...plan,
+            stages: [...plan.stages, row(1)]
+          })
+        ).toEqual(expected)
+        expect(verifySavedQueueTemporalAllocation(model())).toEqual({
+          feasible: true
+        })
+        expect(replay_allocations).toHaveBeenCalledOnce()
+      }
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
+  it('anchors empty banks at season start and exact ticks at whole snapshot seconds', () => {
+    const start = 999
+    const asOf = 43201888
+    const histories = [[], [43201], [1, 0], Array<number>(28).fill(0)]
+    const calculate = () =>
+      savedTokenStates(
+        histories.map((h) => h.slice()),
+        start,
+        asOf,
+        asOf + 43200000
+      )
+    const expected = [
+      { state: { available: 3, nextRegenAt: null }, used: 0, budget: 4 },
+      { state: { available: 2, nextRegenAt: 86401000 }, used: 1, budget: 3 },
+      { state: { available: 1, nextRegenAt: 86400000 }, used: 2, budget: 2 },
+      { state: { available: 1, nextRegenAt: 86400000 }, used: 28, budget: 0 }
+    ]
+    registerWasmSolver(null)
+    expect(calculate()).toEqual(expected)
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      replay_tokens: () => Float64Array.of(3, 0, 2, 0, 1, 43199, 1, 43199)
+    })
+    try {
+      expect(calculate()).toEqual(expected)
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '',
+        replay_tokens: () => Float64Array.of(2, 0)
+      })
+      expect(savedTokenStates([[]], start, 12345, asOf)[0]!.state).toEqual({
+        available: 2,
+        nextRegenAt: 43200000
+      })
+    } finally {
+      registerWasmSolver(null)
+    }
+  })
+
   it('refuses canonical allocations that reuse regeneration lost while capped', () => {
     const battles = [
       {
@@ -78,7 +211,7 @@ describe('saved queue token feasibility at projected stage starts', () => {
           encounterId: 0,
           rarity: 'Legendary',
           set: 0,
-          startedOn: battles[0].startedOn,
+          startedOn: battles[0]!.startedOn,
           damageDealt: 1000
         }
       ],
@@ -127,7 +260,7 @@ describe('saved queue token feasibility at projected stage starts', () => {
         stages: result.stageAssignments.map((entry, index) => ({
           stageCode: entry.stageCode,
           loopIndex: entry.loopIndex,
-          startSeconds: starts[index],
+          startSeconds: starts[index]!,
           allocations: entry.assignments.map(({ playerId, tokens }) => ({
             playerId,
             tokens
@@ -197,7 +330,7 @@ describe('saved queue token feasibility at projected stage starts', () => {
     })
     args.stages = [
       { ...args.stages[0] },
-      { ...args.stages[1], startSeconds: 43200 }
+      { ...args.stages[1]!, startSeconds: 43200 }
     ]
     expect(verifySavedQueueTemporalAllocation(args)).toEqual({ feasible: true })
   })

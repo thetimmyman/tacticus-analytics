@@ -6,39 +6,14 @@ const logger = createComponentLogger('api.meta.trends')
 import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 
-import type { MetaTrend, OffMetaGem } from '@/app/lib/meta/season-trends'
-
-interface AggregatedData {
-  meta_team: string | null
-  damage_p90: number | null
-  attack_count: number | null
-}
-
-function aggregateBySeason(data: AggregatedData[]) {
-  const grouped: Record<
-    string,
-    { totalP90: number; count: number; usage: number }
-  > = {}
-  for (const row of data) {
-    if (!row.meta_team || row.damage_p90 == null || !row.attack_count) continue
-    const key = row.meta_team
-    const bucket =
-      grouped[key] ?? (grouped[key] = { totalP90: 0, count: 0, usage: 0 })
-    bucket.totalP90 += row.damage_p90
-    bucket.count += 1
-    bucket.usage += row.attack_count
-  }
-  return Object.fromEntries(
-    Object.entries(grouped).map(([team, stats]) => [
-      team,
-      {
-        avgP90: stats.totalP90 / stats.count,
-        usage: stats.usage,
-        lineups: stats.count
-      }
-    ])
-  )
-}
+import type { OffMetaGem } from '@/app/lib/meta/season-trends'
+import {
+  canBatchTrends,
+  compareSeasons,
+  type AggregatedData
+} from '@/app/lib/meta/compare-seasons'
+import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
+import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 
 async function fetchSeasonData(
   supabase: TypedSupabaseClient,
@@ -127,64 +102,18 @@ export const GET = withErrorHandler(async (request: Request) => {
       fetchSeasonData(supabase, previousSeason, minAttacks, raritySet, rarity)
     ])
 
-    const currentAgg = aggregateBySeason(currentData)
-    const previousAgg = aggregateBySeason(previousData)
-
-    const allTeams = new Set([
-      ...Object.keys(currentAgg),
-      ...Object.keys(previousAgg)
-    ])
-    const trends: MetaTrend[] = []
-
-    for (const team of allTeams) {
-      const current = currentAgg[team]
-      const previous = previousAgg[team]
-
-      if (!current && !previous) continue
-
-      const currentAvgP90 = current?.avgP90 || 0
-      const previousAvgP90 = previous?.avgP90 || 0
-      const currentUsage = current?.usage || 0
-      const previousUsage = previous?.usage || 0
-
-      const damageDelta = currentAvgP90 - previousAvgP90
-      const damageDeltaPct =
-        previousAvgP90 > 0
-          ? ((currentAvgP90 - previousAvgP90) / previousAvgP90) * 100
-          : currentAvgP90 > 0
-            ? 100
-            : 0
-      const usageDelta = currentUsage - previousUsage
-      const usageDeltaPct =
-        previousUsage > 0
-          ? ((currentUsage - previousUsage) / previousUsage) * 100
-          : currentUsage > 0
-            ? 100
-            : 0
-
-      let trend: 'rising' | 'falling' | 'stable' = 'stable'
-      if (damageDeltaPct > 5 || usageDeltaPct > 10) trend = 'rising'
-      else if (damageDeltaPct < -5 || usageDeltaPct < -10) trend = 'falling'
-
-      trends.push({
-        meta_team: team,
-        current_season: currentSeason,
-        previous_season: previousSeason,
-        current_avg_p90: Math.round(currentAvgP90),
-        previous_avg_p90: Math.round(previousAvgP90),
-        current_usage: currentUsage,
-        previous_usage: previousUsage,
-        current_lineups: current?.lineups ?? 0,
-        previous_lineups: previous?.lineups ?? 0,
-        damage_delta: Math.round(damageDelta),
-        damage_delta_pct: Math.round(damageDeltaPct),
-        usage_delta: usageDelta,
-        usage_delta_pct: Math.round(usageDeltaPct),
-        trend
-      })
-    }
-
-    trends.sort((a, b) => b.damage_delta_pct - a.damage_delta_pct)
+    const run =
+      canBatchTrends(currentData.length + previousData.length) &&
+      (await initNodeSolver())
+        ? plannerBatch('season_trends')
+        : null
+    const trends = compareSeasons(
+      currentData,
+      previousData,
+      currentSeason,
+      previousSeason,
+      run
+    )
 
     let offMetaQuery = supabase
       .from('meta_atlas_data')

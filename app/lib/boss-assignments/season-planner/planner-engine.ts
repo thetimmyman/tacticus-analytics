@@ -1,14 +1,16 @@
+import { seasonEvents, spendWindows, windowSpend } from './season-events.ts'
+import { seasonTrace } from './season-trace.ts'
 import {
   type ProgressionConfig,
   nextStage as nextStageFromConfig
-} from '@/app/lib/boss-assignments/progression-config-shared'
+} from '../progression-config-shared.ts'
 import {
   advanceStamina,
   spendStamina,
   type StaminaSettings,
   type StaminaState
-} from '@/app/lib/boss-assignments/season-planner/stamina-simulator'
-import { SEASON_MAX_SPENDABLE_TOKENS } from '@/app/lib/calculations/token-calculation'
+} from './stamina-simulator.ts'
+import { SEASON_MAX_SPENDABLE_TOKENS } from '../../calculations/token-calculation.ts'
 
 export type EncounterId = 0 | 1 | 2
 
@@ -210,8 +212,14 @@ export function planSeason(args: {
   stageTemplates: StageTemplate[]
   options: PlannerOptions
   estimateDamage: DamageEstimator
+  /** Opt in only for pure estimates independent of loop, time and remaining HP. */
+  staticDamage?: boolean
   progressionConfig: ProgressionConfig
 }): PlannerResult {
+  if (args.staticDamage) {
+    const result = seasonTrace(args, cloneRaidState, buildStageState)
+    if (result) return result
+  }
   const warnings: string[] = []
   const raidState = cloneRaidState(args.initialRaidState)
 
@@ -249,29 +257,7 @@ export function planSeason(args: {
     })
   })
 
-  type Event = { at: number; playerId: string; sessionIndex: number }
-  const events: Event[] = []
-
-  args.players.forEach((player) => {
-    const sessions = [...player.sessionsAt]
-      .map((ms) => Math.trunc(ms))
-      .filter(
-        (ms) =>
-          Number.isFinite(ms) &&
-          ms >= args.options.snapshotAt &&
-          ms < args.options.seasonEndAt
-      )
-      .sort((a, b) => a - b)
-
-    sessions.forEach((at, idx) => {
-      events.push({ at, playerId: player.playerId, sessionIndex: idx })
-    })
-  })
-
-  events.sort((a, b) => {
-    if (a.at !== b.at) return a.at - b.at
-    return a.playerId.localeCompare(b.playerId)
-  })
+  const events = seasonEvents(args.players, args.options)
 
   const plannedSessions: PlannedSession[] = []
 
@@ -281,22 +267,6 @@ export function planSeason(args: {
   let loopAdvances = 0
   let wastedTokensTotal = 0
   let wastedTicksTotal = 0
-
-  const sessionsByPlayer = new Map<string, number[]>()
-  args.players.forEach((player) => {
-    sessionsByPlayer.set(
-      player.playerId,
-      [...player.sessionsAt]
-        .map((ms) => Math.trunc(ms))
-        .filter(
-          (ms) =>
-            Number.isFinite(ms) &&
-            ms >= args.options.snapshotAt &&
-            ms < args.options.seasonEndAt
-        )
-        .sort((a, b) => a - b)
-    )
-  })
 
   // maxHp <= 0 means no prime or no HP data: never gets tokens or gates progression.
   const isEncounterActive = (encounter: EncounterState): boolean =>
@@ -368,7 +338,8 @@ export function planSeason(args: {
 
   ensureActiveStage()
 
-  for (const event of events) {
+  const windows = spendWindows(events, args.options.stamina)
+  for (const [index, event] of events.entries()) {
     const player = playerById.get(event.playerId)
     if (!player) continue
 
@@ -390,17 +361,25 @@ export function planSeason(args: {
     wastedTokensTotal += advance.metrics.wastedTokens
     wastedTicksTotal += advance.metrics.wastedTicks
 
-    const sessions = sessionsByPlayer.get(event.playerId) ?? []
-    const nextAt = sessions[event.sessionIndex + 1] ?? args.options.seasonEndAt
+    const nextAt = event.nextAt
 
     const available = Math.max(0, Math.trunc(playerState.token.available))
 
-    const requiredResult = computeRequiredSpend({
-      state: playerState.token,
-      settings: args.options.stamina,
-      at: event.at,
-      nextAt
-    })
+    const requiredResult =
+      (windows &&
+        windowSpend(
+          windows,
+          index,
+          playerState.token,
+          event.at,
+          args.options.stamina.regenerationSeconds * 1000
+        )) ??
+      computeRequiredSpend({
+        state: playerState.token,
+        settings: args.options.stamina,
+        at: event.at,
+        nextAt
+      })
 
     if (requiredResult.unavoidableWaste) {
       warnings.push(

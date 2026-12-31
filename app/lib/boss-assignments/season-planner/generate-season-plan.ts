@@ -1,5 +1,11 @@
 import { guildRosterQuery } from '@/app/lib/data/guild-roster'
 import 'server-only'
+import { initNodeSolver } from '../init-node-solver'
+import {
+  planningHistory,
+  type BattleQueryRow,
+  type BattleRow
+} from './planning-history'
 import { getRuntimeProfile } from '@tacticus/app-core/runtime-profile'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { resolveSavedPlanningRotation } from './saved-season'
@@ -26,17 +32,12 @@ import {
   computeRemainingBossSequence,
   type BossStageEntry
 } from '@/app/lib/boss-assignments/season-sequence'
-import { inferHourlyAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
-import {
-  generateSessions,
-  pickSessionTemplates
-} from '@/app/lib/boss-assignments/season-planner/sessions'
+import { guildAvailability } from '@/app/lib/boss-assignments/season-planner/availability'
+import { guildSessions } from './guild-sessions'
 import {
   buildDamageModel,
   computeMeanDamagePerBattle,
-  computeRosterEncounterDamagePerToken,
-  estimateDamage,
-  type DamageRecord
+  seasonDamage
 } from '@/app/lib/boss-assignments/season-planner/damage-model'
 import { loadPlanTargetSignalsForSeason } from '@/app/lib/boss-assignments/resolve-officer-targets'
 import { getSeasonConfigForSeasonNumber } from '@/app/lib/loki/season-configs'
@@ -48,7 +49,6 @@ import {
   type StageTemplate
 } from '@/app/lib/boss-assignments/season-planner/planner-engine'
 import {
-  getTokenAvailability,
   MAX_TOKENS,
   TWELVE_HOURS_IN_SECONDS,
   SEASON_MAX_SPENDABLE_TOKENS
@@ -57,34 +57,10 @@ import {
   computeSeasonTokenAggregates,
   type PlayerTokenPaceRow
 } from '@/app/lib/season-forecast/season-token-economy'
-import type { EOTGRData } from '@tacticus/app-core/types'
 
 type MemberRow = {
   player_id: string
   display_name: string
-}
-
-type BattleQueryRow = Pick<
-  EOTGRData,
-  | 'userId'
-  | 'displayName'
-  | 'damageType'
-  | 'startedOn'
-  | 'damageDealt'
-  | 'Name'
-  | 'encounterId'
-  | 'rarity'
-  | 'set'
-  | 'Season'
->
-
-type BattleRow = Omit<
-  BattleQueryRow,
-  'userId' | 'displayName' | 'startedOn'
-> & {
-  userId: string
-  displayName: string
-  startedOn: string
 }
 
 const hasPlanningBattleIdentity = (row: BattleQueryRow): row is BattleRow =>
@@ -272,49 +248,21 @@ export async function generateSeasonPlanForGuild(args: {
   const lookbackStartMs =
     snapshotDate.getTime() - args.lookbackDays * 86_400_000
 
-  const availabilityEventsByPlayer = new Map<string, string[]>()
-  const battlesByPlayer = new Map<string, BattleRow[]>()
-
-  for (const row of battles) {
-    if (!battlesByPlayer.has(row.userId)) {
-      battlesByPlayer.set(row.userId, [])
-    }
-    battlesByPlayer.get(row.userId)!.push(row)
-
-    const startedMs = new Date(row.startedOn).getTime()
-    if (
-      Number.isFinite(startedMs) &&
-      startedMs >= lookbackStartMs &&
-      startedMs <= snapshotDate.getTime()
-    ) {
-      if (!availabilityEventsByPlayer.has(row.userId)) {
-        availabilityEventsByPlayer.set(row.userId, [])
-      }
-      availabilityEventsByPlayer.get(row.userId)!.push(row.startedOn)
-    }
-  }
-
-  const damageRecords: DamageRecord[] = battles
-    .filter((row) => {
-      const startedMs = new Date(row.startedOn).getTime()
-      return (
-        row.damageType === 'Battle' &&
-        typeof row.damageDealt === 'number' &&
-        row.damageDealt > 0 &&
-        Number.isFinite(startedMs) &&
-        startedMs <= snapshotDate.getTime()
-      )
-    })
-    .map((row) => ({
-      playerId: row.userId,
-      bossName: row.Name ?? 'UnknownBoss',
-      encounterId: row.encounterId ?? 0,
-      rarity: row.rarity ?? null,
-      set: row.set ?? null,
-      startedOn: row.startedOn,
-      damageDealt: row.damageDealt ?? 0
-    }))
-
+  await initNodeSolver()
+  const {
+    availabilityEventsByPlayer,
+    damageRecords,
+    usedByPlayer,
+    recentByPlayer,
+    tokenStateFor
+  } = planningHistory(
+    battles,
+    rosterPlayerIds,
+    String(seasonNumber),
+    seasonStartMs,
+    lookbackStartMs,
+    snapshotDate
+  )
   const damageModel = buildDamageModel(damageRecords, {
     referenceAt: effectiveSnapshotAt
   })
@@ -322,6 +270,7 @@ export async function generateSeasonPlanForGuild(args: {
   // Must not be 0, or every stage renders as 'hard' / 0 tokens.
   const guildAvgTokenDamage = computeMeanDamagePerBattle(damageRecords)
 
+  const damage = seasonDamage(damageModel, rosterPlayerIds)
   const remainingBossSequence = computeRemainingBossSequence({
     progressionConfig,
     currentStageCode: snapshot.stageCode,
@@ -335,12 +284,7 @@ export async function generateSeasonPlanForGuild(args: {
       prime2RemainingHp: snapshot.encounters.prime2.remainingHp
     },
     skippedPrimes,
-    encounterDamagePerToken: (target) =>
-      computeRosterEncounterDamagePerToken(
-        damageModel,
-        rosterPlayerIds,
-        target
-      ),
+    encounterMeans: damage.encounterMeans,
     // Budget only; the sim books tokens against real HP.
     officerTargets
   })
@@ -375,89 +319,24 @@ export async function generateSeasonPlanForGuild(args: {
     amountPerTick: 1
   }
 
-  const usedByPlayer = new Map<string, number>()
-  const recentByPlayer = new Map<string, number>()
-  for (const row of battles) {
-    if (row.damageType !== 'Battle') continue
-    if (String(row.Season) !== String(seasonNumber)) continue
-    if (!rosterIds.has(row.userId)) continue
-    const startedMs = new Date(row.startedOn).getTime()
-    if (!Number.isFinite(startedMs) || startedMs > snapshotDate.getTime()) {
-      continue
-    }
-    usedByPlayer.set(row.userId, (usedByPlayer.get(row.userId) ?? 0) + 1)
-    if (startedMs >= lookbackStartMs && startedMs <= snapshotDate.getTime()) {
-      recentByPlayer.set(row.userId, (recentByPlayer.get(row.userId) ?? 0) + 1)
-    }
-  }
-
+  const availabilityFor = guildAvailability(
+    availabilityEventsByPlayer,
+    args.lookbackDays,
+    time_zone ?? 'UTC'
+  )
+  const sessionsFor = guildSessions(rosterPlayerIds, availabilityFor, {
+    seasonStartAt: effectiveSnapshotAt,
+    seasonEndAt: season_end_at,
+    timeZone: time_zone ?? 'UTC',
+    sessionsPerDay: args.sessionsPerDay
+  })
   const players: PlannerPlayer[] = currentMembers.map((member) => {
-    const playerBattles = (battlesByPlayer.get(member.player_id) ?? []).filter(
-      (battle) => {
-        const startedMs = new Date(battle.startedOn).getTime()
-        return (
-          String(battle.Season) === String(seasonNumber) &&
-          Number.isFinite(startedMs) &&
-          startedMs >= seasonStartMs &&
-          startedMs <= snapshotDate.getTime()
-        )
-      }
-    )
-    const battleData = playerBattles.map((battle) => ({
-      displayName: battle.displayName,
-      damageType: (battle.damageType === 'Bomb' ? 'Bomb' : 'Battle') as
-        'Battle' | 'Bomb',
-      startedOn: battle.startedOn
-    }))
-
-    const tokenAvailability = getTokenAvailability(
-      null,
-      battleData,
-      new Date(season_start_at),
-      snapshotDate
-    )
-
-    const nextSeconds =
-      typeof tokenAvailability.tokenNextSeconds === 'number' &&
-      Number.isFinite(tokenAvailability.tokenNextSeconds)
-        ? Math.max(0, Math.floor(tokenAvailability.tokenNextSeconds))
-        : stamina.regenerationSeconds
-
-    const tokenState = {
-      available: Math.max(
-        0,
-        Math.min(stamina.max, Math.floor(tokenAvailability.tokensAvailable))
-      ),
-      nextRegenAt:
-        tokenAvailability.tokensAvailable >= stamina.max
-          ? null
-          : snapshotDate.getTime() + nextSeconds * 1000
-    }
-
-    const availability = inferHourlyAvailability({
-      timeZone: time_zone ?? 'UTC',
-      observedDays: args.lookbackDays,
-      eventTimestamps: availabilityEventsByPlayer.get(member.player_id) ?? []
-    })
-
-    const templates = pickSessionTemplates({
-      windows: availability.windows,
-      maxPerDay: args.sessionsPerDay
-    })
-
-    const sessions = generateSessions({
-      seasonStartAt: effectiveSnapshotAt,
-      seasonEndAt: season_end_at,
-      timeZone: time_zone ?? 'UTC',
-      templates
-    })
+    const tokenState = tokenStateFor(member.player_id)
 
     return {
       playerId: member.player_id,
       displayName: member.display_name ?? member.player_id,
-      sessionsAt: sessions
-        .map((s) => new Date(s.at).getTime())
-        .filter((ms) => Number.isFinite(ms)),
+      sessionsAt: sessionsFor(member.player_id),
       tokenState,
       seasonSpent: usedByPlayer.get(member.player_id) ?? 0
     }
@@ -539,15 +418,8 @@ export async function generateSeasonPlanForGuild(args: {
       optionalSpendMinHpMultiplier: args.optionalSpendMinHpMultiplier ?? 1.25,
       seasonMaxTokens: SEASON_MAX_SPENDABLE_TOKENS
     },
-    estimateDamage: ({ playerId, encounter }) => {
-      const est = estimateDamage(damageModel, {
-        playerId,
-        bossName: encounter.bossName,
-        stageCode: encounter.stageCode,
-        encounterId: encounter.encounterId
-      })
-      return est.expectedDamage ?? 0
-    },
+    estimateDamage: damage.estimateDamage,
+    staticDamage: true,
     progressionConfig
   })
 

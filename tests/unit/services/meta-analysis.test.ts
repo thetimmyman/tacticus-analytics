@@ -1,5 +1,6 @@
 // The adapter caches per `season::minAttacks`, so each case uses its own season.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import {
   clearMetaAtlasRowsCacheForTests,
@@ -72,6 +73,51 @@ describe('meta-analysis service', () => {
   })
 
   describe('analyzeTeamCompositions', () => {
+    it('shares one stable ranking across concurrent exact cells', async () => {
+      const { rpc, client } = makeAtlasClient(
+        Array.from({ length: 2048 }, (_, i) =>
+          row({
+            team_hash: 'team-' + i,
+            encounter_index: i % 2 || null,
+            damage_p90: '25'
+          })
+        )
+      )
+      const rank = vi.fn(() =>
+        Uint32Array.from(
+          { length: 100 },
+          (_, i) => 2 * (i % 50) + Number(i >= 50)
+        )
+      )
+      registerWasmSolver({
+        solve_raid_assignments_json: () => '',
+        atlas_cells: rank
+      })
+      try {
+        const reports = await Promise.all(
+          [0, 1, null].map((id) =>
+            analyzeTeamCompositions(
+              'Legendary',
+              1,
+              'sample',
+              10,
+              id,
+              null,
+              client
+            )
+          )
+        )
+        expect(rpc).toHaveBeenCalledTimes(1)
+        expect(rank).toHaveBeenCalledTimes(1)
+        expect(reports.map((rows) => rows.at(-1)?.compositionKey)).toEqual([
+          'team-98',
+          'team-99',
+          'team-49'
+        ])
+      } finally {
+        registerWasmSolver(null)
+      }
+    })
     it('passes rarity/set/season/minBattles/encounter through to the Meta Atlas RPC and cell filter', async () => {
       const wanted = row({ team_hash: 'wanted' })
       const { rpc, client } = makeAtlasClient([

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerWasmSolver } from '@tacticus/solver-core/wasmLoader'
 
 const mocks = vi.hoisted(() => ({
   mockDb: vi.fn(),
@@ -25,7 +26,7 @@ describe('getComprehensiveHistoricalPerformance', () => {
     vi.clearAllMocks()
   })
 
-  it('uses one batch player_mapping query for unambiguous current display names', async () => {
+  it('batches current names and preserves guild comparisons across solver and fallback paths', async () => {
     const battleRows = [
       {
         Season: '100',
@@ -93,6 +94,54 @@ describe('getComprehensiveHistoricalPerformance', () => {
       'player-2'
     ])
     expect(mocks.mockGetCurrentDisplayName).not.toHaveBeenCalled()
+
+    const historical_performance = vi.fn((input: Float64Array) => {
+      const scores = new Float64Array(input.length / 4).fill(NaN)
+      scores[0] = (120 / 100 - 1) * 100
+      scores[1] = (80 / 100 - 1) * 100
+      return scores
+    })
+    registerWasmSolver({
+      solve_raid_assignments_json: () => '',
+      historical_performance
+    })
+    try {
+      const read = () => getComprehensiveHistoricalPerformance('GUILD1')
+      expect(await read()).toEqual(result)
+      expect(historical_performance).not.toHaveBeenCalled()
+      const history = Array.from({ length: 256 }, () => battleRows).flat()
+      eotQuery.order.mockResolvedValue({
+        data: [
+          ...history,
+          { ...battleRows[0], remainingHp: 0 },
+          { ...battleRows[1], displayName: '' }
+        ],
+        error: null
+      })
+      expect(await read()).toEqual(result)
+      expect(historical_performance).toHaveBeenCalledTimes(1)
+      expect(historical_performance.mock.calls[0]?.[0].length).toBe(512 * 4)
+      expect(historical_performance.mock.calls[0]?.[0].slice(0, 12)).toEqual(
+        Float64Array.of(0, 0, 100, 120, 1, 0, 100, 80, 0, 0, 100, 120)
+      )
+      historical_performance.mockReturnValueOnce(new Float64Array())
+      expect(await read()).toEqual(result)
+      historical_performance.mockImplementationOnce(() => {
+        throw new Error('unavailable')
+      })
+      expect(await read()).toEqual(result)
+      eotQuery.order.mockResolvedValue({
+        data: [
+          ...history,
+          { ...battleRows[0], Season: '101-extra', damageDealt: 10 }
+        ],
+        error: null
+      })
+      expect((await read())['player-1']?.['Boss A']).toBe(0)
+      expect(historical_performance).toHaveBeenCalledTimes(3)
+    } finally {
+      registerWasmSolver(null)
+    }
   })
 
   it('falls back to per-player resolution when the current mapping is ambiguous', async () => {
