@@ -115,7 +115,7 @@ describe('Discord destinations', () => {
       webhook_type: 'leaderboard'
     })
     expect(payload).not.toHaveProperty('webhook_url')
-    expect(onStatusChange).toHaveBeenLastCalledWith(false)
+    await waitFor(() => expect(onStatusChange).toHaveBeenLastCalledWith(false))
     expect(request).toHaveBeenCalledTimes(2)
   })
   it('requires confirmation for a message to the saved channel and cancels safely', async () => {
