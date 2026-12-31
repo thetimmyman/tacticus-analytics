@@ -783,6 +783,11 @@
       "file": "20261231060000_season_end_reminders.sql",
       "reason": "production-app-schema",
       "detail": "Only the hosted scheduler posts season end reminders to Discord."
+    },
+    {
+      "file": "20261231070000_veteran_counts.sql",
+      "reason": "production-app-schema",
+      "detail": "Speeds up the hosted cluster report; the local desktop has no cluster leaderboard."
     }
   ]
 }
