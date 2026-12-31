@@ -20,7 +20,6 @@ type ThenResolve = (v: MockResult) => void
 type MockArgs = readonly unknown[]
 type MockResultSource = MockResult | (() => MockResult)
 
-let supabaseChains: Record<string, ReturnType<typeof createChain>>
 let sessionAuthorityWrites: Array<{ table: string; operation: string }>
 let serviceAuthorityWrites: Array<{
   table: string
@@ -79,7 +78,6 @@ function createChain(
     data: defaults.data ?? null,
     error: defaults.error ?? null
   })
-  const originalInsert = chain.insert
   chain.insert = vi.fn().mockImplementation(() => {
     return chain
   })
@@ -313,20 +311,7 @@ describe('POST /api/clusters/create', () => {
     const guildConfigChain = createChain()
     const clustersUpdateChain = createChain()
 
-    supabaseChains = {
-      clusters_select: clustersSelectChain,
-      clusters_insert: clustersInsertChain,
-      clusters_update: clustersUpdateChain,
-      player_mapping: playerMappingChain,
-      cluster_themes: themeChain,
-      webhook_config: webhookChain,
-      cluster_settings: settingsChain,
-      cluster_admins: adminsChain,
-      guild_config: guildConfigChain
-    }
-
     let clustersInsertMode = false
-    let clustersUpdateMode = false
     const mockSupabase = {
       auth: {
         getUser: vi.fn().mockResolvedValue({
@@ -361,7 +346,6 @@ describe('POST /api/clusters/create', () => {
                 table: 'clusters',
                 operation: 'update'
               })
-              clustersUpdateMode = true
               return clustersUpdateChain
             }),
             eq: clustersSelectChain.eq,
@@ -966,7 +950,6 @@ describe('POST /api/clusters/create', () => {
         }
       }
 
-      let guildConfigCallCount = 0
       let currentGuildCode: string | null = null
 
       return {

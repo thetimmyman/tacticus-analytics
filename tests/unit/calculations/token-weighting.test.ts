@@ -103,6 +103,8 @@ describe('buildTokenRatioMapsFromStats', () => {
     expect(max.has('cluster-only')).toBe(false)
     expect(max.has('zeta')).toBe(false)
     expect(max.get('p-a')).toBe(1)
+    expect(average.has('cluster-only')).toBe(false)
+    expect(average.has('zeta')).toBe(false)
 
     const allowBoth = buildTokenRatioMapsFromStats(
       [clusterStats, GUILD_STATS],

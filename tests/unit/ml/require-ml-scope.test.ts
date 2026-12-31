@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { requireMlScope } from '@/app/lib/ml/require-ml-scope'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 

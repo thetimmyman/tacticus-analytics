@@ -102,8 +102,8 @@ const SECRET_PATTERNS: SecretPattern[] = [
     name: 'Discord webhook',
     regex: /(https:\/\/discord\.com\/api\/webhooks\/[0-9]+\/[A-Za-z0-9_-]+)/g,
     ignoreMatch: (match, filePath) =>
-      isPlaceholderValue(match[1]) ||
-      isDiscordWebhookUnitFixture(filePath, match[1])
+      isPlaceholderValue(match[0]) ||
+      isDiscordWebhookUnitFixture(filePath, match[0])
   },
   {
     name: 'GitHub personal access token',
@@ -378,7 +378,7 @@ const PATTERN_FIXTURES: Record<string, string> = {
 
 const SELFTEST_FIXTURE_PATH = 'secret-scan-selftest-fixture.txt'
 
-function assert(condition: boolean, message: string): void {
+function assert(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(`self-test failed: ${message}`)
 }
 
@@ -412,7 +412,8 @@ function selfTestScanTrackedPath(): void {
   const trackedSecretFile = scanTrackedPath('.env.local')
   assert(
     trackedSecretFile.length === 1 &&
-      trackedSecretFile[0]?.pattern.startsWith('Gitignored secret file'),
+      trackedSecretFile[0]?.pattern.startsWith('Gitignored secret file') ===
+        true,
     `a tracked .env.local should still be flagged, got ${JSON.stringify(trackedSecretFile)}`
   )
 

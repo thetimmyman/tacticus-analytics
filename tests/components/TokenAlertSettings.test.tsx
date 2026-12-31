@@ -177,7 +177,7 @@ describe('TokenAlertSettings', () => {
   })
 
   it('enables toggles when linked and saves via PUT', async () => {
-    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
       if (!init || init.method === undefined) {
         return jsonResponse(200, {
           available: true,
@@ -269,7 +269,7 @@ describe('TokenAlertSettings', () => {
   it('shows the Link Discord CTA when the PUT is rejected as unlinked (409)', async () => {
     const fetchMock = vi
       .fn()
-      .mockImplementation((url: string, init?: RequestInit) => {
+      .mockImplementation((_url: string, init?: RequestInit) => {
         if (!init || init.method === undefined) {
           return jsonResponse(200, {
             available: true,

@@ -40,7 +40,6 @@ describe('Token Service', () => {
   }
   let calculateTokenAvailability: ReturnType<typeof vi.fn>
   let getSeasonTiming: ReturnType<typeof vi.fn>
-  let fetchGuildMembersViaLoki: ReturnType<typeof vi.fn>
   let fetchGuildMembersViaTacticus: ReturnType<typeof vi.fn>
   let createServiceClient: ReturnType<typeof vi.fn>
   let getPlayerWithRetry: ReturnType<typeof vi.fn>
@@ -134,7 +133,6 @@ describe('Token Service', () => {
 
     calculateTokenAvailability = vi.mocked(tokenCalc.calculateTokenAvailability)
     getSeasonTiming = vi.mocked(seasonTiming.getSeasonTiming)
-    fetchGuildMembersViaLoki = vi.mocked(apiOps.fetchGuildMembersViaLoki)
     fetchGuildMembersViaTacticus = vi.mocked(
       apiOps.fetchGuildMembersViaTacticus
     )

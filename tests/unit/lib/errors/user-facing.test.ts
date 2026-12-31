@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { AppError } from '@/app/lib/errors/AppError'
 import { throwUserFacingError } from '@/app/lib/errors/user-facing'
 
-const capture = (fn: () => never): AppError => {
+const capture = (fn: () => void): AppError => {
   try {
     fn()
   } catch (e) {

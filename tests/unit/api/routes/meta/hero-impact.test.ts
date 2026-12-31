@@ -163,7 +163,6 @@ describe('POST /api/meta/hero-impact', () => {
       })
 
       const response = await POST(request)
-      const body = await response.json()
 
       expect(response.status).toBe(200)
     })

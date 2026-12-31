@@ -209,7 +209,6 @@ describe('/api/admin/carousel', () => {
       })
 
       const response = await POST(request)
-      const body = await response.json()
 
       expect(response.status).toBe(200)
       expect(insertMock).toHaveBeenCalledWith(

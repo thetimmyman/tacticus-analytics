@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { NextResponse } from 'next/server'
 import { createChainedMock } from '@/tests/helpers/supabase-mock'
 
 vi.mock(

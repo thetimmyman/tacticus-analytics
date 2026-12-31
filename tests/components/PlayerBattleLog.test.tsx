@@ -87,7 +87,7 @@ vi.mock('@tacticus/app-core', () => ({
 }))
 
 vi.mock('@/app/lib/catalogs/rarity-set', () => ({
-  getBossLevelFromSetAndRarity: (set: number, rarity: string) => `L${set}`
+  getBossLevelFromSetAndRarity: (set: number, _rarity: string) => `L${set}`
 }))
 
 vi.mock('@/app/lib/utils/damage-comparison', () => ({

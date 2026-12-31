@@ -389,18 +389,24 @@ describe('POST /api/meta/optimize', () => {
     })
 
     it('applies min_coverage filter', async () => {
-      const request = new NextRequest('http://localhost/api/meta/optimize', {
-        method: 'POST',
-        body: JSON.stringify({
-          roster: mockRoster,
-          min_coverage: 80
-        })
-      })
+      const optimize = async (min_coverage: number) => {
+        const response = await POST(
+          new NextRequest('http://localhost/api/meta/optimize', {
+            method: 'POST',
+            body: JSON.stringify({
+              roster: mockRoster.slice(0, 3),
+              min_coverage
+            })
+          })
+        )
+        expect(response.status).toBe(200)
+        return response.json()
+      }
 
-      const response = await POST(request)
-      const body = await response.json()
-
-      expect(response.status).toBe(200)
+      expect((await optimize(60)).assignments).toMatchObject([
+        { coverage_score: 60, missing_heroes: ['Hero4', 'Hero5'] }
+      ])
+      expect((await optimize(80)).assignments).toEqual([])
     })
 
     it('includes optimization notes', async () => {

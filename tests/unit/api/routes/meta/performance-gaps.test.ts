@@ -137,7 +137,6 @@ describe('GET /api/meta/performance-gaps', () => {
       )
 
       const response = await GET(request)
-      const body = await response.json()
 
       expect(response.status).toBe(200)
     })
@@ -406,7 +405,13 @@ describe('GET /api/meta/performance-gaps', () => {
     })
 
     it('applies min_attacks filter', async () => {
-      mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
+      mockSupabase.rpc.mockResolvedValue({
+        data: [
+          ...mockPlayerTeams,
+          { ...mockPlayerTeams[0], encounter_index: 1, attack_count: 4 }
+        ],
+        error: null
+      })
       readBenchmarks(mockMetaData)
 
       const request = new Request(
@@ -417,11 +422,27 @@ describe('GET /api/meta/performance-gaps', () => {
       const body = await response.json()
 
       expect(response.status).toBe(200)
+      expect(body.summary).toMatchObject({
+        teams_analyzed: 2,
+        teams_with_meta_data: 1,
+        teams_skipped_low_attacks: 1
+      })
+      expect(body.all_teams).toMatchObject([{ attack_count: 10 }])
     })
 
     it('applies min_gap_pct filter', async () => {
-      mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
-      readBenchmarks(mockMetaData)
+      // 25% and 12.5% below the 400000 average; the default threshold keeps both.
+      mockSupabase.rpc.mockResolvedValue({
+        data: [
+          ...mockPlayerTeams,
+          { ...mockPlayerTeams[0], encounter_index: 1, avg_damage: 350000 }
+        ],
+        error: null
+      })
+      readBenchmarks([
+        ...mockMetaData,
+        { ...mockMetaData[0], encounter_index: 1 }
+      ])
 
       const request = new Request(
         'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45&min_gap_pct=15'
@@ -431,20 +452,36 @@ describe('GET /api/meta/performance-gaps', () => {
       const body = await response.json()
 
       expect(response.status).toBe(200)
+      expect(body.summary).toMatchObject({
+        teams_with_meta_data: 2,
+        gaps_found: 1
+      })
+      expect(body.gaps).toMatchObject([{ gap_percentage: 25 }])
     })
 
     it('applies limit parameter', async () => {
-      mockSupabase.rpc.mockResolvedValue({ data: mockPlayerTeams, error: null })
-      readBenchmarks(mockMetaData)
+      mockSupabase.rpc.mockResolvedValue({
+        data: [
+          { ...mockPlayerTeams[0], encounter_index: 1, avg_damage: 350000 },
+          ...mockPlayerTeams
+        ],
+        error: null
+      })
+      readBenchmarks([
+        ...mockMetaData,
+        { ...mockMetaData[0], encounter_index: 1 }
+      ])
 
       const request = new Request(
-        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45&limit=5'
+        'http://localhost/api/meta/performance-gaps?player_name=TestPlayer&guild_code=TEST&season=45&limit=1'
       )
 
       const response = await GET(request)
       const body = await response.json()
 
       expect(response.status).toBe(200)
+      expect(body.summary.gaps_found).toBe(2)
+      expect(body.gaps).toMatchObject([{ gap_percentage: 25 }])
     })
 
     it('includes top_performers and watch_list in summary', async () => {

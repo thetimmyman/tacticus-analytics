@@ -2,9 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   buildRosterLookup,
   evaluateStrengthState,
-  getStrengthThresholdsForRaritySet,
-  type RosterLookup,
-  type StrengthThresholds
+  getStrengthThresholdsForRaritySet
 } from '@/app/lib/meta/roster-strength'
 
 describe('roster-strength', () => {
@@ -76,10 +74,10 @@ describe('roster-strength', () => {
     })
 
     it('finds entries by normalized token', () => {
-      const lookup = buildRosterLookup([{ name: 'Aethana the Wanderer' }])
+      const lookup = buildRosterLookup([{ name: 'Aethana the Example' }])
 
-      expect(lookup.find('aethanathewanderer')).not.toBeNull()
-      expect(lookup.find('AETHANA THE WANDERER')).not.toBeNull()
+      expect(lookup.find('aethanatheexample')).not.toBeNull()
+      expect(lookup.find('AETHANA THE EXAMPLE')).not.toBeNull()
     })
 
     it('finds entries by prefix match', () => {

@@ -1,5 +1,5 @@
+/** @jsxRuntime automatic */
 import assert from 'node:assert/strict'
-import React from 'react'
 import test, { type TestContext } from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

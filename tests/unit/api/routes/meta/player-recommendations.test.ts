@@ -161,7 +161,6 @@ describe('GET /api/meta/player-recommendations', () => {
       )
 
       const response = await GET(request)
-      const body = await response.json()
 
       expect(response.status).toBe(200)
     })
@@ -211,22 +210,6 @@ describe('GET /api/meta/player-recommendations', () => {
         attack_count: 10,
         avg_damage: 450000,
         meta_team: 'Ultramarines'
-      }
-    ]
-
-    const mockMetaTeams = [
-      {
-        team_hash: 'abc123',
-        team_composition: 'Hero1, Hero2, Hero3, Hero4, Hero5',
-        meta_team: 'Ultramarines',
-        damage_p75: 480000,
-        damage_p90: 520000,
-        damage_avg: 460000,
-        attack_count: 100,
-        boss_type: 'Hive_Tyrant',
-        rarity: 'Legendary',
-        encounter_index: 0,
-        encounter_type: null
       }
     ]
 

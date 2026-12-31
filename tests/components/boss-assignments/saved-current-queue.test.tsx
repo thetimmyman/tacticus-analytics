@@ -1,4 +1,3 @@
-import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import SavedCurrentQueueClient from '@/app/(dashboard)/boss-assignments/current/SavedCurrentQueueClient'

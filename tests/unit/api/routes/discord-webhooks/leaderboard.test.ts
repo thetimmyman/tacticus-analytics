@@ -49,7 +49,7 @@ describe('POST /api/discord-webhooks/leaderboard', () => {
       }
     }))
     vi.doMock('@tacticus/app-core/api-errors', () => ({
-      createErrorResponse: vi.fn().mockImplementation((code, message, opts) => {
+      createErrorResponse: vi.fn().mockImplementation((code, message) => {
         const status =
           code === 'UNAUTHORIZED'
             ? 401

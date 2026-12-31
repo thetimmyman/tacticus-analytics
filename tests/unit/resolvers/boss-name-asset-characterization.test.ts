@@ -1,5 +1,5 @@
 /** Pinned divergences are deliberate: normalizeBossKey collapses variants, normalizeBossName does not. */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 
 import { normalizeBossKey, getBossDisplayName } from '@/app/lib/utils/bossNames'
 import {

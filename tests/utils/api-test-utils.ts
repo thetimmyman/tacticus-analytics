@@ -117,17 +117,3 @@ export const expectErrorResponse = async (
     expect(message).toContain(errorMessage)
   }
 }
-
-/** Error message from either `{ error: string }` or the ErrorEnvelope `{ error: { message } }`. */
-const getErrorMessage = (body: Record<string, unknown>): string | undefined => {
-  if (typeof body.error === 'object' && body.error !== null) {
-    return (body.error as { message?: string }).message
-  }
-  if (typeof body.error === 'string') {
-    return body.error
-  }
-  if (typeof body.message === 'string') {
-    return body.message
-  }
-  return undefined
-}

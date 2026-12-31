@@ -100,6 +100,10 @@ describe.each([
 
       expect(response.status).toBe(200)
       expect(body.success).toBe(true)
+      expect(mockRemoveAccessGrant).toHaveBeenCalledExactlyOnceWith(
+        'test@example.com',
+        accessLevel
+      )
     })
 
     it('returns 500 on database error', async () => {

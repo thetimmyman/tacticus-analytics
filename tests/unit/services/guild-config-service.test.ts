@@ -3,7 +3,7 @@ import { GuildConfigService } from '@/app/lib/services/guild-config-service'
 
 vi.mock('@tacticus/app-core/unified-cache', () => ({
   mainCache: {
-    getOrFetch: vi.fn((key, fetchFn, options) => fetchFn()),
+    getOrFetch: vi.fn((_key, fetchFn) => fetchFn()),
     invalidate: vi.fn(() => 1)
   }
 }))

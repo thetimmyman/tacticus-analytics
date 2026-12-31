@@ -31,7 +31,7 @@ describe('/api/discord-webhooks/new-member', () => {
       }
     }))
     vi.doMock('@tacticus/app-core/api-errors', () => ({
-      createErrorResponse: vi.fn().mockImplementation((code, message, opts) => {
+      createErrorResponse: vi.fn().mockImplementation((code, message) => {
         const status =
           code === 'UNAUTHORIZED' ? 401 : code === 'RATE_LIMITED' ? 429 : 400
         return new Response(JSON.stringify({ error: { code, message } }), {

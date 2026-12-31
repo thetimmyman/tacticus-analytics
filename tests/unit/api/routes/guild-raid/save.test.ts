@@ -316,7 +316,7 @@ describe('/api/guild-raid/season-plan/save', () => {
       })
 
       let fromCallCount = 0
-      mockSupabase.from.mockImplementation((table: string) => {
+      mockSupabase.from.mockImplementation(() => {
         fromCallCount++
         if (fromCallCount === 1) {
           return {

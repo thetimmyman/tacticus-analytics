@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { GuildRaidEntry } from '@/app/lib/api/tacticus-client'
 
 const { computeGuildBombsAvailable } =
