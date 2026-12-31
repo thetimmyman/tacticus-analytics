@@ -1,5 +1,5 @@
 -- target-db: general
--- Rollback: supabase/rollback/20261229143000_season_end_reminders.rollback.sql
+-- Rollback: supabase/rollback/20261231060000_season_end_reminders.rollback.sql
 BEGIN;
 DO $guard$
 BEGIN
@@ -61,6 +61,6 @@ REVOKE ALL ON FUNCTION public.claim_season_end_reminder() FROM PUBLIC, anon, aut
 GRANT EXECUTE ON FUNCTION public.claim_season_end_reminder() TO service_role;
 
 INSERT INTO supabase_migrations.schema_migrations (version, name)
-VALUES ('20261229143000', 'season_end_reminders');
+VALUES ('20261231060000', 'season_end_reminders');
 NOTIFY pgrst, 'reload schema';
 COMMIT;
