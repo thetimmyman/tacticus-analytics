@@ -3,7 +3,8 @@ import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import { sendSeasonReminders } from '@/app/lib/season-recap/reminders'
 
 const post = vi.hoisted(() => vi.fn())
-vi.mock('@/app/lib/discord/webhook-service', () => ({
+vi.mock('@/app/lib/discord/webhook-service', async (original) => ({
+  ...(await original<object>()),
   postToWebhook: post,
   logDiscordWebhookDelivery: vi.fn()
 }))
@@ -75,7 +76,7 @@ it('skips expired claims', async () => {
 it('allows another sweep after rate limiting but not an ambiguous timeout', async () => {
   for (const status of [429, null]) {
     const { db, query } = fixture(null)
-    post.mockResolvedValueOnce({ ok: false, status })
+    post.mockResolvedValueOnce({ ok: false, status, attempts: 1 })
     expect((await sendSeasonReminders(db)).failed).toBe(1)
     expect(query.update).toHaveBeenCalledTimes(status ? 1 : 0)
   }

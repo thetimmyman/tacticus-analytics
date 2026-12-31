@@ -2,9 +2,14 @@ import 'server-only'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 import {
   logDiscordWebhookDelivery,
-  postToWebhook
+  postToWebhook,
+  WebhookDeliveryError
 } from '@/app/lib/discord/webhook-service'
 import { loadWebhookUrlById } from '@/app/lib/webhooks/webhook-url-lookup'
+
+// Without an answer, or with a gateway timeout, the ping may have arrived.
+const refused = (status: number | null) =>
+  status !== null && status >= 400 && status !== 504
 
 export async function sendSeasonReminders(db: TypedSupabaseClient) {
   const counts = { posted: 0, failed: 0 }
@@ -51,11 +56,12 @@ export async function sendSeasonReminders(db: TypedSupabaseClient) {
         continue
       }
       counts.failed++
-      // A timeout could mean Discord accepted the ping. Never repeat it blindly.
-      if (!result.status || result.status < 400) continue
-    } catch {
+      // No attempts: the sender held it back, so nobody was pinged.
+      if (result.attempts > 0 && !refused(result.status)) continue
+    } catch (error) {
       counts.failed++
-      if (attempted) continue
+      const status = error instanceof WebhookDeliveryError ? error.status : null
+      if (attempted && !refused(status)) continue
     }
     const { error: retryError } = await db
       .from('season_end_reminders')
