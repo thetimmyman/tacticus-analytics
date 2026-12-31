@@ -29,7 +29,7 @@ export async function sendSeasonReminders(db: TypedSupabaseClient) {
             (role ? '<@&' + role + '> ' : '') +
             '**Guild Raid season ' +
             claim.season_id +
-            ' ends <t:' +
+            ': new battles close <t:' +
             stamp +
             ':R>** (<t:' +
             stamp +

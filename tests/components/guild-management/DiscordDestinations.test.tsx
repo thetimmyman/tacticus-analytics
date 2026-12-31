@@ -64,7 +64,7 @@ describe('Discord destinations', () => {
       await screen.findByRole('button', { name: /^Season end reminder/ })
     )
     const lead = screen.getByRole('combobox', {
-      name: /Send before season ends/
+      name: /Send before Guild Raids close/
     })
     expect(lead).toHaveValue('90')
     fireEvent.change(lead, { target: { value: '120' } })

@@ -50,7 +50,7 @@ it('only pings the configured role and shows the deadline in local time', async 
       content: expect.stringContaining(
         '<@&' +
           role +
-          '> **Guild Raid season 42 ends <t:' +
+          '> **Guild Raid season 42: new battles close <t:' +
           end / 1000 +
           ':R>** (<t:' +
           end / 1000 +

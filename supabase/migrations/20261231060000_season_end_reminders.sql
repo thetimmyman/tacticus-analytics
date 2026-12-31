@@ -30,22 +30,25 @@ REVOKE ALL ON public.season_end_reminders FROM PUBLIC, anon, authenticated, serv
 GRANT SELECT, UPDATE (retry) ON public.season_end_reminders TO service_role;
 
 -- Claim before sending. Only confirmed failures can reopen a claim.
+-- No battle can start in the last 15 minutes of a season, so that is the
+-- deadline to remind people of (SEASON_END_LOCKOUT_SECONDS in the app).
 CREATE FUNCTION public.claim_season_end_reminder()
 RETURNS TABLE (guild_code text, season_id integer, ends_at timestamptz,
                webhook_id uuid, role_id text, thread_id text)
 LANGUAGE sql SECURITY DEFINER SET search_path = ''
 AS $function$
   WITH due AS (
-    SELECT h.guild_code, s.season_id, s.ends_at, h.id, h.reminder_role_id, h.thread_id
+    SELECT h.guild_code, s.season_id, c.closes_at AS ends_at, h.id, h.reminder_role_id, h.thread_id
     FROM public.webhook_config h
     JOIN public.guild_config g ON g.guild_code = h.guild_code AND g.enabled
-    JOIN public.season_calendar s ON s.starts_at <= now() AND s.ends_at > now()
-      AND s.ends_at <= now() + make_interval(mins => h.reminder_minutes)
+    JOIN public.season_calendar s ON s.starts_at <= now()
+    JOIN LATERAL (SELECT s.ends_at - interval '15 minutes' AS closes_at) c ON c.closes_at > now()
+      AND c.closes_at <= now() + make_interval(mins => h.reminder_minutes)
     LEFT JOIN public.season_end_reminders r ON r.guild_code = h.guild_code AND r.season_id = s.season_id
     WHERE h.webhook_type = 'season_end' AND h.enabled AND h.cluster_id IS NULL
       AND nullif(btrim(h.webhook_url), '') IS NOT NULL
       AND (r.guild_code IS NULL OR (r.retry AND r.claimed_at <= now() - interval '10 minutes'))
-    ORDER BY s.ends_at, h.id
+    ORDER BY c.closes_at, h.id
     LIMIT 1 FOR UPDATE OF h SKIP LOCKED
   ), taken AS (
     INSERT INTO public.season_end_reminders AS prev (guild_code, season_id)

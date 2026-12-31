@@ -57,7 +57,7 @@ const WEBHOOK_TYPES: Destination[] = [
     type: 'season_end',
     name: 'Season end reminder',
     description:
-      'Remind your guild to use tokens and bombs before Guild Raids end.',
+      'Remind your guild to use tokens and bombs before Guild Raids close.',
     icon: Bell,
     thread: true,
     testMessage: () =>

@@ -239,7 +239,7 @@ export function WebhookEditor({
               {reminder && saved?.enabled
                 ? 'Send once ' +
                   leadLabel(saved.reminder_minutes ?? 90) +
-                  ' before Guild Raids end.'
+                  ' before Guild Raids close.'
                 : entry.description}
             </span>
           </span>
@@ -301,7 +301,7 @@ export function WebhookEditor({
         {reminder && (
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid content-start gap-1 font-semibold">
-              Send before season ends
+              Send before Guild Raids close
               <select
                 className="min-h-11 rounded-lg border border-(--card-border) bg-(--card-bg) px-3 font-normal"
                 disabled={locked}
