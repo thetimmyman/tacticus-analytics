@@ -45,6 +45,42 @@ function fixture() {
 }
 
 describe('Discord destinations', () => {
+  it('changes reminder timing without replacing a saved address', async () => {
+    const reminder = { ...saved, webhook_type: 'season_end', thread_id: '42' }
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ success: true, webhooks: [reminder] })
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          webhook: { ...reminder, reminder_minutes: 120 }
+        })
+      )
+    vi.stubGlobal('fetch', request)
+    render(<WebhookSettings {...props} />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^Season end reminder/ })
+    )
+    const lead = screen.getByRole('combobox', {
+      name: /Send before Guild Raids close/
+    })
+    expect(lead).toHaveValue('90')
+    fireEvent.change(lead, { target: { value: '120' } })
+    expect(button('Save changes')).toBeEnabled()
+    fireEvent.click(button('Save changes'))
+    await screen.findByText('Changes saved.')
+    const body = JSON.parse(request.mock.calls[1]![1].body)
+    expect(body).toMatchObject({
+      guild_code: props.guildCode,
+      webhook_type: 'season_end',
+      thread_id: '42',
+      reminder_minutes: 120,
+      reminder_role_id: null
+    })
+    expect(body).not.toHaveProperty('webhook_url')
+  })
   it('distinguishes failed reads from a guild with no destinations and supports retry', async () => {
     const request = vi
       .fn()
@@ -79,7 +115,7 @@ describe('Discord destinations', () => {
       webhook_type: 'leaderboard'
     })
     expect(payload).not.toHaveProperty('webhook_url')
-    expect(onStatusChange).toHaveBeenLastCalledWith(false)
+    await waitFor(() => expect(onStatusChange).toHaveBeenLastCalledWith(false))
     expect(request).toHaveBeenCalledTimes(2)
   })
   it('requires confirmation for a message to the saved channel and cancels safely', async () => {

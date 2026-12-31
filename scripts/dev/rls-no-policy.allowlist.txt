@@ -53,6 +53,7 @@ public.public_stats_season_totals
 public.public_stats_totals_state
 public.raid_change_marks
 public.schema_migrations
+public.season_end_reminders
 public.season_recap_posts
 public.sync_drain_runs
 public.token_audit_snapshots

@@ -214,6 +214,17 @@ export const logDiscordWebhookDelivery = async (
   }
 }
 
+/** The status is null when Discord gave no answer: the message may have arrived. */
+export class WebhookDeliveryError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null
+  ) {
+    super(message)
+    this.name = 'WebhookDeliveryError'
+  }
+}
+
 export const postToWebhook = async (
   webhookUrl: string,
   payload: DiscordWebhookPayload,
@@ -397,7 +408,10 @@ const executeWebhookRequest = async (
     (lastError.type === 'server_error' || lastError.type === 'network_error')
   ) {
     await maybeLogDelivery(webhookUrl, payload, options, finalResult)
-    throw new Error(`Discord webhook failed: ${lastError.message}`)
+    throw new WebhookDeliveryError(
+      `Discord webhook failed: ${lastError.message}`,
+      lastError.status ?? null
+    )
   }
 
   await maybeLogDelivery(webhookUrl, payload, options, finalResult)
