@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
 
-// The real sender and its safety stop; only the network is replaced.
+// The real sender and its safety stop; only the network and the database are
+// replaced. The delivery log would reach a configured database without this.
+const logged = vi.hoisted(() => vi.fn(async () => ({ error: null })))
+vi.mock('@/app/lib/db', () => ({
+  serviceDb: () => ({ from: () => ({ insert: logged }) })
+}))
 vi.mock('@/app/lib/webhooks/webhook-url-lookup', () => ({
   loadWebhookUrlById: async (id: string) =>
     'https://discord.com/api/webhooks/' + id + '/example'
@@ -20,7 +25,6 @@ function sweep(guilds: number) {
   const reopened: string[] = []
   const query = {
     update: () => query,
-    insert: async () => ({ error: null }),
     eq: (column: string, value: string) => {
       if (column === 'guild_code') reopened.push(value)
       return query
@@ -37,6 +41,7 @@ beforeEach(() => {
   // A fresh sender for every test, because its safety stop remembers failures.
   vi.resetModules()
   vi.stubGlobal('fetch', fetchMock.mockReset())
+  logged.mockClear()
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -54,6 +59,7 @@ it.each([
   const { db, reopened } = sweep(1)
   await sendSeasonReminders(db)
   expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(logged).toHaveBeenCalledTimes(1)
   expect(reopened).toHaveLength(retried ? 1 : 0)
 })
 
