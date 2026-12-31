@@ -29,7 +29,7 @@ describe('POST /api/discord-webhooks/event-notification', () => {
       formatNumber: vi.fn((n) => String(n ?? 0))
     }))
     vi.doMock('@tacticus/app-core/api-errors', () => ({
-      createErrorResponse: vi.fn().mockImplementation((code, message, opts) => {
+      createErrorResponse: vi.fn().mockImplementation((code, message) => {
         const status =
           code === 'WEBHOOK_NOT_CONFIGURED'
             ? 503

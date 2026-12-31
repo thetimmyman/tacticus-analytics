@@ -1,6 +1,5 @@
 // The load SELECT must never name the withheld bomb_alert_webhook_url, and a blank
 // field means "keep it", so saving must not write that column.
-import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

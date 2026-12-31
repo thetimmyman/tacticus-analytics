@@ -328,6 +328,9 @@ describe('POST /api/player/test-api-key', () => {
       const body = await response.json()
 
       expect(response.status).toBe(429)
+      expect(body.error.metadata.autoDiscovered).toEqual({
+        guild_code: 'PARTIAL'
+      })
     })
   })
 

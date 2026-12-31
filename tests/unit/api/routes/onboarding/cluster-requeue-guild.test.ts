@@ -192,7 +192,6 @@ describe('POST /api/onboarding/cluster/requeue-guild', () => {
   })
 
   it('returns 500 when guild lookup fails', async () => {
-    let callCount = 0
     mockServiceSupabase.from.mockImplementation((table: string) => {
       if (table === 'clusters') {
         return createChainedMock({

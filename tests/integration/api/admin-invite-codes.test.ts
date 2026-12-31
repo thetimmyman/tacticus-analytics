@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
-import { AuthError } from '@/app/lib/auth'
 
 vi.mock('@/app/lib/auth', async () => {
   const actual =

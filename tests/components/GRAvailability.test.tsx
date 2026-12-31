@@ -206,7 +206,6 @@ describe('GRAvailability', () => {
     expect(
       await screen.findByText('Guild Raid Availability')
     ).toBeInTheDocument()
-    const detailsToggle = await screen.findByText('Show Details')
 
     // The header renders during loading, so wait for a data-dependent control.
     expect(await screen.findByText('Show Details')).toBeInTheDocument()

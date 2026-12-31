@@ -152,6 +152,7 @@ export function standingRpc(id: string, name: string) {
     return result(history, id.endsWith('--partial'))
   if (name === 'get_season_token_stats')
     return result([tokens], id.endsWith('--partial'))
+  return undefined
 }
 export function standingTable(id: string, table: string) {
   if (table === 'guild_config')

@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -198,7 +198,6 @@ describe('boss leaderboard presentation boundaries', () => {
   })
 
   it('renders mobile and desktop results and forwards rank mode changes', async () => {
-    const user = userEvent.setup()
     const heroMappings = new Map<string, HeroMapping>([
       [
         'hero-1',

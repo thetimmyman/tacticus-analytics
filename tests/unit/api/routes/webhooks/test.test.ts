@@ -933,18 +933,6 @@ describe('POST /api/webhooks/test', () => {
     })
 
     it('updates last_tested timestamp after successful test', async () => {
-      const mockWebhookQuery = {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        single: vi.fn().mockResolvedValue({
-          data: {
-            id: 'webhook-1',
-            webhook_type: 'leaderboard',
-            guild_code: 'GUILD1'
-          },
-          error: null
-        })
-      }
       const mockUpdateQuery = {
         update: vi.fn().mockReturnThis(),
         eq: vi.fn().mockResolvedValue({ error: null })

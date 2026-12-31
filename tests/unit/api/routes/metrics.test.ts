@@ -131,6 +131,9 @@ describe('GET /api/metrics', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toContain('text/plain')
+    expect(text).toMatch(/^# HELP tacticus_uptime_seconds .+$/m)
+    expect(text).toMatch(/^# TYPE tacticus_uptime_seconds gauge$/m)
+    expect(text).toMatch(/^tacticus_uptime_seconds\{.+\} [\d.]+$/m)
   })
 
   it('includes tacticus_ prefixed custom metrics', async () => {

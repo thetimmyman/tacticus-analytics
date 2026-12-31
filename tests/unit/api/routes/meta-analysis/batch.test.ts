@@ -558,27 +558,6 @@ describe('GET /api/meta-analysis/batch', () => {
     })
 
     it('returns 500 when analysis throws', async () => {
-      const createQueryMock = () => {
-        const result = {
-          data: [{ rarity: 'Legendary', set: 0, Name: 'Boss', encounterId: 0 }],
-          error: null
-        }
-        const chainable: Record<string, unknown> = {}
-        chainable.select = vi.fn().mockReturnValue(chainable)
-        chainable.eq = vi.fn().mockReturnValue(chainable)
-        chainable.in = vi.fn().mockReturnValue(chainable)
-        chainable.not = vi.fn().mockReturnValue(chainable)
-        chainable.order = vi.fn().mockReturnValue(chainable)
-        chainable.limit = vi.fn().mockReturnValue(chainable)
-        chainable.then = (
-          onFulfilled?: (value: typeof result) => MockThenReturn,
-          onRejected?: (reason: MockThenError) => MockThenReturn
-        ) => {
-          return Promise.resolve(result).then(onFulfilled, onRejected)
-        }
-        return chainable
-      }
-
       mockSupabase.from.mockImplementation(() => {
         throw new Error('Database connection failed')
       })

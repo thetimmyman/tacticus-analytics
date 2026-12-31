@@ -435,7 +435,6 @@ describe('GET /api/meta/player-current-teams', () => {
       )
 
       const response = await GET(request)
-      const body = await response.json()
 
       expect(response.status).toBe(200)
       expect(mockSupabase.rpc).toHaveBeenCalledWith('get_current_season')

@@ -183,7 +183,6 @@ describe('POST /api/onboarding/jobs/process', () => {
     const claimedJob = { ...queuedJob, status: 'processing' }
 
     let selectCount = 0
-    let updateChain: any = null
     mockServiceSupabase.from.mockImplementation((table: string) => {
       const chain = createChainedMock(null)
       if (table === 'onboarding_jobs') {
@@ -196,7 +195,6 @@ describe('POST /api/onboarding/jobs/process', () => {
           chain.maybeSingle = vi
             .fn()
             .mockResolvedValue({ data: claimedJob, error: null })
-          updateChain = chain
         } else {
           chain.maybeSingle = vi
             .fn()
@@ -459,7 +457,6 @@ describe('POST /api/onboarding/jobs/process', () => {
 
     const { POST } = await import('@/app/api/onboarding/jobs/process/route')
     const response = await POST(createRequest())
-    const json = await response.json()
 
     expect(response.status).toBe(200)
   })

@@ -635,7 +635,7 @@ export class AddonHost {
     return {
       schemaVersion: 1,
       installed: modules.length,
-      enabled: modules.filter((module) => module.enabled).length
+      enabled: modules.filter((module) => module?.enabled).length
     }
   }
 }

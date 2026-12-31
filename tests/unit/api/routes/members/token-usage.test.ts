@@ -238,7 +238,6 @@ describe('GET /api/members/token-usage', () => {
       )
 
       const response = await GET(request)
-      const body = await response.json()
 
       expect(response.status).toBe(403)
     })
@@ -378,29 +377,6 @@ describe('GET /api/members/token-usage', () => {
         max_possible: 21,
         bombs_used: 2,
         bombs_available: 1
-      }
-    ]
-
-    const mockMembers = [
-      {
-        player_id: 'player-1',
-        display_name: 'Player1',
-        user_id: 'user-1',
-        last_sync_tokens: 2,
-        last_sync_bombs: 1,
-        last_sync_at: '2025-01-15T10:00:00Z',
-        api_key_is_valid: true,
-        tacticus_api_key_encrypted: 'encrypted'
-      },
-      {
-        player_id: 'player-2',
-        display_name: 'Player2',
-        user_id: 'user-2',
-        last_sync_tokens: null,
-        last_sync_bombs: null,
-        last_sync_at: null,
-        api_key_is_valid: null,
-        tacticus_api_key_encrypted: null
       }
     ]
 

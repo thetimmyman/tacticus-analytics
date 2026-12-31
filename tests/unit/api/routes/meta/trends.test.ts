@@ -220,7 +220,7 @@ describe('GET /api/meta/trends', () => {
     })
 
     it('calculates rising trends correctly', async () => {
-      mockSupabase.from.mockImplementation((table: string) => {
+      mockSupabase.from.mockImplementation(() => {
         return {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockImplementation((col, val) => {
@@ -283,7 +283,6 @@ describe('GET /api/meta/trends', () => {
       )
 
       const response = await GET(request)
-      const body = await response.json()
 
       expect(response.status).toBe(200)
     })

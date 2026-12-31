@@ -1,4 +1,4 @@
-import React from 'react'
+/** @jsxRuntime automatic */
 import { createRoot } from 'react-dom/client'
 import { AddonManager } from './AddonManager'
 import type { AddonCommands } from './commands'

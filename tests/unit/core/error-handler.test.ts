@@ -1,11 +1,10 @@
 /**
  * @vitest-environment node
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   createEnhancedError,
   createError,
-  ErrorCodes,
   formatErrorForUser,
   getVersionInfo,
   EnhancedError

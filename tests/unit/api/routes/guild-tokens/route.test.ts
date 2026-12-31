@@ -424,7 +424,7 @@ describe('/api/guild-tokens', () => {
         'http://localhost/api/guild-tokens?guild=TEST&season=5'
       )
 
-      const response = await GET(request)
+      await GET(request)
 
       expect(mockLoadGuildTokenStatuses).toHaveBeenCalledWith(
         expect.anything(),

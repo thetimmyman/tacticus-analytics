@@ -156,7 +156,7 @@ type ExportInternals = {
   processDataExport(requestId: string, userId: string): Promise<void>
 }
 
-async function runExport(client: unknown): Promise<void> {
+async function runExport(): Promise<void> {
   const { gdprManager } = await import('@/app/lib/compliance/gdpr-manager')
   await (gdprManager as unknown as ExportInternals).processDataExport(
     REQUEST_ID,
@@ -191,7 +191,7 @@ describe('Article 15 export retries once then fails terminally', () => {
     const h = createHarness({ failUploads: 1 })
     await mockModules(h.client)
 
-    await runExport(h.client)
+    await runExport()
 
     expect(h.uploadAttempts()).toBe(2)
     expect(statuses(h.statusUpdates)).toEqual(['processing', 'completed'])
@@ -215,7 +215,7 @@ describe('Article 15 export retries once then fails terminally', () => {
     const h = createHarness({ halfSuccess: true })
     await mockModules(h.client)
 
-    await runExport(h.client)
+    await runExport()
 
     expect(h.removals).toEqual([[OBJECT_NAME]])
     expect(statuses(h.statusUpdates)).toEqual(['processing', 'completed'])
@@ -226,7 +226,7 @@ describe('Article 15 export retries once then fails terminally', () => {
     const h = createHarness({ failUploads: 99 })
     await mockModules(h.client)
 
-    await runExport(h.client)
+    await runExport()
 
     expect(h.uploadAttempts()).toBe(2)
     expect(h.rpcCalls()).toBe(2)
@@ -259,7 +259,7 @@ describe('Article 15 export payload is a reviewed projection', () => {
     const h = createHarness()
     await mockModules(h.client)
 
-    await runExport(h.client)
+    await runExport()
 
     expect(h.uploads).toHaveLength(1)
     const uploaded = JSON.parse(h.uploads[0].body) as {
@@ -286,7 +286,7 @@ describe('Article 15 export payload is a reviewed projection', () => {
     const h = createHarness()
     await mockModules(h.client)
 
-    await runExport(h.client)
+    await runExport()
 
     const uploaded = JSON.parse(h.uploads[0].body) as Record<string, unknown>
     const data = uploaded.data as Record<string, unknown>

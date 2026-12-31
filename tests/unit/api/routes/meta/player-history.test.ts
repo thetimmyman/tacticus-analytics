@@ -143,7 +143,6 @@ describe('GET /api/meta/player-history', () => {
       )
 
       const response = await GET(request)
-      const body = await response.json()
 
       expect(response.status).toBe(200)
     })
@@ -335,13 +334,15 @@ describe('GET /api/meta/player-history', () => {
       })
 
       const request = new Request(
-        'http://localhost/api/meta/player-history?player_name=TestPlayer&guild_code=TEST&limit=5'
+        'http://localhost/api/meta/player-history?player_name=TestPlayer&guild_code=TEST&limit=1'
       )
 
       const response = await GET(request)
       const body = await response.json()
 
       expect(response.status).toBe(200)
+      expect(body.seasons).toMatchObject([{ season: '45' }])
+      expect(body.boss_breakdown).toMatchObject([{ season: '45' }])
     })
 
     it('uses elapsed seasons for growth and the regression when the player skipped a season', async () => {

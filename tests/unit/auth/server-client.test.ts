@@ -265,10 +265,8 @@ describe('Auth Server Client', () => {
     it('stateless client getAll returns empty array', async () => {
       cookies.mockRejectedValue(new Error('Build time'))
 
-      let capturedCookieConfig: { getAll: () => unknown[] } | null = null
-      createServerClient.mockImplementation((_url, _key, config) => {
-        capturedCookieConfig = config.cookies
-        return { auth: { getUser: vi.fn(), getSession: vi.fn() } }
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
       })
 
       const { createClient } = await import('@/app/lib/auth/server')
@@ -284,12 +282,8 @@ describe('Auth Server Client', () => {
     it('stateless client setAll is no-op', async () => {
       cookies.mockRejectedValue(new Error('Build time'))
 
-      let capturedCookieConfig: {
-        setAll: (cookies: { name: string; value: string }[]) => void
-      } | null = null
-      createServerClient.mockImplementation((_url, _key, config) => {
-        capturedCookieConfig = config.cookies
-        return { auth: { getUser: vi.fn(), getSession: vi.fn() } }
+      createServerClient.mockReturnValue({
+        auth: { getUser: vi.fn(), getSession: vi.fn() }
       })
 
       const { createClient } = await import('@/app/lib/auth/server')

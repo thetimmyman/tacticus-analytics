@@ -24,16 +24,6 @@ vi.mock(
   () => import('@/tests/helpers/logger-mock')
 )
 
-function makeQuery(result: { data: unknown; error: unknown }) {
-  const q: Record<string, unknown> = {}
-  q.select = vi.fn(() => q)
-  q.eq = vi.fn(() => q)
-  q.limit = vi.fn(() => q)
-  q.order = vi.fn(() => q)
-  q.then = (resolve: (v: typeof result) => unknown) => resolve(result)
-  return q
-}
-
 describe('Cached API Responses', () => {
   let apiCache: {
     getOrFetch: ReturnType<typeof vi.fn>

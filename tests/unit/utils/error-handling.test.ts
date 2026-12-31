@@ -3,8 +3,7 @@ import {
   parseSupabaseError,
   validateFormFields,
   formatErrorForDisplay,
-  type ParsedError,
-  type FieldError
+  type ParsedError
 } from '@/app/lib/utils/error-handling'
 
 describe('Error Handling Utilities', () => {

@@ -98,9 +98,12 @@ test('rejects unsigned, unknown-key, revoked, substituted, unreviewed and unappr
   const alphabet =
     'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
   const last = valid.envelope.signature.value.length - 3
+  const lastSymbol = alphabet.indexOf(
+    valid.envelope.signature.value.charAt(last)
+  )
   const noncanonicalSignature =
     valid.envelope.signature.value.slice(0, last) +
-    alphabet[alphabet.indexOf(valid.envelope.signature.value[last]) + 1] +
+    alphabet[lastSymbol + 1] +
     '=='
   assert.deepEqual(
     Buffer.from(noncanonicalSignature, 'base64'),
@@ -221,7 +224,7 @@ test('interrupted activation and failed update retain launchable version and dat
     accountHandle: 'synthetic-account',
     guildHandle: 'synthetic-guild'
   })
-  assert.equal(reopened.list()[0].digest, original.digest)
+  assert.equal(reopened.list()[0]?.digest, original.digest)
   assert.deepEqual(reopened.readData(reopened.openSession('guild-war')), war)
   writeFileSync(join(root, 'registry-interrupted.tmp'), 'partial interruption')
   assert.deepEqual(new AddonHost(root, policy).list(), reopened.list())
