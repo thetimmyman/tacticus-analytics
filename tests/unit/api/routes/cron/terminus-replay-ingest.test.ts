@@ -6,8 +6,11 @@ import type { ExternalReplayCandidate } from '@/app/lib/guild-ops/replay-externa
 function candidate(): ExternalReplayCandidate {
   return {
     sourceSystem: 'terminus-maximus',
-    externalVideoId: 'vid-clean',
-    videoUrl: 'https://www.youtube.com/watch?v=vid-clean',
+    externalKey: 'youtube:AAAAAAAAAA1',
+    externalVideoId: 'AAAAAAAAAA1',
+    sourceLibraries: [],
+    dateBasis: 'upload',
+    videoUrl: 'https://www.youtube.com/watch?v=AAAAAAAAAA1',
     title: 'Szarekh M2 2.94M',
     bossId: 'silent-king',
     boardId: 'Szarekh_03',
@@ -27,38 +30,25 @@ function candidate(): ExternalReplayCandidate {
 
 function fakeDb() {
   const publishInserts: Array<Record<string, unknown>> = []
-  const db = {
-    from(table: string) {
-      if (table === 'meta_teams') {
-        return { select: () => ({ eq: () => ({ data: [], error: null }) }) }
-      }
-      if (table === 'boss_playbook_replays') {
-        return {
-          select: () => ({ eq: () => ({ data: [], error: null }) }),
-          insert: (row: Record<string, unknown>) => {
-            publishInserts.push(row)
-            return {
-              select: () => ({
-                single: () => ({
-                  data: { id: `pub-${publishInserts.length}` },
-                  error: null
-                })
-              })
-            }
-          }
-        }
-      }
-      return {
-        select: () => ({ in: () => ({ data: [], error: null }) }),
-        upsert: () => ({ error: null }),
-        update: () => {
-          const chain = { eq: () => chain, error: null }
-          return chain
-        }
-      }
+  const empty = { data: [], count: 0, error: null }
+  const chain: Record<string, unknown> = { ...empty }
+  for (const method of ['select', 'eq', 'or', 'in', 'order', 'match', 'update'])
+    chain[method] = () => chain
+  chain.range = async () => empty
+  chain.upsert = async () => ({ error: null })
+  chain.insert = (rows: Array<Record<string, unknown>>) => {
+    publishInserts.push(...rows)
+    return {
+      select: async () => ({
+        data: rows.map(({ external_key }, i) => ({
+          id: 'pub-' + i,
+          external_key
+        })),
+        error: null
+      })
     }
   }
-  return { db, publishInserts }
+  return { db: { from: () => chain }, publishInserts }
 }
 
 describe('POST /api/cron/terminus-replay-ingest', () => {

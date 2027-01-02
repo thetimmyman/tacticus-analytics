@@ -88,8 +88,9 @@ const example: CommunityReplay = {
   isFeatured: false,
   visibility: 'public',
   videoUrl: 'https://www.youtube.com/watch?v=example',
-  videoType: 'youtube',
-  createdAt: null,
+  host: 'youtube',
+  sourceDate: '2026-12-03T23:30:00Z',
+  dateBasis: 'upload',
   tags: [],
   href: '/boss-playbooks/magnus'
 }

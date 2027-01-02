@@ -4,19 +4,24 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import playbooks from '@/data/boss-playbooks/playbooks.json'
-import seasonLineups from '@/data/loki-api/season-lineups.json'
-import globalConfig from '@/data/loki-api/GlobalConfig.json'
+import { GLOBAL_CONFIG, SEASON_LINEUPS } from '@/app/lib/loki/season-configs'
 import {
   EXTERNAL_SNAPSHOT_USER_AGENT,
   TERMINUS_REPLAY_LIBRARY_URL,
   buildExternalNormalizationContext,
   buildExternalPublishTags,
   extractTerminusReplayLibrary,
-  extractYouTubeVideoId,
-  isPublishReadyCandidate,
+  mergeDuplicateCandidates,
   normalizeTerminusReplay,
+  publicationBlockers,
   type ExternalReplayCandidate
 } from '@/app/lib/guild-ops/replay-external-sources'
+import {
+  externalVideoType,
+  identifyExternalReplay,
+  parseExternalReplayKey
+} from '@/app/lib/guild-ops/external-replay-identity'
+import { completeRows } from '@/app/lib/analytics/complete-rows'
 import { cancelResponseBody } from '@/app/lib/utils/async-timeout'
 
 const CHUNK = 100
@@ -34,11 +39,14 @@ export interface ExternalIngestOptions {
 
 export interface ExternalIngestSummary {
   candidates: number
+  /** Candidates per host; `unidentified` rows have no trustworthy link. */
+  byHost: Record<string, number>
   alreadyQueued: number
   newCandidates: number
   publishable: number
   stageOnly: number
-  withoutVideoId: number
+  /** Why candidates cannot publish. One candidate can count under several. */
+  blocked: Record<string, number>
   repairable: number
   promotable: number
   staged: number
@@ -96,8 +104,9 @@ export async function fetchTerminusCandidates(options?: {
     playbooks: playbooks as {
       bosses: Array<{ id: string; boards?: string[] }>
     },
-    seasonLineups: seasonLineups as Record<string, unknown>,
-    globalConfig: globalConfig as Record<string, unknown>
+    // The live lineups, not the public snapshot in this repository.
+    seasonLineups: SEASON_LINEUPS,
+    globalConfig: GLOBAL_CONFIG
   })
 
   let html = options?.html
@@ -122,72 +131,77 @@ export async function fetchTerminusCandidates(options?: {
   }
 
   const library = extractTerminusReplayLibrary(html)
-  return library.replays
-    .map((record) => normalizeTerminusReplay(record, ctx))
-    .sort((a, b) => candidateSortKey(a).localeCompare(candidateSortKey(b)))
+  return mergeDuplicateCandidates(
+    library.replays.map((record) => normalizeTerminusReplay(record, ctx))
+  ).sort((a, b) => candidateSortKey(a).localeCompare(candidateSortKey(b)))
 }
 
 interface QueuedRow {
   id: string
   review_status: string
   published_replay_id: string | null
-  /** Promotion falls back to this when re-normalizing an old replay loses the resolution. */
+  /**
+   * Resolution captured at staging time. Season-lineup data covers only a
+   * sliding ~10-season window, so promotion falls back to this stored value.
+   */
   boss_id: string | null
   board_id: string | null
 }
 
 interface ExistingState {
-  queueByVideoId: Map<string, QueuedRow>
-  publishedIdByVideoId: Map<string, string>
+  queueByKey: Map<string, QueuedRow>
+  publishedIdByKey: Map<string, string>
 }
 
-async function loadExistingState(
-  db: SupabaseClient,
-  candidates: ExternalReplayCandidate[]
-): Promise<ExistingState> {
-  const videoIds = candidates
-    .map((candidate) => candidate.externalVideoId)
-    .filter((id): id is string => Boolean(id))
-  // A queue row for the same video under any source blocks re-staging.
-  const queueByVideoId = new Map<string, QueuedRow>()
-  for (const chunk of chunked(videoIds, CHUNK)) {
-    const { data, error } = await db
-      .from('replay_ingest_queue')
-      .select(
-        'id, external_video_id, review_status, published_replay_id, boss_id, board_id'
-      )
-      .in('external_video_id', chunk)
-    if (error) throw new Error(`queue lookup failed: ${error.message}`)
-    for (const row of data ?? []) {
-      if (row.external_video_id) {
-        queueByVideoId.set(row.external_video_id as string, {
-          id: row.id as string,
-          review_status: row.review_status as string,
-          published_replay_id: row.published_replay_id as string | null,
-          boss_id: (row.boss_id as string | null) ?? null,
-          board_id: (row.board_id as string | null) ?? null
-        })
-      }
-    }
+type QueueLookupRow = QueuedRow & {
+  external_key: string | null
+  external_video_id: string | null
+}
+
+async function loadExistingState(db: SupabaseClient): Promise<ExistingState> {
+  // Deliberately source-agnostic: a queue row for the same recording under ANY
+  // source_system blocks re-staging. Rows written before external_key existed
+  // are keyed by their YouTube id.
+  const queueRows = await completeRows<QueueLookupRow>(
+    (from, to) =>
+      db
+        .from('replay_ingest_queue')
+        .select(
+          'id, external_key, external_video_id, review_status, published_replay_id, boss_id, board_id',
+          { count: 'exact' }
+        )
+        .or('external_key.not.is.null,external_video_id.not.is.null')
+        .order('id', { ascending: true })
+        .range(from, to),
+    (row) => row.id
+  )
+  const queueByKey = new Map<string, QueuedRow>()
+  for (const row of queueRows) {
+    queueByKey.set(row.external_key ?? `youtube:${row.external_video_id}`, row)
   }
 
-  // Keyed by video id, not URL: one video appears under several URL shapes.
-  const publishedIdByVideoId = new Map<string, string>()
-  const { data: publishedRows, error: publishedError } = await db
-    .from('boss_playbook_replays')
-    .select('id, video_url')
-    .eq('video_type', 'youtube')
-  if (publishedError) {
-    throw new Error(`published lookup failed: ${publishedError.message}`)
-  }
-  for (const row of publishedRows ?? []) {
-    const videoId = extractYouTubeVideoId(row.video_url as string | null)
-    if (videoId && !publishedIdByVideoId.has(videoId)) {
-      publishedIdByVideoId.set(videoId, row.id as string)
-    }
+  // Catches replays published outside the queue. Keyed from the link, since the
+  // same video appears as watch?v=/youtu.be/shorts shapes.
+  const publishedRows = await completeRows<{
+    id: string
+    video_url: string | null
+  }>(
+    (from, to) =>
+      db
+        .from('boss_playbook_replays')
+        .select('id, video_url', { count: 'exact' })
+        .in('video_type', ['youtube', 'external'])
+        .order('id', { ascending: true })
+        .range(from, to),
+    (row) => row.id
+  )
+  const publishedIdByKey = new Map<string, string>()
+  for (const row of publishedRows) {
+    const key = identifyExternalReplay(row.video_url)?.key
+    if (key && !publishedIdByKey.has(key)) publishedIdByKey.set(key, row.id)
   }
 
-  return { queueByVideoId, publishedIdByVideoId }
+  return { queueByKey, publishedIdByKey }
 }
 
 async function loadMetaTeamIds(
@@ -212,7 +226,10 @@ function buildQueueRow(
     : null
   return {
     source_system: candidate.sourceSystem,
+    external_key: candidate.externalKey,
     external_video_id: candidate.externalVideoId,
+    source_date_basis: candidate.dateBasis,
+    source_libraries: candidate.sourceLibraries,
     raw_video_url: candidate.videoUrl,
     media_status: 'external',
     review_status: 'needs_review',
@@ -233,13 +250,16 @@ function buildQueueRow(
   }
 }
 
-/** A fresh resolution always wins over the stored one. */
+/**
+ * Re-attach the boss/board a staged row resolved to when it was staged.
+ * Season lineups cover only a sliding ~10-season window, so re-normalizing an
+ * older replay can lose its boss and strand it in `needs_review`. Recovers only
+ * fields the fresh candidate lost; a fresh resolution always wins.
+ */
 function recoverStoredResolution(
   candidate: ExternalReplayCandidate,
-  existing: ExistingState
+  queueRow: QueuedRow
 ): ExternalReplayCandidate {
-  const queueRow = existing.queueByVideoId.get(candidate.externalVideoId!)
-  if (!queueRow) return candidate
   if (candidate.bossId || !queueRow.boss_id) return candidate
   return {
     ...candidate,
@@ -248,7 +268,60 @@ function recoverStoredResolution(
   }
 }
 
-/** Idempotent. */
+function buildPublishedRow(
+  candidate: ExternalReplayCandidate,
+  metaTeamIds: Map<string, string>,
+  visibility: ExternalIngestOptions['visibility']
+) {
+  const metaTeamId = candidate.metaTeamName
+    ? (metaTeamIds.get(candidate.metaTeamName) ?? null)
+    : null
+  return {
+    boss_id: candidate.bossId!,
+    title: candidate.title,
+    video_type: externalVideoType(
+      parseExternalReplayKey(candidate.externalKey)!.provider
+    ),
+    video_url: candidate.videoUrl,
+    season: candidate.season,
+    map_id: candidate.boardId,
+    encounter_role: candidate.encounterRole,
+    // Tier code goes to both columns so they cannot drift.
+    difficulty: candidate.tier,
+    rarity_set: candidate.tier,
+    damage: candidate.damage,
+    units: candidate.units,
+    featured_for_season: false,
+    meta_team_ids: metaTeamId ? [metaTeamId] : null,
+    meta_team_id: metaTeamId,
+    visibility,
+    cluster_code: 'EOT',
+    guild_code: null,
+    contributor_id: null,
+    source_system: candidate.sourceSystem,
+    source_creator: candidate.creator,
+    source_published_at: candidate.publishedAt,
+    source_date_basis: candidate.dateBasis,
+    source_libraries: candidate.sourceLibraries,
+    external_key: candidate.externalKey,
+    tags: buildExternalPublishTags(
+      candidate.sourceSystem,
+      candidate.encounterRole
+    )
+  }
+}
+
+const tally = (values: string[]): Record<string, number> => {
+  const counts: Record<string, number> = {}
+  for (const value of values) counts[value] = (counts[value] ?? 0) + 1
+  return counts
+}
+
+/**
+ * Stage new candidates into replay_ingest_queue and, with publishClean,
+ * publish every row without a publication blocker into boss_playbook_replays.
+ * Idempotent; diffs against whichever database `db` points at.
+ */
 export async function ingestExternalReplays(
   db: SupabaseClient,
   allCandidates: ExternalReplayCandidate[],
@@ -258,61 +331,62 @@ export async function ingestExternalReplays(
     ? allCandidates.slice(0, options.limit)
     : allCandidates
 
-  const withVideoId = candidates.filter((c) => c.externalVideoId)
-  const withoutVideoId = candidates.length - withVideoId.length
-
+  const identified = candidates.filter((candidate) => candidate.externalKey)
   const [existing, metaTeamIds] = await Promise.all([
-    loadExistingState(db, withVideoId),
+    loadExistingState(db),
     loadMetaTeamIds(db)
   ])
+  const queueRowOf = (candidate: ExternalReplayCandidate) =>
+    existing.queueByKey.get(candidate.externalKey!)
+  const publishedIdOf = (candidate: ExternalReplayCandidate) =>
+    existing.publishedIdByKey.get(candidate.externalKey!)
+  const isPublishable = (candidate: ExternalReplayCandidate) =>
+    options.publishClean && publicationBlockers(candidate).length === 0
 
-  const newCandidates = withVideoId.filter(
-    (candidate) =>
-      !existing.queueByVideoId.has(candidate.externalVideoId!) &&
-      !existing.publishedIdByVideoId.has(candidate.externalVideoId!)
+  const newCandidates = identified.filter(
+    (candidate) => !queueRowOf(candidate) && !publishedIdOf(candidate)
   )
-  const publishable = options.publishClean
-    ? newCandidates.filter(isPublishReadyCandidate)
-    : []
-  const publishableSet = new Set(publishable)
-  const stageOnly = newCandidates.filter((c) => !publishableSet.has(c))
+  const publishable = newCandidates.filter(isPublishable)
+  const stageOnly = newCandidates.filter((c) => !isPublishable(c))
 
-  // A run that died between publish and queue mark leaves a published needs_review row; link it.
-  const repairable = withVideoId.filter((candidate) => {
-    const queueRow = existing.queueByVideoId.get(candidate.externalVideoId!)
-    return (
-      queueRow &&
-      queueRow.review_status === 'needs_review' &&
-      !queueRow.published_replay_id &&
-      existing.publishedIdByVideoId.has(candidate.externalVideoId!)
-    )
-  })
-
-  // Without this, queued rows that now pass the gate stay needs_review forever.
-  const promotable = options.publishClean
-    ? withVideoId
-        .filter((candidate) => {
-          const queueRow = existing.queueByVideoId.get(
-            candidate.externalVideoId!
-          )
-          return (
-            queueRow &&
-            queueRow.review_status === 'needs_review' &&
-            !queueRow.published_replay_id &&
-            !existing.publishedIdByVideoId.has(candidate.externalVideoId!)
-          )
-        })
-        .map((candidate) => recoverStoredResolution(candidate, existing))
-        .filter(isPublishReadyCandidate)
-    : []
+  // Repair: a prior run that died between the publish insert and the queue mark
+  // leaves a needs_review row whose replay is already published. Link it instead
+  // of letting a reviewer publish it twice. Promote: a staged row that now
+  // passes the gate, so a vocabulary fix needs no backfill.
+  const repairable: Array<{ queueId: string; publishedId: string }> = []
+  const promotable: Array<{
+    queueId: string
+    candidate: ExternalReplayCandidate
+  }> = []
+  for (const candidate of identified) {
+    const queueRow = queueRowOf(candidate)
+    if (queueRow?.review_status !== 'needs_review') continue
+    if (queueRow.published_replay_id) continue
+    const publishedId = publishedIdOf(candidate)
+    if (publishedId) {
+      repairable.push({ queueId: queueRow.id, publishedId })
+      continue
+    }
+    const recovered = recoverStoredResolution(candidate, queueRow)
+    if (isPublishable(recovered)) {
+      promotable.push({ queueId: queueRow.id, candidate: recovered })
+    }
+  }
 
   const summary: ExternalIngestSummary = {
     candidates: candidates.length,
-    alreadyQueued: existing.queueByVideoId.size,
+    byHost: tally(
+      candidates.map(
+        (candidate) =>
+          parseExternalReplayKey(candidate.externalKey)?.provider ??
+          'unidentified'
+      )
+    ),
+    alreadyQueued: identified.filter(queueRowOf).length,
     newCandidates: newCandidates.length,
     publishable: publishable.length,
     stageOnly: stageOnly.length,
-    withoutVideoId,
+    blocked: tally(candidates.flatMap(publicationBlockers)),
     repairable: repairable.length,
     promotable: promotable.length,
     staged: 0,
@@ -324,10 +398,10 @@ export async function ingestExternalReplays(
 
   if (!options.apply) return summary
 
-  for (const candidate of repairable) {
-    const publishedId = existing.publishedIdByVideoId.get(
-      candidate.externalVideoId!
-    )!
+  const approveQueueRow = async (
+    row: Record<string, string>,
+    publishedId: string
+  ) => {
     const { error } = await db
       .from('replay_ingest_queue')
       .update({
@@ -335,99 +409,71 @@ export async function ingestExternalReplays(
         published_replay_id: publishedId,
         reviewed_at: new Date().toISOString()
       })
-      .eq('source_system', candidate.sourceSystem)
-      .eq('external_video_id', candidate.externalVideoId!)
+      .match(row)
+      // A reviewer may have decided since the lookup; their decision stands.
       .eq('review_status', 'needs_review')
     if (error) {
       throw new Error(
-        `repair failed for ${candidate.externalVideoId}: ${error.message}`
+        `queue approve failed for ${JSON.stringify(row)}: ${error.message}`
       )
     }
+  }
+  const stage = async (chunk: ExternalReplayCandidate[]) => {
+    const { error } = await db.from('replay_ingest_queue').upsert(
+      chunk.map((candidate) => buildQueueRow(candidate, metaTeamIds)),
+      { onConflict: 'source_system,external_key', ignoreDuplicates: true }
+    )
+    if (error) throw new Error(`queue upsert failed: ${error.message}`)
+  }
+  const publish = async (chunk: ExternalReplayCandidate[]) => {
+    const { data, error } = await db
+      .from('boss_playbook_replays')
+      .insert(
+        chunk.map((candidate) =>
+          buildPublishedRow(candidate, metaTeamIds, options.visibility)
+        )
+      )
+      .select('id, external_key')
+    if (error) throw new Error(`publish failed: ${error.message}`)
+    const idByKey = new Map(
+      (data ?? []).map((row) => [row.external_key as string, row.id as string])
+    )
+    if (idByKey.size !== chunk.length) {
+      throw new Error(
+        `publish returned ${idByKey.size} of ${chunk.length} replays`
+      )
+    }
+    return idByKey
+  }
+
+  for (const { queueId, publishedId } of repairable) {
+    await approveQueueRow({ id: queueId }, publishedId)
     summary.repaired += 1
   }
 
   for (const chunk of chunked(stageOnly, CHUNK)) {
-    const { error } = await db.from('replay_ingest_queue').upsert(
-      chunk.map((candidate) => buildQueueRow(candidate, metaTeamIds)),
-      { onConflict: 'source_system,external_video_id', ignoreDuplicates: true }
-    )
-    if (error) throw new Error(`queue upsert failed: ${error.message}`)
+    await stage(chunk)
     summary.staged += chunk.length
   }
 
-  const promotedSet = new Set(promotable)
-  for (const candidate of [...publishable, ...promotable]) {
-    const metaTeamId = candidate.metaTeamName
-      ? (metaTeamIds.get(candidate.metaTeamName) ?? null)
-      : null
-
-    // Provenance row first, so a crash after publish is fixed by the repair pass.
-    const { error: stageError } = await db
-      .from('replay_ingest_queue')
-      .upsert(buildQueueRow(candidate, metaTeamIds), {
-        onConflict: 'source_system,external_video_id',
-        ignoreDuplicates: true
-      })
-    if (stageError) {
-      throw new Error(
-        `queue stage failed for ${candidate.externalVideoId}: ${stageError.message}`
+  for (const chunk of chunked(publishable, CHUNK)) {
+    // Provenance first: if the process dies after the publish insert, the queue
+    // rows already exist as needs_review and the next run repairs them.
+    await stage(chunk)
+    const idByKey = await publish(chunk)
+    for (const [external_key, publishedId] of idByKey) {
+      await approveQueueRow(
+        { source_system: chunk[0]!.sourceSystem, external_key },
+        publishedId
       )
+      summary.published += 1
     }
+  }
 
-    const { data: publishedRow, error: publishError } = await db
-      .from('boss_playbook_replays')
-      .insert({
-        boss_id: candidate.bossId!,
-        title: candidate.title,
-        video_type: 'youtube',
-        video_url: candidate.videoUrl,
-        season: candidate.season,
-        map_id: candidate.boardId,
-        encounter_role: candidate.encounterRole,
-        // Both columns get the tier code so they cannot drift.
-        difficulty: candidate.tier,
-        rarity_set: candidate.tier,
-        damage: candidate.damage,
-        units: candidate.units,
-        featured_for_season: false,
-        meta_team_ids: metaTeamId ? [metaTeamId] : null,
-        meta_team_id: metaTeamId,
-        visibility: options.visibility,
-        cluster_code: 'EOT',
-        guild_code: null,
-        contributor_id: null,
-        source_system: candidate.sourceSystem,
-        source_creator: candidate.creator,
-        source_published_at: candidate.publishedAt,
-        tags: buildExternalPublishTags(
-          candidate.sourceSystem,
-          candidate.encounterRole
-        )
-      })
-      .select('id')
-      .single()
-    if (publishError) {
-      throw new Error(
-        `publish failed for ${candidate.externalVideoId}: ${publishError.message}`
-      )
-    }
-
-    const { error: queueError } = await db
-      .from('replay_ingest_queue')
-      .update({
-        review_status: 'approved',
-        published_replay_id: publishedRow.id,
-        reviewed_at: new Date().toISOString()
-      })
-      .eq('source_system', candidate.sourceSystem)
-      .eq('external_video_id', candidate.externalVideoId!)
-    if (queueError) {
-      throw new Error(
-        `queue mark-approved failed for ${candidate.externalVideoId}: ${queueError.message}`
-      )
-    }
-    if (promotedSet.has(candidate)) summary.promoted += 1
-    else summary.published += 1
+  for (const { queueId, candidate } of promotable) {
+    const idByKey = await publish([candidate])
+    await approveQueueRow({ id: queueId }, idByKey.get(candidate.externalKey!)!)
+    summary.promoted += 1
   }
 
   return summary

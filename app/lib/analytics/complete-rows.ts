@@ -35,3 +35,20 @@ export async function completeRows<T>(
   } while (rows.length < total)
   return rows
 }
+
+/**
+ * Every row, for a screen. Pages by id, so rows added or removed meanwhile
+ * cannot fail the read; `completeRows` is for reports that need one snapshot.
+ * `read` must filter on ids after the given one and order by id.
+ */
+export async function rowsById<T extends { id: string }>(
+  read: (after: string | null) => PromiseLike<Omit<Result<T>, 'count'>>
+) {
+  const rows: T[] = []
+  for (;;) {
+    const { data, error } = await read(rows.at(-1)?.id ?? null)
+    if (error) throw error
+    if (!data?.length) return rows
+    rows.push(...data)
+  }
+}

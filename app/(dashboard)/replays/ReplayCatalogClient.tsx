@@ -34,6 +34,7 @@ import { FilterBar } from '@/app/components/ui/FilterBar'
 import { HeroUnitPortrait } from '@/app/components/ui/HeroUnitPortrait'
 import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { ModalShell } from '@/app/components/ui/ModalShell'
+import { externalReplayHostLabel } from '@/app/lib/guild-ops/external-replay-identity'
 import { useHeroCatalog } from '@/app/lib/catalogs/heroes'
 import { formatNumber } from '@/app/lib/utils/number-format'
 import {
@@ -49,6 +50,7 @@ import {
   replayComparison,
   stageLabel,
   roleLabel,
+  sourceLabel,
   type ReplayOption,
   type ReplayChange,
   type ReplayFilter,
@@ -125,7 +127,8 @@ function appliedFilters(
     labels.push(['difficulty', 'Stage', filters.difficulty])
   if (filters.season) labels.push(['season', 'Season', filters.season])
   if (filters.role) labels.push(['role', 'Role', roleLabel(filters.role)])
-  if (filters.withVideoOnly) labels.push(['video', 'Video', 'Has video'])
+  if (filters.source)
+    labels.push(['source', 'Source', externalReplayHostLabel(filters.source)])
   if (filters.featuredOnly)
     labels.push(['featured', 'Featured', 'Featured only'])
   return labels
@@ -235,6 +238,14 @@ function ReplayFilters({
                   label: 'Season ' + c.value
                 }))}
               />
+              {(filters.source || (facets.sources?.length ?? 0) > 1) && (
+                <Choice
+                  label="Source"
+                  value={filters.source}
+                  choose={(source) => change({ source })}
+                  choices={facets.sources}
+                />
+              )}
               {(filters.role || (facets.roles?.length ?? 0) > 1) && (
                 <Choice
                   label="Role"
@@ -248,17 +259,6 @@ function ReplayFilters({
               )}
             </div>
             <div className="flex flex-wrap items-center gap-x-4">
-              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-1 text-sm text-primary-wh40k">
-                <input
-                  type="checkbox"
-                  checked={!!filters.withVideoOnly}
-                  onChange={(event) =>
-                    change({ video: event.target.checked ? '1' : null })
-                  }
-                  className="size-4 accent-(--accent)"
-                />
-                Has video
-              </label>
               {showFeatured && (
                 <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-1 text-sm text-primary-wh40k">
                   <input
@@ -318,7 +318,7 @@ function ReplayFilters({
                   className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-(--bg-secondary) px-2.5 text-sm text-primary-wh40k hover:inset-ring-1 hover:inset-ring-(--accent)"
                 >
                   <span className="text-left wrap-anywhere">
-                    {key !== 'featured' && key !== 'video' && (
+                    {key !== 'featured' && (
                       <span className="text-secondary-wh40k">{label} · </span>
                     )}
                     {value}
@@ -346,7 +346,12 @@ function Watch({ replay }: { replay: CommunityReplay }) {
       href={replay.videoUrl}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={'Watch ' + replay.title + ' on YouTube (new tab)'}
+      aria-label={
+        'Watch ' +
+        replay.title +
+        (replay.host ? ' on ' + externalReplayHostLabel(replay.host) : '') +
+        ' (new tab)'
+      }
       className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--primary)_55%,var(--card-border))] bg-(--workspace-current-bg) px-3 text-sm font-semibold text-primary-wh40k transition-colors hover:border-(--primary) hover:bg-[color-mix(in_srgb,var(--primary)_18%,transparent)] hover:filter-none"
     >
       <Play className="size-3.5 fill-current" aria-hidden />
@@ -418,6 +423,7 @@ const ReplayCard = memo(function ReplayCard({
   const { data: catalog } = useHeroCatalog()
   const units = sortTeamUnitNamesForDisplay(replay.units, { catalog })
   const chosen = selected >= 0
+  const source = sourceLabel(replay)
   const unavailable = full && !chosen
   const showGuide = canOpenGuide && replay.href.startsWith('/boss-playbooks/')
   return (
@@ -476,6 +482,7 @@ const ReplayCard = memo(function ReplayCard({
           >
             {replay.title}
           </h2>
+          {source && <p className="text-xs text-secondary-wh40k">{source}</p>}
         </div>
         {units.length ? (
           <button
@@ -663,6 +670,7 @@ function Lineups({
             <h3 className="text-sm font-medium wrap-anywhere text-secondary-wh40k">
               {clip.title}
             </h3>
+            <p className="text-xs text-secondary-wh40k">{sourceLabel(clip)}</p>
             {clip.units.length > 0 ? (
               <ul className="space-y-1">
                 {slots(commonFirst(clip)).map(({ unit, key }) => {
@@ -842,7 +850,7 @@ export function ReplayLibrary({
             {count}
           </span>
         }
-        description="Find a raid team, compare two lineups or watch a community video on YouTube."
+        description="Find a raid team, compare two lineups or watch a community replay."
       />
       <ReplayFilters
         facets={facets}

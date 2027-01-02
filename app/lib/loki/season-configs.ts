@@ -1,6 +1,7 @@
 import 'server-only'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import {
   configCopy,
   recordConfigLoad
@@ -160,7 +161,58 @@ const loadSeasonLineups = (): SeasonLineupsOverlay => {
   }
 }
 
+/** Replaces a season only with a strictly newer capture of it. */
+export const mergeNewerSeasonLineups = (
+  seasons: Record<string, SeasonLineupEntry>,
+  incoming: SeasonLineupEntry[]
+): void => {
+  for (const entry of incoming) {
+    const existing = seasons[String(entry.season)]
+    const existingMs = existing ? Date.parse(existing.capturedAt) : NaN
+    if (
+      !Number.isFinite(existingMs) ||
+      Date.parse(entry.capturedAt) > existingMs
+    ) {
+      seasons[String(entry.season)] = entry
+    }
+  }
+}
+
+const isLineupEntry = (value: unknown): value is SeasonLineupEntry => {
+  const entry = value as Partial<SeasonLineupEntry> | null
+  return (
+    Number.isInteger(entry?.season) &&
+    Number.isFinite(Date.parse(entry?.capturedAt ?? '')) &&
+    Array.isArray(entry?.encounters) &&
+    entry.encounters.length > 0
+  )
+}
+
+/**
+ * Lineups of past seasons from the same private mount as the live config. The
+ * live config only describes its own window, so it cannot correct older ones.
+ */
+export const readMountedSeasonLineups = (
+  directory: string | undefined = process.env.LOKI_CONFIG_OVERRIDE_DIR
+): SeasonLineupEntry[] => {
+  if (!directory) return []
+  const file = path.join(directory, 'season-lineups.json.gz')
+  try {
+    if (!existsSync(file)) return []
+    const parsed = JSON.parse(
+      gunzipSync(readFileSync(file)).toString('utf8')
+    ) as { seasons?: Record<string, unknown> }
+    return Object.values(parsed.seasons ?? {}).filter(isLineupEntry)
+  } catch (error) {
+    console.warn('[season-configs] mounted season lineups unreadable', {
+      error: error instanceof Error ? error.message : String(error)
+    })
+    return []
+  }
+}
+
 export const SEASON_LINEUPS = loadSeasonLineups()
+mergeNewerSeasonLineups(SEASON_LINEUPS.seasons, readMountedSeasonLineups())
 
 /** Null outside the captured range; callers then fall back to rotation math. */
 export const getSeasonLineup = (
@@ -402,18 +454,10 @@ export const patchOverlaySeasonsWithOverride = (
   meta: { overrideActive: boolean; extractedAt: string | null }
 ): Record<string, SeasonLineupEntry> => {
   if (!meta.overrideActive) return overlaySeasons
-  const derived = deriveOverrideWindowSeasonEntries(
-    effectiveConfig,
-    meta.extractedAt
+  mergeNewerSeasonLineups(
+    overlaySeasons,
+    deriveOverrideWindowSeasonEntries(effectiveConfig, meta.extractedAt)
   )
-  derived.forEach((entry) => {
-    const existing = overlaySeasons[String(entry.season)]
-    const existingMs = existing ? Date.parse(existing.capturedAt) : NaN
-    const entryMs = Date.parse(entry.capturedAt)
-    if (!Number.isFinite(existingMs) || entryMs > existingMs) {
-      overlaySeasons[String(entry.season)] = entry
-    }
-  })
   return overlaySeasons
 }
 
