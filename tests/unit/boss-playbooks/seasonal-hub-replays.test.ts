@@ -199,11 +199,9 @@ it('matches the fallback for pins, damage ties, teams outside the top five and b
         metaTeam: null,
         raritySet: 'M1',
         units: [],
-        damageP90: 100,
-        damageP75: null,
-        damageAvg: null,
-        attackCount: null,
-        season: null
+        damage: 100,
+        players: null,
+        evenCount: 0
       }
     }
   }

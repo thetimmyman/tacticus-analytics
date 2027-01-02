@@ -1,4 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { atlasRow } from '@/tests/unit/meta/atlas-rows'
+
+const row = (stage: string, overrides: Parameters<typeof atlasRow>[0] = {}) =>
+  atlasRow({
+    team_hash: `hash-${stage}`,
+    meta_team: `Team ${stage}`,
+    rarity_set: stage,
+    boss_type: 'Hive_Tyrant',
+    encounter_index: 0,
+    season: '45',
+    typical_damage: 140,
+    ...overrides
+  })
 
 let mockRequireAuthForApi: ReturnType<typeof vi.fn>
 let mockCheckFeatureAccess: ReturnType<typeof vi.fn>
@@ -41,6 +54,7 @@ describe('GET /api/playbooks/[bossId]/teams', () => {
     query.ilike = vi.fn(() => query)
     query.order = vi.fn(() => query)
     query.limit = vi.fn(() => query)
+    query.range = vi.fn(() => query)
     query.gt = vi.fn(() => query)
     query.gte = vi.fn(() => query)
     query.not = vi.fn(() => query)
@@ -151,43 +165,34 @@ describe('GET /api/playbooks/[bossId]/teams', () => {
     const metaAtlasQueue = [
       { data: [{ season: '45' }], error: null },
       { data: { boss_type: 'Hive_Tyrant' }, error: null },
-      { data: [{ rarity_set: 'M1' }, { rarity_set: 'L5' }], error: null },
       {
         data: [
-          {
-            team_hash: 'hash-l5',
-            team_composition: 'comp-l5',
-            meta_team: 'Team L5',
-            rarity_set: 'L5',
-            boss_type: 'Hive_Tyrant',
-            encounter_index: 0,
-            damage_p90: 120,
-            damage_p75: 110,
-            damage_avg: 105,
-            attack_count: 30,
-            season: '45'
-          }
+          { rarity_set: 'M1', season: '45' },
+          { rarity_set: 'L5', season: '45' }
         ],
         error: null
       },
       {
         data: [
-          {
-            team_hash: 'hash-m1',
-            team_composition: 'comp-m1',
-            meta_team: 'Team M1',
-            rarity_set: 'M1',
-            boss_type: 'Hive_Tyrant',
-            encounter_index: 0,
-            damage_p90: 140,
-            damage_p75: 130,
-            damage_avg: 125,
-            attack_count: 35,
-            season: '45'
-          }
+          row('L5'),
+          // A famous best run does not outrank a better typical result.
+          row('L5', {
+            team_hash: 'lucky',
+            team_composition: 'One, Two, Three, Four, Five',
+            typical_damage: 90,
+            damage_p90: 900
+          }),
+          row('L5', {
+            team_hash: 'rare',
+            meta_team: 'Rare team',
+            players: 3,
+            typical_damage: null,
+            run_median: 500
+          })
         ],
         error: null
-      }
+      },
+      { data: [row('M1')], error: null }
     ]
     const eotGrQueue = [
       {
@@ -223,7 +228,13 @@ describe('GET /api/playbooks/[bossId]/teams', () => {
     expect(body.available_rarity_sets).toEqual(['M1', 'L5'])
     expect(body.rarity_teams).toHaveLength(2)
     expect(body.rarity_teams[0].rarity_set).toBe('L5')
-    expect(body.rarity_teams[0].teams[0].meta_team).toBe('Team L5')
+    expect(body.rarity_teams[0].teams).toHaveLength(1)
+    expect(body.rarity_teams[0].teams[0]).toMatchObject({
+      team_hash: 'hash-L5',
+      meta_team: 'Team L5',
+      damage: 140,
+      players: 20
+    })
     expect(body.rarity_teams[1].rarity_set).toBe('M1')
     expect(body.rarity_teams[1].teams[0].meta_team).toBe('Team M1')
   })
@@ -236,25 +247,14 @@ describe('GET /api/playbooks/[bossId]/teams', () => {
     const metaAtlasQueue = [
       { data: [{ season: '45' }], error: null },
       { data: { boss_type: 'Hive_Tyrant' }, error: null },
-      { data: [{ rarity_set: 'M1' }, { rarity_set: 'L5' }], error: null },
       {
         data: [
-          {
-            team_hash: 'hash-m1',
-            team_composition: 'comp-m1',
-            meta_team: 'Team M1',
-            rarity_set: 'M1',
-            boss_type: 'Hive_Tyrant',
-            encounter_index: 0,
-            damage_p90: 140,
-            damage_p75: 130,
-            damage_avg: 125,
-            attack_count: 35,
-            season: '45'
-          }
+          { rarity_set: 'M1', season: '45' },
+          { rarity_set: 'L5', season: '45' }
         ],
         error: null
-      }
+      },
+      { data: [row('M1')], error: null }
     ]
     const eotGrQueue = [
       {

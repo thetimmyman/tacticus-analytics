@@ -1,11 +1,19 @@
 import type { StrengthState } from '@/app/lib/meta/roster-strength'
 import type {
+  BossRecommendation,
+  FightSummary,
   MetaTeamProgression,
   TeamInfo,
   UpgradeStep
 } from '@/app/lib/meta/types'
 
-export type { MetaTeamProgression, TeamInfo, UpgradeStep }
+export type {
+  BossRecommendation,
+  FightSummary,
+  MetaTeamProgression,
+  TeamInfo,
+  UpgradeStep
+}
 
 export interface CurrentSeasonBoss {
   boss_type: string
@@ -26,21 +34,6 @@ export interface MetaFilters {
   current_season: string | null
   previous_season: string | null
   season_number: number | null
-}
-
-export interface BossRecommendation {
-  team_hash: string
-  team_composition: string
-  meta_team: string | null
-  rarity_set: string | null
-  sub_boss_name: string | null
-  encounter_index: number
-  damage_p90: number
-  damage_p75: number
-  damage_max: number
-  damage_avg: number
-  attack_count: number
-  season: string
 }
 
 export interface PlayerCurrentTeamsResponse {
@@ -87,6 +80,7 @@ export interface BossData {
   rarity_set: string
   encounter_index: number
   recommendations: BossRecommendation[]
+  fight?: FightSummary | null
   loading: boolean
   error: string | null
   current_team?: string | null

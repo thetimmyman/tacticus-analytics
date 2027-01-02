@@ -26,11 +26,6 @@ function Lineup({
       ?.split(',')
       .map((name) => name.trim())
       .filter(Boolean) ?? []
-  const numbers = [
-    ['Average', team.damage_avg],
-    ['P75', team.damage_p75],
-    ['P90', team.damage_p90]
-  ] as const
   return (
     <li
       className={
@@ -47,7 +42,7 @@ function Lineup({
         {highest && (
           <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary-wh40k">
             <Trophy aria-hidden className="size-3.5 text-(--accent)" />
-            Top P90
+            Top lineup
           </span>
         )}
       </div>
@@ -67,31 +62,19 @@ function Lineup({
         {team.team_composition || 'Lineup unavailable'}
       </p>
       <div className="self-end space-y-2">
-        <dl className="grid grid-cols-3 gap-1 border-t border-(--card-border) pt-2 text-xs tabular-nums text-secondary-wh40k">
-          {numbers.map(([label, value]) => (
-            <div className="min-w-0 last:text-end even:text-center" key={label}>
-              <dt className="font-mono text-micro font-semibold uppercase tracking-[0.08em]">
-                {label}
-              </dt>
-              <dd className="mt-0.5 font-mono font-semibold wrap-anywhere text-primary-wh40k @min-[17rem]/lineup:text-sm">
-                {value == null ? (
-                  <>
-                    <span aria-hidden>—</span>
-                    <span className="sr-only">Unavailable</span>
-                  </>
-                ) : (
-                  formatNumber(Math.round(value))
-                )}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {peak > 0 && team.damage_p90 != null ? (
+        <p className="border-t border-(--card-border) pt-2 text-xs text-secondary-wh40k">
+          <strong className="text-base tabular-nums text-primary-wh40k">
+            {team.damage == null ? '—' : formatNumber(Math.round(team.damage))}
+          </strong>{' '}
+          typical
+          {team.standing === 'even' && ' · may be just as good'}
+        </p>
+        {peak > 0 && team.damage != null ? (
           <BarMeter
-            value={(team.damage_p90 / peak) * 100}
+            value={(team.damage / peak) * 100}
             ariaLabel={
               (team.meta_team || 'Team') +
-              ' P90 as a share of the highest displayed P90'
+              ' typical damage as a share of the highest shown'
             }
             size="xs"
             animate={false}
@@ -100,10 +83,21 @@ function Lineup({
           <div className="h-1.5" aria-hidden />
         )}
         <p className="flex min-w-0 flex-wrap justify-between gap-x-2 text-xs tabular-nums text-secondary-wh40k">
-          {team.attack_count != null && (
-            <span>{formatNumber(team.attack_count)} attacks</span>
+          {team.players != null && (
+            <span>{formatNumber(team.players)} players</span>
           )}
-          {team.season && <span>Season {team.season}</span>}
+          {team.low != null && team.high != null && (
+            <span>
+              Likely {formatNumber(Math.round(team.low))}–
+              {formatNumber(Math.round(team.high))}
+            </span>
+          )}
+          {!!team.seasons?.length && (
+            <span>
+              Season{team.seasons.length === 1 ? '' : 's'}{' '}
+              {[...team.seasons].reverse().join(', ')}
+            </span>
+          )}
         </p>
       </div>
     </li>
@@ -129,7 +123,7 @@ export function RaidTeamsSection({
   const peak = Math.max(
     0,
     ...teams.groups.flatMap((group) =>
-      group.teams.map((team) => team.damage_p90 ?? 0)
+      group.teams.map((team) => team.damage ?? 0)
     )
   )
   return (
@@ -204,20 +198,16 @@ export function RaidTeamsSection({
       )}
       {!teams.loading && !teams.error && !teams.groups.length && (
         <p className="py-3 text-sm text-secondary-wh40k">
-          No teams have enough recorded attacks yet.
+          No lineup has enough players yet.
         </p>
       )}
       {teams.groups.some((group) => group.teams.length > 0) && (
         <p className="text-xs leading-relaxed text-secondary-wh40k">
-          Damage per attack · 20+ attacks per lineup. P75 and P90 show the 75th
-          and 90th percentiles. Bars compare P90 across stages.
+          Typical damage for an ordinary player at the fight’s usual hero power.
+          Bars compare lineups across stages.
         </p>
       )}
       {teams.groups.map((group) => {
-        const best = Math.max(
-          0,
-          ...group.teams.map((team) => team.damage_p90 ?? 0)
-        )
         return (
           <Panel title={'Stage ' + group.rarity_set} key={group.rarity_set}>
             {group.teams.length > 0 ? (
@@ -227,17 +217,13 @@ export function RaidTeamsSection({
                     key={team.team_hash ?? index}
                     team={team}
                     peak={peak}
-                    highest={
-                      best > 0 &&
-                      group.teams.length > 1 &&
-                      team.damage_p90 === best
-                    }
+                    highest={team.standing === 'best' && group.teams.length > 1}
                   />
                 ))}
               </ul>
             ) : (
               <p className="text-sm text-secondary-wh40k">
-                No teams with at least 20 attacks for this stage.
+                No lineup here has 10 players yet.
               </p>
             )}
           </Panel>

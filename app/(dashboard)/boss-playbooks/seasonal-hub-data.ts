@@ -5,6 +5,7 @@ import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { summarizeSeasonalBattles } from './seasonal-hub-utils/battle-metrics'
 import { replayBatchMinimum } from './seasonal-hub-utils/replay-ranking'
 import { db, serviceDb } from '@/app/lib/db'
+import { loadFights } from '@/app/lib/meta/fight-evidence'
 import { toInternalStorageUrlMap } from '@/app/lib/images/internal-storage-url'
 import {
   getSeasonConfigIdForOffset,
@@ -17,7 +18,6 @@ import {
   loadHeraldConfigsByBossId,
   loadSeasonOpsBySlot
 } from '@/app/lib/boss-ops/load-encounter-ops'
-import { difficultyCodeFromOneBasedSet } from '@/app/lib/boss-ops/identity'
 import { rowsById } from '@/app/lib/analytics/complete-rows'
 import { TERMINUS_SOURCE_SYSTEM } from '@/app/lib/replays/replay-source'
 import type { PlaybooksData } from './types'
@@ -38,9 +38,6 @@ import {
 } from './seasonal-hub-utils'
 
 const SEASON_WINDOW_OFFSETS = [-1, 0, 1, 2, 3, 4] as const
-// 20 keeps main-boss "top team" meaningful; primes see far fewer attacks.
-const META_ATLAS_MAIN_MIN_ATTACKS = 20
-const META_ATLAS_PRIME_MIN_ATTACKS = 10
 
 const REPLAY_SELECT = [
   'id',
@@ -279,18 +276,6 @@ async function loadBattleMetricsBySeason(
   }
 }
 
-// Only rarityIndex 4 and 5 have a difficulty code; `set` is 0-based, so shift it.
-const raritySetForEncounter = (
-  rarityIndex: number | null | undefined,
-  set: number
-) => {
-  if (rarityIndex !== 4 && rarityIndex !== 5) return null
-  return difficultyCodeFromOneBasedSet(
-    rarityIndex === 5 ? 'Mythic' : 'Legendary',
-    set + 1
-  )
-}
-
 const parseMetaAtlasTeamUnits = (
   composition: string | null | undefined
 ): string[] => {
@@ -305,83 +290,39 @@ const parseMetaAtlasTeamUnits = (
   return units
 }
 
-const toNumberOrNull = (value: unknown) => {
-  if (typeof value === 'number' && Number.isFinite(value)) return value
-  const parsed = Number.parseFloat(String(value ?? ''))
-  return Number.isFinite(parsed) ? parsed : null
-}
-
+/** The Atlas's own top lineup for every fight, so both pages agree. */
 async function loadMetaAtlasTopTeamsBySlot(
-  bossTypes: string[],
-  raritySets: string[]
+  season: number,
+  bossTypes: string[]
 ): Promise<Record<string, SeasonalHubMetaAtlasTeam>> {
-  const distinctBossTypes = Array.from(
-    new Set(bossTypes.map((bossType) => bossType.trim()).filter(Boolean))
-  )
-  const distinctRaritySets = Array.from(
-    new Set(raritySets.map((raritySet) => raritySet.trim()).filter(Boolean))
-  )
-  if (distinctBossTypes.length === 0 || distinctRaritySets.length === 0) {
-    return {}
-  }
-
+  const bosses = [...new Set(bossTypes.filter(Boolean))]
+  if (!bosses.length) return {}
   try {
-    const supabase = serviceDb()
-    // Winners resolved DB-side: a JS reduce over a wide scan would hit the PostgREST row cap.
     // serviceDb because these are aggregate benchmark rows, not private replays.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC is ahead of generated types in this app package
-    const { data, error } = await (supabase.rpc as any)(
-      'get_seasonal_meta_atlas_top_teams',
-      {
-        p_boss_types: distinctBossTypes,
-        p_rarity_sets: distinctRaritySets,
-        p_main_min_attacks: META_ATLAS_MAIN_MIN_ATTACKS,
-        p_prime_min_attacks: META_ATLAS_PRIME_MIN_ATTACKS
-      }
-    )
-
-    if (error) {
-      console.warn('[seasonal-playbooks] Failed to load Meta Atlas teams', {
-        error: error.message
-      })
-      return {}
-    }
-
+    const fights = await loadFights(serviceDb(), String(season), bosses)
     const out: Record<string, SeasonalHubMetaAtlasTeam> = {}
-    ;((data ?? []) as Array<Record<string, unknown>>).forEach((row) => {
-      const bossType = typeof row.boss_type === 'string' ? row.boss_type : ''
-      const raritySet = typeof row.rarity_set === 'string' ? row.rarity_set : ''
-      const rawEncounterIndex = toNumberOrNull(row.encounter_index)
-      const encounterIndex =
-        rawEncounterIndex === null
-          ? 0
-          : Math.max(0, Math.floor(rawEncounterIndex))
-      if (!bossType || !raritySet || encounterIndex > 2) return
-
-      const key = seasonalMetaAtlasTeamKey({
-        bossType,
-        raritySet,
-        encounterIndex
-      })
-      const teamComposition =
-        typeof row.team_composition === 'string' ? row.team_composition : null
-      out[key] = {
-        teamHash: typeof row.team_hash === 'string' ? row.team_hash : null,
-        teamComposition,
-        metaTeam: typeof row.meta_team === 'string' ? row.meta_team : null,
-        raritySet,
-        units: parseMetaAtlasTeamUnits(teamComposition),
-        damageP90: toNumberOrNull(row.damage_p90),
-        damageP75: toNumberOrNull(row.damage_p75),
-        damageAvg: toNumberOrNull(row.damage_avg),
-        attackCount: toNumberOrNull(row.attack_count),
-        season:
-          row.season === null || row.season === undefined
-            ? null
-            : String(row.season)
+    for (const fight of fights.values()) {
+      const top = fight.lineups.find((row) => row.evidence.standing === 'best')
+      if (!top) continue
+      out[
+        seasonalMetaAtlasTeamKey({
+          bossType: fight.boss_type,
+          raritySet: fight.rarity_set,
+          encounterIndex: fight.encounter_index
+        })
+      ] = {
+        teamHash: top.team_hash,
+        teamComposition: top.team_composition,
+        metaTeam: top.meta_team,
+        raritySet: fight.rarity_set,
+        units: parseMetaAtlasTeamUnits(top.team_composition),
+        damage: top.evidence.typical,
+        players: top.evidence.players,
+        evenCount: fight.lineups.filter(
+          (row) => row.evidence.standing === 'even'
+        ).length
       }
-    })
-
+    }
     return out
   } catch (error) {
     console.warn('[seasonal-playbooks] Failed to load Meta Atlas teams', {
@@ -535,12 +476,6 @@ export async function loadSeasonalBossHubData(
   const bossTypes = scopedLineups
     .flatMap((lineup) => lineup.encounters)
     .map((encounter) => encounter.bossType)
-  const raritySets = scopedLineups
-    .flatMap((lineup) => lineup.encounters)
-    .map((encounter) =>
-      raritySetForEncounter(encounter.rarityIndex, encounter.set)
-    )
-    .filter((raritySet): raritySet is string => Boolean(raritySet))
   const seasonNumbers = [selectedLineup.season]
 
   const [
@@ -560,7 +495,7 @@ export async function loadSeasonalBossHubData(
     loadBossMappings(bossTypes),
     loadBattleMetricsBySeason(guildCode, seasonNumbers),
     loadTargetTokensBySlot(guildCode),
-    loadMetaAtlasTopTeamsBySlot(bossTypes, raritySets),
+    loadMetaAtlasTopTeamsBySlot(selectedLineup.season, bossTypes),
     // Keep `loadFailed`: a dropped read error becomes a silent clobber (see `opsLoadFailed`).
     loadHeraldConfigsByBossId(guildCode, canManageHerald),
     loadSeasonOpsBySlot(guildCode, seasonNumbers, canManageHerald),

@@ -20,8 +20,6 @@ export function emptyDagProgressionResult(
       min_attacks: input.minAttacks
     },
     team_count: 0,
-    edge_count: 0,
-    dag: { source: 'meta_atlas_dag_edges', edges: 0 },
     current_team: options.currentTeam ?? null,
     target_team: options.targetTeam ?? null,
     current_team_info: null,
@@ -37,8 +35,6 @@ export function emptyDagProgressionResult(
     upgrade_path: [],
     upgrade_path_from_history: [],
     upgrade_path_from_roster: [],
-    upgrade_paths: [],
-    progression_path: [],
     total_damage_increase: 0,
     total_damage_increase_from_history: 0,
     total_damage_increase_from_roster: 0,

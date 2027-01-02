@@ -17,12 +17,11 @@ export function progressionChoices(
   const damage = new Float64Array(teams.length)
   for (const [i, team] of teams.entries()) {
     const names = units[i]
-    if (!names || names.length > 6 || !Number.isFinite(team.damageP90))
-      return null
+    if (!names || names.length > 6 || !Number.isFinite(team.damage)) return null
     const group = groups.get(team.metaTeam) ?? groups.size
     groups.set(team.metaTeam, group)
     rows[i * 7] = group
-    damage[i] = team.damageP90
+    damage[i] = team.damage
     let slot = i * 7
     for (const name of names) {
       let flag = ownership.get(name)

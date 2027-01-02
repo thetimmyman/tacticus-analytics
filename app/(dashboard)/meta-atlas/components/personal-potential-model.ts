@@ -75,7 +75,7 @@ export function resolveDefaultMetaTeamKey(
 export function rankMetaTeamProgressions(progressions: MetaTeamProgression[]) {
   const ranked = [...progressions].sort((a, b) => {
     const damageDelta =
-      (b.target_team?.damage_p90 ?? 0) - (a.target_team?.damage_p90 ?? 0)
+      (b.target_team?.damage ?? 0) - (a.target_team?.damage ?? 0)
     return damageDelta || (a.meta_team || '').localeCompare(b.meta_team || '')
   })
   return new Map(
@@ -229,13 +229,13 @@ export function planComparison(
       : undefined
   const currentRec = find(currentTeam)
   const resolvedCurrentDamage =
-    currentTeamInfo?.damage_p90 ?? currentRec?.damage_p90 ?? null
+    currentTeamInfo?.damage ?? currentRec?.planning_damage ?? null
   const showBetterBuildableHint =
     !roster &&
     data.history_equals_roster === false &&
     data.best_buildable_info &&
     data.current_team_info &&
-    data.best_buildable_info.damage_p90 > data.current_team_info.damage_p90
+    data.best_buildable_info.damage > data.current_team_info.damage
   const optimal = roster
     ? data.is_optimal_from_roster
     : data.is_optimal_from_history && !showBetterBuildableHint
@@ -251,8 +251,8 @@ export function planComparison(
     targetRec?.team_composition ||
     (!rosterProgression && optimal ? currentTeam : null)
   const resolvedTargetDamage =
-    target?.damage_p90 ??
-    targetRec?.damage_p90 ??
+    target?.damage ??
+    targetRec?.planning_damage ??
     (optimal && currentTeam === resolvedTargetTeam
       ? resolvedCurrentDamage
       : null)

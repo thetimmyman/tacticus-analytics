@@ -87,7 +87,9 @@ export function PersonalPotentialUpgradeSection({
     <>
       <div className="grid min-w-0 grid-cols-3 gap-1 rounded-lg bg-(--hover-bg) p-2 sm:p-3">
         <Stat
-          label={resolvedSourceMode === 'history' ? 'Used P90' : 'Roster P90'}
+          label={
+            resolvedSourceMode === 'history' ? 'Your usual' : 'Your roster'
+          }
           value={
             resolvedCurrentDamage != null
               ? formatNumber(resolvedCurrentDamage)
@@ -95,7 +97,7 @@ export function PersonalPotentialUpgradeSection({
           }
         />
         <Stat
-          label="Target P90"
+          label="Target"
           value={
             resolvedTargetDamage != null
               ? formatNumber(resolvedTargetDamage)
@@ -192,9 +194,9 @@ export function PersonalPotentialUpgradeSection({
             <>
               <p className="max-w-prose text-xs leading-relaxed text-secondary-wh40k">
                 These are the lowest ranks and stars observed in rosters of
-                players who reached this lineup’s P90 damage. Each value can
-                come from a different player. Meeting both doesn’t guarantee the
-                same result.
+                players in the top tenth of hits with this lineup. Each value
+                can come from a different player. Meeting both doesn’t guarantee
+                the same result.
               </p>
               <ul className="grid min-w-0 gap-2 md:grid-cols-2 2xl:grid-cols-3">
                 {targetTeamUnits.map((unit) => {

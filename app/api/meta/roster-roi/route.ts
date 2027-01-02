@@ -334,64 +334,49 @@ export const POST = withErrorHandler(async (request: Request) => {
       })
       const evaluate = await batch.evaluator(strengthThresholds)
 
-      const compositions = new Set<string>()
-      if (progression.current_team) {
-        compositions.add(progression.current_team)
-      }
-      for (const step of progression.upgrade_path || []) {
-        if (step.to_team) {
-          compositions.add(step.to_team)
-        }
-      }
-      if (progression.target_team) {
-        compositions.add(progression.target_team)
-      }
-
       // A progression uses one set of thresholds. Keep distinct aliases and
       // evaluate the same spelling again on the next progression.
       const seenUnits = new Set<string>()
-      for (const composition of compositions) {
-        const units = parseTeamUnits(composition)
-        for (const unit of units) {
-          if (seenUnits.has(unit)) continue
-          seenUnits.add(unit)
-          const key = normalizeUnitKey(unit)
-          if (!key) continue
-          const rosterEntry = rosterLookup.find(unit)
-          let resolvedState: StrengthState | null = null
-          if (!rosterEntry) {
-            resolvedState = 'Locked'
-          } else {
-            resolvedState =
-              evaluate(rosterEntry.raw, strengthThresholds) ?? 'Invalid'
-          }
+      // Only the lineup to aim for: raising a hero that leaves gains nothing.
+      for (const unit of parseTeamUnits(progression.target_team ?? '')) {
+        if (seenUnits.has(unit)) continue
+        seenUnits.add(unit)
+        const key = normalizeUnitKey(unit)
+        if (!key) continue
+        const rosterEntry = rosterLookup.find(unit)
+        let resolvedState: StrengthState | null = null
+        if (!rosterEntry) {
+          resolvedState = 'Locked'
+        } else {
+          resolvedState =
+            evaluate(rosterEntry.raw, strengthThresholds) ?? 'Invalid'
+        }
 
-          if (resolvedState === 'Invalid') {
-            hasInvalidStrength = true
-            continue
-          }
-          if (!resolvedState || !INVESTMENT_STATES.has(resolvedState)) continue
+        if (resolvedState === 'Invalid') {
+          hasInvalidStrength = true
+          continue
+        }
+        if (!resolvedState || !INVESTMENT_STATES.has(resolvedState)) continue
 
-          if (!roiMap.has(key)) {
-            const resolvedName = rosterEntry?.raw?.name
-              ? String(rosterEntry.raw.name)
-              : unit
-            roiMap.set(key, {
-              heroName: resolvedName,
-              count: 0,
-              totalDamage: 0,
-              bosses: new Set(),
-              worstState: null
-            })
-          }
+        if (!roiMap.has(key)) {
+          const resolvedName = rosterEntry?.raw?.name
+            ? String(rosterEntry.raw.name)
+            : unit
+          roiMap.set(key, {
+            heroName: resolvedName,
+            count: 0,
+            totalDamage: 0,
+            bosses: new Set(),
+            worstState: null
+          })
+        }
 
-          const entry = roiMap.get(key)!
-          entry.worstState = pickWorstState(entry.worstState, resolvedState)
-          if (!entry.bosses.has(bossKey)) {
-            entry.bosses.add(bossKey)
-            entry.totalDamage += resolvedIncrease
-            entry.count = entry.bosses.size
-          }
+        const entry = roiMap.get(key)!
+        entry.worstState = pickWorstState(entry.worstState, resolvedState)
+        if (!entry.bosses.has(bossKey)) {
+          entry.bosses.add(bossKey)
+          entry.totalDamage += resolvedIncrease
+          entry.count = entry.bosses.size
         }
       }
     }

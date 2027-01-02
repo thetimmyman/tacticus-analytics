@@ -10,7 +10,7 @@ import type {
 const single = {
   id: 'example',
   composition: 'One, Two',
-  damage_p90: 120000,
+  damage: 120000,
   meta_team: 'Example'
 }
 const data: BossData = {

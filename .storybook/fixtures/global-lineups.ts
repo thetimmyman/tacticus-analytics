@@ -66,7 +66,6 @@ function composition(
     guildCodes: [],
     maxDamage: high + 48012,
     minDamage: average - 120211,
-    medianDamage: average,
     avgDamage: average,
     standardDeviation: variation ? (average * variation) / 100 : 0,
     coefficientOfVariation: variation ?? 0,

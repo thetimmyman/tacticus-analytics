@@ -205,28 +205,9 @@ export function useMetaAtlasRecommendations(options: {
         })
       }
       const group = groups.get(groupKey)!
-      if (data.encounter_index === 0) {
-        const currentMainDamage =
-          group.main?.recommendations?.[0]?.damage_p90 ?? 0
-        const dataDamage = data.recommendations?.[0]?.damage_p90 ?? 0
-        if (!group.main || dataDamage > currentMainDamage) {
-          group.main = data
-        }
-      } else if (data.encounter_index === 1) {
-        const currentPrimeDamage =
-          group.prime1?.recommendations?.[0]?.damage_p90 ?? 0
-        const dataDamage = data.recommendations?.[0]?.damage_p90 ?? 0
-        if (!group.prime1 || dataDamage > currentPrimeDamage) {
-          group.prime1 = data
-        }
-      } else if (data.encounter_index === 2) {
-        const currentPrimeDamage =
-          group.prime2?.recommendations?.[0]?.damage_p90 ?? 0
-        const dataDamage = data.recommendations?.[0]?.damage_p90 ?? 0
-        if (!group.prime2 || dataDamage > currentPrimeDamage) {
-          group.prime2 = data
-        }
-      }
+      if (data.encounter_index === 0) group.main = data
+      else if (data.encounter_index === 1) group.prime1 = data
+      else if (data.encounter_index === 2) group.prime2 = data
     })
 
     return Array.from(groups.entries())

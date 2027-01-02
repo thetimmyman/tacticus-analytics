@@ -345,8 +345,6 @@ export function buildCompositionFromMetaAtlasRow(
     minDamage,
     maxDamage: numberOrZero(row.damage_max),
     avgDamage,
-    // No median in the RPC; average is the closest proxy.
-    medianDamage: avgDamage,
     standardDeviation,
     coefficientOfVariation:
       coefficientOfVariation as MetaAtlasComposition['coefficientOfVariation'],

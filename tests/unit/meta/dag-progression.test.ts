@@ -14,11 +14,12 @@ import {
 } from '@/app/lib/meta/roster-strength'
 import { DagBatch } from '@/app/lib/meta/dag-progression/batch'
 import { describe, expect, it, vi } from 'vitest'
+import { atlasRow as createTeamRow, matchesSeasonBosses } from './atlas-rows'
 import { resolveDagProgression } from '@/app/lib/meta/dag-progression'
+import type { UpgradeStep } from '@/app/lib/meta/types'
 
 type TableData = {
   meta_atlas_data: Array<Record<string, any>>
-  meta_atlas_dag_edges: Array<Record<string, any>>
 }
 
 class MockQuery {
@@ -47,6 +48,16 @@ class MockQuery {
     return this
   }
 
+  or(filter: string) {
+    this.filters.push(matchesSeasonBosses(filter))
+    return this
+  }
+
+  not(field: string, _operator: 'is', value: null) {
+    this.filters.push((row) => row[field] !== value)
+    return this
+  }
+
   in(field: string, values: any[]) {
     this.filters.push((row) => values.includes(row[field]))
     return this
@@ -63,6 +74,10 @@ class MockQuery {
   limit(count: number) {
     this.limitCount = count
     return this
+  }
+
+  range(from: number, to: number) {
+    return this.limit(to - from + 1)
   }
 
   maybeSingle() {
@@ -121,20 +136,6 @@ const createSupabaseMock = (tables: TableData) => ({
   from: (table: keyof TableData) => new MockQuery(tables[table] ?? [])
 })
 
-const createTeamRow = (overrides: Record<string, any>) => ({
-  team_hash: 'team',
-  team_composition: 'Alpha, Beta, Delta, ExampleFive, Gamma',
-  meta_team: 'Meta',
-  damage_p90: 0,
-  attack_count: 40,
-  boss_type: 'boss-1',
-  boss_unit_id: null,
-  encounter_index: 1,
-  rarity_set: 'L1',
-  season: 'S1',
-  ...overrides
-})
-
 const expectResult = (result: any) => {
   if (result && 'error' in result) {
     throw new Error(`Unexpected error: ${result.error}`)
@@ -152,16 +153,15 @@ describe('resolveDagProgression', () => {
           team_hash: 'team-top',
           team_composition: topTeam,
           meta_team: 'Meta',
-          damage_p90: 1000
+          typical_damage: 1000
         }),
         createTeamRow({
           team_hash: 'team-alt',
           team_composition: otherTeam,
           meta_team: 'Alt',
-          damage_p90: 900
+          typical_damage: 900
         })
-      ],
-      meta_atlas_dag_edges: []
+      ]
     })
 
     const result = expectResult(
@@ -176,12 +176,12 @@ describe('resolveDagProgression', () => {
     )
 
     expect(result.best_buildable_team).toBe('Alpha, Gamma, Zeta, Eta, Lambda')
-    expect(result.best_buildable_info?.damage_p90).toBe(1000)
+    expect(result.best_buildable_info?.damage).toBe(1000)
     expect(result.is_optimal).toBe(false)
     expect(result.is_optimal_from_roster).toBe(false)
   })
 
-  it('marks optimal and clears upgrade path when current exceeds target damage', async () => {
+  it('marks the best lineup optimal and gives no upgrade path', async () => {
     const currentTeam = 'Alpha, Beta, Delta, ExampleFive, Gamma'
     const metaTeam = 'Eta, Iota, Kappa, Theta, Zeta'
     const supabase = createSupabaseMock({
@@ -190,29 +190,14 @@ describe('resolveDagProgression', () => {
           team_hash: 'team-current',
           team_composition: currentTeam,
           meta_team: 'Off Meta',
-          damage_p90: 1200000
+          typical_damage: 1200000
         }),
         createTeamRow({
           team_hash: 'team-meta',
           team_composition: metaTeam,
           meta_team: 'Meta',
-          damage_p90: 900000
+          typical_damage: 900000
         })
-      ],
-      meta_atlas_dag_edges: [
-        {
-          from_team_hash: 'team-current',
-          to_team_hash: 'team-meta',
-          swapped_out: 'Alpha',
-          swapped_in: 'Zeta',
-          from_damage_p90: 1200000,
-          to_damage_p90: 900000,
-          damage_gain: 50000,
-          boss_type: 'boss-1',
-          encounter_index: 1,
-          rarity_set: 'L1',
-          season: 'S1'
-        }
       ]
     })
 
@@ -232,145 +217,97 @@ describe('resolveDagProgression', () => {
     expect(result.upgrade_path).toHaveLength(0)
   })
 
-  it('returns a linear upgrade path for standard data', async () => {
-    const currentTeam = 'Alpha, Bravo, Charlie, Delta, Echo'
-    const nextTeam = 'Alpha, Bravo, Charlie, Delta, Foxtrot'
-    const finalTeam = 'Alpha, Bravo, Charlie, Delta, Golf'
-    const supabase = createSupabaseMock({
-      meta_atlas_data: [
-        createTeamRow({
-          team_hash: 'team-current',
-          team_composition: currentTeam,
-          meta_team: 'Current',
-          damage_p90: 100000
-        }),
-        createTeamRow({
-          team_hash: 'team-next',
-          team_composition: nextTeam,
-          meta_team: 'Next',
-          damage_p90: 150000
-        }),
-        createTeamRow({
-          team_hash: 'team-final',
-          team_composition: finalTeam,
-          meta_team: 'Meta',
-          damage_p90: 200000
-        })
-      ],
-      meta_atlas_dag_edges: [
+  const plan = async (
+    teams: Array<Record<string, unknown>>,
+    input: { currentTeam?: string; roster?: string[] }
+  ) =>
+    expectResult(
+      await resolveDagProgression(
+        createSupabaseMock({
+          meta_atlas_data: teams.map(createTeamRow)
+        }) as any,
         {
-          from_team_hash: 'team-current',
-          to_team_hash: 'team-next',
-          swapped_out: 'Echo',
-          swapped_in: 'Foxtrot',
-          from_damage_p90: 100000,
-          to_damage_p90: 150000,
-          damage_gain: 50000,
-          boss_type: 'boss-1',
-          encounter_index: 1,
-          rarity_set: 'L1',
-          season: 'S1'
-        },
-        {
-          from_team_hash: 'team-next',
-          to_team_hash: 'team-final',
-          swapped_out: 'Foxtrot',
-          swapped_in: 'Golf',
-          from_damage_p90: 150000,
-          to_damage_p90: 200000,
-          damage_gain: 50000,
-          boss_type: 'boss-1',
-          encounter_index: 1,
-          rarity_set: 'L1',
-          season: 'S1'
+          bossType: 'boss-1',
+          encounterIndex: 1,
+          raritySet: 'L1',
+          season: 'S1',
+          minAttacks: 0,
+          ...input
         }
-      ]
-    })
-
-    const result = expectResult(
-      await resolveDagProgression(supabase as any, {
-        bossType: 'boss-1',
-        encounterIndex: 1,
-        raritySet: 'L1',
-        season: 'S1',
-        currentTeam,
-        minAttacks: 0
-      })
+      )
     )
+  const echo = {
+    team_hash: 'echo',
+    team_composition: 'Alpha, Bravo, Charlie, Delta, Echo',
+    typical_damage: 100000
+  }
+  const golf = {
+    team_hash: 'golf',
+    team_composition: 'Alpha, Bravo, Charlie, Foxtrot, Golf',
+    typical_damage: 200000
+  }
 
-    expect(result.upgrade_path).toHaveLength(2)
-    expect(result.target_team).toBe(finalTeam)
+  it('leads from the played team to the best lineup, hero by hero', async () => {
+    const result = await plan([echo, golf], {
+      currentTeam: echo.team_composition
+    })
+    expect(
+      result.upgrade_path.map((step: UpgradeStep) => step.swapped_in).sort()
+    ).toEqual(['Foxtrot', 'Golf'])
+    expect(result.target_team).toBe(golf.team_composition)
     expect(result.total_damage_increase).toBe(100000)
+    expect(result.is_optimal).toBe(false)
   })
 
-  it('keeps zero-gain steps so the DAG path does not stall', async () => {
-    const currentTeam = 'Alpha, Bravo, Charlie, Delta, Echo'
-    const nextTeam = 'Alpha, Bravo, Charlie, Delta, Foxtrot'
-    const finalTeam = 'Alpha, Bravo, Charlie, Delta, Golf'
-    const supabase = createSupabaseMock({
-      meta_atlas_data: [
-        createTeamRow({
-          team_hash: 'team-current',
-          team_composition: currentTeam,
-          meta_team: 'Current',
-          damage_p90: 100000
-        }),
-        createTeamRow({
-          team_hash: 'team-next',
-          team_composition: nextTeam,
-          meta_team: 'Next',
-          damage_p90: 100000
-        }),
-        createTeamRow({
-          team_hash: 'team-final',
-          team_composition: finalTeam,
-          meta_team: 'Meta',
-          damage_p90: 150000
-        })
-      ],
-      meta_atlas_dag_edges: [
-        {
-          from_team_hash: 'team-current',
-          to_team_hash: 'team-next',
-          swapped_out: 'Echo',
-          swapped_in: 'Foxtrot',
-          from_damage_p90: 100000,
-          to_damage_p90: 100000,
-          damage_gain: 0,
-          boss_type: 'boss-1',
-          encounter_index: 1,
-          rarity_set: 'L1',
-          season: 'S1'
-        },
-        {
-          from_team_hash: 'team-next',
-          to_team_hash: 'team-final',
-          swapped_out: 'Foxtrot',
-          swapped_in: 'Golf',
-          from_damage_p90: 100000,
-          to_damage_p90: 150000,
-          damage_gain: 50000,
-          boss_type: 'boss-1',
-          encounter_index: 1,
-          rarity_set: 'L1',
-          season: 'S1'
-        }
-      ]
+  it('does not call an owned but weaker team optimal', async () => {
+    const result = await plan([echo, golf], {
+      roster: ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Golf']
     })
-
-    const result = expectResult(
-      await resolveDagProgression(supabase as any, {
-        bossType: 'boss-1',
-        encounterIndex: 1,
-        raritySet: 'L1',
-        season: 'S1',
-        currentTeam,
-        minAttacks: 0
-      })
+    expect(result.best_buildable_team).toBe(echo.team_composition)
+    expect(result.is_optimal_from_roster).toBe(false)
+    expect(result.total_damage_increase_from_roster).toBe(100000)
+    expect(
+      result.upgrade_path_from_roster.map((step: UpgradeStep) => [
+        step.swapped_in,
+        step.is_owned
+      ])
+    ).toEqual(
+      expect.arrayContaining([
+        ['Golf', true],
+        ['Foxtrot', false]
+      ])
     )
+  })
 
-    expect(result.upgrade_path).toHaveLength(2)
-    expect(result.target_team).toBe(finalTeam)
+  it('asks for no change when the best lineup is not clearly better', async () => {
+    const result = await plan(
+      [
+        { ...echo, typical_damage: 190000, typical_high: 205000 },
+        { ...golf, typical_low: 185000 }
+      ],
+      { currentTeam: echo.team_composition }
+    )
+    expect(result.is_optimal).toBe(true)
+    expect(result.upgrade_path).toEqual([])
+    expect(result.target_team).toBe(echo.team_composition)
+  })
+
+  it('never plans on a few lucky battles', async () => {
+    const result = await plan(
+      [
+        golf,
+        {
+          ...echo,
+          players: 2,
+          typical_damage: 900000,
+          typical_low: null,
+          typical_high: null
+        }
+      ],
+      { currentTeam: golf.team_composition }
+    )
+    expect(result.is_optimal).toBe(true)
+    expect(result.target_team).toBe(golf.team_composition)
   })
 })
 
@@ -385,9 +322,8 @@ it('shares only successful boss reads across rarities and preserves independent 
   )
   const tables = {
     meta_atlas_data: rarities.map((rarity_set, i) =>
-      createTeamRow({ rarity_set, damage_p90: 100 + i })
-    ),
-    meta_atlas_dag_edges: []
+      createTeamRow({ rarity_set, typical_damage: 100 + i })
+    )
   }
   const db = createSupabaseMock(tables)
   const counts = new Map<string, number>()
@@ -428,8 +364,7 @@ it('shares only successful boss reads across rarities and preserves independent 
   }
   expect(Object.fromEntries(counts)).toEqual({
     boss_mapping: 2,
-    meta_atlas_data: 4,
-    meta_atlas_dag_edges: 4
+    meta_atlas_data: 1
   })
 })
 
@@ -497,7 +432,7 @@ it('packs six slots per team and looks up each distinct name once', () => {
     team_hash: String(i),
     composition: 'A, B, C, D, E + F',
     metaTeam: null,
-    damageP90: i
+    damage: i
   }))
   const names = teams.map(() => ['A', 'B', 'C', 'D', 'E', 'F'])
   const find = vi.fn(() => true)
@@ -518,15 +453,15 @@ it('packs six slots per team and looks up each distinct name once', () => {
 it('keeps stable group and global ownership choices across a batch or trap', async () => {
   const rows = Array.from({ length: 256 }, (_, i) =>
     createTeamRow({
-      team_hash: 'team-' + i,
+      team_hash: 'team-' + String(i).padStart(3, '0'),
       team_composition: i % 2 ? 'Beta + Missing' : 'Alpha + Machine',
       meta_team: i % 2 ? null : 'Group',
-      damage_p90: i % 4
+      // Already in ranking order, with ties.
+      typical_damage: 1 + Math.floor((256 - i) / 4)
     })
   )
   const db = createSupabaseMock({
-    meta_atlas_data: rows,
-    meta_atlas_dag_edges: []
+    meta_atlas_data: rows
   })
   const resolve = () =>
     resolveDagProgression(db as never, {
@@ -537,11 +472,11 @@ it('keeps stable group and global ownership choices across a batch or trap', asy
       roster: [{ name: 'Alpha Prime' }, { name: 'Machine' }, { name: 'Beta' }]
     })
   const baseline = await resolve()
-  expect(expectResult(baseline).best_buildable_info.id).toBe('team-2')
+  expect(expectResult(baseline).best_buildable_info.id).toBe('team-000')
   const run = vi
     .fn()
-    .mockReturnValueOnce(Uint32Array.of(3, 3, 1, 3, 4, 0, 0))
-    .mockReturnValueOnce(Uint32Array.of(3, 3, 1, 3, 999, 0, 0))
+    .mockReturnValueOnce(Uint32Array.of(1, 1, 255, 1, 2, 0, 0))
+    .mockReturnValueOnce(Uint32Array.of(1, 1, 255, 1, 999, 0, 0))
     .mockImplementationOnce(() => {
       throw new Error('trap')
     })
@@ -589,7 +524,7 @@ it('recovers swap spelling and rejects malformed, tied and cross-group targets',
     team_hash: String(i),
     metaTeam: i % 2 ? 'other' : null,
     composition: i < 2 ? 'A, B, b!' : 'A, C, c!',
-    damageP90: i < 2 ? 1 : 2
+    damage: i < 2 ? 1 : 2
   }))
   const units = teams.map((t) => parseTeamComposition(t.composition).units)
   const choices = progressionChoices(
@@ -636,7 +571,7 @@ it('retains first owned aliases and machine roles per group, including duplicate
     team_hash: String(i),
     composition: i % 2 ? 'A, A + B' : 'Missing + A-',
     metaTeam: i % 2 ? 'group' : null,
-    damageP90: 1
+    damage: 1
   }))
   const lookup = buildRosterLookup(['A', 'A-', 'B'])
   const units = teams.map((t) => parseTeamComposition(t.composition).units)

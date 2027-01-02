@@ -1,10 +1,7 @@
 import type { ReactNode } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type {
-  BossData,
-  BossRecommendation
-} from '@/app/(dashboard)/meta-atlas/types'
+import { atlasFight } from '@/tests/unit/meta/atlas-recommendation'
 
 vi.mock('@tacticus/ui-kit/loading', () => ({
   LoadingSpinner: () => null
@@ -30,32 +27,24 @@ vi.mock('@/app/(dashboard)/meta-atlas/components/MetaFilterBar', () => ({
 
 import { TopTeamsTab } from '@/app/(dashboard)/meta-atlas/components/TopTeamsTab'
 
-const recommendation: BossRecommendation = {
-  team_hash: 'team-1',
-  team_composition:
-    'Hero One, Hero Two, Hero Three, Hero Four, Hero Five + War Machine',
-  meta_team: "Neuro / Z'Kar",
-  rarity_set: 'L1',
-  sub_boss_name: null,
-  encounter_index: 0,
-  damage_p90: 1_250_000,
-  damage_p75: 90,
-  damage_max: 120,
-  damage_avg: 80,
-  attack_count: 142,
-  season: '106'
-}
-
-const bossData: BossData = {
-  boss_type: 'avatar',
-  boss_name: 'Avatar',
-  boss_lookup_name: 'avatar',
-  rarity_set: 'L1',
-  encounter_index: 0,
-  recommendations: [recommendation],
-  loading: false,
-  error: null
-}
+const bossData = atlasFight(
+  [
+    {
+      team_hash: 'team-1',
+      team_composition:
+        'Hero One, Hero Two, Hero Three, Hero Four, Hero Five + War Machine',
+      meta_team: "Neuro / Z'Kar",
+      typical_damage: 1_250_000,
+      players: 142
+    }
+  ],
+  {
+    boss_type: 'avatar',
+    boss_name: 'Avatar',
+    boss_lookup_name: 'avatar',
+    rarity_set: 'L1'
+  }
+)
 
 function renderTab() {
   return render(
@@ -63,6 +52,7 @@ function renderTab() {
       filters={null}
       filtersLoading={false}
       recsLoading={false}
+      onOpenBoss={() => undefined}
       heroMappings={
         new Map([
           [
@@ -144,14 +134,14 @@ describe('TopTeamsTab compact mobile rows', () => {
     }
   })
 
-  it('surfaces P90 damage and sample size on each encounter', () => {
+  it('shows typical damage, players and a verdict on each encounter', () => {
     renderTab()
 
     const encounter = screen.getByText('Main').closest('div')
       ?.parentElement as HTMLElement
     expect(within(encounter).getByText('1.25M')).toBeTruthy()
 
-    const chip = screen.getByTitle('142 attacks — High confidence')
-    expect(chip.textContent).toContain('142')
+    expect(within(encounter).getByText('142 players')).toBeTruthy()
+    expect(within(encounter).getByText('Bring this one.')).toBeTruthy()
   })
 })

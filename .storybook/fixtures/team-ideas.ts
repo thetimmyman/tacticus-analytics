@@ -52,23 +52,23 @@ const history = (season: string) =>
   }))
 
 function examplePlan(fight: BossRecommendation, hasHistory: boolean) {
-  const value = fight.damage_p90
+  const value = fight.planning_damage
   const base = {
     id: 'used',
     composition: used,
-    damage_p90: value - 164000,
+    damage: value - 164000,
     meta_team: 'Admech'
   }
   const available = {
     id: 'available',
     composition: roster,
-    damage_p90: value - 93000,
+    damage: value - 93000,
     meta_team: 'Admech'
   }
   const goal = {
     id: 'goal',
     composition: target,
-    damage_p90: value,
+    damage: value,
     meta_team: 'Admech'
   }
   const swaps = [
@@ -79,7 +79,7 @@ function examplePlan(fight: BossRecommendation, hasHistory: boolean) {
       swapped_in: 'Bellator',
       damage_gain: 71000,
       next_node_id: 'available',
-      new_damage_p90: available.damage_p90
+      new_damage: available.damage
     },
     {
       from_team: roster,
@@ -88,14 +88,14 @@ function examplePlan(fight: BossRecommendation, hasHistory: boolean) {
       swapped_in: 'Calgar',
       damage_gain: 93000,
       next_node_id: 'goal',
-      new_damage_p90: value
+      new_damage: value
     }
   ].map((swap, i) => ({
     ...swap,
     step_index: i + 1,
     damage_increase: swap.damage_gain,
     percent_increase:
-      (100 * swap.damage_gain) / (swap.new_damage_p90 - swap.damage_gain),
+      (100 * swap.damage_gain) / (swap.new_damage - swap.damage_gain),
     meta_team: 'Admech',
     swap_in: swap.swapped_in,
     swap_out: swap.swapped_out,

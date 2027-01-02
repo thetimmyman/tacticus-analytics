@@ -65,7 +65,7 @@ export function RaritySetRow({
     encounters[0]
   const topTeam = current?.data.recommendations[0]
   const summary = topTeam
-    ? `Top result · ${topTeam.meta_team || 'Custom'} · ${formatNumber(topTeam.damage_p90)} P90 · ${formatNumber(topTeam.attack_count)} attacks`
+    ? `Top lineup · ${topTeam.meta_team ? topTeam.meta_team + ' · ' : ''}${formatNumber(topTeam.planning_damage)} ${topTeam.evidence.typical ? 'typical damage' : 'median damage, not ranked'}`
     : null
 
   const picker = encounters.length > 1 && current && (

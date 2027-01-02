@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { atlasRow } from '@/tests/unit/meta/atlas-rows'
 
 let mockCreateServiceClient: ReturnType<typeof vi.fn>
 let mockCreateClient: ReturnType<typeof vi.fn>
@@ -216,7 +217,7 @@ describe('POST /api/meta/boss-recommendations-batch', () => {
 
   describe('successful queries', () => {
     const mockMetaAtlasData = [
-      {
+      atlasRow({
         team_hash: 'abc123',
         team_composition: 'Hero1, Hero2, Hero3',
         meta_team: 'Ultramarines',
@@ -224,13 +225,19 @@ describe('POST /api/meta/boss-recommendations-batch', () => {
         sub_boss_name: 'Main',
         boss_type: 'Hive_Tyrant',
         encounter_index: 0,
-        damage_p90: 450000,
-        damage_p75: 400000,
-        damage_max: 500000,
-        damage_avg: 350000,
-        attack_count: 100,
+        typical_damage: 350000,
         season: '45'
-      }
+      }),
+      atlasRow({
+        team_hash: 'few',
+        rarity_set: 'L3',
+        boss_type: 'Hive_Tyrant',
+        encounter_index: 0,
+        players: 3,
+        guilds: 1,
+        run_median: 800000,
+        season: '45'
+      })
     ]
 
     const mockBossMappings = [
@@ -239,15 +246,21 @@ describe('POST /api/meta/boss-recommendations-batch', () => {
 
     const createChainableQueryMock = (
       resolveData: Record<string, unknown>[],
-      trackers?: { eq?: ReturnType<typeof vi.fn> }
+      trackers?: { or?: ReturnType<typeof vi.fn> }
     ) => {
       const result = { data: resolveData, error: null }
       const chainable: Record<string, unknown> = {}
       chainable.select = vi.fn().mockReturnValue(chainable)
       chainable.in = vi.fn().mockReturnValue(chainable)
-      chainable.eq = (trackers?.eq || vi.fn()).mockReturnValue(chainable)
-      chainable.gte = vi.fn().mockReturnValue(chainable)
+      chainable.or = (trackers?.or || vi.fn()).mockReturnValue(chainable)
+      chainable.not = vi.fn().mockReturnValue(chainable)
       chainable.order = vi.fn().mockReturnValue(chainable)
+      chainable.limit = vi.fn().mockReturnValue(chainable)
+      chainable.range = vi.fn().mockReturnValue(chainable)
+      chainable.like = vi.fn().mockReturnValue(chainable)
+      chainable.maybeSingle = vi
+        .fn()
+        .mockResolvedValue({ data: resolveData[0] ?? null, error: null })
       chainable.then = (
         onFulfilled?: (value: typeof result) => unknown,
         onRejected?: (reason: unknown) => unknown
@@ -308,6 +321,31 @@ describe('POST /api/meta/boss-recommendations-batch', () => {
       ])
     })
 
+    it('takes season 117 over 99 when none is asked for', async () => {
+      const season = { value: '' }
+      mockSupabase.from.mockImplementation((table: string) => {
+        if (table !== 'meta_atlas_data')
+          return createBossMappingMock(mockBossMappings)
+        const query = createChainableQueryMock(mockMetaAtlasData)
+        query.like = vi.fn((_column: string, pattern: string) => {
+          season.value = pattern === '___' ? '117' : '99'
+          return query
+        })
+        query.maybeSingle = vi.fn(async () => ({
+          data: { season: season.value },
+          error: null
+        }))
+        return query
+      })
+      const response = await POST(
+        new Request('http://localhost/api/meta/boss-recommendations-batch', {
+          method: 'POST',
+          body: JSON.stringify({ boss_types: ['Hive_Tyrant'] })
+        })
+      )
+      expect((await response.json()).filters.season).toBe('117')
+    })
+
     it('returns batch recommendations for multiple boss types', async () => {
       const request = new Request(
         'http://localhost/api/meta/boss-recommendations-batch',
@@ -348,47 +386,56 @@ describe('POST /api/meta/boss-recommendations-batch', () => {
       expect(body.results.Hive_Tyrant.boss_name).toBe('Hive Tyrant')
     })
 
-    it('applies season filter when provided', async () => {
-      const eqSpy = vi.fn()
-      const createTrackedMock = (resolveData: Record<string, unknown>[]) => {
-        const result = { data: resolveData, error: null }
-        const chainable: Record<string, unknown> = {}
-        chainable.select = vi.fn().mockReturnValue(chainable)
-        chainable.in = vi.fn().mockReturnValue(chainable)
-        chainable.eq = vi
-          .fn()
-          .mockImplementation((...args: readonly unknown[]) => {
-            eqSpy(...args)
-            return chainable
-          })
-        chainable.gte = vi.fn().mockReturnValue(chainable)
-        chainable.order = vi.fn().mockReturnValue(chainable)
-        chainable.then = (
-          onFulfilled?: (value: typeof result) => unknown,
-          onRejected?: (reason: unknown) => unknown
-        ) => {
-          return Promise.resolve(result).then(onFulfilled, onRejected)
-        }
-        return chainable
-      }
-      mockSupabase.from.mockImplementation((table: string) => {
-        if (table === 'meta_atlas_data') {
-          return createTrackedMock(mockMetaAtlasData)
-        }
-        return createBossMappingMock(mockBossMappings)
-      })
-
-      const request = new Request(
-        'http://localhost/api/meta/boss-recommendations-batch',
-        {
+    const ask = async (body: Record<string, unknown>) => {
+      const response = await POST(
+        new Request('http://localhost/api/meta/boss-recommendations-batch', {
           method: 'POST',
-          body: JSON.stringify({ boss_types: ['Hive_Tyrant'], season: '45' })
-        }
+          body: JSON.stringify({ boss_types: ['Hive_Tyrant'], ...body })
+        })
       )
+      return (await response.json()).results.Hive_Tyrant
+    }
 
-      await POST(request)
+    it('reads only the asked season and bosses', async () => {
+      const or = vi.fn()
+      mockSupabase.from.mockImplementation((table: string) =>
+        table === 'meta_atlas_data'
+          ? createChainableQueryMock(mockMetaAtlasData, { or })
+          : createBossMappingMock(mockBossMappings)
+      )
+      await ask({ season: '45' })
+      expect(or).toHaveBeenCalledExactlyOnceWith(
+        'and(season.eq."45",boss_type.in.("Hive_Tyrant"))'
+      )
+    })
 
-      expect(eqSpy).toHaveBeenCalledWith('season', '45')
+    it('ranks on evidence and hides the exact size of small groups', async () => {
+      const result = await ask({ season: '45' })
+      expect(
+        result.recommendations.map(
+          (team: { team_hash: string; evidence: Record<string, unknown> }) => [
+            team.team_hash,
+            team.evidence.standing,
+            team.evidence.players,
+            team.evidence.guilds
+          ]
+        )
+      ).toEqual([
+        ['abc123', 'best', 20, 4],
+        ['few', 'few', null, null]
+      ])
+      expect(result.fights['L3|0']).toMatchObject({
+        seasons: ['45'],
+        map: null,
+        ranked_count: 1,
+        even_count: 0
+      })
+    })
+
+    it('leaves out a fight without enough battles', async () => {
+      const result = await ask({ season: '45', min_attacks: 41 })
+      expect(result.recommendations).toEqual([])
+      expect(result.fights).toEqual({})
     })
   })
 

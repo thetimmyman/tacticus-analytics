@@ -14,6 +14,8 @@ import {
 } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import type { TypedSupabaseClient } from '@tacticus/app-core/types'
+import { loadFights, type Fight } from '@/app/lib/meta/fight-evidence'
+import { fightKey } from '@/app/lib/meta/lineup-evidence'
 import { appCache } from '@tacticus/app-core/app-cache'
 
 // Battle data is cron-synced, so 5 min staleness is fine. Auth still runs on every request.
@@ -32,7 +34,6 @@ type Boss = {
 const MIN_ATTACKS = 20
 const MAIN_ENCOUNTER_FILTER = 'encounter_index.is.null,encounter_index.eq.0'
 const MAX_TEAMS_PER_RARITY = 3
-const QUERY_LIMIT_PER_RARITY = MAX_TEAMS_PER_RARITY * 10
 const DEFAULT_RARITY_SETS = ['M1', 'L5']
 
 const RARITY_PREFIX_BY_NAME: Record<string, string> = {
@@ -288,30 +289,6 @@ const resolveBossType = async (
   return mappedType || bossName
 }
 
-const toStringValue = (value: unknown): string | null => {
-  if (typeof value === 'string') return value
-  if (typeof value === 'number') return String(value)
-  return null
-}
-
-const mapTeamRow = (row: Record<string, unknown>) => ({
-  team_hash: toStringValue(row.team_hash ?? row.team_id ?? row.id),
-  team_composition: toStringValue(
-    row.team_composition ?? row.composition ?? row.team
-  ),
-  meta_team: toStringValue(row.meta_team ?? row.team_name),
-  meta_team_id: row.meta_team_id ?? null,
-  rarity_set: toStringValue(row.rarity_set),
-  damage_p50: row.damage_p50 ?? row.damage_avg ?? null,
-  damage_p90: row.damage_p90 ?? null,
-  damage_p75: row.damage_p75 ?? null,
-  damage_avg: row.damage_avg ?? null,
-  attack_count: row.attack_count ?? row.sample_size ?? null,
-  boss_type: toStringValue(row.boss_type ?? row.boss_name),
-  encounter_index: row.encounter_index ?? null,
-  season: toStringValue(row.season)
-})
-
 const rankRaritySet = (value: string) => {
   const match = value.match(/^([LM])(\d+)$/i)
   if (!match) return -1
@@ -393,78 +370,51 @@ const resolveAllRaritySets = async (
   return DEFAULT_RARITY_SETS
 }
 
-const resolveBossRaritySets = async (
+/** The newest season each stage of this boss was fought in. */
+const resolveLatestSeasons = async (
   supabase: TypedSupabaseClient,
   bossType: string
-): Promise<string[]> => {
+): Promise<Map<string, string>> => {
   const { data, error } = await supabase
     .from('meta_atlas_data')
-    .select('rarity_set')
+    .select('rarity_set, season')
     .eq('boss_type', bossType)
     .or(MAIN_ENCOUNTER_FILTER)
     .gte('attack_count', MIN_ATTACKS)
-    .not('meta_team', 'is', null)
-
-  if (error || !data || data.length === 0) {
-    return []
+  if (error) logger.error({ error, bossType }, 'Playbook stages query failed')
+  const latest = new Map<string, string>()
+  for (const { rarity_set, season } of data ?? []) {
+    if (!rarity_set || !season) continue
+    if (Number(season) > Number(latest.get(rarity_set) ?? 0))
+      latest.set(rarity_set, season)
   }
-
-  const unique = new Set<string>()
-  for (const row of data) {
-    if (row.rarity_set) {
-      unique.add(row.rarity_set)
-    }
-  }
-
-  return Array.from(unique).sort((a, b) => rankRaritySet(b) - rankRaritySet(a))
+  return latest
 }
 
-const dedupeTeams = (rows: Record<string, unknown>[]) => {
-  const mapped = rows.map((row) => mapTeamRow(row))
-  const unique = new Map<string, ReturnType<typeof mapTeamRow>>()
-  mapped.forEach((team, index) => {
-    const baseKey = team.team_hash || team.team_composition || team.meta_team
-    const key = baseKey
-      ? `${baseKey}-${team.rarity_set ?? ''}-${team.encounter_index ?? ''}-${team.season ?? ''}`
-      : `row-${index}`
-    if (!unique.has(key)) {
-      unique.set(key, team)
-    }
-  })
-  return Array.from(unique.values())
-}
-
-const normalizeMetaTeam = (value: string | null | undefined) => {
-  if (!value) return null
-  const trimmed = value.trim()
-  return trimmed.length > 0 ? trimmed : null
-}
-
-const selectOptimalMetaTeams = (
-  teams: ReturnType<typeof mapTeamRow>[],
-  limit = MAX_TEAMS_PER_RARITY
-) => {
-  const byMetaTeam = new Map<string, ReturnType<typeof mapTeamRow>>()
-  const scoreFor = (team: ReturnType<typeof mapTeamRow>) =>
-    Number(team.damage_p90 ?? team.damage_p75 ?? team.damage_avg ?? 0)
-
-  teams.forEach((team) => {
-    const metaTeam = normalizeMetaTeam(team.meta_team)
-    if (!metaTeam || !team.team_composition) return
-    const key = metaTeam.toLowerCase()
-    const existing = byMetaTeam.get(key)
-    if (!existing || scoreFor(team) > scoreFor(existing)) {
-      byMetaTeam.set(key, { ...team, meta_team: metaTeam })
-    }
-  })
-
-  return Array.from(byMetaTeam.values())
-    .sort((a, b) => {
-      const scoreDiff = scoreFor(b) - scoreFor(a)
-      if (scoreDiff !== 0) return scoreDiff
-      return (a.meta_team || '').localeCompare(b.meta_team || '')
+/** The best lineup of each kind of team. Lineups with few players stay out. */
+const bestOfEachKind = (fight: Fight | undefined) => {
+  const kinds = new Set<string>()
+  return (fight?.lineups ?? [])
+    .filter(({ meta_team, evidence }) => {
+      const kind = meta_team?.trim().toLowerCase() ?? ''
+      if (evidence.standing === 'few' || kinds.has(kind)) return false
+      kinds.add(kind)
+      return true
     })
-    .slice(0, limit)
+    .slice(0, MAX_TEAMS_PER_RARITY)
+    .map(({ team_hash, team_composition, meta_team, evidence }) => ({
+      team_hash,
+      team_composition,
+      meta_team,
+      rarity_set: fight!.rarity_set,
+      damage: evidence.typical,
+      low: evidence.low,
+      high: evidence.high,
+      players: evidence.players,
+      runs: evidence.runs,
+      standing: evidence.standing,
+      seasons: evidence.seasons
+    }))
 }
 
 const resolveCurrentSeason = async (supabase: TypedSupabaseClient) => {
@@ -494,32 +444,6 @@ const resolveCurrentSeason = async (supabase: TypedSupabaseClient) => {
     .raw
 }
 
-const fetchTeamsForRarity = async (
-  supabase: TypedSupabaseClient,
-  bossType: string,
-  raritySet: string
-) => {
-  const { data: teamData, error: teamError } = await supabase
-    .from('meta_atlas_data')
-    .select(
-      'team_hash, team_composition, meta_team, rarity_set, boss_type, encounter_index, damage_p90, damage_p75, damage_avg, attack_count, season'
-    )
-    .eq('boss_type', bossType)
-    .or(MAIN_ENCOUNTER_FILTER)
-    .eq('rarity_set', raritySet)
-    .gte('attack_count', MIN_ATTACKS)
-    .not('meta_team', 'is', null)
-    .order('damage_p90', { ascending: false })
-    .limit(QUERY_LIMIT_PER_RARITY)
-
-  if (teamError) {
-    logger.error({ error: teamError, raritySet }, 'Playbook teams query failed')
-    return []
-  }
-
-  return selectOptimalMetaTeams(dedupeTeams(teamData || []))
-}
-
 export const GET = withErrorHandler(
   async (
     request: Request,
@@ -543,7 +467,7 @@ export const GET = withErrorHandler(
 
       // The payload depends on guild_code, so the cache key is guild-scoped.
       const accessLevels = await getUserAccessLevels(user.id)
-      const cacheKey = `playbooks_teams:v1:${bossId}:${accessLevels.guild_code ?? '__noguild__'}:${raritySetsParam ?? ''}`
+      const cacheKey = `playbooks_teams:v2:${bossId}:${accessLevels.guild_code ?? '__noguild__'}:${raritySetsParam ?? ''}`
       const cached = await appCache.get<Record<string, unknown>>(cacheKey)
       if (cached !== null && cached !== undefined) {
         return NextResponse.json(cached)
@@ -563,9 +487,10 @@ export const GET = withErrorHandler(
 
       const allRaritySets = await resolveAllRaritySets(supabase)
 
-      const bossRaritySets = bossType
-        ? await resolveBossRaritySets(supabase, bossType)
-        : []
+      const latestSeasons = bossType
+        ? await resolveLatestSeasons(supabase, bossType)
+        : new Map<string, string>()
+      const bossRaritySets = [...latestSeasons.keys()]
 
       const guildRaritySets = await resolveGuildRaritySets(
         supabase,
@@ -614,10 +539,16 @@ export const GET = withErrorHandler(
       }
 
       const rarityTeams = await Promise.all(
-        raritySets.map(async (rarity) => ({
-          rarity_set: rarity,
-          teams: await fetchTeamsForRarity(supabase, bossType, rarity)
-        }))
+        raritySets.map(async (rarity) => {
+          const season = latestSeasons.get(rarity)
+          const fights = season
+            ? await loadFights(supabase, season, [bossType])
+            : null
+          return {
+            rarity_set: rarity,
+            teams: bestOfEachKind(fights?.get(fightKey(bossType, rarity, 0)))
+          }
+        })
       )
 
       const fullPlaybookResponse = {

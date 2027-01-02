@@ -66,7 +66,7 @@ export function TeamIdea({
                 <strong className="text-(--accent)">
                   {formatNumber(preview.damage)}
                 </strong>{' '}
-                P90
+                typical damage
               </span>
             )}
           </div>
@@ -86,9 +86,9 @@ export function TeamIdea({
               </span>
               <span className="text-xs">
                 <strong className="text-(--accent)">
-                  {formatNumber(target.damage_p90)}
+                  {formatNumber(target.damage)}
                 </strong>{' '}
-                P90
+                typical damage
               </span>
             </p>
             <AtlasLineup
@@ -122,7 +122,7 @@ export function TeamIdea({
                   Target · {target.meta_team || 'Custom'}
                 </p>
                 <p className="text-sm text-primary-wh40k tabular-nums">
-                  <strong>{formatNumber(target.damage_p90)}</strong> P90
+                  <strong>{formatNumber(target.damage)}</strong> typical
                 </p>
               </div>
             )}

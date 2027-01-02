@@ -136,7 +136,6 @@ describe('buildCompositionFromMetaAtlasRow', () => {
     expect(mapped.minDamage).toBe(100)
     expect(mapped.maxDamage).toBe(900)
     expect(mapped.avgDamage).toBe(600)
-    expect(mapped.medianDamage).toBe(600)
     expect(mapped.standardDeviation).toBe(120)
     expect(mapped.coefficientOfVariation).toBe(20)
     expect(mapped.stabilityRank).toBe('High')

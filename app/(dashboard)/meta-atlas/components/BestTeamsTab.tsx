@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef } from 'react'
 import { LayoutList, Rows3 } from 'lucide-react'
 import { DataErrorBoundary } from '@/app/components/error/DataErrorBoundary'
 import { MetaAtlasTeamsTab } from './MetaAtlasTeamsTab'
@@ -41,6 +42,14 @@ type BestTeamsTabProps = {
 
 export function BestTeamsTab(props: BestTeamsTabProps) {
   const { density, onDensityChange } = props
+  const openPanel = useRef<string | null>(null)
+  useEffect(() => {
+    if (density !== 'detailed' || !openPanel.current) return
+    const panel = document.getElementById(openPanel.current)
+    openPanel.current = null
+    panel?.focus({ preventScroll: true })
+    panel?.scrollIntoView()
+  }, [density])
 
   const densityButtonClass = (mode: DensityMode) =>
     `flex min-h-11 items-center gap-1.5 px-3 py-1 text-sm font-medium rounded-md border no-transition ${
@@ -54,7 +63,7 @@ export function BestTeamsTab(props: BestTeamsTabProps) {
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <p className="hidden text-sm text-secondary-wh40k sm:block">
           {density === 'compact' ? 'Top lineup per fight' : 'Lineups per fight'}{' '}
-          · Ranked by P90 damage
+          · Ranked by typical damage
         </p>
         <div
           role="group"
@@ -95,6 +104,10 @@ export function BestTeamsTab(props: BestTeamsTabProps) {
             availableRaritySets={props.availableRaritySets}
             filterControls={props.filterControls}
             currentSeason={props.currentSeason}
+            onOpenBoss={(panelId) => {
+              openPanel.current = panelId
+              onDensityChange('detailed')
+            }}
           />
         </DataErrorBoundary>
       ) : (

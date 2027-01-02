@@ -70,7 +70,7 @@ export function TeamComparisonView({
             {team?.label || name}
             {team?.damage != null && (
               <span className="text-(--accent) tabular-nums">
-                {formatNumber(team.damage)} P90
+                {formatNumber(team.damage)}
               </span>
             )}
           </h3>

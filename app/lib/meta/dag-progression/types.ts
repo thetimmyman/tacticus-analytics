@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
 import type { RosterInputEntry } from '@/app/lib/meta/roster-input'
+import type { LineupStanding } from '@/app/lib/meta/lineup-evidence'
 import type {
   MetaTeamProgression,
   TeamInfo,
@@ -31,8 +32,6 @@ export type DagProgressionResult = {
     min_attacks: number
   }
   team_count: number
-  edge_count: number
-  dag: { source: 'meta_atlas_dag_edges'; edges: number }
   current_team: string | null
   target_team: string | null
   current_team_info: TeamInfo | null
@@ -48,8 +47,6 @@ export type DagProgressionResult = {
   upgrade_path: UpgradeStep[]
   upgrade_path_from_history: UpgradeStep[]
   upgrade_path_from_roster: UpgradeStep[]
-  upgrade_paths: LegacyUpgradeStep[]
-  progression_path: LegacyUpgradeStep[]
   total_damage_increase: number
   total_damage_increase_from_history: number
   total_damage_increase_from_roster: number
@@ -64,7 +61,7 @@ export type MetaAtlasTeamRow = {
   team_hash: string
   team_composition: string | null
   meta_team: string | null
-  damage_p90: number | null
+  damage: number | null
   attack_count: number | null
   boss_type: string
   boss_unit_id: string | null
@@ -78,27 +75,16 @@ export type DagEdgeRow = {
   to_team_hash: string
   swapped_out: string
   swapped_in: string
-  from_damage_p90: number | null
-  to_damage_p90: number | null
+  from_damage: number | null
+  to_damage: number | null
   damage_gain: number | null
-}
-
-export type LegacyUpgradeStep = {
-  from_team: string
-  to_team: string
-  swapped_out: string
-  swapped_in: string
-  damage_increase: number
-  percent_increase: number
-  new_damage_p90: number
-  meta_team: string | null
 }
 
 export type TeamWithOwnership = {
   team_hash: string
   composition: string
   meta_team: string | null
-  damage_p90: number
+  damage: number
   all_heroes_owned: boolean
   all_heroes_buildable: boolean
 }
@@ -107,7 +93,9 @@ export type TeamEntry = {
   team_hash: string
   composition: string
   metaTeam: string | null
-  damageP90: number
+  damage: number
+  /** How it ranks in this fight; unset for a team that is not ranked there. */
+  standing?: LineupStanding
 }
 
 export type HeroScoreEntry = {

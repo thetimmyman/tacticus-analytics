@@ -91,7 +91,7 @@ const step = (
   damage_increase: gain,
   damage_gain: gain,
   percent_increase: 0,
-  new_damage_p90: damage,
+  new_damage: damage,
   meta_team: null,
   is_owned: owned,
   next_node_id: `n${index}`

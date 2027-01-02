@@ -70,17 +70,13 @@ export type SeasonalHubMetaAtlasTeam = {
   metaTeam: string | null
   raritySet: string | null
   units: string[]
-  damageP90: number | null
-  damageP75: number | null
-  damageAvg: number | null
-  attackCount: number | null
-  season: string | null
+  /** Typical damage at the fight's usual hero power. */
+  damage: number | null
+  /** Null when under ten players used it. */
+  players: number | null
+  /** Other lineups that may be just as good. */
+  evenCount: number
 }
-
-export const metaAtlasBenchmarkDamage = (
-  team: SeasonalHubMetaAtlasTeam | null | undefined
-): number | null =>
-  team?.damageP90 ?? team?.damageP75 ?? team?.damageAvg ?? null
 
 export type SeasonalHubReplayLinkMode =
   'inherit' | 'off' | 'pinned' | 'featured' | 'all'
