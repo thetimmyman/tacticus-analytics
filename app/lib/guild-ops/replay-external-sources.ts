@@ -10,7 +10,11 @@ export const EXTERNAL_SNAPSHOT_USER_AGENT =
 export type ExternalSourceSystem = 'terminus-maximus'
 
 export interface TerminusReplayRecord {
+  /** `youtube:<id>` or `raidman:<sha256>`. */
   id?: string
+  sourceLibraries?: string[]
+  /** "Battle recorded" or "Video uploaded": what publishedAt means. */
+  dateBasis?: string
   boss: string
   bossLongName?: string
   team: string
@@ -146,6 +150,10 @@ const BOSS_TYPE_TO_PLAYBOOK_ID: Record<string, string> = {
 
 // Dependency-free, so safe for standalone tsx.
 import { stripNonAlnumLower } from '../resolvers/boss-identity'
+import {
+  identifyExternalReplay,
+  parseExternalReplayKey
+} from './external-replay-identity'
 
 const normalizeVocabKey = (value: string | null | undefined): string =>
   stripNonAlnumLower(value)
@@ -186,11 +194,11 @@ interface SeasonLineupsLike {
     string,
     {
       encounters?: Array<{
-        set?: number
-        rarityIndex?: number
-        encounterType?: string
-        bossType?: string
-        boardId?: string
+        set?: number | null
+        rarityIndex?: number | null
+        encounterType?: string | null
+        bossType?: string | null
+        boardId?: string | null
       }>
     }
   >
@@ -346,9 +354,19 @@ function resolveBoardCandidates(
     .sort((a, b) => a.length - b.length || a.localeCompare(b))
 }
 
+/** The recorded battle date rules out the season the lineup points to. */
+export const SEASON_DATE_CONFLICT_FLAG = 'season-date-conflict'
+
+export type ExternalDateBasis = 'battle' | 'upload'
+
 export interface ExternalReplayCandidate {
   sourceSystem: ExternalSourceSystem
+  /** Host and id of the recording, e.g. `raidman:<sha256>`. The dedupe key. */
+  externalKey: string | null
+  /** YouTube id only; kept for the older queue rows that are keyed by it. */
   externalVideoId: string | null
+  /** Other libraries that list the same recording. */
+  sourceLibraries: string[]
   videoUrl: string
   title: string
   bossId: string | null
@@ -360,22 +378,21 @@ export interface ExternalReplayCandidate {
   metaTeamName: string | null
   creator: string | null
   publishedAt: string | null
+  /** Whether publishedAt is the battle or the upload; null when unstated. */
+  dateBasis: ExternalDateBasis | null
   season: string | null
   encounterRole: 'boss'
   parseFlags: { missing: string[] }
 }
 
-export function extractYouTubeVideoId(
-  url: string | null | undefined
-): string | null {
-  if (!url) return null
-  const match = url.match(
-    /(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{6,})/
-  )
-  return match?.[1] ?? null
+const DATE_BASIS: Record<string, ExternalDateBasis> = {
+  battlerecorded: 'battle',
+  videouploaded: 'upload'
 }
 
-const terminusBossGenus = (boss: string): 'hive-tyrant' | 'tervigon' | null =>
+export const terminusBossGenus = (
+  boss: string
+): 'hive-tyrant' | 'tervigon' | null =>
   TERMINUS_TYRANID_GENUS[normalizeVocabKey(boss)] ?? null
 
 const bossTypeMatchesTerminusBoss = (
@@ -389,6 +406,49 @@ const bossTypeMatchesTerminusBoss = (
   return (
     TERMINUS_BOSS_TO_PLAYBOOK[normalizeVocabKey(terminusBoss)] === playbookId
   )
+}
+
+/** Ignores the gap between seasons, so a date inside it means the next season. */
+const inferSeasonIgnoringGap = (
+  referenceMs: number,
+  window: SeasonWindowConfig | null
+): number | null =>
+  inferSeasonNumber(referenceMs, window && { ...window, seasonGapMs: 0 })
+
+/**
+ * The season whose lineup has this boss, map and tier. Several seasons can: the
+ * date then picks the nearest, at most one season away. Anything looser is a
+ * guess, so the season stays empty.
+ */
+export function attributeSeasonFromLineup(
+  ctx: ExternalNormalizationContext,
+  input: {
+    boss: string
+    tier: string | null
+    mapNumber: string | null
+    publishedMs: number
+  }
+): { season: number; encounter: SeasonBossEncounter } | null {
+  const { boss, tier, mapNumber, publishedMs } = input
+  if (!tier || !mapNumber) return null
+  const matches = Object.keys(ctx.seasonEncounters).flatMap((key) => {
+    const season = Number(key)
+    const encounter = lineupBossEncounter(ctx, season, tier)
+    return encounter &&
+      boardNumber(encounter.boardId) === mapNumber &&
+      bossTypeMatchesTerminusBoss(encounter.bossType, boss)
+      ? [{ season, encounter }]
+      : []
+  })
+  if (matches.length <= 1) return matches[0] ?? null
+
+  const reference = inferSeasonIgnoringGap(publishedMs, ctx.seasonWindow)
+  if (reference === null) return null
+  const distance = (match: { season: number }) =>
+    Math.abs(match.season - reference)
+  const nearest = Math.min(...matches.map(distance))
+  const best = matches.filter((match) => distance(match) === nearest)
+  return nearest <= 1 && best.length === 1 ? best[0]! : null
 }
 
 // Dependency-free, so safe for standalone tsx.
@@ -405,12 +465,24 @@ export function normalizeTerminusReplay(
 ): ExternalReplayCandidate {
   const missing: string[] = []
 
-  const videoUrl = (record.videoUrl ?? '').trim()
-  const externalVideoId = extractYouTubeVideoId(videoUrl)
-  if (!externalVideoId) missing.push('video-id')
+  const identity = identifyExternalReplay(record.videoUrl)
+  // The index names the recording in its id and in its link. If both are
+  // readable and disagree, neither is trusted and the row cannot be published.
+  const claimed = parseExternalReplayKey(record.id?.trim())
+  const externalKey =
+    identity && (!claimed || claimed.key === identity.key) ? identity.key : null
+  if (!identity) missing.push('source-link')
+  else if (!externalKey) missing.push('source-mismatch')
+  const externalVideoId =
+    externalKey && identity?.provider === 'youtube' ? identity.id : null
+  const videoUrl = identity?.url ?? (record.videoUrl ?? '').trim()
+  const dateBasis =
+    DATE_BASIS[normalizeVocabKey(record.dateBasis)] ??
+    // A YouTube date is always the upload; no other host may be assumed.
+    (identity?.provider === 'youtube' ? 'upload' : null)
 
   const tier = TIER_PATTERN.test((record.tier ?? '').trim().toUpperCase())
-    ? record.tier.trim().toUpperCase()
+    ? record.tier!.trim().toUpperCase()
     : null
   if (!tier) missing.push('tier')
 
@@ -426,41 +498,44 @@ export function normalizeTerminusReplay(
     : null
   if (!publishedAt) missing.push('published-at')
 
-  // Videos published just after rollover cover the PRIOR season, so check the lineup;
-  // if neither season matches, keep the inference and flag it.
-  const inferredSeason = Number.isFinite(publishedMs)
-    ? inferSeasonNumber(publishedMs, ctx.seasonWindow)
-    : null
-  let season = inferredSeason
-  let matchedEncounter: SeasonBossEncounter | null = null
-  if (inferredSeason !== null && tier) {
-    const inferredEncounter = lineupBossEncounter(ctx, inferredSeason, tier)
-    if (inferredEncounter) {
-      if (
-        bossTypeMatchesTerminusBoss(inferredEncounter.bossType, record.boss)
-      ) {
-        matchedEncounter = inferredEncounter
-      } else {
-        const priorEncounter = lineupBossEncounter(
-          ctx,
-          inferredSeason - 1,
-          tier
-        )
-        if (
-          priorEncounter &&
-          bossTypeMatchesTerminusBoss(priorEncounter.bossType, record.boss)
-        ) {
-          season = inferredSeason - 1
-          matchedEncounter = priorEncounter
-        } else {
-          missing.push('season-unverified')
-        }
-      }
-    }
-  }
-  if (season === null) missing.push('season')
+  const mapNumberMatch = /(\d{1,2})\s*$/.exec(record.map ?? '')
+  const mapNumber = mapNumberMatch ? mapNumberMatch[1]!.padStart(2, '0') : null
+  if (!mapNumber) missing.push('map')
 
-  // Tyranid variant is only knowable from the lineup; accept the season's single variant of the genus.
+  // The lineup decides the season; the date only chooses between matches.
+  const attribution = attributeSeasonFromLineup(ctx, {
+    boss: record.boss,
+    tier,
+    mapNumber,
+    publishedMs
+  })
+  // The date can rule out the only season with this map, as captured lineups are
+  // incomplete. A battle belongs to the season running that day (between two
+  // seasons, either neighbour); an upload to that one or the one before.
+  const dateSeasons = [inferSeasonNumber, inferSeasonIgnoringGap].flatMap(
+    (infer) => infer(publishedMs, ctx.seasonWindow) ?? []
+  )
+  const seasonConflict =
+    attribution !== null &&
+    dateSeasons.length > 0 &&
+    (dateBasis === 'battle'
+      ? !dateSeasons.includes(attribution.season)
+      : attribution.season > Math.max(...dateSeasons) ||
+        attribution.season < Math.min(...dateSeasons) - 1)
+  if (seasonConflict) missing.push(SEASON_DATE_CONFLICT_FLAG)
+  const trusted = seasonConflict || !dateSeasons.length ? null : attribution
+  const season = trusted?.season ?? null
+  const matchedEncounter = trusted?.encounter ?? null
+  // No date-only fallback: missing or ambiguous evidence stays unverified.
+  if (season === null) {
+    missing.push('season-unverified')
+    missing.push('season')
+  }
+
+  // Fixed bosses use the static map; the tyranid variant is only knowable from
+  // the matched lineup encounter. Without a tier-exact match, fall back to the
+  // season's Boss encounters of that genus, which is unambiguous only if the
+  // season uses a single variant.
   const genus = terminusBossGenus(record.boss)
   let bossId: string | null = null
   if (genus) {
@@ -469,9 +544,17 @@ export function normalizeTerminusReplay(
         BOSS_TYPE_TO_PLAYBOOK_ID[normalizeVocabKey(matchedEncounter.bossType)]
       bossId = resolved?.startsWith(genus) ? resolved : null
     }
-    if (!bossId && season !== null) {
+    if (!bossId && (season !== null || seasonConflict)) {
+      // If the date ruled the season out, the map still names the variant when it
+      // only ever hosted one.
+      const encounters =
+        season !== null
+          ? (ctx.seasonEncounters[String(season)] ?? [])
+          : Object.values(ctx.seasonEncounters)
+              .flat()
+              .filter(({ boardId }) => boardNumber(boardId) === mapNumber)
       const variants = new Set(
-        (ctx.seasonEncounters[String(season)] ?? [])
+        encounters
           .filter((encounter) => encounter.encounterType === 'Boss')
           .map(
             (encounter) =>
@@ -489,10 +572,6 @@ export function normalizeTerminusReplay(
     if (!bossId) missing.push('boss')
   }
 
-  const mapNumberMatch = /(\d{1,2})\s*$/.exec(record.map ?? '')
-  const mapNumber = mapNumberMatch ? mapNumberMatch[1]!.padStart(2, '0') : null
-  if (!mapNumber) missing.push('map')
-
   let boardId: string | null = null
   if (bossId && mapNumber) {
     const candidates = resolveBoardCandidates(ctx, bossId, mapNumber)
@@ -501,6 +580,8 @@ export function normalizeTerminusReplay(
       candidates.includes(matchedEncounter.boardId) &&
       boardNumber(matchedEncounter.boardId) === mapNumber
     ) {
+      // The lineup pins the exact board revision (e.g. GB_Dakka_03_1) for
+      // (season, tier) — prefer it when it agrees with TM's map number.
       boardId = matchedEncounter.boardId
     } else {
       boardId = candidates[0] ?? null
@@ -550,7 +631,9 @@ export function normalizeTerminusReplay(
 
   return {
     sourceSystem: 'terminus-maximus',
+    externalKey,
     externalVideoId,
+    sourceLibraries: [...new Set(record.sourceLibraries ?? [])].sort(),
     videoUrl,
     title,
     bossId,
@@ -562,19 +645,83 @@ export function normalizeTerminusReplay(
     metaTeamName,
     creator: record.creator?.trim() || null,
     publishedAt,
+    dateBasis,
     season: season !== null ? String(season) : null,
     encounterRole: 'boss',
     parseFlags: { missing }
   }
 }
 
-/** Anything failing this is unpublishable, not a review task. */
-export function isPublishReadyCandidate(
+/**
+ * What stops a candidate from being published; empty means it can be.
+ *
+ * Only what the table or the reader cannot do without blocks: a trustworthy
+ * link, a boss and a title. Every other parse flag publishes with the field
+ * left empty, because an unknown hero is still worth watching.
+ */
+export function publicationBlockers(
   candidate: ExternalReplayCandidate
-): boolean {
-  return Boolean(
-    candidate.externalVideoId && candidate.bossId && candidate.title
-  )
+): string[] {
+  const flags = candidate.parseFlags.missing
+  const blockers: string[] = []
+  if (!candidate.externalKey) {
+    blockers.push(
+      flags.includes('source-mismatch') ? 'source-mismatch' : 'source-link'
+    )
+  }
+  if (!candidate.bossId) {
+    blockers.push(flags.includes('boss-variant') ? 'boss-variant' : 'boss')
+  }
+  if (!candidate.title) blockers.push('title')
+  return blockers
+}
+
+export const isPublishReadyCandidate = (
+  candidate: ExternalReplayCandidate
+): boolean => publicationBlockers(candidate).length === 0
+
+/**
+ * One recording listed by several libraries is one candidate. The first listing
+ * wins and keeps every library name; listings that disagree about the battle
+ * are flagged, never silently merged.
+ */
+export function mergeDuplicateCandidates(
+  candidates: ExternalReplayCandidate[]
+): ExternalReplayCandidate[] {
+  const byKey = new Map<string, ExternalReplayCandidate>()
+  const battleOf = ({
+    bossId,
+    mapNumber,
+    tier,
+    damage,
+    units
+  }: ExternalReplayCandidate) =>
+    JSON.stringify([bossId, mapNumber, tier, damage, [...units].sort()])
+  const merged: ExternalReplayCandidate[] = []
+  for (const candidate of candidates) {
+    const first = candidate.externalKey
+      ? byKey.get(candidate.externalKey)
+      : undefined
+    if (!first) {
+      const copy = {
+        ...candidate,
+        parseFlags: { missing: [...candidate.parseFlags.missing] }
+      }
+      if (copy.externalKey) byKey.set(copy.externalKey, copy)
+      merged.push(copy)
+      continue
+    }
+    first.sourceLibraries = [
+      ...new Set([...first.sourceLibraries, ...candidate.sourceLibraries])
+    ].sort()
+    if (
+      battleOf(first) !== battleOf(candidate) &&
+      !first.parseFlags.missing.includes('duplicate-conflict')
+    ) {
+      first.parseFlags.missing.push('duplicate-conflict')
+    }
+  }
+  return merged
 }
 
 export function buildExternalPublishTags(

@@ -51,8 +51,13 @@ const catalog: CommunityReplay[] = Array.from({ length: 107 }, (_, index) => {
     damage: index === 106 ? null : 1476200 - index * 11023,
     videoUrl: missing
       ? null
-      : 'https://www.youtube.com/watch?v=example-' + index,
-    videoType: missing ? null : 'youtube',
+      : index % 3 === 1
+        ? 'https://tacticus-raidman.com/public/replays/' +
+          index.toString(16).padStart(64, '0')
+        : 'https://www.youtube.com/watch?v=' + String(index).padStart(11, '0'),
+    host: missing ? null : index % 3 === 1 ? 'raidman' : 'youtube',
+    sourceDate: missing ? null : '2026-12-0' + (1 + (index % 9)) + 'T12:00:00Z',
+    dateBasis: missing ? null : index % 3 === 1 ? 'battle' : 'upload',
     href: missing
       ? '/replays'
       : '/boss-playbooks/' + target[2] + '?replay=example-' + index,
@@ -63,7 +68,6 @@ const catalog: CommunityReplay[] = Array.from({ length: 107 }, (_, index) => {
         : index % 4 === 0
           ? unitNames
           : unitNames.slice(0, 5),
-    createdAt: null,
     tags: []
   }
 })
@@ -86,6 +90,7 @@ const facets: CommunityReplayFacets = {
   roles: options((c) => (c.encounterRole ? [c.encounterRole] : [])),
   difficulties: options((c) => (c.raritySet ? [c.raritySet] : [])),
   seasons: options((c) => (c.season ? [c.season] : [])),
+  sources: options((c) => (c.host ? [c.host] : [])),
   featured: catalog.filter((c) => c.isFeatured).length
 }
 
@@ -104,7 +109,7 @@ export function replayPage(query: string, scene: string) {
       (!f.unit || row.units.includes(f.unit)) &&
       (!f.role || f.role === row.encounterRole) &&
       (!f.featuredOnly || row.isFeatured) &&
-      (!f.withVideoOnly || !!row.videoUrl)
+      (!f.source || f.source === row.host)
   )
   if (sort === 'recent') entries.reverse()
   if (sort === 'featured')

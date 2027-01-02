@@ -788,6 +788,11 @@
       "file": "20261231070000_veteran_counts.sql",
       "reason": "production-app-schema",
       "detail": "Speeds up the hosted cluster report; the local desktop has no cluster leaderboard."
+    },
+    {
+      "file": "20270102190000_external_replay_identity.sql",
+      "reason": "production-app-schema",
+      "detail": "Keys the hosted community replay library by recording; the local desktop has no replay library."
     }
   ]
 }

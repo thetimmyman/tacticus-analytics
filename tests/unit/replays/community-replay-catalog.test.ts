@@ -16,7 +16,8 @@ import {
   changeReplayQuery,
   resetReplayQuery,
   replayComparison,
-  boardLabel
+  boardLabel,
+  sourceLabel
 } from '@/app/lib/replays/community-replay-catalog-shared'
 
 type QueryResult = {
@@ -37,6 +38,7 @@ const queryDouble = (result: QueryResult) => {
     'eq',
     'not',
     'contains',
+    'like',
     'or',
     'order',
     'range',
@@ -102,6 +104,45 @@ describe('community replay catalog source boundary', () => {
     expect(page.replays[0]?.href).toBe(
       '/boss-playbooks/avatar-of-khaine?replay=replay-1'
     )
+  })
+
+  it('filters by host and opens only links on a known host', async () => {
+    const hash = 'ab'.repeat(32)
+    const { calls, query } = queryDouble({
+      data: [
+        {
+          id: 'battle',
+          external_key: 'raidman:' + hash,
+          source_published_at: '2026-12-03T23:30:00Z',
+          source_date_basis: 'battle',
+          video_url:
+            'https://tacticus-raidman.com/public/replays/' +
+            hash.toUpperCase() +
+            '?utm=x'
+        },
+        { id: 'no-key', external_key: null, video_url: 'https://example.com/x' }
+      ],
+      error: null,
+      count: 2
+    })
+    dbMock.mockResolvedValue({ from: () => query })
+
+    const { replays } = await loadCommunityReplayPage(
+      { source: 'raidman' },
+      { sort: 'recent' }
+    )
+
+    expect(calls).toContainEqual(['like', 'external_key', 'raidman:%'])
+    expect(calls.find(([method]) => method === 'order')?.[1]).toBe(
+      'source_published_at'
+    )
+    expect(replays[0]).toMatchObject({
+      host: 'raidman',
+      videoUrl: 'https://tacticus-raidman.com/public/replays/' + hash
+    })
+    expect(sourceLabel(replays[0]!)).toBe('Raidman · Battle 3 Dec 2026')
+    expect(replays[1]).toMatchObject({ host: null, videoUrl: null })
+    expect(sourceLabel(replays[1]!)).toBe('')
   })
 
   it('accepts only own sort-registry keys', () => {
@@ -233,8 +274,9 @@ const clip: CommunityReplay = {
   isFeatured: false,
   visibility: 'public',
   videoUrl: null,
-  videoType: null,
-  createdAt: null,
+  host: null,
+  sourceDate: null,
+  dateBasis: null,
   tags: [],
   href: '/boss-playbooks/magnus'
 }
@@ -263,13 +305,13 @@ describe('Replay links and results', () => {
   it('trims text and ignores invalid sort and page values', () => {
     const result = readReplayQuery(
       new URLSearchParams(
-        'page=3bad&sort=unknown&unit=%20Bellator%20&video=1&featured=0'
+        'page=3bad&sort=unknown&unit=%20Bellator%20&source=vimeo&featured=0'
       )
     )
     expect(result).toMatchObject({
       page: 1,
       sort: 'damage',
-      filters: { unit: 'Bellator', withVideoOnly: true, featuredOnly: false }
+      filters: { unit: 'Bellator', source: null, featuredOnly: false }
     })
     expect(boardLabel('GB_ExampleBoss_01')).toBe('Example Boss 01')
   })

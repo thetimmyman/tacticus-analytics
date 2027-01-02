@@ -18,6 +18,7 @@ import {
   loadSeasonOpsBySlot
 } from '@/app/lib/boss-ops/load-encounter-ops'
 import { difficultyCodeFromOneBasedSet } from '@/app/lib/boss-ops/identity'
+import { rowsById } from '@/app/lib/analytics/complete-rows'
 import { TERMINUS_SOURCE_SYSTEM } from '@/app/lib/replays/replay-source'
 import type { PlaybooksData } from './types'
 import {
@@ -119,24 +120,17 @@ async function loadVisibleReplayRows(): Promise<SeasonalHubReplayRow[]> {
   try {
     const supabase = await db()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- boss_playbook_replays columns run ahead of the generated app DB types
-    const query = (supabase as any)
-      .from('boss_playbook_replays')
-      .select(REPLAY_SELECT)
-      .eq('source_system', TERMINUS_SOURCE_SYSTEM)
-      .order('is_featured', { ascending: false })
-      .order('damage', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false })
-      .limit(2500)
-
-    const { data, error } = await query
-    if (error) {
-      console.warn('[seasonal-playbooks] Failed to load visible replays', {
-        error: error.message
-      })
-      return []
-    }
-
-    return (data ?? []) as SeasonalHubReplayRow[]
+    const client = supabase as any
+    // Read in pages: a capped read would silently drop the weaker replays.
+    return await rowsById<SeasonalHubReplayRow>((after) => {
+      const page = client
+        .from('boss_playbook_replays')
+        .select(REPLAY_SELECT)
+        .eq('source_system', TERMINUS_SOURCE_SYSTEM)
+        .order('id')
+        .limit(1000)
+      return after ? page.gt('id', after) : page
+    })
   } catch (error) {
     console.warn('[seasonal-playbooks] Failed to load visible replays', {
       error: error instanceof Error ? error.message : String(error)

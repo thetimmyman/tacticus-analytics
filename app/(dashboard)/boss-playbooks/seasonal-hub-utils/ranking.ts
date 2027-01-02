@@ -1,3 +1,4 @@
+import { identifyExternalReplay } from '@/app/lib/guild-ops/external-replay-identity'
 import { resolveEncounterOps } from '@/app/lib/boss-ops/encounter-ops-merge'
 import type { SeasonLineupEntry } from '@/app/lib/loki/season-configs'
 import {
@@ -182,10 +183,8 @@ const toHubReplay = (
   isPinnedByGuild: Boolean(pinnedReplayId && replay.id === pinnedReplayId),
   href: `${playbookHref}?replay=${encodeURIComponent(replay.id)}`,
   playbookId: playbookHref.replace(/^\/boss-playbooks\//, ''),
-  mediaHref:
-    replay.video_type === 'youtube' && replay.video_url
-      ? replay.video_url
-      : null,
+  // Uploaded files have no public page, and the link is rebuilt from the host id.
+  mediaHref: identifyExternalReplay(replay.video_url)?.url ?? null,
   visibility: replay.visibility ?? null
 })
 

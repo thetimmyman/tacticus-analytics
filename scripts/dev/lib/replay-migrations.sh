@@ -39,6 +39,12 @@ docker cp "$REPO_ROOT/scripts/dev/lib/fixtures/storage-prefixes-prestate.sql" \
 psql_storage_in -q -f "$CONTAINER_DIR/storage-prefixes-prestate.sql" \
   || { echo "replay: REFUSED -- could not provision the measured storage.prefixes pre-state" >&2; return 1; }
 
+echo "== replay ingest queue pre-state (local harness fixture) =="
+docker cp "$REPO_ROOT/scripts/dev/lib/fixtures/replay-ingest-queue-prestate.sql" \
+  "$CONTAINER":"$CONTAINER_DIR/replay-ingest-queue-prestate.sql" >/dev/null
+psql_in -q -f "$CONTAINER_DIR/replay-ingest-queue-prestate.sql" \
+  || { echo "replay: REFUSED -- could not provision the replay_ingest_queue pre-state" >&2; return 1; }
+
 echo "== live column shape (see LIVE SHAPE in pgtap-throwaway.sh) =="
 psql_in -q <<'SQL'
 ALTER TABLE public.player_mapping

@@ -53,7 +53,7 @@ function ReplayRow({
           {replay.mediaHref ? (
             <>
               <Play aria-hidden className="size-4" />
-              <span className="sr-only">Video opens in a new tab</span>
+              <span className="sr-only">Replay opens in a new tab</span>
             </>
           ) : (
             <ArrowUpRight aria-hidden className="size-4" />

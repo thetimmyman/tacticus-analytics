@@ -11,7 +11,7 @@ import { ReplayCatalogClient } from './ReplayCatalogClient'
 export const metadata: Metadata = {
   title: 'Replays | Tacticus Analytics',
   description:
-    'Find community raid videos by boss, unit, stage or map. Compare two lineups and their recorded damage.'
+    'Find community raid replays by boss, unit, stage or map. Compare two lineups and their recorded damage.'
 }
 
 // Query-string filters and per-viewer RLS: never statically cache.

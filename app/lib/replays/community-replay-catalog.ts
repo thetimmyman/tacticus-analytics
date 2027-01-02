@@ -1,6 +1,12 @@
 import 'server-only'
 
 import { completeRows } from '@/app/lib/analytics/complete-rows'
+import {
+  externalReplayHostLabel,
+  identifyExternalReplay,
+  parseExternalReplayKey,
+  type ExternalReplayProvider
+} from '@/app/lib/guild-ops/external-replay-identity'
 import { db } from '@/app/lib/db'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import { getPlaybookId } from '@/app/lib/boss-playbooks/playbook-id'
@@ -31,9 +37,9 @@ const CATALOG_SELECT = [
   'units',
   'season',
   'is_featured',
-  'created_at',
-  'video_type',
   'video_url',
+  'source_published_at',
+  'source_date_basis',
   'visibility',
   'tags',
   'encounter_role'
@@ -47,6 +53,10 @@ const toStringArray = (value: unknown): string[] =>
 const mapRow = (row: Record<string, unknown>): CommunityReplay => {
   const bossId = typeof row.boss_id === 'string' ? row.boss_id : null
   const bossName = bossId ? getBossDisplayName(bossId) : 'Unknown boss'
+  // The link is rebuilt from the host id; a stored URL is never opened as it is.
+  const recording = identifyExternalReplay(
+    typeof row.video_url === 'string' ? row.video_url : null
+  )
   const playbookId = bossId ? getPlaybookId(bossName) : null
   const season =
     row.season === null || row.season === undefined ? null : String(row.season)
@@ -68,9 +78,16 @@ const mapRow = (row: Record<string, unknown>): CommunityReplay => {
       typeof row.encounter_role === 'string' ? row.encounter_role : null,
     isFeatured: Boolean(row.is_featured),
     visibility: typeof row.visibility === 'string' ? row.visibility : null,
-    videoUrl: typeof row.video_url === 'string' ? row.video_url : null,
-    videoType: typeof row.video_type === 'string' ? row.video_type : null,
-    createdAt: typeof row.created_at === 'string' ? row.created_at : null,
+    videoUrl: recording?.url ?? null,
+    host: recording?.provider ?? null,
+    sourceDate:
+      typeof row.source_published_at === 'string'
+        ? row.source_published_at
+        : null,
+    dateBasis:
+      row.source_date_basis === 'battle' || row.source_date_basis === 'upload'
+        ? row.source_date_basis
+        : null,
     tags: toStringArray(row.tags),
     href: playbookId
       ? `/boss-playbooks/${encodeURIComponent(playbookId)}?replay=${encodeURIComponent(String(row.id))}`
@@ -105,7 +122,7 @@ const applyFilters = (query: any, filters: CommunityReplayFilters) => {
   if (filters.season) next = next.eq('season', filters.season)
   if (filters.role) next = next.eq('encounter_role', filters.role)
   if (filters.featuredOnly) next = next.eq('is_featured', true)
-  if (filters.withVideoOnly) next = next.not('video_url', 'is', null)
+  if (filters.source) next = next.like('external_key', filters.source + ':%')
   const search = filters.search ? sanitizeSearch(filters.search) : ''
   if (search) {
     const predicates = [
@@ -193,6 +210,7 @@ type ChoiceRow = {
   rarity_set: string | null
   season: string | number | null
   map_id: string | null
+  external_key: string | null
   encounter_role: string | null
   units: unknown
   is_featured: boolean | null
@@ -223,7 +241,7 @@ export async function loadCommunityReplayFacets(): Promise<CommunityReplayFacets
         (supabase as any)
           .from('boss_playbook_replays')
           .select(
-            'id,boss_id,rarity_set,season,map_id,encounter_role,units,is_featured',
+            'id,boss_id,rarity_set,season,map_id,encounter_role,external_key,units,is_featured',
             { count: 'exact' }
           )
           .eq('source_system', TERMINUS_SOURCE_SYSTEM)
@@ -243,6 +261,12 @@ export async function loadCommunityReplayFacets(): Promise<CommunityReplayFacets
       ]).reverse(),
       difficulties: choices(rows, (row) => [row.rarity_set]),
       roles: choices(rows, (row) => [row.encounter_role]),
+      sources: choices(rows, (row) => [
+        parseExternalReplayKey(row.external_key)?.provider ?? null
+      ]).map((option) => ({
+        ...option,
+        label: externalReplayHostLabel(option.value as ExternalReplayProvider)
+      })),
       boards: choices(rows, (row) => [row.map_id]),
       units: choices(rows, (row) => toStringArray(row.units)),
       featured: rows.filter((row) => row.is_featured).length

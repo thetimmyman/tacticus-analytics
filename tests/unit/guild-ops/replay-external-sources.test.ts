@@ -7,9 +7,11 @@ import {
   buildExternalNormalizationContext,
   buildExternalPublishTags,
   extractTerminusReplayLibrary,
-  extractYouTubeVideoId,
   inferSeasonNumber,
   isPublishReadyCandidate,
+  mergeDuplicateCandidates,
+  publicationBlockers,
+  SEASON_DATE_CONFLICT_FLAG,
   lineupBossEncounter,
   normalizeTerminusReplay,
   parseReplayTitleHeuristics,
@@ -242,30 +244,6 @@ describe('hero + MoW nicknames', () => {
   })
 })
 
-describe('extractYouTubeVideoId', () => {
-  // The ingest dedupes by extracted id, so every URL shape is a dedupe contract.
-  it('extracts video ids from watch/short-link/shorts/embed URL shapes', () => {
-    expect(
-      extractYouTubeVideoId('https://www.youtube.com/watch?v=pS0D8UQ_kv4')
-    ).toBe('pS0D8UQ_kv4')
-    expect(extractYouTubeVideoId('https://youtu.be/pS0D8UQ_kv4')).toBe(
-      'pS0D8UQ_kv4'
-    )
-    expect(
-      extractYouTubeVideoId('https://www.youtube.com/shorts/pS0D8UQ_kv4')
-    ).toBe('pS0D8UQ_kv4')
-    expect(
-      extractYouTubeVideoId('https://www.youtube.com/embed/pS0D8UQ_kv4')
-    ).toBe('pS0D8UQ_kv4')
-  })
-
-  it('returns null for a non-YouTube URL and for empty input', () => {
-    expect(extractYouTubeVideoId('https://example.com/clip')).toBeNull()
-    expect(extractYouTubeVideoId(null)).toBeNull()
-    expect(extractYouTubeVideoId(undefined)).toBeNull()
-  })
-})
-
 describe('parseReplayTitleHeuristics', () => {
   it('extracts tier/damage/boss/map/team from free-form titles', () => {
     expect(
@@ -302,5 +280,115 @@ describe('publish tags', () => {
       'boss',
       'encounter:boss'
     ])
+  })
+})
+
+describe('replays hosted outside YouTube', () => {
+  const HASH = 'ab'.repeat(32)
+  const raidman = {
+    ...SZAREKH_SAMPLE,
+    id: `raidman:${HASH}`,
+    videoUrl: `https://tacticus-raidman.com/public/replays/${HASH}`,
+    sourceLibraries: ['library-a'],
+    dateBasis: 'Battle recorded'
+  }
+
+  it('publishes a Raidman replay by its own id, with no video id', () => {
+    const candidate = normalizeTerminusReplay(raidman, ctx)
+    expect(candidate).toMatchObject({
+      externalKey: `raidman:${HASH}`,
+      externalVideoId: null,
+      videoUrl: raidman.videoUrl,
+      dateBasis: 'battle',
+      sourceLibraries: ['library-a']
+    })
+    expect(publicationBlockers(candidate)).toEqual([])
+  })
+
+  it('treats a YouTube date as the upload', () => {
+    expect(normalizeTerminusReplay(SZAREKH_SAMPLE, ctx).dateBasis).toBe(
+      'upload'
+    )
+  })
+
+  it.each([
+    ['another site', 'https://example.com/clip'],
+    [
+      'a Raidman page that is not public',
+      `https://tacticus-raidman.com/replays/${HASH}`
+    ],
+    ['a shortened hash', 'https://tacticus-raidman.com/public/replays/abc'],
+    ['nothing', '']
+  ])('refuses %s', (_, videoUrl) => {
+    const candidate = normalizeTerminusReplay({ ...raidman, videoUrl }, ctx)
+    expect(candidate.externalKey).toBeNull()
+    expect(publicationBlockers(candidate)).toEqual(['source-link'])
+  })
+
+  it('refuses a record whose id names a different recording than its link', () => {
+    const candidate = normalizeTerminusReplay(
+      { ...raidman, id: `raidman:${'cd'.repeat(32)}` },
+      ctx
+    )
+    expect(publicationBlockers(candidate)).toEqual(['source-mismatch'])
+  })
+
+  it('leaves the season empty when the battle date rules it out', () => {
+    const upload = normalizeTerminusReplay(SZAREKH_SAMPLE, ctx)
+    const old = Date.parse('2026-02-10T12:00:00Z')
+    const battle = normalizeTerminusReplay(
+      { ...raidman, publishedAt: undefined, publishedAtTimestamp: old },
+      ctx
+    )
+    expect(upload.season).not.toBeNull()
+    expect(battle.season).toBeNull()
+    expect(battle.parseFlags.missing).toContain(SEASON_DATE_CONFLICT_FLAG)
+    expect(isPublishReadyCandidate(battle)).toBe(true)
+  })
+
+  it('gives an upload only the season of its date or the one before', () => {
+    const upload = (day: string) =>
+      normalizeTerminusReplay(
+        {
+          ...SZAREKH_SAMPLE,
+          publishedAt: undefined,
+          publishedAtTimestamp: Date.parse(day)
+        },
+        ctx
+      )
+    const early = upload('2026-02-10T12:00:00Z')
+    expect(early.season).toBeNull()
+    expect(early.parseFlags.missing).toContain(SEASON_DATE_CONFLICT_FLAG)
+    const known = normalizeTerminusReplay(SZAREKH_SAMPLE, ctx).season
+    expect(known).not.toBeNull()
+    const late = upload('2027-06-01T12:00:00Z')
+    expect(late.season).toBeNull()
+    expect(late.parseFlags.missing).toContain(SEASON_DATE_CONFLICT_FLAG)
+    expect(upload('no date').season).toBeNull()
+  })
+
+  it('counts one recording listed by two libraries once, and keeps both names', () => {
+    const merged = mergeDuplicateCandidates([
+      normalizeTerminusReplay(raidman, ctx),
+      normalizeTerminusReplay(
+        { ...raidman, sourceLibraries: ['library-b'] },
+        ctx
+      ),
+      normalizeTerminusReplay(SZAREKH_SAMPLE, ctx)
+    ])
+    expect(merged.map((row) => row.sourceLibraries)).toEqual([
+      ['library-a', 'library-b'],
+      []
+    ])
+    expect(merged[0]!.parseFlags.missing).not.toContain('duplicate-conflict')
+  })
+
+  it('flags listings of one recording that disagree about the battle', () => {
+    const [merged] = mergeDuplicateCandidates([
+      normalizeTerminusReplay(raidman, ctx),
+      normalizeTerminusReplay({ ...raidman, damage: 1 }, ctx)
+    ])
+    expect(merged!.damage).toBe(2940000)
+    expect(merged!.parseFlags.missing).toContain('duplicate-conflict')
   })
 })

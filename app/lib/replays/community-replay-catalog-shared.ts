@@ -1,11 +1,16 @@
 // Client-safe: no `server-only`, db or Node imports (the client catalogue page imports it).
+import {
+  EXTERNAL_REPLAY_PROVIDERS,
+  externalReplayHostLabel,
+  type ExternalReplayProvider
+} from '@/app/lib/guild-ops/external-replay-identity'
 
 export const CATALOG_PAGE_SIZE = 48
 
 /** Sorts the UI offers. Keys are part of the URL, so treat them as stable. */
 export const CATALOG_SORTS = {
   damage: { label: 'Highest damage', column: 'damage', ascending: false },
-  recent: { label: 'Newest', column: 'created_at', ascending: false },
+  recent: { label: 'Newest', column: 'source_published_at', ascending: false },
   featured: { label: 'Featured first', column: 'is_featured', ascending: false }
 } as const
 
@@ -30,8 +35,11 @@ export type CommunityReplay = {
   isFeatured: boolean
   visibility: string | null
   videoUrl: string | null
-  videoType: string | null
-  createdAt: string | null
+  /** Site the replay plays on. */
+  host: ExternalReplayProvider | null
+  sourceDate: string | null
+  /** What sourceDate is: the battle itself, or the upload of a video of it. */
+  dateBasis: 'battle' | 'upload' | null
   tags: string[]
   href: string
 }
@@ -44,7 +52,7 @@ export type CommunityReplayFilters = {
   season?: string | null
   role?: string | null
   featuredOnly?: boolean
-  withVideoOnly?: boolean
+  source?: ExternalReplayProvider | null
   search?: string | null
 }
 
@@ -63,6 +71,7 @@ export type CommunityReplayFacets = {
   boards?: ReplayOption[]
   units?: ReplayOption[]
   roles?: ReplayOption[]
+  sources?: ReplayOption[]
   featured?: number
   bosses: { value: string; label: string; count: number }[]
   difficulties: { value: string; count: number }[]
@@ -77,7 +86,7 @@ export const REPLAY_FILTERS = [
   'difficulty',
   'board',
   'role',
-  'video',
+  'source',
   'featured'
 ] as const
 export type ReplayFilter = (typeof REPLAY_FILTERS)[number]
@@ -95,7 +104,8 @@ export function readReplayQuery(query: URLSearchParams) {
     board: text('board'),
     difficulty: text('difficulty'),
     featuredOnly: text('featured') === '1',
-    withVideoOnly: text('video') === '1',
+    source:
+      EXTERNAL_REPLAY_PROVIDERS.find((name) => name === text('source')) ?? null,
     search: text('q')?.slice(0, 80) ?? null
   }
   const sort = query.get('sort')?.trim()
@@ -150,6 +160,26 @@ export function roleLabel(value: string) {
   if (value === 'prime') return 'Prime'
   if (value === 'sideboss') return 'Side boss'
   return value
+}
+
+const sourceDateFormat = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC'
+})
+
+/** "Raidman · Battle 3 Dec 2026" or "YouTube · Uploaded 3 Dec 2026". */
+export function sourceLabel(replay: CommunityReplay) {
+  const time = Date.parse(replay.sourceDate ?? '')
+  const date = Number.isFinite(time) ? sourceDateFormat.format(time) : null
+  const verb = { battle: 'Battle ', upload: 'Uploaded ' }
+  return [
+    replay.host && externalReplayHostLabel(replay.host),
+    date && (replay.dateBasis ? verb[replay.dateBasis] : '') + date
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 export function stageLabel(replay: CommunityReplay) {
