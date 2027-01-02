@@ -1,13 +1,17 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import type { LineupStanding } from '@/app/lib/meta/lineup-evidence'
 import type { RaidTeam } from './min-requirements/requirements-shared'
 
 export type GuideLineup = RaidTeam & {
-  damage_avg?: number | null
-  damage_p75?: number | null
-  attack_count?: number | null
-  season?: string | null
+  damage?: number | null
+  low?: number | null
+  high?: number | null
+  players?: number | null
+  runs?: number | null
+  standing?: LineupStanding
+  seasons?: string[]
 }
 type Group = { rarity_set: string; teams: GuideLineup[] }
 type Catalog = {

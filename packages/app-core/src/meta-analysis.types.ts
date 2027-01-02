@@ -19,7 +19,6 @@ export interface TeamComposition {
   minDamage: number
   maxDamage: number
   avgDamage: number
-  medianDamage: number
 
   standardDeviation: number
   coefficientOfVariation: number

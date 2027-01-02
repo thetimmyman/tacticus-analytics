@@ -7,7 +7,6 @@ export type RaidTeam = {
   meta_team: string | null
   meta_team_id?: string | null
   rarity_set: string | null
-  damage_p90?: number | null
 }
 
 export type RequirementEntry = {

@@ -32,7 +32,6 @@ import {
   tacticusTableUrlFor
 } from './resolve'
 import { rankReplays, type ReplayBatch } from './replay-ranking'
-import { metaAtlasBenchmarkDamage } from './types'
 import type {
   SeasonalBossCardData,
   SeasonalBossHubData,
@@ -358,7 +357,7 @@ export function buildSeasonalBossHubData({
           seasonOps,
           heraldConfig: config
         })
-      const benchmarkDamage = metaAtlasBenchmarkDamage(metaAtlasTopTeam)
+      const benchmarkDamage = metaAtlasTopTeam?.damage ?? null
       const matchingReplays = matchesFor(baseCard)
       const {
         top,

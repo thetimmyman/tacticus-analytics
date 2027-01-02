@@ -36,7 +36,6 @@ function team(overrides: Partial<RecommendedTeam> = {}): RecommendedTeam {
       minDamage: 1,
       maxDamage: 2,
       avgDamage: 150000,
-      medianDamage: 150000,
       standardDeviation: 0,
       coefficientOfVariation: 0,
       stabilityScore: 80,

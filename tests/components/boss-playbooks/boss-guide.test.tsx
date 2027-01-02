@@ -74,14 +74,14 @@ it('loads each default stage once and shares its result with the requirements ed
   await screen.findByText(/Open with the marked squad/)
   expect(teamCalls()).toHaveLength(1)
 })
-it('explains the actual tactic and distinguishes average, P75 and P90 from a missing median', async () => {
+it('explains the actual tactic and shows typical damage for each lineup', async () => {
   view(false)
   expect(screen.getByText(boss.coreMechanic)).toBeVisible()
   expect(await screen.findByText('M2', { exact: true })).toBeVisible()
-  expect(screen.queryByText(/P50|median/i)).toBeNull()
-  expect(screen.getAllByText('Average').length).toBeGreaterThan(0)
-  expect(screen.getAllByText('P90').length).toBeGreaterThan(0)
-  expect(screen.getAllByText('P75').length).toBeGreaterThan(0)
+  expect(screen.queryByText(/P90|P75/)).toBeNull()
+  expect(screen.getAllByText(/typical/).length).toBeGreaterThan(0)
+  expect(screen.getAllByText(/\d+ players/).length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Top lineup').length).toBeGreaterThan(0)
   tab('Tactics')
   expect(screen.getByText(boss.threats[0]!.trigger)).toBeVisible()
   expect(screen.getByText(boss.keyThresholds[0]!.impact)).toBeVisible()
@@ -140,7 +140,7 @@ it('offers a direct retry instead of reporting an empty team list on failure', a
 it('keeps an empty guide useful for members', async () => {
   respond = guideApi('empty')
   view(false)
-  expect(await screen.findByText(/No teams/)).toBeVisible()
+  expect(await screen.findByText(/No lineup has enough players/)).toBeVisible()
   tab('Requirements')
   const panel = within(screen.getByRole('tabpanel'))
   expect(await panel.findByText(/No .*requirements/i)).toBeVisible()

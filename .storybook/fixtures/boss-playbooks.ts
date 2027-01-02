@@ -94,11 +94,9 @@ export function exampleHub(
                 metaTeam: 'Melee',
                 raritySet: difficultyCode,
                 units,
-                damageP90: damage - 120000,
-                damageP75: damage - 160000,
-                damageAvg: damage - 235000,
-                attackCount: 138,
-                season: String(season)
+                damage: damage - 120000,
+                players: 138,
+                evenCount: 2
               },
           replayCount: missing ? 0 : 4,
           topReplays: missing ? [] : [replay(0), replay(1)],

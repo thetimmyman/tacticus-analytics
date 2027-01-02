@@ -160,12 +160,13 @@ export function guideApi(mode: string) {
                     meta_team: team.team_name,
                     meta_team_id: team.id,
                     rarity_set,
-                    damage_p90: index === 2 ? null : damage,
-                    damage_p75: damage - 95000,
-                    damage_p50: damage - 194000,
-                    damage_avg: damage - 194000,
-                    attack_count: 136 - index * 58,
-                    season: '112'
+                    damage,
+                    low: damage - 95000,
+                    high: damage + 95000,
+                    players: 136 - index * 58,
+                    runs: 900 - index * 210,
+                    standing: index === 0 ? 'best' : 'behind',
+                    seasons: ['112']
                   }
                 })
               }))

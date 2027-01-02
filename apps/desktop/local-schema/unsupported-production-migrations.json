@@ -793,6 +793,11 @@
       "file": "20270102190000_external_replay_identity.sql",
       "reason": "production-app-schema",
       "detail": "Keys the hosted community replay library by recording; the local desktop has no replay library."
+    },
+    {
+      "file": "20270102200000_meta_atlas_evidence.sql",
+      "reason": "production-app-schema",
+      "detail": "Adds lineup evidence to the hosted raid aggregate; the local desktop has no cross-guild raid data."
     }
   ]
 }

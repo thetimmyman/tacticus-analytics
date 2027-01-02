@@ -38,21 +38,18 @@ function EncounterBenchmark({
 }) {
   const team = encounter.metaAtlasTopTeam
   if (!team || !team.units.length) return null
-  const benchmark = team.damageP90 ?? team.damageP75 ?? team.damageAvg
-  const measure =
-    team.damageP90 != null ? 'P90' : team.damageP75 != null ? 'P75' : 'Average'
   return (
     <section className="min-w-0 rounded-lg border border-(--card-border) bg-[color-mix(in_srgb,var(--primary)_5%,transparent)] p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <h3 className="text-sm font-semibold text-primary-wh40k">Meta Atlas</h3>
-        {benchmark != null && (
+        {team.damage != null && (
           <span
-            title={formatNumber(benchmark)}
+            title={formatNumber(Math.round(team.damage))}
             className="text-sm font-bold tabular-nums text-primary-wh40k"
           >
-            {formatDamage(benchmark)}{' '}
+            {formatDamage(team.damage)}{' '}
             <span className="text-xs font-medium text-secondary-wh40k">
-              {measure}
+              typical
             </span>
           </span>
         )}
@@ -60,13 +57,18 @@ function EncounterBenchmark({
       <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2">
         <MetaTeamBadge team={team} />
         <MiniTeam units={team.units} compact />
-        {team.attackCount != null && (
+        {team.players != null && (
           <span className="text-xs tabular-nums text-secondary-wh40k">
-            {formatNumber(team.attackCount)}{' '}
-            {team.attackCount === 1 ? 'attack' : 'attacks'}
+            {formatNumber(team.players)} players
           </span>
         )}
       </div>
+      {team.evenCount > 0 && (
+        <p className="mt-1.5 text-xs text-secondary-wh40k">
+          {team.evenCount} other{team.evenCount === 1 ? '' : 's'} may do just as
+          well.
+        </p>
+      )}
     </section>
   )
 }
