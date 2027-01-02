@@ -287,7 +287,7 @@ export function rankLineups(rows: EvidenceRow[]): FightComparison {
         ? 'few'
         : index === 0
           ? 'best'
-          : best.log - score.log < Z95 * Math.hypot(best.down, score.up)
+          : best.log - score.log <= Z95 * Math.hypot(best.down, score.up)
             ? 'even'
             : 'behind'
     const cautious =

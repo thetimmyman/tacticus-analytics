@@ -54,6 +54,7 @@ describe('GET /api/playbooks/[bossId]/teams', () => {
     query.ilike = vi.fn(() => query)
     query.order = vi.fn(() => query)
     query.limit = vi.fn(() => query)
+    query.range = vi.fn(() => query)
     query.gt = vi.fn(() => query)
     query.gte = vi.fn(() => query)
     query.not = vi.fn(() => query)

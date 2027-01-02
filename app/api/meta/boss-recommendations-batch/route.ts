@@ -292,12 +292,18 @@ async function latestSeason(
   supabase: ReturnType<typeof serviceDb>,
   bossTypes: string[]
 ): Promise<string | null> {
-  const { data } = await supabase
-    .from('meta_atlas_data')
-    .select('season')
-    .in('boss_type', bossTypes)
-    .order('season', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  return data?.season ?? null
+  // Seasons are text, so 99 sorts above 117: look at three digits first.
+  for (const digits of ['___', '__']) {
+    const { data, error } = await supabase
+      .from('meta_atlas_data')
+      .select('season')
+      .in('boss_type', bossTypes)
+      .like('season', digits)
+      .order('season', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (error) throw error
+    if (data) return data.season
+  }
+  return null
 }

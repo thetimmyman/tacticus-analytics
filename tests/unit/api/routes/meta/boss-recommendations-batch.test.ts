@@ -256,6 +256,8 @@ describe('POST /api/meta/boss-recommendations-batch', () => {
       chainable.not = vi.fn().mockReturnValue(chainable)
       chainable.order = vi.fn().mockReturnValue(chainable)
       chainable.limit = vi.fn().mockReturnValue(chainable)
+      chainable.range = vi.fn().mockReturnValue(chainable)
+      chainable.like = vi.fn().mockReturnValue(chainable)
       chainable.maybeSingle = vi
         .fn()
         .mockResolvedValue({ data: resolveData[0] ?? null, error: null })
@@ -317,6 +319,31 @@ describe('POST /api/meta/boss-recommendations-batch', () => {
       expect(body.results.Hive_Tyrant.unavailable_progressions).toEqual([
         'L3|0'
       ])
+    })
+
+    it('takes season 117 over 99 when none is asked for', async () => {
+      const season = { value: '' }
+      mockSupabase.from.mockImplementation((table: string) => {
+        if (table !== 'meta_atlas_data')
+          return createBossMappingMock(mockBossMappings)
+        const query = createChainableQueryMock(mockMetaAtlasData)
+        query.like = vi.fn((_column: string, pattern: string) => {
+          season.value = pattern === '___' ? '117' : '99'
+          return query
+        })
+        query.maybeSingle = vi.fn(async () => ({
+          data: { season: season.value },
+          error: null
+        }))
+        return query
+      })
+      const response = await POST(
+        new Request('http://localhost/api/meta/boss-recommendations-batch', {
+          method: 'POST',
+          body: JSON.stringify({ boss_types: ['Hive_Tyrant'] })
+        })
+      )
+      expect((await response.json()).filters.season).toBe('117')
     })
 
     it('returns batch recommendations for multiple boss types', async () => {

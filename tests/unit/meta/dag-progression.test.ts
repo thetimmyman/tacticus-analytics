@@ -76,6 +76,10 @@ class MockQuery {
     return this
   }
 
+  range(from: number, to: number) {
+    return this.limit(to - from + 1)
+  }
+
   maybeSingle() {
     return Promise.resolve(this.singleResult())
   }

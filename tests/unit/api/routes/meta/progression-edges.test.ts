@@ -55,6 +55,8 @@ function from(table: string) {
     not: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
+    range: vi.fn().mockReturnThis(),
+    like: vi.fn().mockReturnThis(),
     maybeSingle: async () => ({ data: data[0] ?? null, error: null }),
     single: async () => ({
       data: { display_name: 'Example', guild_code: 'Test' }

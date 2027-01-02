@@ -39,8 +39,12 @@ export function EncounterColumn({
   const fight = bossData?.fight
   const verdict = bossData && recs.length ? fightVerdict(bossData) : null
   const links = bossData && fightLinks(bossData)
-  const different = recs.find((rec) => rec.team_hash === fight?.alternative)
   const top = recs[0]
+  // Both are relative to the best lineup, which a filter can hide.
+  const bestShown = top?.evidence.standing === 'best'
+  const different = bestShown
+    ? recs.find((rec) => rec.team_hash === fight?.alternative)
+    : undefined
   const even = recs
     .filter((rec) => rec !== top && rec.evidence.standing === 'even')
     .slice(0, EVEN_SHOWN)
@@ -129,7 +133,7 @@ export function EncounterColumn({
           )}
           <FightSwaps
             lineup={top?.team_composition ?? ''}
-            swaps={fight?.swaps ?? []}
+            swaps={bestShown ? (fight?.swaps ?? []) : []}
             heroMappings={heroMappings}
           />
           {other && (

@@ -57,6 +57,19 @@ describe('rankLineups', () => {
     expect(order([row('A', 1000), row('B', 970)])[1]).toEqual(['B', 'even'])
   })
 
+  it('calls two identical results even, without any spread', () => {
+    const same = { typical_low: 1000, typical_high: 1000 }
+    expect(
+      order([
+        { ...row('A', 1000), ...same },
+        { ...row('B', 1000), ...same }
+      ])
+    ).toEqual([
+      ['A', 'best'],
+      ['B', 'even']
+    ])
+  })
+
   it('never ranks a lineup of under ten players, nor shows their number', () => {
     const { lineups } = rankLineups([
       row('Rare', 5000, { players: 9, guilds: 1 }),

@@ -1,6 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@tacticus/app-core/types'
-import { createComponentLogger } from '@/app/lib/logging'
 import { getSeasonLineup } from '@/app/lib/loki/season-configs'
 import {
   comparableSeasons,
@@ -10,12 +9,10 @@ import {
   type FightComparison
 } from './lineup-evidence'
 
-const logger = createComponentLogger('lib.meta.fight-evidence')
-
 /** First season with a captured lineup, so the first with known maps. */
 const OLDEST_SEASON = 99
 /** The API never returns more rows than this in one answer. */
-const MAX_ROWS = 10_000
+const PAGE_ROWS = 10_000
 
 const COLUMNS =
   'team_hash, team_composition, meta_team, season, attack_count, damage_avg, damage_p90, runs, kills, weak_runs, players, guilds, run_p10, run_p25, run_median, run_mean, power_median, reference_power, power_slope, typical_damage, typical_low, typical_high, boss_type, sub_boss_name, encounter_index, rarity_set'
@@ -58,25 +55,30 @@ export async function loadFights(
       bosses.set(earlier, (bosses.get(earlier) ?? new Set()).add(boss))
   }
 
-  const { data, error } = await supabase
-    .from('meta_atlas_data')
-    .select(COLUMNS)
-    .or(
-      [...bosses]
-        .map(
-          ([each, names]) =>
-            `and(season.eq.${quote(each)},boss_type.in.(${[...names].map(quote).join(',')}))`
-        )
-        .join(',')
+  const wanted = [...bosses]
+    .map(
+      ([each, names]) =>
+        `and(season.eq.${quote(each)},boss_type.in.(${[...names].map(quote).join(',')}))`
     )
-    .not('rarity_set', 'is', null)
-    // A fixed order, so a cut-off answer is at least always the same one.
-    .order('season', { ascending: false })
-    .limit(MAX_ROWS)
-  if (error) throw error
-  const rows = (data ?? []) as unknown as FightRow[]
-  if (rows.length >= MAX_ROWS)
-    logger.warn({ season, rows: rows.length }, 'Atlas evidence was cut off')
+    .join(',')
+  const rows: FightRow[] = []
+  for (;;) {
+    const { data, error } = await supabase
+      .from('meta_atlas_data')
+      .select(COLUMNS)
+      .or(wanted)
+      .not('rarity_set', 'is', null)
+      // A unique order, so no row is read twice or missed between pages.
+      .order('season', { ascending: false })
+      .order('boss_type')
+      .order('rarity_set')
+      .order('encounter_index')
+      .order('team_hash')
+      .range(rows.length, rows.length + PAGE_ROWS - 1)
+    if (error) throw error
+    rows.push(...((data ?? []) as unknown as FightRow[]))
+    if ((data?.length ?? 0) < PAGE_ROWS) break
+  }
 
   const grouped = new Map<string, FightRow[]>()
   for (const row of rows) {
