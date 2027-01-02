@@ -179,11 +179,11 @@ export function PersonalPotentialContent({
       )
       if (matchIndex >= 0) return matchIndex
     }
-    const targetDamage = rosterBestTeamInfo?.damage_p90
+    const targetDamage = rosterBestTeamInfo?.damage
     if (typeof targetDamage === 'number') {
       const damageSequence = [
-        rosterLowestTeamInfo.damage_p90,
-        ...steps.map((step) => step.new_damage_p90 ?? null)
+        rosterLowestTeamInfo.damage,
+        ...steps.map((step) => step.new_damage ?? null)
       ]
       let bestIndex = 0
       let bestDelta = Number.POSITIVE_INFINITY
@@ -311,7 +311,7 @@ export function PersonalPotentialContent({
   const pathBaseDamage =
     resolvedSourceMode === 'history'
       ? resolvedCurrentDamage
-      : (rosterLowestTeamInfo?.damage_p90 ?? resolvedCurrentDamage)
+      : (rosterLowestTeamInfo?.damage ?? resolvedCurrentDamage)
   const activeBadgeLabel =
     resolvedSourceMode === 'history'
       ? 'Current Team'
@@ -394,10 +394,9 @@ export function PersonalPotentialContent({
           </strong>{' '}
           reached{' '}
           {formatNumber(
-            data.best_buildable_info!.damage_p90 -
-              data.current_team_info!.damage_p90
+            data.best_buildable_info!.damage - data.current_team_info!.damage
           )}{' '}
-          more P90 damage.{' '}
+          more damage with typical play.{' '}
           {resolvedDeployableIsSuitable
             ? 'Open My roster to compare.'
             : 'Some units may need upgrades. Check My roster to compare.'}

@@ -1,3 +1,4 @@
+import type { FightComparison, RankedLineup } from './lineup-evidence'
 import type {
   OwnershipState,
   StrengthState,
@@ -46,4 +47,24 @@ export type MetaTeamProgression = {
   total_damage_increase: number
   worst_state: MetaTeamProgressionState | null
   is_buildable: boolean
+}
+
+/** One lineup of one fight, best first, with the battles behind its place. */
+export interface BossRecommendation extends RankedLineup {
+  rarity_set: string
+  sub_boss_name: string | null
+  encounter_index: number
+  season: string
+  boss_type: string
+}
+
+/** What the lineups of one fight were compared on. */
+export interface FightSummary extends Omit<FightComparison, 'lineups'> {
+  /** Board id such as GB_Magnus_04; null when the map is not known. */
+  map: string | null
+  /** Seasons that supplied battles, newest first. */
+  seasons: string[]
+  lineup_count: number
+  /** Lineups the data cannot tell from the best one. */
+  even_count: number
 }

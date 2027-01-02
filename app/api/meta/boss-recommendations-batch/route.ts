@@ -1,6 +1,6 @@
 import { DagBatch } from '@/app/lib/meta/dag-progression/batch'
 import { loadFights, type Fight } from '@/app/lib/meta/fight-evidence'
-import { type RankedLineup } from '@/app/lib/meta/lineup-evidence'
+import type { BossRecommendation, FightSummary } from '@/app/lib/meta/types'
 import { NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
 import {
@@ -19,21 +19,6 @@ import { withErrorHandler } from '@/app/lib/middleware/errorHandler'
 import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
-
-/** One lineup of one fight, best first, with the battles behind its place. */
-export interface BossRecommendation extends RankedLineup {
-  rarity_set: string
-  sub_boss_name: string | null
-  encounter_index: number
-  season: string
-  boss_type: string
-}
-
-/** What the lineups of one fight were compared on. */
-export type FightSummary = Pick<
-  Fight,
-  'map' | 'seasons' | 'reference_power' | 'alternative' | 'swaps'
-> & { lineup_count: number }
 
 interface BossDataResult {
   boss_type: string
@@ -182,7 +167,10 @@ export const POST = withErrorHandler(async (request: Request) => {
         reference_power,
         alternative,
         swaps,
-        lineup_count: enough.length
+        lineup_count: enough.length,
+        even_count: enough.filter(
+          (lineup) => lineup.evidence.standing === 'even'
+        ).length
       }
       for (const lineup of shown)
         result.recommendations.push({

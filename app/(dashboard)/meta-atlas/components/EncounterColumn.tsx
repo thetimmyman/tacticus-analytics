@@ -1,12 +1,26 @@
 'use client'
 
 import { useId, useState } from 'react'
+import Link from 'next/link'
 import { ChevronDown } from 'lucide-react'
 import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
-import type { BossData } from '../types'
-import { TeamCard } from './TeamCard'
+import type { BossData, BossRecommendation } from '../types'
 import type { HeroMapping } from '../utils/hero-mapping'
+import {
+  damageAxis,
+  fightLinks,
+  fightVerdict,
+  mapLabel,
+  seasonsLabel
+} from '../utils/fight-verdict'
+import { FightSwaps } from './FightSwaps'
+import { TeamCard } from './TeamCard'
+
+/** Lineups shown before the rest is asked for. */
+const SHOWN = 3
+const linkClass =
+  'inline-flex min-h-11 items-center text-sm font-medium text-(--accent) underline-offset-4 hover:underline'
 
 export function EncounterColumn({
   bossData,
@@ -20,9 +34,31 @@ export function EncounterColumn({
   const [expanded, setExpanded] = useState(false)
   const id = useId()
   const recs = bossData?.recommendations ?? []
-  const extra = recs.length - 3
   const name = bossData ? getBossDisplayName(bossData.boss_name) : ''
-  const first = recs[0]?.damage_p90
+  const fight = bossData?.fight
+  const verdict = bossData && recs.length ? fightVerdict(bossData) : null
+  const links = bossData && fightLinks(bossData)
+  const axis = damageAxis(recs)
+  const different = recs.find((rec) => rec.team_hash === fight?.alternative)
+  const first = recs.slice(0, SHOWN)
+  // A different team is the way out for players without the top heroes.
+  if (different && !first.includes(different)) first[SHOWN - 1] = different
+  const rest = recs.filter((rec) => !first.includes(rec))
+  const card = (rec: BossRecommendation) => (
+    <TeamCard
+      key={rec.team_hash}
+      rec={rec}
+      axis={axis}
+      heroMappings={heroMappings}
+      note={
+        rec === different
+          ? rec.evidence.standing === 'even'
+            ? 'Different team, may be just as good'
+            : `Different team, ${Math.round((1 - (rec.evidence.share ?? 1)) * 100)}% behind`
+          : undefined
+      }
+    />
+  )
   return (
     <section className="min-w-0 space-y-2" aria-labelledby={id}>
       <h3
@@ -45,24 +81,25 @@ export function EncounterColumn({
           {name && ` · ${name}`}
         </span>
       </h3>
-      {recs.length === 0 ? (
+      {!verdict ? (
         <div className="rounded-lg border border-dashed border-(--card-border) p-3 text-sm text-secondary-wh40k">
           No matching lineups
         </div>
       ) : (
         <>
-          <div className="space-y-2">
-            {recs.slice(0, 3).map((rec, index) => (
-              <TeamCard
-                key={rec.team_hash}
-                rec={rec}
-                rank={index + 1}
-                leadingDamage={first}
-                heroMappings={heroMappings}
-              />
-            ))}
+          <div>
+            <p className="text-sm leading-snug text-primary-wh40k">
+              <strong>{verdict.headline}.</strong> {verdict.detail}
+            </p>
+            <p className="mt-0.5 text-xs text-secondary-wh40k">
+              {[mapLabel(fight?.map), seasonsLabel(fight?.seasons)]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
           </div>
-          {extra > 0 && (
+          <div className="space-y-2">{first.map(card)}</div>
+          <FightSwaps swaps={fight?.swaps ?? []} heroMappings={heroMappings} />
+          {rest.length > 0 && (
             <>
               <button
                 type="button"
@@ -72,8 +109,8 @@ export function EncounterColumn({
                 aria-controls={id + '-extra'}
               >
                 {expanded
-                  ? 'Show top 3'
-                  : `Show ${extra} more lineup${extra === 1 ? '' : 's'}`}
+                  ? 'Show fewer lineups'
+                  : `Show ${rest.length} more lineup${rest.length === 1 ? '' : 's'}`}
                 <span className="sr-only">
                   {' '}
                   for {encounterLabel} {name}
@@ -84,20 +121,23 @@ export function EncounterColumn({
                 />
               </button>
               <div id={id + '-extra'} className="space-y-2" hidden={!expanded}>
-                {expanded &&
-                  recs
-                    .slice(3)
-                    .map((rec, index) => (
-                      <TeamCard
-                        key={rec.team_hash}
-                        rec={rec}
-                        rank={index + 4}
-                        leadingDamage={first}
-                        heroMappings={heroMappings}
-                      />
-                    ))}
+                {expanded && rest.map(card)}
               </div>
             </>
+          )}
+          {links && (
+            <div className="flex flex-wrap gap-x-4">
+              {links.replays && (
+                <Link className={linkClass} href={links.replays}>
+                  Find replays
+                  <span className="sr-only"> of {name}</span>
+                </Link>
+              )}
+              <Link className={linkClass} href={links.playbook}>
+                Open playbook
+                <span className="sr-only"> for {name}</span>
+              </Link>
+            </div>
           )}
         </>
       )}

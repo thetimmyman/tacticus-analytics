@@ -21,7 +21,7 @@ export function previewLineup(fight: BossData, hasHistory: boolean) {
     return {
       label: 'Most used',
       composition: used,
-      damage: fight.current_team_info?.damage_p90
+      damage: fight.current_team_info?.damage
     }
   const available =
     fight.best_buildable_info?.composition || fight.best_buildable_team
@@ -29,21 +29,21 @@ export function previewLineup(fight: BossData, hasHistory: boolean) {
     return {
       label: 'From your roster',
       composition: available,
-      damage: fight.best_buildable_info?.damage_p90
+      damage: fight.best_buildable_info?.damage
     }
   const target = fight.target_team_info?.composition || fight.target_team
   if (target)
     return {
       label: 'Target lineup',
       composition: target,
-      damage: fight.target_team_info?.damage_p90
+      damage: fight.target_team_info?.damage
     }
   const top = fight.recommendations[0]
   if (top?.team_composition)
     return {
       label: 'Global example',
       composition: top.team_composition,
-      damage: top.damage_p90
+      damage: top.planning_damage
     }
   return null
 }

@@ -4,7 +4,7 @@ import { createComponentLogger } from '@/app/lib/logging'
 import { getSeasonLineup } from '@/app/lib/loki/season-configs'
 import {
   comparableSeasons,
-  compareLineups,
+  rankLineups,
   fightKey,
   type EvidenceRow,
   type FightComparison
@@ -95,7 +95,7 @@ export async function loadFights(
   for (const [key, group] of grouped) {
     const first = group[0]!
     fights.set(key, {
-      ...compareLineups(group),
+      ...rankLineups(group),
       boss_type: first.boss_type,
       rarity_set: first.rarity_set!,
       encounter_index: first.encounter_index ?? 0,

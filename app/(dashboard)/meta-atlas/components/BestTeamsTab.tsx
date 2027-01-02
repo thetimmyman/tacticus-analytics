@@ -54,7 +54,7 @@ export function BestTeamsTab(props: BestTeamsTabProps) {
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <p className="hidden text-sm text-secondary-wh40k sm:block">
           {density === 'compact' ? 'Top lineup per fight' : 'Lineups per fight'}{' '}
-          · Ranked by P90 damage
+          · Ranked by typical damage
         </p>
         <div
           role="group"

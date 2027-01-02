@@ -15,8 +15,8 @@ import type {
 } from '@/app/(dashboard)/meta-atlas/types'
 
 const progressions = [
-  { meta_team: 'AdMech', target_team: { damage_p90: 120 } },
-  { meta_team: 'Neuro', target_team: { damage_p90: 180 } }
+  { meta_team: 'AdMech', target_team: { damage: 120 } },
+  { meta_team: 'Neuro', target_team: { damage: 180 } }
 ] as MetaTeamProgression[]
 
 describe('personal potential model', () => {
@@ -67,13 +67,13 @@ describe('Plan comparisons', () => {
   const first = {
     id: 'source',
     composition: 'One, Two',
-    damage_p90: 400000,
+    damage: 400000,
     meta_team: 'A'
   }
   const target = {
     id: 'target',
     composition: 'Two, Three',
-    damage_p90: 510000,
+    damage: 510000,
     meta_team: 'B'
   }
   const data: BossData = {
@@ -95,7 +95,7 @@ describe('Plan comparisons', () => {
   const unavailable: MetaTeamProgression = {
     meta_team: 'C',
     best_buildable_team: null,
-    target_team: { ...target, id: 'other', meta_team: 'C', damage_p90: 615000 },
+    target_team: { ...target, id: 'other', meta_team: 'C', damage: 615000 },
     lowest_buildable_team: null,
     upgrade_path: [],
     is_buildable: false,
@@ -126,7 +126,7 @@ describe('Plan comparisons', () => {
         {
           team_composition: 'Another lineup',
           team_hash: 'other',
-          damage_p90: 720000
+          damage: 720000
         } as BossRecommendation
       ]
     }

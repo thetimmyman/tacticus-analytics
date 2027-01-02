@@ -214,7 +214,7 @@ function seasonsDisagree(estimates: Estimate[]): boolean {
  * Compares all lineups of one fight. `rows` may span several seasons, but every
  * row must come from the same boss, stage, encounter and map.
  */
-export function compareLineups(rows: EvidenceRow[]): FightComparison {
+export function rankLineups(rows: EvidenceRow[]): FightComparison {
   const seasons = [...new Set(rows.map((row) => row.season))].sort(newestFirst)
   const newest = seasons[0]
   if (!newest)

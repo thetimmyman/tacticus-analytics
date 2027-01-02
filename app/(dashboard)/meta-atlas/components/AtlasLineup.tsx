@@ -9,13 +9,16 @@ type HeroMappings = Map<string, HeroMapping>
 /** 36px is the smallest identifiable size that fits six slots in 320px; steps up at `sm`/`xl`. */
 const HERO_TILE = 'h-9 w-9 sm:h-10 sm:w-10 xl:h-12 xl:w-12'
 
-function HeroTile({
+export function HeroTile({
   name,
-  heroMappings
+  heroMappings,
+  small = false
 }: {
   name: string
   heroMappings: HeroMappings
+  small?: boolean
 }) {
+  const size = small ? 'size-8' : HERO_TILE
   const mapping = resolveHeroMapping(name, heroMappings)
   const displayName = mapping?.display_name || name
 
@@ -24,12 +27,12 @@ function HeroTile({
       src={mapping.web_icon_url}
       alt={displayName}
       title={displayName}
-      className={`${HERO_TILE} shrink-0 rounded-md border border-(--card-border) bg-(--bg-secondary) object-cover`}
+      className={`${size} shrink-0 rounded-md border border-(--card-border) bg-(--bg-secondary) object-cover`}
       loading="lazy"
     />
   ) : (
     <div
-      className={`${HERO_TILE} shrink-0 rounded-md border border-(--card-border) bg-(--hover-bg) flex items-center justify-center text-xs font-bold text-secondary-wh40k`}
+      className={`${size} shrink-0 rounded-md border border-(--card-border) bg-(--hover-bg) flex items-center justify-center text-xs font-bold text-secondary-wh40k`}
       title={name}
     >
       {name.slice(0, 2).toUpperCase()}

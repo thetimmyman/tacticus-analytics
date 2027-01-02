@@ -9,7 +9,8 @@ import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { getMetaTeamColorClasses } from '@/app/lib/meta/meta-team-styling'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import type { MetaFilterControls } from './MetaFilterBar'
-import { ConfidenceChip } from './ConfidenceChip'
+import { PlayersChip } from './TeamCard'
+import { fightVerdict } from '../utils/fight-verdict'
 import type { BossData, MetaFilters } from '../types'
 import type { HeroMapping } from '../utils/hero-mapping'
 
@@ -50,6 +51,8 @@ function CompactEncounter({
   const topRec = data.recommendations[0]
   if (!topRec) return null
   const prime = data.encounter_index > 0
+  const verdict = fightVerdict(data)
+  const { typical, recorded } = topRec.evidence
   return (
     <div className="flex min-w-0 flex-col gap-2 p-2 sm:p-(--kit-pad)">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 lg:min-h-8">
@@ -70,9 +73,15 @@ function CompactEncounter({
             {getBossDisplayName(data.boss_name)}
           </span>
         )}
-        <ConfidenceChip attackCount={topRec.attack_count} className="ml-auto" />
+        <span className="ml-auto">
+          <PlayersChip rec={topRec} />
+        </span>
       </div>
       <AtlasLineup rec={topRec} heroMappings={heroMappings} />
+      <p className="text-xs leading-snug text-secondary-wh40k">
+        <strong className="text-primary-wh40k">{verdict.headline}.</strong>{' '}
+        {verdict.detail}
+      </p>
       <div className="mt-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-(--card-border) pt-2 text-xs text-secondary-wh40k tabular-nums">
         {topRec.meta_team && (
           <span
@@ -81,16 +90,10 @@ function CompactEncounter({
             {topRec.meta_team}
           </span>
         )}
-        <span>
-          Avg{' '}
-          <b className="text-primary-wh40k">
-            {formatNumber(Math.round(topRec.damage_avg))}
-          </b>
-        </span>
-        <span title="90th percentile damage">
-          P90{' '}
+        <span className="ml-auto">
+          {typical ? 'Typical hit' : 'Median hit'}{' '}
           <b className="text-sm text-primary-wh40k">
-            {formatNumber(Math.round(topRec.damage_p90))}
+            {formatNumber(Math.round(typical ?? recorded.median ?? 0))}
           </b>
         </span>
       </div>

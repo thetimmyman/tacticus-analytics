@@ -131,9 +131,9 @@ export function UpgradePathMetro({
 
   const baselineTeam = currentTeam ?? displaySteps[0]?.from_team ?? null
   const inferredBaselineDamage =
-    displaySteps[0]?.new_damage_p90 != null &&
+    displaySteps[0]?.new_damage != null &&
     displaySteps[0]?.damage_increase != null
-      ? displaySteps[0].new_damage_p90 - displaySteps[0].damage_increase
+      ? displaySteps[0].new_damage - displaySteps[0].damage_increase
       : null
   const baselineDamage = currentDamage ?? inferredBaselineDamage ?? null
 
@@ -165,7 +165,7 @@ export function UpgradePathMetro({
       key: `${step.step_index}-${index}`,
       label: isFinal ? 'Optimal' : `Step ${index + 1}`,
       composition: stepComposition || null,
-      damage: step.new_damage_p90 ?? targetDamage ?? null,
+      damage: step.new_damage ?? targetDamage ?? null,
       step,
       isFinal
     })
@@ -200,8 +200,8 @@ export function UpgradePathMetro({
   const hasOwnershipInfo = displaySteps.some((step) => step.is_owned !== null)
   const nextBestIndex = displaySteps.findIndex((step) => {
     if (hasOwnershipInfo && step.is_owned !== true) return false
-    if (currentDamage != null && step.new_damage_p90 != null) {
-      return step.new_damage_p90 > currentDamage
+    if (currentDamage != null && step.new_damage != null) {
+      return step.new_damage > currentDamage
     }
     return true
   })

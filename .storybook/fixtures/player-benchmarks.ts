@@ -28,9 +28,13 @@ export async function benchmarkExample(
   const references: AtlasBenchmark[] = []
   const records = bosses.flatMap((b) =>
     b.recommendations
-      .filter((r) => r.attack_count > 20)
+      .filter((r) => r.evidence.runs > 20)
       .map((r) => ({
         ...r,
+        attack_count: r.evidence.runs,
+        damage_avg: r.evidence.recorded.mean ?? 0,
+        damage_p75: (r.evidence.recorded.mean ?? 0) * 1.2,
+        damage_p90: r.evidence.recorded.p90,
         boss_name: r.sub_boss_name || b.boss_name,
         boss_type: b.boss_type
       }))

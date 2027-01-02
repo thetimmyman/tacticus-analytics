@@ -26,19 +26,22 @@ export function AtlasGuide() {
         </summary>
         <div className="mb-3 grid gap-(--kit-gap) lg:grid-cols-3">
           <p>
-            Best Teams uses anonymous results from participating guilds. Each
-            lineup has at least 10 recorded attacks against that opponent at
-            that stage.
+            <strong className="text-primary-wh40k">Typical damage</strong> is
+            what an ordinary player deals with the lineup at this fight’s usual
+            hero power. We take out how strong each player and their heroes are,
+            so a lineup doesn’t win because strong players like it.
           </p>
           <p>
-            <strong className="text-primary-wh40k">P90</strong> is the damage at
-            the 90th percentile. Roughly one attack in ten reaches or exceeds
-            it. Check the average to see how the lineup usually performs.
+            <strong className="text-primary-wh40k">The bar</strong> shows the
+            likely range. Bars that overlap a lot mean the data can’t tell the
+            lineups apart, so bring the one you have built. Lineups used by
+            under 10 players are never ranked.
           </p>
           <p>
-            <strong className="text-primary-wh40k">Sample size</strong> counts
-            attacks. Under 30 is a small sample, 30–99 is medium and 100 or more
-            is large. More attacks give a steadier picture.
+            <strong className="text-primary-wh40k">The data</strong> is real
+            raid hits from participating guilds, weak ones included, with no
+            simulated results. We add up to five seasons, but only when the
+            boss, stage and map were the same.
           </p>
         </div>
       </details>

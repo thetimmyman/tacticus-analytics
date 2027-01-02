@@ -37,7 +37,7 @@ export function PersonalPotentialMetaTeamSelect({
               <option key={key} value={key}>
                 #{rankings.get(key)} {team.meta_team || 'Custom team'}
                 {team.target_team
-                  ? ` · ${formatNumber(team.target_team.damage_p90)} P90`
+                  ? ` · ${formatNumber(team.target_team.damage)}`
                   : ''}
               </option>
             )

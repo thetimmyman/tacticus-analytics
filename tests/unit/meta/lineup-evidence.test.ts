@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   comparableSeasons,
-  compareLineups,
+  rankLineups,
   type EvidenceRow
 } from '@/app/lib/meta/lineup-evidence'
 
@@ -35,12 +35,12 @@ const row = (
   ...extra
 })
 const order = (rows: EvidenceRow[]) =>
-  compareLineups(rows).lineups.map((lineup) => [
+  rankLineups(rows).lineups.map((lineup) => [
     lineup.team_hash,
     lineup.evidence.standing
   ])
 
-describe('compareLineups', () => {
+describe('rankLineups', () => {
   it('ranks on typical damage, not on the best runs', () => {
     expect(
       order([
@@ -58,7 +58,7 @@ describe('compareLineups', () => {
   })
 
   it('never ranks a lineup of under ten players, nor shows their number', () => {
-    const { lineups } = compareLineups([
+    const { lineups } = rankLineups([
       row('Rare', 5000, { players: 9, guilds: 1 }),
       row('Known', 1000)
     ])
@@ -75,7 +75,7 @@ describe('compareLineups', () => {
 
   it('keeps rows without evidence, unranked', () => {
     const bare = row('Old', null, { players: null, runs: null })
-    const { lineups } = compareLineups([bare])
+    const { lineups } = rankLineups([bare])
     expect(lineups[0]!.evidence).toMatchObject({ standing: 'few', runs: 60 })
     expect(lineups[0]!.planning_damage).toBe(500)
   })
@@ -86,7 +86,7 @@ describe('compareLineups', () => {
   })
 
   it('weights seasons equally, however many battles each has', () => {
-    const { lineups } = compareLineups([
+    const { lineups } = rankLineups([
       row('A', 1000, { runs: 5000 }),
       row('A', 4000, { season: '5', runs: 10 })
     ])
@@ -99,7 +99,7 @@ describe('compareLineups', () => {
   })
 
   it('brings an older season to the newest hero power', () => {
-    const { lineups } = compareLineups([
+    const { lineups } = rankLineups([
       row('A', 1000),
       row('A', 500, { season: '5', reference_power: 500 })
     ])
@@ -111,7 +111,7 @@ describe('compareLineups', () => {
 
   it('does not hold a general rise in damage against an older lineup', () => {
     const old = { season: '5' }
-    const { lineups } = compareLineups([
+    const { lineups } = rankLineups([
       ...['A', 'B', 'C'].flatMap((team, i) => [
         row(team, 1000 - i * 200),
         row(team, (1000 - i * 200) / 2, old)
@@ -127,7 +127,7 @@ describe('compareLineups', () => {
 
   it('finds one-unit swaps and a genuinely different team', () => {
     const team = (team_composition: string) => ({ team_composition })
-    const result = compareLineups([
+    const result = rankLineups([
       row('Best', 1000, team('A, B, C, D, E + M')),
       row('Hero', 900, team('A, B, C, D, F + M')),
       row('Mow', 800, team('A, B, C, D, E + N')),
@@ -155,7 +155,7 @@ describe('compareLineups', () => {
   })
 
   it('has an answer for a fight without battles', () => {
-    expect(compareLineups([])).toMatchObject({ lineups: [], alternative: null })
+    expect(rankLineups([])).toMatchObject({ lineups: [], alternative: null })
   })
 })
 

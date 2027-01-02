@@ -6,6 +6,7 @@ import type {
   BossData,
   BossRecommendation,
   CurrentSeasonBoss,
+  FightSummary,
   MetaTeamProgression,
   TeamInfo,
   UpgradeStep
@@ -80,6 +81,7 @@ async function fetchBossRecommendationsBatch(
       boss_type: string
       boss_name: string
       recommendations: BossRecommendation[]
+      fights?: Record<string, FightSummary>
       error: string | null
       unavailable_progressions?: string[]
       progressions?: Record<
@@ -250,6 +252,7 @@ async function fetchBossRecommendationsBatch(
         rarity_set: raritySet,
         encounter_index: encounterIndex,
         recommendations: recs,
+        fight: result.fights?.[groupProgressionKey] ?? null,
         loading: false,
         error: result.error,
         ...upgradePayload
