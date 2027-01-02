@@ -7,7 +7,7 @@ import type {
 export type TeamInfo = {
   id: string
   composition: string
-  damage_p90: number
+  damage: number
   meta_team: string | null
 }
 
@@ -22,7 +22,7 @@ export type UpgradeStep = {
   damage_increase: number
   damage_gain: number
   percent_increase: number
-  new_damage_p90: number
+  new_damage: number
   meta_team: string | null
   is_owned: boolean | null
   ownership_state?: OwnershipState | null

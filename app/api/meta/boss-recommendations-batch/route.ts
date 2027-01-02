@@ -1,4 +1,6 @@
 import { DagBatch } from '@/app/lib/meta/dag-progression/batch'
+import { loadFights, type Fight } from '@/app/lib/meta/fight-evidence'
+import { type RankedLineup } from '@/app/lib/meta/lineup-evidence'
 import { NextResponse } from 'next/server'
 import { db, serviceDb } from '@/app/lib/db'
 import {
@@ -18,26 +20,27 @@ import { Errors, rethrowIfAppError } from '@/app/lib/errors/AppError'
 import { requireSessionUser } from '@/app/lib/api/session-user'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 
-export interface BossRecommendation {
-  team_hash: string
-  team_composition: string
-  meta_team: string | null
-  rarity_set: string | null
+/** One lineup of one fight, best first, with the battles behind its place. */
+export interface BossRecommendation extends RankedLineup {
+  rarity_set: string
   sub_boss_name: string | null
   encounter_index: number
-  damage_p90: number
-  damage_p75: number
-  damage_max: number
-  damage_avg: number
-  attack_count: number
   season: string
   boss_type: string
 }
+
+/** What the lineups of one fight were compared on. */
+export type FightSummary = Pick<
+  Fight,
+  'map' | 'seasons' | 'reference_power' | 'alternative' | 'swaps'
+> & { lineup_count: number }
 
 interface BossDataResult {
   boss_type: string
   boss_name: string
   recommendations: BossRecommendation[]
+  /** By rarity set and encounter, such as "M3|0". */
+  fights: Record<string, FightSummary>
   error: string | null
   unavailable_progressions?: string[]
   progressions?: Record<string, DagProgressionResult>
@@ -56,8 +59,6 @@ interface BossDataResult {
   upgrade_path?: DagProgressionResult['upgrade_path']
   upgrade_path_from_history?: DagProgressionResult['upgrade_path_from_history']
   upgrade_path_from_roster?: DagProgressionResult['upgrade_path_from_roster']
-  upgrade_paths?: DagProgressionResult['upgrade_paths']
-  progression_path?: DagProgressionResult['progression_path']
   total_damage_increase?: DagProgressionResult['total_damage_increase']
   total_damage_increase_from_history?: DagProgressionResult['total_damage_increase_from_history']
   total_damage_increase_from_roster?: DagProgressionResult['total_damage_increase_from_roster']
@@ -83,7 +84,7 @@ export const POST = withErrorHandler(async (request: Request) => {
     const body = await request.json()
     const {
       boss_types,
-      season,
+      season: requestedSeason,
       min_attacks = 20,
       limit = 20,
       roster,
@@ -117,45 +118,17 @@ export const POST = withErrorHandler(async (request: Request) => {
 
     const supabase = serviceDb()
 
-    let query = supabase
-      .from('meta_atlas_data')
-      .select(
-        'team_hash, team_composition, meta_team, rarity_set, sub_boss_name, boss_type, encounter_index, damage_p90, damage_p75, damage_max, damage_avg, attack_count, season'
-      )
-      .in('boss_type', boss_types)
-      .gte('attack_count', min_attacks)
-
+    const season = requestedSeason ?? (await latestSeason(supabase, boss_types))
+    let fights = new Map<string, Fight>()
     if (season) {
-      query = query.eq('season', season)
-    }
-
-    const { data: rawData, error } = await query
-      .order('boss_type')
-      .order('rarity_set')
-      .order('damage_p90', { ascending: false })
-
-    type MetaAtlasRow = {
-      team_hash: string
-      team_composition: string | null
-      meta_team: string | null
-      rarity_set: string | null
-      sub_boss_name: string
-      boss_type: string
-      encounter_index: number
-      damage_p90: number | null
-      damage_p75: number | null
-      damage_max: number | null
-      damage_avg: number | null
-      attack_count: number | null
-      season: string
-    }
-    const data = rawData as unknown as MetaAtlasRow[] | null
-
-    if (error) {
-      logger.error({ error }, 'Batch boss recommendations error')
-      throw Errors.fromResponse(500, {
-        error: 'Failed to fetch recommendations'
-      })
+      try {
+        fights = await loadFights(supabase, season, boss_types)
+      } catch (error) {
+        logger.error({ error }, 'Batch boss recommendations error')
+        throw Errors.fromResponse(500, {
+          error: 'Failed to fetch recommendations'
+        })
+      }
     }
 
     const { data: bossMappings } = await supabase
@@ -182,40 +155,44 @@ export const POST = withErrorHandler(async (request: Request) => {
         boss_type: bossType,
         boss_name: displayName,
         recommendations: [],
+        fights: {},
         error: null
       })
     }
 
-    const teamCountsByBossRarity = new Map<string, number>()
-
-    for (const row of data || []) {
-      const result = resultsByBoss.get(row.boss_type)
+    for (const fight of fights.values()) {
+      const result = resultsByBoss.get(fight.boss_type)
       if (!result) continue
-
-      const encounterIndex = row.encounter_index ?? 0
-
-      const countKey = `${row.boss_type}|${row.rarity_set}|${encounterIndex}`
-      const currentCount = teamCountsByBossRarity.get(countKey) || 0
-
-      if (currentCount >= limit) continue
-
-      teamCountsByBossRarity.set(countKey, currentCount + 1)
-
-      result.recommendations.push({
-        team_hash: row.team_hash,
-        team_composition: row.team_composition ?? '',
-        meta_team: row.meta_team,
-        rarity_set: row.rarity_set,
-        sub_boss_name: row.sub_boss_name,
-        encounter_index: encounterIndex,
-        damage_p90: row.damage_p90 ?? 0,
-        damage_p75: row.damage_p75 ?? 0,
-        damage_max: row.damage_max ?? 0,
-        damage_avg: row.damage_avg ?? 0,
-        attack_count: row.attack_count ?? 0,
-        season: row.season,
-        boss_type: row.boss_type
-      })
+      // A lineup the summary points at is sent even when it ranks lower.
+      const named = new Set([
+        fight.alternative,
+        ...fight.swaps.map((swap) => swap.team_hash)
+      ])
+      const enough = fight.lineups.filter(
+        (lineup) => lineup.evidence.runs >= min_attacks
+      )
+      const shown = enough.filter(
+        (lineup, index) => index < limit || named.has(lineup.team_hash)
+      )
+      if (shown.length === 0) continue
+      const { map, seasons, reference_power, alternative, swaps } = fight
+      result.fights[`${fight.rarity_set}|${fight.encounter_index}`] = {
+        map,
+        seasons,
+        reference_power,
+        alternative,
+        swaps,
+        lineup_count: enough.length
+      }
+      for (const lineup of shown)
+        result.recommendations.push({
+          ...lineup,
+          rarity_set: fight.rarity_set,
+          sub_boss_name: fight.sub_boss_name,
+          encounter_index: fight.encounter_index,
+          season: season!,
+          boss_type: fight.boss_type
+        })
     }
 
     const hasRoster = Array.isArray(rosterList) && rosterList.length > 0
@@ -225,18 +202,17 @@ export const POST = withErrorHandler(async (request: Request) => {
       const batch = new DagBatch(
         supabase,
         rosterList,
-        Array.from(
-          teamCountsByBossRarity.keys(),
-          (key) => key.split('|')[1] ?? ''
-        )
+        Array.from(fights.values(), (fight) => fight.rarity_set)
       )
-      for (const countKey of teamCountsByBossRarity.keys()) {
-        const [bossType, raritySet, encounterIndexRaw] = countKey.split('|')
-        if (!bossType || !raritySet || !encounterIndexRaw) continue
-        const encounterIndex = Number(encounterIndexRaw)
-        if (!Number.isFinite(encounterIndex)) continue
+      if (season) batch.useFights(season, boss_types, fights)
+      for (const fight of fights.values()) {
+        const {
+          boss_type: bossType,
+          rarity_set: raritySet,
+          encounter_index: encounterIndex
+        } = fight
         const result = resultsByBoss.get(bossType)
-        if (!result) continue
+        if (!result?.fights[`${raritySet}|${encounterIndex}`]) continue
 
         const currentTeam = currentTeamsLookup.get(bossType)
         const hasMatchingHistory =
@@ -296,8 +272,6 @@ export const POST = withErrorHandler(async (request: Request) => {
           result.upgrade_path_from_history =
             progression.upgrade_path_from_history
           result.upgrade_path_from_roster = progression.upgrade_path_from_roster
-          result.upgrade_paths = progression.upgrade_paths
-          result.progression_path = progression.progression_path
           result.total_damage_increase = progression.total_damage_increase
           result.total_damage_increase_from_history =
             progression.total_damage_increase_from_history
@@ -328,3 +302,17 @@ export const POST = withErrorHandler(async (request: Request) => {
     throw Errors.fromResponse(500, { error: 'Failed to fetch recommendations' })
   }
 })
+
+async function latestSeason(
+  supabase: ReturnType<typeof serviceDb>,
+  bossTypes: string[]
+): Promise<string | null> {
+  const { data } = await supabase
+    .from('meta_atlas_data')
+    .select('season')
+    .in('boss_type', bossTypes)
+    .order('season', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  return data?.season ?? null
+}

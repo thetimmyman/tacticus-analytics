@@ -1473,12 +1473,6 @@
       "reason": "Native behavior and installed parity evidence pending; no approved exclusion."
     },
     {
-      "source": "app/api/meta/boss-recommendations/route.ts",
-      "kind": "API",
-      "status": "blocked",
-      "reason": "Native behavior and installed parity evidence pending; no approved exclusion."
-    },
-    {
       "source": "app/api/meta/filters/route.ts",
       "kind": "API",
       "status": "blocked",

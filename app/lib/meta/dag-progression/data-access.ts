@@ -41,7 +41,7 @@ export async function fetchCurrentTeam(
   let query = supabase
     .from('meta_atlas_data')
     .select(
-      'team_hash, team_composition, meta_team, damage_p90, attack_count, boss_type, boss_unit_id, encounter_index, rarity_set, season'
+      'team_hash, team_composition, meta_team, damage:run_median, attack_count, boss_type, boss_unit_id, encounter_index, rarity_set, season'
     )
     .gte('attack_count', input.minAttacks)
 
@@ -71,7 +71,7 @@ export async function fetchCurrentTeam(
   }
 
   const { data, error } = await query
-    .order('damage_p90', { ascending: false })
+    .order('attack_count', { ascending: false })
     .limit(1)
     .maybeSingle()
 
@@ -91,7 +91,7 @@ export async function fetchCurrentTeam(
   const fallbackQuery = supabase
     .from('meta_atlas_data')
     .select(
-      'team_hash, team_composition, meta_team, damage_p90, attack_count, boss_type, boss_unit_id, encounter_index, rarity_set, season'
+      'team_hash, team_composition, meta_team, damage:run_median, attack_count, boss_type, boss_unit_id, encounter_index, rarity_set, season'
     )
     .eq('team_composition', normalizeTeamComposition(input.currentTeam))
 
@@ -112,7 +112,7 @@ export async function fetchCurrentTeam(
   }
 
   const { data: fallbackData, error: fallbackError } = await fallbackQuery
-    .order('damage_p90', { ascending: false })
+    .order('attack_count', { ascending: false })
     .limit(1)
     .maybeSingle()
 

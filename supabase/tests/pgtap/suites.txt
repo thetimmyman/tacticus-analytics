@@ -138,6 +138,7 @@ roster_snapshot_changed_rows.sql # 8
 achievement_inputs.sql # 10
 veteran_counts.sql # 6
 external_replay_identity.sql # 8
+meta_atlas_evidence.sql # 11
 
 # === DARK ===
 # cluster_rankings_refresh_throttle.sql # RED -- ledger gate: the migration this suite judges is one of the 17 the throwaway cannot apply

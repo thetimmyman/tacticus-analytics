@@ -367,7 +367,7 @@ describe('POST /api/meta/roster-roi', () => {
       expect(response.status).toBe(200)
     })
 
-    it('shares DAG strength across compositions and counts each boss once', async () => {
+    it('shares strength and counts each boss once', async () => {
       const { registerWasmSolver } =
         await import('@/packages/solver-core/src/wasmLoader')
       const strength = await vi.importActual<
@@ -398,7 +398,7 @@ describe('POST /api/meta/roster-roi', () => {
           filters: current,
           total_damage_increase: 50,
           upgrade_path: [],
-          target_team: 'Alpha, Gamma'
+          target_team: 'Alpha, Beta, Gamma'
         }
       })
       const run = vi.fn(() => Uint8Array.of(1, 0))

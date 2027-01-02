@@ -60,7 +60,7 @@ type EdgeBatch = NonNullable<SolverWasmModule['progression_edges']>
 function indexedEdges(rows: Row[], run: EdgeBatch): DagEdgeRow[] | null {
   if (
     rows.length > 10000 ||
-    rows.some((row) => row.units.size > 6 || !Number.isFinite(row.damageP90))
+    rows.some((row) => row.units.size > 6 || !Number.isFinite(row.damage))
   )
     return null
   const ids = new Map<string, number>()
@@ -78,7 +78,7 @@ function indexedEdges(rows: Row[], run: EdgeBatch): DagEdgeRow[] | null {
     const targets = run(
       Uint32Array.from(offsets),
       Uint32Array.from(units),
-      Float64Array.from(rows, (row) => row.damageP90)
+      Float64Array.from(rows, (row) => row.damage)
     )
     if (!(targets instanceof Uint32Array) || targets.length !== rows.length)
       return null
@@ -87,8 +87,7 @@ function indexedEdges(rows: Row[], run: EdgeBatch): DagEdgeRow[] | null {
       if (!target) continue
       const from = rows[i]
       const to = rows[target - 1]
-      if (!from || !to || target > i || to.damageP90 <= from.damageP90)
-        return null
+      if (!from || !to || target > i || to.damage <= from.damage) return null
       const edge = singleSwap(from, to)
       if (!edge) return null
       edges.push(edge)
@@ -115,7 +114,7 @@ export const buildMetaTeamEdges = (
   for (const [i, current] of rows.entries()) {
     for (let j = 0; j < i; j++) {
       const candidate = rows[j]
-      if (!candidate || candidate.damageP90 <= current.damageP90) continue
+      if (!candidate || candidate.damage <= current.damage) continue
       const edge = singleSwap(current, candidate)
       if (edge) {
         edges.push(edge)
@@ -210,11 +209,11 @@ export function buildHeroScores(
       if (!normalized || !rosterLookup.find(hero)) continue
       const existing = scores.get(normalized)
       if (existing) {
-        existing.score += team.damageP90
+        existing.score += team.damage
       } else {
         scores.set(normalized, {
           name: hero,
-          score: team.damageP90,
+          score: team.damage,
           isMow: false
         })
       }
@@ -224,11 +223,11 @@ export function buildHeroScores(
       if (!normalized || !rosterLookup.find(parsed.mow)) continue
       const existing = scores.get(normalized)
       if (existing) {
-        existing.score += team.damageP90
+        existing.score += team.damage
       } else {
         scores.set(normalized, {
           name: parsed.mow,
-          score: team.damageP90,
+          score: team.damage,
           isMow: true
         })
       }
@@ -241,7 +240,7 @@ export function buildHeroScores(
 export function findTopTeam(teams: TeamEntry[]): TeamEntry | null {
   let top: TeamEntry | null = null
   for (const team of teams) {
-    if (!top || team.damageP90 > top.damageP90) {
+    if (!top || team.damage > top.damage) {
       top = team
     }
   }
@@ -270,7 +269,7 @@ export function findClosestTeamByOverlap(
     }, 0)
     if (
       overlap > bestOverlap ||
-      (overlap === bestOverlap && best && team.damageP90 > best.damageP90)
+      (overlap === bestOverlap && best && team.damage > best.damage)
     ) {
       bestOverlap = overlap
       best = team
@@ -334,7 +333,7 @@ export function buildSyntheticUpgradePath(options: {
   ) => {
     const normalized = normalizeTeamComposition(toTeam)
     const matched = compositionLookup.get(normalized)
-    const nextDamage = matched?.damageP90 ?? currentDamage
+    const nextDamage = matched?.damage ?? currentDamage
     const rawIncrease = nextDamage - currentDamage
     const percentIncrease =
       currentDamage > 0 ? (rawIncrease / currentDamage) * 100 : 0
@@ -356,7 +355,7 @@ export function buildSyntheticUpgradePath(options: {
       damage_increase: roundedIncrease,
       damage_gain: roundedIncrease,
       percent_increase: roundedPercent,
-      new_damage_p90: roundedDamage,
+      new_damage: roundedDamage,
       meta_team: matched?.metaTeam ?? null,
       is_owned: isOwned,
       ownership_state: ownershipState,

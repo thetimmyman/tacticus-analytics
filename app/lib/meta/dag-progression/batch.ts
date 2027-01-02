@@ -10,6 +10,7 @@ import {
   type StrengthThresholds,
   type StrengthState
 } from '../roster-strength'
+import { loadFights, type Fight } from '../fight-evidence'
 import type { DagSupabaseClient } from './types'
 
 const states = ['Invalid', 'Weak', 'Suitable', 'Strong', 'Optimal'] as const
@@ -32,6 +33,7 @@ export class DagBatch {
   readonly bossNames = new Map<string, string>()
   private readonly scores = new Map<string, Scores>()
   private prepared = false
+  private readonly loaded = new Map<string, Promise<Map<string, Fight>>>()
 
   constructor(
     readonly client: DagSupabaseClient,
@@ -43,6 +45,20 @@ export class DagBatch {
   rosterLookup() {
     this.lookup ??= buildRosterLookup(this.roster)
     return this.lookup
+  }
+
+  /** One read per season and boss, however many stages are planned. */
+  fights(season: string, bossType: string) {
+    const key = `${season}|${bossType}`
+    const fights =
+      this.loaded.get(key) ?? loadFights(this.client, season, [bossType])
+    this.loaded.set(key, fights)
+    return fights
+  }
+
+  useFights(season: string, bossTypes: string[], fights: Map<string, Fight>) {
+    for (const bossType of bossTypes)
+      this.loaded.set(`${season}|${bossType}`, Promise.resolve(fights))
   }
 
   async evaluator(

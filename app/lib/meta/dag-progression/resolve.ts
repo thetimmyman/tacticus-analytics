@@ -2,6 +2,8 @@ import { MIN_CHOICE_TEAMS, progressionChoices } from './choices'
 import { progressionScores } from './scores'
 import { reachablePaths } from './reachable-paths'
 import type { DagBatch } from './batch'
+import { loadFights, type Fight } from '../fight-evidence'
+import { fightKey } from '../lineup-evidence'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 import {
@@ -21,7 +23,6 @@ import type {
   DagProgressionInput,
   DagProgressionResult,
   DagSupabaseClient,
-  LegacyUpgradeStep,
   MetaAtlasTeamRow,
   TeamEntry,
   TeamWithOwnership
@@ -128,48 +129,41 @@ export async function resolveDagProgression(
     return { error: 'boss_type is required to resolve upgrade paths' }
   }
 
-  const { data: edgesData, error: edgesError } = await supabase
-    .from('meta_atlas_dag_edges')
-    .select(
-      'from_team_hash, to_team_hash, swapped_out, swapped_in, from_damage_p90, to_damage_p90, damage_gain'
+  const batch =
+    options.batch?.client === supabase &&
+    options.batch.roster === resolvedInput.roster
+      ? options.batch
+      : undefined
+
+  let fight: Fight | undefined
+  try {
+    const fights = batch
+      ? await batch.fights(resolvedSeason, resolvedBossType)
+      : await loadFights(supabase, resolvedSeason, [resolvedBossType])
+    fight = fights.get(
+      fightKey(resolvedBossType, resolvedRaritySet, resolvedEncounterIndex)
     )
-    .eq('boss_type', resolvedBossType)
-    .eq('encounter_index', resolvedEncounterIndex)
-    .eq('rarity_set', resolvedRaritySet)
-    .eq('season', resolvedSeason)
-
-  if (edgesError) {
-    logger.error({ error: edgesError }, 'Meta atlas DAG edge lookup failed')
-    return { error: 'Failed to load DAG edges' }
-  }
-
-  const edges = (edgesData || []) as DagEdgeRow[]
-
-  const { data: teamRows, error: teamError } = await supabase
-    .from('meta_atlas_data')
-    .select('team_hash, team_composition, meta_team, damage_p90')
-    .eq('boss_type', resolvedBossType)
-    .eq('encounter_index', resolvedEncounterIndex)
-    .eq('rarity_set', resolvedRaritySet)
-    .eq('season', resolvedSeason)
-
-  if (teamError) {
-    logger.error({ error: teamError }, 'Meta atlas team lookup failed')
+  } catch (error) {
+    logger.error({ error }, 'Meta atlas team lookup failed')
     return { error: 'Failed to load team data' }
   }
 
+  // Best lineup first, so equal damage keeps the ranking order.
   const teamLookup = new Map<string, TeamEntry>()
-
-  for (const row of teamRows || []) {
-    if (!row.team_hash || !row.team_composition || row.damage_p90 == null)
-      continue
-    teamLookup.set(row.team_hash, {
-      team_hash: row.team_hash,
-      composition: row.team_composition,
-      metaTeam: row.meta_team ?? null,
-      damageP90: Number(row.damage_p90)
+  for (const lineup of fight?.lineups ?? []) {
+    if (!lineup.team_composition) continue
+    teamLookup.set(lineup.team_hash, {
+      team_hash: lineup.team_hash,
+      composition: lineup.team_composition,
+      metaTeam: lineup.meta_team,
+      damage: lineup.planning_damage,
+      standing: lineup.evidence.standing
     })
   }
+  const rankedCurrent =
+    currentTeamRow && teamLookup.get(currentTeamRow.team_hash)
+  if (currentTeamRow && rankedCurrent)
+    currentTeamRow = { ...currentTeamRow, damage: rankedCurrent.damage }
 
   if (currentTeamRow && !teamLookup.has(currentTeamRow.team_hash)) {
     teamLookup.set(currentTeamRow.team_hash, {
@@ -178,7 +172,7 @@ export async function resolveDagProgression(
         currentTeamRow.team_composition ||
         normalizeTeamComposition(resolvedInput.currentTeam || ''),
       metaTeam: currentTeamRow.meta_team ?? null,
-      damageP90: Number(currentTeamRow.damage_p90 ?? 0)
+      damage: Number(currentTeamRow.damage ?? 0)
     })
   }
 
@@ -192,7 +186,8 @@ export async function resolveDagProgression(
       team_hash: hash,
       composition: team.composition,
       metaTeam: team.metaTeam,
-      damageP90: team.damageP90
+      damage: team.damage,
+      standing: team.standing
     }
     teamEntries.push(entry)
     const normalized = normalizeTeamComposition(team.composition)
@@ -212,39 +207,10 @@ export async function resolveDagProgression(
     }
   }
 
-  const batch =
-    options.batch?.client === supabase &&
-    options.batch.roster === resolvedInput.roster
-      ? options.batch
-      : undefined
   const rosterLookup =
     batch?.rosterLookup() ?? buildRosterLookup(resolvedInput.roster)
   const topTeam = findTopTeam(teamEntries)
 
-  const getEdgeGain = (edge: DagEdgeRow): number | null => {
-    if (edge.damage_gain != null && Number.isFinite(edge.damage_gain)) {
-      return edge.damage_gain
-    }
-    const fromTeam = teamLookup.get(edge.from_team_hash)
-    const toTeam = teamLookup.get(edge.to_team_hash)
-    const fromDamage = edge.from_damage_p90 ?? fromTeam?.damageP90 ?? null
-    const toDamage = edge.to_damage_p90 ?? toTeam?.damageP90 ?? null
-    if (fromDamage == null || toDamage == null) return null
-    return toDamage - fromDamage
-  }
-
-  const edgeMap = new Map<string, DagEdgeRow>()
-  const edgeGainMap = new Map<string, number>()
-  for (const edge of edges) {
-    const gain = getEdgeGain(edge)
-    if (gain == null || gain < 0) continue
-    const existingGain = edgeGainMap.get(edge.from_team_hash)
-    const shouldReplace = existingGain == null || gain > existingGain
-    if (shouldReplace) {
-      edgeGainMap.set(edge.from_team_hash, gain)
-      edgeMap.set(edge.from_team_hash, edge)
-    }
-  }
   const shouldScoreStrength =
     rosterLookup.hasEntries && rosterLookup.hasStrengthData
   const resolvedBossName = shouldScoreStrength
@@ -301,7 +267,7 @@ export async function resolveDagProgression(
     const toTeamInfo = (team: TeamEntry): TeamInfo => ({
       id: team.team_hash,
       composition: team.composition,
-      damage_p90: Math.round(team.damageP90),
+      damage: Math.round(team.damage),
       meta_team: team.metaTeam
     })
 
@@ -345,10 +311,10 @@ export async function resolveDagProgression(
         }
 
         for (const team of buildableTeams) {
-          if (!lowestBuildable || team.damageP90 < lowestBuildable.damageP90) {
+          if (!lowestBuildable || team.damage < lowestBuildable.damage) {
             lowestBuildable = team
           }
-          if (!bestBuildable || team.damageP90 > bestBuildable.damageP90) {
+          if (!bestBuildable || team.damage > bestBuildable.damage) {
             bestBuildable = team
           }
         }
@@ -366,7 +332,7 @@ export async function resolveDagProgression(
         if (!paths) {
           // Both edge builders already select at most one stronger neighbor.
           for (const edge of buildMetaTeamEdges(teams, edgeBatch)) {
-            const gain = getEdgeGain(edge)
+            const gain = edge.damage_gain
             if (gain == null || gain < 0) continue
             metaEdgeMap.set(edge.from_team_hash, edge)
           }
@@ -401,7 +367,7 @@ export async function resolveDagProgression(
             buildHeroScores(teams, rosterLookup)
           const synthetic = buildSyntheticUpgradePath({
             baselineComposition: fallbackTeam.composition,
-            baselineDamage: fallbackTeam.damageP90,
+            baselineDamage: fallbackTeam.damage,
             targetTeam,
             heroScores: metaHeroScores,
             rosterLookup,
@@ -439,8 +405,8 @@ export async function resolveDagProgression(
     }
 
     metaTeamProgressions.sort((a, b) => {
-      const aDamage = a.target_team?.damage_p90 ?? 0
-      const bDamage = b.target_team?.damage_p90 ?? 0
+      const aDamage = a.target_team?.damage ?? 0
+      const bDamage = b.target_team?.damage ?? 0
       if (bDamage !== aDamage) return bDamage - aDamage
       return (a.meta_team || '').localeCompare(b.meta_team || '')
     })
@@ -448,7 +414,6 @@ export async function resolveDagProgression(
 
   let bestBuildableTeam: TeamWithOwnership | null = null
   let bestBuildableIsSuitable: boolean | null = null
-  let bestBuildableIsSynthetic = false
   let syntheticTargetTeam: TeamEntry | null = null
   const shouldGateBuildable = Boolean(
     strengthThresholds &&
@@ -478,8 +443,8 @@ export async function resolveDagProgression(
         )
       )
       // Keep the stable comparator for malformed damage values.
-      topOwned = ownedTeams.some((team) => Number.isNaN(team.damageP90))
-        ? (ownedTeams.sort((a, b) => b.damageP90 - a.damageP90)[0] ?? null)
+      topOwned = ownedTeams.some((team) => Number.isNaN(team.damage))
+        ? (ownedTeams.sort((a, b) => b.damage - a.damage)[0] ?? null)
         : findTopTeam(ownedTeams)
     }
     if (topOwned) {
@@ -490,7 +455,7 @@ export async function resolveDagProgression(
         team_hash: topOwned.team_hash,
         composition: topOwned.composition,
         meta_team: topOwned.metaTeam,
-        damage_p90: topOwned.damageP90,
+        damage: topOwned.damage,
         all_heroes_owned: true,
         all_heroes_buildable: suitable
       }
@@ -560,7 +525,7 @@ export async function resolveDagProgression(
             plannerBatch('progression_overlap')
           ) ??
           findClosestTeamByOverlap(teamEntries, baselineWithMow)
-        const baselineDamage = closestMatch?.damageP90 ?? 0
+        const baselineDamage = closestMatch?.damage ?? 0
         const baselineHash =
           exactMatch?.team_hash ?? `synthetic:${normalizedBaseline}`
 
@@ -568,7 +533,7 @@ export async function resolveDagProgression(
           team_hash: baselineHash,
           composition: baselineWithMow,
           meta_team: exactMatch?.metaTeam ?? null,
-          damage_p90: baselineDamage,
+          damage: baselineDamage,
           all_heroes_owned: true,
           all_heroes_buildable: shouldGateBuildable
             ? parseTeamHeroes(baselineWithMow).every((hero) =>
@@ -579,7 +544,6 @@ export async function resolveDagProgression(
         bestBuildableIsSuitable = shouldGateBuildable
           ? bestBuildableTeam.all_heroes_buildable
           : null
-        bestBuildableIsSynthetic = !exactMatch
       }
     }
   }
@@ -590,7 +554,7 @@ export async function resolveDagProgression(
       team_hash: bestBuildableTeam.team_hash,
       team_composition: bestBuildableTeam.composition,
       meta_team: bestBuildableTeam.meta_team,
-      damage_p90: bestBuildableTeam.damage_p90,
+      damage: bestBuildableTeam.damage,
       attack_count: 0,
       boss_type: resolvedBossType ?? '',
       boss_unit_id: resolvedBossUnitId,
@@ -611,8 +575,6 @@ export async function resolveDagProgression(
         min_attacks: resolvedInput.minAttacks
       },
       team_count: teamLookup.size,
-      edge_count: edges.length,
-      dag: { source: 'meta_atlas_dag_edges', edges: edges.length },
       current_team: null,
       target_team: null,
       current_team_info: null,
@@ -628,8 +590,6 @@ export async function resolveDagProgression(
       upgrade_path: [],
       upgrade_path_from_history: [],
       upgrade_path_from_roster: [],
-      upgrade_paths: [],
-      progression_path: [],
       total_damage_increase: 0,
       total_damage_increase_from_history: 0,
       total_damage_increase_from_roster: 0,
@@ -638,132 +598,76 @@ export async function resolveDagProgression(
     }
   }
 
-  const ctx: PathComputationContext = {
-    edgeMap,
-    teamLookup,
-    rosterLookup,
-    strengthThresholds,
-    evaluate
+  /** The best lineup, when it is clearly better than this team; else null. */
+  const betterThan = (
+    hash: string,
+    damage: number | null | undefined
+  ): TeamEntry | null => {
+    const standing = teamLookup.get(hash)?.standing
+    if (!topTeam || standing === 'best' || standing === 'even') return null
+    return topTeam.team_hash !== hash && topTeam.damage > (damage ?? 0)
+      ? topTeam
+      : null
   }
+  const pathTo = (
+    target: TeamEntry | null,
+    composition: string | null,
+    damage: number | null | undefined
+  ) =>
+    target && composition
+      ? buildSyntheticUpgradePath({
+          baselineComposition: composition,
+          baselineDamage: damage ?? 0,
+          targetTeam: target,
+          heroScores,
+          rosterLookup,
+          compositionLookup
+        })
+      : { path: [], totalIncrease: 0 }
 
-  let upgradePathFromHistory: UpgradeStep[] = []
-  let totalDamageIncreaseFromHistory = 0
-  let historyFinalHash: string | null = null
-
-  if (hasHistoryTeam) {
-    const historyResult = computePathFromTeam(currentTeamRow.team_hash, ctx)
-    upgradePathFromHistory = historyResult.path
-    totalDamageIncreaseFromHistory = historyResult.totalIncrease
-    historyFinalHash = historyResult.finalHash
-  }
-
-  let upgradePathFromRoster: UpgradeStep[] = []
-  let totalDamageIncreaseFromRoster = 0
-  let rosterTargetTeam: TeamEntry | null = null
-
-  if (bestBuildableTeam) {
-    if (teamLookup.has(bestBuildableTeam.team_hash)) {
-      const rosterResult = computePathFromTeam(bestBuildableTeam.team_hash, ctx)
-      upgradePathFromRoster = rosterResult.path
-      totalDamageIncreaseFromRoster = rosterResult.totalIncrease
-      rosterTargetTeam = teamLookup.get(rosterResult.finalHash) ?? null
-    } else if (bestBuildableIsSynthetic && syntheticTargetTeam) {
-      const synthetic = buildSyntheticUpgradePath({
-        baselineComposition: bestBuildableTeam.composition,
-        baselineDamage: bestBuildableTeam.damage_p90,
-        targetTeam: syntheticTargetTeam,
-        heroScores,
-        rosterLookup,
-        compositionLookup
-      })
-      upgradePathFromRoster = synthetic.path
-      totalDamageIncreaseFromRoster = synthetic.totalIncrease
-      rosterTargetTeam = syntheticTargetTeam
-    }
-  }
-
-  const historyTargetTeam = historyFinalHash
-    ? (teamLookup.get(historyFinalHash) ?? null)
+  const historyTarget = hasHistoryTeam
+    ? betterThan(currentTeamRow.team_hash, currentTeamRow.damage)
     : null
-  let targetTeam =
-    historyTargetTeam ||
-    rosterTargetTeam ||
-    (bestBuildableTeam
-      ? (teamLookup.get(bestBuildableTeam.team_hash) ?? syntheticTargetTeam)
-      : null)
+  const { path: upgradePathFromHistory, totalIncrease: historyIncrease } =
+    pathTo(
+      historyTarget,
+      currentTeamRow.team_composition ?? resolvedInput.currentTeam,
+      currentTeamRow.damage
+    )
+
+  // A made-up team from partly owned heroes always aims at the best lineup.
+  const rosterTarget = bestBuildableTeam
+    ? (betterThan(bestBuildableTeam.team_hash, bestBuildableTeam.damage) ??
+      syntheticTargetTeam)
+    : null
+  const { path: upgradePathFromRoster, totalIncrease: rosterIncrease } = pathTo(
+    rosterTarget,
+    bestBuildableTeam?.composition ?? null,
+    bestBuildableTeam?.damage
+  )
+
+  const targetTeam =
+    (hasHistoryTeam ? historyTarget : rosterTarget) ??
+    teamLookup.get(currentTeamRow.team_hash) ??
+    null
   const currentTeamComposition =
     currentTeamRow.team_composition ??
     (resolvedInput.currentTeam
       ? normalizeTeamComposition(resolvedInput.currentTeam)
       : null)
-  const currentDamage = Math.round(currentTeamRow.damage_p90 ?? 0)
-
-  if (
-    hasHistoryTeam &&
-    historyTargetTeam &&
-    historyTargetTeam.team_hash === currentTeamRow.team_hash &&
-    topTeam &&
-    topTeam.damageP90 > currentDamage
-  ) {
-    targetTeam = topTeam
-  }
+  const currentDamage = Math.round(currentTeamRow.damage ?? 0)
 
   const targetTeamComposition =
     targetTeam?.composition ?? currentTeamComposition
 
-  const normalizedTarget = targetTeamComposition
-    ? normalizeTeamComposition(targetTeamComposition)
-    : null
-  const normalizedRoster = bestBuildableTeam?.composition
-    ? normalizeTeamComposition(bestBuildableTeam.composition)
-    : null
-  const rosterMatchesTarget =
-    Boolean(normalizedRoster) &&
-    Boolean(normalizedTarget) &&
-    normalizedRoster === normalizedTarget
   const rosterIsBuildable = bestBuildableIsSuitable ?? true
-
-  const targetDamage = Math.round(targetTeam?.damageP90 ?? currentDamage)
-  const historyExceedsMeta = hasHistoryTeam && currentDamage >= targetDamage
 
   const upgradePath = hasHistoryTeam
     ? upgradePathFromHistory
     : upgradePathFromRoster
-  const totalIncrease = upgradePath.reduce(
-    (sum, step) => sum + step.damage_increase,
-    0
-  )
-  let resolvedUpgradePath = upgradePath
-  let resolvedUpgradePathFromHistory = hasHistoryTeam
-    ? upgradePathFromHistory
-    : []
-  let resolvedUpgradePathFromRoster = upgradePathFromRoster
-  let resolvedTotalIncrease = totalIncrease
-  let resolvedHistoryIncrease = hasHistoryTeam
-    ? totalDamageIncreaseFromHistory
-    : 0
-  let resolvedRosterIncrease = totalDamageIncreaseFromRoster
-  if (historyExceedsMeta) {
-    resolvedUpgradePath = []
-    resolvedUpgradePathFromHistory = []
-    resolvedUpgradePathFromRoster = []
-    resolvedTotalIncrease = 0
-    resolvedHistoryIncrease = 0
-    resolvedRosterIncrease = 0
-  }
+  const totalIncrease = hasHistoryTeam ? historyIncrease : rosterIncrease
 
-  const legacySteps: LegacyUpgradeStep[] = resolvedUpgradePath.map((step) => ({
-    from_team: step.from_team,
-    to_team: step.to_team,
-    swapped_out: step.swapped_out,
-    swapped_in: step.swapped_in,
-    damage_increase: step.damage_increase,
-    percent_increase: step.percent_increase,
-    new_damage_p90: step.new_damage_p90,
-    meta_team: step.meta_team
-  }))
-
-  const bestBuildableDamage = bestBuildableTeam?.damage_p90 ?? 0
+  const bestBuildableDamage = bestBuildableTeam?.damage ?? 0
 
   const isCurrentBestBuildable = bestBuildableTeam
     ? currentTeamRow.team_hash === bestBuildableTeam.team_hash
@@ -773,22 +677,22 @@ export async function resolveDagProgression(
       ? currentTeamRow.team_hash === bestBuildableTeam.team_hash
       : true
 
-  const hasBetterTarget =
-    targetTeam?.damageP90 != null && targetTeam.damageP90 > currentDamage
-  const isOptimalFromHistory =
-    hasHistoryTeam &&
-    !hasBetterTarget &&
-    (historyExceedsMeta || resolvedUpgradePathFromHistory.length === 0)
-  const isOptimalFromRoster = rosterMatchesTarget && rosterIsBuildable
+  const isOptimalFromHistory = hasHistoryTeam && !historyTarget
+  const isOptimalFromRoster =
+    Boolean(bestBuildableTeam) && !rosterTarget && rosterIsBuildable
 
   const isOptimal = hasHistoryTeam ? isOptimalFromHistory : isOptimalFromRoster
 
   let optimalMessage: string | null = null
   if (isOptimal) {
-    if (hasHistoryTeam && currentDamage > targetDamage) {
+    if (
+      hasHistoryTeam &&
+      topTeam &&
+      currentDamage > Math.round(topTeam.damage)
+    ) {
       optimalMessage = 'Exceeds Meta'
     }
-  } else if (isCurrentBestBuildable && resolvedUpgradePath.length > 0) {
+  } else if (isCurrentBestBuildable && upgradePath.length > 0) {
     optimalMessage =
       bestBuildableIsSuitable === false
         ? "You're at your best available team. Upgrade unit strength to progress further."
@@ -811,8 +715,6 @@ export async function resolveDagProgression(
       min_attacks: resolvedInput.minAttacks
     },
     team_count: teamLookup.size,
-    edge_count: edges.length,
-    dag: { source: 'meta_atlas_dag_edges', edges: edges.length },
     current_team: hasHistoryTeam ? currentTeamComposition : null,
     target_team: targetTeamComposition,
     current_team_info:
@@ -820,7 +722,7 @@ export async function resolveDagProgression(
         ? {
             id: currentTeamRow.team_hash,
             composition: currentTeamComposition || '',
-            damage_p90: currentDamage,
+            damage: currentDamage,
             meta_team: currentTeamRow.meta_team
           }
         : null,
@@ -828,7 +730,7 @@ export async function resolveDagProgression(
       ? {
           id: targetTeam.team_hash,
           composition: targetTeam.composition,
-          damage_p90: Math.round(targetTeam.damageP90),
+          damage: Math.round(targetTeam.damage),
           meta_team: targetTeam.metaTeam
         }
       : null,
@@ -837,7 +739,7 @@ export async function resolveDagProgression(
       ? {
           id: bestBuildableTeam.team_hash,
           composition: bestBuildableTeam.composition,
-          damage_p90: Math.round(bestBuildableTeam.damage_p90),
+          damage: Math.round(bestBuildableTeam.damage),
           meta_team: bestBuildableTeam.meta_team
         }
       : null,
@@ -847,14 +749,12 @@ export async function resolveDagProgression(
     is_optimal_from_roster: isOptimalFromRoster,
     history_equals_roster: historyEqualsRoster,
     optimal_message: optimalMessage,
-    upgrade_path: resolvedUpgradePath,
-    upgrade_path_from_history: resolvedUpgradePathFromHistory,
-    upgrade_path_from_roster: resolvedUpgradePathFromRoster,
-    upgrade_paths: legacySteps,
-    progression_path: legacySteps,
-    total_damage_increase: resolvedTotalIncrease,
-    total_damage_increase_from_history: resolvedHistoryIncrease,
-    total_damage_increase_from_roster: resolvedRosterIncrease,
+    upgrade_path: upgradePath,
+    upgrade_path_from_history: upgradePathFromHistory,
+    upgrade_path_from_roster: upgradePathFromRoster,
+    total_damage_increase: totalIncrease,
+    total_damage_increase_from_history: historyIncrease,
+    total_damage_increase_from_roster: rosterIncrease,
     final_team: targetTeamComposition,
     meta_team_progressions: metaTeamProgressions
   }

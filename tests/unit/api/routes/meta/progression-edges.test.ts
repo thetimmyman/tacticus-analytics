@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
-import { POST as recommend } from '@/app/api/meta/boss-recommendations/route'
 import { POST as batch } from '@/app/api/meta/boss-recommendations-batch/route'
 import { POST as roi } from '@/app/api/meta/roster-roi/route'
+import { atlasRow } from '@/tests/unit/meta/atlas-rows'
 import { initNodeSolver } from '@/app/lib/boss-assignments/init-node-solver'
 import { plannerBatch } from '@/packages/solver-core/src/wasmLoader'
 
@@ -34,14 +34,14 @@ const current = {
   current_team_hash: 'low'
 }
 const rows = ['Alpha, Beta', 'Alpha, Gamma', 'Alpha, Beta', 'Alpha, Delta'].map(
-  (team_composition, i) => ({
-    ...current,
-    team_composition,
-    team_hash: i === 0 ? 'low' : 'row' + i,
-    attack_count: 40,
-    damage_p90: 100 + i,
-    meta_team: i < 2 ? null : '__custom__'
-  })
+  (team_composition, i) =>
+    atlasRow({
+      ...current,
+      team_composition,
+      team_hash: i === 0 ? 'low' : 'row' + i,
+      typical_damage: 100 + i,
+      meta_team: i < 2 ? null : '__custom__'
+    })
 )
 function from(table: string) {
   const data = table === 'meta_atlas_data' ? rows : []
@@ -51,6 +51,8 @@ function from(table: string) {
     ilike: vi.fn().mockReturnThis(),
     gte: vi.fn().mockReturnThis(),
     in: vi.fn().mockReturnThis(),
+    or: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
     maybeSingle: async () => ({ data: data[0] ?? null, error: null }),
@@ -69,7 +71,6 @@ vi.mock('@/app/lib/db', () => ({
 }))
 
 it.each([
-  ['recommendations', recommend],
   ['batch', batch],
   ['roi', roi]
 ] as const)(
@@ -108,7 +109,7 @@ it.each([
       Float64Array.of(101, 100)
     )
     if (name !== 'roi') {
-      const payload = name === 'batch' ? result.results.Test : result
+      const payload = result.results.Test
       expect(payload.meta_team_progressions).toMatchObject([
         { meta_team: '__custom__', upgrade_path: [{ swapped_in: 'Delta' }] },
         { meta_team: null, upgrade_path: [{ swapped_in: 'Gamma' }] }

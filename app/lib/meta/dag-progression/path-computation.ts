@@ -43,8 +43,8 @@ export function computePathFromTeam(
 
     if (!fromTeam || !toTeam) break
 
-    const fromDamage = edge.from_damage_p90 ?? fromTeam.damageP90
-    const toDamage = edge.to_damage_p90 ?? toTeam.damageP90
+    const fromDamage = edge.from_damage ?? fromTeam.damage
+    const toDamage = edge.to_damage ?? toTeam.damage
     const rawIncrease = edge.damage_gain ?? toDamage - fromDamage
     if (!Number.isFinite(rawIncrease) || rawIncrease < 0) break
     const percentIncrease =
@@ -101,7 +101,7 @@ export function computePathFromTeam(
       damage_increase: roundedIncrease,
       damage_gain: roundedIncrease,
       percent_increase: roundedPercent,
-      new_damage_p90: roundedDamage,
+      new_damage: roundedDamage,
       meta_team: toTeam.metaTeam,
       is_owned: isOwned,
       ownership_state: ownershipState,

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildMetaTeamEdges } from '@/app/lib/meta/dag-progression/team-analysis'
 
-const team = (team_hash: string, damageP90: number, composition: string) => ({
+const team = (team_hash: string, damage: number, composition: string) => ({
   team_hash,
-  damageP90,
+  damage,
   composition,
   metaTeam: 'Group'
 })
@@ -21,8 +21,8 @@ const expected = [
     to_team_hash: 'same',
     swapped_out: 'd!',
     swapped_in: 'X',
-    from_damage_p90: 10,
-    to_damage_p90: 12,
+    from_damage: 10,
+    to_damage: 12,
     damage_gain: 2
   },
   {
@@ -30,8 +30,8 @@ const expected = [
     to_team_hash: 'same',
     swapped_out: 'C',
     swapped_in: 'Alpha',
-    from_damage_p90: 10,
-    to_damage_p90: 12,
+    from_damage: 10,
+    to_damage: 12,
     damage_gain: 2
   },
   {
@@ -39,8 +39,8 @@ const expected = [
     to_team_hash: 'a',
     swapped_out: 'x!',
     swapped_in: 'd!',
-    from_damage_p90: 5,
-    to_damage_p90: 10,
+    from_damage: 5,
+    to_damage: 10,
     damage_gain: 5
   }
 ]

@@ -4,7 +4,7 @@ import { normalizeUnitName, type progressionScores } from './scores.ts'
 import { MIN_CHOICE_TEAMS, type progressionChoices } from './choices.ts'
 
 export function compareTeams(a: TeamEntry, b: TeamEntry) {
-  if (b.damageP90 !== a.damageP90) return b.damageP90 - a.damageP90
+  if (b.damage !== a.damage) return b.damage - a.damage
   return a.team_hash.localeCompare(b.team_hash)
 }
 
@@ -26,9 +26,9 @@ export function singleSwap(from: Row, to: Row): DagEdgeRow | null {
         to_team_hash: to.team_hash,
         swapped_out: removed,
         swapped_in: name,
-        from_damage_p90: from.damageP90,
-        to_damage_p90: to.damageP90,
-        damage_gain: to.damageP90 - from.damageP90
+        from_damage: from.damage,
+        to_damage: to.damage,
+        damage_gain: to.damage - from.damage
       }
   }
   return null
@@ -76,11 +76,7 @@ export function reachablePaths(
       const j = targets[i]! - 1
       const from = teams[i]!
       const to = teams[j]
-      if (
-        !to ||
-        from.metaTeam !== to.metaTeam ||
-        to.damageP90 <= from.damageP90
-      )
+      if (!to || from.metaTeam !== to.metaTeam || to.damage <= from.damage)
         return null
       const edge = singleSwap(row(i), row(j))
       if (!edge) return null

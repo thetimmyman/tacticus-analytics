@@ -26,12 +26,11 @@ export function progressionScores(
   let owned = false
   for (const [i, team] of teams.entries()) {
     const names = units[i]
-    if (!names || names.length > 6 || !Number.isFinite(team.damageP90))
-      return null
+    if (!names || names.length > 6 || !Number.isFinite(team.damage)) return null
     const group = groups.get(team.metaTeam) ?? groups.size + 1
     groups.set(team.metaTeam, group)
     rows[i * 7] = group
-    damage[i] = team.damageP90
+    damage[i] = team.damage
     for (const [j, name] of names.entries()) {
       let id = packed.get(name)
       if (id === undefined) {

@@ -4845,16 +4845,33 @@ export type Database = {
           damage_p90: number | null
           encounter_index: number
           encounter_type: string | null
+          guilds: number | null
+          kills: number | null
           map_id: string | null
           meta_team: string | null
+          players: number | null
+          power_median: number | null
+          power_p10: number | null
+          power_p90: number | null
+          power_slope: number | null
           rarity: string
           rarity_set: string | null
+          reference_power: number | null
+          run_mean: number | null
+          run_median: number | null
+          run_p10: number | null
+          run_p25: number | null
+          runs: number | null
           season: string
           set_num: number
           sub_boss_name: string
           team_composition: string | null
           team_hash: string
+          typical_damage: number | null
+          typical_high: number | null
+          typical_low: number | null
           updated_at: string | null
+          weak_runs: number | null
         }
         Insert: {
           attack_count?: number | null
@@ -4866,16 +4883,33 @@ export type Database = {
           damage_p90?: number | null
           encounter_index?: number
           encounter_type?: string | null
+          guilds?: number | null
+          kills?: number | null
           map_id?: string | null
           meta_team?: string | null
+          players?: number | null
+          power_median?: number | null
+          power_p10?: number | null
+          power_p90?: number | null
+          power_slope?: number | null
           rarity: string
           rarity_set?: string | null
+          reference_power?: number | null
+          run_mean?: number | null
+          run_median?: number | null
+          run_p10?: number | null
+          run_p25?: number | null
+          runs?: number | null
           season: string
           set_num: number
           sub_boss_name: string
           team_composition?: string | null
           team_hash: string
+          typical_damage?: number | null
+          typical_high?: number | null
+          typical_low?: number | null
           updated_at?: string | null
+          weak_runs?: number | null
         }
         Update: {
           attack_count?: number | null
@@ -4887,16 +4921,33 @@ export type Database = {
           damage_p90?: number | null
           encounter_index?: number
           encounter_type?: string | null
+          guilds?: number | null
+          kills?: number | null
           map_id?: string | null
           meta_team?: string | null
+          players?: number | null
+          power_median?: number | null
+          power_p10?: number | null
+          power_p90?: number | null
+          power_slope?: number | null
           rarity?: string
           rarity_set?: string | null
+          reference_power?: number | null
+          run_mean?: number | null
+          run_median?: number | null
+          run_p10?: number | null
+          run_p25?: number | null
+          runs?: number | null
           season?: string
           set_num?: number
           sub_boss_name?: string
           team_composition?: string | null
           team_hash?: string
+          typical_damage?: number | null
+          typical_high?: number | null
+          typical_low?: number | null
           updated_at?: string | null
+          weak_runs?: number | null
         }
         Relationships: []
       }
