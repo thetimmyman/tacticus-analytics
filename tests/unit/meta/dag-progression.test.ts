@@ -16,6 +16,7 @@ import { DagBatch } from '@/app/lib/meta/dag-progression/batch'
 import { describe, expect, it, vi } from 'vitest'
 import { atlasRow as createTeamRow, matchesSeasonBosses } from './atlas-rows'
 import { resolveDagProgression } from '@/app/lib/meta/dag-progression'
+import type { UpgradeStep } from '@/app/lib/meta/types'
 
 type TableData = {
   meta_atlas_data: Array<Record<string, any>>
@@ -246,10 +247,9 @@ describe('resolveDagProgression', () => {
     const result = await plan([echo, golf], {
       currentTeam: echo.team_composition
     })
-    expect(result.upgrade_path.map((step) => step.swapped_in).sort()).toEqual([
-      'Foxtrot',
-      'Golf'
-    ])
+    expect(
+      result.upgrade_path.map((step: UpgradeStep) => step.swapped_in).sort()
+    ).toEqual(['Foxtrot', 'Golf'])
     expect(result.target_team).toBe(golf.team_composition)
     expect(result.total_damage_increase).toBe(100000)
     expect(result.is_optimal).toBe(false)
@@ -263,7 +263,7 @@ describe('resolveDagProgression', () => {
     expect(result.is_optimal_from_roster).toBe(false)
     expect(result.total_damage_increase_from_roster).toBe(100000)
     expect(
-      result.upgrade_path_from_roster.map((step) => [
+      result.upgrade_path_from_roster.map((step: UpgradeStep) => [
         step.swapped_in,
         step.is_owned
       ])

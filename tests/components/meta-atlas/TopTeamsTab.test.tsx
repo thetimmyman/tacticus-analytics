@@ -52,6 +52,7 @@ function renderTab() {
       filters={null}
       filtersLoading={false}
       recsLoading={false}
+      onOpenBoss={() => undefined}
       heroMappings={
         new Map([
           [

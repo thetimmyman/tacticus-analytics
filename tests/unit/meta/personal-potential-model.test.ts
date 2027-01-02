@@ -9,10 +9,10 @@ import {
 } from '@/app/(dashboard)/meta-atlas/components/personal-potential-model'
 import type {
   BossData,
-  BossRecommendation,
   UpgradeStep,
   MetaTeamProgression
 } from '@/app/(dashboard)/meta-atlas/types'
+import { atlasFight } from './atlas-recommendation'
 
 const progressions = [
   { meta_team: 'AdMech', target_team: { damage: 120 } },
@@ -122,13 +122,13 @@ describe('Plan comparisons', () => {
     const update = {
       ...data,
       target_team_info: null,
-      recommendations: [
+      recommendations: atlasFight([
         {
           team_composition: 'Another lineup',
           team_hash: 'other',
-          damage: 720000
-        } as BossRecommendation
-      ]
+          typical_damage: 720000
+        }
+      ]).recommendations
     }
     const match = planComparison(update, 'history', null)
     expect(match.resolvedTargetTeam).toBe(target.composition)

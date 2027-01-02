@@ -8,6 +8,7 @@ import type {
   CurrentSeasonBoss,
   MetaFilters
 } from '@/app/(dashboard)/meta-atlas/types'
+import { atlasFight } from '@/tests/unit/meta/atlas-recommendation'
 
 const avatar: CurrentSeasonBoss = {
   boss_type: 'avatar',
@@ -29,31 +30,22 @@ const filters: MetaFilters = {
 const cachedGlobalData = new Map<string, BossData>([
   [
     'L1|avatar|0',
-    {
-      boss_type: 'avatar',
-      boss_name: 'Avatar',
-      boss_lookup_name: 'avatar',
-      rarity_set: 'L1',
-      encounter_index: 0,
-      recommendations: [
+    atlasFight(
+      [
         {
           team_hash: 'global-team',
           team_composition: 'Hero One, Hero Two, Hero Three',
           meta_team: 'Admech',
-          rarity_set: 'L1',
-          sub_boss_name: null,
-          encounter_index: 0,
-          damage_p90: 100,
-          damage_p75: 90,
-          damage_max: 120,
-          damage_avg: 80,
-          attack_count: 100,
-          season: '106'
+          typical_damage: 80
         }
       ],
-      loading: false,
-      error: null
-    }
+      {
+        boss_type: 'avatar',
+        boss_name: 'Avatar',
+        boss_lookup_name: 'avatar',
+        rarity_set: 'L1'
+      }
+    )
   ]
 ])
 

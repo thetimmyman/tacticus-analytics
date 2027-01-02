@@ -21,7 +21,6 @@ const make = (fields: Partial<TeamComposition> = {}): TeamComposition => ({
   minDamage: 75000,
   maxDamage: 130000,
   avgDamage: 100000,
-  medianDamage: 100000,
   standardDeviation: 30000,
   coefficientOfVariation: 30,
   stabilityRank: 'High',
