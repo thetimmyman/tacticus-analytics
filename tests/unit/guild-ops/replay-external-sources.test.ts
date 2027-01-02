@@ -289,7 +289,7 @@ describe('replays hosted outside YouTube', () => {
     ...SZAREKH_SAMPLE,
     id: `raidman:${HASH}`,
     videoUrl: `https://tacticus-raidman.com/public/replays/${HASH}`,
-    sourceLibraries: ['iron-forks'],
+    sourceLibraries: ['library-a'],
     dateBasis: 'Battle recorded'
   }
 
@@ -300,7 +300,7 @@ describe('replays hosted outside YouTube', () => {
       externalVideoId: null,
       videoUrl: raidman.videoUrl,
       dateBasis: 'battle',
-      sourceLibraries: ['iron-forks']
+      sourceLibraries: ['library-a']
     })
     expect(publicationBlockers(candidate)).toEqual([])
   })
@@ -346,7 +346,7 @@ describe('replays hosted outside YouTube', () => {
     expect(isPublishReadyCandidate(battle)).toBe(true)
   })
 
-  it('never gives an upload a season that had not started', () => {
+  it('gives an upload only the season of its date or the one before', () => {
     const upload = (day: string) =>
       normalizeTerminusReplay(
         {
@@ -361,20 +361,23 @@ describe('replays hosted outside YouTube', () => {
     expect(early.parseFlags.missing).toContain(SEASON_DATE_CONFLICT_FLAG)
     const known = normalizeTerminusReplay(SZAREKH_SAMPLE, ctx).season
     expect(known).not.toBeNull()
-    expect(upload('2027-06-01T12:00:00Z').season).toBe(known)
+    const late = upload('2027-06-01T12:00:00Z')
+    expect(late.season).toBeNull()
+    expect(late.parseFlags.missing).toContain(SEASON_DATE_CONFLICT_FLAG)
+    expect(upload('no date').season).toBeNull()
   })
 
   it('counts one recording listed by two libraries once, and keeps both names', () => {
     const merged = mergeDuplicateCandidates([
       normalizeTerminusReplay(raidman, ctx),
       normalizeTerminusReplay(
-        { ...raidman, sourceLibraries: ['shattered-legions'] },
+        { ...raidman, sourceLibraries: ['library-b'] },
         ctx
       ),
       normalizeTerminusReplay(SZAREKH_SAMPLE, ctx)
     ])
     expect(merged.map((row) => row.sourceLibraries)).toEqual([
-      ['iron-forks', 'shattered-legions'],
+      ['library-a', 'library-b'],
       []
     ])
     expect(merged[0]!.parseFlags.missing).not.toContain('duplicate-conflict')

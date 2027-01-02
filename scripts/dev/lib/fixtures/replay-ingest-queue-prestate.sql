@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS public.replay_ingest_queue (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.replay_ingest_queue ENABLE ROW LEVEL SECURITY;
+REVOKE INSERT, UPDATE, DELETE ON public.replay_ingest_queue FROM anon, authenticated;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_replay_ingest_queue_external_video
   ON public.replay_ingest_queue (source_system, external_video_id);
 CREATE OR REPLACE TRIGGER set_replay_ingest_queue_updated_at

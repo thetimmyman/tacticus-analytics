@@ -509,9 +509,9 @@ export function normalizeTerminusReplay(
     mapNumber,
     publishedMs
   })
-  // The date can rule out the only season with this map. A battle belongs to
-  // the season running that day (between two seasons, either neighbour); an
-  // upload may come later, but never before its season began.
+  // The date can rule out the only season with this map, as captured lineups are
+  // incomplete. A battle belongs to the season running that day (between two
+  // seasons, either neighbour); an upload to that one or the one before.
   const dateSeasons = [inferSeasonNumber, inferSeasonIgnoringGap].flatMap(
     (infer) => infer(publishedMs, ctx.seasonWindow) ?? []
   )
@@ -520,12 +520,12 @@ export function normalizeTerminusReplay(
     dateSeasons.length > 0 &&
     (dateBasis === 'battle'
       ? !dateSeasons.includes(attribution.season)
-      : attribution.season > Math.max(...dateSeasons))
+      : attribution.season > Math.max(...dateSeasons) ||
+        attribution.season < Math.min(...dateSeasons) - 1)
   if (seasonConflict) missing.push(SEASON_DATE_CONFLICT_FLAG)
-  const season = seasonConflict ? null : (attribution?.season ?? null)
-  const matchedEncounter = seasonConflict
-    ? null
-    : (attribution?.encounter ?? null)
+  const trusted = seasonConflict || !dateSeasons.length ? null : attribution
+  const season = trusted?.season ?? null
+  const matchedEncounter = trusted?.encounter ?? null
   // No date-only fallback: missing or ambiguous evidence stays unverified.
   if (season === null) {
     missing.push('season-unverified')

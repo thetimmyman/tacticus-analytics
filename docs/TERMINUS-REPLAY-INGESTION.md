@@ -31,7 +31,10 @@ work in a browser, so the status code does not show that a replay is gone.
 The season is the one whose lineup has that boss, map and tier, nearest to the
 date and at most one season away. It stays empty, never guessed, when none or
 two fit equally well, when a battle was recorded outside that season, or when a
-video was uploaded before that season began.
+video was uploaded before that season began or more than one season later.
+
+Published replays are never refreshed, so mount the past lineups (below) before
+the first import. Without them, more replays stay without a season.
 
 Lineups come from the same place as the rest of the app: the public snapshot in
 `data/loki-api`, corrected by the optional private mount in

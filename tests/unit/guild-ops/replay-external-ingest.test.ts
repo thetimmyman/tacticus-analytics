@@ -381,7 +381,8 @@ describe('ingestExternalReplays', () => {
     expect(failing.published).toEqual([])
   })
 
-  it('keeps a rejection made while the import is running', async () => {
+  // The replay itself is already out by then and has to be unpublished by hand.
+  it('keeps the queue decision when a rejection races the import', async () => {
     const store = memoryDb(
       {},
       {
