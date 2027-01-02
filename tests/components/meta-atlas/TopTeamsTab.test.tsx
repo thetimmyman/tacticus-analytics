@@ -141,6 +141,6 @@ describe('TopTeamsTab compact mobile rows', () => {
     expect(within(encounter).getByText('1.25M')).toBeTruthy()
 
     expect(within(encounter).getByText('142 players')).toBeTruthy()
-    expect(within(encounter).getByText('One lineup to go on.')).toBeTruthy()
+    expect(within(encounter).getByText('Bring this one.')).toBeTruthy()
   })
 })

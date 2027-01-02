@@ -43,7 +43,7 @@ export function previewLineup(fight: BossData, hasHistory: boolean) {
     return {
       label: 'Global example',
       composition: top.team_composition,
-      damage: top.planning_damage
+      damage: top.evidence.typical
     }
   return null
 }

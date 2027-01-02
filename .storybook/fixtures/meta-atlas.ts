@@ -117,11 +117,7 @@ function resultsFor(boss: string, season: string, scene: string) {
       const { lineups, ...summary } = rankLineups(rows)
       fights[`${stage}|${encounter_index}`] = {
         ...summary,
-        map: `GB_${boss_type}_04`,
-        seasons: [season],
-        lineup_count: lineups.length,
-        even_count: lineups.filter((row) => row.evidence.standing === 'even')
-          .length
+        map: `GB_${boss_type}_04`
       }
       for (const lineup of lineups)
         recommendations.push({

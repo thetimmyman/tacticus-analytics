@@ -28,14 +28,14 @@ export function AtlasGuide() {
           <p>
             <strong className="text-primary-wh40k">Typical damage</strong> is
             what an ordinary player deals with the lineup at this fight’s usual
-            hero power. We take out how strong each player and their heroes are,
-            so a lineup doesn’t win because strong players like it.
+            hero power. We adjust for how strong each player and their heroes
+            are, so a lineup doesn’t win because strong players like it.
           </p>
           <p>
-            <strong className="text-primary-wh40k">The bar</strong> shows the
-            likely range. Bars that overlap a lot mean the data can’t tell the
-            lineups apart, so bring the one you have built. Lineups used by
-            under 10 players are never ranked.
+            <strong className="text-primary-wh40k">The range</strong> is how
+            sure we are of that figure, not how far single hits spread. Lineups
+            whose ranges overlap a lot can’t be told apart, so bring the one you
+            have built. Lineups used by under 10 players are never ranked.
           </p>
           <p>
             <strong className="text-primary-wh40k">The data</strong> is real

@@ -160,17 +160,14 @@ export const POST = withErrorHandler(async (request: Request) => {
         (lineup, index) => index < limit || named.has(lineup.team_hash)
       )
       if (shown.length === 0) continue
-      const { map, seasons, reference_power, alternative, swaps } = fight
       result.fights[`${fight.rarity_set}|${fight.encounter_index}`] = {
-        map,
-        seasons,
-        reference_power,
-        alternative,
-        swaps,
-        lineup_count: enough.length,
-        even_count: enough.filter(
-          (lineup) => lineup.evidence.standing === 'even'
-        ).length
+        map: fight.map,
+        seasons: fight.seasons,
+        reference_power: fight.reference_power,
+        alternative: fight.alternative,
+        swaps: fight.swaps,
+        ranked_count: fight.ranked_count,
+        even_count: fight.even_count
       }
       for (const lineup of shown)
         result.recommendations.push({

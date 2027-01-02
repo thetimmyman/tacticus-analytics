@@ -38,7 +38,6 @@ import {
 } from './seasonal-hub-utils'
 
 const SEASON_WINDOW_OFFSETS = [-1, 0, 1, 2, 3, 4] as const
-// 20 keeps main-boss "top team" meaningful; primes see far fewer attacks.
 
 const REPLAY_SELECT = [
   'id',
@@ -277,7 +276,6 @@ async function loadBattleMetricsBySeason(
   }
 }
 
-// Only rarityIndex 4 and 5 have a difficulty code; `set` is 0-based, so shift it.
 const parseMetaAtlasTeamUnits = (
   composition: string | null | undefined
 ): string[] => {

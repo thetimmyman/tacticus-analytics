@@ -5,6 +5,9 @@ import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { normalizeBossKey } from '@/app/lib/utils/bossNames'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 
+export const bossPanelId = (bossType: string, stage: string) =>
+  `boss-${normalizeBossKey(bossType) || bossType.toLowerCase()}-${stage.toLowerCase()}`
+
 export function AtlasBossPanel({
   bossType,
   bossName,
@@ -26,7 +29,7 @@ export function AtlasBossPanel({
       tabIndex={-1}
       data-boss-stage={stage}
       data-boss-type={bossType}
-      id={`boss-${normalizeBossKey(bossType) || bossType.toLowerCase()}-${stage.toLowerCase()}`}
+      id={bossPanelId(bossType, stage)}
     >
       <div className="flex min-w-0 items-center gap-2 border-b border-(--card-border) bg-(--hover-bg) px-(--kit-pad) py-2">
         <span className="shrink-0 rounded-md border border-(--card-border) bg-(--card-bg) px-2 py-1 text-sm font-bold text-(--accent)">

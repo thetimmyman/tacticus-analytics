@@ -3,22 +3,23 @@
 import { useId, useState } from 'react'
 import Link from 'next/link'
 import { ChevronDown } from 'lucide-react'
+import { formatNumber } from '@tacticus/app-core/formatters'
 import { BossPortrait } from '@/app/components/ui/BossPortrait'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
 import type { BossData, BossRecommendation } from '../types'
 import type { HeroMapping } from '../utils/hero-mapping'
 import {
-  damageAxis,
   fightLinks,
   fightVerdict,
   mapLabel,
   seasonsLabel
 } from '../utils/fight-verdict'
 import { FightSwaps } from './FightSwaps'
-import { TeamCard } from './TeamCard'
+import { PlayersChip, TeamCard } from './TeamCard'
+import { AtlasLineup } from './AtlasLineup'
 
-/** Lineups shown before the rest is asked for. */
-const SHOWN = 3
+/** Equally good lineups listed before the rest is asked for. */
+const EVEN_SHOWN = 5
 const linkClass =
   'inline-flex min-h-11 items-center text-sm font-medium text-(--accent) underline-offset-4 hover:underline'
 
@@ -38,26 +39,18 @@ export function EncounterColumn({
   const fight = bossData?.fight
   const verdict = bossData && recs.length ? fightVerdict(bossData) : null
   const links = bossData && fightLinks(bossData)
-  const axis = damageAxis(recs)
   const different = recs.find((rec) => rec.team_hash === fight?.alternative)
-  const first = recs.slice(0, SHOWN)
-  // A different team is the way out for players without the top heroes.
-  if (different && !first.includes(different)) first[SHOWN - 1] = different
-  const rest = recs.filter((rec) => !first.includes(rec))
+  const top = recs[0]
+  const even = recs
+    .filter((rec) => rec !== top && rec.evidence.standing === 'even')
+    .slice(0, EVEN_SHOWN)
+  // The way out for players without the top heroes, unless listed already.
+  const other = different && !even.includes(different) ? different : null
+  const rest = recs.filter(
+    (rec) => rec !== top && rec !== other && !even.includes(rec)
+  )
   const card = (rec: BossRecommendation) => (
-    <TeamCard
-      key={rec.team_hash}
-      rec={rec}
-      axis={axis}
-      heroMappings={heroMappings}
-      note={
-        rec === different
-          ? rec.evidence.standing === 'even'
-            ? 'Different team, may be just as good'
-            : `Different team, ${Math.round((1 - (rec.evidence.share ?? 1)) * 100)}% behind`
-          : undefined
-      }
-    />
+    <TeamCard key={rec.team_hash} rec={rec} heroMappings={heroMappings} />
   )
   return (
     <section className="min-w-0 space-y-2" aria-labelledby={id}>
@@ -91,14 +84,62 @@ export function EncounterColumn({
             <p className="text-sm leading-snug text-primary-wh40k">
               <strong>{verdict.headline}.</strong> {verdict.detail}
             </p>
-            <p className="mt-0.5 text-xs text-secondary-wh40k">
-              {[mapLabel(fight?.map), seasonsLabel(fight?.seasons)]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
+              <p className="py-1 text-xs text-secondary-wh40k">
+                {[mapLabel(fight?.map), seasonsLabel(fight?.seasons)]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              {links?.replays && (
+                <Link className={linkClass} href={links.replays}>
+                  Find replays
+                  <span className="sr-only"> of {name}</span>
+                </Link>
+              )}
+            </div>
           </div>
-          <div className="space-y-2">{first.map(card)}</div>
-          <FightSwaps swaps={fight?.swaps ?? []} heroMappings={heroMappings} />
+          {top && card(top)}
+          {even.length > 0 && (
+            <section>
+              <h4 className="text-sm font-semibold text-primary-wh40k">
+                May be just as good
+              </h4>
+              <ul className="divide-y divide-(--card-border)">
+                {even.map((rec) => (
+                  <li
+                    key={rec.team_hash}
+                    className="flex min-w-0 items-start justify-between gap-2 py-2"
+                  >
+                    <AtlasLineup
+                      small
+                      label={`Lineup: ${rec.team_composition}`}
+                      rec={rec}
+                      heroMappings={heroMappings}
+                    />
+                    <span className="shrink-0 text-right text-sm font-semibold tabular-nums text-primary-wh40k">
+                      {formatNumber(Math.round(rec.evidence.typical ?? 0))}
+                      <span className="block font-normal">
+                        <PlayersChip rec={rec} />
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <FightSwaps
+            lineup={top?.team_composition ?? ''}
+            swaps={fight?.swaps ?? []}
+            heroMappings={heroMappings}
+          />
+          {other && (
+            <section className="space-y-1">
+              <h4 className="text-sm font-semibold text-primary-wh40k">
+                Without these heroes
+              </h4>
+              {card(other)}
+            </section>
+          )}
           {rest.length > 0 && (
             <>
               <button
@@ -127,12 +168,6 @@ export function EncounterColumn({
           )}
           {links && (
             <div className="flex flex-wrap gap-x-4">
-              {links.replays && (
-                <Link className={linkClass} href={links.replays}>
-                  Find replays
-                  <span className="sr-only"> of {name}</span>
-                </Link>
-              )}
               <Link className={linkClass} href={links.playbook}>
                 Open playbook
                 <span className="sr-only"> for {name}</span>

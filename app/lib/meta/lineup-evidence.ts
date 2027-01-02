@@ -12,7 +12,7 @@ export const MIN_PLAYERS = 10
 export const MAX_SEASONS = 5
 /** Lineups sharing this many heroes or fewer count as a different team. */
 const DIFFERENT_TEAM_HEROES = 2
-/** Lineups needed in both seasons before the seasons are levelled. */
+/** Seasons are only added together when they share this many ranked lineups. */
 const MIN_SHARED_LINEUPS = 3
 const Z95 = 1.96
 
@@ -62,15 +62,13 @@ export interface LineupEvidence {
   /** From the season with the most players; null under ten. */
   players: number | null
   guilds: number | null
-  /** As recorded in the newest season used, without any adjustment. */
+  /** As recorded in the newest season used. p10 is null under ten players. */
   recorded: {
     season: string
     p10: number | null
-    p25: number | null
     median: number | null
     mean: number | null
     p90: number | null
-    power: number | null
   }
   /** Newest first. */
   seasons: string[]
@@ -99,6 +97,11 @@ export interface LineupSwap {
 
 export interface FightComparison {
   lineups: RankedLineup[]
+  /** Seasons used, newest first. */
+  seasons: string[]
+  ranked_count: number
+  /** Lineups the data cannot tell from the best one. */
+  even_count: number
   /** Hero power the typical damage is given for. */
   reference_power: number | null
   /** The best lineup that is not a variation of the first one. */
@@ -110,7 +113,9 @@ export interface FightComparison {
 interface Estimate {
   season: string
   log: number
-  se: number
+  /** Error below and above; few players often make these very unequal. */
+  down: number
+  up: number
 }
 
 const median = (values: number[]): number => {
@@ -141,64 +146,95 @@ export function lineupUnits(composition: string | null): {
 
 function seasonEstimate(row: EvidenceRow): Estimate | null {
   const { typical_damage: mid, typical_low: low, typical_high: high } = row
-  if ((row.players ?? 0) < MIN_PLAYERS || !mid || !low || !high) return null
+  if ((row.players ?? 0) < MIN_PLAYERS || !mid || !high || low === null)
+    return null
   return {
     season: row.season,
     log: Math.log(mid),
-    se: Math.log(high / low) / (2 * Z95)
+    down: Math.max(0, Math.log(mid / Math.max(low, 1)) / Z95),
+    up: Math.max(0, Math.log(high / mid) / Z95)
   }
 }
 
-/** Brings older seasons to the newest season's hero power and general level. */
-function levelSeasons(
-  rows: EvidenceRow[],
-  newest: string
-): Map<string, Estimate[]> {
-  const byTeam = new Map<string, Estimate[]>()
-  const reference = rows.find(
-    (row) => row.season === newest && row.reference_power
-  )?.reference_power
+/**
+ * Brings seasons to one hero power and general level. A patch or stronger
+ * equipment lifts every lineup, so seasons are linked by the lineups they
+ * share. A season without enough of those is left out: its level is unknown.
+ */
+function levelSeasons(rows: EvidenceRow[]): {
+  estimates: Map<string, Estimate[]>
+  anchor: string | null
+} {
+  const bySeason = new Map<string, Map<string, Estimate>>()
   for (const row of rows) {
     const estimate = seasonEstimate(row)
     if (!estimate) continue
-    if (reference && row.reference_power)
+    const season = bySeason.get(row.season) ?? new Map<string, Estimate>()
+    bySeason.set(row.season, season.set(row.team_hash, estimate))
+  }
+  const left = [...bySeason.keys()].sort(newestFirst)
+  const shared = (a: string, b: string) =>
+    [...bySeason.get(a)!.keys()].filter((team) => bySeason.get(b)!.has(team))
+      .length
+  // A season that has only just begun must not displace the earlier ones.
+  const anchor =
+    left.find((a) =>
+      left.some((b) => b !== a && shared(a, b) >= MIN_SHARED_LINEUPS)
+    ) ??
+    [...left].sort((a, b) => bySeason.get(b)!.size - bySeason.get(a)!.size)[0]
+  const estimates = new Map<string, Estimate[]>()
+  if (!anchor) return { estimates, anchor: null }
+
+  const reference = (season: string) =>
+    rows.find((row) => row.season === season && row.reference_power)
+      ?.reference_power
+  const power = reference(anchor)
+  for (const row of rows) {
+    const estimate = bySeason.get(row.season)?.get(row.team_hash)
+    if (estimate && power && row.reference_power)
       estimate.log +=
-        (row.power_slope ?? 1) * Math.log(reference / row.reference_power)
-    byTeam.set(row.team_hash, [...(byTeam.get(row.team_hash) ?? []), estimate])
+        (row.power_slope ?? 1) * Math.log(power / row.reference_power)
   }
-  // A patch or stronger equipment lifts every lineup. Only what is left after
-  // that says something about one lineup.
-  const gaps = new Map<string, number[]>()
-  for (const estimates of byTeam.values()) {
-    const current = estimates.find((entry) => entry.season === newest)
-    if (!current) continue
-    for (const entry of estimates)
-      if (entry !== current)
-        gaps.set(entry.season, [
-          ...(gaps.get(entry.season) ?? []),
-          entry.log - current.log
-        ])
+  const add = (season: string, shift: number) => {
+    left.splice(left.indexOf(season), 1)
+    for (const [team, entry] of bySeason.get(season)!)
+      estimates.set(team, [
+        ...(estimates.get(team) ?? []),
+        { ...entry, log: entry.log - shift }
+      ])
   }
-  for (const estimates of byTeam.values())
-    for (const entry of estimates) {
-      const shared = gaps.get(entry.season)
-      if (shared && shared.length >= MIN_SHARED_LINEUPS)
-        entry.log -= median(shared)
+  add(anchor, 0)
+  for (;;) {
+    let linked = false
+    for (const season of [...left]) {
+      const gaps = [...bySeason.get(season)!].flatMap(([team, entry]) => {
+        const known = estimates.get(team)
+        return known ? [entry.log - mean(known.map((each) => each.log))] : []
+      })
+      if (gaps.length < MIN_SHARED_LINEUPS) continue
+      add(season, median(gaps))
+      linked = true
     }
-  return byTeam
+    if (!linked) return { estimates, anchor }
+  }
 }
 
 /** Equal weight per season; seasons that disagree widen the margin. */
-function combine(estimates: Estimate[]): { log: number; se: number } {
+function combine(estimates: Estimate[]): Omit<Estimate, 'season'> {
   const log = mean(estimates.map((entry) => entry.log))
   const n = estimates.length
-  const within =
-    estimates.reduce((sum, entry) => sum + entry.se ** 2, 0) / n ** 2
-  if (n === 1) return { log, se: Math.sqrt(within) }
+  const within = (side: 'down' | 'up') =>
+    estimates.reduce((sum, entry) => sum + entry[side] ** 2, 0) / n ** 2
   const between =
-    estimates.reduce((sum, entry) => sum + (entry.log - log) ** 2, 0) /
-    (n * (n - 1))
-  return { log, se: Math.sqrt(Math.max(within, between)) }
+    n === 1
+      ? 0
+      : estimates.reduce((sum, entry) => sum + (entry.log - log) ** 2, 0) /
+        (n * (n - 1))
+  return {
+    log,
+    down: Math.sqrt(Math.max(within('down'), between)),
+    up: Math.sqrt(Math.max(within('up'), between))
+  }
 }
 
 function seasonsDisagree(estimates: Estimate[]): boolean {
@@ -207,7 +243,7 @@ function seasonsDisagree(estimates: Estimate[]): boolean {
   const first = sorted[0]!
   const last = sorted[sorted.length - 1]!
   const gap = last.log - first.log
-  return gap > Math.log(1.15) && gap > Z95 * Math.hypot(first.se, last.se)
+  return gap > Math.log(1.15) && gap > Z95 * Math.hypot(first.up, last.down)
 }
 
 /**
@@ -215,19 +251,17 @@ function seasonsDisagree(estimates: Estimate[]): boolean {
  * row must come from the same boss, stage, encounter and map.
  */
 export function rankLineups(rows: EvidenceRow[]): FightComparison {
-  const seasons = [...new Set(rows.map((row) => row.season))].sort(newestFirst)
-  const newest = seasons[0]
-  if (!newest)
-    return { lineups: [], reference_power: null, alternative: null, swaps: [] }
-
-  const estimates = levelSeasons(rows, newest)
+  const { estimates, anchor } = levelSeasons(rows)
   const teams = new Map<string, EvidenceRow[]>()
   for (const row of rows)
     teams.set(row.team_hash, [...(teams.get(row.team_hash) ?? []), row])
 
   const scored = [...teams].map(([hash, unsorted]) => {
-    const all = unsorted.sort((a, b) => newestFirst(a.season, b.season))
     const own = estimates.get(hash) ?? []
+    const used = new Set(own.map((entry) => entry.season))
+    const all = unsorted
+      .filter((row) => !used.size || used.has(row.season))
+      .sort((a, b) => newestFirst(a.season, b.season))
     return { hash, all, own, score: own.length ? combine(own) : null }
   })
   const recorded = (row: EvidenceRow) => row.run_median ?? row.damage_avg ?? 0
@@ -253,7 +287,7 @@ export function rankLineups(rows: EvidenceRow[]): FightComparison {
         ? 'few'
         : index === 0
           ? 'best'
-          : best.log - score.log < Z95 * Math.hypot(best.se, score.se)
+          : best.log - score.log < Z95 * Math.hypot(best.down, score.up)
             ? 'even'
             : 'behind'
     const cautious =
@@ -268,8 +302,8 @@ export function rankLineups(rows: EvidenceRow[]): FightComparison {
       evidence: {
         standing,
         typical,
-        low: score && Math.round(Math.exp(score.log - Z95 * score.se)),
-        high: score && Math.round(Math.exp(score.log + Z95 * score.se)),
+        low: score && Math.round(Math.exp(score.log - Z95 * score.down)),
+        high: score && Math.round(Math.exp(score.log + Z95 * score.up)),
         share: score && best ? Math.exp(score.log - best.log) : null,
         runs: all.reduce(
           (sum, row) => sum + (row.runs ?? row.attack_count ?? 0),
@@ -281,12 +315,10 @@ export function rankLineups(rows: EvidenceRow[]): FightComparison {
         guilds: counted ? largest.guilds : null,
         recorded: {
           season: latest.season,
-          p10: latest.run_p10,
-          p25: latest.run_p25,
+          p10: (latest.players ?? 0) < MIN_PLAYERS ? null : latest.run_p10,
           median: latest.run_median,
           mean: latest.run_mean ?? latest.damage_avg,
-          p90: latest.damage_p90,
-          power: latest.power_median
+          p90: latest.damage_p90
         },
         seasons: all.map((row) => row.season),
         changed: seasonsDisagree(own)
@@ -294,10 +326,17 @@ export function rankLineups(rows: EvidenceRow[]): FightComparison {
     }
   })
 
+  const ranked = lineups.filter((row) => row.evidence.standing !== 'few')
+  const shown = ranked.length ? ranked : lineups
   return {
     lineups,
+    seasons: [
+      ...new Set(shown.flatMap((lineup) => lineup.evidence.seasons))
+    ].sort(newestFirst),
+    ranked_count: ranked.length,
+    even_count: ranked.filter((row) => row.evidence.standing === 'even').length,
     reference_power:
-      rows.find((row) => row.season === newest && row.reference_power)
+      rows.find((row) => row.season === anchor && row.reference_power)
         ?.reference_power ?? null,
     ...variations(lineups)
   }

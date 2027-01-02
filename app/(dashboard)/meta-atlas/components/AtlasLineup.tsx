@@ -43,9 +43,11 @@ export function HeroTile({
 export function AtlasLineup({
   rec,
   heroMappings,
-  label = 'Top team composition'
+  label = 'Top team composition',
+  small = false
 }: {
   label?: string
+  small?: boolean
   rec: Pick<BossRecommendation, 'team_composition'>
   heroMappings: HeroMappings
 }) {
@@ -70,7 +72,12 @@ export function AtlasLineup({
     >
       <div className="flex min-w-0 flex-wrap items-center gap-0.5">
         {heroes.map((hero) => (
-          <HeroTile key={hero} name={hero} heroMappings={heroMappings} />
+          <HeroTile
+            key={hero}
+            name={hero}
+            heroMappings={heroMappings}
+            small={small}
+          />
         ))}
         {/* Separator and MoW tile wrap together so a bare "+" is never stranded. */}
         {mow && (
@@ -81,7 +88,7 @@ export function AtlasLineup({
             >
               +
             </span>
-            <HeroTile name={mow} heroMappings={heroMappings} />
+            <HeroTile name={mow} heroMappings={heroMappings} small={small} />
           </span>
         )}
       </div>

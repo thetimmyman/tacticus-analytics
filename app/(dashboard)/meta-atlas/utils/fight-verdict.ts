@@ -1,40 +1,59 @@
 import { getPlaybookId } from '@/app/lib/boss-playbooks/playbook-id'
 import { getBossDisplayName } from '@/app/lib/resolvers/boss-identity'
-import type { BossData, BossRecommendation } from '../types'
+import type { BossData } from '../types'
 
 /** Lineups used by fewer players than this get a visible warning. */
 export const SMALL_SAMPLE_PLAYERS = 20
 
-/** One sentence that answers "which lineup should I bring?". */
+/** What to do first, then why: answers "which lineup should I bring?". */
 export function fightVerdict(fight: BossData): {
   headline: string
   detail: string
+  /** Lineups that may do just as well as the top one. */
+  others: number
 } {
-  const ranked = fight.recommendations.filter(
-    (rec) => rec.evidence.standing !== 'few'
-  )
-  const others =
-    fight.fight?.even_count ??
-    ranked.filter((rec) => rec.evidence.standing === 'even').length
-  const total = fight.fight?.lineup_count ?? fight.recommendations.length
-  if (!ranked.length && total <= fight.recommendations.length)
+  const top = fight.recommendations[0]?.evidence
+  const count = (standing: string) =>
+    fight.recommendations.filter((rec) => rec.evidence.standing === standing)
+      .length
+  const others = fight.fight?.even_count ?? count('even')
+  const ranked =
+    fight.fight?.ranked_count ?? fight.recommendations.length - count('few')
+  if (!ranked)
     return {
       headline: 'Too early to call',
-      detail: 'Every lineup here has under 10 players.'
+      detail: 'Every lineup here has under 10 players.',
+      others: 0
+    }
+  // Filters can hide the best lineup, or the ones that match it.
+  if (top?.standing === 'few')
+    return {
+      headline: 'Not ranked',
+      detail: 'Under 10 players used these. Another team ranks higher here.',
+      others: 0
+    }
+  if (top?.standing === 'behind')
+    return {
+      headline: 'Another team does better here',
+      detail: `The best of these is ${Math.round((1 - (top.share ?? 1)) * 100)}% behind it.`,
+      others: 0
     }
   if (others > 0)
     return {
-      headline: 'No clear winner',
-      detail: `${others} other${others === 1 ? '' : 's'} may do just as well as the top lineup.`
+      headline: 'Bring whichever you have built best',
+      detail: `${count('even') < others || top?.standing === 'even' ? `${others + 1} lineups` : `These ${others + 1} lineups`} are too close to separate.`,
+      others: count('even') - (top?.standing === 'even' ? 1 : 0)
     }
-  if (ranked.length === 1 && ranked[0]?.evidence.standing === 'best')
+  if (ranked === 1)
     return {
-      headline: 'One lineup to go on',
-      detail: 'No other has enough players to compare yet.'
+      headline: 'Bring this one',
+      detail: 'No other lineup has enough players to compare yet.',
+      others: 0
     }
   return {
-    headline: 'Clear winner',
-    detail: 'The top lineup beats every other we can compare.'
+    headline: 'Bring the top lineup',
+    detail: 'It beats every other we can compare.',
+    others: 0
   }
 }
 
@@ -61,16 +80,4 @@ export function fightLinks(fight: BossData) {
     replays: fight.encounter_index === 0 ? `/replays?${query}` : null,
     playbook: `/boss-playbooks/${id}`
   }
-}
-
-/** One damage axis for a fight, so ranges can be compared by eye. */
-export function damageAxis(recs: BossRecommendation[]) {
-  const ranked = recs.filter((rec) => rec.evidence.low && rec.evidence.high)
-  if (!ranked.length) return null
-  const low = Math.min(...ranked.map((rec) => rec.evidence.low!))
-  const high = Math.max(...ranked.map((rec) => rec.evidence.high!))
-  const pad = (high - low) * 0.04 || high * 0.05
-  const from = low - pad
-  const span = high + pad - from
-  return (damage: number) => (100 * (damage - from)) / span
 }

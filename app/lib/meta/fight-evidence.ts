@@ -34,8 +34,6 @@ export interface Fight extends FightComparison {
   sub_boss_name: string | null
   /** Board id such as GB_Magnus_04; null when the season's map is not known. */
   map: string | null
-  /** Seasons that supplied battles, newest first. */
-  seasons: string[]
 }
 
 /**
@@ -72,7 +70,7 @@ export async function loadFights(
         .join(',')
     )
     .not('rarity_set', 'is', null)
-    // Newest first, so a cut-off answer would only lose the oldest seasons.
+    // A fixed order, so a cut-off answer is at least always the same one.
     .order('season', { ascending: false })
     .limit(MAX_ROWS)
   if (error) throw error
@@ -100,10 +98,7 @@ export async function loadFights(
       rarity_set: first.rarity_set!,
       encounter_index: first.encounter_index ?? 0,
       sub_boss_name: first.sub_boss_name,
-      map: comparable.get(key)?.map ?? null,
-      seasons: [...new Set(group.map((row) => row.season))].sort(
-        (a, b) => Number(b) - Number(a)
-      )
+      map: comparable.get(key)?.map ?? null
     })
   }
   return fights

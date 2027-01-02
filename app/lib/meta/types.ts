@@ -62,9 +62,4 @@ export interface BossRecommendation extends RankedLineup {
 export interface FightSummary extends Omit<FightComparison, 'lineups'> {
   /** Board id such as GB_Magnus_04; null when the map is not known. */
   map: string | null
-  /** Seasons that supplied battles, newest first. */
-  seasons: string[]
-  lineup_count: number
-  /** Lineups the data cannot tell from the best one. */
-  even_count: number
 }

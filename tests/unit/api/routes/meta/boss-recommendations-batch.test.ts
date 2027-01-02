@@ -400,7 +400,8 @@ describe('POST /api/meta/boss-recommendations-batch', () => {
       expect(result.fights['L3|0']).toMatchObject({
         seasons: ['45'],
         map: null,
-        lineup_count: 2
+        ranked_count: 1,
+        even_count: 0
       })
     })
 

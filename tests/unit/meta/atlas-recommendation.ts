@@ -33,11 +33,7 @@ export function atlasFight(
     recommendations,
     fight: {
       ...summary,
-      map: 'GB_Magnus_04',
-      seasons: ['S1'],
-      lineup_count: lineups.length,
-      even_count: lineups.filter((row) => row.evidence.standing === 'even')
-        .length
+      map: 'GB_Magnus_04'
     },
     loading: false,
     error: null,

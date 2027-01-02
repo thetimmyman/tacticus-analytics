@@ -32,16 +32,20 @@ describe('a fight’s lineups', () => {
         { ...beta, ...wide }
       ])
     )
-    expect(screen.getByText('No clear winner.')).toBeTruthy()
+    expect(
+      screen.getByText('Bring whichever you have built best.')
+    ).toBeTruthy()
     expect(screen.getByText('May be just as good')).toBeTruthy()
-    expect(screen.getByText('No clear loss')).toBeTruthy()
+    expect(screen.getByText('About the same')).toBeTruthy()
+    expect(screen.getByText('No Epsilon? Use Zeta')).toBeTruthy()
+    expect(screen.getByText('Alpha: no tested replacement')).toBeTruthy()
+    expect(screen.getByText('Machine: no tested replacement')).toBeTruthy()
   })
 
   it('names a winner and states how far behind the other one is', () => {
     show(atlasFight([alpha, { ...beta, typical_damage: 480_000 }]))
-    expect(screen.getByText('Clear winner.')).toBeTruthy()
-    expect(screen.getByText('20% behind')).toBeTruthy()
-    expect(screen.getByText('−20% damage')).toBeTruthy()
+    expect(screen.getByText('Bring the top lineup.')).toBeTruthy()
+    expect(screen.getByText('20% less damage')).toBeTruthy()
   })
 
   it('never ranks a lineup with under ten players', () => {
@@ -57,10 +61,30 @@ describe('a fight’s lineups', () => {
     expect(within(card).getAllByText(/900k/i).length).toBeGreaterThan(0)
   })
 
+  it('says nothing is ranked however many lineups there are', () => {
+    show(
+      atlasFight(
+        Array.from({ length: 25 }, (_, i) => ({
+          team_hash: `t${i}`,
+          typical_damage: null,
+          players: null,
+          run_median: 900_000
+        }))
+      )
+    )
+    expect(screen.getByText('Too early to call.')).toBeTruthy()
+  })
+
+  it('does not call a filtered team the winner', () => {
+    const fight = atlasFight([alpha, { ...beta, typical_damage: 480_000 }])
+    show({ ...fight, recommendations: fight.recommendations.slice(1) })
+    expect(screen.getByText('Another team does better here.')).toBeTruthy()
+  })
+
   it('warns about a small group of players', () => {
     show(atlasFight([{ ...alpha, players: 12 }]))
     expect(screen.getByText('Only 12 players')).toBeTruthy()
-    expect(screen.getByText('One lineup to go on.')).toBeTruthy()
+    expect(screen.getByText('Bring this one.')).toBeTruthy()
   })
 
   it('links a main boss to its replays and a prime only to its playbook', () => {

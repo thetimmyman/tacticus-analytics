@@ -87,6 +87,10 @@ describe('rankLineups', () => {
 
   it('weights seasons equally, however many battles each has', () => {
     const { lineups } = rankLineups([
+      ...['B', 'C', 'D'].flatMap((team) => [
+        row(team, 500),
+        row(team, 500, { season: '5' })
+      ]),
       row('A', 1000, { runs: 5000 }),
       row('A', 4000, { season: '5', runs: 10 })
     ])
@@ -98,11 +102,61 @@ describe('rankLineups', () => {
     })
   })
 
-  it('brings an older season to the newest hero power', () => {
-    const { lineups } = rankLineups([
-      row('A', 1000),
-      row('A', 500, { season: '5', reference_power: 500 })
+  it('does not let one weak player make a far worse lineup look equal', () => {
+    for (const typical_low of [0, 1, 9_000])
+      expect(
+        order([
+          row('Good', 1_000_000, { players: 200 }),
+          row('Bad', 300_000, {
+            players: 10,
+            typical_low,
+            typical_high: 400_000
+          })
+        ])[1]
+      ).toEqual(['Bad', 'behind'])
+  })
+
+  it('keeps its answer when a new season has only just begun', () => {
+    const earlier = ['101', '102'].flatMap((season) => {
+      const lift = season === '101' ? 1.5 : 1
+      return ['A', 'B', 'C', 'D'].map((team, i) =>
+        row(team, lift * (1_000_000 - i * 150_000), { season })
+      )
+    })
+    earlier.push(row('X', 1_200_000, { season: '101' }))
+    const before = rankLineups(earlier)
+    const after = rankLineups([
+      ...earlier,
+      row('A', null, { season: '103', players: 3 })
     ])
+    const early = rankLineups([...earlier, row('D', 2e6, { season: '103' })])
+    for (const result of [after, early])
+      expect(
+        result.lineups.map((l) => [l.team_hash, l.evidence.typical])
+      ).toEqual(before.lineups.map((l) => [l.team_hash, l.evidence.typical]))
+    expect(before.lineups.find((l) => l.team_hash === 'X')).toMatchObject({
+      evidence: { typical: 800_000, standing: 'behind' }
+    })
+    expect(early.seasons).toEqual(['102', '101'])
+  })
+
+  it('leaves out a season it cannot level', () => {
+    const { lineups, seasons } = rankLineups([
+      row('A', 1000),
+      row('B', 900),
+      row('A', 9000, { season: '5' })
+    ])
+    expect(seasons).toEqual(['10'])
+    expect(lineups[0]!.evidence.typical).toBe(1000)
+  })
+
+  it('brings an older season to the newest hero power', () => {
+    const { lineups } = rankLineups(
+      ['A', 'B', 'C'].flatMap((team, i) => [
+        row(team, 1000 - i * 100),
+        row(team, 500 - i * 50, { season: '5', reference_power: 500 })
+      ])
+    )
     expect(lineups[0]!.evidence).toMatchObject({
       typical: 1000,
       changed: false
